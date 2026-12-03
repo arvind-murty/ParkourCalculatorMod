@@ -63,7 +63,8 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
         const Box expanded = expanded_box(query.box);
         bool all = true;
         for (const InteractionWindow& w : query.windows) {
-            ReachVerdict checked{false, "window_outside_context"};
+            ReachVerdict checked;
+            checked.reason = "window_outside_context";
             if (w.tick < static_cast<std::int64_t>(envelopes.phases.size()))
                 checked = interaction_reachability(envelopes,
                                                    phase_alternatives(w.tick, expanded, {w.phase}, proof.interior));
@@ -83,12 +84,17 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
 
 std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program) {
     if (const std::optional<ReachContradiction>& contradiction = analysis.envelopes.contradiction.value) {
-        ProgramProof out{"required_interaction_unreachable", contradiction->state};
+        ProgramProof out;
+        out.reason = "required_interaction_unreachable";
+        out.input = contradiction->state;
         out.proof = contradiction_verdict(*contradiction);
         return out;
     }
     auto check = [&](const std::vector<Box>& boxes, std::int64_t tick) -> std::optional<ProgramProof> {
-        ProgramProof out{"required_interaction_unreachable", tick, boxes};
+        ProgramProof out;
+        out.reason = "required_interaction_unreachable";
+        out.input = tick;
+        out.boxes = boxes;
         for (const Box& box : boxes) {
             const InteractionQuery query{box, InteractionRole::required_contact, false, std::nullopt,
                                          {{tick, MovementPhase::y}, {tick, MovementPhase::x}, {tick, MovementPhase::z}}};

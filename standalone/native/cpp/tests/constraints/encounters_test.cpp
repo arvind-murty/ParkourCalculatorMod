@@ -678,9 +678,9 @@ TEST(EncounterTests, APhaseBuildsSidesAroundMembersItCanReach) {
 }
 
 TEST(EncounterTests, SettledStretchesGetNoItem) {
-    const VariantProfile airborne{{false, false, true, false, false}};
+    const VariantProfile airborne{{false, false, true, false, false}, {}, {}, {}};
     EXPECT_EQ(2, settled_through(airborne, 4));
-    EXPECT_EQ(4, settled_through(VariantProfile{{false, false, false, false, true}}, 4));
+    EXPECT_EQ(4, settled_through(VariantProfile{{false, false, false, false, true}, {}, {}, {}}, 4));
     using Stretches = std::set<std::pair<std::int64_t, std::int64_t>>;
     auto stretches_of = [](const ConstraintVariants& owner) {
         Stretches out;
@@ -734,7 +734,7 @@ TEST(EncounterTests, ConflictDrivenGeneratorEnumeratesOnlyHitObstacles) {
 
 TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
     // Landing at state 2: the movement from state 1 ends on the landing and is swept by the stretch before it.
-    const VariantProfile airborne{{false, false, true, false, false}};
+    const VariantProfile airborne{{false, false, true, false, false}, {}, {}, {}};
     Args a;
     a.n = 4;
     a.profile = airborne;

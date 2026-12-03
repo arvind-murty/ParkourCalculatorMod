@@ -49,8 +49,7 @@ Value box_scene(const Value& solids) {
 // A shared-movement request over `ticks` airborne ticks, sprinting in, with sprint held and force45.
 CoefficientRequest airborne_request(std::size_t ticks) {
     CoefficientRequest request{std::vector<bool>(ticks, false), std::vector<bool>(ticks, false),
-                               InputPolicy{flt(.98), flt(0.), true, true, true}};
-    request.shared_movement = true;
+                               InputPolicy{flt(.98), flt(0.), true, true, true}, true, {}, {}, false};
     return request;
 }
 

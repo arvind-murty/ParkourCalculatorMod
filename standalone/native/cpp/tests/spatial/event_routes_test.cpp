@@ -89,7 +89,7 @@ TEST(EventDomainTests, RawGraphKeepsEveryCellPortalAndPhysicalComponent) {
 // A saved domain passes check_route_domain and compares by canonical JSON.
 TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
     const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
-    const Value domain = domain_of(scene, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "1"}});
+    const Value domain = domain_of(scene, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "1", {}, {}}});
     const Value saved = loads(dumps(domain, false, false));
     check_route_domain(codec::from_value<RouteDomain>(saved, "domain"));
     EXPECT_TRUE(test::identical(domain, saved));
@@ -129,7 +129,7 @@ TEST(EventDomainTests, AirborneStartCannotAcquireSupportPermission) {
 
 TEST(EventDomainTests, CoplanarGroupPreservesHoleProvenanceAndOwnerTask) {
     const Scene scene = task_scene(json("[[0, 0, 0, 3, 1, 1], [0, 0, 2, 3, 1, 3], [0, 0, 1, 1, 1, 2], [2, 0, 1, 3, 1, 2]]"));
-    const Value data = domain_of(scene, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "1"}});
+    const Value data = domain_of(scene, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "1", {}, {}}});
     const Value surfaces = key(data, "surfaces");
     ASSERT_EQ(1u, items(surfaces).size());
     const Value group = items(surfaces).at(0);

@@ -319,7 +319,7 @@ ScheduleConstraints schedule_constraints(const LadderSchedule& schedule, const L
         for (const Box* box : touching) {
             const Num lo = sub((*box)[a], flt(kHalfWidth)), hi = add((*box)[a + 3], flt(kHalfWidth));
             if (!corridors.empty() && lo.value < corridors.back().hi.value) {
-                if (hi.value > corridors.back().hi.value) corridors.back().hi = hi;  // max(prior, hi)
+                if (hi.value > corridors.back().hi.value) corridors.back().hi = hi;
                 corridors.back().boxes.push_back(*box);
             } else {
                 corridors.push_back({lo, hi, {*box}});

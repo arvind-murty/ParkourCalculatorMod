@@ -51,17 +51,6 @@ double monotonic() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-double d(const Value& v) {
-    double out = 0.;
-    if (!numeric(v, out)) fail("expected a number");
-    return out;
-}
-
-Num any_num(const Value& v) {
-    if (auto* integer = std::get_if<std::int64_t>(&v.data)) return whole(*integer);
-    return flt(d(v));
-}
-
 template <class T>
 std::vector<T> joined(std::vector<T> a, const std::vector<T>& b) {
     a.insert(a.end(), b.begin(), b.end());
@@ -854,9 +843,14 @@ PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch) {
         checked.reason = "vertical_schedule_mismatch";
         return checked;
     }
-    const FilterVerdict& verdict =
-        checked.verdict.emplace(o_.candidate_filter ? o_.candidate_filter(best.plan, best.candidate, vertical)
-                                                    : FilterVerdict{true});
+    const auto accept_all = [](const Plan&, const Candidate&, const VerticalCheck&) {
+        FilterVerdict out;
+        out.accepted = true;
+        return out;
+    };
+    const FilterVerdict& verdict = checked.verdict.emplace(
+        o_.candidate_filter ? o_.candidate_filter(best.plan, best.candidate, vertical)
+                            : accept_all(best.plan, best.candidate, vertical));
     if (!verdict.accepted) {
         checked.reason = verdict.reason && verdict.reason->value ? *verdict.reason->value : "candidate_filter";
         return checked;
@@ -1059,8 +1053,8 @@ void RepairLoop::grow(const SceneCheck& collision) {
 }
 
 std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& record, double seconds) {
-    // ConstraintVariants.for_plan: the same builder for a fixed-allocation collision repair, its inputs rebuilt from
-    // the record (completed numerical requests and the generation cursor are not).
+    // Same builder for a fixed-allocation collision repair, its inputs rebuilt from the record (completed numerical
+    // requests and the generation cursor are not).
     const Route& typed_route = record.route;
     const Plan& typed_plan = record.plan;
     const VerticalCheck& vertical = record.vertical;
@@ -1158,7 +1152,7 @@ SolveResult RepairLoop::run() {
         if (resume->in_flight.value) all.push_back(*resume->in_flight.value);
         // Unresolved branches are infeasible: a log, never retried (user, 2026-11-23).
         unresolved_.insert(unresolved_.end(), resume->unresolved.begin(), resume->unresolved.end());
-        // max(scores, 0.) + 1, keeping the first maximal value.
+        // Floor at max(scores, 0) + 1, keeping the first maximal value.
         Num floor = pending == 0 ? flt(0.) : all[0].score;
         for (std::size_t i = 0; i < pending; ++i) floor = num_max(floor, all[i].score);
         if (pending != 0) floor = num_max(floor, flt(0.));
@@ -1181,7 +1175,7 @@ SolveResult RepairLoop::run() {
         resumed_branches_ = static_cast<std::int64_t>(queue_.size());
         advance_all();
     }
-    auto min_score_less_one = [&] {  // min(queued scores, 0.) - 1, over the heap's list order
+    auto min_score_less_one = [&] {  // min(queued scores, 0) - 1 over the heap order
         Num m = flt(0.);
         bool first = true;
         for (const auto& e : queue_) {
@@ -1193,7 +1187,7 @@ SolveResult RepairLoop::run() {
     };
     const Yaw route_yaw{route_.warm_yaw};
     if (!exact_resume_ && !source_)
-        offer(RepairBranch{min_score_less_one(), {}, route_yaw}, nullptr);
+        offer(RepairBranch{min_score_less_one(), {}, route_yaw, {}, {}, {}}, nullptr);
 
     if (exact_resume_) {
         best_result_ = resume->accepted_result.value;
@@ -1213,7 +1207,7 @@ SolveResult RepairLoop::run() {
             best_result_.reset();
             best_branch_.reset();
             seen_.erase(branch_key({}));
-            offer(RepairBranch{whole(-1), {}, route_yaw}, nullptr);
+            offer(RepairBranch{whole(-1), {}, route_yaw, {}, {}, {}}, nullptr);
         }
     }
 
@@ -1262,7 +1256,7 @@ SolveResult RepairLoop::run() {
                 if (state && !state->uncertain_interactions.empty()) {
                     const RepairSource& r = record.record;
                     RepairBranch unknown{r.score, r.rows, Yaw{r.candidate.yaw}, r.meta.value,
-                                         "uncertain_interactions"};
+                                         "uncertain_interactions", {}};
                     const std::string key = branch_key(unknown.rows);
                     if (std::none_of(unresolved_.begin(), unresolved_.end(), [&](const RepairBranch& b) {
                             return branch_key(b.rows) == key;
@@ -1302,7 +1296,7 @@ SolveResult RepairLoop::run() {
             const std::string source_key = branch_key(r.rows);
             const BranchMeta meta = variant_meta(v, digest(array({text(source_key), text(v.family)})));
             const Num score = add(r.score, mul(whole(v.score), flt(1e-9)));
-            arrive(RepairBranch{score, joined_rows(r.rows, converted), Yaw{r.candidate.yaw}, meta},
+            arrive(RepairBranch{score, joined_rows(r.rows, converted), Yaw{r.candidate.yaw}, meta, {}, {}},
                    selected, Nullable<std::string>{source_key});
             continue;
         }
@@ -1322,7 +1316,7 @@ SolveResult RepairLoop::run() {
                 generated_.insert(branch_key(v.rows));
                 const bool reference = reference_yaw_.value && !reference_yaw_.value->empty();
                 arrive(RepairBranch{min_score_less_one(), v.rows,
-                                    reference ? reference_yaw_ : route_yaw, variant_meta(v, v.family)},
+                                    reference ? reference_yaw_ : route_yaw, variant_meta(v, v.family), {}, {}},
                        v.selected_passages, {});
             }
             if (queue_.empty()) continue;
@@ -1526,7 +1520,7 @@ SolveResult RepairLoop::run() {
                 attempts_.back().termination = *checked->reason;
                 if (checked->verdict && checked->verdict->alternatives)
                     for (const std::vector<ConstraintRow>& extra : *checked->verdict->alternatives)
-                        offer(RepairBranch{add(score, whole(1)), joined_rows(rows, extra), proposal_yaw, meta},
+                        offer(RepairBranch{add(score, whole(1)), joined_rows(rows, extra), proposal_yaw, meta, {}, {}},
                               nullptr);
                 continue;
             }
@@ -1547,7 +1541,7 @@ SolveResult RepairLoop::run() {
                     // Save construction inputs before any interruptible preparation: the shared builder assigns all
                     // applicable boxes jointly.
                     RepairSource record{branch, best.plan, checked->vertical.value(), best.candidate, score, rows,
-                                        {meta}};
+                                        {meta}, nullptr};
                     repair_sources_.push_back({std::move(record), nullptr});
                     continue;
                 }
@@ -1595,7 +1589,7 @@ SolveResult RepairLoop::run() {
         const double x = position[0].value, z = position[1].value;
         for (const auto& row : avoid_contact_rows(c.leg, c.offset, c.reason, c.block.id, c.region, x, z)) {
             const double delta = std::fabs(position[row.mode == ConstraintMode::x ? 0 : 1].value - row.rhs.value);
-            offer(RepairBranch{add(score, flt(delta)), joined_rows(rows, {row}), proposal_yaw, meta},
+            offer(RepairBranch{add(score, flt(delta)), joined_rows(rows, {row}), proposal_yaw, meta, {}, {}},
                   nullptr);
         }
     }

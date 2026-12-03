@@ -78,7 +78,7 @@ struct DiskProblem::Solver {
 
 namespace {
 
-// _cost: the minimized cost vector, the world offset and the sign recovering the score (cost@x is sign*(score-offset)).
+// Minimized cost vector, world offset and sign recovering the score (cost * x = sign * (score - offset)).
 struct Cost {
     std::vector<double> cost;
     double offset = 0., sign = 0.;
@@ -385,7 +385,7 @@ DiskDeficits disk_deficits(const Model& model, const Controls& controls) {
         double value = 0.;
         if (m > 0) {
             const double gap = m - std::hypot(controls[t][0], controls[t][1]);
-            value = (gap > 0. ? gap : 0.) / m;  // max(0., gap) keeps 0. unless gap is larger
+            value = (gap > 0. ? gap : 0.) / m;  // keep 0 unless gap is positive
         }
         out.values.push_back(value);
     }
@@ -426,7 +426,7 @@ DecidedCache& decided() {
     return cache;
 }
 
-// _attempt: one run, its verdict and its built problem (null after an exception).
+// One run, its verdict and its built problem (null after an exception).
 std::pair<DiskDecision, std::shared_ptr<DiskProblem>> attempt(const DiskSpec& content, double time_limit,
                                                               unsigned max_iter, const std::vector<DiskCut>& cuts,
                                                               const std::optional<DiskLevel>& level) {
@@ -498,7 +498,7 @@ namespace {
 std::optional<DiskScreen> screen(const std::optional<DiskSpec>& content, const DiskLimits& limits) {
     if (!content || (content->rows.empty() && content->contacts.empty())) return std::nullopt;
     const DiskDecision result = disk_cached_solve(*content, limits.retry_cap, "screen", limits);
-    DiskScreen checked{result.outcome, result.status};
+    DiskScreen checked{result.outcome, result.status, std::nullopt};
     if (result.outcome == DiskOutcome::infeasible) {
         checked.proof.emplace();
         checked.proof->status = result.status;
@@ -543,8 +543,8 @@ namespace {
 
 bool feasible(const NumericalResult& result) { return result.status == NumericalStatus::feasible; }
 
-// RelaxedDispatch.confirm: answer an alarmed request with the post-alarm pipeline (no IPOPT), or re-solve it with
-// IPOPT; the outcome governs it.
+// Answer an alarmed request with the post-alarm pipeline (no IPOPT), or re-solve it with IPOPT; the outcome governs
+// it.
 NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candidate, const DiskRecord& relaxed,
                         double seconds, const std::function<void(const Candidate&)>& on_incumbent,
                         const RelaxedServices& services) {
@@ -581,8 +581,11 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
             (result.status == NumericalStatus::unknown && result.termination == "worker_finished"))
             services.remember("confirmation", key, result);
     }
-    Confirmation confirmation{relaxed.peak_relative_deficit.value(), relaxed.peak_tick.value(), cached,
-                              relaxed_candidate.objective};
+    Confirmation confirmation;
+    confirmation.peak = relaxed.peak_relative_deficit.value();
+    confirmation.tick = relaxed.peak_tick.value();
+    confirmation.cached = cached;
+    confirmation.disk_objective = relaxed_candidate.objective;
     if (feasible(result)) {
         const Num& ipopt_objective = result.candidate.value->objective;
         const double sense = problem.objective.sense == ObjectiveSense::maximize ? 1 : -1;
@@ -598,13 +601,13 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
     return result;
 }
 
-// _full_strength: the relaxed point itself when it is full strength, else the post-alarm pipeline's answer, then one
+// Use the relaxed point itself when it is full strength, else the post-alarm pipeline's answer, then one
 // IPOPT polish from the answer's exact facings (the SEED_TILT turn moves validated points out of IPOPT's tolerance),
 // keeping the better; without an answer or a sector certificate, IPOPT from the turned disk facings
 // (research/post-alarm/README.md#full-strength-acceptance-and-frame-end-re-solves).
 NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_point, const DiskRecord& relaxed,
                               double started, double seconds, const RelaxedServices& services) {
-    FrameEndRecord record{PostAlarmMethod::direct};
+    FrameEndRecord record;
     std::optional<Candidate> answer;
     std::string termination = "disk_finished";
     const Controls controls = controls_of(relaxed_point.controls.value());
@@ -650,8 +653,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
     return result;
 }
 
-// RelaxedDispatch._frame_end: full_strength's answer for a validated relaxed point, cached when decided like a
-// confirmation.
+// Cache and return full_strength's answer for a validated relaxed point, like a confirmation.
 NumericalResult frame_end(const Problem& problem, const Candidate& relaxed_candidate, const DiskRecord& relaxed,
                           double started, double seconds, const std::function<void(const Candidate&)>& on_incumbent,
                           const RelaxedServices& services) {
@@ -692,7 +694,11 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     const DiskDecision solved = services.candidate_solve
                                     ? services.candidate_solve(*content, seconds)
                                     : disk_cached_solve(*content, seconds, "candidate", services.limits);
-    DiskRecord relaxed{solved.status, solved.outcome, solved.iterations, solved.cached.value()};
+    DiskRecord relaxed;
+    relaxed.status = solved.status;
+    relaxed.outcome = solved.outcome;
+    relaxed.iterations = solved.iterations;
+    relaxed.cached = solved.cached.value();
     const std::string& solver_status = solved.status;
     if (solved.outcome == DiskOutcome::infeasible)
         return decided_result(problem, started, NumericalStatus::unknown, std::nullopt, "disk_finished", solver_status,

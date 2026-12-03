@@ -331,7 +331,7 @@ TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
 }
 
 TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElseTheSuppliedOne) {
-    const Objective supplied{Axis::z, ObjectiveSense::minimize};
+    const Objective supplied{Axis::z, ObjectiveSense::minimize, std::nullopt};
     Object request = fields(disk_model(1.6));
     const Value run = json(R"({"version": 1, "base": [0.0, 0.0], "yaw": [0.0, 0.0],
                                "objective": {"tick": 1, "axis": "X", "sense": "MAX"},

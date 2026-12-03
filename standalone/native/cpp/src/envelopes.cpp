@@ -52,7 +52,7 @@ const SpaceBox& phase_of(const PhaseBoxes& boxes, MovementPhase phase) {
 }
 
 ReachContradiction reason(std::int64_t state, int axis, const char* why) {
-    return {state, axis, std::nullopt, why};
+    return {state, axis, std::nullopt, why, {}, {}};
 }
 
 }  // namespace
@@ -236,10 +236,13 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
 ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine,
                                       const Objective* objective) {
     const auto ruled_out = [](std::string reason) {
-        ReachVerdict out{true, std::move(reason)};
+        ReachVerdict out;
+        out.ruled_out = true;
+        out.reason = std::move(reason);
         return out;
     };
-    const ReachVerdict not_ruled_out{false, "not_ruled_out"};
+    ReachVerdict not_ruled_out;
+    not_ruled_out.reason = "not_ruled_out";
     if (envelopes.contradiction.value) return contradiction_verdict(*envelopes.contradiction.value);
     if (!interaction.alternatives.empty()) {
         std::vector<ReachVerdict> results;
@@ -353,7 +356,9 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
 }
 
 ReachVerdict contradiction_verdict(const ReachContradiction& contradiction) {
-    ReachVerdict out{true, contradiction.reason};
+    ReachVerdict out;
+    out.ruled_out = true;
+    out.reason = contradiction.reason;
     out.state = contradiction.state;
     out.previous_state = contradiction.previous_state;
     if (contradiction.axis) out.axis = *contradiction.axis;

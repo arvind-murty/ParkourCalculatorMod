@@ -86,7 +86,7 @@ struct VariantInputs {
     std::optional<Objective> objective;
     std::optional<std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>>> segment_solids;  // sorted by begin
     std::int64_t settled = 0;
-    // Raises to interrupt (cancel event, budget, deadline): ConstraintVariants.check.
+    // Throws to interrupt (cancel event, budget, deadline).
     std::function<void()> check;
     // Tests only, unset in production: sees each prepared item next() passes to option(), before the call.
     std::function<void(const VariantItem& item)> observe_option;
@@ -121,12 +121,12 @@ public:
     const SceneGeometry& geometry() const { return *geometry_; }
     const VariantProfile& profile() const { return inputs_.profile; }
     State& mutable_state() { return *state_; }
-    const Envelopes& envelopes() const { return inputs_.envelopes; }  // ConstraintVariants.envelopes, for the C++ tests
+    const Envelopes& envelopes() const { return inputs_.envelopes; }  // public for tests
     const VariantInputs& inputs() const { return inputs_; }       // the constructor's inputs, for the C++ tests
-    // ConstraintVariants.analyze(rows); public for the C++ tests
+    // Public for tests.
     std::shared_ptr<const ConditionedEnvelopes> analyze(const std::vector<ConstraintRow>& rows);
-    VariantItem prepare_item(VariantItem item);  // ConstraintVariants.prepare_item(item); public for the C++ tests
-    // ConstraintVariants.option(item, cursor); public for the C++ tests
+    VariantItem prepare_item(VariantItem item);  // public for tests
+    // Public for tests.
     std::optional<VariantOption> option(const VariantItem& item, VariantCursor& cursor);
 
 private:

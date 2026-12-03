@@ -153,7 +153,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     } else {
         Route route = prepared->route;
         if (solve.objective) {
-            route.objective = {Axis::x, ObjectiveSense::maximize};
+            route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
             route.guide_objective = solve.objective;
         }
         EvaluateHooks evaluate = solve.hooks;
@@ -176,9 +176,10 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         hooks.settle(result_repair);
     }
     const std::optional<RouteBest>& best = result.best.value;
-    NodeFeasibility query = result.node_feasibility
-                                ? *result.node_feasibility
-                                : NodeFeasibility{{}, best ? NodeStatus::feasible : NodeStatus::suspended, identity};
+    NodeFeasibility query =
+        result.node_feasibility
+            ? *result.node_feasibility
+            : NodeFeasibility{{}, best ? NodeStatus::feasible : NodeStatus::suspended, identity, {}, {}, {}};
     const RepairState no_repair;
     const RepairState& repair = result_repair ? *result_repair : no_repair;
     const std::shared_ptr<const ConstraintVariants::State>& generation = repair.constraint_generation;
@@ -279,7 +280,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     std::optional<Recovery> recovery;
     if (program.notes.restored_run && program.notes.restored_run->frame == options.frame &&
         (status == NodeStatus::oracle_rejected || status == NodeStatus::exhausted))
-        recovery = Recovery{RecoveryReason::restored_internal_preparation_failed, identity, query.model};
+        recovery = Recovery{RecoveryReason::restored_internal_preparation_failed, identity, query.model, {}, {}};
     const Nullable<std::string> parent = program.notes.decision_parent.value_or(Nullable<std::string>{});
     NodeEntry record{status, parent, std::nullopt, query, depth, program.notes.last_solved_depth.value_or(0), program,
                      std::nullopt, side_outcome};

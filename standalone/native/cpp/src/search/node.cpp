@@ -274,7 +274,7 @@ SameFaceFit same_face_fit(const std::vector<Num>& point, const std::vector<Num>&
         radius += move;
         speed = frictions[t].value * move;
     }
-    return {flt(room), flt(radius), room > kSameFaceFitFactor * radius};
+    return {flt(room), flt(radius), room > kSameFaceFitFactor * radius, {}, {}};
 }
 
 bool NodeSearch::admitted(const Program& program) const { return !refusal(program); }
@@ -368,7 +368,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
 }
 
 FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::optional<ExclusionScope> scope) {
-    return {digest(text(program_physics_key(program))), program.profile.duration, scope, std::move(proof)};
+    return {digest(text(program_physics_key(program))), program.profile.duration, scope, std::move(proof), {}};
 }
 
 struct Composed {  // a propose_choices proposal
@@ -469,11 +469,15 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
     }
     if (!proposal.owned || !entry_possible(proposal.owned->profile, initial_bounds)) {
         out.outcome = CheckedOutcome::rejected;
-        out.proof = ProgramProof{proposal.owned ? "entry_impossible" : "no_program"};
+        ProgramProof proof;
+        proof.reason = proposal.owned ? "entry_impossible" : "no_program";
+        out.proof = std::move(proof);
     } else if (std::optional<ExclusionProof> refused = search.ineligibility(*proposal.owned, effects)) {
         out.policy_rejections = 1;
+        ProgramProof refused_proof;
+        refused_proof.reason = "search_policy";
         out.exclusions.push_back({digest(text(program_search_key(*proposal.owned))), proposal.owned->profile.duration,
-                                  std::nullopt, ProgramProof{"search_policy"}});
+                                  std::nullopt, std::move(refused_proof), {}});
         out.outcome = CheckedOutcome::rejected;
         out.proof = std::move(*refused);
     } else {
@@ -571,8 +575,8 @@ std::optional<FaceOption> launch_face(const NodeSearch& search, const Program& d
     return best;
 }
 
-// landings_of(child, decision): {face: program} of an accepted child's earliest landing on each face, in order found.
-// A grounded child's is its own; an airborne one's are its own proposals' (screened, effects into `effects`).
+// Earliest landing on each face, in order found: grounded uses the child, airborne screens its proposals into
+// `effects`.
 std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
     const NodeSearch& search, const Program& child, const Program& decision, const std::vector<std::string>& supports,
     std::int64_t settings_max_inputs, const std::array<double, 4>& initial_bounds, const std::set<std::string>& seen,
@@ -727,7 +731,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                 ProposalRecord::Ordinary found{std::move(targets), {}, {}, std::move(fit)};
                 if (lands)  // the expansion's landings on other faces than the decision's
                     for (const auto& [owner, ticks] : landed)
-                        if (owner && !(own_face && *owner == *own_face)) found.landings.push_back({ticks, *owner});
+                        if (owner && !(own_face && *owner == *own_face))
+                            found.landings.push_back({ticks, *owner, std::nullopt});
                 for (const auto& l : landed)
                     if (!found.landed.value || l.second < *found.landed.value) found.landed.value = l.second;
                 record.ordinary = std::move(found);
@@ -784,7 +789,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
             if (keep(n)) out.push_back(tops.at(n).value);
         return out;
     };
-    // jumps(launch, top): (kind, name) -> A, in first-added order
+    // Jump (kind, name) -> airtime A, in first-added order.
     std::vector<std::pair<std::pair<std::string, std::string>, std::int64_t>> found;
     auto add_jump = [&](std::string kind, std::string name, std::optional<std::int64_t> airtime) {
         if (!airtime) return;
@@ -798,7 +803,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
     const FaceTable& kinds = gate.reachable_faces(launch);
     const std::vector<double> landing_tops = heights_of(kinds.landing, [](const std::string&) { return true; });
     const Trace trace = replay(rest(top), 200, true, {}, {}, threshold);
-    // case_profile(top, u, a case at input 0)'s duration: the ticks a jump with `contact` takes to land on height u.
+    // Ticks a jump with `contact` at input 0 takes to land on height u.
     auto case_airtime = [&](VerticalContact contact, const Num& u) -> std::optional<std::int64_t> {
         contact.state = 1;
         contact.direction = -1;
@@ -846,7 +851,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
         }
         const Num clearance = sub(option.plane, top);
         if (0 <= clearance.value && clearance.value < f32(.42)) {
-            // case_profile(top, u, grind at input 0): the duration of a grind landing on each top
+            // Duration of a grind landing on each top at input 0.
             std::optional<std::int64_t> best;
             for (const auto& [name, u] : tops) {
                 if (!kinds.landing.count(name)) continue;
@@ -859,8 +864,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
             add_jump("grind", names, best);
         }
     }
-    // corner_airtime(name, t): the fastest corner jump cancel past a convex corner of block `name` onto a ledge at or
-    // below the feet: case_profile(top, ledge, the cancel at input 0)'s duration.
+    // Fastest corner jump cancel past a convex corner of block `name` onto a ledge at or below the feet.
     auto corner_airtime = [&](const std::string& name) {
         GenerationContext context;
         context.gate = &gate;
@@ -971,7 +975,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
     // `role` and `level` (the run-tick bases below the item) describe the check for the search records: `base` for a
     // run-tick base, `move` for an entry's move, `scan` for a scanned landing.
     auto check_item = [&](Item& item, MinimumRunRole role, std::size_t level,
-                          const AdvantageousEntry* entry = nullptr) -> Item& {  // check(item)
+                          const AdvantageousEntry* entry = nullptr) -> Item& {
         if (!item.checked) {
             const Checked c = check(search, item.proposal, initial_bounds, seen, &queued_ids, out.effects);
             out.exclusions.push_back({c.exclusions, c.screened, c.policy_rejections});
@@ -1109,7 +1113,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
     auto record = [&](const std::string& key, Nullable<std::int64_t> airtime, Nullable<std::int64_t> k,
                       Nullable<std::int64_t> total, Nullable<std::int64_t> limit, std::int64_t lower,
                       std::int64_t number, MinimumRunOutcome outcome, std::vector<Nullable<std::string>> nodes = {}) {
-        out.log.push_back({node, key, k, total, airtime, limit, lower, number, outcome, std::move(nodes)});
+        out.log.push_back({node, key, k, total, airtime, limit, lower, number, outcome, std::move(nodes), {}, {}});
     };
     struct Reserve {
         MinimumRunSearch search;

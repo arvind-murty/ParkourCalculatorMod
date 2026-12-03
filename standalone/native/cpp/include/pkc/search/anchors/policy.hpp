@@ -139,15 +139,15 @@ class AnchorScene {
 public:
     explicit AnchorScene(Scene scene);
 
-    std::string owner(const std::string& block) const;                // owner(scene, block)
-    std::optional<std::string> face(const std::vector<Box>& boxes) const;  // face_namer(scene)(boxes)
+    std::string owner(const std::string& block) const;
+    std::optional<std::string> face(const std::vector<Box>& boxes) const;
     std::string support_face(const std::string& support) const;
     std::vector<Visit> visits(const Program& program) const;
     std::optional<Visit> launch(const Program& program, std::optional<std::int64_t> begin = std::nullopt,
                                 std::optional<std::int64_t> end = std::nullopt) const;
     std::vector<Visit> feet_touches(const Program& program) const;
     VisitState visit_state(const Program& program) const;
-    // audit(scene, program, anchors, reached=reached)
+    // Audit program visits against expected anchors and optional reached index.
     Audit audit(const Program& program, const std::vector<std::string>& anchors,
                 std::optional<std::int64_t> reached = std::nullopt) const;
     std::string next_anchor(const Program& program, const std::vector<std::string>& anchors,

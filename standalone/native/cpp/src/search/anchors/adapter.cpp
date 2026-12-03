@@ -16,7 +16,9 @@ namespace pkc {
 namespace {
 
 FilterVerdict audit_verdict(const Audit& a) {  // a failed audit's verdict
-    FilterVerdict verdict{!a.reason, Nullable<std::string>{a.reason}};
+    FilterVerdict verdict;
+    verdict.accepted = !a.reason;
+    verdict.reason = Nullable<std::string>{a.reason};
     verdict.visits = VerdictVisits{1, Nullable<std::string>{a.visits.current}, a.visits.departed, a.visits.valid};
     verdict.reached = a.reached;
     verdict.ticks = a.ticks;
@@ -26,7 +28,8 @@ FilterVerdict audit_verdict(const Audit& a) {  // a failed audit's verdict
 
 // An accepted verdict on the required events.
 FilterVerdict events_verdict(bool required, bool task, const char* validation) {
-    FilterVerdict verdict{true};
+    FilterVerdict verdict;
+    verdict.accepted = true;
     verdict.required_events_satisfied = required;
     verdict.task_satisfied = task;
     verdict.validation = validation;
@@ -156,7 +159,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
             return verdict;
         };
     }
-    // EventGuideAdapter.candidate: the program's support episodes are the same for every candidate of the solve.
+    // The program's support episodes are the same for every candidate of the solve.
     const std::vector<std::string> names = request.goal.landing_blocks();
     std::vector<std::string> target_owners;
     std::vector<std::int64_t> solids;
@@ -211,7 +214,9 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
             }
         }
         required_event_rejections_ += !required;
-        FilterVerdict verdict{required, Nullable<std::string>{}};
+        FilterVerdict verdict;
+        verdict.accepted = required;
+        verdict.reason = Nullable<std::string>{};
         if (!required) verdict.reason->value = "required_event_not_observed";
         verdict.required_events_satisfied = required;
         verdict.task_satisfied = required && terminal;

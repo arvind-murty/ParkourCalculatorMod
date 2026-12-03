@@ -13,7 +13,7 @@
 
 namespace pkc {
 
-// AnchorAdapter.program_allowed(program) for the view's anchors, cursor (groupEnd, anchorIndex) and task block.
+// Anchor filter for the view's anchors, cursor (group_end, anchor_index) and task block.
 bool program_allowed(const AnchorScene& scene, const std::vector<std::string>& anchors, std::int64_t group_end,
                      std::int64_t anchor_index, const std::string& task_block, const Program& program);
 // The anchor adapter's feetAllowed for the view's anchors, group end and task block: false for the

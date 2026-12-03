@@ -119,10 +119,8 @@ void append_all(std::vector<T>& into, const std::vector<T>& from, std::size_t sk
     into.insert(into.end(), from.begin() + static_cast<std::ptrdiff_t>(skip), from.end());
 }
 
-// _extend: trace only the new ticks from the parent's end state.
-// _rebuild for a program's first append, which has no trace to extend: the tail is
-// traced whole from the initial state (equal to an empty program's boundary
-// state), and _rebuild runs compile_units only with ladder events.
+// Initial append has no prior trace to extend: trace the tail whole from the initial state (equal to an empty
+// program's boundary state); ladder compilation runs only with ladder events.
 std::optional<std::pair<Profile, Trace>> first_append(const Program& program, const MovementChoice& choice) {
     const Profile &old = program.profile, &tail = choice.profile;
     const std::int64_t size = tail.duration;
@@ -179,16 +177,16 @@ ShiftedProfileParts shifted_parts(const Profile& old, const Profile& tail, std::
     return out;
 }
 
-// _rebuild for appends with ladder events or ladder ticks: the whole program is traced again, ladder events are
-// shifted and re-checked (_events), units are rebuilt around them and ceilings are owned again.
+// Rebuild for appends with ladder events or ladder ticks: the whole program is traced again, ladder events are
+// shifted and re-checked (fit_events), units are rebuilt around them and ceilings are owned again.
 struct LadderBuilt {
     Profile profile;
     Trace trace;
     std::vector<LadderEvent> events;
 };
 
-// _events: each event's schedule fitted to the whole trace, its constraints ending where the next event in its region
-// starts; false when an event leaves its region or its exit, or its units do not hold.
+// Fit each event's schedule to the whole trace, with constraints ending where the next event in its region
+// starts; returns false when an event leaves its region or exit, or its units do not hold.
 bool fit_events(std::vector<LadderEvent>& events, const Trace& trace) {
     const std::int64_t n = trace.ticks;
     const std::vector<Num>& positions = trace.position;
@@ -226,7 +224,7 @@ bool fit_events(std::vector<LadderEvent>& events, const Trace& trace) {
     return true;
 }
 
-LadderEvent shift_event(LadderEvent event, std::int64_t offset) {  // _shift_event
+LadderEvent shift_event(LadderEvent event, std::int64_t offset) {
     LadderSchedule& s = event.schedule;
     s.constraint_start = offset;
     s.entry_state += offset;
@@ -451,7 +449,7 @@ std::string unhex(const std::string& text) {
 
 std::string raw(const std::array<std::uint8_t, 32>& bytes) { return std::string(bytes.begin(), bytes.end()); }
 
-// _chain: sha256 chain over states start..through, resumed from anchor = [state, hex]
+// SHA-256 chain over states start..through, resumed from anchor (state, hex)
 // when given; returns the raw hashes at through-1 and through.
 std::pair<std::string, std::string> chain(const Profile& profile, std::int64_t through, const ChainAnchor* anchor) {
     static const std::string kSeed = raw(sha256("pkc-program-v1"));

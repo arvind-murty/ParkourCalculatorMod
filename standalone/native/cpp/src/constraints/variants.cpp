@@ -295,7 +295,7 @@ std::shared_ptr<const ConditionedEnvelopes> ConstraintVariants::analyze(const st
 
 void ConstraintVariants::excluded(const std::vector<ConstraintRow>& rows, const ReachVerdict& proof,
                                   const std::int64_t* item, const VariantOption* option) {
-    ScreenExclusion entry{digest(to_value(rows)), proof};
+    ScreenExclusion entry{digest(to_value(rows)), proof, {}, {}, {}};
     if (option) {
         entry.item = *item;
         entry.option_rows = option->rows;

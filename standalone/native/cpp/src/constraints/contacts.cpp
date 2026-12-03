@@ -28,7 +28,7 @@ bool ruled_out(const Envelopes& envelopes, const Box& solid, std::int64_t tick,
 
 Region bounding(const std::vector<Region>& rs) {
     Region out = rs[0];
-    for (const Region& r : rs) {  // min()/max() keep the first of equal values
+    for (const Region& r : rs) {  // keep the first of equal values
         if (r[0].value < out[0].value) out[0] = r[0];
         if (r[1].value < out[1].value) out[1] = r[1];
         if (r[2].value > out[2].value) out[2] = r[2];
@@ -129,8 +129,7 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
                                   event.movement_case == MovementCase::slab_boost) &&
                                  has_solid(event.boxes, solid_of(block));
             if (selected_step) continue;
-            VerticalContactRow row{1, -1, block.top};
-            row.step = true;
+            VerticalContactRow row{1, -1, block.top, true, {}, {}, {}, {}};
             const bool stair_fails = vertical_step({row}, jumps, profile.sneak, threshold, 0, profile.position.at(0),
                                                    profile.velocity.at(0), false, true, 0)
                                          .failed;

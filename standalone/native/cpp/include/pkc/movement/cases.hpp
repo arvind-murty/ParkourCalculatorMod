@@ -26,8 +26,8 @@ std::vector<ConstraintRow> corner_rows(const Box& box, std::int64_t first, std::
 std::vector<std::pair<std::vector<ConstraintRow>, std::vector<RegionChoice>>> top_choices(
     const GenerationContext& context, const FaceOption& face, const std::string& owner, std::int64_t state,
     const std::string& name, bool jumping);
-// ceiling_clearances(context, feet, top, jumping=...): row sets keeping a step's, slab boost's or corner jump cancel's
-// take-off from `feet` out from under every low ceiling below `top` (one outside row per exposed side per ceiling).
+// Row sets keeping a step's, slab boost's or corner jump cancel's take-off from `feet` out from under every low
+// ceiling below `top` (one outside row per exposed side per ceiling).
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
                                                            bool jumping);
 // corner_ledges(scene, box, x_direction, z_escape, feet, boxes): the planes, ascending, of the top faces at or below

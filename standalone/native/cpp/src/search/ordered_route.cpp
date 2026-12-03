@@ -53,7 +53,7 @@ std::vector<Num> objective_seed(const Problem& problem) {
         const Num yaw = yaws[t];
         const double difference = target - bases[t].value - radians(yaw.value);
         const double turn = degrees(std::atan2(std::sin(difference), std::cos(difference)));
-        // max(-10, min(10, turn)) keeps the integer bound on ties.
+        // Keep the integer bound on ties.
         const Num offset = num_max(whole(-10), num_min(whole(10), flt(turn)));
         seed.push_back(add(yaw, std::fabs(offset.value) > 1e-3 ? offset : whole(5)));
     }
@@ -81,7 +81,6 @@ void derive_footprints(Route& route, const SolveHooks& hooks, double seconds) {
 
 }  // namespace
 
-// search_allocations(route, evaluate, ...).
 SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate, double seconds, bool improve,
                               bool rank_equal_cost, const SolveHooks& hooks) {
     if (seconds <= 0) fail("Search seconds must be positive");
@@ -167,9 +166,15 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                         rank_equal_cost && best && cost == best->cost &&
                         (sense == ObjectiveSense::maximize ? 1 : -1) *
                                 (result.candidate->objective.value - best->candidate.objective.value) > 0;
-                    if (!best || cost < best->cost || better_objective)
-                        best = RouteBest{allocation, cost, *result.candidate,
-                                         Nullable<std::string>{result.attempt.problem_hash}, *result.plan};
+                    if (!best || cost < best->cost || better_objective) {
+                        RouteBest found;
+                        found.allocation = allocation;
+                        found.cost = cost;
+                        found.candidate = *result.candidate;
+                        found.problem_hash = Nullable<std::string>{result.attempt.problem_hash};
+                        found.plan = *result.plan;
+                        best = std::move(found);
+                    }
                     if (!rank_equal_cost && (!improve || cost == sum(minima))) {
                         stopped = improve ? "lower_bound_reached" : "first_feasible";
                         return;
@@ -314,9 +319,15 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 if (!search.on_candidate || stage != ScheduleStage::jump || allocation.size() != legs) return;
                 auto checked = checked_candidate(problem, candidate, nullptr);
                 if (!checked) return;
-                search.on_candidate(RouteBest{allocation, sum(allocation), std::move(*checked),
-                                              Nullable<std::string>{fingerprint(problem)}, scheduled,
-                                              sum(allocation) + step_kinds(route), route});
+                RouteBest found;
+                found.allocation = allocation;
+                found.cost = sum(allocation);
+                found.candidate = std::move(*checked);
+                found.problem_hash = Nullable<std::string>{fingerprint(problem)};
+                found.plan = scheduled;
+                found.ground_run_ticks = sum(allocation) + step_kinds(route);
+                found.route = route;
+                search.on_candidate(std::move(found));
             };
             std::vector<NumericalDiagnostic> diagnostics;
             auto logged = [&](AttemptStatus status, std::optional<Candidate> candidate = std::nullopt,

@@ -796,7 +796,9 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
         std::vector<std::string> owners;
         gate.answer_query = [&owners](const GateLabel& label, bool) -> std::optional<ReachVerdict> {
             owners.push_back(label.owner);
-            return ReachVerdict{false};
+            ReachVerdict out;
+            out.ruled_out = false;
+            return out;
         };
         GenerationContext c = context(program, gate);
         c.max_inputs = 20;

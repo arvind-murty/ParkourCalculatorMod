@@ -89,9 +89,9 @@ struct DiskDecision {
 // 'limit' or 'infeasible'. Exposed for the tests, which cannot make Clarabel return a chosen status.
 DiskOutcome disk_outcome(const std::string& status, bool finite);
 
-// _build: a spec's Clarabel problem, built and set up but not solved, with the cut and level rows. `run` (_run) solves
-// it and decodes its verdict: a feasible point is 'feasible', a time or iteration limit 'limit', every other status
-// 'infeasible'. `update_q` replaces the linear cost for another solve. Malformed content throws std::invalid_argument.
+// A spec's Clarabel problem, built and set up with the cut and level rows. `run` solves it and decodes its verdict:
+// feasible, limit (time or iteration limit), or infeasible for every other status. `update_q` replaces the linear
+// cost for another solve. Malformed content throws std::invalid_argument.
 class DiskProblem {
 public:
     DiskProblem(const DiskSpec& content, double time_limit, unsigned max_iter, const std::vector<DiskCut>& cuts = {},
@@ -125,8 +125,8 @@ struct DiskLimits {
     unsigned retry_max_iter = 500;
 };
 
-// decide(content, seconds, cuts, level): (verdict, built problem) from one run, a limit retried once with the retry
-// limits, a second limit infeasible. The built problem is null after an exception.
+// Verdict and built problem from one run; a limit retries once with retry limits, and a second limit is infeasible.
+// The built problem is null after an exception.
 std::pair<DiskDecision, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec& content, double seconds,
                                                                   const DiskLimits& limits,
                                                                   const std::vector<DiskCut>& cuts = {},
@@ -139,7 +139,7 @@ DiskDecision disk_cached_solve(const DiskSpec& content, double seconds, const st
 // Each kind's counters: cache hits, solved runs, retries and the solved runs' outcomes.
 using DiskStats = std::map<std::string, OrderedMap<std::int64_t>>;
 DiskStats disk_stats();
-void disk_clear_decided();  // clear_decided(): empties the decided cache (a change of work-only mode)
+void disk_clear_decided();  // empties the decided cache (a change of work-only mode)
 
 // The proof that no control inside the acceleration disks meets the rows.
 struct DiskRelaxationProof {

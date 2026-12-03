@@ -43,7 +43,7 @@ CaseEvent case_event(MovementCase movement_case, std::int64_t input, const Num& 
     return event;
 }
 
-bool fresh(std::set<std::string>& made, const Array& key) {  // _fresh
+bool fresh(std::set<std::string>& made, const Array& key) {
     return made.insert(dumps(array(key), true, false)).second;
 }
 
@@ -98,7 +98,7 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
 void flight_cases(const GenerationContext& context, bool jumping, const std::vector<Face>& faces, const Face& lower,
                   const std::vector<Box>& lower_boxes, const std::vector<ConstraintRow>& lower_rows,
                   const std::vector<RegionChoice>& lower_regions, std::int64_t landing, const Num& y_value,
-                  std::vector<MovementChoice>& out) {  // _open_flight_cases
+                  std::vector<MovementChoice>& out) {
     const double y = y_value.value;
     for (const Face& entry : faces) {  // named references, not structured bindings: the lambdas below capture them
         const FaceOption& higher = entry.face;
@@ -215,7 +215,7 @@ struct Found {
     std::optional<ConstraintRow> row;
 };
 
-bool satisfies(const ConstraintRow& row, const std::vector<Num>& point) {  // _satisfies
+bool satisfies(const ConstraintRow& row, const std::vector<Num>& point) {
     const double value = point.at(row.mode == ConstraintMode::x ? 0 : 1).value;
     return row.cmp == Comparison::less_equal ? value <= row.rhs.value : value >= row.rhs.value;
 }
@@ -403,7 +403,6 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
         }
     }
     if (!context.state.on_ground) return out;
-    // grind_options(context, feet, allowed)
     const Num feet = context.state.position;
     for (const auto& underside : undersides) {
         context.budget();

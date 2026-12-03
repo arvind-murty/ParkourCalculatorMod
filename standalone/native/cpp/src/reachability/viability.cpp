@@ -15,11 +15,22 @@ namespace pkc {
 Viability prefix_viability(const Scene& scene, const Program& program,
                            const std::vector<std::string>& required_contacts,
                            std::int64_t terminal_tick, const std::optional<std::vector<MovementType>>& enabled_types) {
-    const auto live = [](const char* reason) { return Viability{false, reason}; };
+    const auto live = [](const char* reason) {
+        Viability out;
+        out.dead = false;
+        out.reason = reason;
+        return out;
+    };
     if (required_contacts.empty()) return live("no_outstanding_contact_requirement");
     const ScalarState state = boundary_state(program);
     const std::int64_t remaining = terminal_tick - program.profile.duration;
-    if (remaining <= 0) return Viability{true, "mandatory_contacts_after_horizon", required_contacts};
+    if (remaining <= 0) {
+        Viability out;
+        out.dead = true;
+        out.reason = "mandatory_contacts_after_horizon";
+        out.remaining = required_contacts;
+        return out;
+    }
     const std::vector<MovementType> given = enabled_types && !enabled_types->empty()
                                                ? *enabled_types
                                                : std::vector<MovementType>{MovementType::normal, MovementType::stepping,
@@ -50,7 +61,7 @@ Viability prefix_viability(const Scene& scene, const Program& program,
     for (const Support& block : scene.blocks) {
         const Region& b = block.bounds;
         const Box top_face{b[0], block.top, b[2], b[1], block.top, b[3]};
-        FloorExclusion floor{block.id, block.top, remaining, highest};
+        FloorExclusion floor{block.id, block.top, remaining, highest, {}};
         for (std::int64_t t = 0; t < remaining; ++t) {
             ReachVerdict checked =
                 interaction_reachability(envelopes, Interaction{{}, {{t, MovementPhase::y, top_face, false}}, {}});
@@ -64,7 +75,10 @@ Viability prefix_viability(const Scene& scene, const Program& program,
         }
         excluded.push_back(std::move(floor));
     }
-    Viability out{true, "descending_without_any_first_floor_contact", required_contacts};
+    Viability out;
+    out.dead = true;
+    out.reason = "descending_without_any_first_floor_contact";
+    out.remaining = required_contacts;
     out.through = terminal_tick;
     out.enabled_types = std::vector<MovementType>(kinds.begin(), kinds.end());
     out.floor_exclusions = std::move(excluded);

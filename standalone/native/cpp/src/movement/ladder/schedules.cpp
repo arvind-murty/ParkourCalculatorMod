@@ -94,7 +94,7 @@ struct MaskItem {
     std::optional<std::string> rejection;
 };
 
-// _mask_work(skeleton, config): the vertical traces of each sneak prefix, then the sneak tails of the accepted ones.
+// Vertical traces of each sneak prefix, then the sneak tails of the accepted ones.
 class MaskWork {
 public:
     MaskWork(Skeleton skeleton, const LadderRequest& config) : skeleton_(std::move(skeleton)), config_(config) {}
@@ -244,7 +244,7 @@ private:
     std::deque<Tail> tails_;
 };
 
-// _round_robin(streams): one item from each live stream in turn.
+// Yields one item from each live stream in turn.
 template <typename Stream, typename Item>
 class RoundRobin {
 public:

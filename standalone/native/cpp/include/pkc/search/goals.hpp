@@ -28,7 +28,7 @@ std::string goal_key(const Scene& scene, const GoalSpec& spec, const EventCorrid
 // Whether the vertical schedule ends on the ground at the top of block `block_id`.
 bool landing_satisfied(const Scene& scene, const std::string& block_id, const VerticalCheck& vertical);
 
-// _landing_prefixes(scene, program, block_id, reuse_full=...): each prefix ending on the block's top.
+// Each prefix ending on the block's top.
 std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& program, const std::string& block_id,
                                             bool reuse_full);
 

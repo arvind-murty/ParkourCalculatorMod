@@ -34,7 +34,7 @@ extern char** environ;
 namespace pkc {
 namespace {
 
-constexpr std::size_t kMaxLine = 2000000;  // readline(2000001): a longer response is an error
+constexpr std::size_t kMaxLine = 2000000;  // lines longer than 2000000 bytes are an error
 
 std::string os_error(int code) { return "[Errno " + std::to_string(code) + "] " + std::strerror(code); }
 

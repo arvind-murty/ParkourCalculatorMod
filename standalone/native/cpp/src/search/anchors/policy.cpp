@@ -404,8 +404,7 @@ Objective direction_objective(double x, double z) {
 
 namespace {
 
-// direction_objective(unit(dx, dz)): the progress objective along the horizontal direction, as a custom-yaw X
-// maximization; `fallback` when the direction has no length.
+// Progress objective along the unit horizontal direction (custom-yaw X maximization), or `fallback` if zero-length.
 Objective toward(double dx, double dz, const Objective& fallback) {
     const double length = std::hypot(dx, dz);
     if (length <= 1e-12) return fallback;
@@ -696,7 +695,7 @@ std::vector<EncounterGroup> encounter_groups(const Scene& scene, const std::vect
     for (const auto& [i, ids] : by_solid) indices.push_back(i);
     const std::vector<Box>& solids = scene.collision_scene.value().solids;
     const auto table = [&](const std::string& name) -> const FaceTable& {
-        // face_table(scene, support_face(scene, name), ...): a block id names the face its solid's top is on.
+        // A block id names the face its solid's top is on.
         std::optional<std::string> key = name;
         if (auto s = solid.find(name); s != solid.end()) key = anchors.face({solids.at(static_cast<std::size_t>(s->second))});
         return gate.reachable_faces(key);

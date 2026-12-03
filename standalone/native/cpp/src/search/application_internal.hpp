@@ -237,10 +237,10 @@ private:
 struct Run {
     const SolveCaseOptions& options;
     Compiler counted{true};
-    GateCache gate_cache;
-    std::shared_ptr<InteractionGate> core;
-    std::shared_ptr<SearchSaver> saver;  // the current search's, when the run saves progress
-    std::vector<std::string> windows;    // the windows the run's saves stored, in order
+    GateCache gate_cache{};
+    std::shared_ptr<InteractionGate> core{};
+    std::shared_ptr<SearchSaver> saver{};    // the current search's, when the run saves progress
+    std::vector<std::string> windows{};      // the windows the run's saves stored, in order
     bool cancelled() const { return options.cancelled && options.cancelled(); }
     NumericalSolve full_solve() const {
         return [this](const Problem& problem, double seconds, bool stop_on_feasible,

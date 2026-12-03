@@ -263,7 +263,7 @@ TEST(AnchorPolicyTests, GroupPairTransferIgnoresHistoryAfterItsArrival) {
 
 // The landing route domain of block goal, with every movement type.
 RouteDomain landing_domain(const Scene& s) {
-    return build_route_domain(s, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "goal"}}, std::nullopt, 20000,
+    return build_route_domain(s, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "goal", {}, {}}}, std::nullopt, 20000,
                               kMovementTypes);
 }
 
@@ -564,7 +564,7 @@ TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
                             codec::encode(outcome(test::solve_result(other), "m", policy).status)));
     }
     // An unresolved branch is infeasible, not unfinished work.
-    const Value done = to_value(RepairBranch{{}, {}, {}, {}, "done"});
+    const Value done = to_value(RepairBranch{{}, {}, {}, {}, "done", {}});
     const Value other =
         with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved", array({done})));
     EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"),
@@ -603,7 +603,7 @@ TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRej
                             codec::encode(outcome(test::solve_result(unfinished), "empty-node", policy).status)));
     }
     const Value unresolved = with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved",
-        array({to_value(RepairBranch{{}, {}, {}, {}, "uncertain_interactions"})})));
+        array({to_value(RepairBranch{{}, {}, {}, {}, "uncertain_interactions", {}})})));
     EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"),
                         codec::encode(outcome(test::solve_result(unresolved), "empty-node", policy).status)));
     const Value no_evidence = json(R"({"status": "unknown", "best": null, "repairState": {"completed": []}})");

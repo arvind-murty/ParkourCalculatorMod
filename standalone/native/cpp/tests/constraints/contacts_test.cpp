@@ -84,7 +84,7 @@ std::optional<LegProfile> ordinary_jump_profile(std::int64_t source_top, std::in
     const std::optional<Profile> profile = ordinary_jump_program_profile(
         Num{static_cast<double>(source_top), true}, Num{static_cast<double>(target_top), true}, Num{.005, false});
     if (!profile) return std::nullopt;
-    return LegProfile{*profile};
+    return LegProfile{*profile, {}, {}, {}};
 }
 
 std::vector<std::string> check_blocks(const std::vector<ContactCheck>& checks) {  // each check's block id
@@ -142,7 +142,7 @@ Program ordinary_jump(const Scene& scene) {  // the first normal landing program
     throw std::out_of_range("no ordinary jump");
 }
 
-std::vector<LegProfile> profiles_of(const Program& p) { return {LegProfile{p.profile}}; }
+std::vector<LegProfile> profiles_of(const Program& p) { return {LegProfile{p.profile, {}, {}, {}}}; }
 
 TEST(FloorContactTests, RunoffChecksTheDepartureFloorOnItsFirstInput) {
     const Scene scene = descending_collision_scene();

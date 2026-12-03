@@ -40,7 +40,7 @@ namespace {
 
 std::int64_t cap_branch(double value) { return value < -kCap ? -1 : value > kCap ? 1 : 0; }  // the clamp branch: -1, 0 or 1
 
-// _replay: the one recurrence/contact/wall/vertical check; controls[t] is tick t's acceleration.
+// Single recurrence, contact, wall and vertical check; controls[t] is tick t's acceleration.
 Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std::vector<Pair>& controls) {
     const std::int64_t n = problem.ticks;
     std::vector<Pair> positions{problem.position}, velocities{problem.velocity};

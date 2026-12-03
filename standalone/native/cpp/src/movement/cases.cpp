@@ -49,7 +49,7 @@ Box side_run(const Box& box, const std::vector<Box>& boxes, Axis axis, std::int6
         for (const Box& b : boxes) {
             if (plane(b) == plane(box) && b[a].value <= hi.value && b[a + 3].value >= lo.value &&
                 (b[a].value < lo.value || b[a + 3].value > hi.value)) {
-                if (b[a].value < lo.value) lo = b[a];  // min()/max() keep the first of equals
+                if (b[a].value < lo.value) lo = b[a];  // keep the first of equal bounds
                 if (b[a + 3].value > hi.value) hi = b[a + 3];
                 grown = true;
             }

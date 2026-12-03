@@ -17,7 +17,7 @@ namespace pkc {
 using NumBox = std::array<Num, 6>;  // minX, minY, minZ, maxX, maxY, maxZ
 using Rect = std::array<Num, 4>;    // (u_lo, v_lo, u_hi, v_hi) on one plane
 
-// subtract_open(box, obstacle, boundaries=...).
+// Subtract open obstacle from box; optionally keep shared boundaries.
 std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, bool boundaries = false);
 
 std::optional<NumBox> intersection(const NumBox& a, const NumBox& b);
@@ -56,8 +56,8 @@ struct Decomposition {
     DecompositionStatistics statistics;
 };
 
-// decompose(scene, max_cells=..., deadline=..., refine_support=...). `seconds` is the deadline's remaining budget;
-// running past it throws Timeout.
+// Decompose free space up to max_cells. `seconds` is the deadline's remaining budget; running past it throws
+// Timeout.
 Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optional<double> seconds,
                         bool refine_support);
 

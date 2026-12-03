@@ -154,7 +154,7 @@ RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& tas
 
 EventGraph build_event_graph(const RouteDomain& data) {
     const Scene& scene = data.scene;
-    const GoalSpec task = data.task.value ? *data.task.value : GoalSpec{GoalKind::landing, scene.goal_block};
+    const GoalSpec task = data.task.value ? *data.task.value : GoalSpec{GoalKind::landing, scene.goal_block, {}, {}};
     EventGraph graph;
     for (const SurfaceGroup& surface : data.surfaces) {
         std::vector<std::string> names;

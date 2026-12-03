@@ -26,7 +26,7 @@ constexpr double kReplayTolerance = 1e-4;  // the slack of a replay comparison
 const char* const kSceneFields[] = {"version", "profile", "bounds", "solids", "ladders", "surfaces", "stepHeight",
                                     "metadata"};
 
-double scene_number(const Value& value) {  // _number
+double scene_number(const Value& value) {
     if (auto* i = std::get_if<std::int64_t>(&value.data)) return static_cast<double>(*i);
     if (auto* d = std::get_if<double>(&value.data))
         if (std::isfinite(*d)) return *d;
@@ -40,7 +40,7 @@ Aabb checked_box(const Aabb& box) {
     return box;
 }
 
-Aabb box_of(const Value* value) {  // _box
+Aabb box_of(const Value* value) {
     if (!value || !is_list(*value) || items(*value).size() != 6) fail("A box needs six finite bounds");
     Aabb box{};
     for (int i = 0; i < 6; ++i) box[i] = scene_number(items(*value)[i]);
@@ -50,7 +50,7 @@ Aabb box_of(const Value* value) {  // _box
 Aabb box_of(const Box& box) { return checked_box({box[0].value, box[1].value, box[2].value, box[3].value,
                                                   box[4].value, box[5].value}); }
 
-Cell cell_of(const Value* value) {  // _cell
+Cell cell_of(const Value* value) {
     if (!value || !is_list(*value) || items(*value).size() != 3) fail("A cell needs three integer coordinates");
     Cell cell{};
     for (int i = 0; i < 3; ++i) {
@@ -70,7 +70,7 @@ Aabb offset(const Aabb& b, double x, double y, double z) {
     return {b[0] + x, b[1] + y, b[2] + z, b[3] + x, b[4] + y, b[5] + z};
 }
 
-// min(0., v) / max(0., v) keep 0. on ties.
+// Clamp to <= 0 / >= 0 while preserving 0 on ties.
 double lower(double v) { return v < 0. ? v : 0.; }
 double upper(double v) { return v > 0. ? v : 0.; }
 

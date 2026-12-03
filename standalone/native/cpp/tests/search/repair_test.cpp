@@ -84,7 +84,8 @@ Value rows_x_ge(std::initializer_list<int> values) {
 // A candidate check that rejects with one alternative per row.
 Filter alternatives(const Value& rows) {
     return [rows](const Plan&, const Candidate&, const VerticalCheck&) {
-        FilterVerdict verdict{false};
+        FilterVerdict verdict;
+        verdict.accepted = false;
         verdict.alternatives.emplace();
         for (const Value& r : items(rows)) verdict.alternatives->push_back(constraint_rows_from_value(array({r})));
         return verdict;
@@ -1066,7 +1067,8 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
     };
     o.vertical_check = [](const Route&, const std::vector<LegProfile>&, const Plan&) { return vertical(); };
     o.candidate_filter = [repair](const Plan&, const Candidate& candidate, const VerticalCheck&) {
-        FilterVerdict verdict{!json_equal(value(candidate.objective), integer_value(2))};
+        FilterVerdict verdict;
+        verdict.accepted = !json_equal(value(candidate.objective), integer_value(2));
         verdict.alternatives.emplace();
         if (repair)
             verdict.alternatives->push_back(

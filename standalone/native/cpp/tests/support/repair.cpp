@@ -145,7 +145,7 @@ Value route() {
     Route r;
     r.initial.position = {flt(.5), whole(1), flt(.5)};
     r.initial.velocity = {whole(0), whole(0), whole(0)};
-    r.objective = {Axis::x, ObjectiveSense::maximize};
+    r.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
     return to_value(r);
 }
 
@@ -170,7 +170,11 @@ VerticalCheck vertical() {
 }
 
 Filter accepts(bool accepted) {
-    return [accepted](const Plan&, const Candidate&, const VerticalCheck&) { return FilterVerdict{accepted}; };
+    return [accepted](const Plan&, const Candidate&, const VerticalCheck&) {
+        FilterVerdict verdict;
+        verdict.accepted = accepted;
+        return verdict;
+    };
 }
 
 Value invoke(const Value& request, const Find& find, const Filter& filter_candidate, Extra extra) {

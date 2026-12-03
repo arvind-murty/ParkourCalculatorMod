@@ -182,7 +182,7 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
     trace.on_ground.push_back(ground);
     for (std::int64_t t = 0; t < n; ++t) {
         if (options.occupied_y && ladder[t] && !inside(y)) {
-            trace.failures.push_back({t, "occupied_y_outside_region"});
+            trace.failures.push_back({t, "occupied_y_outside_region", {}, {}});
             break;
         }
         if (options.target_top) {
@@ -216,7 +216,7 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
         trace.movement.push_back(step.carry);
         trace.climb_refreshed.push_back(ladder[t + 1] && hit[t]);
         if (options.occupied_y && ladder[t + 1] && !inside(y)) {
-            trace.failures.push_back({t + 1, "occupied_y_outside_region"});
+            trace.failures.push_back({t + 1, "occupied_y_outside_region", {}, {}});
             break;
         }
         if (ground && std::any_of(selected.begin(), selected.end(), [&](const VerticalContact& c) {

@@ -16,8 +16,8 @@ std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, boo
     std::vector<NumBox> pieces;
     for (int axis = 0; axis < 3; ++axis) {
         if (middle[axis].value == middle[axis + 3].value) continue;
-        const Num lo = obstacle[axis].value > middle[axis].value ? obstacle[axis] : middle[axis];   // max(m, o)
-        const Num hi = obstacle[axis + 3].value < middle[axis + 3].value ? obstacle[axis + 3] : middle[axis + 3];  // min
+        const Num lo = obstacle[axis].value > middle[axis].value ? obstacle[axis] : middle[axis];
+        const Num hi = obstacle[axis + 3].value < middle[axis + 3].value ? obstacle[axis + 3] : middle[axis + 3];
         if (middle[axis].value < lo.value ||
             (boundaries && middle[axis].value == lo.value && lo.value == obstacle[axis].value)) {
             NumBox piece = middle;

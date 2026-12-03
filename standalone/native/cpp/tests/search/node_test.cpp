@@ -635,7 +635,11 @@ TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
     // low.
     Options o;
     o.answer_query = [](const GateLabel& label, bool jumping) -> std::optional<ReachVerdict> {
-        if (jumping && label.owner == "low") return ReachVerdict{true};
+        if (jumping && label.owner == "low") {
+            ReachVerdict out;
+            out.ruled_out = true;
+            return out;
+        }
         return std::nullopt;
     };
     r = frontier(s, o);

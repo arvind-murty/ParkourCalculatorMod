@@ -34,7 +34,7 @@ std::string termination_for(PostAlarmMethod method) {
     return "post_alarm_" + std::string(codec::enum_name(method));  // TERMINATIONS
 }
 
-struct Stop {  // _Stop: the deadline passed or the caller cancelled
+struct Stop {  // Deadline passed or caller cancelled
     std::string reason;
 };
 
@@ -52,7 +52,7 @@ DiskSpec content_of(const Problem& problem) {
 
 double objective_of(const Candidate& candidate) { return candidate.objective.value; }
 
-// _Node: a Clarabel problem the push steps re-solve with new linear costs: the request's rows plus cuts and a level row.
+// Clarabel problem the push steps re-solve with new linear costs: the request's rows plus cuts and a level row.
 struct Node {
     bool feasible = false;
     Controls central, disk;
@@ -183,7 +183,7 @@ private:
     // after a gain under G/10 over 3 steps, or at the cap. `decaying` halves w after every step short of full strength
     // until the first full-strength one: at W0 the objective can hold ticks short indefinitely.
     Pushed push(Node& node, const Controls* start, int cap, bool decaying = false, const PushState* state = nullptr) {
-        PushState s = state ? *state : PushState{*start};
+        PushState s = state ? *state : PushState{*start, W0, {}, {}, {}};
         Pushed out;
         for (int k = 0; k < cap; ++k) {
             auto point = step(node, s.y, s.w);
@@ -410,8 +410,10 @@ NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_
     NumericalResult result =
         decided_result(problem, pipeline.started, status, found, termination, relaxed.status, relaxed);
     // numerical_counts (search/engine.hpp) counts a confirmation without ipoptCalls as one IPOPT call.
-    Confirmation confirmation{relaxed.peak_relative_deficit.value(), relaxed.peak_tick.value(), false,
-                              relaxed_candidate.objective};
+    Confirmation confirmation;
+    confirmation.peak = relaxed.peak_relative_deficit.value();
+    confirmation.tick = relaxed.peak_tick.value();
+    confirmation.disk_objective = relaxed_candidate.objective;
     confirmation.method = pipeline.method;
     confirmation.push_steps = pipeline.push_steps;
     confirmation.probes = pipeline.probes_made;

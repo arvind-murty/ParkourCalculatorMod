@@ -38,7 +38,7 @@ const Array& box_bounds(const Value* values, const std::string& name) {
     return box;
 }
 
-std::int64_t int_of(const Value& value) {  // type(value) is int
+std::int64_t int_of(const Value& value) {
     auto* i = std::get_if<std::int64_t>(&value.data);
     if (!i) fail("Climbable cells require integer X/Y/Z");
     return *i;
@@ -76,7 +76,7 @@ double unordered(std::int64_t key) {
     return value;
 }
 
-// _first: least finite double satisfying a predicate monotone in its argument.
+// Least finite double satisfying a predicate monotone in its argument.
 std::optional<double> first(const std::function<bool(double)>& predicate, double guess) {
     if (predicate(guess) && !predicate(std::nextafter(guess, -INFINITY))) return guess;
     if (!predicate(guess) && predicate(std::nextafter(guess, INFINITY))) return std::nextafter(guess, INFINITY);

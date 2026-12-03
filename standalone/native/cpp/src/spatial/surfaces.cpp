@@ -31,7 +31,7 @@ Num min_of(const Num& a, const Num& b) { return b.value < a.value ? b : a; }  //
 NumBox embed(const Rect& r) { return {r[0], flt(0.0), r[1], r[2], flt(0.0), r[3]}; }
 Rect project(const NumBox& b) { return {b[0], b[2], b[3], b[5]}; }
 
-std::vector<Rect> cover(const std::vector<Rect>& rectangles) {  // _cover
+std::vector<Rect> cover(const std::vector<Rect>& rectangles) {
     std::vector<NumBox> embedded;
     for (const auto& r : rectangles) embedded.push_back(embed(r));
     std::vector<Rect> out;
@@ -49,7 +49,7 @@ std::optional<Rect> overlap(const Rect& a, const Rect& b, bool positive_area = t
     return std::nullopt;
 }
 
-bool adjacent(const Rect& a, const Rect& b) {  // _adjacent
+bool adjacent(const Rect& a, const Rect& b) {
     double gap_u = std::max(a[0].value, b[0].value) - std::min(a[2].value, b[2].value);
     double gap_v = std::max(a[1].value, b[1].value) - std::min(a[3].value, b[3].value);
     return gap_u < kMinFreeWidth && gap_v < kMinFreeWidth && (gap_u < 0 || gap_v < 0);
@@ -57,7 +57,7 @@ bool adjacent(const Rect& a, const Rect& b) {  // _adjacent
 
 using Fragment = std::pair<std::int64_t, Rect>;  // (owner solid, rect)
 
-// _components: edge-connected fragment groups as (cover, owners in first-seen order).
+// Edge-connected fragment groups as (cover, owners in first-seen order).
 std::vector<std::pair<std::vector<Rect>, std::vector<std::int64_t>>> components(const std::vector<Fragment>& fragments) {
     std::set<std::size_t> pending;
     for (std::size_t i = 0; i < fragments.size(); ++i) pending.insert(i);
@@ -89,7 +89,7 @@ std::vector<std::pair<std::vector<Rect>, std::vector<std::int64_t>>> components(
     return result;
 }
 
-std::vector<Rect> maximal_rectangles(const std::vector<Rect>& cover_rects) {  // _maximal_rectangles
+std::vector<Rect> maximal_rectangles(const std::vector<Rect>& cover_rects) {
     std::vector<Num> u_values, v_values;
     for (const auto& r : cover_rects) u_values.push_back(r[0]);
     for (const auto& r : cover_rects) u_values.push_back(r[2]);
@@ -137,7 +137,7 @@ std::vector<Rect> maximal_rectangles(const std::vector<Rect>& cover_rects) {  //
     return result;
 }
 
-std::vector<Rect> erode(const std::vector<Rect>& cover_rects, const std::array<Num, 2>& shrink) {  // _erode
+std::vector<Rect> erode(const std::vector<Rect>& cover_rects, const std::array<Num, 2>& shrink) {
     std::vector<Rect> pieces;
     for (const auto& r : maximal_rectangles(cover_rects)) {
         Rect piece{add(r[0], shrink[0]), add(r[1], shrink[1]), sub(r[2], shrink[0]), sub(r[3], shrink[1])};
@@ -198,7 +198,7 @@ SceneGeometry::SceneGeometry(const std::vector<Box>& solids) {
 }
 
 std::vector<std::int64_t> SceneGeometry::touching(std::int64_t index, const std::vector<std::int64_t>& indices) const {
-    // near(): every box overlapping the reach rectangle.
+    // Every box overlapping the reach rectangle.
     const NumBox& box = boxes_[index];
     const double reach = kMinFreeWidth / 2;
     const double x0 = box[0].value - reach, z0 = box[2].value - reach, x1 = box[3].value + reach,

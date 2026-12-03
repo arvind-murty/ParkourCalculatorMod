@@ -91,8 +91,7 @@ namespace {
 
 // The scene's motion bound, from a sampled coefficient compile.
 MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds) {
-    CoefficientRequest request{{true, true, false}, {false, true, false}, scene.inputs};
-    request.shared_movement = true;
+    CoefficientRequest request{{true, true, false}, {false, true, false}, scene.inputs, true, {}, std::nullopt, false};
     const Coefficients sample = compiler.compile(request, seconds);
     const std::vector<Num>& magnitude = sample.magnitude;
     const std::array<Num, 3>& velocity = scene.initial.velocity;
@@ -132,7 +131,7 @@ std::optional<OrdinaryJump> ordinary_jump(const Num& source_top, const Num& targ
         std::vector<VerticalFailure> failures;
         StepResult step = vertical_step(contacts, jumps, sneak, threshold, tick, y, vy, false, ground, 0, &failures);
         if (step.carry.value < 0 && y.value >= target_top.value && step.proposed.value <= target_top.value) {
-            contacts = {VerticalContactRow{tick + 1, -1, target_top}};
+            contacts = {VerticalContactRow{tick + 1, -1, target_top, false, {}, {}, {}, {}}};
             failures.clear();
             step = vertical_step(contacts, jumps, sneak, threshold, tick, y, vy, false, ground, 0, &failures);
         }

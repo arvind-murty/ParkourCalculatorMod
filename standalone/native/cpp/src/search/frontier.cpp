@@ -276,9 +276,8 @@ void Frontier::hold_same_face(ExpansionState& e) {
             std::move(alternative);
         if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
         MinimumRunLog log{node, dumps(array({text("same_face"), text(fit.face.value())}), false, false),
-                          {0}, {fit.total.value()}, {}, {}, 0, 0, MinimumRunOutcome::held, {node_id(child)}};
-        log.room = fit.room;
-        log.jump = fit.jump;
+                          {0}, {fit.total.value()}, {}, {}, 0, 0, MinimumRunOutcome::held, {node_id(child)},
+                          fit.room, fit.jump};
         state_->minimum_run_candidates->push_back(std::move(log));
     }
 }

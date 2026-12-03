@@ -57,7 +57,7 @@ std::vector<NumBox> canonical_cover(const std::vector<NumBox>& input) {
         for (const auto& [lo, hi] : intervals) {
             if (!merged.empty() && lo.value <= merged.back()[1].value) {
                 const Num prior = merged.back()[1];
-                merged.back()[1] = prior.value > hi.value ? prior : hi;  // max(hi, prior)
+                merged.back()[1] = prior.value > hi.value ? prior : hi;
             } else {
                 merged.push_back({lo, hi});
             }

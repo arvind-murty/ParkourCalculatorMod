@@ -29,7 +29,7 @@ namespace {
 
 const double kBodyHeight = f32(1.8);  // the player's height
 
-// walk_off_tick(program): the last run-off walk-off tick without a carried face selection, else nullopt.
+// Last run-off walk-off tick without a carried face selection, or nullopt.
 std::optional<std::int64_t> walk_off_tick(const Program& program) {
     const Profile& p = program.profile;
     std::optional<std::int64_t> cut;
@@ -252,7 +252,11 @@ std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& 
 
 std::optional<ProgramProof> InteractionGate::required(const std::shared_ptr<const Program>& program) {
     auto analysis = this->analysis(program);
-    if (!analysis) return ProgramProof{"vertical_schedule"};
+    if (!analysis) {
+        ProgramProof out;
+        out.reason = "vertical_schedule";
+        return out;
+    }
     return required_proof(*analysis, *program);
 }
 
@@ -339,7 +343,9 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
         while (end < prepared.size() && prepared[end].envelope == envelope) ++end;
         std::vector<ReachVerdict> checked;
         if (!envelope) {
-            checked.assign(end - index, ReachVerdict{false, "unknown_approach"});
+            ReachVerdict v;
+            v.reason = "unknown_approach";
+            checked.assign(end - index, v);
         } else {
             checked = interaction_reachability_many(
                 *envelope, std::vector<Interaction>(requests.begin() + index, requests.begin() + end));
@@ -350,7 +356,7 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
                 ++this->checked;
                 if (proof.ruled_out)
                     exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id},
-                                          prepared[i].horizontal, prepared[i].at, proof});
+                                          prepared[i].horizontal, prepared[i].at, proof, std::nullopt});
             }
             proofs.push_back(proof);
         }
@@ -369,10 +375,13 @@ bool InteractionGate::walk_off(const GenerationContext& context, const std::vect
     auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing_boxes);
     ++checked;
     if (!faces || !faces->options.empty()) return true;
-    ReachVerdict proof{true, "launch_support_not_left"};
+    ReachVerdict proof;
+    proof.ruled_out = true;
+    proof.reason = "launch_support_not_left";
     proof.tick = cut;
     proof.solids = faces->solids;
-    exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id}, faces->region, cut, proof});
+    exclusions.push_back(
+        {label.owner, label.role, std::nullopt, {context.frame_id}, faces->region, cut, proof, std::nullopt});
     return false;
 }
 
@@ -381,14 +390,18 @@ std::optional<ProgramProof> InteractionGate::sequence(const GenerationContext& c
     context.budget();
     auto program = append_choice(*context.program, choice);
     count("sequenceChecks");
-    std::optional<ProgramProof> proof = program ? required(std::make_shared<const Program>(std::move(*program)))
-                                                : ProgramProof{"composition_rejected"};
+    std::optional<ProgramProof> proof;
+    if (program) {
+        proof = required(std::make_shared<const Program>(std::move(*program)));
+    } else {
+        ProgramProof rejected;
+        rejected.reason = "composition_rejected";
+        proof = std::move(rejected);
+    }
     if (proof) {
         count("sequenceExclusions");
-        GateExclusion exclusion{std::nullopt, std::nullopt, "joint_prerequisites_unreachable", {context.frame_id},
-                                std::nullopt, context.program->profile.duration, *proof};
-        exclusion.cases = choice.profile.case_events;
-        exclusions.push_back(std::move(exclusion));
+        exclusions.push_back({std::nullopt, std::nullopt, "joint_prerequisites_unreachable", {context.frame_id},
+                              std::nullopt, context.program->profile.duration, *proof, choice.profile.case_events});
     }
     return proof;
 }
@@ -398,7 +411,7 @@ std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<cons
                                                       const std::vector<ConstraintRow>& rows) {
     auto prepared = this->prepared(program);
     Route route = prepared->result.route;
-    route.objective = {Axis::x, ObjectiveSense::maximize};
+    route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
     route.guide_objective = objective;
     route.constraints.insert(route.constraints.end(), rows.begin(), rows.end());
     // derive_footprints with the table compiler: its footprints are route_footprints'.
@@ -421,7 +434,11 @@ std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<cons
 std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::check_program(
     const std::shared_ptr<const Program>& program, const std::optional<Objective>& given_objective) {
     auto analysis = this->analysis(program);
-    if (!analysis) return {ProgramProof{"vertical_schedule"}, std::nullopt};
+    if (!analysis) {
+        ProgramProof out;
+        out.reason = "vertical_schedule";
+        return {out, std::nullopt};
+    }
     const Objective objective = given_objective.value_or(scene_.objective);
     const auto cut = walk_off_tick(*program);
     const std::string key = "screen:" + analysis->key + ":" + digest(to_value(objective)) + ":" +
@@ -433,7 +450,8 @@ std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::
         const std::optional<DiskScreen> screen = relaxation(program, *analysis, objective, rows);
         if (checked) *checked = screen.has_value();
         if (!screen || !screen->proof) return std::nullopt;
-        ProgramProof proof{screen->proof->reason};
+        ProgramProof proof;
+        proof.reason = screen->proof->reason;
         proof.relaxation = screen->proof->relaxation;
         proof.status = screen->proof->status;
         return proof;
@@ -451,7 +469,9 @@ std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::
         if (!faces) return made(wall_hits ? std::nullopt : relax({}));
         const WalkOffFaces& f = *faces;
         if (f.options.empty()) {
-            ProgramProof proof{"launch_support_not_left", *cut};
+            ProgramProof proof;
+            proof.reason = "launch_support_not_left";
+            proof.input = *cut;
             proof.solids = f.solids;
             return made(std::move(proof));
         }
@@ -535,7 +555,7 @@ bool behind_decision(const GenerationContext& context, const Region& region, std
         z1 = std::min(z1, reach->z[1].value);
         if (x0 > x1 || z0 > z1) return false;
     }
-    // max((need, side)) over the disallowed moves: the larger need, then the larger side name.
+    // Order disallowed moves by larger need, then larger side name.
     std::optional<std::pair<double, std::string>> worst;
     for (Axis axis : {Axis::x, Axis::z})
         for (std::int64_t sign : {-1, 1}) {
@@ -548,7 +568,8 @@ bool behind_decision(const GenerationContext& context, const Region& region, std
     if (worst->first <= forward.margin.value) return false;
     if (!gate) return true;
     const GuideProof proof{"behind_decision_point", worst->second, flt(worst->first), forward.margin};
-    gate->exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id}, region, at_tick, proof});
+    gate->exclusions.push_back(
+        {label.owner, label.role, std::nullopt, {context.frame_id}, region, at_tick, proof, std::nullopt});
     return true;
 }
 
@@ -557,9 +578,10 @@ bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t si
     if (!context.forward || context.forward->allowed.count({axis, -sign})) return false;
     InteractionGate* gate = context.gate;
     if (!gate) return true;
-    const GuideProof proof{"entry_against_guide", std::string(codec::enum_name(axis)) + (sign > 0 ? "+" : "-")};
+    const GuideProof proof{"entry_against_guide", std::string(codec::enum_name(axis)) + (sign > 0 ? "+" : "-"),
+                           std::nullopt, std::nullopt};
     gate->exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id}, region,
-                                context.program->profile.duration, proof});
+                                context.program->profile.duration, proof, std::nullopt});
     return true;
 }
 

@@ -18,7 +18,7 @@ std::vector<std::int64_t> range_values(std::int64_t start, std::int64_t end) {
     return out;
 }
 
-// _unit(kind, context, start, end): a ladder unit adds its region, occupied states and (no) sneak inputs.
+// A ladder unit adds its region, occupied states and empty sneak inputs.
 MovementUnit unit_of(MovementType kind, const UnitContext& context, std::int64_t start, std::int64_t end) {
     MovementUnit unit = movement_unit(kind, start, end);
     if (is_ladder_type(kind)) {
@@ -30,7 +30,7 @@ MovementUnit unit_of(MovementType kind, const UnitContext& context, std::int64_t
     return unit;
 }
 
-UnitChoice plain_choice(MovementUnit unit) { return {std::move(unit), {}}; }
+UnitChoice plain_choice(MovementUnit unit) { return {std::move(unit), {}, {}, {}, {}}; }
 
 // The ticks a horizontal contact event forces into a ladder unit: {offset} for entry <= offset + 1 < exit.
 std::set<std::int64_t> forced_ticks(const UnitContext& context) {
@@ -60,7 +60,7 @@ void fall_generate(const UnitContext& context, const UnitOptions& options, std::
     }
 }
 
-// LadderClimbGenerator._choice(context, primary, window, beginning, ending): none when the climb does not fit.
+// Climb choice for a primary window; returns nullopt when the climb does not fit.
 std::optional<UnitChoice> climb_choice(const UnitContext& context, const std::vector<std::int64_t>& primary,
                                        const Nullable<ClimbWindow>& window, bool beginning, bool ending) {
     const std::int64_t entry = context.entry_state, leave = context.exit_state;
@@ -89,7 +89,7 @@ std::optional<UnitChoice> climb_choice(const UnitContext& context, const std::ve
     return UnitChoice{std::move(unit), primary, window, beginning, ending};
 }
 
-// LadderClimbGenerator.generate outside open mode, lazily: each (first, end, variant) is built only when reached.
+// Lazy climb generation outside open mode: each (first, end, variant) is built only when reached.
 class ClimbStream {
 public:
     ClimbStream(const UnitContext& context, const UnitOptions& options) : context_(context), options_(options) {}

@@ -745,7 +745,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     if (hooks_.solve_override) return hooks_.solve_override(f.id, program, &args, false);
     const double prepared_at = hooks_.monotonic();
     if (args.guide_objective) {
-        route.objective = {Axis::x, ObjectiveSense::maximize};
+        route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
         route.guide_objective = args.guide_objective;
     }
     NodeSolve solve = hooks_.begin_leg(program, args.policy.numerical, args.seconds, args.own_work);
@@ -813,7 +813,9 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         return NodeStatus::unknown;
     };
     const NodeFeasibility feasibility =
-        result.node_feasibility ? *result.node_feasibility : NodeFeasibility{{}, fallback_status(result.status), model};
+        result.node_feasibility
+            ? *result.node_feasibility
+            : NodeFeasibility{{}, fallback_status(result.status), model, {}, {}, {}};
     const Nullable<WorkSummary> work{result.work};
     pkc::observe(state_.observations, options_.guide_plan, *program, span, start, model, feasibility.status,
             result.timings ? sum_values(*result.timings) : whole(0), ObservationKind::anchor, result.work,
@@ -862,7 +864,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     record->candidate_key = candidate_key(*program);
     if (notes.restored_run && notes.restored_run->frame == f.id &&
         record->node_feasibility.value && record->node_feasibility.value->status == NodeStatus::oracle_rejected)
-        f.recovery_failure = Recovery{RecoveryReason::restored_preparation_oracle_rejected, identity};
+        f.recovery_failure = Recovery{RecoveryReason::restored_preparation_oracle_rejected, identity, {}, {}, {}};
     record->score_context_key = active.score_context;
     record->guide_id = active.guide.id;
     record->ticks = program->profile.duration;
@@ -1040,12 +1042,11 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
             record(f, saved.candidate, SearchEventKind::reserve_retired, std::move(event));
             continue;
         }
-        Recovery released{RecoveryReason::frame_options_failed};
+        Recovery released{RecoveryReason::frame_options_failed, {}, {}, {}, {}};
         if (recovery) {
             released = *recovery;
         } else if (saved.proof.reason == ExclusionReason::frame_best_reached) {
-            released = Recovery{RecoveryReason::frame_best_failed};
-            released.frame_best_tick.emplace().value = best_arrival(f);
+            released = Recovery{RecoveryReason::frame_best_failed, {}, {}, {}, Nullable<std::int64_t>{best_arrival(f)}};
         }
         saved.restored = true;
         saved.recovery = released;
@@ -1165,7 +1166,7 @@ void DfsSearch::close_frame(const FramePtr& f) {
                     break;
                 }
         if (parent) {
-            parent->recovery_failure = Recovery{RecoveryReason::descendant_failed, {}, {}, f->id};
+            parent->recovery_failure = Recovery{RecoveryReason::descendant_failed, {}, {}, f->id, {}};
             mark_failed(*parent, f->parent.value->candidate);
             FateEvent event;
             event.child = f->id;
@@ -1244,7 +1245,10 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     h.prepare = [&](const Program&) { return hooks_.prepare(program); };
     h.begin = [&] {
         const Nullable<std::string> parent = program.notes.decision_parent.value_or(Nullable<std::string>{});
-        entry = NodeEntry{NodeStatus::suspended, parent, Nullable<NodeHooks::Repair>{}};
+        entry = NodeEntry{};
+        entry.status = NodeStatus::suspended;
+        entry.parent = parent;
+        entry.repair_state = Nullable<NodeHooks::Repair>{};
         if (program.repair_state) entry.repair_state->value = program.repair_state;
         nodes[identity] = entry;
         RepairTargets targets;
@@ -1348,7 +1352,8 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
         chosen.tried = false;  // untried again, so a resume repeats this solve
         throw Timeout("cancelled");
     }
-    FrameEndCheck check{result.termination};
+    FrameEndCheck check;
+    check.termination = result.termination;
     if (result.attempts)
         for (const RouteAttempt& a : *result.attempts)
             if (a.diagnostics)
@@ -1679,7 +1684,8 @@ std::string DfsSearch::run() {
                 // frame's best live finish.
                 const std::optional<Recovery> recovery = f->recovery_failure;
                 f->recovery_failure.reset();
-                if (restore_fallback(*f, recovery ? *recovery : Recovery{RecoveryReason::frame_options_failed})) {
+                if (restore_fallback(*f, recovery ? *recovery
+                                                  : Recovery{RecoveryReason::frame_options_failed, {}, {}, {}, {}})) {
                     f->phase = FramePhase::select;
                     continue;
                 }

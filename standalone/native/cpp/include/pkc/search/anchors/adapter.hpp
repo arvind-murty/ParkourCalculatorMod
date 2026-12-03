@@ -77,9 +77,9 @@ public:
     // The next goals from `cursor`; none once `exhausted`.
     GoalBatch next_goals(const EventCursor& cursor, const std::vector<Program>& parents, bool exhausted,
                          const std::function<void()>& check) const;
-    // for_goal(request, cursor)'s facts.
+    // Facts for the goal request and cursor.
     StageFacts stage(const GoalRequest& request, const EventCursor& cursor) const;
-    // advance(cursor, child, observed_route(data, child's profile, witness, after=request's afterTick), request).
+    // Advance cursor from child's observed route after request.after_tick using witness.
     EventCursor advance(const EventCursor& cursor, const Program& child, const RouteBest& witness,
                         const GoalRequest& request) const;
     // The stage view for (request, cursor), bound to `program` (for_node(program) when node_query), as its
