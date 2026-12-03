@@ -7,6 +7,17 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<GenerationTermination> {
+    inline static constexpr std::array<std::pair<GenerationTermination, std::string_view>, 6> values{{
+        {GenerationTermination::cancelled, "cancelled"},
+        {GenerationTermination::deadline, "deadline"},
+        {GenerationTermination::exhausted, "exhausted"},
+        {GenerationTermination::mask_work_limit, "mask_work_limit"},
+        {GenerationTermination::schedule_limit, "schedule_limit"},
+        {GenerationTermination::skeleton_limit, "skeleton_limit"}}};
+};
+
 PKC_RECORD(LadderEntry);
 PKC_RECORD(EntryWindow);
 PKC_RECORD(ScheduleStats);

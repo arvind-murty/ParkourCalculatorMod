@@ -69,13 +69,15 @@ struct ChainOptions {  // iter_chain_programs' keyword arguments
                                    const AppendOptions& options, const ContactStops& stops)>
         append_programs{};
 };
+enum class ChainTermination { cancelled, deadline, exhausted, invalid_initial_prefix, prefix_limit };
+
 // A chain search's report: the extension schedules generated, the prefixes expanded and left, how it ended
 // (exhausted, a limit, the deadline, cancelled or an invalid initial prefix), each finish's contact search and each
 // extension in order (entries are always unprobed, and no minimum tick count is proven), and the interaction,
 // queue-drop and pending bounds.
 struct ChainReport {
     std::int64_t generated = 0, expanded_prefixes = 0, remaining_prefixes = 0;
-    std::string termination;
+    ChainTermination termination = ChainTermination::exhausted;
     std::vector<std::variant<FinishedPrograms, LadderExtensions>> generation;  // programs moved out
     std::int64_t max_interactions = 0, queue_drops = 0, max_pending = 0;
 };

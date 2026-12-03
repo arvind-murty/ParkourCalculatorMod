@@ -78,12 +78,14 @@ struct TimingGroup {
     std::vector<std::int64_t> schedule_indices;
 };
 
+enum class GenerationTermination { cancelled, deadline, exhausted, mask_work_limit, schedule_limit, skeleton_limit };
+
 // How a generation run went: its entry windows, stats, how it ended (exhausted, a limit, the deadline or cancelled)
 // and whether it was complete or a limit dropped work.
 struct GenerationRun {
     std::vector<EntryWindow> entry_windows;
     ScheduleStats stats;
-    std::string termination;
+    GenerationTermination termination = GenerationTermination::exhausted;
     bool generation_complete = false, heuristic_drops = false;
 };
 

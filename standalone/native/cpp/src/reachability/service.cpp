@@ -65,12 +65,11 @@ Coefficients compiled(const std::function<Coefficients(const CoefficientRequest&
 
 }  // namespace
 
-const std::set<std::string>& FaceTable::of(const std::string& kind) const {
-    if (kind == "blocks") return blocks;
-    if (kind == "landing") return landing;
-    if (kind == "stepping") return stepping;
-    if (kind == "ceiling") return ceiling;
-    fail("Unknown face table kind: " + kind);
+const std::set<std::string>& FaceTable::of(FaceTableKind kind) const {
+    if (kind == FaceTableKind::blocks) return blocks;
+    if (kind == FaceTableKind::landing) return landing;
+    if (kind == FaceTableKind::stepping) return stepping;
+    return ceiling;
 }
 
 InteractionGate::InteractionGate(Scene scene)
@@ -476,7 +475,7 @@ std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::
     return *verdict;
 }
 
-std::vector<FaceOption> candidate_faces(const GenerationContext& context, const std::string& kind) {
+std::vector<FaceOption> candidate_faces(const GenerationContext& context, FaceTableKind kind) {
     if (!context.launch_face) return context_top_faces(context);
     InteractionGate* gate = context.gate;
     if (!gate) return context_top_faces(context);
@@ -491,12 +490,13 @@ std::vector<FaceOption> candidate_faces(const GenerationContext& context, const 
     return out;
 }
 
-bool candidate_option(const GenerationContext& context, const FaceOption& option, const std::string& kind) {
+bool candidate_option(const GenerationContext& context, const FaceOption& option, CandidateSolids kind) {
     if (!context.launch_face) return true;
     InteractionGate* gate = context.gate;
     if (!gate) return true;
     const FaceTable& table = gate->reachable_faces(*context.launch_face);
-    const std::set<std::int64_t>& solids = kind == "ceilingSolids" ? table.ceiling_solids : table.solids;
+    const std::set<std::int64_t>& solids =
+        kind == CandidateSolids::ceiling_solids ? table.ceiling_solids : table.solids;
     return std::any_of(option.members.begin(), option.members.end(), [&](std::int64_t m) { return solids.count(m); });
 }
 

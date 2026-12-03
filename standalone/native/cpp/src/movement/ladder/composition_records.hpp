@@ -10,6 +10,16 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<ChainTermination> {
+    inline static constexpr std::array<std::pair<ChainTermination, std::string_view>, 5> values{{
+        {ChainTermination::cancelled, "cancelled"},
+        {ChainTermination::deadline, "deadline"},
+        {ChainTermination::exhausted, "exhausted"},
+        {ChainTermination::invalid_initial_prefix, "invalid_initial_prefix"},
+        {ChainTermination::prefix_limit, "prefix_limit"}}};
+};
+
 PKC_RECORD(LadderEpisode);
 PKC_RECORD(LadderComposition);
 PKC_RECORD(LadderExtensions);

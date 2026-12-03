@@ -510,22 +510,22 @@ LadderSchedules generate_ladder_schedules(const LadderRequest& config, const Sch
     for (Skeleton& skeleton : skeletons) work.push_back(std::make_shared<MaskWork>(std::move(skeleton), config));
     RoundRobin<MaskWork, MaskItem> masks(std::move(work));
     std::vector<LadderSchedule>& schedules = out.schedules;
-    std::string termination = "exhausted";
+    GenerationTermination termination = GenerationTermination::exhausted;
     bool work_limited = false;
     std::map<std::pair<std::int64_t, std::int64_t>, std::vector<std::int64_t>> groups;
     const auto max_schedules = static_cast<std::size_t>(config.max_schedules);
     while (std::optional<MaskItem> item = masks.next()) {
         if (stops.deadline_passed && stops.deadline_passed()) {
-            termination = "deadline";
+            termination = GenerationTermination::deadline;
             work_limited = true;
             break;
         }
         if (stops.cancelled && stops.cancelled()) {
-            termination = "cancelled";
+            termination = GenerationTermination::cancelled;
             break;
         }
         if (stats.mask_work >= config.max_mask_work) {
-            termination = "mask_work_limit";
+            termination = GenerationTermination::mask_work_limit;
             work_limited = true;
             break;
         }
@@ -536,7 +536,7 @@ LadderSchedules generate_ladder_schedules(const LadderRequest& config, const Sch
             continue;
         }
         if (schedules.size() >= max_schedules) {
-            termination = "schedule_limit";
+            termination = GenerationTermination::schedule_limit;
             work_limited = true;
             break;
         }
@@ -549,11 +549,12 @@ LadderSchedules generate_ladder_schedules(const LadderRequest& config, const Sch
         groups[{schedules.back().ticks, schedules.back().post_exit_ticks}].push_back(
             static_cast<std::int64_t>(schedules.size()) - 1);
     }
-    if (termination == "exhausted" && skeleton_limited) termination = "skeleton_limit";
+    if (termination == GenerationTermination::exhausted && skeleton_limited)
+        termination = GenerationTermination::skeleton_limit;
     stats.generated = static_cast<std::int64_t>(schedules.size());
     for (auto& [key, indices] : groups) out.timing_groups.push_back({key.first, key.second, std::move(indices)});
     out.run.termination = termination;
-    out.run.generation_complete = termination == "exhausted";
+    out.run.generation_complete = termination == GenerationTermination::exhausted;
     out.run.heuristic_drops = skeleton_limited || work_limited;
     return out;
 }

@@ -145,7 +145,7 @@ std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationConte
     std::vector<std::vector<ConstraintRow>> choices;
     for (const auto& option : scene_contact_options(scene, context_geometry(context), 1, -1)) {
         const double plane = option.plane.value;
-        if (!(feet <= plane && plane < top) || !candidate_option(context, option, "ceilingSolids"))
+        if (!(feet <= plane && plane < top) || !candidate_option(context, option, CandidateSolids::ceiling_solids))
             continue;
         std::vector<std::string> ids;
         for (std::int64_t i : option.members) ids.push_back(blocks.at(i)->id);

@@ -305,7 +305,7 @@ ChainPrograms iter_chain_programs(const LadderEvent& first, const std::vector<La
     report.max_pending = options.max_pending;
     std::optional<LadderComposition> initial = open_program(first);
     if (!initial) {
-        report.termination = "invalid_initial_prefix";
+        report.termination = ChainTermination::invalid_initial_prefix;
         return out;
     }
     struct Entry {
@@ -320,18 +320,18 @@ ChainPrograms iter_chain_programs(const LadderEvent& first, const std::vector<La
     std::int64_t serial = 0;
     const std::array<Num, 2> point{flt((target.bounds[0].value + target.bounds[1].value) / 2),
                                    flt((target.bounds[2].value + target.bounds[3].value) / 2)};
-    report.termination = "exhausted";
+    report.termination = ChainTermination::exhausted;
     while (!pending.empty()) {
         if (stops.deadline_passed && stops.deadline_passed()) {
-            report.termination = "deadline";
+            report.termination = ChainTermination::deadline;
             break;
         }
         if (stops.cancelled && stops.cancelled()) {
-            report.termination = "cancelled";
+            report.termination = ChainTermination::cancelled;
             break;
         }
         if (report.expanded_prefixes >= options.max_prefixes) {
-            report.termination = "prefix_limit";
+            report.termination = ChainTermination::prefix_limit;
             break;
         }
         std::pop_heap(pending.begin(), pending.end(), later);

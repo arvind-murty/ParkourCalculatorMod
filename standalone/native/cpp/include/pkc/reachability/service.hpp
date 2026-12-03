@@ -29,11 +29,14 @@
 
 namespace pkc {
 
+enum class FaceTableKind { blocks, ceiling, landing, stepping };
+enum class CandidateSolids { ceiling_solids, solids };
+
 struct FaceTable {
     std::set<std::string> blocks, landing, stepping, ceiling;
     std::set<std::int64_t> solids, ceiling_solids;
     std::optional<std::int64_t> ticks;
-    const std::set<std::string>& of(const std::string& kind) const;  // table[kind] for a block-name kind
+    const std::set<std::string>& of(FaceTableKind kind) const;  // table[kind] for a block-name kind
 };
 
 struct GatePrepared {  // a preparation and the keys the gate derived from it
@@ -152,8 +155,9 @@ private:
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the
 // context's scene.
-std::vector<FaceOption> candidate_faces(const GenerationContext& context, const std::string& kind);
-bool candidate_option(const GenerationContext& context, const FaceOption& option, const std::string& kind = "solids");
+std::vector<FaceOption> candidate_faces(const GenerationContext& context, FaceTableKind kind);
+bool candidate_option(const GenerationContext& context, const FaceOption& option,
+                      CandidateSolids kind = CandidateSolids::solids);
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                       std::int64_t tick, const GateLabel& label, bool jumping,
                                       const std::vector<MovementPhase>& phases);

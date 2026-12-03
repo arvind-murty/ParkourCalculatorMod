@@ -65,7 +65,7 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
     std::vector<MovementChoice> out;
     const SolidOwners& owners = context_owners(context);
     for (const auto& [jumping, trace] : choice_approaches(context)) {
-        for (const auto& face : candidate_faces(context, "landing")) {
+        for (const auto& face : candidate_faces(context, FaceTableKind::landing)) {
             context.budget();
             const std::string name = face_name(face, owners);
             if (!context.feet_allowed(name)) continue;
@@ -250,7 +250,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
     const std::vector<Box>& solids = scene.collision_scene.value().solids;
     const double y0 = context.state.position.value;
     std::vector<Face> faces;
-    for (auto& face : candidate_faces(context, "stepping")) {
+    for (auto& face : candidate_faces(context, FaceTableKind::stepping)) {
         Face f{face, face_name(face, context_owners(context)), {}};
         for (const Support& b : scene.blocks)
             if (std::count(face.members.begin(), face.members.end(), *b.solid_index)) f.members.push_back(&b);
@@ -375,7 +375,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
     const auto undersides = scene_contact_options(scene, context_geometry(context), 1, -1);
     for (const auto& option : undersides) {
         context.budget();
-        if (!candidate_option(context, option, "ceilingSolids")) continue;
+        if (!candidate_option(context, option, CandidateSolids::ceiling_solids)) continue;
         const double plane = option.plane.value;
         const std::string owner = owner_of(option);
         for (const auto& [jumping, trace] : choice_approaches(context)) {
@@ -407,7 +407,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
     const Num feet = context.state.position;
     for (const auto& underside : undersides) {
         context.budget();
-        if (!candidate_option(context, underside, "ceilingSolids")) continue;
+        if (!candidate_option(context, underside, CandidateSolids::ceiling_solids)) continue;
         const Num clearance = sub(underside.plane, feet);
         const std::string owner = owner_of(underside);
         if (!(0 <= clearance.value && clearance.value < f32(.42))) continue;

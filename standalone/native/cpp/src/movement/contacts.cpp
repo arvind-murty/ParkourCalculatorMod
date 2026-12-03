@@ -130,12 +130,12 @@ ContactVariants contact_variants(const std::vector<Box>& solids, std::int64_t ho
     ContactVariants out;
     out.scope = {start, end};
     if (!max_variants) {
-        out.termination = "disabled";
+        out.termination = ContactTermination::disabled;
         return out;
     }
     const bool cancelled_now = stops.cancelled && stops.cancelled();
     if ((stops.deadline_passed && stops.deadline_passed()) || cancelled_now) {
-        out.termination = cancelled_now ? "cancelled" : "deadline";
+        out.termination = cancelled_now ? ContactTermination::cancelled : ContactTermination::deadline;
         return out;
     }
     const auto allowed = [&](const std::vector<Box>& boxes) {
@@ -184,20 +184,20 @@ ContactVariants contact_variants(const std::vector<Box>& solids, std::int64_t ho
     };
     std::deque<Stream> streams{{&singles, 0, nullptr}, {&predictions, 0, nullptr}, {nullptr, 0, &combinations}};
     std::set<std::string> seen;
-    out.termination = "exhausted";
+    out.termination = ContactTermination::exhausted;
     const std::string old = contact_signature(existing);
     while (!streams.empty()) {
         if (stops.deadline_passed && stops.deadline_passed()) {
-            out.termination = "deadline";
+            out.termination = ContactTermination::deadline;
             break;
         }
         if (stops.cancelled && stops.cancelled()) {
-            out.termination = "cancelled";
+            out.termination = ContactTermination::cancelled;
             break;
         }
         const bool enough = static_cast<std::int64_t>(out.variants.size()) >= max_variants;
         if (out.attempted >= work || enough) {
-            out.termination = enough ? "variant_limit" : "work_limit";
+            out.termination = enough ? ContactTermination::variant_limit : ContactTermination::work_limit;
             break;
         }
         Stream stream = streams.front();
@@ -224,7 +224,8 @@ ContactVariants contact_variants(const std::vector<Box>& solids, std::int64_t ho
         out.variants.push_back(std::move(selected));
     }
     const std::int64_t pool = static_cast<std::int64_t>(opportunities.size());
-    out.complete = out.termination == "exhausted" && combinations_up_to(pool, std::min(max_events, pool), work) <= work;
+    out.complete = out.termination == ContactTermination::exhausted &&
+                   combinations_up_to(pool, std::min(max_events, pool), work) <= work;
     return out;
 }
 

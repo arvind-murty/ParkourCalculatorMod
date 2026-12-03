@@ -65,13 +65,15 @@ struct ContactSeed {
 // The seed of a ladder schedule.
 ContactSeed schedule_seed(const LadderSchedule& schedule);
 
+enum class ContactTermination { cancelled, deadline, disabled, exhausted, variant_limit, work_limit };
+
 // Contact variants over [start, end): each a set of events merged with the existing ones (and different from them),
 // the attempts made, how the search ended (exhausted, a limit, the deadline or cancelled) and whether it covered every
 // combination. The search has no route-specific pruning.
 struct ContactVariants {
     std::vector<std::vector<ContactEvent>> variants;
     std::int64_t attempted = 0;
-    std::string termination;
+    ContactTermination termination = ContactTermination::exhausted;
     bool complete = false;
     std::array<std::int64_t, 2> scope{};  // [start, end)
 };

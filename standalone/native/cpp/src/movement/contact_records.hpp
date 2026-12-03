@@ -8,6 +8,17 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<ContactTermination> {
+    inline static constexpr std::array<std::pair<ContactTermination, std::string_view>, 6> values{{
+        {ContactTermination::cancelled, "cancelled"},
+        {ContactTermination::deadline, "deadline"},
+        {ContactTermination::disabled, "disabled"},
+        {ContactTermination::exhausted, "exhausted"},
+        {ContactTermination::variant_limit, "variant_limit"},
+        {ContactTermination::work_limit, "work_limit"}}};
+};
+
 PKC_RECORD(ContactVariants);
 PKC_RECORD(MixedGeneration);
 PKC_RECORD(MixedSchedulePool);
