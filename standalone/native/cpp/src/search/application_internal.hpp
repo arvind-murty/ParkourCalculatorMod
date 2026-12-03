@@ -40,11 +40,6 @@ namespace pkc {
 
 inline constexpr std::size_t kGateCacheSize = 512;  // the interaction gate's own cache bound
 
-inline Value every_other(const Value& vector3) {  // [x, z] of [x, y, z]
-    const Array& v = items(vector3);
-    return array({v.at(0), v.at(2)});
-}
-
 // ---- the compiler: coefficient tables, scene checks and footprints, with every call counted
 
 // The compiler's calls and their elapsed seconds, by call name.

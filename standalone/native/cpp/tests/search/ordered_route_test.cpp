@@ -332,8 +332,8 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         Object request = fields(codec::encode(coefficients));
         put(request, "version", integer_value(1));
         put(request, "ticks", key(plan, "ticks"));
-        put(request, "position", every_other(key(initial, "position")));
-        put(request, "velocity", every_other(key(initial, "velocity")));
+        put(request, "position", test::every_other(key(initial, "position")));
+        put(request, "velocity", test::every_other(key(initial, "velocity")));
         put(request, "yaw", key(candidate, "yaw"));
         put(request, "walls", key(plan, "walls"));
         put(request, "vertical", key(best, "vertical"));

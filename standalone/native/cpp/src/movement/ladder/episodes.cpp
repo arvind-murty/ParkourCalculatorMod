@@ -22,7 +22,7 @@ bool horizontal_contact_at(const std::vector<ContactEvent>& contacts, std::int64
 std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, const std::optional<Num>& target_top,
                                                          const std::vector<LadderEpisode>& episodes,
                                                          const EpisodeOptions& options) {
-    std::int64_t max_inputs = integer(integer_value(options.max_inputs), "maximum inputs", 1, 200);
+    std::int64_t max_inputs = check_range(options.max_inputs, "maximum inputs", 1, 200);
     if (episodes.empty()) fail("Supply ladder episodes");
     std::int64_t last_exit = 0;
     for (const LadderEpisode& e : episodes) last_exit = std::max(last_exit, e.exit_state);
@@ -33,15 +33,14 @@ std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, 
     std::vector<std::pair<const LadderEpisode*, std::vector<bool>>> templates;
     std::set<std::string> region_ids;
     for (const LadderEpisode& episode : episodes) {
-        const std::int64_t e = integer(integer_value(episode.entry_state), "entry state", 0, max_inputs - 1);
-        const std::int64_t x = integer(integer_value(episode.exit_state), "exit state", e + 1, max_inputs);
+        const std::int64_t e = check_range(episode.entry_state, "entry state", 0, max_inputs - 1);
+        const std::int64_t x = check_range(episode.exit_state, "exit state", e + 1, max_inputs);
         if (!region_ids.insert(episode.column.id).second) fail("Same-region re-entry remains outside this family");
         if (std::any_of(ladder.begin() + e, ladder.begin() + x, [](bool v) { return v; })) fail("Ladder episodes overlap");
         std::fill(ladder.begin() + e, ladder.begin() + x, true);
         std::vector<bool> local(size, false);
         for (const std::int64_t tick_value : episode.hit_inputs) {
-            const std::int64_t tick =
-                integer(integer_value(tick_value), "climb input", std::max<std::int64_t>(0, e - 1), x - 2);
+            const std::int64_t tick = check_range(tick_value, "climb input", std::max<std::int64_t>(0, e - 1), x - 2);
             local[static_cast<std::size_t>(tick)] = climbing[static_cast<std::size_t>(tick)] = true;
         }
         templates.emplace_back(&episode, std::move(local));

@@ -122,10 +122,10 @@ ContactSeed program_seed(const LadderComposition& program, std::int64_t horizon)
 LadderExtensions append_ladder_programs(const LadderComposition& prefix, const LadderRegion& column,
                                         const ClimbWall& wall, const AppendOptions& options,
                                         const ContactStops& stops) {
-    integer(integer_value(options.max_inputs), "maximum chain inputs", 1, 200);
-    integer(integer_value(options.max_entry), "maximum entry inputs", 0, 199);
-    integer(integer_value(options.max_programs), "maximum extension programs", 1, 200000);
-    integer(integer_value(options.min_climb_inputs), "minimum climb inputs", 0, 200);
+    check_range(options.max_inputs, "maximum chain inputs", 1, 200);
+    check_range(options.max_entry, "maximum entry inputs", 0, 199);
+    check_range(options.max_programs, "maximum extension programs", 1, 200000);
+    check_range(options.min_climb_inputs, "minimum climb inputs", 0, 200);
     LadderExtensions out;
     const std::int64_t cut = prefix.profile.duration;
     const std::vector<LadderEpisode>& prefix_episodes = prefix.episodes;
@@ -296,9 +296,9 @@ FinishedPrograms finish_programs(const LadderComposition& prefix, const Num& tar
 ChainPrograms iter_chain_programs(const LadderEvent& first, const std::vector<LadderRegion>& regions,
                                   const std::vector<Box>& solids, const Support& target, const ChainOptions& options,
                                   const ContactStops& stops) {
-    integer(integer_value(options.max_interactions), "maximum ladder interactions", 1, 200);
-    integer(integer_value(options.max_prefixes), "maximum chain prefixes", 1, 200000);
-    integer(integer_value(options.max_pending), "maximum pending chain prefixes", 1, 200000);
+    check_range(options.max_interactions, "maximum ladder interactions", 1, 200);
+    check_range(options.max_prefixes, "maximum chain prefixes", 1, 200000);
+    check_range(options.max_pending, "maximum pending chain prefixes", 1, 200000);
     ChainPrograms out;
     ChainReport& report = out.report;
     report.max_interactions = options.max_interactions;

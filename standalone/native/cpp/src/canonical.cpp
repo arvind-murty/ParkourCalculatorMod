@@ -360,6 +360,12 @@ std::string dumps_indented(const Value& value, int indent) {
     return out;
 }
 
+std::string json_quote(std::string_view text) {
+    std::string out;
+    append_string(out, text);
+    return out;
+}
+
 std::string digest(const Value& value) { return sha256_hex(canonical_json(value)); }
 
 std::string content_id(const char* prefix, const Value& record) {

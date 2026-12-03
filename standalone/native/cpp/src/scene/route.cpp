@@ -288,7 +288,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
     const bool terminal = route.terminal_support_required.value_or(true);
     for (std::size_t i = 0; i < allocation.size(); ++i) {
         const std::array<std::int64_t, 2>& bounds = route.run_bounds[i];
-        std::int64_t extra = integer(integer_value(allocation[i]), "run ticks", bounds[0], bounds[1]);
+        std::int64_t extra = check_range(allocation[i], "run ticks", bounds[0], bounds[1]);
         std::int64_t landing = state;
         for (std::int64_t k = 0; k < extra; ++k) {
             supports_at.emplace_back(state, i, SupportKind::run);

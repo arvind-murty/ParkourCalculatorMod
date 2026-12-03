@@ -275,15 +275,14 @@ std::vector<ContactEvent> checked_events(const std::vector<ContactEvent>& events
 }
 
 LadderRequest checked_ladder_request(LadderRequest request) {
-    const std::int64_t n = integer(integer_value(request.max_inputs), "maxInputs", 1, 200);
-    integer(integer_value(request.entry_delay), "entryDelay", 0, 5);
-    integer(integer_value(request.max_skeletons), "maxSkeletons", 1, 200000);
-    integer(integer_value(request.max_mask_work), "maxMaskWork", 1, 2000000);
-    integer(integer_value(request.max_schedules), "maxSchedules", 1, 200000);
-    if (!request.finish_at_exit)
-        request.target_top = number(request.target_top ? value(*request.target_top) : kNull, "target top");
-    integer(integer_value(request.min_y), "region minY", -30000000, 30000000);
-    integer(integer_value(request.max_y), "region maxY", request.min_y + 1, 30000001);
+    const std::int64_t n = check_range(request.max_inputs, "maxInputs", 1, 200);
+    check_range(request.entry_delay, "entryDelay", 0, 5);
+    check_range(request.max_skeletons, "maxSkeletons", 1, 200000);
+    check_range(request.max_mask_work, "maxMaskWork", 1, 2000000);
+    check_range(request.max_schedules, "maxSchedules", 1, 200000);
+    if (!request.finish_at_exit) request.target_top = check_finite(request.target_top, "target top");
+    check_range(request.min_y, "region minY", -30000000, 30000000);
+    check_range(request.max_y, "region maxY", request.min_y + 1, 30000001);
     if (request.jump_at_start && !request.initial.on_ground) fail("A launch jump requires initial ground");
     if (request.entries.empty() || request.entries.size() > 64) fail("Supply 1 through 64 validated entry windows");
     std::set<std::pair<LadderEntryFamily, std::string>> seen;
@@ -292,22 +291,22 @@ LadderRequest checked_ladder_request(LadderRequest request) {
             fail("Entry channels must be unique and nonempty");
         if (entry.first_validated_state.has_value() == entry.first_candidate_state.has_value())
             fail("Supply one validated or unprobed candidate entry state");
-        const std::int64_t state = integer(
-            integer_value(entry.first_validated_state ? *entry.first_validated_state : *entry.first_candidate_state),
+        const std::int64_t state = check_range(
+            entry.first_validated_state ? *entry.first_validated_state : *entry.first_candidate_state,
             "first entry state", 0, n - 1);
         if (std::set<std::int64_t>(entry.unresolved_states.begin(), entry.unresolved_states.end()).size() !=
             entry.unresolved_states.size())
             fail("Invalid unresolved entry states");
         for (const std::int64_t earlier : entry.unresolved_states)
-            integer(integer_value(earlier), "unresolved earlier entry", 0, state - 1);
+            check_range(earlier, "unresolved earlier entry", 0, state - 1);
         if (entry.first_hit_lower_bounds)
             for (const auto& [key, bound] : entry.first_hit_lower_bounds->items) {
                 if (key.empty() || !std::all_of(key.begin(), key.end(),
                                                 [](char c) { return std::isdigit(static_cast<unsigned char>(c)); }))
                     fail("First hit lower bound keys require decimal entry states");
                 const std::int64_t bounded = key.size() > 18 ? INT64_MAX : std::stoll(key);
-                integer(integer_value(bounded), "bounded entry state", state, n - 1);
-                integer(integer_value(bound), "first hit lower bound", 0, n);
+                check_range(bounded, "bounded entry state", state, n - 1);
+                check_range(bound, "first hit lower bound", 0, n);
             }
     }
     if (request.contact_variants.empty() || request.contact_variants.size() > 256)
@@ -326,7 +325,7 @@ LadderRequest checked_ladder_request(LadderRequest request) {
     if (const auto& states = request.exit_states) {
         if (states->empty() || std::set<std::int64_t>(states->begin(), states->end()).size() != states->size())
             fail("Supply unique exit states");
-        for (const std::int64_t state : *states) integer(integer_value(state), "exit state", 1, n);
+        for (const std::int64_t state : *states) check_range(state, "exit state", 1, n);
     }
     return request;
 }
@@ -357,7 +356,7 @@ LadderRequest prepare_ladder_request(const Value& request) {
     whole_number("maxSkeletons", out.max_skeletons);
     whole_number("maxMaskWork", out.max_mask_work);
     whole_number("maxSchedules", out.max_schedules);
-    const std::int64_t n = integer(integer_value(out.max_inputs), "maxInputs", 1, 200);
+    const std::int64_t n = check_range(out.max_inputs, "maxInputs", 1, 200);
     flag("finishAtExit", out.finish_at_exit, "finishAtExit must be boolean");
     if (const Value* top = get(config, "targetTop"); top && !is_null(*top) && !out.finish_at_exit)
         out.target_top = number(*top, "target top");

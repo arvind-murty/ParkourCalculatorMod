@@ -32,7 +32,7 @@ RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row
 
 // The program's prefix retained up to a best candidate with these plan walls and facings. Rows are identified by their
 // canonical JSON, which tells integers from reals and keeps -0.0.
-Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& walls, const Value& yaw) {
+Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& walls, const std::vector<Num>& yaw) {
     Program result = program;
     result.repair_state.reset();
     result.prefix_chain.reset();
@@ -49,7 +49,7 @@ Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& 
             identities.push_back(std::move(identity));
         }
     }
-    result.guide_seed_yaw = nums(yaw);
+    result.guide_seed_yaw = yaw;
     return result;
 }
 
@@ -83,7 +83,7 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
         if (*row.t1 <= n && (!row.t2 || *row.t2 <= n) &&
             std::find(dropped.begin(), dropped.end(), row_key(row)) == dropped.end())
             walls.push_back(row);
-    Program result = retain_prefix(program, walls, numbers(best.candidate.yaw));
+    Program result = retain_prefix(program, walls, best.candidate.yaw);
     Profile& profile = result.profile;
     const std::size_t old_rows = program.profile.position_constraints.size();
     std::vector<std::int64_t> owners =

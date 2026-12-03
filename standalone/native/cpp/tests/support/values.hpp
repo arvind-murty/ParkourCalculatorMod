@@ -52,6 +52,7 @@ std::string file_sha256(const std::string& path);  // lowercase hex
 Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement);
 Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement);
 Value head(const Value& list, std::size_t n);  // the first n items
+Value every_other(const Value& vector3);       // [x, z] of [x, y, z]
 // expanded_face of a fixture box as a fixture region.
 Value face_region(const Array& box, int axis, const Num& clearance);
 // The first item that matches, failing when none does.

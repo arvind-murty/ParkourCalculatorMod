@@ -265,6 +265,11 @@ Value head(const Value& list, std::size_t n) {
     return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(n, all.size()))));
 }
 
+Value every_other(const Value& vector3) {
+    const Array& v = items(vector3);
+    return array({v.at(0), v.at(2)});
+}
+
 const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match) {
     for (const Value& v : items(list))
         if (match(v)) return v;

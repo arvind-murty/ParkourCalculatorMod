@@ -278,7 +278,11 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
             const bool early_stop = search.stop_on_feasible ? *search.stop_on_feasible : !polish;
             const std::vector<Num> fallback =
                 polish ? objective_seed(problem) : initial_guess(route, scheduled, nullptr);
-            if (!json_equal(numbers(fallback), numbers(problem.yaw))) problem.fallback_yaw = fallback;
+            const bool same_yaw =
+                fallback.size() == problem.yaw.size() &&
+                std::equal(fallback.begin(), fallback.end(), problem.yaw.begin(),
+                           [](const Num& a, const Num& b) { return a.value == b.value; });
+            if (!same_yaw) problem.fallback_yaw = fallback;
 
             const std::vector<RouteBlock>& blocks = route.blocks;
             auto checked_candidate = [&](const Problem& problem_now, const Candidate& returned,

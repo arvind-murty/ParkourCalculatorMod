@@ -14,6 +14,7 @@ namespace pkc {
 std::string canonical_json(const Value& value);  // throws std::invalid_argument on NaN/infinity
 // JSON text, keys sorted by code point when sort_keys, "," and ":" separators when compact.
 std::string dumps(const Value& value, bool sort_keys, bool compact);
+std::string json_quote(std::string_view text);  // quoted ASCII-escaped JSON string literal
 // JSON text indented by `indent` spaces per level.
 std::string dumps_indented(const Value& value, int indent);
 // Parses JSON text; malformed text throws std::invalid_argument.

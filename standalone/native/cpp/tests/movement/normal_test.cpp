@@ -509,8 +509,8 @@ Value numerical_solve(const Scene& scene, const Program& program) {
     const Value candidate = key(best, "candidate");
     const Value initial = to_value(scene.initial);
     EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
-    EXPECT_TRUE(json_eq(every_other(key(initial, "position")), items(key(candidate, "positions")).at(0)));
-    EXPECT_TRUE(json_eq(every_other(key(initial, "velocity")), items(key(candidate, "velocity")).at(0)));
+    EXPECT_TRUE(json_eq(test::every_other(key(initial, "position")), items(key(candidate, "positions")).at(0)));
+    EXPECT_TRUE(json_eq(test::every_other(key(initial, "velocity")), items(key(candidate, "velocity")).at(0)));
     return best;
 }
 

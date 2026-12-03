@@ -37,9 +37,16 @@ Nullable<std::string> present(const std::optional<Nullable<std::string>>& v) {
     return v.value_or(Nullable<std::string>{});
 }
 
-// An advantageous entry's key: the compact JSON list [kind, name], the name null when there is none.
+// An advantageous entry's key: the canonical [kind, name] list text, name null when absent.
 std::string entry_key(const std::string& kind, const std::optional<std::string>& name) {
-    return dumps(array({text(kind), name ? text(*name) : Value{nullptr}}), false, false);
+    return "[" + json_quote(kind) + ", " + (name ? json_quote(*name) : "null") + "]";
+}
+
+bool key_kind_is(const AdvantageousEntry& entry, std::string_view expected) {
+    const std::string& k = entry.key;
+    const std::size_t i = k.find('"');
+    if (i == std::string::npos || k.size() <= i + 1 + expected.size()) return false;
+    return k.compare(i + 1, expected.size(), expected) == 0 && k[i + 1 + expected.size()] == '"';
 }
 
 bool supported_by(const Program& p, const std::vector<std::string>& names) {
@@ -1072,8 +1079,6 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
             for (const auto& [owner, _] : landing(child))
                 if (owner) landed->push_back({*owner, decision_node(item)});
     };
-    // The kind an entry's key names: its list's first item.
-    auto key_kind = [](const AdvantageousEntry& entry) { return as_text(items(loads(entry.key))[0]); };
     auto realize = [&](const AdvantageousEntry& entry, std::int64_t k) {
         std::vector<Found> found;
         for (auto& item : level(k)) {
@@ -1094,8 +1099,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
         return found;
     };
     auto runs = [&](const AdvantageousEntry& entry, std::int64_t k) {
-        const std::string kind = key_kind(entry);
-        return kind == "landing" || kind == "step" ? k + 1 : k;
+        return key_kind_is(entry, "landing") || key_kind_is(entry, "step") ? k + 1 : k;
     };
     auto nodes_of = [&](const std::vector<Found>& found) {
         std::vector<Nullable<std::string>> nodes;
@@ -1182,7 +1186,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
             std::vector<Pair> pairs;
             std::optional<std::set<std::optional<std::string>>> reachable;
             for (AdvantageousEntry entry : candidates()) {
-                const std::string kind = key_kind(entry);
+                const bool is_step = key_kind_is(entry, "step");
                 const std::int64_t A = entry.airtime;
                 std::vector<std::int64_t> counts;
                 if (!entry.via.value) {
@@ -1190,7 +1194,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                         if (lower <= k + A && k + A < N) counts.push_back(k);
                 } else if (lower) {
                     continue;  // run-offs and step-ups are offered once per decision, in its first round
-                } else if (kind == "step") {
+                } else if (is_step) {
                     counts = {0, 1};
                 } else {
                     std::int64_t limit = entry.limit.value();
@@ -1337,8 +1341,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
             }
         }
         if (!hit) {
-            record(dumps(array({text("scan")}), false, false), {}, {}, {}, {}, lower, number,
-                   MinimumRunOutcome::unreached);
+            record("[" + json_quote("scan") + "]", {}, {}, {}, {}, lower, number, MinimumRunOutcome::unreached);
             return;
         }
         std::vector<Nullable<std::string>> nodes;

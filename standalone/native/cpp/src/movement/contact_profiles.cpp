@@ -252,8 +252,8 @@ ContactCombinations::ContactCombinations(const std::vector<ContactEvent>& opport
                                          std::int64_t limit, std::vector<LadderWindow> ladder_windows,
                                          std::function<bool()> cancelled, bool independent_events)
     : state_(std::make_unique<State>()) {
-    integer(integer_value(max_events), "maximum combined contacts", 1, 200);
-    integer(integer_value(limit), "combination work limit", 1, 2000000);
+    check_range(max_events, "maximum combined contacts", 1, 200);
+    check_range(limit, "combination work limit", 1, 2000000);
     State& s = *state_;
     std::set<std::string> seen;
     for (const ContactEvent& event : opportunities) {

@@ -185,9 +185,9 @@ std::vector<UnitChoice> generate_unit_choices(MovementType kind, const UnitConte
 }
 
 std::vector<ClimbVariant> climb_variants(std::int64_t first, std::int64_t end, std::int64_t ticks) {
-    integer(integer_value(ticks), "ticks", 1, 200);
-    integer(integer_value(first), "first climb input", 0, ticks - 1);
-    integer(integer_value(end), "exclusive climb end", first + 1, ticks);
+    check_range(ticks, "ticks", 1, 200);
+    check_range(first, "first climb input", 0, ticks - 1);
+    check_range(end, "exclusive climb end", first + 1, ticks);
     std::vector<ClimbVariant> variants;
     for (const auto& [beginning, ending] :
          std::initializer_list<std::pair<bool, bool>>{{false, false}, {true, false}, {false, true}, {true, true}}) {
@@ -234,7 +234,7 @@ std::optional<UnitVariant> UnitPrograms::next() {
         s.n = s.context.ticks;
         s.entry = s.context.entry_state;
         s.leave = s.context.exit_state;
-        integer(integer_value(s.n), "movement generation ticks", 1, 200);
+        check_range(s.n, "movement generation ticks", 1, 200);
         s.first = std::max<std::int64_t>(0, s.entry - 1);
         s.before = s.normal(0, s.first);
         s.after = s.normal(s.leave, s.n);

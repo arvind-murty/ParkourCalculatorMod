@@ -122,11 +122,11 @@ ContactVariants contact_variants(const std::vector<Box>& solids, std::int64_t ho
                                  const std::vector<ContactSeed>& seeds, std::int64_t start,
                                  std::optional<std::int64_t> end_value, const std::vector<ContactEvent>& existing,
                                  std::int64_t max_variants, std::int64_t max_events, const ContactStops& stops) {
-    integer(integer_value(horizon), "contact horizon", 1, 200);
-    integer(integer_value(start), "contact start", 0, horizon - 1);
-    const std::int64_t end = integer(integer_value(end_value.value_or(horizon)), "contact end", start + 1, horizon);
-    integer(integer_value(max_variants), "contact variants", 0, 256);
-    integer(integer_value(max_events), "combined contact events", 1, 200);
+    check_range(horizon, "contact horizon", 1, 200);
+    check_range(start, "contact start", 0, horizon - 1);
+    const std::int64_t end = check_range(end_value.value_or(horizon), "contact end", start + 1, horizon);
+    check_range(max_variants, "contact variants", 0, 256);
+    check_range(max_events, "combined contact events", 1, 200);
     ContactVariants out;
     out.scope = {start, end};
     if (!max_variants) {
