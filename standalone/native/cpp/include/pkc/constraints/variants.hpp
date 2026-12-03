@@ -45,10 +45,12 @@ struct VariantProfile {
 // The generator's view of a program profile.
 VariantProfile variant_profile(const Profile& profile);
 
+enum class BranchKind { cluster, region, walk_off, contact };
+
 // The decision a variant records for one item: a closed obstacle segment's side family (kind "cluster"), or a contact
 // region's, walk-off's or contact check's exact rows by their digest (kinds "region", "walk_off", "contact").
 struct BranchChoice {
-    std::string kind;
+    BranchKind kind = BranchKind::cluster;
     std::optional<std::int64_t> cluster_id, begin, end;
     std::optional<std::vector<SideKey>> sides;
     std::optional<std::string> surface;

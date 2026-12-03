@@ -8,6 +8,15 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<BranchKind> {
+    inline static constexpr std::array<std::pair<BranchKind, std::string_view>, 4> values{{
+        {BranchKind::cluster, "cluster"},
+        {BranchKind::region, "region"},
+        {BranchKind::walk_off, "walk_off"},
+        {BranchKind::contact, "contact"}}};
+};
+
 PKC_RECORD(BranchChoice);
 PKC_RECORD(Variant);
 

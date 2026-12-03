@@ -7,6 +7,26 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<GeometryRegionKind> {
+    inline static constexpr std::array<std::pair<GeometryRegionKind, std::string_view>, 2> values{{
+        {GeometryRegionKind::air_volume, "air_volume"}, {GeometryRegionKind::support_surface, "support_surface"}}};
+};
+
+template <>
+struct EnumNames<GeometryTransitionKind> {
+    inline static constexpr std::array<std::pair<GeometryTransitionKind, std::string_view>, 3> values{{
+        {GeometryTransitionKind::open_portal, "open_portal"},
+        {GeometryTransitionKind::support_arrival, "support_arrival"},
+        {GeometryTransitionKind::support_departure, "support_departure"}}};
+};
+
+template <>
+struct EnumNames<GoalKind> {
+    inline static constexpr std::array<std::pair<GoalKind, std::string_view>, 1> values{{
+        {GoalKind::landing, "landing"}}};
+};
+
 PKC_RECORD(SupportComponent);
 PKC_RECORD(GeometryRegion);
 PKC_RECORD(GeometryTransition);

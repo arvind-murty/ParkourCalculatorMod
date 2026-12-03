@@ -152,7 +152,9 @@ std::vector<ContactPatch> contact_patches(const std::vector<NumBox>& cells, cons
                     if (slim) continue;
                     auto owner = owners.find(static_cast<std::int64_t>(i));
                     if (owner == owners.end()) fail("Solid " + std::to_string(i) + " has no owner block");
-                    const std::string kind = axis == 1 && side == 1 ? "support" : axis == 1 ? "ceiling" : "wall";
+                    const ContactPatchKind kind = axis == 1 && side == 1 ? ContactPatchKind::support
+                                                  : axis == 1            ? ContactPatchKind::ceiling
+                                                                         : ContactPatchKind::wall;
                     contacts.push_back({static_cast<std::int64_t>(c), static_cast<std::int64_t>(i), owner->second, axis,
                                         side, kind, *overlap});
                 }
@@ -226,7 +228,8 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
         // by_owner: (cell, owner) -> support patch bounds at the cell's floor, first seen kept
         std::vector<std::pair<std::pair<std::int64_t, std::string>, std::vector<NumBox>>> by_owner;
         for (const auto& patch : contacts) {
-            if (patch.kind != "support" || cells[patch.cell][1].value != patch.bounds[1].value) continue;
+            if (patch.kind != ContactPatchKind::support || cells[patch.cell][1].value != patch.bounds[1].value)
+                continue;
             const std::pair<std::int64_t, std::string> key{patch.cell, patch.owner};
             auto found = std::find_if(by_owner.begin(), by_owner.end(), [&](const auto& e) { return e.first == key; });
             if (found == by_owner.end()) {

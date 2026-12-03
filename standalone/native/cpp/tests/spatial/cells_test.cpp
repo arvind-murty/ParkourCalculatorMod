@@ -93,10 +93,10 @@ TEST(CellGeometryTests, ContactBoundaryBetweenFloorAndExactBodyHeightCeilingSurv
     const std::vector<Cell> all = cells(d);
     EXPECT_TRUE(std::any_of(all.begin(), all.end(),
                             [](const Cell& c) { return c.dimension == 2 && contains_point(c.bounds, {0, 0, 0}); }));
-    std::set<std::string> kinds;
+    std::set<ContactPatchKind> kinds;
     for (const ContactPatch& p : d.contacts)
         if (contains_point(p.bounds, {0, 0, 0})) kinds.insert(p.kind);
-    EXPECT_EQ((std::set<std::string>{"support", "ceiling"}), kinds);
+    EXPECT_EQ((std::set<ContactPatchKind>{ContactPatchKind::support, ContactPatchKind::ceiling}), kinds);
 }
 
 TEST(CellGeometryTests, PartialPortalsAndPhysicalContactProvenance) {

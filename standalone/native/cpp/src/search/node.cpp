@@ -299,7 +299,7 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
     if (!bound) bound = run_bound(bounded, effects);
     if (bound) return *bound;
     std::vector<std::string> required;
-    if (f.goal_kind == "landing" && !supported_by(bounded, f.goal_blocks)) required.push_back(f.goal_block);
+    if (f.goal_kind == GoalKind::landing && !supported_by(bounded, f.goal_blocks)) required.push_back(f.goal_block);
     Viability viability = prefix_viability(f.scene, bounded, required, f.max_inputs, f.types);
     ++effects.viability_checked;
     if (viability.dead) {
@@ -359,7 +359,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     return context;
 }
 
-FrontierExclusion exclusion(const Program& program, ScreenProof proof, const char* scope) {
+FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::optional<ExclusionScope> scope) {
     return {digest(text(program_physics_key(program))), program.profile.duration, scope, std::move(proof)};
 }
 
@@ -401,8 +401,30 @@ Composed compose(const NodeSearch& search, const Program& parent, const Movement
     return out;
 }
 
+enum class CheckedOutcome { screened, rejected, seen, accepted };
+
+const char* checked_name(CheckedOutcome outcome) {
+    switch (outcome) {
+    case CheckedOutcome::screened: return "screened";
+    case CheckedOutcome::rejected: return "rejected";
+    case CheckedOutcome::seen: return "seen";
+    case CheckedOutcome::accepted: return "accepted";
+    }
+    return "accepted";
+}
+
+ProposalOutcome proposal_outcome(CheckedOutcome outcome, bool held = false) {
+    switch (outcome) {
+    case CheckedOutcome::screened: return ProposalOutcome::screened;
+    case CheckedOutcome::rejected: return ProposalOutcome::rejected;
+    case CheckedOutcome::seen: return ProposalOutcome::seen;
+    case CheckedOutcome::accepted: return held ? ProposalOutcome::held : ProposalOutcome::queued;
+    }
+    return ProposalOutcome::queued;
+}
+
 struct Checked {  // check_child: both screens and acceptance, without frontier state
-    std::string outcome;  // screened | rejected | seen | accepted
+    CheckedOutcome outcome = CheckedOutcome::accepted;
     std::vector<FrontierExclusion> exclusions;
     std::int64_t screened = 0, policy_rejections = 0;
     // For the search records: the screen's or eligibility's proof (an invalid proposal's reason), and the candidate id
@@ -425,29 +447,31 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
             std::optional<ProgramProof> full_proof =
                 search.gate->check_program(std::make_shared<const Program>(*proposal.full), std::nullopt).first;
             if (full_proof)
-                out.exclusions.push_back(exclusion(*proposal.full, std::move(*full_proof), "unused_extension"));
+                out.exclusions.push_back(
+                    exclusion(*proposal.full, std::move(*full_proof), ExclusionScope::unused_extension));
         }
         if (proof) {
             out.screened = 1;
-            out.exclusions.push_back(exclusion(*proposal.owned, *proof, "owned_proposal"));
-            out.outcome = "screened";
+            out.exclusions.push_back(exclusion(*proposal.owned, *proof, ExclusionScope::owned_proposal));
+            out.outcome = CheckedOutcome::screened;
             out.proof = std::move(proof);
             note_reserve();
             return out;
         }
     }
     if (!proposal.owned || !entry_possible(proposal.owned->profile, initial_bounds)) {
-        out.outcome = "rejected";
+        out.outcome = CheckedOutcome::rejected;
         out.proof = ProgramProof{proposal.owned ? "entry_impossible" : "no_program"};
     } else if (std::optional<ExclusionProof> refused = search.ineligibility(*proposal.owned, effects)) {
         out.policy_rejections = 1;
         out.exclusions.push_back({digest(text(program_search_key(*proposal.owned))), proposal.owned->profile.duration,
                                   std::nullopt, ProgramProof{"search_policy"}});
-        out.outcome = "rejected";
+        out.outcome = CheckedOutcome::rejected;
         out.proof = std::move(*refused);
     } else {
         const std::string key = program_search_key(*proposal.owned);
-        out.outcome = seen.count(key) || (queued && queued->count(key)) ? "seen" : "accepted";
+        out.outcome = seen.count(key) || (queued && queued->count(key)) ? CheckedOutcome::seen
+                                                                        : CheckedOutcome::accepted;
     }
     note_reserve();
     return out;
@@ -455,10 +479,10 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
 
 // A checked proposal's fate at generation; an accepted one's is refined by where it goes (queued, held, a run base).
 SearchEventKind checked_fate(const Checked& checked) {
-    if (checked.outcome == "rejected")
+    if (checked.outcome == CheckedOutcome::rejected)
         return checked.policy_rejections ? SearchEventKind::policy_rejected : SearchEventKind::invalid;
-    if (checked.outcome == "seen") return SearchEventKind::duplicate;
-    return checked.outcome == "screened" ? SearchEventKind::screened : SearchEventKind::accepted;
+    if (checked.outcome == CheckedOutcome::seen) return SearchEventKind::duplicate;
+    return checked.outcome == CheckedOutcome::screened ? SearchEventKind::screened : SearchEventKind::accepted;
 }
 
 // Whether the choice is a held side variant (queue_child holds it behind the forward sides).
@@ -499,7 +523,7 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
     event.proof = checked.proof;
     event.reserve = checked.reserve;
     for (const FrontierExclusion& e : checked.exclusions)
-        if (e.scope == "unused_extension") event.unused_extension_proof = e.proof;
+        if (e.scope == ExclusionScope::unused_extension) event.unused_extension_proof = e.proof;
     if (proposal.projected && proposal.full) event.full_move_key = move_key(parent, *proposal.full);
     return event;
 }
@@ -565,7 +589,8 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
         const auto face = terminal_face(search, *c.owned);
         if (std::any_of(landings.begin(), landings.end(), [&](const auto& l) { return l.first == face; })) continue;
         const Checked landing = check(search, c, initial_bounds, seen, queued, effects);
-        if ((landing.outcome == "accepted" || landing.outcome == "seen") && c.owned->profile.grounded.back()) {
+        if ((landing.outcome == CheckedOutcome::accepted || landing.outcome == CheckedOutcome::seen) &&
+            c.owned->profile.grounded.back()) {
             const auto landed_face = terminal_face(search, *c.owned);
             if (std::none_of(landings.begin(), landings.end(), [&](const auto& l) { return l.first == landed_face; }))
                 landings.emplace_back(landed_face, std::move(*c.owned));
@@ -624,8 +649,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
         record.exclusions = checked.exclusions;
         record.screened = checked.screened;
         record.policy_rejections = checked.policy_rejections;
-        record.outcome = checked.outcome;
-        if (checked.outcome == "accepted") {
+        record.outcome = proposal_outcome(checked.outcome);
+        if (checked.outcome == CheckedOutcome::accepted) {
             Program child = std::move(*proposal.owned);
             // Found before any frontier state changes (landings_of and the same-face fit).
             std::vector<std::pair<std::optional<std::string>, std::int64_t>> landed;  // face, ticks after the decision
@@ -688,7 +713,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             link(search, *parent, record.meaningful, child, complete(child));
             seen.insert(program_search_key(child));
             const bool held = fit.value && !fit.value->fits;
-            record.outcome = held ? "held" : "queued";
+            record.outcome = proposal_outcome(checked.outcome, held);
             if (!held) ready = ready || complete(child);
             if (ordinary) {
                 ProposalRecord::Ordinary found{std::move(targets), {}, {}, std::move(fit)};
@@ -703,14 +728,14 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
         }
         if (search.records) {
             SearchEventKind fate = checked_fate(checked);
-            if (record.outcome == "held") fate = SearchEventKind::held_same_face;
-            if (record.outcome == "queued")
+            if (record.outcome == ProposalOutcome::held) fate = SearchEventKind::held_same_face;
+            if (record.outcome == ProposalOutcome::queued)
                 fate = held_side(choices[ordinal]) ? SearchEventKind::held_side : SearchEventKind::queued;
             const Program* program = record.child ? &*record.child : proposal.owned ? &*proposal.owned : nullptr;
             record.candidate =
                 candidate_event(search, *parent, choices[ordinal], proposal, program, checked,
                                 ExpansionRule{kind, record.ordinal}, fate);
-            if (record.outcome == "held")
+            if (record.outcome == ProposalOutcome::held)
                 record.candidate->fit = record.ordinary->fit;
         }
         records.push_back(std::move(record));
@@ -941,15 +966,15 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
         if (!item.checked) {
             const Checked c = check(search, item.proposal, initial_bounds, seen, &queued_ids, out.effects);
             out.exclusions.push_back({c.exclusions, c.screened, c.policy_rejections});
-            if (c.outcome == "accepted" || c.outcome == "seen") {
+            if (c.outcome == CheckedOutcome::accepted || c.outcome == CheckedOutcome::seen) {
                 item.has_child = true;
                 link(search, *item.base, meaningful_choice(item.choice), *item.proposal.owned, complete(*item.proposal.owned));
             }
-            item.reason = c.outcome == "accepted" ? "" : c.outcome;
+            item.reason = c.outcome == CheckedOutcome::accepted ? "" : checked_name(c.outcome);
             item.checked = true;
             if (search.records) {
                 // An accepted move's fate is set where it is queued (enqueue); a base stays a base.
-                const SearchEventKind fate = c.outcome != "accepted" ? checked_fate(c)
+                const SearchEventKind fate = c.outcome != CheckedOutcome::accepted ? checked_fate(c)
                     : role == MinimumRunRole::base ? SearchEventKind::run_base : SearchEventKind::accepted;
                 MinimumRunRule rule{role, static_cast<std::int64_t>(level), std::nullopt};
                 if (entry) rule.entry = entry->key;
@@ -1077,7 +1102,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
     };
     auto record = [&](const std::string& key, Nullable<std::int64_t> airtime, Nullable<std::int64_t> k,
                       Nullable<std::int64_t> total, Nullable<std::int64_t> limit, std::int64_t lower,
-                      std::int64_t number, const char* outcome, std::vector<Nullable<std::string>> nodes = {}) {
+                      std::int64_t number, MinimumRunOutcome outcome, std::vector<Nullable<std::string>> nodes = {}) {
         out.log.push_back({node, key, k, total, airtime, limit, lower, number, outcome, std::move(nodes)});
     };
     struct Reserve {
@@ -1130,11 +1155,11 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
             const std::vector<Nullable<std::string>> nodes = nodes_of(found);
             for (const auto& f2 : found) enqueue(*f2.item, landed);
             const auto [total, built_A] = built(k, found);
-            record(entry.key, built_A, {k}, total, {N}, 0, number, "kept", nodes);
+            record(entry.key, built_A, {k}, total, {N}, 0, number, MinimumRunOutcome::kept, nodes);
             if (k + 1 <= max_runs && k + 1 + A < N) reserve(nodes, next_search(entry, k + 1, N, number));
             return;
         }
-        record(entry.key, {A}, {}, {}, {N}, 0, number, "unreached");
+        record(entry.key, {A}, {}, {}, {N}, 0, number, MinimumRunOutcome::unreached);
     };
     auto jumped = [&] {
         std::set<std::optional<std::string>> faces;
@@ -1197,7 +1222,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                 if (beaten_here) {
                     resolved.insert(pair.key);
                     record(pair.key, {pair.A}, {runs(pair.entry, pair.k)}, {pair.total}, {N}, lower, number,
-                           "dominated");
+                           MinimumRunOutcome::dominated);
                     std::vector<std::string> watch(beater_nodes.begin(), beater_nodes.end());
                     auto it = std::find_if(beaten.begin(), beaten.end(), [&](const auto& b) { return b.first == watch; });
                     if (it == beaten.end()) {
@@ -1214,11 +1239,11 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                 for (const auto& f2 : found) enqueue(*f2.item, landed);
                 if (!jump_entry) {
                     record(pair.key, {pair.A}, {runs(pair.entry, pair.k)}, {pair.total}, {pair.entry.limit}, lower,
-                           number, "kept", nodes);
+                           number, MinimumRunOutcome::kept, nodes);
                     continue;
                 }
                 const auto [landed_total, landed_A] = built(pair.k, found);
-                record(pair.key, landed_A, {pair.k}, landed_total, {N}, lower, number, "kept", nodes);
+                record(pair.key, landed_A, {pair.k}, landed_total, {N}, lower, number, MinimumRunOutcome::kept, nodes);
                 if (landed_total.value)
                     kept->push_back({pair.key, *landed_total.value, *landed_A.value, nodes});
                 if (pair.k + 1 <= max_runs && pair.k + 1 + pair.A < N)
@@ -1229,7 +1254,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                     const Nullable<std::int64_t> limit =
                         pair.entry.limit ? Nullable<std::int64_t>{pair.entry.limit}
                                          : !pair.entry.via.value ? Nullable<std::int64_t>{N} : Nullable<std::int64_t>{};
-                    record(pair.key, {pair.A}, {}, {}, limit, lower, number, "unreached");
+                    record(pair.key, {pair.A}, {}, {}, limit, lower, number, MinimumRunOutcome::unreached);
                 }
             for (auto& [watch, entries] : beaten) {
                 MinimumRunSearch dominated;
@@ -1310,7 +1335,8 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
             }
         }
         if (!hit) {
-            record(dumps(array({text("scan")}), false, false), {}, {}, {}, {}, lower, number, "unreached");
+            record(dumps(array({text("scan")}), false, false), {}, {}, {}, {}, lower, number,
+                   MinimumRunOutcome::unreached);
             return;
         }
         std::vector<Nullable<std::string>> nodes;
@@ -1324,7 +1350,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
         for (const auto& l : found)
             kept->push_back(
                 {entry_key("scan", l.owner), l.ticks, l.ticks - scan_runs(*l.item), {decision_node(*l.item)}});
-        record(entry_key("scan", target_name), {N - R}, {R}, {N}, {N}, lower, number, "kept", nodes);
+        record(entry_key("scan", target_name), {N - R}, {R}, {N}, {N}, lower, number, MinimumRunOutcome::kept, nodes);
         if (k + 1 <= max_runs) {
             std::set<std::string> next_dead = dead;
             if (target_name != "next")

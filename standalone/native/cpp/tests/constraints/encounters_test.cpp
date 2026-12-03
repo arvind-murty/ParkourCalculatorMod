@@ -430,7 +430,7 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     const std::vector<VariantItem> all = s.owner->mutable_state().items;
     std::optional<std::size_t> region_index, first_cluster;
     for (std::size_t k = 0; k < all.size(); ++k) {
-        if (!region_index && all[k].role == "contact_region") region_index = k;
+        if (!region_index && all[k].role == VariantRole::contact_region) region_index = k;
         if (all[k].cluster_id) first_cluster = first_cluster ? std::min(*first_cluster, k) : k;
     }
     ASSERT_TRUE(region_index && first_cluster);

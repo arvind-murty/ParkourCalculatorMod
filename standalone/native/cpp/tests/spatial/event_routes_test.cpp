@@ -71,25 +71,25 @@ TEST(EventDomainTests, RawGraphKeepsEveryCellPortalAndPhysicalComponent) {
     const GeometryGraph graph = build_geometry_graph(scene, d, supports, {});
     Array air_covers, cell_bounds;
     for (const GeometryRegion& r : graph.regions)
-        if (r.kind == "air_volume") air_covers.push_back(value_of(r.cover.at(0)));
+        if (r.kind == GeometryRegionKind::air_volume) air_covers.push_back(value_of(r.cover.at(0)));
     for (const NumBox& c : d.cells) cell_bounds.push_back(value_of(c));
     EXPECT_TRUE(json_eq(array(cell_bounds), array(air_covers)));
     std::size_t open_portals = 0;
     for (const GeometryTransition& t : graph.transitions)
-        if (t.kind == "open_portal") ++open_portals;
+        if (t.kind == GeometryTransitionKind::open_portal) ++open_portals;
     EXPECT_EQ(2 * d.portals.size(), open_portals);
     Array again, first;
     for (const SupportComponent& s : support_components(d)) again.push_back(to_value(s));
     for (const SupportComponent& s : supports) first.push_back(to_value(s));
     EXPECT_TRUE(json_eq(array(again), array(first)));
     for (const GeometryTransition& t : graph.transitions)
-        if (t.kind == "support_arrival") EXPECT_FALSE(t.patches.empty());
+        if (t.kind == GeometryTransitionKind::support_arrival) EXPECT_FALSE(t.patches.empty());
 }
 
 // A saved domain passes check_route_domain and compares by canonical JSON.
 TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
     const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
-    const Value domain = domain_of(scene, Nullable<GoalSpec>{GoalSpec{"landing", "1"}});
+    const Value domain = domain_of(scene, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "1"}});
     const Value saved = loads(dumps(domain, false, false));
     check_route_domain(codec::from_value<RouteDomain>(saved, "domain"));
     EXPECT_TRUE(test::identical(domain, saved));
@@ -121,15 +121,15 @@ TEST(EventDomainTests, AirborneStartCannotAcquireSupportPermission) {
     s.initial.on_ground = false;
     const Decomposition d = decomposed(s);
     const GeometryGraph graph = build_geometry_graph(s, d, support_components(d), {});
-    std::map<std::string, std::string> kinds;
+    std::map<std::string, GeometryRegionKind> kinds;
     for (const GeometryRegion& r : graph.regions) kinds[r.key] = r.kind;
     EXPECT_FALSE(graph.starts.empty());
-    for (const std::string& k : graph.starts) EXPECT_EQ("air_volume", kinds.at(k));
+    for (const std::string& k : graph.starts) EXPECT_EQ(GeometryRegionKind::air_volume, kinds.at(k));
 }
 
 TEST(EventDomainTests, CoplanarGroupPreservesHoleProvenanceAndOwnerTask) {
     const Scene scene = task_scene(json("[[0, 0, 0, 3, 1, 1], [0, 0, 2, 3, 1, 3], [0, 0, 1, 1, 1, 2], [2, 0, 1, 3, 1, 2]]"));
-    const Value data = domain_of(scene, Nullable<GoalSpec>{GoalSpec{"landing", "1"}});
+    const Value data = domain_of(scene, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "1"}});
     const Value surfaces = key(data, "surfaces");
     ASSERT_EQ(1u, items(surfaces).size());
     const Value group = items(surfaces).at(0);
@@ -179,9 +179,9 @@ TEST(EventDomainTests, RunningRowsAreSilentButLandingsRevisitsAndNamedCasesSurvi
     blip.boxes = {solid};
     profile.case_events.push_back(blip);
     const std::vector<SupportEpisode> episodes = support_episodes(domain, profile);
-    std::vector<std::string> kinds;
+    std::vector<EpisodeKind> kinds;
     for (const SupportEpisode& e : episodes) kinds.push_back(e.kind);
-    EXPECT_EQ((std::vector<std::string>{"support_visit", "named_contact"}), kinds);
+    EXPECT_EQ((std::vector<EpisodeKind>{EpisodeKind::support_visit, EpisodeKind::named_contact}), kinds);
     ASSERT_FALSE(episodes.empty());
     EXPECT_EQ(std::optional<std::int64_t>(3), episodes.at(0).tick);
     EXPECT_EQ(4u, support_episodes(domain, profile, {"0"}).size());

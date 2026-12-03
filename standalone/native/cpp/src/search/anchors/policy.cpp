@@ -501,7 +501,7 @@ std::vector<NumBox> landing_cover(const RouteDomain& data, const std::string& bl
 
 GuidePoint terminal_point(const RouteDomain& data) {
     const Scene& scene = data.scene;
-    if (!data.task.value || data.task.value->kind != "landing")
+    if (!data.task.value || data.task.value->kind != GoalKind::landing)
         fail("Anchor search requires a finite physical landing task");
     const Support& b = block_named(scene, data.task.value->block);
     const Box& box = solid_of(scene, b);

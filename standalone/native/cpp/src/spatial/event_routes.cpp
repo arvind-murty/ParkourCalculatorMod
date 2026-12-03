@@ -147,33 +147,33 @@ RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& tas
     domain.input_domain = input_domain;
     domain.mechanics = input_domain.types;
     domain.surfaces = surface_groups(supports);
-    domain.coverage = {d.bounds, "unknown", "complete", "unresolved"};
+    domain.coverage = {d.bounds, EnclosureKind::unknown, "complete", "unresolved"};
     domain.domain_id = route_domain_key(domain);
     return domain;
 }
 
 EventGraph build_event_graph(const RouteDomain& data) {
     const Scene& scene = data.scene;
-    const GoalSpec task = data.task.value ? *data.task.value : GoalSpec{"landing", scene.goal_block};
+    const GoalSpec task = data.task.value ? *data.task.value : GoalSpec{GoalKind::landing, scene.goal_block};
     EventGraph graph;
     for (const SurfaceGroup& surface : data.surfaces) {
         std::vector<std::string> names;
         for (const Support& b : scene.blocks)
             if (b.solid_index && has(surface.solids, *b.solid_index)) names.push_back(b.id);
         std::sort(names.begin(), names.end());
-        if (task.kind == "landing" && names.size() == 1 && names[0] == task.block)
+        if (task.kind == GoalKind::landing && names.size() == 1 && names[0] == task.block)
             // This exact contact already is the task; do not score it twice under a generic visit and an identical
             // terminal request.
             continue;
         if (names.empty()) throw std::out_of_range("A target with no blocks");
         const std::string id = "visit:" + surface.id;
-        graph.events.push_back({id, "support_visit", surface.id, surface.components, surface.cover,
-                                GoalSpec{"landing", names[0], names, surface.id},
+        graph.events.push_back({id, RouteEventKind::support_visit, surface.id, surface.components, surface.cover,
+                                GoalSpec{GoalKind::landing, names[0], names, surface.id},
                                 false});
     }
     // Keep an explicit owner-specific task even on a shared coplanar surface.
-    graph.events.push_back(
-        {"finish:" + geometry_key(codec::encode(task)), "finish", std::nullopt, data.geometry.goals, {}, task, true});
+    graph.events.push_back({"finish:" + geometry_key(codec::encode(task)), RouteEventKind::finish, std::nullopt,
+                            data.geometry.goals, {}, task, true});
     std::stable_sort(graph.events.begin(), graph.events.end(), [](const auto& a, const auto& b) { return a.id < b.id; });
     graph.domain_id = data.domain_id.value();
     graph.backing_context = data.geometry.context;
@@ -244,7 +244,7 @@ std::vector<SupportEpisode> support_episodes(const RouteDomain& data, const Prof
         episode.solids.assign(solid_set.begin(), solid_set.end());
         episode.surfaces.assign(surface_set.begin(), surface_set.end());
         if (event.named_case) {
-            episode.kind = "named_contact";
+            episode.kind = EpisodeKind::named_contact;
             episode.movement_case = event.named_case->movement_case;
             episode.event = *event.named_case;
             episode.classification = "observed_program";
@@ -255,7 +255,7 @@ std::vector<SupportEpisode> support_episodes(const RouteDomain& data, const Prof
             for (const auto& o : owner_set) owned = owned || required.count(o);
             const auto at_tick = static_cast<std::size_t>(tick);
             if (!(profile.grounded.at(at_tick) && !profile.jump.at(at_tick) && shared && !owned)) {
-                episode.kind = "support_visit";
+                episode.kind = EpisodeKind::support_visit;
                 episode.tick = tick + 1;
                 episode.classification = surface_set.empty() ? "unknown" : "observed_program";
                 result.push_back(std::move(episode));
@@ -278,7 +278,7 @@ EventCursor initial_cursor(const RouteDomain& data, const std::vector<Program>& 
             const Profile& profile = program.profile;
             if (!profile.grounded.back()) {
                 for (const GeometryRegion& r : geometry.regions)
-                    if (r.kind == "air_volume") keys.insert(r.key);
+                    if (r.kind == GeometryRegionKind::air_volume) keys.insert(r.key);
                 continue;
             }
             // terminalSupport is a face name; frame roots end on the start or an anchor, whose face name is its id.
@@ -306,7 +306,7 @@ EventCursor advance_cursor(const RouteDomain& data, const EventGraph& graph, Eve
         {event->id, static_cast<std::int64_t>(cursor.occurrences.size()), std::move(observed)});
     cursor.attachments = event->attachments;
     // No selected raw path is carried forward as a hard requirement.
-    cursor.outside_unresolved = data.coverage.enclosure != "complete";
+    cursor.outside_unresolved = data.coverage.enclosure != EnclosureKind::complete;
     return cursor;
 }
 

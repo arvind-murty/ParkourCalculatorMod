@@ -22,7 +22,8 @@ std::vector<Cover> state_covers(const GuidePlan& guides, const std::string& name
     const std::vector<NumBox>* covers = guides.covers.find(name);
     if (!covers || covers->empty()) return {};
     double pad = 0.;
-    if (guides.cover_phase != "post") {  // a cover taken before the support check grows by the movement after it
+    // a cover taken before the support check grows by the movement after it
+    if (guides.cover_phase != CoverPhase::post) {
         pad = motion.movement_after_support_check ? motion.movement_after_support_check->value : 0.;
         if (!std::isfinite(pad) || pad <= 0) return {};
     }

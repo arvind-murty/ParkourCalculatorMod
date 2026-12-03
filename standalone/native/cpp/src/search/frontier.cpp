@@ -276,7 +276,7 @@ void Frontier::hold_same_face(ExpansionState& e) {
             std::move(alternative);
         if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
         MinimumRunLog log{node, dumps(array({text("same_face"), text(fit.face.value())}), false, false),
-                          {0}, {fit.total.value()}, {}, {}, 0, 0, "held", {node_id(child)}};
+                          {0}, {fit.total.value()}, {}, {}, 0, 0, MinimumRunOutcome::held, {node_id(child)}};
         log.room = fit.room;
         log.jump = fit.jump;
         state_->minimum_run_candidates->push_back(std::move(log));
@@ -413,7 +413,7 @@ void Frontier::expand(ExpansionState& e) {
         e.cursor = record.ordinal + 1;
         commit(record.exclusions, record.screened, record.policy_rejections, node);
         Program child;
-        if (record.outcome == "queued" || record.outcome == "held") {
+        if (record.outcome == ProposalOutcome::queued || record.outcome == ProposalOutcome::held) {
             child = *record.child;
             if (record.meaningful)
                 (*state_->decision_parents)[node_id(child).value.value()] = *child.notes.decision_parent;
@@ -421,11 +421,11 @@ void Frontier::expand(ExpansionState& e) {
             seen_.insert(identity);
             state_->seen.push_back(identity);
         }
-        if (record.outcome == "held") {
+        if (record.outcome == ProposalOutcome::held) {
             // Held, not live: it sets no N and beats no run-tick candidate.
             if (!e.held) e.held.emplace();
             e.held->push_back({record.ordinary->fit.value.value(), child});
-        } else if (record.outcome == "queued") {
+        } else if (record.outcome == ProposalOutcome::queued) {
             queue_child(e, e.program, record.side_variant, child);
             if (e.reached) {
                 const ProposalRecord::Ordinary& found = record.ordinary.value();

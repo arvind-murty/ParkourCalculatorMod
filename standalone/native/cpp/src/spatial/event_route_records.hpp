@@ -11,6 +11,24 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<EnclosureKind> {
+    inline static constexpr std::array<std::pair<EnclosureKind, std::string_view>, 2> values{{
+        {EnclosureKind::unknown, "unknown"}, {EnclosureKind::complete, "complete"}}};
+};
+
+template <>
+struct EnumNames<RouteEventKind> {
+    inline static constexpr std::array<std::pair<RouteEventKind, std::string_view>, 2> values{{
+        {RouteEventKind::support_visit, "support_visit"}, {RouteEventKind::finish, "finish"}}};
+};
+
+template <>
+struct EnumNames<EpisodeKind> {
+    inline static constexpr std::array<std::pair<EpisodeKind, std::string_view>, 2> values{{
+        {EpisodeKind::support_visit, "support_visit"}, {EpisodeKind::named_contact, "named_contact"}}};
+};
+
 PKC_RECORD(SurfaceGroup);
 PKC_RECORD(DomainFeature);
 PKC_RECORD(RouteGeometry);

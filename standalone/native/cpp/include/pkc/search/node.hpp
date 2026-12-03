@@ -21,6 +21,7 @@
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/exclusions.hpp"
 #include "pkc/search/events.hpp"
+#include "pkc/spatial/regions.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -31,7 +32,8 @@ inline constexpr double kSameFaceFitFactor = .7;  // a same-face jump fits when 
 struct NodeFrame {
     Scene scene;  // the frame's target scene
     std::int64_t frame_id = 0;
-    std::string goal_kind, goal_block;
+    GoalKind goal_kind = GoalKind::landing;
+    std::string goal_block;
     std::vector<std::string> goal_blocks;  // the goal's blocks, else its one block
     std::int64_t anchor_index = 0, group_end = 0, span_start = 0;
     std::string comparison_context_id;
@@ -67,13 +69,17 @@ struct NodeEffects {
     bool comparison_context_used = false;  // tick_label read the frame's comparisonContextId
 };
 
+enum class ExclusionScope { owned_proposal, unused_extension };
+enum class MinimumRunOutcome { kept, dominated, unreached, held };
+enum class ProposalOutcome { screened, rejected, seen, queued, held };
+
 // A proposal the frontier excluded: its key's digest, its ticks, where the screen ran (owned_proposal or
 // unused_extension; none for a policy rejection) and the proof, and the decision node whose expansion made it once
 // the frontier commits it.
 struct FrontierExclusion {
     std::string id;
     std::int64_t ticks = 0;
-    std::optional<std::string> scope;
+    std::optional<ExclusionScope> scope;
     ScreenProof proof;
     std::optional<Nullable<std::string>> node;
 };
@@ -121,7 +127,7 @@ struct MinimumRunLog {
     std::string key;
     Nullable<std::int64_t> k, total, airtime, landing_limit;
     std::int64_t lower = 0, round = 0;
-    std::string outcome;
+    MinimumRunOutcome outcome = MinimumRunOutcome::kept;
     std::vector<Nullable<std::string>> nodes;
     std::optional<Num> room, jump;
 };
@@ -170,7 +176,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
 // One proposal's outcome, in ordinal order.
 struct ProposalRecord {
     std::int64_t ordinal = 0;
-    std::string outcome;            // screened | rejected | seen | queued | held (a same-face jump that does not fit)
+    ProposalOutcome outcome = ProposalOutcome::queued;  // screened | rejected | seen | queued | held
     std::optional<Program> child;   // the linked child, when queued
     bool meaningful = false;
     std::vector<FrontierExclusion> exclusions;  // the frontier exclusions this proposal adds (node set by the caller)

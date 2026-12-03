@@ -22,6 +22,22 @@ struct EnumNames<RecoveryReason> {
         {RecoveryReason::restored_preparation_oracle_rejected, "restored_preparation_oracle_rejected"}}};
 };
 
+template <>
+struct EnumNames<ExclusionScope> {
+    inline static constexpr std::array<std::pair<ExclusionScope, std::string_view>, 2> values{{
+        {ExclusionScope::owned_proposal, "owned_proposal"},
+        {ExclusionScope::unused_extension, "unused_extension"}}};
+};
+
+template <>
+struct EnumNames<MinimumRunOutcome> {
+    inline static constexpr std::array<std::pair<MinimumRunOutcome, std::string_view>, 4> values{{
+        {MinimumRunOutcome::kept, "kept"},
+        {MinimumRunOutcome::dominated, "dominated"},
+        {MinimumRunOutcome::unreached, "unreached"},
+        {MinimumRunOutcome::held, "held"}}};
+};
+
 PKC_RECORD(ExclusionProof);
 PKC_RECORD(Recovery);
 PKC_RECORD(FrontierExclusion);

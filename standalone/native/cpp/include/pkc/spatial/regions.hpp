@@ -30,8 +30,13 @@ struct SupportComponent {
 // The support components of a decomposition, sorted by key.
 std::vector<SupportComponent> support_components(const Decomposition& decomposition);
 
+enum class GeometryRegionKind { air_volume, support_surface };
+enum class GeometryTransitionKind { open_portal, support_arrival, support_departure };
+enum class GoalKind { landing };
+
 struct GeometryRegion {
-    std::string key, kind;  // kind: air_volume (one cell) or support_surface (one support component)
+    std::string key;
+    GeometryRegionKind kind = GeometryRegionKind::air_volume;
     std::vector<NumBox> cover;
     std::vector<std::int64_t> cells;
     std::vector<std::string> owners;
@@ -40,7 +45,8 @@ struct GeometryRegion {
 };
 
 struct GeometryTransition {
-    std::string key, source, target, kind;  // kind: open_portal, support_arrival or support_departure
+    std::string key, source, target;
+    GeometryTransitionKind kind = GeometryTransitionKind::open_portal;
     std::vector<NumBox> cover;
     std::vector<std::int64_t> portals, patches;
     std::vector<MovementType> movement_families;
@@ -57,7 +63,7 @@ struct GeometryGraph {
 
 // A landing goal: its block, the blocks of its physical support that also count, and the surface it names, if any.
 struct GoalSpec {
-    std::string kind = "landing";
+    GoalKind kind = GoalKind::landing;
     std::string block;
     std::optional<std::vector<std::string>> blocks;
     std::optional<std::string> surface;

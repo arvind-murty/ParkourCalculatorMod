@@ -15,6 +15,12 @@ struct EnumNames<TransferBoundStatus> {
         {TransferBoundStatus::unknown, "unknown"}, {TransferBoundStatus::bounded, "bounded"}}};
 };
 
+template <>
+struct EnumNames<CoverPhase> {
+    inline static constexpr std::array<std::pair<CoverPhase, std::string_view>, 3> values{{
+        {CoverPhase::pre_or_post, "pre_or_post"}, {CoverPhase::pre, "pre"}, {CoverPhase::post, "post"}}};
+};
+
 PKC_RECORD(MotionBound);
 PKC_RECORD(CeilingCheck);
 PKC_RECORD(TransferBound);

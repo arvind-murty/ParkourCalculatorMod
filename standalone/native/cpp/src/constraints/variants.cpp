@@ -134,7 +134,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
             if (c.offset > through_) continue;
             VariantItem item;
             item.rows = std::move(c.options);
-            item.role = "contact_region";
+            item.role = VariantRole::contact_region;
             item.surface = std::move(c.surface);
             item.owner = std::move(c.owner);
             item.offset = c.offset;
@@ -146,7 +146,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
         VariantItem item;
         item.rows.emplace();
         for (ConstraintRow& row : w.options) item.rows->push_back({std::move(row)});
-        item.role = "walk_off";
+        item.role = VariantRole::walk_off;
         item.solids = std::move(w.solids);
         item.offset = w.offset;
         items_out.push_back(std::move(item));
@@ -379,7 +379,7 @@ void ConstraintVariants::choose_item(VariantNode& node) {
             rank = {phases.empty() ? -1 : phases[0].at, options, index};
         }
         if (!best || rank < std::get<0>(*best)) best.emplace(rank, index, item);
-        if (item->role == "contact_region") break;
+        if (item->role == VariantRole::contact_region) break;
     }
     node.chosen_item = std::get<1>(*best);
     node.prepared = *std::get<2>(*best);
@@ -394,7 +394,7 @@ std::optional<BranchChoice> ConstraintVariants::branch_choice(const VariantItem&
         const std::vector<bool>& ground = profile().grounded;
         const bool landed = through_ < static_cast<std::int64_t>(ground.size()) && ground[through_];
         if (*item.end >= through_ && !landed) return std::nullopt;
-        b.kind = "cluster";
+        b.kind = BranchKind::cluster;
         b.cluster_id = *item.cluster_id;
         b.begin = *item.begin;
         b.end = *item.end;
@@ -402,16 +402,16 @@ std::optional<BranchChoice> ConstraintVariants::branch_choice(const VariantItem&
         return b;
     }
     b.rows = digest(to_value(canonical_rows(option.rows)));
-    if (item.role == "contact_region") {
-        b.kind = "region";
+    if (item.role == VariantRole::contact_region) {
+        b.kind = BranchKind::region;
         b.surface = *item.surface;
         b.offset = *item.offset;
-    } else if (item.role == "walk_off") {
-        b.kind = "walk_off";
+    } else if (item.role == VariantRole::walk_off) {
+        b.kind = BranchKind::walk_off;
         b.solids = *item.solids;
         b.offset = *item.offset;
     } else if (item.identity) {
-        b.kind = "contact";
+        b.kind = BranchKind::contact;
         b.solid = item.identity->solid;
         b.offset = item.identity->offset;
     } else {

@@ -264,7 +264,7 @@ TEST(AnchorPolicyTests, GroupPairTransferIgnoresHistoryAfterItsArrival) {
 
 // The landing route domain of block goal, with every movement type.
 RouteDomain landing_domain(const Scene& s) {
-    return build_route_domain(s, Nullable<GoalSpec>{GoalSpec{"landing", "goal"}}, std::nullopt, 20000,
+    return build_route_domain(s, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "goal"}}, std::nullopt, 20000,
                               kMovementTypes);
 }
 

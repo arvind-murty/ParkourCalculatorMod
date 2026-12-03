@@ -474,7 +474,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     for (const auto& [checks, variant_items] : built) {
         bool walked = false;
         for (const VariantItem& i : variant_items)
-            walked = walked || (i.role == "walk_off" && i.offset == walk && i.rows && i.rows->size() == 1);
+            walked = walked || (i.role == VariantRole::walk_off && i.offset == walk && i.rows && i.rows->size() == 1);
         if (walked) solves.push_back(&checks);
     }
     EXPECT_FALSE(solves.empty());

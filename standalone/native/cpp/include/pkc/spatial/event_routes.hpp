@@ -50,9 +50,14 @@ struct DomainBody {
     Num half_width, height;
 };
 
+enum class EnclosureKind { unknown, complete };
+enum class RouteEventKind { support_visit, finish };
+enum class EpisodeKind { support_visit, named_contact };
+
 struct DomainCoverage {
     NumBox bounds;
-    std::string enclosure, local, outside_attachment;
+    EnclosureKind enclosure = EnclosureKind::unknown;
+    std::string local, outside_attachment;
 };
 
 // The route domain: the scene, its geometry graph, surfaces and faces, and the movement settings it was built with.
@@ -72,7 +77,8 @@ struct RouteDomain {
 
 // A support visit on a surface, or the finish.
 struct RouteEvent {
-    std::string id, kind;
+    std::string id;
+    RouteEventKind kind = RouteEventKind::support_visit;
     std::optional<std::string> surface;
     std::vector<std::string> attachments;
     std::vector<NumBox> cover;
@@ -90,7 +96,7 @@ struct EventGraph {
 
 // A program's landing (support_visit) or named contact (named_contact).
 struct SupportEpisode {
-    std::string kind;
+    EpisodeKind kind = EpisodeKind::support_visit;
     std::int64_t input = 0;
     std::optional<std::int64_t> tick;
     std::optional<std::string> movement_case;

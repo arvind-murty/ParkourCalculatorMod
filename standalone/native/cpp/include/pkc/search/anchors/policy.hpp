@@ -104,12 +104,14 @@ struct SearchCaps {
     std::optional<std::vector<std::int64_t>> initial_jump_inputs;
 };
 
+enum class CoverPhase { pre_or_post, pre, post };
+
 struct GuidePlan {
     std::int64_t version = 2;
     std::vector<std::string> anchors;
     std::vector<GuidePoint> points;
     OrderedMap<std::vector<NumBox>> covers;
-    std::string cover_phase = "pre_or_post";
+    CoverPhase cover_phase = CoverPhase::pre_or_post;
     OrderedMap<std::vector<Box>> physical_footprints;
     std::vector<GuideTurn> turns;
     std::string id;               // "guides:" and the digest of the fields above

@@ -23,12 +23,14 @@ std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, boo
 std::optional<NumBox> intersection(const NumBox& a, const NumBox& b);
 int dimension(const NumBox& box);
 
+enum class ContactPatchKind { support, ceiling, wall };
+
 // Where cell `cell` touches face (axis, side) of solid `solid`.
 struct ContactPatch {
     std::int64_t cell = 0, solid = 0;
     std::string owner;  // the solid's block (its source block)
     int axis = 0, side = 0;
-    std::string kind;  // support, ceiling or wall
+    ContactPatchKind kind = ContactPatchKind::support;
     NumBox bounds;
 };
 

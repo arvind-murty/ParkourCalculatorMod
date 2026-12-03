@@ -37,13 +37,15 @@ struct CheckIdentity {
     std::int64_t solid = 0, offset = 0;
 };
 
+enum class VariantRole { contact_region, walk_off };
+
 // One item a variant picks an option for, flat as the saved state keeps it: a contact region, walk-off or contact
 // check (with `rows`, its fixed options, once prepared), or an obstacle cluster's encounter on a stretch.
 struct VariantItem {
     std::optional<ContactCheck> contact_check;  // an unprepared contact check
     std::optional<CheckIdentity> identity;
     std::optional<std::vector<std::vector<ConstraintRow>>> rows;
-    std::optional<std::string> role;  // contact_region or walk_off
+    std::optional<VariantRole> role;  // contact_region or walk_off
     std::optional<std::string> surface;
     std::optional<std::vector<std::int64_t>> solids;
     // An encounter: the cluster and the stretch begin..end it sweeps.
@@ -194,6 +196,12 @@ bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>&
 }  // namespace pkc
 
 namespace pkc::codec {
+
+template <>
+struct EnumNames<VariantRole> {
+    inline static constexpr std::array<std::pair<VariantRole, std::string_view>, 2> values{{
+        {VariantRole::contact_region, "contact_region"}, {VariantRole::walk_off, "walk_off"}}};
+};
 
 PKC_RECORD(VariantProfile);
 PKC_RECORD(EncounterPhase);

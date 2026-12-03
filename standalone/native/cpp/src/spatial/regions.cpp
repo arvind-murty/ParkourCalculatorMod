@@ -127,7 +127,7 @@ std::vector<SupportComponent> support_components(const Decomposition& decomposit
     std::vector<Group> groups;
     for (std::size_t index = 0; index < patches.size(); ++index) {
         const ContactPatch& p = patches[index];
-        if (p.kind != "support") continue;
+        if (p.kind != ContactPatchKind::support) continue;
         auto found = std::find_if(groups.begin(), groups.end(), [&](const Group& g) {
             return g.owner == p.owner && g.height.value == p.bounds[1].value;
         });
@@ -202,18 +202,20 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
         for (std::size_t c = 0; c < cells.size(); ++c)
             if (intersection(cells[c], box)) incident.push_back(static_cast<std::int64_t>(c));
         air_keys.push_back(key);
-        graph.regions.push_back(
-            {key, "air_volume", {box}, incident, {}, {}, "transit:" + geometry_key(box_value(box))});
+        graph.regions.push_back({key, GeometryRegionKind::air_volume, {box}, incident, {}, {},
+                                 "transit:" + geometry_key(box_value(box))});
     }
     for (const SupportComponent& s : supports)
-        graph.regions.push_back({s.key, "support_surface", s.cover, s.cells, {s.owner}, s.solids, ""});
-    auto link = [&](const std::string& source, const std::string& target, const std::string& kind,
+        graph.regions.push_back(
+            {s.key, GeometryRegionKind::support_surface, s.cover, s.cells, {s.owner}, s.solids, ""});
+    auto link = [&](const std::string& source, const std::string& target, GeometryTransitionKind kind,
                     std::vector<NumBox> cover, std::vector<std::int64_t> portal_ids,
                     std::vector<std::int64_t> patch_ids) {
         const std::string key =
-            "transition:" + geometry_key(array({text(source), text(target), text(kind), boxes_value(cover)}));
+            "transition:" +
+            geometry_key(array({text(source), text(target), codec::encode(kind), boxes_value(cover)}));
         std::vector<MovementType> families;
-        if (kind != "open_portal")
+        if (kind != GeometryTransitionKind::open_portal)
             families = {MovementType::normal, MovementType::stepping, MovementType::ceiling};
         graph.transitions.push_back({key, source, target, kind, std::move(cover), std::move(portal_ids),
                                      std::move(patch_ids), std::move(families)});
@@ -224,8 +226,8 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
         std::vector<std::int64_t> touching;
         for (std::size_t r = 0; r < portals.size(); ++r)
             if (intersection(portals[r].bounds, p.bounds)) touching.push_back(static_cast<std::int64_t>(r));
-        link(a, b, "open_portal", {p.bounds}, touching, {});
-        link(b, a, "open_portal", {p.bounds}, touching, {});
+        link(a, b, GeometryTransitionKind::open_portal, {p.bounds}, touching, {});
+        link(b, a, GeometryTransitionKind::open_portal, {p.bounds}, touching, {});
     }
     const std::vector<Box>& solids = scene.collision_scene.value().solids;
     const double half = f32(0.6) / 2;
@@ -252,8 +254,8 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
             }
             if (incident_ids.empty()) continue;
             const std::vector<NumBox> cover = canonical_cover(incident_boxes);
-            link(air_keys[r], s.key, "support_arrival", cover, {}, incident_ids);
-            link(s.key, air_keys[r], "support_departure", cover, {}, incident_ids);
+            link(air_keys[r], s.key, GeometryTransitionKind::support_arrival, cover, {}, incident_ids);
+            link(s.key, air_keys[r], GeometryTransitionKind::support_departure, cover, {}, incident_ids);
         }
     }
     const std::array<Num, 3>& start = scene.initial.position;
@@ -274,7 +276,7 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
             if (contains(cells[c], start)) graph.starts.push_back(air_keys[c]);
         std::sort(graph.starts.begin(), graph.starts.end());
     }
-    if (task_goal.value && task_goal.value->kind != "landing")
+    if (task_goal.value && task_goal.value->kind != GoalKind::landing)
         fail("Route graph requires a physical landing task goal");
     const std::string goal_id = task_goal.value ? task_goal.value->block : scene.goal_block;
     const Support* goal_block = nullptr;

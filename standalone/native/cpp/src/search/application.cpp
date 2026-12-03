@@ -192,7 +192,7 @@ std::vector<NumBox> state_covers(const GuidePlan& guides, const std::string& nam
     const std::vector<NumBox>* covers = guides.covers.find(name);
     if (!covers || covers->empty()) return {};
     double pad = 0.;
-    if (guides.cover_phase != "post") {
+    if (guides.cover_phase != CoverPhase::post) {
         pad = motion.movement_after_support_check ? motion.movement_after_support_check->value : 0.;
         if (!std::isfinite(pad) || pad <= 0) return {};
     }
@@ -798,7 +798,7 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     const DiscoveryLimits& limits = settings.discovery;
     Scene scene = input.scene;
     const GoalSpec& task = input.goal;
-    if (task.kind != "landing")
+    if (task.kind != GoalKind::landing)
         throw std::invalid_argument("Anchor search requires a finite physical landing task");
     const AnchorPolicy& anchor_policy = settings.anchor_policy;
     const MovementSettings cfg = event_movement_settings(scene);
