@@ -536,5 +536,16 @@ TEST(OrderedRouteTests, CustomProjectionControlsFallbackDirection) {
     EXPECT_TRUE(json_eq(json("[-10.0]"), numbers(objective_seed(problem))));
 }
 
+TEST(OrderedRouteTests, CandidateRankRejectsOutOfRangePlanTicks) {
+    RouteBest best;
+    best.candidate.objective = whole(1);
+    best.plan.ticks = 0;
+    EXPECT_THROW(candidate_rank(best, ObjectiveSense::maximize), std::invalid_argument);
+    best.plan.ticks = 100001;
+    EXPECT_THROW(candidate_rank(best, ObjectiveSense::minimize), std::invalid_argument);
+    best.plan.ticks = 100000;
+    EXPECT_EQ(100000, std::get<0>(candidate_rank(best, ObjectiveSense::minimize)));
+}
+
 }  // namespace
 }  // namespace pkc

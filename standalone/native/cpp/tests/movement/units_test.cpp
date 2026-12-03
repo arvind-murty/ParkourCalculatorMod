@@ -217,5 +217,15 @@ TEST(MovementUnitTests, TwoEpisodeCompositionCarriesUnitsAndSharedMasks) {
     EXPECT_FALSE(json_equal(real(kRestCarry), items(key(key(c.program, "trace"), "velocity")).at(11)));
 }
 
+TEST(MovementUnitTests, RejectsOutOfRangeStartsEndsAndTicks) {
+    EXPECT_THROW(movement_unit(MovementType::normal, -1, 1), std::invalid_argument);
+    EXPECT_THROW(movement_unit(MovementType::normal, 200, 201), std::invalid_argument);
+    EXPECT_THROW(movement_unit(MovementType::normal, 5, 5), std::invalid_argument);
+    EXPECT_THROW(movement_unit(MovementType::normal, 0, 201), std::invalid_argument);
+    EXPECT_THROW(movement_program(0), std::invalid_argument);
+    EXPECT_THROW(movement_program(201), std::invalid_argument);
+    EXPECT_THROW(movement_program(201, {LadderEvent{}}), std::invalid_argument);
+}
+
 }  // namespace
 }  // namespace pkc
