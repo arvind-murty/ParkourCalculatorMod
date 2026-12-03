@@ -89,12 +89,12 @@ solves run through `solve_numerical` (`numerics/solver.hpp`: the worker protocol
 validation). A leg solve reports each request, before and after it is answered, to a request observer, through which
 the resume tests record them. Search's use of it is in the
 [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves).
-`RelaxedDispatch(gate=...)` answers the alarm with the post-alarm pipeline below;
-`post_alarm='ipopt'` makes that IPOPT call instead.
+`post_alarm: pipeline` (default `PostAlarm::pipeline`) answers the alarm with the post-alarm pipeline below;
+`post_alarm: ipopt` (`PostAlarm::ipopt`) makes that IPOPT call instead.
 
 ### Post-alarm pipeline
 
-`numerics.post_alarm.run` answers an alarmed request with Clarabel alone; it never
+`post_alarm_run` (`numerics/post_alarm.hpp`) answers an alarmed request with Clarabel alone; it never
 calls IPOPT. Every constant was measured on 371 study and 482 Real11 alarmed
 requests ([evidence](../../research/post-alarm/README.md)). The first acceptable
 answer ends the search; later steps run only without one.

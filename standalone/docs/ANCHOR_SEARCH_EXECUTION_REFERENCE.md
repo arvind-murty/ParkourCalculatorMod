@@ -78,7 +78,7 @@ a no-stepping/no-shortening-ceiling flight between fixed heights.
 | Queue selection | A frame scores its whole queue in shared ordinary/turn priority order: every arrival its generator yields, every interrupted solve refined, until the generator is exhausted. Only then does it choose, by fewest ticks and then best objective (the guide objective at an anchor, `candidate_rank`), lazily rechecking the chosen record against current peers/incumbent. Reserved work (deferred slower run-tick arrivals, held alternatives) is not part of the queue. | Descend via DFS; unchosen arrivals stay for the frame's later chooses. Priority alone is not a deferral proof. | No. |
 | Selected meaningful internal decision | Every completed meaningful movement decision; retain prior contacts/anchors but omit the pending end-anchor predicate. | Evaluate exact node from original state. Reuse saved exact feasible/rejected node result where applicable; unknown work remains saved. | Possibly. Eligible solve preparation can still screen/block before a wrapper call. |
 | Required anchor arrival | Query the actual achieved anchor clock, regardless of cadence. | Optimize the onward guide objective over the alternatives the switch-tick climb visits, keep the best and up to two close fallbacks; physical validation; validated arrival can learn hard topology and become peer evidence. | Yes for every visited alternative; screens and caps can still prevent a call. |
-| Final physical landing | Optimize configured terminal objective at fixed candidate T; outer search compares actual T first, then terminal objective. | Update the single validated incumbent with the finish's frame-end answer (below). | Normally for surviving terminal variants: `stopOnFeasible=False`, so a feasible seed does not replace optimization. Caps/screens may prevent a call. |
+| Final physical landing | Optimize configured terminal objective at fixed candidate T; outer search compares actual T first, then terminal objective. | Update the single validated incumbent with the finish's frame-end answer (below). | Normally for surviving terminal variants: `stopOnFeasible: false`, so a feasible seed does not replace optimization. Caps/screens may prevent a call. |
 | Rejected / suspended result | Distinguish exact operational oracle rejection, exhausted repair catalogue, budget-interrupted work and feasible evidence. An unresolved branch (uncertain step/grind geometry, a geometry error, a solver error, or a solve ending without a verdict) is infeasible: never retried, logged in `repairState.unresolved` with its `cause`. A deadline or cancellation instead leaves the branch in flight, and a resume repeats it. A constraint generator exhausted before emitting any numerical branch is also exhausted when no pending/in-flight repair remains. An alternative whose every attempt the pre-solve check on its compiled problem blocked keeps those certificates and is `proven`; with oracle rejection a node closes when each alternative is oracle-rejected, proven or unresolved. | Only the exact solved model receives its rejection. Empty-domain exhaustion backtracks its node without inventing an IPOPT rejection. A failed child never invalidates an unqueried ancestor. | No additional ancestor-probing pass. |
 | Feasibility recovery | A failure at any point of what the frame chose (its frame-end re-solve, or a later frame that closes without a validated finish, whatever the reason) plus drained runnable first-class work in its owning context; a validated finish never reopens reserved work. | First restore the next fallback of a failed record (`failedCandidates`, in failure order, transition `restore_alternative`); only when none remains restore one eligible reserve with frame-scoped bypass: a saved slower run-tick alternative, or a final-frame reserve once it can beat the frame's best live finish. Skip globally excluded alternatives; reuse matching saved witness when available. Keep all hard/cap/order limits. | Only if restored work needs a query; not automatically on every restoration. |
 
@@ -91,21 +91,21 @@ scene and scope checks before anchor/terminal acceptance.
 ### Numerical backend and frame-end re-solves
 
 The anchor search (`search_event_routes`, `search/application.cpp`) runs with solve policy
-`numerical='relaxed_pipeline'` (`'relaxed'` when the case sets `post_alarm='ipopt'`); the ordered-route search keeps
-`'ipopt'`. The backend is in the solve policy, the repair context and the DFS context, so no state resumes across
+`NumericalBackend::relaxed_pipeline` (`relaxed` when the case sets `post_alarm: ipopt`); the ordered-route search keeps
+`ipopt`. The backend is in the solve policy, the repair context and the DFS context, so no state resumes across
 backends. A relaxed evaluation answers each candidate request through
 [`RelaxedDispatch`](../native/cpp/include/pkc/numerics/disk.hpp) with the Clarabel disk relaxation: a feasible point
-becomes a candidate tagged `model='relaxed_disk'` with its acceleration `controls` and is checked, repaired, ranked and
-adopted exactly like an IPOPT candidate; a relaxation-infeasible request counts as oracle-rejected (`termination
-'disk_finished'`, Clarabel status in `workerStatus`), as does a relaxed point the scalar validator rejects
-(`termination 'disk_rejected'`). IPOPT answers only requests outside the supported class (threshold, ladder, non-X/Z
-rows); every other Clarabel status is a verdict ([mapping](reference/NUMERICAL_SOLVER.md#disk-relaxation)). Every
-repair-loop solve of a decision check, anchor leg or finish stays relaxed, and the switch-tick climb compares relaxed
-objectives.
+becomes a candidate tagged `CandidateModel::relaxed_disk` (`relaxed_disk`) with its acceleration `controls` and is
+checked, repaired, ranked and adopted exactly like an IPOPT candidate; a relaxation-infeasible request counts as
+oracle-rejected (`termination: "disk_finished"`, Clarabel status in `workerStatus`), as does a relaxed point the
+scalar validator rejects (`termination: "disk_rejected"`). IPOPT answers only requests outside the supported class
+(threshold, ladder, non-X/Z rows); every other Clarabel status is a verdict
+([mapping](reference/NUMERICAL_SOLVER.md#disk-relaxation)). Every repair-loop solve of a decision check, anchor leg or
+finish stays relaxed, and the switch-tick climb compares relaxed objectives.
 
 A point whose relaxed optimum leaves more than 10% of a jump tick's acceleration unused (`alarmTicks`) is alarmed.
-With `post_alarm='pipeline'` (the default) the [post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline)
-answers it with a full-strength point. With `post_alarm='ipopt'`, a confirmation walk at the loop's end
+With `PostAlarm::pipeline` (the default) the [post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline)
+answers it with a full-strength point. With `PostAlarm::ipopt`, a confirmation walk at the loop's end
 (`RepairLoop::walk`, `search/repair.cpp`) takes each side family's best accepted point plus a second one with the
 same ticks within `kFallbackGap` (0.3 blocks) and visits them best first by `candidate_rank`: an alarmed point is
 re-solved once by IPOPT on its own branch (`RelaxedDispatch` in `confirmed` mode) and must pass the same audit; any
