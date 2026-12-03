@@ -15,8 +15,9 @@ namespace {
 
 using test::json;
 
-ComparisonLabel label(std::int64_t t, std::int64_t j, std::int64_t r, const std::string& mode = "ordinary",
-                      const std::string& identity = "candidate", const std::string& context = "span") {
+ComparisonLabel label(std::int64_t t, std::int64_t j, std::int64_t r,
+                      ComparisonMode mode = ComparisonMode::ordinary, const std::string& identity = "candidate",
+                      const std::string& context = "span") {
     ComparisonLabel l;
     l.id = identity;
     l.T = t;
@@ -24,14 +25,14 @@ ComparisonLabel label(std::int64_t t, std::int64_t j, std::int64_t r, const std:
     l.J.value = j;
     l.R.value = r;
     l.A.value = t - j - r;
-    l.tick_cost.value = mode == "turnaround" ? t - j - r : r;
+    l.tick_cost.value = mode == ComparisonMode::turnaround ? t - j - r : r;
     l.comparison_context = context;
-    l.basis = "anchor_arrival";
+    l.basis = ComparisonBasis::anchor_arrival;
     l.validated = true;
     return l;
 }
 
-ComparisonContext context() { return {"automatic_anchor", true, true, {std::string("span")}}; }
+ComparisonContext context() { return {ComparisonBackend::automatic_anchor, true, true, {std::string("span")}}; }
 
 ComparisonDecision compare(const ComparisonLabel& candidate, const ComparisonLabel* peer = nullptr,
                            const ComparisonContext& c = context(),
@@ -59,42 +60,46 @@ Program profile_only(const Value& profile) {
     return p;
 }
 
-using Strings = std::vector<std::string>;
+using Reasons = std::vector<ProtectionReason>;
 
 TEST(CandidateComparisonTests, LaterReal11PreparationIsProtectedWithoutFeasibilityFallback) {
-    const ComparisonLabel fast = label(17, 1, 8, "ordinary", "initial8");
-    const ComparisonLabel chained = label(21, 2, 0, "ordinary", "initial0");
+    const ComparisonLabel fast = label(17, 1, 8, ComparisonMode::ordinary, "initial8");
+    const ComparisonLabel chained = label(21, 2, 0, ComparisonMode::ordinary, "initial0");
     const ComparisonDecision verdict = compare(chained, fast);
-    EXPECT_EQ("keep_protected", verdict.action);
-    const std::set<std::string> reasons(verdict.protection_reasons.begin(), verdict.protection_reasons.end());
-    EXPECT_EQ((std::set<std::string>{"more_jump_inputs", "fewer_run_inputs"}), reasons);
+    EXPECT_EQ(ComparisonAction::keep_protected, verdict.action);
+    const std::set<ProtectionReason> reasons(verdict.protection_reasons.begin(), verdict.protection_reasons.end());
+    EXPECT_EQ((std::set<ProtectionReason>{ProtectionReason::more_jump_inputs, ProtectionReason::fewer_run_inputs}),
+              reasons);
     EXPECT_EQ((Head{17, -1, 8}), head(priority_key(fast)));
     EXPECT_EQ((Head{21, -2, 0}), head(priority_key(chained)));
 }
 
 TEST(CandidateComparisonTests, EachStructuralGuardIsIndependent) {
     const ComparisonLabel peer = label(20, 1, 8);
-    EXPECT_EQ(Strings{"more_jump_inputs"}, compare(label(21, 2, 9), peer).protection_reasons);
-    EXPECT_EQ(Strings{"fewer_run_inputs"}, compare(label(21, 1, 7), peer).protection_reasons);
+    EXPECT_EQ(Reasons{ProtectionReason::more_jump_inputs}, compare(label(21, 2, 9), peer).protection_reasons);
+    EXPECT_EQ(Reasons{ProtectionReason::fewer_run_inputs}, compare(label(21, 1, 7), peer).protection_reasons);
 }
 
 TEST(CandidateComparisonTests, MoreAirAloneDoesNotProtectAnOrdinaryCandidate) {
-    EXPECT_EQ("defer_preparation", compare(label(21, 1, 0), label(20, 1, 0)).action);
+    EXPECT_EQ(ComparisonAction::defer_preparation, compare(label(21, 1, 0), label(20, 1, 0)).action);
 }
 
 TEST(CandidateComparisonTests, TurnaroundProtectsFewerAirNotRawMoreRun) {
-    const ComparisonLabel peer = label(20, 1, 10, "turnaround");
-    const ComparisonLabel better_air = label(21, 1, 12, "turnaround"), extra_run = label(21, 1, 11, "turnaround");
-    EXPECT_EQ(Strings{"fewer_air_inputs"}, compare(better_air, peer).protection_reasons);
-    EXPECT_EQ("defer_preparation", compare(extra_run, peer).action);
+    const ComparisonLabel peer = label(20, 1, 10, ComparisonMode::turnaround);
+    const ComparisonLabel better_air = label(21, 1, 12, ComparisonMode::turnaround);
+    const ComparisonLabel extra_run = label(21, 1, 11, ComparisonMode::turnaround);
+    EXPECT_EQ(Reasons{ProtectionReason::fewer_air_inputs}, compare(better_air, peer).protection_reasons);
+    EXPECT_EQ(ComparisonAction::defer_preparation, compare(extra_run, peer).action);
     EXPECT_EQ((Head{21, -1, 8}), head(priority_key(better_air)));
 }
 
 TEST(CandidateComparisonTests, EqualTimeAndIncompatibleModesOrIncomingHistoriesStayLive) {
     const ComparisonLabel peer = label(20, 2, 0);
-    EXPECT_EQ("keep_equal_time", compare(label(20, 1, 1), peer).action);
-    EXPECT_EQ("keep_incomparable", compare(label(21, 1, 1, "ordinary", "candidate", "other"), peer).action);
-    EXPECT_EQ("keep_incomparable", compare(label(21, 1, 1, "turnaround"), peer).action);
+    EXPECT_EQ(ComparisonAction::keep_equal_time, compare(label(20, 1, 1), peer).action);
+    EXPECT_EQ(ComparisonAction::keep_incomparable,
+              compare(label(21, 1, 1, ComparisonMode::ordinary, "candidate", "other"), peer).action);
+    EXPECT_EQ(ComparisonAction::keep_incomparable,
+              compare(label(21, 1, 1, ComparisonMode::turnaround), peer).action);
 }
 
 TEST(CandidateComparisonTests, UnlatchedAndDisabledContextsSkipPeerWorkButStillCheckFinish) {
@@ -103,9 +108,9 @@ TEST(CandidateComparisonTests, UnlatchedAndDisabledContextsSkipPeerWorkButStillC
         ComparisonContext c = context();
         c.*field = false;
         const ComparisonDecision decision = compare(label(21, 1, 1), label(20, 1, 1), c);
-        EXPECT_EQ("keep", decision.action);
+        EXPECT_EQ(ComparisonAction::keep, decision.action);
         EXPECT_FALSE(decision.peer_lookup_allowed);
-        EXPECT_EQ("exclude_bound", compare(label(21, 1, 1), nullptr, c, 20).action);
+        EXPECT_EQ(ComparisonAction::exclude_bound, compare(label(21, 1, 1), nullptr, c, 20).action);
     }
 }
 
@@ -113,43 +118,43 @@ TEST(CandidateComparisonTests, FinishBoundOverridesLocalProtectionAndKeepsEquali
     ComparisonLabel candidate = label(21, 2, 0);
     candidate.remaining_finish_bound = RemainingFinishBound{43, {"flight"}};
     const ComparisonLabel peer = label(17, 1, 8);
-    EXPECT_EQ("exclude_bound", compare(candidate, &peer, context(), 63).action);
-    EXPECT_EQ("keep_protected", compare(candidate, &peer, context(), 64).action);
+    EXPECT_EQ(ComparisonAction::exclude_bound, compare(candidate, &peer, context(), 63).action);
+    EXPECT_EQ(ComparisonAction::keep_protected, compare(candidate, &peer, context(), 64).action);
     candidate.remaining_finish_bound = RemainingFinishBound{0, {}};
-    EXPECT_NE("exclude_bound", compare(candidate, nullptr, context(), 21).action);
+    EXPECT_NE(ComparisonAction::exclude_bound, compare(candidate, nullptr, context(), 21).action);
 }
 
 TEST(CandidateComparisonTests, PartialPrefixCannotBeDeferredAgainstACompleteArrival) {
     ComparisonLabel candidate = label(25, 1, 9);
-    candidate.basis = "open_prefix";
-    EXPECT_EQ("keep_incomparable", compare(candidate, label(17, 1, 8)).action);
-    EXPECT_EQ("exclude_bound", compare(candidate, nullptr, context(), 24).action);
+    candidate.basis = ComparisonBasis::open_prefix;
+    EXPECT_EQ(ComparisonAction::keep_incomparable, compare(candidate, label(17, 1, 8)).action);
+    EXPECT_EQ(ComparisonAction::exclude_bound, compare(candidate, nullptr, context(), 24).action);
 }
 
 TEST(CandidateComparisonTests, UnvalidatedPeerDoesNotCreateNewExclusions) {
     ComparisonLabel peer = label(20, 1, 8);
     peer.validated = false;
-    EXPECT_EQ("keep_incomparable", compare(label(21, 1, 9), peer).action);
+    EXPECT_EQ(ComparisonAction::keep_incomparable, compare(label(21, 1, 9), peer).action);
 }
 
 TEST(CandidateComparisonTests, IntervalCountsCancelledGroundImpulsesAndIgnoredAirPresses) {
     const Program program = profile_only(json(R"({"duration": 5, "grounded": [true, true, false, false, true, true],
                                                   "jump": [false, true, true, false, true]})"));
-    ComparisonLabel c = comparison_label(program, 1, std::nullopt, "", "turnaround");
+    ComparisonLabel c = comparison_label(program, 1, std::nullopt, "", ComparisonMode::turnaround);
     using Counts = std::tuple<std::int64_t, std::optional<std::int64_t>, std::optional<std::int64_t>,
                               std::optional<std::int64_t>, std::int64_t>;
     EXPECT_EQ((Counts{5, 2, 0, 2, 1}), (Counts{c.T, c.J.value, c.R.value, c.A.value, c.start}));
     EXPECT_EQ((Head{5, -2, 2}), head(priority_key(c)));
-    c = comparison_label(program, 1, 4, "", "ordinary");
+    c = comparison_label(program, 1, 4, "", ComparisonMode::ordinary);
     EXPECT_EQ((Counts{4, 1, 0, 2, 1}), (Counts{c.T, c.J.value, c.R.value, c.A.value, c.start}));
 }
 
 TEST(CandidateComparisonTests, MissingCountMetadataIsNotZeroForPeerPruning) {
     const ComparisonLabel missing =
-        comparison_label(profile_only(json(R"({"duration": 21})")), 0, std::nullopt, "", "ordinary");
+        comparison_label(profile_only(json(R"({"duration": 21})")), 0, std::nullopt, "", ComparisonMode::ordinary);
     EXPECT_FALSE(missing.J.value);
-    EXPECT_EQ("keep_incomparable", compare(missing, label(17, 1, 8)).action);
-    EXPECT_EQ("exclude_bound", compare(missing, nullptr, context(), 20).action);
+    EXPECT_EQ(ComparisonAction::keep_incomparable, compare(missing, label(17, 1, 8)).action);
+    EXPECT_EQ(ComparisonAction::exclude_bound, compare(missing, nullptr, context(), 20).action);
 }
 
 }  // namespace

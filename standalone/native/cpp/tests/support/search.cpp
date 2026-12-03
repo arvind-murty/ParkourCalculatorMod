@@ -62,7 +62,7 @@ Continuation saved_and_resumed(const Continuation& continuation) {
 }
 
 Counts local_counts(const Program& program) {
-    const ComparisonLabel c = comparison_label(program, 0, std::nullopt, "", "ordinary");
+    const ComparisonLabel c = comparison_label(program, 0, std::nullopt, "", ComparisonMode::ordinary);
     return {c.T, c.J.value.value(), c.R.value.value(), c.A.value.value()};
 }
 
@@ -122,12 +122,12 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
         if (std::chrono::steady_clock::now() >= deadline) throw Timeout("deadline");
     };
     hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary"));
+        return priority_key(comparison_label(p, 0, std::nullopt, identity, ComparisonMode::ordinary));
     };
     hooks.ineligibility = [this](Program& p) {
         if (!eligible || eligible(p)) return std::optional<ExclusionProof>{};
         ExclusionProof proof;
-        proof.reason = "test_filter";
+        proof.reason = ExclusionReason::stage_policy;
         return std::optional<ExclusionProof>{proof};
     };
     hooks.live_programs = [this] { return live ? live() : std::vector<Program>{}; };

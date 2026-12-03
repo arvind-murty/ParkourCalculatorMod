@@ -358,7 +358,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     FrontierHooks hooks;
     hooks.budget = std::move(budget);
     hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(p, 0, std::nullopt, identity, "ordinary"));
+        return priority_key(comparison_label(p, 0, std::nullopt, identity, ComparisonMode::ordinary));
     };
     hooks.ineligibility = [](Program&) { return std::optional<ExclusionProof>{}; };
     hooks.live_programs = [] { return std::vector<Program>{}; };

@@ -296,7 +296,7 @@ SearchCaps search_caps(const Object& request) {
     return caps;
 }
 
-std::optional<std::string> caps_refusal(const SearchCaps& caps, const Program& program) {
+std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Program& program) {
     const Profile& p = program.profile;
     std::int64_t jumps = 0, runs = 0;
     std::optional<std::int64_t> first_jump;
@@ -308,13 +308,13 @@ std::optional<std::string> caps_refusal(const SearchCaps& caps, const Program& p
             ++runs;
         }
     }
-    if (caps.max_jumps && jumps > caps.max_jumps->value) return "accepted_program";
-    if (caps.max_total_run_ticks && runs > caps.max_total_run_ticks->value) return "accepted_program";
+    if (caps.max_jumps && jumps > caps.max_jumps->value) return ExclusionReason::accepted_program;
+    if (caps.max_total_run_ticks && runs > caps.max_total_run_ticks->value) return ExclusionReason::accepted_program;
     if (caps.max_run_ticks_per_jump) {
         std::int64_t run = 0;
         for (std::int64_t t = 0; t < p.duration; ++t) {
             run = p.grounded[t] && !p.jump[t] ? run + 1 : 0;
-            if (run > caps.max_run_ticks_per_jump->value) return "accepted_program";
+            if (run > caps.max_run_ticks_per_jump->value) return ExclusionReason::accepted_program;
         }
     }
     if (const std::optional<std::vector<std::int64_t>>& allowed = caps.initial_jump_inputs) {
@@ -326,7 +326,7 @@ std::optional<std::string> caps_refusal(const SearchCaps& caps, const Program& p
             for (std::int64_t t : *allowed) latest = std::max(latest, t);
             ok = p.duration <= latest;
         }
-        if (!ok) return "initial_jump_inputs";
+        if (!ok) return ExclusionReason::initial_jump_inputs;
     }
     return std::nullopt;
 }

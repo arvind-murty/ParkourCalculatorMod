@@ -41,8 +41,8 @@ void observe(Observations& state, const GuidePlan& guides, const Program& progra
         }
         GuideClassification label = classify(guides, span, point);
         const bool mode = notes.priority_turnaround ? *notes.priority_turnaround : label.is_turnaround;
-        const ComparisonLabel counted =
-            comparison_label(program, start, std::nullopt, ident, mode ? "turnaround" : "ordinary");
+        const ComparisonMode cmp_mode = mode ? ComparisonMode::turnaround : ComparisonMode::ordinary;
+        const ComparisonLabel counted = comparison_label(program, start, std::nullopt, ident, cmp_mode);
         ObservationDecision event;
         event.id = ident;
         event.parent = notes.decision_parent.value_or(Nullable<std::string>{});
@@ -58,7 +58,7 @@ void observe(Observations& state, const GuidePlan& guides, const Program& progra
         event.distances = std::move(label.distances);
         event.key = priority_key(counted);
         event.counts = {counted.T, counted.J, counted.R, counted.A, counted.start};
-        event.mode = mode ? "turnaround" : "ordinary";
+        event.mode = cmp_mode;
         event.kind = kind;
         state.decisions.items.emplace_back(ident, std::move(event));
     }

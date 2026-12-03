@@ -4,6 +4,7 @@
 #include "pkc/search/events.hpp"
 #include "../codec.hpp"
 #include "../program_records.hpp"
+#include "exclusion_records.hpp"
 
 namespace pkc::codec {
 

@@ -170,7 +170,7 @@ struct ObservationDecision {  // an observation's event
     bool is_turnaround = false;
     std::vector<TurnDistance> distances;
     ComparisonCounts counts;
-    std::string mode;
+    ComparisonMode mode = ComparisonMode::ordinary;
     PriorityKey key;
     std::string kind;
     std::vector<ObservationQuery> queries;

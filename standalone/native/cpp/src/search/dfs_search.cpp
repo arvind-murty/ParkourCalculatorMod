@@ -370,8 +370,8 @@ std::tuple<std::int64_t, std::int64_t, std::int64_t> DfsSearch::group_span(Frame
 
 PriorityKey DfsSearch::priority(const Program& program, Frame& f, const std::string& identity) {
     const bool turnaround = program.notes.priority_turnaround.value_or(false);
-    return priority_key(
-        comparison_label(program, span_info(f).second, std::nullopt, identity, turnaround ? "turnaround" : "ordinary"));
+    return priority_key(comparison_label(program, span_info(f).second, std::nullopt, identity,
+                                         turnaround ? ComparisonMode::turnaround : ComparisonMode::ordinary));
 }
 
 PriorityKey DfsSearch::record_priority(const Record& r, Frame& f) {
@@ -497,7 +497,7 @@ std::optional<ExclusionProof> DfsSearch::time_bound(const Program& program, Fram
     elapsed.T = program.profile.duration;
     const ComparisonDecision decision =
         compare_candidates(elapsed, nullptr, ComparisonContext{}, state_.best.value->witness.plan.ticks);
-    if (decision.action != "exclude_bound") {
+    if (decision.action != ComparisonAction::exclude_bound) {
         // The remaining-finish bound reads the transfer bounds, filled on first use.
         state_.transfer_time_bounds = hooks_.transfer_bounds(state_.transfer_time_bounds.value_or(TransferBounds{}));
     }
@@ -514,11 +514,11 @@ ComparisonLabel DfsSearch::tick_label(const Program& program, Frame& f, const st
                                                  {"score", text(stage(f).score_context)}}));
     }
     const bool complete = lands_in(program, f.goal.landing_blocks()) && program.profile.grounded.back();
-    ComparisonLabel label =
-        comparison_label(program, start, std::nullopt, identity.empty() ? candidate_key(program) : identity,
-                         program.notes.priority_turnaround.value_or(false) ? "turnaround" : "ordinary");
+    ComparisonLabel label = comparison_label(
+        program, start, std::nullopt, identity.empty() ? candidate_key(program) : identity,
+        program.notes.priority_turnaround.value_or(false) ? ComparisonMode::turnaround : ComparisonMode::ordinary);
     label.comparison_context = *f.comparison_context_id;
-    label.basis = complete ? "anchor_arrival" : "open_prefix";
+    label.basis = complete ? ComparisonBasis::anchor_arrival : ComparisonBasis::open_prefix;
     label.scope = Nullable<ScopeRequest>{program.solve_scope};
     label.milestone = f.goal.block;
     label.landing_phase = program.profile.landing_phase;
@@ -860,7 +860,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     record->candidate_key = candidate_key(*program);
     if (notes.restored_run && notes.restored_run->frame == f.id &&
         record->node_feasibility.value && record->node_feasibility.value->status == "oracle_rejected")
-        f.recovery_failure = Recovery{"restored_preparation_oracle_rejected", identity};
+        f.recovery_failure = Recovery{RecoveryReason::restored_preparation_oracle_rejected, identity};
     record->score_context_key = active.score_context;
     record->guide_id = active.guide.id;
     record->ticks = program->profile.duration;
@@ -1037,11 +1037,11 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
             record(f, saved.candidate, SearchEventKind::reserve_retired, std::move(event));
             continue;
         }
-        Recovery released{"frame_options_failed"};
+        Recovery released{RecoveryReason::frame_options_failed};
         if (recovery) {
             released = *recovery;
-        } else if (saved.proof.reason == "frame_best_reached") {
-            released = Recovery{"frame_best_failed"};
+        } else if (saved.proof.reason == ExclusionReason::frame_best_reached) {
+            released = Recovery{RecoveryReason::frame_best_failed};
             released.frame_best_tick.emplace().value = best_arrival(f);
         }
         saved.restored = true;
@@ -1162,7 +1162,7 @@ void DfsSearch::close_frame(const FramePtr& f) {
                     break;
                 }
         if (parent) {
-            parent->recovery_failure = Recovery{"descendant_failed", {}, {}, f->id};
+            parent->recovery_failure = Recovery{RecoveryReason::descendant_failed, {}, {}, f->id};
             mark_failed(*parent, f->parent.value->candidate);
             FateEvent event;
             event.child = f->id;
@@ -1674,7 +1674,7 @@ std::string DfsSearch::run() {
                 // frame's best live finish.
                 const std::optional<Recovery> recovery = f->recovery_failure;
                 f->recovery_failure.reset();
-                if (restore_fallback(*f, recovery ? *recovery : Recovery{"frame_options_failed"})) {
+                if (restore_fallback(*f, recovery ? *recovery : Recovery{RecoveryReason::frame_options_failed})) {
                     f->phase = "select";
                     continue;
                 }
@@ -1683,7 +1683,7 @@ std::string DfsSearch::run() {
                 for (std::size_t i = 0; i < state_.minimum_run_exclusions.size(); ++i) {
                     const MinimumRunExclusion& r = state_.minimum_run_exclusions[i];
                     if (r.frame != f->id || r.restored.value_or(false) || r.retired.value_or(false)) continue;
-                    const bool frame_best = r.proof.reason == "frame_best_reached";
+                    const bool frame_best = r.proof.reason == ExclusionReason::frame_best_reached;
                     if (!frame_best || !tick || r.program.profile.duration < *tick) deferred.push_back(i);
                 }
                 if (!deferred.empty() && restore_first(*f, deferred, recovery)) continue;

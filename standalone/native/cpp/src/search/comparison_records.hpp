@@ -7,6 +7,64 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<ComparisonMode> {
+    inline static constexpr std::array<std::pair<ComparisonMode, std::string_view>, 2> values{{
+        {ComparisonMode::ordinary, "ordinary"}, {ComparisonMode::turnaround, "turnaround"}}};
+};
+
+template <>
+struct EnumNames<ComparisonBasis> {
+    inline static constexpr std::array<std::pair<ComparisonBasis, std::string_view>, 2> values{{
+        {ComparisonBasis::anchor_arrival, "anchor_arrival"}, {ComparisonBasis::open_prefix, "open_prefix"}}};
+};
+
+template <>
+struct EnumNames<ComparisonBackend> {
+    inline static constexpr std::array<std::pair<ComparisonBackend, std::string_view>, 1> values{{
+        {ComparisonBackend::automatic_anchor, "automatic_anchor"}}};
+};
+
+template <>
+struct EnumNames<ComparisonAction> {
+    inline static constexpr std::array<std::pair<ComparisonAction, std::string_view>, 6> values{{
+        {ComparisonAction::keep, "keep"},
+        {ComparisonAction::exclude_bound, "exclude_bound"},
+        {ComparisonAction::keep_incomparable, "keep_incomparable"},
+        {ComparisonAction::keep_protected, "keep_protected"},
+        {ComparisonAction::keep_equal_time, "keep_equal_time"},
+        {ComparisonAction::defer_preparation, "defer_preparation"}}};
+};
+
+template <>
+struct EnumNames<ProtectionReason> {
+    inline static constexpr std::array<std::pair<ProtectionReason, std::string_view>, 3> values{{
+        {ProtectionReason::more_jump_inputs, "more_jump_inputs"},
+        {ProtectionReason::fewer_run_inputs, "fewer_run_inputs"},
+        {ProtectionReason::fewer_air_inputs, "fewer_air_inputs"}}};
+};
+
+template <>
+struct EnumNames<CompatibilityReason> {
+    inline static constexpr std::array<std::pair<CompatibilityReason, std::string_view>, 1> values{{
+        {CompatibilityReason::different_or_unavailable_comparison_context,
+         "different_or_unavailable_comparison_context"}}};
+};
+
+template <>
+struct EnumNames<ExclusionReason> {
+    inline static constexpr std::array<std::pair<ExclusionReason, std::string_view>, 8> values{{
+        {ExclusionReason::accepted_program, "accepted_program"},
+        {ExclusionReason::elapsed_inputs_exceed_incumbent_finish, "elapsed_inputs_exceed_incumbent_finish"},
+        {ExclusionReason::frame_best_reached, "frame_best_reached"},
+        {ExclusionReason::global_single_jump_latch, "global_single_jump_latch"},
+        {ExclusionReason::higher_ticks_without_structural_advantage, "higher_ticks_without_structural_advantage"},
+        {ExclusionReason::initial_jump_inputs, "initial_jump_inputs"},
+        {ExclusionReason::optimistic_remaining_time_exceeds_incumbent,
+         "optimistic_remaining_time_exceeds_incumbent"},
+        {ExclusionReason::stage_policy, "stage_policy"}}};
+};
+
 PKC_RECORD(ComparisonCounts);
 PKC_RECORD(RemainingFinishBound);
 PKC_RECORD(ComparisonLabel);

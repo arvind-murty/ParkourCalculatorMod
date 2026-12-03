@@ -23,11 +23,12 @@ bool same_scope(const ScopeRequest* a, const ScopeRequest* b) {
 }
 
 // Contract: docs/design/TIME_PROGRESS_FRONTIER.md#contract
-std::vector<std::string> count_protections(const ComparisonLabel& candidate, const ComparisonLabel& peer) {
-    std::vector<std::string> reasons;
-    if (*candidate.J.value > *peer.J.value) reasons.push_back("more_jump_inputs");
+std::vector<ProtectionReason> count_protections(const ComparisonLabel& candidate, const ComparisonLabel& peer) {
+    std::vector<ProtectionReason> reasons;
+    if (*candidate.J.value > *peer.J.value) reasons.push_back(ProtectionReason::more_jump_inputs);
     if (*candidate.tick_cost.value < *peer.tick_cost.value)
-        reasons.push_back(candidate.mode == "turnaround" ? "fewer_air_inputs" : "fewer_run_inputs");
+        reasons.push_back(candidate.mode == ComparisonMode::turnaround ? ProtectionReason::fewer_air_inputs
+                                                                      : ProtectionReason::fewer_run_inputs);
     return reasons;
 }
 
@@ -36,11 +37,10 @@ ComparisonCounts counts(const ComparisonLabel& label) { return {label.T, label.J
 }  // namespace
 
 ComparisonLabel comparison_label(const Program& program, std::int64_t start, std::optional<std::int64_t> through,
-                                 const std::string& identity, const std::string& mode) {
+                                 const std::string& identity, ComparisonMode mode) {
     const Profile& p = program.profile;
     const std::int64_t end = through.value_or(p.duration);
     if (!(0 <= start && start <= end && end <= p.duration)) fail("Comparison interval lies outside the program");
-    if (mode != "ordinary" && mode != "turnaround") fail("Comparison mode must be ordinary or turnaround");
     ComparisonLabel label;
     label.id = identity;
     label.T = label.through = end;
@@ -55,7 +55,7 @@ ComparisonLabel comparison_label(const Program& program, std::int64_t start, std
     label.J.value = jumps;
     label.R.value = runs;
     label.A.value = air;
-    label.tick_cost.value = mode == "turnaround" ? air : runs;
+    label.tick_cost.value = mode == ComparisonMode::turnaround ? air : runs;
     return label;
 }
 
@@ -79,16 +79,17 @@ ComparisonDecision compare_candidates(const ComparisonLabel& candidate, const Co
         result.incumbent_T = *incumbent_ticks;
         result.bound_proof_ids = remaining.proof_ids;
         if (optimistic > *incumbent_ticks) {
-            result.action = "exclude_bound";
-            result.reason = candidate.T > *incumbent_ticks ? "elapsed_inputs_exceed_incumbent_finish"
-                                                           : "optimistic_remaining_time_exceeds_incumbent";
+            result.action = ComparisonAction::exclude_bound;
+            result.reason = candidate.T > *incumbent_ticks
+                                ? ExclusionReason::elapsed_inputs_exceed_incumbent_finish
+                                : ExclusionReason::optimistic_remaining_time_exceeds_incumbent;
             return result;
         }
     }
-    const bool enabled =
-        context.local_deferral_enabled && !(context.backend == "automatic_anchor" && !context.hard_latched);
+    const bool enabled = context.local_deferral_enabled &&
+                         !(context.backend == ComparisonBackend::automatic_anchor && !context.hard_latched);
     if (!enabled) return result;
-    const bool available = known(candidate) && candidate.basis != "open_prefix";
+    const bool available = known(candidate) && candidate.basis != ComparisonBasis::open_prefix;
     result.peer_lookup_allowed = available;
     if (!peer) return result;
     const bool compatible = available && known(*peer) && peer->validated.value_or(false) &&
@@ -96,19 +97,19 @@ ComparisonDecision compare_candidates(const ComparisonLabel& candidate, const Co
                             same_scope(scope_of(candidate), scope_of(*peer)) &&
                             candidate.milestone == peer->milestone && candidate.landing_phase == peer->landing_phase;
     if (!compatible) {
-        result.action = "keep_incomparable";
-        result.compatibility_reason = "different_or_unavailable_comparison_context";
+        result.action = ComparisonAction::keep_incomparable;
+        result.compatibility_reason = CompatibilityReason::different_or_unavailable_comparison_context;
         return result;
     }
     result.protection_reasons = count_protections(candidate, *peer);
     result.candidate_counts = counts(candidate);
     result.peer_counts = counts(*peer);
     if (!result.protection_reasons.empty()) {
-        result.action = "keep_protected";
+        result.action = ComparisonAction::keep_protected;
     } else if (candidate.T == peer->T) {
-        result.action = "keep_equal_time";
+        result.action = ComparisonAction::keep_equal_time;
     } else if (peer->T < candidate.T) {
-        result.action = "defer_preparation";
+        result.action = ComparisonAction::defer_preparation;
     }
     return result;
 }
@@ -121,11 +122,11 @@ ComparisonDecision assess(const ComparisonLabel& label, const TickPeers& peers, 
     for (const auto& [_, peer] : peers.items) {
         ++checks;
         ComparisonDecision checked = compare_candidates(label, &peer, context, std::nullopt);
-        if (checked.action == "defer_preparation") {
+        if (checked.action == ComparisonAction::defer_preparation) {
             checked.peer_checks = checks;
             return checked;
         }
-        if (checked.action == "keep_protected") protected_decision = std::move(checked);
+        if (checked.action == ComparisonAction::keep_protected) protected_decision = std::move(checked);
     }
     if (protected_decision) decision = std::move(*protected_decision);
     decision.peer_checks = checks;

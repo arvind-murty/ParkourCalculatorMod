@@ -14,6 +14,25 @@ namespace pkc {
 
 inline constexpr std::int64_t kComparisonPolicyVersion = 1;  // the comparison policy version
 
+enum class ComparisonMode { ordinary, turnaround };
+enum class ComparisonBasis { anchor_arrival, open_prefix };
+enum class ComparisonBackend { automatic_anchor };
+enum class ComparisonAction {
+    keep, exclude_bound, keep_incomparable, keep_protected, keep_equal_time, defer_preparation
+};
+enum class ProtectionReason { more_jump_inputs, fewer_run_inputs, fewer_air_inputs };
+enum class CompatibilityReason { different_or_unavailable_comparison_context };
+enum class ExclusionReason {
+    accepted_program,
+    elapsed_inputs_exceed_incumbent_finish,
+    frame_best_reached,
+    global_single_jump_latch,
+    higher_ticks_without_structural_advantage,
+    initial_jump_inputs,
+    optimistic_remaining_time_exceeds_incumbent,
+    stage_policy
+};
+
 // [T, -J, tickCost, id]: fewer ticks first, then more jump inputs, then fewer ticks of the mode's cost.
 using PriorityKey = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::string>;
 
@@ -35,9 +54,10 @@ struct RemainingFinishBound {
 struct ComparisonLabel {
     std::string id;
     std::int64_t T = 0, through = 0, start = 0;
-    std::string mode = "ordinary";  // or "turnaround", whose tick cost is its air ticks
+    ComparisonMode mode = ComparisonMode::ordinary;  // turnaround's tick cost is its air ticks
     Nullable<std::int64_t> J, R, A, tick_cost;
-    std::optional<std::string> comparison_context, basis;
+    std::optional<std::string> comparison_context;
+    std::optional<ComparisonBasis> basis;
     std::optional<Nullable<ScopeRequest>> scope;
     std::optional<std::string> milestone;
     std::optional<LandingPhase> landing_phase;
@@ -47,23 +67,24 @@ struct ComparisonLabel {
 
 // Labels with equal context only are peers; a disabled or unlatched automatic context skips peer work.
 struct ComparisonContext {
-    std::string backend;
+    std::optional<ComparisonBackend> backend;
     bool local_deferral_enabled = false, hard_latched = false;
     Nullable<std::string> id;
 };
 
 struct ComparisonDecision {
     std::int64_t version = 1;
-    std::string action = "keep";
+    ComparisonAction action = ComparisonAction::keep;
     std::string candidate_id;
     Nullable<std::string> peer_id, context_id;
     PriorityKey priority_key;
-    std::vector<std::string> protection_reasons;
+    std::vector<ProtectionReason> protection_reasons;
     bool peer_lookup_allowed = false;
     std::int64_t elapsed_T = 0;
     std::optional<std::int64_t> optimistic_finish, incumbent_T;
     std::optional<std::vector<std::string>> bound_proof_ids;
-    std::optional<std::string> reason, compatibility_reason;
+    std::optional<ExclusionReason> reason;
+    std::optional<CompatibilityReason> compatibility_reason;
     std::optional<ComparisonCounts> candidate_counts, peer_counts;
     std::optional<std::int64_t> peer_checks;
 };
@@ -71,9 +92,9 @@ struct ComparisonDecision {
 // The peer index: the best label per comparison context, mode, landing phase, J and tick cost.
 using TickPeers = OrderedMap<ComparisonLabel>;
 
-// `mode` is "ordinary" or "turnaround"; `through` defaults to the program's duration.
+// `through` defaults to the program's duration.
 ComparisonLabel comparison_label(const Program& program, std::int64_t start, std::optional<std::int64_t> through,
-                                 const std::string& identity, const std::string& mode);
+                                 const std::string& identity, ComparisonMode mode);
 PriorityKey priority_key(const ComparisonLabel& label);
 // Compares `candidate` with `peer` (may be null) and the incumbent's ticks (may be absent).
 ComparisonDecision compare_candidates(const ComparisonLabel& candidate, const ComparisonLabel* peer,

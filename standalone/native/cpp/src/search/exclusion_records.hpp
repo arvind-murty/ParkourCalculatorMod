@@ -12,6 +12,16 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<RecoveryReason> {
+    inline static constexpr std::array<std::pair<RecoveryReason, std::string_view>, 5> values{{
+        {RecoveryReason::descendant_failed, "descendant_failed"},
+        {RecoveryReason::frame_best_failed, "frame_best_failed"},
+        {RecoveryReason::frame_options_failed, "frame_options_failed"},
+        {RecoveryReason::restored_internal_preparation_failed, "restored_internal_preparation_failed"},
+        {RecoveryReason::restored_preparation_oracle_rejected, "restored_preparation_oracle_rejected"}}};
+};
+
 PKC_RECORD(ExclusionProof);
 PKC_RECORD(Recovery);
 PKC_RECORD(FrontierExclusion);

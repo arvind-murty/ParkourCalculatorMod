@@ -15,6 +15,7 @@
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/search/comparison.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/spatial/surfaces.hpp"
@@ -209,8 +210,8 @@ struct DecisionPolicy {
 Value decision_policy_key(const std::optional<DecisionPolicy>& policy);
 // The request's maxJumps, maxTotalRunTicks and maxRunTicksPerJump.
 SearchCaps search_caps(const Object& request);
-// Why a program breaks the caps: "accepted_program" (the jump or run caps) or "initial_jump_inputs", else none.
-std::optional<std::string> caps_refusal(const SearchCaps& caps, const Program& program);
+// Why a program breaks the caps: accepted_program (the jump or run caps) or initial_jump_inputs, else none.
+std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Program& program);
 bool within_caps(const SearchCaps& caps, const Program& program);
 // The encounter groups of the named faces, their face tables read from `gate` (a gate of the same scene).
 std::vector<EncounterGroup> encounter_groups(const Scene& scene, const std::vector<std::string>& names,

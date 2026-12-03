@@ -280,7 +280,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     std::optional<Recovery> recovery;
     if (program.notes.restored_run && program.notes.restored_run->frame == options.frame &&
         (status == "oracle_rejected" || status == "exhausted"))
-        recovery = Recovery{"restored_internal_preparation_failed", identity, query.model};
+        recovery = Recovery{RecoveryReason::restored_internal_preparation_failed, identity, query.model};
     const Nullable<std::string> parent = program.notes.decision_parent.value_or(Nullable<std::string>{});
     NodeEntry record{status, parent, std::nullopt, query, depth, program.notes.last_solved_depth.value_or(0), program,
                      std::nullopt, side_outcome};

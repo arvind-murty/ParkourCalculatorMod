@@ -331,7 +331,7 @@ TurnsSummary turns_summary(const Observations& observations) {
     TurnsSummary result;
     for (const auto& [_, e] : observations.decisions.items) {
         SpanTurns& g = result[std::to_string(e.span)];
-        (e.mode == "turnaround" ? g.turnaround : g.ordinary) += 1;
+        (e.mode == ComparisonMode::turnaround ? g.turnaround : g.ordinary) += 1;
         if (e.selected) g.selected += *e.selected;
         for (const TurnDistance& d : e.distances) {
             g.raw_distances.push_back(d.raw_distance);

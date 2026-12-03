@@ -134,14 +134,15 @@ CaseEvent case_event(std::int64_t input, MovementType type, const std::string& m
 
 // comparison_label's T, J, R, A and start.
 Value local_counts(const Program& p, std::int64_t start = 0) {
-    const ComparisonLabel c = comparison_label(p, start, std::nullopt, "", "ordinary");
+    const ComparisonLabel c = comparison_label(p, start, std::nullopt, "", ComparisonMode::ordinary);
     return codec::encode(ComparisonCounts{c.T, c.J, c.R, c.A, c.start});
 }
 
 // priority_key of comparison_label.
 Value priority(const Program& p, std::int64_t start, bool turnaround, const std::string& identity = "") {
-    return codec::encode(
-        priority_key(comparison_label(p, start, std::nullopt, identity, turnaround ? "turnaround" : "ordinary")));
+    return codec::encode(priority_key(
+        comparison_label(p, start, std::nullopt, identity,
+                         turnaround ? ComparisonMode::turnaround : ComparisonMode::ordinary)));
 }
 
 Value head(const Value& list, std::size_t n) {
@@ -516,7 +517,7 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     ASSERT_NE(nullptr, turns.find("0"));
     EXPECT_EQ(1, turns.find("0")->replay_flips);
     EXPECT_TRUE(json_eq(before, to_value(p)));
-    EXPECT_EQ("ordinary", observations.decisions.find("n")->mode);
+    EXPECT_EQ(ComparisonMode::ordinary, observations.decisions.find("n")->mode);
     Observations disabled;
     observe(disabled, g, p, 0, 0, "m", "feasible", flt(0.), "node", std::nullopt, QueryService{});
     EXPECT_TRUE(disabled.decisions.items.empty());

@@ -98,12 +98,12 @@ std::optional<ExclusionProof> NodeSearch::time_bound(const Program& program) con
     ComparisonLabel label;
     label.T = program.profile.duration;
     ComparisonDecision decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
-    if (decision.action == "exclude_bound") return incumbent_proof(decision, label.T);
+    if (decision.action == ComparisonAction::exclude_bound) return incumbent_proof(decision, label.T);
     const std::int64_t span = std::min(anchors->audit(program, f.anchors).reached, f.group_end);
     const RemainingBound bound = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
     label.remaining_finish_bound = RemainingFinishBound{bound.remaining_ticks, bound.proof_ids};
     decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
-    if (decision.action == "exclude_bound") return incumbent_proof(decision, label.T, bound);
+    if (decision.action == ComparisonAction::exclude_bound) return incumbent_proof(decision, label.T, bound);
     return std::nullopt;
 }
 
@@ -125,7 +125,7 @@ std::optional<ExclusionProof> NodeSearch::hard_bound(const Program& program) con
                                         k == last ? completed : k < arrivals.reached, k < last);
         if (!transfer.valid) {
             ExclusionProof proof;
-            proof.reason = "global_single_jump_latch";
+            proof.reason = ExclusionReason::global_single_jump_latch;
             proof.span = pair_key(f, k);
             proof.revision = f.latch_revision;
             proof.transfer = std::move(transfer);
@@ -142,7 +142,7 @@ std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffect
     bool hard_latched = true;
     for (std::int64_t k = f.anchor_index; k <= f.group_end; ++k) hard_latched = hard_latched && latched(f, k);
     if (!hard_latched || !supported_by(program, f.goal_blocks)) return std::nullopt;
-    ComparisonContext context{"automatic_anchor", true, true, {}};
+    ComparisonContext context{ComparisonBackend::automatic_anchor, true, true, {}};
     if (f.comparison_context_set) context.id.value = f.comparison_context_id;
     // the tick label, which sets the frame's comparisonContextId on first use
     effects.comparison_context_used = true;
@@ -150,16 +150,17 @@ std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffect
     const bool complete = supported_by(program, f.goal_blocks) && program.profile.grounded.back();
     const std::string identity = candidate_key(program);
     const bool turnaround = program.notes.priority_turnaround.value_or(false);
-    ComparisonLabel label =
-        comparison_label(program, f.span_start, std::nullopt, identity, turnaround ? "turnaround" : "ordinary");
+    ComparisonLabel label = comparison_label(
+        program, f.span_start, std::nullopt, identity,
+        turnaround ? ComparisonMode::turnaround : ComparisonMode::ordinary);
     label.comparison_context = f.comparison_context_id;
-    label.basis = complete ? "anchor_arrival" : "open_prefix";
+    label.basis = complete ? ComparisonBasis::anchor_arrival : ComparisonBasis::open_prefix;
     label.scope = Nullable<ScopeRequest>{program.solve_scope};
     label.milestone = f.goal_block;
     label.landing_phase = program.profile.landing_phase;
     label.validated = false;
     const SearchNotes::ComparisonCacheToken token{f.frame_id, f.tick_peer_revision, f.latch_revision, label.id,
-                                                  label.mode};
+                                                  std::string(codec::enum_name(label.mode))};
     SearchNotes& notes = program.notes;
     if (notes.comparison_cache_token == token && notes.comparison_decision) {
         ++effects.cache_hits;
@@ -172,9 +173,9 @@ std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffect
     }
     const ComparisonDecision& decision = *notes.comparison_decision;
     effects.comparison_decisions.emplace_back(std::to_string(f.frame_id) + ":" + label.id, decision);
-    if (decision.action != "defer_preparation") return std::nullopt;
+    if (decision.action != ComparisonAction::defer_preparation) return std::nullopt;
     ExclusionProof proof;
-    proof.reason = "higher_ticks_without_structural_advantage";
+    proof.reason = ExclusionReason::higher_ticks_without_structural_advantage;
     proof.heuristic = true;
     proof.comparison = decision;
     reserve(program, proof, effects);
@@ -209,7 +210,7 @@ std::optional<ExclusionProof> NodeSearch::reserve_slower(Program& program, NodeE
     if (restored_here(program, f.frame_id)) return std::nullopt;
     if (!f.frame_best || program.profile.duration < *f.frame_best) return std::nullopt;
     ExclusionProof proof;
-    proof.reason = "frame_best_reached";
+    proof.reason = ExclusionReason::frame_best_reached;
     proof.elapsed_inputs = program.profile.duration;
     proof.frame_best_tick = *f.frame_best;
     reserve(program, proof, effects);
@@ -271,10 +272,10 @@ SameFaceFit same_face_fit(const std::vector<Num>& point, const std::vector<Num>&
 bool NodeSearch::admitted(const Program& program) const { return !refusal(program); }
 
 std::optional<ExclusionProof> NodeSearch::refusal(const Program& program) const {
-    std::optional<std::string> reason = caps_refusal(frame.caps, program);
+    std::optional<ExclusionReason> reason = caps_refusal(frame.caps, program);
     if (!reason && !program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_block,
                                     program))
-        reason = "stage_policy";
+        reason = ExclusionReason::stage_policy;
     if (!reason) return std::nullopt;
     ExclusionProof proof;
     proof.reason = *reason;
