@@ -7,6 +7,22 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<InteractionRole> {
+    inline static constexpr std::array<std::pair<InteractionRole, std::string_view>, 3> values{{
+        {InteractionRole::required_contact, "required_contact"},
+        {InteractionRole::unwanted_contact, "unwanted_contact"},
+        {InteractionRole::approach_prerequisite, "approach_prerequisite"}}};
+};
+
+template <>
+struct EnumNames<InteractionStatus> {
+    inline static constexpr std::array<std::pair<InteractionStatus, std::string_view>, 3> values{{
+        {InteractionStatus::unknown, "unknown"},
+        {InteractionStatus::absent, "absent"},
+        {InteractionStatus::not_ruled_out, "not_ruled_out"}}};
+};
+
 PKC_RECORD(InteractionWindow);
 PKC_RECORD(InteractionQuery);
 PKC_RECORD(InteractionProof);

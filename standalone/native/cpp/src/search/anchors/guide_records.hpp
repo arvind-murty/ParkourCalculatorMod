@@ -5,8 +5,15 @@
 #include "pkc/search/bounds/remaining.hpp"
 #include "../../codec.hpp"
 #include "../../program_records.hpp"
+#include "../../screen_records.hpp"
 
 namespace pkc::codec {
+
+template <>
+struct EnumNames<TransferBoundStatus> {
+    inline static constexpr std::array<std::pair<TransferBoundStatus, std::string_view>, 2> values{{
+        {TransferBoundStatus::unknown, "unknown"}, {TransferBoundStatus::bounded, "bounded"}}};
+};
 
 PKC_RECORD(MotionBound);
 PKC_RECORD(CeilingCheck);

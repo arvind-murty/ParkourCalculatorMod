@@ -399,7 +399,10 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
     finish();
     if (cancelled) best.reset();
     NumericalResult result;
-    result.status = cancelled ? "cancelled" : best ? "feasible" : error ? "error" : "unknown";
+    result.status = cancelled ? NumericalStatus::cancelled
+                    : best    ? NumericalStatus::feasible
+                    : error   ? NumericalStatus::error
+                              : NumericalStatus::unknown;
     result.feasible = best.has_value();
     result.candidate.value = std::move(best);
     result.objective_mode = problem.objective_mode;

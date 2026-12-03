@@ -302,7 +302,7 @@ DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<
     f->parents = parents;
     f->parent = parent;
     f->goal = goal;
-    f->phase = "generate";
+    f->phase = FramePhase::generate;
     f->generation = {};
     f->in_flight = {};
     f->goal_request = goal_request;
@@ -544,7 +544,7 @@ std::optional<std::int64_t> DfsSearch::best_arrival(const Frame& f) const {
     if (!final_frame(f)) return best;
     for (const auto& r : f.records) {
         if (!r->witness || !r->arrival.value || r->preparation_deferral || r->time_bound_exclusion) continue;
-        if (r->frame_end && r->frame_end->status == "failed") continue;
+        if (r->frame_end && r->frame_end->status == FrameEndStatus::failed) continue;
         best = best ? std::min(*best, *r->arrival.value) : *r->arrival.value;
     }
     return best;
@@ -697,7 +697,7 @@ void DfsSearch::generate(Frame& f) {
     if (f.ready.empty() && !f.source_exhausted) {
         throw Timeout(f.generation.report ? f.generation.report->termination : "generation_suspended");
     }
-    f.phase = "score";
+    f.phase = FramePhase::score;
     Transition batch;
     batch.count = static_cast<std::int64_t>(f.ready.size());
     batch.exhausted = f.source_exhausted;
@@ -733,7 +733,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     const std::shared_ptr<const Preparation> prepared = hooks_.prepare_leg(program, args.landing);
     if (!prepared) {
         SolveResult unscheduled;
-        unscheduled.status = "unknown";
+        unscheduled.status = NumericalStatus::unknown;
         unscheduled.termination = "vertical_schedule";
         unscheduled.attempts.emplace();
         unscheduled.contact_attempts.emplace();
@@ -806,10 +806,10 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     const Nullable<std::string> solve_identity{result.solve_identity};
     const std::string model = result.solve_identity.value_or(identity);
     // A solve that never reached the node solve (an unscheduled route) is judged by its own status.
-    auto fallback_status = [](const std::string& status) {
-        if (status == "feasible") return NodeStatus::feasible;
-        if (status == "error") return NodeStatus::error;
-        if (status == "cancelled") return NodeStatus::cancelled;
+    auto fallback_status = [](NumericalStatus status) {
+        if (status == NumericalStatus::feasible) return NodeStatus::feasible;
+        if (status == NumericalStatus::error) return NodeStatus::error;
+        if (status == NumericalStatus::cancelled) return NodeStatus::cancelled;
         return NodeStatus::unknown;
     };
     const NodeFeasibility feasibility =
@@ -902,7 +902,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         record->guidance_witness = record->witness;
         record->witness.reset();
         record->child.reset();
-        record->status = "unknown";
+        record->status = NumericalStatus::unknown;
         record->termination.value = "preliminary_scope_not_a_terminal_witness";
     }
     if (record->witness && final_validated) {
@@ -950,10 +950,11 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     f.in_flight.value.reset();
     Transition scored;
     scored.candidate = identity;
-    scored.status = record->status;
+    scored.status = std::string(codec::enum_name(record->status));
     scored.arrival = record->arrival;
     transition(SearchEventKind::scored, f, std::move(scored));
-    if (result.status == "error" || result.status == "cancelled") throw Timeout(result.status);
+    if (result.status == NumericalStatus::error || result.status == NumericalStatus::cancelled)
+        throw Timeout(std::string(codec::enum_name(result.status)));
     return record;
 }
 
@@ -1087,7 +1088,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
         break;
     }
     if (cached || !f.ready.empty() || !f.source_exhausted) {
-        f.phase = cached ? "select" : !f.ready.empty() ? "score" : "generate";
+        f.phase = cached ? FramePhase::select : !f.ready.empty() ? FramePhase::score : FramePhase::generate;
         return true;
     }
     return false;
@@ -1343,7 +1344,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     args.final_route = chosen.witness->route.value();
     const double began = hooks_.monotonic();
     const SolveResult result = evaluate_leg(f, program, args);
-    if (result.status == "cancelled" || hooks_.cancelled()) {
+    if (result.status == NumericalStatus::cancelled || hooks_.cancelled()) {
         chosen.tried = false;  // untried again, so a resume repeats this solve
         throw Timeout("cancelled");
     }
@@ -1360,7 +1361,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     check.seconds = flt(hooks_.monotonic() - began);
     const std::optional<RouteBest>& best = result.best.value;
     if (!best || (final_frame(f) && !result.full_scene_validated.value_or(false))) {
-        check.status = "failed";
+        check.status = FrameEndStatus::failed;
         chosen.frame_end = std::move(check);
         hooks_.count("frameEndRejections", 1);
         Transition rejected;
@@ -1395,7 +1396,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     chosen.witness = *best;
     chosen.child = std::make_shared<Program>(std::move(child));
     chosen.value.value = candidate.objective;
-    check.status = "confirmed";
+    check.status = FrameEndStatus::confirmed;
     chosen.frame_end = std::move(check);
     Transition confirmed;
     confirmed.candidate = chosen.id;
@@ -1457,7 +1458,7 @@ void DfsSearch::confirm_at_budget_end() {
                      [](const auto& a, const auto& b) { return finish_before(a.first, b.first); });
     for (const auto& [_, chosen] : options) {
         chosen->tried = true;
-        const bool confirmed = chosen->frame_end && chosen->frame_end->status == "confirmed";
+        const bool confirmed = chosen->frame_end && chosen->frame_end->status == FrameEndStatus::confirmed;
         if (confirmed || frame_end(*f, *chosen)) {
             commit_finish(*f, *chosen);
             return;
@@ -1493,7 +1494,7 @@ std::string DfsSearch::run() {
     if (state_.stack.empty() && resumable) {
         FramePtr f = resumable;
         state_.suspended.erase(std::find(state_.suspended.begin(), state_.suspended.end(), f));
-        f->phase = "score";
+        f->phase = FramePhase::score;
         state_.stack.push_back(f);
     }
     std::set<std::int64_t> resumable_ids;
@@ -1521,7 +1522,9 @@ std::string DfsSearch::run() {
                                            [&](const FramePtr& v) { return resumable_ids.count(v->id); });
                 resumable_ids.erase(f->id);
                 state_.suspended.erase(std::find(state_.suspended.begin(), state_.suspended.end(), f));
-                f->phase = !f->ready.empty() ? "score" : !f->source_exhausted ? "generate" : "select";
+                f->phase = !f->ready.empty() ? FramePhase::score
+                           : !f->source_exhausted ? FramePhase::generate
+                                                  : FramePhase::select;
                 state_.stack.push_back(f);
             }
             if (hooks_.cancelled()) throw Timeout("cancelled");
@@ -1535,8 +1538,8 @@ std::string DfsSearch::run() {
                 refine(*f, interrupted);
                 continue;
             }
-            if (f->phase == "generate") generate(*f);
-            if (f->phase == "score") {
+            if (f->phase == FramePhase::generate) generate(*f);
+            if (f->phase == FramePhase::score) {
                 while (!f->ready.empty() || f->in_flight.value) {
                     SharedProgram program;
                     RecordPtr previous;
@@ -1566,13 +1569,13 @@ std::string DfsSearch::run() {
                     }
                     score(*f, program, previous);
                 }
-                f->phase = "select";
+                f->phase = FramePhase::select;
             }
             // A frame chooses only once its whole queue is examined: every arrival scored, every interrupted solve
             // refined and its generator exhausted. Reserved work (deferred slower runs, held alternatives) waits for a
             // failure below (user, 2026-11-23).
             if (!f->ready.empty()) {
-                f->phase = "score";
+                f->phase = FramePhase::score;
                 continue;
             }
             if (RecordPtr pending = first_record(*f, [&](const Record& r) {
@@ -1584,7 +1587,7 @@ std::string DfsSearch::run() {
                 continue;
             }
             if (!f->source_exhausted) {
-                f->phase = "generate";
+                f->phase = FramePhase::generate;
                 continue;
             }
             std::vector<RecordPtr> options;
@@ -1624,7 +1627,7 @@ std::string DfsSearch::run() {
                 }
                 // A finish that cannot beat the incumbent needs no answer.
                 if (options_.numerical_backend != NumericalBackend::ipopt && (!final_frame(*f) || improves(*chosen)) &&
-                    !(chosen->frame_end && chosen->frame_end->status == "confirmed") &&
+                    !(chosen->frame_end && chosen->frame_end->status == FrameEndStatus::confirmed) &&
                     !frame_end(*f, *chosen)) {
                     mark_failed(*f, chosen->id);
                     continue;
@@ -1667,7 +1670,7 @@ std::string DfsSearch::run() {
             }
             if (restore_alternatives(*f)) {
                 transition(SearchEventKind::restore_node_alternative, *f);
-                f->phase = "generate";
+                f->phase = FramePhase::generate;
                 continue;
             }
             if (!f->validated_finish.value_or(false)) {
@@ -1677,7 +1680,7 @@ std::string DfsSearch::run() {
                 const std::optional<Recovery> recovery = f->recovery_failure;
                 f->recovery_failure.reset();
                 if (restore_fallback(*f, recovery ? *recovery : Recovery{RecoveryReason::frame_options_failed})) {
-                    f->phase = "select";
+                    f->phase = FramePhase::select;
                     continue;
                 }
                 const std::optional<std::int64_t> tick = best_arrival(*f);

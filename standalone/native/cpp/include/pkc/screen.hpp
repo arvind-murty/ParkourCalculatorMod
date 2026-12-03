@@ -39,10 +39,13 @@ struct InteractionWindow {
     std::int64_t tick = 0;
     MovementPhase phase = MovementPhase::y;
 };
+enum class InteractionRole { required_contact, unwanted_contact, approach_prerequisite };
+enum class InteractionStatus { unknown, absent, not_ruled_out };
+
 // Whether the context's motion can touch `box` in the windows, asked in a role.
 struct InteractionQuery {
     Box box;
-    std::string role;  // required_contact, unwanted_contact or approach_prerequisite
+    InteractionRole role = InteractionRole::required_contact;
     std::optional<bool> interior;  // default: true for an unwanted contact only
     std::optional<std::int64_t> owner;  // the solid's index
     std::vector<InteractionWindow> windows;
@@ -50,9 +53,11 @@ struct InteractionQuery {
 // The query's verdict: absent when every window's phase is ruled out, valid only in its exact context.
 struct InteractionProof {
     std::int64_t policy = 0;
-    std::string id, context, role;
+    std::string id, context;
+    InteractionRole role = InteractionRole::required_contact;
     bool ruled_out = false;
-    std::string status, reason;
+    InteractionStatus status = InteractionStatus::unknown;
+    std::string reason;
     std::vector<ReachVerdict> phases;  // each window's, at its tick and phase
     Nullable<std::int64_t> owner;
     bool interior = false;

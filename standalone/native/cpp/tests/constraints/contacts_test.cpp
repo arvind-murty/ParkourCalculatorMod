@@ -739,7 +739,7 @@ TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
     ASSERT_TRUE(analysis);
     for (const ConstraintRow& row : runoff.walk_offs->at(0).options) {
         const std::optional<DiskScreen> verdict = gate.relaxation(shared, *analysis, scene.objective, {row});
-        EXPECT_FALSE(verdict && verdict->outcome == "infeasible");
+        EXPECT_FALSE(verdict && verdict->outcome == DiskOutcome::infeasible);
     }
 }
 

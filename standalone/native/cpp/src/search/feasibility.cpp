@@ -67,7 +67,7 @@ NodeFeasibility outcome(const SolveResult& result, const std::string& model, con
     NodeStatus status = NodeStatus::suspended;
     if (result.best.value) {
         status = NodeStatus::feasible;
-    } else if (result.status == "error") {
+    } else if (result.status == NumericalStatus::error) {
         status = NodeStatus::error;
     } else if (policy.oracle_rejection && (!complete.empty() || !unresolved.empty()) && settled &&
                generated && std::all_of(complete.begin(), complete.end(), [&](const CompletedBranch& c) {

@@ -51,6 +51,22 @@ struct EnumNames<NodeStatus> {
         {NodeStatus::untested, "untested"}}};
 };
 
+template <>
+struct EnumNames<AttemptStatus> {
+    inline static constexpr std::array<std::pair<AttemptStatus, std::string_view>, 5> values{{
+        {AttemptStatus::feasible, "feasible"},
+        {AttemptStatus::unknown, "unknown"},
+        {AttemptStatus::blocked, "blocked"},
+        {AttemptStatus::error, "error"},
+        {AttemptStatus::cancelled, "cancelled"}}};
+};
+
+template <>
+struct EnumNames<MemberStatus> {
+    inline static constexpr std::array<std::pair<MemberStatus, std::string_view>, 3> values{{
+        {MemberStatus::held, "held"}, {MemberStatus::visited, "visited"}, {MemberStatus::settled, "settled"}}};
+};
+
 PKC_RECORD(VerdictVisits);
 PKC_RECORD(FilterVerdict);
 PKC_RECORD(SupportFailure);

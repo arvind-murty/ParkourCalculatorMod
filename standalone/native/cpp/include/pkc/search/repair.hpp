@@ -143,10 +143,12 @@ struct AcceptedVariant {
 Value to_value(const AcceptedVariant& variant);
 AcceptedVariant accepted_variant_from_value(const Value& value);
 
+enum class MemberStatus { held, visited, settled };
+
 // One switch point of a family: its branches held until the climb reaches it, and its best rank once settled.
 struct RepairMember {
     std::vector<std::int64_t> switches;
-    std::string status = "held";
+    MemberStatus status = MemberStatus::held;
     Nullable<CandidateRank> rank;
     Nullable<Num> objective;
     std::vector<RepairBranch> held;
@@ -182,7 +184,9 @@ struct RepairSource {
 // A branch whose route search finished: its status, its validation, and for one without a candidate whether the
 // oracle rejected it or its attempts' certificates prove it.
 struct CompletedBranch {
-    std::string branch, status, validation_status;
+    std::string branch;
+    NumericalStatus status = NumericalStatus::unknown;
+    std::string validation_status;
     std::vector<std::string> problem_hashes;
     std::optional<bool> oracle_rejected, proven;
     std::optional<std::vector<AttemptCertificate>> certificates;

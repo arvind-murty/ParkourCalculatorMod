@@ -256,7 +256,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
     }
     if (possible.empty()) {
         record.ticks = duration;
-        record.status = "bounded";
+        record.status = TransferBoundStatus::bounded;
         return with_reason("no_shortening_ceiling_height_window");
     }
     const std::vector<NumBox> covers = state_covers(guides, source, motion);
@@ -292,16 +292,16 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
                                                              {flt(speed), flt(speed)}}});
         for (const Possible& c : possible) {
             if (check) check();
-            const InteractionProof proof =
-                query_interaction({c.box, "approach_prerequisite", false, c.solid, {{c.tick, MovementPhase::y}}},
-                                  analysis->envelopes, interaction_context_key(analysis->envelopes));
+            const InteractionProof proof = query_interaction(
+                {c.box, InteractionRole::approach_prerequisite, false, c.solid, {{c.tick, MovementPhase::y}}},
+                analysis->envelopes, interaction_context_key(analysis->envelopes));
             record.ceilings.push_back({c.solid, c.tick, proof.status, proof.id});
             record.proof_ids.push_back(proof.id);
-            if (proof.status != "absent") return with_reason("shortening_ceiling_not_excluded");
+            if (proof.status != InteractionStatus::absent) return with_reason("shortening_ceiling_not_excluded");
         }
     }
     record.ticks = duration;
-    record.status = "bounded";
+    record.status = TransferBoundStatus::bounded;
     return with_reason("shortening_ceilings_unreachable");
 }
 
@@ -537,11 +537,11 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     DfsState state;
     if (resume.value) {
         state = *resume.value;
-        if (state.version != 8 || state.kind != "ordered_goal_dfs" || state.context != context)
+        if (state.version != 8 || state.kind != DfsStateKind::ordered_goal_dfs || state.context != context)
             throw std::invalid_argument("Incompatible DFS continuation; old checkpoint queues require explicit reconstruction");
     } else {
         state.version = 8;
-        state.kind = "ordered_goal_dfs";
+        state.kind = DfsStateKind::ordered_goal_dfs;
         state.context = context;
         state.initial_roots = roots;
     }

@@ -109,16 +109,17 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     };
     auto probe = [&](const std::vector<std::int64_t>& allocation, ScheduleStage stage, const Candidate* parent) {
         RouteProbe result = evaluate(allocation, stage, parent, std::max(0.001, deadline - monotonic()));
-        static const char* kStatuses[] = {"feasible", "unknown", "blocked", "error", "cancelled"};
         RouteAttempt& logged = result.attempt;
-        bool known = false;
-        for (const char* s : kStatuses) known = known || logged.status == s;
-        if (!known) fail("Invalid candidate evaluator result");
+        try {
+            (void)codec::enum_name(logged.status);
+        } catch (const std::invalid_argument&) {
+            fail("Invalid candidate evaluator result");
+        }
         logged.allocation = allocation;
         logged.stage = stage;
         logged.leg = static_cast<std::int64_t>(allocation.size()) - 1;
         attempts.push_back(logged);
-        if (logged.status == "unknown") unresolved.push_back(logged);
+        if (logged.status == AttemptStatus::unknown) unresolved.push_back(logged);
         return result;
     };
     std::function<void(const std::vector<std::int64_t>&, const Candidate*)> visit =
@@ -137,30 +138,30 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                 RouteProbe run;
                 if (extra) {
                     run = probe(allocation, ScheduleStage::run, parent);
-                    const std::string& status = run.attempt.status;
-                    if (status == "error") {
+                    const AttemptStatus status = run.attempt.status;
+                    if (status == AttemptStatus::error) {
                         stopped = "error";
                         return;
                     }
-                    if (status == "cancelled") {
+                    if (status == AttemptStatus::cancelled) {
                         stopped = "cancelled";
                         return;
                     }
-                    if (status == "blocked" || status == "unknown") break;
+                    if (status == AttemptStatus::blocked || status == AttemptStatus::unknown) break;
                     seed = run.candidate ? &*run.candidate : nullptr;
                 }
                 if (interrupted()) return;
                 const RouteProbe result = probe(allocation, ScheduleStage::jump, seed);
-                const std::string& status = result.attempt.status;
-                if (status == "error") {
+                const AttemptStatus status = result.attempt.status;
+                if (status == AttemptStatus::error) {
                     stopped = "error";
                     return;
                 }
-                if (status == "cancelled") {
+                if (status == AttemptStatus::cancelled) {
                     stopped = "cancelled";
                     return;
                 }
-                if (status != "feasible") continue;
+                if (status != AttemptStatus::feasible) continue;
                 if (index + 1 == legs) {
                     const bool better_objective =
                         rank_equal_cost && best && cost == best->cost &&
@@ -191,7 +192,10 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     }
     bool declared = false;
     for (const RouteBlock& b : route.blocks) declared = declared || b.center_bounds;
-    const std::string status = best ? "feasible" : stopped == "cancelled" ? "cancelled" : stopped == "error" ? "error" : "unknown";
+    const NumericalStatus status = best                    ? NumericalStatus::feasible
+                                   : stopped == "cancelled" ? NumericalStatus::cancelled
+                                   : stopped == "error"     ? NumericalStatus::error
+                                                            : NumericalStatus::unknown;
     SolveResult out;
     out.status = status;
     out.minimum_proven = best && best->cost == lower;
@@ -240,10 +244,10 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
     const auto legs = route.airtimes.size();
     const NumericalSolve& numerical = search.numerical ? search.numerical : hooks.solve;
 
-    auto outcome = [](std::string status, std::optional<Candidate> candidate = std::nullopt,
+    auto outcome = [](AttemptStatus status, std::optional<Candidate> candidate = std::nullopt,
                       std::optional<Plan> plan = std::nullopt) {
         RouteProbe probe{std::move(candidate), std::move(plan), {}};
-        probe.attempt.status = std::move(status);
+        probe.attempt.status = status;
         return probe;
     };
     auto evaluate = [&](const std::vector<std::int64_t>& allocation, ScheduleStage stage, const Candidate* parent,
@@ -254,13 +258,13 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
             const std::array<Num, 3>& position = route.initial.position;
             Candidate start;
             start.positions = {{position[0], position[2]}};
-            return outcome("feasible", std::move(start), scheduled);
+            return outcome(AttemptStatus::feasible, std::move(start), scheduled);
         }
         try {
             if (route.vertical_profiles && !route.vertical_profiles->empty()) {
                 const VerticalCheck vertical = validate_vertical_schedule(route, *route.vertical_profiles, scheduled);
                 if (!vertical.feasible) {
-                    RouteProbe blocked = outcome("blocked", std::nullopt, scheduled);
+                    RouteProbe blocked = outcome(AttemptStatus::blocked, std::nullopt, scheduled);
                     blocked.attempt.certificate = AttemptCertificate{"vertical_schedule"};
                     return blocked;
                 }
@@ -311,14 +315,14 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                                               sum(allocation) + step_kinds(route), route});
             };
             std::vector<NumericalDiagnostic> diagnostics;
-            auto logged = [&](std::string status, std::optional<Candidate> candidate = std::nullopt,
+            auto logged = [&](AttemptStatus status, std::optional<Candidate> candidate = std::nullopt,
                               std::optional<Plan> plan = std::nullopt) {
-                RouteProbe probe = outcome(std::move(status), std::move(candidate), std::move(plan));
+                RouteProbe probe = outcome(status, std::move(candidate), std::move(plan));
                 probe.attempt.diagnostics = diagnostics;
                 return probe;
             };
             for (std::int64_t attempt = 0; attempt <= search.retries; ++attempt) {
-                if (hooks.is_cancelled()) return outcome("cancelled");
+                if (hooks.is_cancelled()) return outcome(AttemptStatus::cancelled);
                 const double remaining = available - (monotonic() - start);
                 if (remaining <= 0) break;
                 const double budget = std::min(search.candidate_seconds * static_cast<double>(attempt + 1), remaining);
@@ -342,38 +346,38 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 diagnostic.confirmation = result.confirmation;
                 diagnostic.fallback = result.fallback;
                 diagnostic.frame_end = result.frame_end;
-                if (result.status == "cancelled") return logged("cancelled");
+                if (result.status == NumericalStatus::cancelled) return logged(AttemptStatus::cancelled);
                 if (result.feasible) {
                     std::vector<SupportFailure> failed;
                     auto candidate = checked_candidate(problem, *result.candidate.value, &failed);
                     diagnostic.support_failures = std::move(failed);
                     if (candidate) {
-                        RouteProbe feasible = logged("feasible", std::move(*candidate), scheduled);
+                        RouteProbe feasible = logged(AttemptStatus::feasible, std::move(*candidate), scheduled);
                         feasible.attempt.problem_hash = fingerprint(problem);
                         return feasible;
                     }
                 }
-                if (result.status == "error") {
-                    RouteProbe failed = logged("error");
+                if (result.status == NumericalStatus::error) {
+                    RouteProbe failed = logged(AttemptStatus::error);
                     failed.attempt.error = result.error.value;
                     return failed;
                 }
             }
-            RouteProbe unknown = logged("unknown", std::nullopt, scheduled);
+            RouteProbe unknown = logged(AttemptStatus::unknown, std::nullopt, scheduled);
             unknown.attempt.problem_hash = fingerprint(problem);
             return unknown;
         } catch (const Timeout& error) {
-            RouteProbe unknown = outcome("unknown");
+            RouteProbe unknown = outcome(AttemptStatus::unknown);
             unknown.attempt.error = error.what();
             return unknown;
         } catch (const Unsupported&) {
             throw;
         } catch (const std::invalid_argument& error) {
-            RouteProbe failed = outcome("error");
+            RouteProbe failed = outcome(AttemptStatus::error);
             failed.attempt.error = error.what();
             return failed;
         } catch (const std::runtime_error& error) {
-            RouteProbe failed = outcome("error");
+            RouteProbe failed = outcome(AttemptStatus::error);
             failed.attempt.error = error.what();
             return failed;
         }

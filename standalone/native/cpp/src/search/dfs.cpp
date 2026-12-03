@@ -144,7 +144,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     if (hooks.solve_override && prepared) {
         result = hooks.solve_override(program);
     } else if (NodeSolve solve = hooks.begin_solve(); !prepared) {
-        result.status = "unknown";
+        result.status = NumericalStatus::unknown;
         result.termination = "vertical_schedule";
         result.attempts.emplace();
         result.contact_attempts.emplace();

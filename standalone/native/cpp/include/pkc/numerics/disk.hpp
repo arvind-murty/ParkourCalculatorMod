@@ -75,7 +75,8 @@ Controls controls_of(const std::vector<std::array<Num, 2>>& points);
 // a feasible point's controls and objective, the iterations and timings or an exception's message, and whether a
 // limit was retried and the decided cache answered it.
 struct DiskDecision {
-    std::string status, outcome;
+    std::string status;
+    DiskOutcome outcome = DiskOutcome::infeasible;
     Nullable<std::vector<std::array<Num, 2>>> controls;
     Nullable<Num> objective;
     std::int64_t iterations = 0;
@@ -86,7 +87,7 @@ struct DiskDecision {
 
 // DiskProblem::run's verdict for a Clarabel status name and whether every primal value is finite: 'feasible',
 // 'limit' or 'infeasible'. Exposed for the tests, which cannot make Clarabel return a chosen status.
-std::string disk_outcome(const std::string& status, bool finite);
+DiskOutcome disk_outcome(const std::string& status, bool finite);
 
 // _build: a spec's Clarabel problem, built and set up but not solved, with the cut and level rows. `run` (_run) solves
 // it and decodes its verdict: a feasible point is 'feasible', a time or iteration limit 'limit', every other status
@@ -149,7 +150,8 @@ struct DiskRelaxationProof {
 
 // A disk screen: the screen solve's outcome and status, with the proof when infeasible.
 struct DiskScreen {
-    std::string outcome, status;
+    DiskOutcome outcome = DiskOutcome::infeasible;
+    std::string status;
     std::optional<DiskRelaxationProof> proof;
 };
 
@@ -205,7 +207,7 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
                                  const RelaxedServices& services);
 
 // The numerical result of an answer Clarabel decided; `started` is seconds_now()'s clock.
-NumericalResult decided_result(const Problem& problem, double started, const char* status,
+NumericalResult decided_result(const Problem& problem, double started, NumericalStatus status,
                                const std::optional<Candidate>& candidate, const std::string& termination,
                                const std::optional<std::string>& solver_status,
                                const std::optional<DiskRecord>& relaxed);

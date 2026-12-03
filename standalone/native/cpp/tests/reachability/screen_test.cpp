@@ -309,7 +309,8 @@ TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
                        hits = disk_count("screen", "cacheHits");
     const std::optional<DiskScreen> limit = disk_screen(model_of(disk_model(1.25)), {}, nullptr, limited);
     ASSERT_TRUE(limit && limit->proof);
-    const std::vector<std::string> limit_verdict{limit->outcome, limit->status, limit->proof->reason};
+    const std::vector<std::string> limit_verdict{
+        std::string(codec::enum_name(limit->outcome)), limit->status, limit->proof->reason};
     const std::vector<std::string> expected_limit{"infeasible", "MaxIterations", "disk_control_relaxation_infeasible"};
     EXPECT_EQ(expected_limit, limit_verdict);
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
@@ -323,7 +324,8 @@ TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
     EXPECT_EQ(hits + 2, disk_count("screen", "cacheHits"));
     EXPECT_TRUE(interaction_reachability(envelopes(disk_model(1.7)), empty, true).ruled_out);
     const std::int64_t after = disk_count("screen", "solved"), cached = disk_count("screen", "cacheHits");
-    EXPECT_EQ("infeasible", disk_screen(model_of(disk_model(1.7)), {}, nullptr, DiskLimits{}).value().outcome);
+    EXPECT_EQ(DiskOutcome::infeasible,
+              disk_screen(model_of(disk_model(1.7)), {}, nullptr, DiskLimits{}).value().outcome);
     EXPECT_EQ(after, disk_count("screen", "solved"));
     EXPECT_EQ(cached + 1, disk_count("screen", "cacheHits"));
 }
@@ -351,7 +353,7 @@ TEST(DiskScreenTests, ScreensDropRowsTheRelaxationCannotExpress) {
     model.walls.push_back(ConstraintRow{Comparison::equal, ConstraintMode::facing, std::nullopt, Num{90., false}, 0});
     const std::vector<ConstraintRow> none;
     EXPECT_FALSE(disk_spec(model, none, nullptr, true).has_value());
-    EXPECT_EQ("infeasible", disk_screen(model, none, nullptr, DiskLimits{}).value().outcome);
+    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(model, none, nullptr, DiskLimits{}).value().outcome);
     Model open = model;
     open.walls.clear();
     open.contacts.clear();

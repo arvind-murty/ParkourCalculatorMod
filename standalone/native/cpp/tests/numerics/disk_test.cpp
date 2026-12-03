@@ -104,7 +104,7 @@ NumericalResult ipopt(const Problem& p, double seconds, bool stop_on_feasible,
 // An IPOPT solve that finished without a feasible point.
 NumericalResult unfinished(const char* worker_status) {
     NumericalResult result;
-    result.status = "unknown";
+    result.status = NumericalStatus::unknown;
     result.termination = "worker_finished";
     result.worker_launched = true;
     result.worker_status.value = worker_status;
@@ -249,7 +249,7 @@ TEST(ArchivedReal11Tests, RequestsIterativeRefinementLeftUndecidedArePrimalInfea
 
 TEST(ArchivedReal11Tests, AStatusNeitherFeasibleNorALimitIsInfeasible) {
     // disk_outcome is run's decode of a Clarabel status. run passes the status name through and gives controls only to 'feasible'.
-    EXPECT_EQ("infeasible", disk_outcome("NumericalError", true));
+    EXPECT_EQ(DiskOutcome::infeasible, disk_outcome("NumericalError", true));
 }
 
 // ---- IpoptOracleTests

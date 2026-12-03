@@ -66,7 +66,7 @@ TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid
     // Every numerical solve returns this.
     hooks.solve = [](const Problem&, double, bool, const std::function<void(const Candidate&)>&) {
         NumericalResult result;
-        result.status = "feasible";
+        result.status = NumericalStatus::feasible;
         result.feasible = true;
         result.candidate.value.emplace().yaw = std::vector<Num>(12, flt(0.0));
         return result;
@@ -384,7 +384,7 @@ Value allocations(const Value& r, const Evaluate& evaluate, bool improve = false
                                     double seconds) {
         const Value result = evaluate(allocation, as_text(codec::encode(stage)), parent ? to_value(*parent) : kNull, seconds);
         RouteProbe probe;
-        probe.attempt.status = as_text(key(result, "status"));
+        probe.attempt.status = codec::from_value<AttemptStatus>(key(result, "status"), "status");
         if (const Value* candidate = get(fields(result), "candidate")) {
             probe.candidate = test::candidate(*candidate);
             probe.plan = Plan{};
@@ -506,7 +506,7 @@ TEST(OrderedRouteTests, OnlyCompletePlansPublishOuterIncumbents) {
         const Candidate candidate = validate(problem, problem.yaw);
         on_incumbent(candidate);
         NumericalResult result;
-        result.status = "feasible";
+        result.status = NumericalStatus::feasible;
         result.feasible = true;
         result.candidate.value = candidate;
         return result;

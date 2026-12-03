@@ -30,7 +30,9 @@ const int RACE_STEPS = 5, RACE_FINISH_CAP = 30;
 const double SHORT = 1e-3;  // a tick this short is a reversal candidate whatever its kind
 const int DECAY_CAP = 30;
 
-std::string termination_for(const std::string& method) { return "post_alarm_" + method; }  // TERMINATIONS
+std::string termination_for(PostAlarmMethod method) {
+    return "post_alarm_" + std::string(codec::enum_name(method));  // TERMINATIONS
+}
 
 struct Stop {  // _Stop: the deadline passed or the caller cancelled
     std::string reason;
@@ -92,10 +94,10 @@ public:
     int clarabel = 0;
     std::optional<Candidate> best;  // the best answer so far, which a deadline does not discard
     // info
-    std::string method = "none";
+    PostAlarmMethod method = PostAlarmMethod::none;
     int push_steps = 0, probes_made = 0, raced = 0;
     std::optional<std::int64_t> reversal_tick;
-    std::optional<std::string> quadrant_verdict;
+    std::optional<QuadrantVerdict> quadrant_verdict;
 
 private:
     bool step_deadline() const { return services_.deadline_at && services_.deadline_at(step_); }
@@ -126,7 +128,7 @@ private:
               const std::optional<std::pair<double, Controls>>& disk_point = std::nullopt) {
         Node out;
         const auto central = decide(without_objective(content), cuts, level);
-        if (central.first.outcome != "feasible") return out;
+        if (central.first.outcome != DiskOutcome::feasible) return out;
         out.central = controls_of(central.first.controls.value.value());
         if (disk_point) {
             // The request's own disk solve already gave the bound and its point (setup reuse).
@@ -140,7 +142,7 @@ private:
             auto result = decide(content, cuts, level);
             out.built = result.second;
             const DiskDecision& r = result.first;
-            if (r.outcome != "feasible") return out;
+            if (r.outcome != DiskOutcome::feasible) return out;
             out.bound = r.objective.value.value().value;
             out.disk = controls_of(r.controls.value.value());
         }
@@ -226,7 +228,7 @@ private:
 
     // 'infeasible' when every full-strength completion is excluded, else 'open': branch on the worst tick's direction
     // (4 quadrants, then halves), each sector relaxed to its chord, diving on the parent's peak shortfall.
-    std::string quadrant() {
+    QuadrantVerdict quadrant() {
         enter("quadrant");
         const DiskSpec free = without_objective(content_);
         const std::vector<Num>& magnitude = problem_.magnitude;
@@ -239,23 +241,23 @@ private:
         std::int64_t counter = 1;
         int solves = 0;
         while (!heap.empty()) {
-            if (solves >= QUADRANT_BUDGET) return "open";
+            if (solves >= QUADRANT_BUDGET) return QuadrantVerdict::open;
             const Sectors sectors = std::get<2>(heap.top());
             heap.pop();
             const auto result = decide(free, sector_cuts(sectors, magnitude));
             ++solves;
             const DiskDecision& r = result.first;
-            if (r.outcome != "feasible") continue;
+            if (r.outcome != DiskOutcome::feasible) continue;
             const std::vector<std::array<Num, 2>>& controls = r.controls.value.value();
             const DiskDeficits deficit = disk_deficits(problem_, controls_of(controls));
             const double worst = deficit.peak;
-            if (worst <= QUADRANT_FULL) return "open";
+            if (worst <= QUADRANT_FULL) return QuadrantVerdict::open;
             const std::int64_t tick = deficit.tick.value();
             const std::array<Num, 2>& point = controls.at(static_cast<std::size_t>(tick));
             for (auto& child : sector_children(sectors, tick, {point[0].value, point[1].value}))
                 heap.emplace(worst, counter++, std::move(child));
         }
-        return "infeasible";
+        return QuadrantVerdict::infeasible;
     }
 
     // Objective-cut probes: push inside objective >= best+LEVEL_STEP (MAX) while best is more than G below the bound.
@@ -271,7 +273,7 @@ private:
             if (!pushed.best || sense * objective_of(*pushed.best) <= sense * objective_of(found_best)) break;
             found_best = *pushed.best;
             best = pushed.best;
-            method = "probe";
+            method = PostAlarmMethod::probe;
         }
         return found_best;
     }
@@ -314,7 +316,7 @@ private:
             if (!first) first = pushed.state;
             if (pushed.best && better(objective_of(*pushed.best), found)) {
                 found = best = pushed.best;
-                method = "race";
+                method = PostAlarmMethod::race;
                 reversal_tick = t;
             }
             if (found && (i + 1 == nodes.size() || sense * (objective_of(*found) - nodes[i + 1].second.bound) >= 0))
@@ -325,7 +327,7 @@ private:
             const Pushed pushed = push(cut_node, nullptr, RACE_FINISH_CAP - RACE_STEPS, false, &*first);
             if (pushed.best) {
                 found = best = pushed.best;
-                method = "race";
+                method = PostAlarmMethod::race;
                 reversal_tick = t;
             }
         }
@@ -364,12 +366,12 @@ std::pair<std::optional<Candidate>, std::string> Pipeline::answer() {
     push_steps = pushed.steps;
     if (pushed.best) {
         best = pushed.best;
-        method = "push";
+        method = PostAlarmMethod::push;
         return {probes(plain, *pushed.best), termination_for(method)};
     }
     quadrant_verdict = quadrant();
-    if (*quadrant_verdict == "infeasible") {
-        method = "quadrant";
+    if (*quadrant_verdict == QuadrantVerdict::infeasible) {
+        method = PostAlarmMethod::quadrant;
         return {std::nullopt, "quadrant_infeasible"};
     }
     if (const std::optional<Candidate> raced_answer = race(plain)) {
@@ -381,8 +383,8 @@ std::pair<std::optional<Candidate>, std::string> Pipeline::answer() {
     pushed = push(plain, &plain.central, DECAY_CAP, true);
     if (pushed.best) {
         best = pushed.best;
-        method = "decay";
-        return {pushed.best, termination_for("decay")};
+        method = PostAlarmMethod::decay;
+        return {pushed.best, termination_for(PostAlarmMethod::decay)};
     }
     return {std::nullopt, "post_alarm_none"};
 }
@@ -403,7 +405,8 @@ NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_
         termination = found ? termination_for(pipeline.method) : stop.reason;
     }
     if (cancelled) found.reset();
-    const char* status = cancelled ? "cancelled" : found ? "feasible" : "unknown";
+    const NumericalStatus status =
+        cancelled ? NumericalStatus::cancelled : found ? NumericalStatus::feasible : NumericalStatus::unknown;
     NumericalResult result =
         decided_result(problem, pipeline.started, status, found, termination, relaxed.status, relaxed);
     // numerical_counts (search/engine.hpp) counts a confirmation without ipoptCalls as one IPOPT call.
@@ -414,7 +417,7 @@ NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_
     confirmation.probes = pipeline.probes_made;
     confirmation.reversal_tick = Nullable<std::int64_t>{pipeline.reversal_tick};
     confirmation.raced = pipeline.raced;
-    confirmation.quadrant = Nullable<std::string>{pipeline.quadrant_verdict};
+    confirmation.quadrant = Nullable<QuadrantVerdict>{pipeline.quadrant_verdict};
     confirmation.ipopt_calls = 0;
     confirmation.clarabel_solves = pipeline.clarabel;
     if (found) {

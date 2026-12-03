@@ -277,10 +277,10 @@ std::optional<Controls> DiskProblem::solve_controls() {
     return controls;
 }
 
-std::string disk_outcome(const std::string& status, bool finite) {
-    if ((status == "Solved" || status == "AlmostSolved") && finite) return "feasible";
+DiskOutcome disk_outcome(const std::string& status, bool finite) {
+    if ((status == "Solved" || status == "AlmostSolved") && finite) return DiskOutcome::feasible;
     // Every status but a limit is a verdict: no undecided result reaches IPOPT.
-    return status == "MaxIterations" || status == "MaxTime" ? "limit" : "infeasible";
+    return status == "MaxIterations" || status == "MaxTime" ? DiskOutcome::limit : DiskOutcome::infeasible;
 }
 
 DiskDecision DiskProblem::run() {
@@ -293,7 +293,7 @@ DiskDecision DiskProblem::run() {
     DiskDecision out;
     out.status = status;
     out.outcome = disk_outcome(status, finite);
-    if (out.outcome == "feasible") {
+    if (out.outcome == DiskOutcome::feasible) {
         std::vector<std::array<Num, 2>>& controls = out.controls.value.emplace();
         for (const auto& tick : columns_) controls.push_back({flt(solution.x[tick[0]]), flt(solution.x[tick[1]])});
         if (sense_ != 0) {
@@ -439,7 +439,7 @@ std::pair<DiskDecision, std::shared_ptr<DiskProblem>> attempt(const DiskSpec& co
     } catch (const std::exception& error) {
         DiskDecision failed;
         failed.status = "exception";
-        failed.outcome = "infeasible";
+        failed.outcome = DiskOutcome::infeasible;
         failed.message = error.what();
         return {std::move(failed), nullptr};
     }
@@ -452,10 +452,10 @@ std::pair<DiskDecision, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec
                                                                   const std::vector<DiskCut>& cuts,
                                                                   const std::optional<DiskLevel>& level) {
     auto result = attempt(content, std::min(limits.cap, seconds), limits.max_iter, cuts, level);
-    if (result.first.outcome == "limit") {
+    if (result.first.outcome == DiskOutcome::limit) {
         result = attempt(content, std::min(limits.retry_cap, seconds), limits.retry_max_iter, cuts, level);
         result.first.retried = true;
-        if (result.first.outcome == "limit") result.first.outcome = "infeasible";
+        if (result.first.outcome == DiskOutcome::limit) result.first.outcome = DiskOutcome::infeasible;
     }
     return result;
 }
@@ -474,7 +474,7 @@ DiskDecision disk_cached_solve(const DiskSpec& content, double seconds, const st
     ++stats["solved"];
     DiskDecision result = disk_decide(content, seconds, limits).first;
     if (result.retried) ++stats["retried"];
-    ++stats[result.outcome];
+    ++stats[std::string(codec::enum_name(result.outcome))];
     cache.order.emplace_back(encoded, result);
     cache.index[encoded] = std::prev(cache.order.end());
     while (cache.order.size() > 1024) {
@@ -499,7 +499,7 @@ std::optional<DiskScreen> screen(const std::optional<DiskSpec>& content, const D
     if (!content || (content->rows.empty() && content->contacts.empty())) return std::nullopt;
     const DiskDecision result = disk_cached_solve(*content, limits.retry_cap, "screen", limits);
     DiskScreen checked{result.outcome, result.status};
-    if (result.outcome == "infeasible") {
+    if (result.outcome == DiskOutcome::infeasible) {
         checked.proof.emplace();
         checked.proof->status = result.status;
     }
@@ -518,7 +518,7 @@ std::optional<DiskScreen> disk_screen(const Problem& problem, const std::vector<
     return screen(disk_spec(problem, extra_rows, objective, false), limits);
 }
 
-NumericalResult decided_result(const Problem& problem, double started, const char* status,
+NumericalResult decided_result(const Problem& problem, double started, NumericalStatus status,
                                const std::optional<Candidate>& candidate, const std::string& termination,
                                const std::optional<std::string>& solver_status,
                                const std::optional<DiskRecord>& relaxed) {
@@ -541,7 +541,7 @@ NumericalResult decided_result(const Problem& problem, double started, const cha
 
 namespace {
 
-bool feasible(const NumericalResult& result) { return result.status == "feasible"; }
+bool feasible(const NumericalResult& result) { return result.status == NumericalStatus::feasible; }
 
 // RelaxedDispatch.confirm: answer an alarmed request with the post-alarm pipeline (no IPOPT), or re-solve it with
 // IPOPT; the outcome governs it.
@@ -577,7 +577,8 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
         Problem seeded = problem;
         seeded.yaw = ipopt_seed(relaxed_candidate.yaw);
         result = services.full(seeded, seconds, false, {});
-        if (result.status == "feasible" || (result.status == "unknown" && result.termination == "worker_finished"))
+        if (result.status == NumericalStatus::feasible ||
+            (result.status == NumericalStatus::unknown && result.termination == "worker_finished"))
             services.remember("confirmation", key, result);
     }
     Confirmation confirmation{relaxed.peak_relative_deficit.value(), relaxed.peak_tick.value(), cached,
@@ -603,7 +604,7 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
 // (research/post-alarm/README.md#full-strength-acceptance-and-frame-end-re-solves).
 NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_point, const DiskRecord& relaxed,
                               double started, double seconds, const RelaxedServices& services) {
-    FrameEndRecord record{"direct"};
+    FrameEndRecord record{PostAlarmMethod::direct};
     std::optional<Candidate> answer;
     std::string termination = "disk_finished";
     const Controls controls = controls_of(relaxed_point.controls.value());
@@ -616,7 +617,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
                                                 std::max(.001, started + seconds - seconds_now()), services);
         record.method = pushed.confirmation->method.value();
         record.clarabel_solves = pushed.confirmation->clarabel_solves.value();
-        if (pushed.status == "cancelled" || pushed.termination == "quadrant_infeasible") {
+        if (pushed.status == NumericalStatus::cancelled || pushed.termination == "quadrant_infeasible") {
             pushed.frame_end = std::move(record);
             return pushed;
         }
@@ -635,7 +636,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
     record.ipopt_calls = ipopt.worker_launched;
     if (feasible(ipopt)) record.ipopt_objective.value = ipopt.candidate.value->objective;
     const double sense = problem.objective.sense == ObjectiveSense::maximize ? 1 : -1;
-    if (!answer || ipopt.status == "cancelled" ||
+    if (!answer || ipopt.status == NumericalStatus::cancelled ||
         (feasible(ipopt) && sense * ipopt.candidate.value->objective.value > sense * answer->objective.value)) {
         ipopt.backend = DiagnosticBackend::ipopt;
         ipopt.disk = relaxed;
@@ -643,7 +644,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
         return ipopt;
     }
     NumericalResult result =
-        decided_result(problem, started, "feasible", answer, termination, relaxed.status, relaxed);
+        decided_result(problem, started, NumericalStatus::feasible, answer, termination, relaxed.status, relaxed);
     result.worker_launched = ipopt.worker_launched;
     result.frame_end = std::move(record);
     return result;
@@ -686,18 +687,21 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     if (!content) return full("unsupported");
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())
-        return decided_result(problem, started, "cancelled", std::nullopt, "cancelled", std::nullopt, std::nullopt);
+        return decided_result(problem, started, NumericalStatus::cancelled, std::nullopt, "cancelled", std::nullopt,
+                              std::nullopt);
     const DiskDecision solved = services.candidate_solve
                                     ? services.candidate_solve(*content, seconds)
                                     : disk_cached_solve(*content, seconds, "candidate", services.limits);
     DiskRecord relaxed{solved.status, solved.outcome, solved.iterations, solved.cached.value()};
     const std::string& solver_status = solved.status;
-    if (solved.outcome == "infeasible")
-        return decided_result(problem, started, "unknown", std::nullopt, "disk_finished", solver_status, relaxed);
+    if (solved.outcome == DiskOutcome::infeasible)
+        return decided_result(problem, started, NumericalStatus::unknown, std::nullopt, "disk_finished", solver_status,
+                              relaxed);
     Candidate candidate = validate_controls(problem, solved.controls.value.value());
     // The replay only fails a solved point by numerical error; it is not worth an IPOPT call (user, 2026-11-23).
     if (!candidate.feasible)
-        return decided_result(problem, started, "unknown", std::nullopt, "disk_rejected", solver_status, relaxed);
+        return decided_result(problem, started, NumericalStatus::unknown, std::nullopt, "disk_rejected", solver_status,
+                              relaxed);
     const DiskDeficits deficits = disk_deficits(problem, controls_of(solved.controls.value.value()));
     relaxed.peak_relative_deficit = flt(deficits.peak);
     relaxed.peak_tick = {deficits.tick};
@@ -709,7 +713,8 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     if (mode == DispatchMode::confirmed && !relaxed.alarm_ticks->empty() && !stop_on_feasible)
         return confirm(problem, candidate, relaxed, seconds, on_incumbent, services);
     if (on_incumbent) on_incumbent(candidate);
-    return decided_result(problem, started, "feasible", candidate, "disk_finished", solver_status, relaxed);
+    return decided_result(problem, started, NumericalStatus::feasible, candidate, "disk_finished", solver_status,
+                          relaxed);
 }
 
 }  // namespace pkc

@@ -417,7 +417,8 @@ std::vector<std::int64_t> alarmed(const SolveResult& result) {
     for (auto a = attempts.rbegin(); a != attempts.rend(); ++a)
         if (a->diagnostics)
             for (const NumericalDiagnostic& diagnostic : *a->diagnostics)
-                if (diagnostic.problem_hash == best.problem_hash.value && diagnostic.status == "feasible")
+                if (diagnostic.problem_hash == best.problem_hash.value &&
+                    diagnostic.status == NumericalStatus::feasible)
                     return diagnostic.disk && diagnostic.disk->alarm_ticks ? *diagnostic.disk->alarm_ticks
                                                                            : std::vector<std::int64_t>{};
     return {};
@@ -480,7 +481,7 @@ private:
     // The best result with its termination (and an error), its attempts and contact attempts, finished.
     SolveResult finish_best(const std::string& termination, const std::optional<std::string>& error = std::nullopt);
     // A result without a best, with the attempt logs.
-    SolveResult finish_without_best(const std::string& status, const std::string& termination,
+    SolveResult finish_without_best(NumericalStatus status, const std::string& termination,
                                     const std::optional<std::string>& error = std::nullopt);
     std::unique_ptr<ConstraintVariants> for_plan(const RepairSource& record, double seconds);
     ConstraintVariants* source() const { return owned_ ? owned_.get() : source_; }
@@ -582,7 +583,7 @@ void RepairLoop::offer(RepairBranch branch, const std::vector<Passage>* selected
     Member* member = point(branch.meta);
     heap_push(queue_, Entry{serial_, std::move(branch)});
     if (member) {
-        member->status = "visited";
+        member->status = MemberStatus::visited;
         ++member->pending;
     }
 }
@@ -597,13 +598,13 @@ bool RepairLoop::exhausted(const Family& f) const {
 void RepairLoop::visit(Member& member) {
     std::vector<RepairBranch> held = std::move(member.held);
     member.held.clear();
-    member.status = "visited";
+    member.status = MemberStatus::visited;
     for (RepairBranch& b : held) {
         const std::optional<std::vector<Passage>> selected = std::move(b.selected);
         b.selected.reset();
         offer(std::move(b), selected ? &*selected : nullptr);
     }
-    if (!member.pending) member.status = "settled";
+    if (!member.pending) member.status = MemberStatus::settled;
 }
 
 void RepairLoop::advance(const std::string& name) {
@@ -619,7 +620,7 @@ void RepairLoop::advance(const std::string& name) {
         if (!best) {
             Member* target = nullptr;
             for (const auto& k : f.order)
-                if (Member* m = f.point(k); m && m->status == "held") {
+                if (Member* m = f.point(k); m && m->status == MemberStatus::held) {
                     target = m;
                     break;
                 }
@@ -640,7 +641,7 @@ void RepairLoop::advance(const std::string& name) {
             }
         std::vector<Member*> held;
         for (const auto& k : neighbours)
-            if (Member* m = f.point(k); m && m->status == "held") held.push_back(m);
+            if (Member* m = f.point(k); m && m->status == MemberStatus::held) held.push_back(m);
         if (held.empty()) {
             f.done = std::all_of(neighbours.begin(), neighbours.end(), [&](const std::string& k) { return f.point(k) != nullptr; }) ||
                      exhausted(f);
@@ -681,7 +682,7 @@ void RepairLoop::arrive(RepairBranch branch, const std::vector<Passage>& selecte
     }
     member->keys.push_back(branch_key(branch.rows));
     const bool first = f->points.items.size() == 1 && member->held.empty();
-    if (first || member->status != "held") {
+    if (first || member->status != MemberStatus::held) {
         offer(std::move(branch), &selected);
         return;
     }
@@ -699,7 +700,7 @@ void RepairLoop::settle(const Settling& done) {
         member->objective = done.objective;
     }
     if (!member->pending) {
-        member->status = "settled";
+        member->status = MemberStatus::settled;
         advance(done.meta->family);
     }
 }
@@ -720,7 +721,7 @@ SolveResult RepairLoop::finish_best(const std::string& termination, const std::o
     return finish(best_result_fields());
 }
 
-SolveResult RepairLoop::finish_without_best(const std::string& status, const std::string& termination,
+SolveResult RepairLoop::finish_without_best(NumericalStatus status, const std::string& termination,
                                             const std::optional<std::string>& error) {
     SolveResult result;
     result.status = status;
@@ -956,8 +957,8 @@ std::optional<Nullable<RouteBest>> RepairLoop::examine(std::size_t index) {
     const SolveResult result = route_search(branch, search, true);
     if (result.attempts)
         inner_attempts_.insert(inner_attempts_.end(), result.attempts->begin(), result.attempts->end());
-    const std::string& status = result.status;
-    if (status == "cancelled" || status == "error") return std::nullopt;
+    const NumericalStatus status = result.status;
+    if (status == NumericalStatus::cancelled || status == NumericalStatus::error) return std::nullopt;
     if (!result.best.value) {
         const std::string& variant_branch = accepted_variants_[index].branch;
         for (CompletedBranch& c : completed_)
@@ -1016,7 +1017,7 @@ void RepairLoop::walk() {
     RouteBest point = incumbent->first;
     best_branch_ = with_yaw(accepted_variants_[incumbent->second].state, Yaw{point.candidate.yaw});
     best_result_ = SolveResult{};
-    best_result_->status = "feasible";
+    best_result_->status = NumericalStatus::feasible;
     best_result_->best.value = std::move(point);
     best_result_->termination = "validated_incumbent";
     best_result_->minimum_proven = false;
@@ -1227,7 +1228,7 @@ SolveResult RepairLoop::run() {
         publish();
         if (hooks_.is_cancelled()) {
             if (best_result_) return finish_best("cancelled");
-            return finish_without_best("cancelled", "cancelled");
+            return finish_without_best(NumericalStatus::cancelled, "cancelled");
         }
         if (hooks_.work_check) {
             try {
@@ -1395,7 +1396,7 @@ SolveResult RepairLoop::run() {
                 checked->reported_acceptance = true;
             }
             best_result_ = SolveResult{};
-            best_result_->status = "feasible";
+            best_result_->status = NumericalStatus::feasible;
             best_result_->best.value = std::move(accepted);
             best_result_->termination = "validated_incumbent";
             best_result_->attempts.emplace();
@@ -1443,7 +1444,7 @@ SolveResult RepairLoop::run() {
             if (!dynamic_cast<const std::invalid_argument*>(&error) && !dynamic_cast<const std::runtime_error*>(&error)) throw;
             unresolved_.push_back(with_yaw(popped, proposal_yaw, "geometry_error"));
             if (best_result_) return finish_best("geometry_error", error.what());
-            return finish_without_best("error", "geometry_check", error.what());
+            return finish_without_best(NumericalStatus::error, "geometry_check", error.what());
         }
         const std::vector<ContactConflict> conflicts = checked ? checked->conflicts : std::vector<ContactConflict>{};
         const std::vector<Passage>* chosen = nullptr;
@@ -1459,15 +1460,15 @@ SolveResult RepairLoop::run() {
         for (const ContactConflict& c : conflicts)
             logged.conflicts.push_back({c.check.block.id, c.state, c.check.reason});
         logged.termination = result.termination;
-        const std::string status = result.status;
-        if (status == "error" || status == "cancelled") {
-            if (status == "cancelled") {
+        const NumericalStatus status = result.status;
+        if (status == NumericalStatus::error || status == NumericalStatus::cancelled) {
+            if (status == NumericalStatus::cancelled) {
                 interrupted_ = in_flight_;
                 completed_.pop_back();
             } else {
                 unresolved_.push_back(with_yaw(popped, proposal_yaw, "solver_error"));
             }
-            if (best_result_) return finish_best(status);
+            if (best_result_) return finish_best(std::string(codec::enum_name(status)));
             result.attempts = inner_attempts_;
             result.contact_attempts = attempts_;
             return finish(std::move(result));
@@ -1476,7 +1477,7 @@ SolveResult RepairLoop::run() {
             std::vector<AttemptCertificate> certificates;
             std::vector<const NumericalDiagnostic*> diagnostics;
             for (const RouteAttempt& a : tried) {
-                if (a.status == "blocked") certificates.push_back(a.certificate.value());
+                if (a.status == AttemptStatus::blocked) certificates.push_back(a.certificate.value());
                 if (a.diagnostics)
                     for (const NumericalDiagnostic& d : *a.diagnostics) diagnostics.push_back(&d);
             }
@@ -1491,7 +1492,7 @@ SolveResult RepairLoop::run() {
                     return w && std::any_of(names.begin(), names.end(), [&](const char* n) { return *w == n; });
                 };
                 oracle_completed =
-                    g->status == "unknown" &&
+                    g->status == NumericalStatus::unknown &&
                     ((t == "worker_finished" &&
                       in({"Infeasible_Problem_Detected", "Search_Direction_Becomes_Too_Small", "Restoration_Failed",
                           "Solve_Succeeded", "Solved_To_Acceptable_Level"})) ||
@@ -1502,7 +1503,7 @@ SolveResult RepairLoop::run() {
             completion.proven = proven;
             completion.certificates = std::move(certificates);
             update_completion(completion);
-            if (status == "unknown" && !oracle_completed && !proven) {
+            if (status == NumericalStatus::unknown && !oracle_completed && !proven) {
                 if (monotonic() >= deadline_) {
                     // The deadline cut this solve: the branch stays in flight and a resume repeats it.
                     interrupted_ = in_flight_;
@@ -1521,7 +1522,7 @@ SolveResult RepairLoop::run() {
                 attempts_.back().candidate_filter = std::move(logged);
             }
             if (checked->reason) {
-                attempts_.back().status = "unknown";
+                attempts_.back().status = NumericalStatus::unknown;
                 attempts_.back().termination = *checked->reason;
                 if (checked->verdict && checked->verdict->alternatives)
                     for (const std::vector<ConstraintRow>& extra : *checked->verdict->alternatives)
@@ -1534,7 +1535,7 @@ SolveResult RepairLoop::run() {
                 const SceneCheck& geometry_check = checked->geometry_check.value();
                 attempts_.back().geometry_check = geometry_check;
                 if (!geometry_check.feasible) {
-                    attempts_.back().status = "unknown";
+                    attempts_.back().status = NumericalStatus::unknown;
                     if (!geometry_check.solid_index) {
                         attempts_.back().termination = geometry_check.reason.value();
                         continue;
@@ -1605,7 +1606,8 @@ SolveResult RepairLoop::run() {
     }
     if (o_.confirm && o_.rank_equal_cost) walk();
     if (best_result_) return finish_best(termination);
-    return finish_without_best(termination == "cancelled" ? "cancelled" : "unknown", termination);
+    return finish_without_best(termination == "cancelled" ? NumericalStatus::cancelled : NumericalStatus::unknown,
+                               termination);
 }
 
 }  // namespace

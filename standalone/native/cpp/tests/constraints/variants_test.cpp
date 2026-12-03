@@ -271,9 +271,9 @@ TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenc
         json(R"({"box": [-0.5, 0.0, -0.5, 0.5, 1.0, 0.5], "role": "unwanted_contact",
                  "windows": [{"tick": 0, "phase": "Y"}]})"),
         "request");
-    EXPECT_EQ("absent", query(request, context).status);
-    request.role = "required_contact";
-    EXPECT_EQ("not_ruled_out", query(request, context).status);
+    EXPECT_EQ(InteractionStatus::absent, query(request, context).status);
+    request.role = InteractionRole::required_contact;
+    EXPECT_EQ(InteractionStatus::not_ruled_out, query(request, context).status);
 }
 
 TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLaterBoundMutations) {
@@ -309,7 +309,7 @@ TEST(InteractionNormalizationTests, ContextAndProbeUncertaintyInvalidateProofs) 
     const InteractionProof a = query(request, context_envelopes());
     const InteractionProof b = query(request, widened(context_envelopes()));
     EXPECT_NE(a.context, b.context);
-    EXPECT_EQ("not_ruled_out", b.status);
+    EXPECT_EQ(InteractionStatus::not_ruled_out, b.status);
 }
 
 TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExactly) {

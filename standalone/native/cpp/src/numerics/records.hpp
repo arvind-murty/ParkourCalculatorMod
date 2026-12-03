@@ -40,6 +40,39 @@ struct EnumNames<WorkerSeed> {
         {WorkerSeed::initial, "initial"}, {WorkerSeed::fallback, "fallback"}}};
 };
 
+template <>
+struct EnumNames<DiskOutcome> {
+    inline static constexpr std::array<std::pair<DiskOutcome, std::string_view>, 3> values{{
+        {DiskOutcome::feasible, "feasible"}, {DiskOutcome::limit, "limit"}, {DiskOutcome::infeasible, "infeasible"}}};
+};
+
+template <>
+struct EnumNames<PostAlarmMethod> {
+    inline static constexpr std::array<std::pair<PostAlarmMethod, std::string_view>, 7> values{{
+        {PostAlarmMethod::none, "none"},
+        {PostAlarmMethod::direct, "direct"},
+        {PostAlarmMethod::push, "push"},
+        {PostAlarmMethod::probe, "probe"},
+        {PostAlarmMethod::quadrant, "quadrant"},
+        {PostAlarmMethod::race, "race"},
+        {PostAlarmMethod::decay, "decay"}}};
+};
+
+template <>
+struct EnumNames<QuadrantVerdict> {
+    inline static constexpr std::array<std::pair<QuadrantVerdict, std::string_view>, 2> values{{
+        {QuadrantVerdict::open, "open"}, {QuadrantVerdict::infeasible, "infeasible"}}};
+};
+
+template <>
+struct EnumNames<NumericalStatus> {
+    inline static constexpr std::array<std::pair<NumericalStatus, std::string_view>, 4> values{{
+        {NumericalStatus::feasible, "feasible"},
+        {NumericalStatus::unknown, "unknown"},
+        {NumericalStatus::error, "error"},
+        {NumericalStatus::cancelled, "cancelled"}}};
+};
+
 PKC_RECORD(NumericalObjective);
 PKC_RECORD(Model);
 PKC_RECORD(Problem);

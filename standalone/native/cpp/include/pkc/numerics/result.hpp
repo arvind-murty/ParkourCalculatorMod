@@ -14,10 +14,16 @@
 
 namespace pkc {
 
+enum class DiskOutcome { feasible, limit, infeasible };
+enum class PostAlarmMethod { none, direct, push, probe, quadrant, race, decay };
+enum class QuadrantVerdict { open, infeasible };
+enum class NumericalStatus { feasible, unknown, error, cancelled };
+
 // The relaxed dispatch's disk record: the candidate solve's verdict and, for a replayed point, its peak relative
 // deficit, the tick at the peak, the alarmed ticks and the disk objective.
 struct DiskRecord {
-    std::string status, outcome;
+    std::string status;
+    DiskOutcome outcome = DiskOutcome::infeasible;
     std::int64_t iterations = 0;
     bool cached = false;
     std::optional<Num> peak_relative_deficit;
@@ -36,18 +42,18 @@ struct Confirmation {
     Num disk_objective;
     Nullable<Num> ipopt_objective, gap;
     bool material = false;
-    std::optional<std::string> method;
+    std::optional<PostAlarmMethod> method;
     std::optional<std::int64_t> push_steps, probes;
     std::optional<Nullable<std::int64_t>> reversal_tick;
     std::optional<std::int64_t> raced;
-    std::optional<Nullable<std::string>> quadrant;
+    std::optional<Nullable<QuadrantVerdict>> quadrant;
     std::optional<std::int64_t> ipopt_calls, clarabel_solves;
 };
 
 // A full-strength (frame-end) re-solve: how the answer was found (direct, or the post-alarm pipeline's method), its
 // objective before and after the IPOPT polish, and the solves it made.
 struct FrameEndRecord {
-    std::string method;
+    PostAlarmMethod method = PostAlarmMethod::direct;
     Nullable<Num> push_objective, ipopt_objective;
     std::int64_t ipopt_calls = 0, clarabel_solves = 0;
     bool cached = false;
@@ -98,7 +104,7 @@ enum class DiagnosticBackend { clarabel, ipopt };
 
 struct NumericalResult {
     std::int64_t version = 1;
-    std::string status;  // feasible, unknown, error or cancelled
+    NumericalStatus status = NumericalStatus::unknown;  // feasible, unknown, error or cancelled
     bool feasible = false;
     Nullable<Candidate> candidate;
     ObjectiveMode objective_mode = ObjectiveMode::configured;

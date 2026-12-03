@@ -9,6 +9,7 @@
 
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
+#include "pkc/screen.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -21,10 +22,12 @@ struct MotionBound {
     std::optional<Num> stored_speed_norm, movement_after_support_check, ground_magnitude;
 };
 
+enum class TransferBoundStatus { unknown, bounded };
+
 // A ceiling a transfer's ordinary jump could hit, and the interaction proof of whether its launch can reach it.
 struct CeilingCheck {
     std::int64_t solid = 0, input = 0;
-    std::string status;
+    InteractionStatus status = InteractionStatus::unknown;
     std::string proof;  // the proof's id
 };
 
@@ -38,7 +41,7 @@ struct TransferBound {
     Num threshold;
     std::string assumption = "hard_transfer_without_stepping";
     std::int64_t ticks = 0;
-    std::string status = "unknown";
+    TransferBoundStatus status = TransferBoundStatus::unknown;
     std::vector<std::string> proof_ids;
     std::vector<CeilingCheck> ceilings;
     std::optional<std::int64_t> ordinary_ticks;

@@ -116,9 +116,12 @@ struct NumericalCallOptions {
     bool stop_on_feasible = false;
 };
 
+enum class AttemptStatus { feasible, unknown, blocked, error, cancelled };
+
 // One numerical call of a route search probe: the request it sent and what the solve returned.
 struct NumericalDiagnostic {
-    std::string status, termination;
+    NumericalStatus status = NumericalStatus::unknown;
+    std::string termination;
     Num elapsed_seconds;
     Nullable<std::string> error;
     std::string problem_hash;
@@ -142,7 +145,7 @@ struct AttemptCertificate {
 // One probe of the allocation search: an allocation's stage and its outcome (feasible, unknown, blocked, error or
 // cancelled). A blocked probe carries its certificate.
 struct RouteAttempt {
-    std::string status;
+    AttemptStatus status = AttemptStatus::unknown;
     std::vector<std::int64_t> allocation;
     ScheduleStage stage = ScheduleStage::jump;
     std::int64_t leg = 0;
@@ -160,7 +163,8 @@ struct ContactConflictLog {
 
 // One contact branch the repair loop solved: its size, how its solve and audit ended, and the checks that ran on it.
 struct ContactAttempt {
-    std::string branch, status;
+    std::string branch;
+    NumericalStatus status = NumericalStatus::unknown;
     std::int64_t constraint_count = 0;
     std::vector<std::string> passage_kinds;
     std::vector<std::string> incumbent_audit_errors;
@@ -219,7 +223,7 @@ struct NodeFeasibility {
 // metrics) and the node solve extend. A result the repair loop makes itself has only status, best, termination and
 // the attempt logs.
 struct SolveResult {
-    std::string status;
+    NumericalStatus status = NumericalStatus::unknown;
     Nullable<RouteBest> best;
     std::optional<std::int64_t> lower_bound;
     std::optional<bool> minimum_proven;

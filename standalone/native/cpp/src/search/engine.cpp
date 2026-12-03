@@ -57,7 +57,7 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
         for (const NumericalDiagnostic& d : attempt.diagnostics ? *attempt.diagnostics : none) {
             const bool ipopt = d.backend.value_or(DiagnosticBackend::ipopt) == DiagnosticBackend::ipopt;
             bump("workerLaunches", d.worker_launched);
-            const bool feasible = d.status == "feasible";
+            const bool feasible = d.status == NumericalStatus::feasible;
             bump("feasibleSeedReturns", ipopt && !d.confirmation && !d.worker_launched && feasible);
             bump("conicCandidates", !ipopt && feasible);
             if (d.confirmation) {
@@ -95,7 +95,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     Plan plan = schedule(route, {0});
     if (!vertical.feasible) {
         SolveResult unscheduled;
-        unscheduled.status = "unknown";
+        unscheduled.status = NumericalStatus::unknown;
         unscheduled.termination = "vertical_schedule";
         unscheduled.attempts.emplace();
         unscheduled.contact_attempts.emplace();

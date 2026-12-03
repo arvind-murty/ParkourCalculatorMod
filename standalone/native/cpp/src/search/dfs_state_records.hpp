@@ -33,6 +33,24 @@ struct EnumNames<ObservationKind> {
         {ObservationKind::anchor, "anchor"}, {ObservationKind::node, "node"}}};
 };
 
+template <>
+struct EnumNames<FrameEndStatus> {
+    inline static constexpr std::array<std::pair<FrameEndStatus, std::string_view>, 2> values{{
+        {FrameEndStatus::confirmed, "confirmed"}, {FrameEndStatus::failed, "failed"}}};
+};
+
+template <>
+struct EnumNames<FramePhase> {
+    inline static constexpr std::array<std::pair<FramePhase, std::string_view>, 3> values{{
+        {FramePhase::generate, "generate"}, {FramePhase::score, "score"}, {FramePhase::select, "select"}}};
+};
+
+template <>
+struct EnumNames<DfsStateKind> {
+    inline static constexpr std::array<std::pair<DfsStateKind, std::string_view>, 1> values{{
+        {DfsStateKind::ordered_goal_dfs, "ordered_goal_dfs"}}};
+};
+
 PKC_RECORD(SideMove);
 PKC_RECORD(HeldSameFace);
 PKC_RECORD(ExpansionState);

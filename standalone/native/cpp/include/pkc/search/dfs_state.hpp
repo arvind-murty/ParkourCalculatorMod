@@ -33,6 +33,10 @@ struct Evaluation {  // a record's evaluation row
     Nullable<WorkSummary> work;
 };
 
+enum class FrameEndStatus { confirmed, failed };
+enum class FramePhase { generate, score, select };
+enum class DfsStateKind { ordered_goal_dfs };
+
 // A chosen record's frame-end re-solve: its solve's termination and full-strength records, the IPOPT calls it made,
 // its seconds, and whether it confirmed the record ("confirmed") or failed it ("failed").
 struct FrameEndCheck {
@@ -40,13 +44,13 @@ struct FrameEndCheck {
     std::vector<FrameEndRecord> attempts;
     std::int64_t ipopt_calls = 0;
     Num seconds;
-    std::string status;
+    FrameEndStatus status = FrameEndStatus::failed;
 };
 
 struct Record {  // a frame's scored candidate (score, variant_record)
     std::string id;
     SharedProgram program;
-    std::string status;
+    NumericalStatus status = NumericalStatus::unknown;
     Nullable<std::string> termination;
     Nullable<NodeFeasibility> node_feasibility;
     ObjectiveMode objective_mode = ObjectiveMode::configured;
@@ -82,7 +86,7 @@ struct Frame {  // make_frame
     std::vector<Program> parents;
     Nullable<FrameParent> parent;
     GoalSpec goal;
-    std::string phase;
+    FramePhase phase = FramePhase::generate;
     Generation generation;
     std::vector<SharedProgram> ready;
     std::vector<std::shared_ptr<Record>> records;
@@ -214,7 +218,8 @@ struct Incumbent {  // a final record's witness, flat beside the record's child 
 
 struct DfsState {
     std::int64_t version = 0;
-    std::string kind, context;
+    DfsStateKind kind = DfsStateKind::ordered_goal_dfs;
+    std::string context;
     std::vector<Program> initial_roots;
     std::vector<std::shared_ptr<Frame>> stack, suspended, frames;
     std::vector<Transition> transitions;

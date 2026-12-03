@@ -45,8 +45,6 @@ GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& c
 
 InteractionProof query_interaction(const InteractionQuery& query, const Envelopes& envelopes,
                                    const std::string& context) {
-    if (query.role != "required_contact" && query.role != "unwanted_contact" && query.role != "approach_prerequisite")
-        throw std::invalid_argument("Unknown interaction role");
     for (const InteractionWindow& w : query.windows)
         if (w.tick < 0 || w.phase == MovementPhase::state)
             throw std::invalid_argument("Interaction windows require nonnegative ticks and Y/X/Z phases");
@@ -57,9 +55,10 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
                               {"context", text(proof.context)},
                               {"request", codec::encode(query)}}));
     proof.role = query.role;
-    proof.interior = query.interior.value_or(query.role == "unwanted_contact");
+    proof.interior = query.interior.value_or(query.role == InteractionRole::unwanted_contact);
     proof.owner = {query.owner};
-    std::string status = "unknown", reason = "unknown_motion_family";
+    InteractionStatus status = InteractionStatus::unknown;
+    std::string reason = "unknown_motion_family";
     if (!query.windows.empty()) {
         const Box expanded = expanded_box(query.box);
         bool all = true;
@@ -73,10 +72,10 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
             all = all && checked.ruled_out;
             proof.phases.push_back(std::move(checked));
         }
-        status = all ? "absent" : "not_ruled_out";
+        status = all ? InteractionStatus::absent : InteractionStatus::not_ruled_out;
         reason = all ? "all_scoped_phases_excluded" : "interaction_retained";
     }
-    proof.ruled_out = status == "absent";
+    proof.ruled_out = status == InteractionStatus::absent;
     proof.status = status;
     proof.reason = reason;
     return proof;
@@ -91,10 +90,10 @@ std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const P
     auto check = [&](const std::vector<Box>& boxes, std::int64_t tick) -> std::optional<ProgramProof> {
         ProgramProof out{"required_interaction_unreachable", tick, boxes};
         for (const Box& box : boxes) {
-            const InteractionQuery query{box, "required_contact", false, std::nullopt,
+            const InteractionQuery query{box, InteractionRole::required_contact, false, std::nullopt,
                                          {{tick, MovementPhase::y}, {tick, MovementPhase::x}, {tick, MovementPhase::z}}};
             InteractionProof proof = query_interaction(query, analysis.envelopes, analysis.key);
-            if (proof.status != "absent") return std::nullopt;
+            if (proof.status != InteractionStatus::absent) return std::nullopt;
             if (!out.proof) out.proof = std::move(proof);
         }
         return out;
