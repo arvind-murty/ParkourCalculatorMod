@@ -9850,16 +9850,10 @@
         0
       ]
     ],
-    "supportClearance": 1e-06,
     "landingPhases": [
       "pre"
     ],
     "constraints": [],
-    "passageCaps": {
-      "horizontal": 2,
-      "vertical": 2,
-      "total": 3
-    },
     "passages": [],
     "hitEvents": [],
     "ceilingEvents": [],
@@ -25751,7 +25745,6 @@
       0
     ],
     "stage": "jump",
-    "passageFailures": [],
     "contacts": [
       {
         "state": 1,
@@ -26186,994 +26179,994 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           0,
           2,
           2,
           1
-        ]
+        ]]
       },
       {
         "state": 2,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           0,
           2,
           2,
           1
-        ]
+        ]]
       },
       {
         "state": 9,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 10,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 11,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 12,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 13,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 14,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 15,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 16,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 17,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 18,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 19,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 20,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 21,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 22,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 23,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 24,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 25,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 26,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 27,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 28,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           2,
           2,
           3,
           4
-        ]
+        ]]
       },
       {
         "state": 35,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 36,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 37,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 38,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 39,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 40,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 41,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 42,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 43,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 44,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 45,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 46,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 47,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 48,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 49,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 50,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           5,
           2,
           4,
           7
-        ]
+        ]]
       },
       {
         "state": 57,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 58,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 59,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 60,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 61,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 62,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 63,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 64,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 65,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 66,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 67,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 68,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 69,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 70,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 71,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 72,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 73,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           8,
           2,
           5,
           10
-        ]
+        ]]
       },
       {
         "state": 80,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 81,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 82,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 83,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 84,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 85,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 86,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 87,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 88,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 89,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 90,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 91,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 92,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 93,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 94,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       },
       {
         "state": 95,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           11,
           2,
           6,
           13
-        ]
+        ]]
       }
     ],
     "ladderTicks": [

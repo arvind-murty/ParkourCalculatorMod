@@ -16,6 +16,7 @@
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/vertical.hpp"
+#include "coefficient_records.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -97,7 +98,12 @@ TEST(JavaBridgeTests, OutOfDomainForwardsAreTheMarkedRows) {
 }
 
 TEST(JavaBridgeTests, CoefficientsReplyLikeJava) {
-    EXPECT_GT(replies_like_java("", [](const Value& request) { return compile_coefficients(request); }), 0);
+    EXPECT_GT(replies_like_java("",
+                                [](const Value& request) {
+                                    return codec::encode(compile_coefficients(
+                                        codec::from_value<CoefficientRequest>(request, "request")));
+                                }),
+              0);
 }
 
 TEST(JavaBridgeTests, SceneChecksReplyLikeJava) {
@@ -143,8 +149,9 @@ TEST(CompilerServiceTests, MalformedRequestsAreInvalidArguments) {
                                    "expectedGround": [true, true]})"));
     put(check, "scene", scene);
     EXPECT_THROW(check_scene(object(check), 5.), std::invalid_argument);
-    EXPECT_THROW(compile_coefficients(json(R"({"grounded": [true], "jump": [true], "inputs": {"forward": 0.5, "strafe": 0.0}})")),
-                 std::invalid_argument);
+    const CoefficientRequest legacy{
+        {true}, {true}, InputPolicy{flt(.5), flt(0.), false, false, false}, false, {}, {}, false};
+    EXPECT_THROW(compile_coefficients(legacy), std::invalid_argument);
 }
 
 }  // namespace

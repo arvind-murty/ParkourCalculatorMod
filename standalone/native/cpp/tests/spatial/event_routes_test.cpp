@@ -16,7 +16,7 @@
 #include "pkc/spatial/regions.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
-#include "search/application_internal.hpp"
+#include "spatial/event_route_records.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 
@@ -26,36 +26,27 @@ namespace {
 using test::json;
 using test::key;
 using test::json_eq;
+using test::with_field;
 
 const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 using test::scene_for;
 
-Value task_scene(const Value& solids_value, const std::vector<std::string>& owners = {}) {
-    const Array& solids = items(solids_value);
-    const Value base = scene_for(solids);
-    Object scene = fields(base);
-    Array blocks;
-    for (std::size_t i = 0; i < solids.size(); ++i) {
-        Object block = fields(items(at(scene, "blocks")).at(i));
-        if (i < owners.size()) put(block, "sourceBlock", text(owners[i]));
-        const Array& box = items(solids[i]);
-        put(block, "top", box.at(4));
-        put(block, "bounds", array({box.at(0), box.at(3), box.at(2), box.at(5)}));
-        blocks.push_back(object(block));
-    }
-    put(scene, "blocks", array(blocks));
-    put(scene, "initial", json(R"({"position": [0.5, 1, 0.5]})"));
-    put(scene, "startBlock", text("0"));
-    put(scene, "goalBlock", text(std::to_string(solids.size() - 1)));
-    return object(scene);
+Scene task_scene(const Value& solids_value, const std::vector<std::string>& owners = {}) {
+    Scene scene = scene_for(items(solids_value));
+    for (std::size_t i = 0; i < owners.size() && i < scene.blocks.size(); ++i) scene.blocks[i].source_block = owners[i];
+    scene.initial.position = {flt(.5), whole(1), flt(.5)};
+    scene.start_block = "0";
+    scene.goal_block = std::to_string(scene.blocks.size() - 1);
+    return scene;
 }
 
-Value domain_of(const Value& scene, const Value& task) {
-    return build_route_domain(scene, task, std::nullopt, 20000, kMovementTypes);
+Value domain_of(const Scene& scene, const Nullable<GoalSpec>& task = {}) {
+    return to_value(build_route_domain(scene, task, std::nullopt, 20000, kMovementTypes));
 }
 
 using test::decomposed;
+using test::value_of;
 
 bool contains_point(const Value& box, const std::array<double, 3>& point) {
     const Array& b = items(box);
@@ -69,35 +60,38 @@ TEST(EventDomainTests, RimOnlyOverlapIsNotACertifiedSurfaceConnection) {
     const Value solids = array({json("[0, 0, 0, 1, 1, 1]"),
                                 array({real(1 + gap), integer_value(0), integer_value(0), real(2 + gap), integer_value(1),
                                        integer_value(1)})});
-    const Value domain = domain_of(task_scene(solids), kNull);
+    const Value domain = domain_of(task_scene(solids));
     EXPECT_EQ(2u, items(key(domain, "surfaces")).size());
 }
 
 TEST(EventDomainTests, RawGraphKeepsEveryCellPortalAndPhysicalComponent) {
-    const Value scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
-    const Value d = decomposed(scene);
-    const Value supports = support_components(d);
-    const Value graph = build_geometry_graph(scene, d, supports, kNull);
+    const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
+    const Decomposition d = decomposed(scene);
+    const std::vector<SupportComponent> supports = support_components(d);
+    const GeometryGraph graph = build_geometry_graph(scene, d, supports, {});
     Array air_covers, cell_bounds;
-    for (const Value& r : items(key(graph, "regions")))
-        if (as_text(items(r).at(1)) == "air_volume") air_covers.push_back(items(items(r).at(2)).at(0));
-    for (const Value& c : items(key(d, "cells"))) cell_bounds.push_back(items(c).at(0));
+    for (const GeometryRegion& r : graph.regions)
+        if (r.kind == GeometryRegionKind::air_volume) air_covers.push_back(value_of(r.cover.at(0)));
+    for (const NumBox& c : d.cells) cell_bounds.push_back(value_of(c));
     EXPECT_TRUE(json_eq(array(cell_bounds), array(air_covers)));
     std::size_t open_portals = 0;
-    for (const Value& t : items(key(graph, "transitions")))
-        if (as_text(items(t).at(3)) == "open_portal") ++open_portals;
-    EXPECT_EQ(2 * items(key(d, "portals")).size(), open_portals);
-    EXPECT_TRUE(json_eq(support_components(d), supports));
-    for (const Value& t : items(key(graph, "transitions")))
-        if (as_text(items(t).at(3)) == "support_arrival") EXPECT_TRUE(is_truthy(items(t).at(6)));
+    for (const GeometryTransition& t : graph.transitions)
+        if (t.kind == GeometryTransitionKind::open_portal) ++open_portals;
+    EXPECT_EQ(2 * d.portals.size(), open_portals);
+    Array again, first;
+    for (const SupportComponent& s : support_components(d)) again.push_back(to_value(s));
+    for (const SupportComponent& s : supports) first.push_back(to_value(s));
+    EXPECT_TRUE(json_eq(array(again), array(first)));
+    for (const GeometryTransition& t : graph.transitions)
+        if (t.kind == GeometryTransitionKind::support_arrival) EXPECT_FALSE(t.patches.empty());
 }
 
 // A saved domain passes check_route_domain and compares by canonical JSON.
 TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
-    const Value scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
-    const Value domain = domain_of(scene, json(R"({"kind": "landing", "block": "1"})"));
+    const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
+    const Value domain = domain_of(scene, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "1", {}, {}}});
     const Value saved = loads(dumps(domain, false, false));
-    check_route_domain(saved);
+    check_route_domain(codec::from_value<RouteDomain>(saved, "domain"));
     EXPECT_TRUE(test::identical(domain, saved));
     // Values are immutable: the edit builds a changed copy, so the domain is unchanged by construction.
     Object saved_scene = fields(key(saved, "scene"));
@@ -109,7 +103,7 @@ TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
     const Value changed = object(with(fields(saved), "scene", object(saved_scene)));
     EXPECT_TRUE(json_eq(json("0.5"), items(key(key(key(domain, "scene"), "initial"), "position")).at(0)));
     try {
-        check_route_domain(changed);
+        check_route_domain(codec::from_value<RouteDomain>(changed, "domain"));
         ADD_FAILURE() << "check_route_domain accepted a changed domain";
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string::npos, std::string(error.what()).find("domainId")) << error.what();
@@ -118,25 +112,24 @@ TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
     // A deadline at the monotonic clock's zero: the call gets a negative budget.
     const double monotonic =
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-    EXPECT_THROW(build_route_domain(scene, kNull, 0 - monotonic, 20000, kMovementTypes), Timeout);
-    EXPECT_THROW(build_route_domain(scene, kNull, std::nullopt, 1, kMovementTypes), std::invalid_argument);
+    EXPECT_THROW(build_route_domain(scene, {}, 0 - monotonic, 20000, kMovementTypes), Timeout);
+    EXPECT_THROW(build_route_domain(scene, {}, std::nullopt, 1, kMovementTypes), std::invalid_argument);
 }
 
 TEST(EventDomainTests, AirborneStartCannotAcquireSupportPermission) {
-    Object scene = fields(task_scene(json("[[0, 0, 0, 1, 1, 1]]")));
-    put(scene, "initial", object(with(fields(at(scene, "initial")), "onGround", boolean(false))));
-    const Value s = object(scene);
-    const Value d = decomposed(s);
-    const Value graph = build_geometry_graph(s, d, support_components(d), kNull);
-    std::map<std::string, std::string> kinds;
-    for (const Value& r : items(key(graph, "regions"))) kinds[as_text(items(r).at(0))] = as_text(items(r).at(1));
-    EXPECT_TRUE(is_truthy(key(graph, "starts")));
-    for (const Value& k : items(key(graph, "starts"))) EXPECT_EQ("air_volume", kinds.at(as_text(k)));
+    Scene s = task_scene(json("[[0, 0, 0, 1, 1, 1]]"));
+    s.initial.on_ground = false;
+    const Decomposition d = decomposed(s);
+    const GeometryGraph graph = build_geometry_graph(s, d, support_components(d), {});
+    std::map<std::string, GeometryRegionKind> kinds;
+    for (const GeometryRegion& r : graph.regions) kinds[r.key] = r.kind;
+    EXPECT_FALSE(graph.starts.empty());
+    for (const std::string& k : graph.starts) EXPECT_EQ(GeometryRegionKind::air_volume, kinds.at(k));
 }
 
 TEST(EventDomainTests, CoplanarGroupPreservesHoleProvenanceAndOwnerTask) {
-    const Value scene = task_scene(json("[[0, 0, 0, 3, 1, 1], [0, 0, 2, 3, 1, 3], [0, 0, 1, 1, 1, 2], [2, 0, 1, 3, 1, 2]]"));
-    const Value data = domain_of(scene, json(R"({"kind": "landing", "block": "1"})"));
+    const Scene scene = task_scene(json("[[0, 0, 0, 3, 1, 1], [0, 0, 2, 3, 1, 3], [0, 0, 1, 1, 1, 2], [2, 0, 1, 3, 1, 2]]"));
+    const Value data = domain_of(scene, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "1", {}, {}}});
     const Value surfaces = key(data, "surfaces");
     ASSERT_EQ(1u, items(surfaces).size());
     const Value group = items(surfaces).at(0);
@@ -151,10 +144,10 @@ TEST(EventDomainTests, CoplanarGroupPreservesHoleProvenanceAndOwnerTask) {
 }
 
 TEST(EventDomainTests, EquivalentEncodingPreservesSemanticSurfaceGeometry) {
-    const Value a = task_scene(json("[[0, 0, 0, 2, 1, 1]]"), {"floor"});
-    const Value b = task_scene(json("[[1, 0, 0, 2, 1, 1], [0, 0, 0, 1, 1, 1]]"), {"floor", "floor"});
-    auto id_cover = [](const Value& scene) {
-        const Value surfaces = key(domain_of(scene, kNull), "surfaces");
+    const Scene a = task_scene(json("[[0, 0, 0, 2, 1, 1]]"), {"floor"});
+    const Scene b = task_scene(json("[[1, 0, 0, 2, 1, 1], [0, 0, 0, 1, 1, 1]]"), {"floor", "floor"});
+    auto id_cover = [](const Scene& scene) {
+        const Value surfaces = key(domain_of(scene), "surfaces");
         Array out;
         for (const Value& s : items(surfaces)) out.push_back(array({key(s, "id"), key(s, "cover")}));
         return array(out);
@@ -164,26 +157,92 @@ TEST(EventDomainTests, EquivalentEncodingPreservesSemanticSurfaceGeometry) {
 }
 
 TEST(EventDomainTests, RunningRowsAreSilentButLandingsRevisitsAndNamedCasesSurvive) {
-    const Value scene = task_scene(json("[[0, 0, 0, 1, 1, 1]]"));
-    const Value domain = domain_of(scene, kNull);
-    const Value collision = key(scene, "collisionScene");
-    const Value boxes = array({items(key(collision, "solids")).at(0)});
-    Array contact_events;
-    for (std::int64_t i : {0, 2, 3})
-        contact_events.push_back(object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"boxes", boxes},
-                                         {"offset", integer_value(i)}}));
-    const Value profile = object(
-        {{"duration", integer_value(4)}, {"position", json("[1, 1, 1, 1, 1]")},
-         {"grounded", json("[true, true, false, true, true]")}, {"jump", json("[false, true, false, false]")},
-         {"contactEvents", array(contact_events)},
-         {"caseEvents", array({object({{"input", integer_value(3)}, {"case", text("blip")}, {"boxes", boxes}})})}});
-    const Value episodes = support_episodes(domain, profile);
-    Array kinds;
-    for (const Value& e : items(episodes)) kinds.push_back(key(e, "kind"));
-    EXPECT_TRUE(json_eq(json(R"(["support_visit", "named_contact"])"), array(kinds)));
-    ASSERT_FALSE(items(episodes).empty());
-    EXPECT_TRUE(json_eq(json("3"), key(items(episodes).at(0), "tick")));
-    EXPECT_EQ(4u, items(support_episodes(domain, profile, {"0"})).size());
+    const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1]]"));
+    const RouteDomain domain = build_route_domain(scene, {}, std::nullopt, 20000, kMovementTypes);
+    const Box solid = scene.collision_scene.value().solids.at(0);
+    Profile profile;
+    profile.duration = 4;
+    profile.position = std::vector<Num>(5, whole(1));
+    profile.grounded = {true, true, false, true, true};
+    profile.jump = {false, true, false, false};
+    for (std::int64_t i : {0, 2, 3}) {
+        ContactEvent e;
+        e.axis = Axis::y;
+        e.direction = -1;
+        e.offset = i;
+        e.boxes = std::vector<Box>{solid};
+        profile.contact_events.push_back(e);
+    }
+    CaseEvent blip;
+    blip.movement_case = MovementCase::blip;
+    blip.input = 3;
+    blip.boxes = {solid};
+    profile.case_events.push_back(blip);
+    const std::vector<SupportEpisode> episodes = support_episodes(domain, profile);
+    std::vector<EpisodeKind> kinds;
+    for (const SupportEpisode& e : episodes) kinds.push_back(e.kind);
+    EXPECT_EQ((std::vector<EpisodeKind>{EpisodeKind::support_visit, EpisodeKind::named_contact}), kinds);
+    ASSERT_FALSE(episodes.empty());
+    EXPECT_EQ(std::optional<std::int64_t>(3), episodes.at(0).tick);
+    EXPECT_EQ(4u, support_episodes(domain, profile, {"0"}).size());
+}
+
+TEST(EventDomainTests, ObservedPassagesNameTheirMembersDomainFaces) {
+    const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [2, 0, 0, 3, 2, 1], [2, 0, 1, 3, 1, 2]]"));
+    const RouteDomain domain = build_route_domain(scene, {}, std::nullopt, 20000, kMovementTypes);
+    const auto plane = [&](std::int64_t solid, std::int64_t axis, std::int64_t side) {
+        for (const DomainFeature& f : domain.features)
+            if (f.solid_index == solid && f.axis == axis && f.side == side) return f.bounds[axis];
+        throw std::logic_error("no such feature");
+    };
+    Profile profile;
+    profile.duration = 4;
+    profile.position = std::vector<Num>(5, whole(1));
+    profile.grounded = {true, true, false, false, true};
+    profile.jump = {false, true, false, false};
+    // A face with no bounds matches on its own plane; a corner on each bound's; a non-member's faces never match.
+    EncounterSide west;
+    west.axis = EncounterAxis::x;
+    west.direction = -1;
+    west.plane.value = plane(1, 0, -1);
+    EncounterSide corner;
+    corner.axis = EncounterAxis::xz;
+    corner.bounds = {{Axis::x, 1, plane(1, 0, 1), {1}}, {Axis::z, -1, plane(2, 2, -1), {2}}};
+    EncounterSide missing;
+    missing.axis = EncounterAxis::y;
+    missing.direction = 1;
+    missing.plane.value = whole(7);
+    Passage first;
+    first.members = {1, 2};
+    first.faces = {west, corner, missing};
+    first.gates = {2, 3};
+    first.blockage_counts = {1, 0, 1};
+    Passage second;
+    second.members = {2};
+    second.faces = {west};
+    second.blockage_counts = {0, 0, 0};
+    const ObservedRoute observed = observed_route(domain, profile, {{first, second}, {second}}, 1);
+    // The feature ids the retired Python observed_route returned for these inputs.
+    const std::string west_1 = "face:2c203b65b2873b98e905085af31b7abbdaa6feb30cb6fcdb662a808427ded417";
+    const std::string west_2 = "face:c8c6b603174e3812d8beb670e0794d521ee04df3847d57b6f6951f7e324e1406";
+    const std::vector<std::string> corner_faces = {
+        "face:0c03aed3791eac7987b85bba4903122122fea940a45d10c9268f7afabdcd5864",
+        "face:d526bef129764f7a940409a004f5c7b4c97ed3d4d807121f1bf3eddc9743a7c0",
+        "face:487a47f20af0fd2b1784536e8a2cf4a6001772fd323c57672035132ddaf32f21"};
+    using Features = std::vector<std::vector<std::string>>;
+    ASSERT_EQ(2u, observed.passage_alternatives.size());
+    const std::vector<ObservedPassage>& both = observed.passage_alternatives[0];
+    ASSERT_EQ(2u, both.size());
+    EXPECT_EQ((Features{{west_1, west_2}, corner_faces, {}}), both[0].features);
+    EXPECT_EQ((Features{{west_2}}), both[1].features);
+    ASSERT_EQ(1u, observed.passage_alternatives[1].size());
+    EXPECT_EQ((Features{{west_2}}), observed.passage_alternatives[1][0].features);
+    EXPECT_TRUE(json_eq(json(R"({"kind": "passage", "features": [], "gates": [2, 3], "resources": {"horizontal": 1,
+        "vertical": 0, "total": 1}, "classification": "selected_model", "window": [0, 4]})"),
+                        with_field(codec::encode(both[0]), "features", array({}))));
+    EXPECT_EQ("uncommitted", observed.optional_guide);
+    EXPECT_EQ("fixed_model_evidence", observed.validation);
+    EXPECT_EQ(1, observed.after);
 }
 
 }  // namespace

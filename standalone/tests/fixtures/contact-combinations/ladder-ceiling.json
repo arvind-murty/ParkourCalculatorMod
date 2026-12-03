@@ -836,16 +836,10 @@
         0
       ]
     ],
-    "supportClearance": 1e-06,
     "landingPhases": [
       "pre"
     ],
     "constraints": [],
-    "passageCaps": {
-      "horizontal": 2,
-      "vertical": 2,
-      "total": 3
-    },
     "passages": [],
     "hitEvents": [],
     "ceilingEvents": [],
@@ -1208,7 +1202,7 @@
     "sharedMovement": true,
     "verticalProfiles": [
       {
-        "airtime": 12,
+        "duration": 12,
         "landingPhase": "pre",
         "position": [
           1,
@@ -1331,13 +1325,16 @@
         ],
         "sourceBlock": "start@0",
         "targetBlock": "goal@1",
-        "profileKind": "ladder"
+        "profileKind": "ladder",
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": []
       }
     ]
   },
   "profiles": [
     {
-      "airtime": 12,
+      "duration": 12,
       "landingPhase": "pre",
       "position": [
         1,
@@ -1460,7 +1457,10 @@
       ],
       "sourceBlock": "start@0",
       "targetBlock": "goal@1",
-      "profileKind": "ladder"
+      "profileKind": "ladder",
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
     }
   ],
   "plan": {
@@ -1942,7 +1942,6 @@
       0
     ],
     "stage": "jump",
-    "passageFailures": [],
     "contacts": [
       {
         "state": 6,
@@ -1963,42 +1962,42 @@
         "axis": 1,
         "plane": 1.6000000476837157,
         "direction": 1,
-        "box": [
+        "boxes": [[
           -3,
           3.4,
           -3,
           3,
           4.4,
           3
-        ]
+        ]]
       },
       {
         "state": 6,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           0,
           2,
           3,
           1
-        ]
+        ]]
       },
       {
         "state": 7,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           0,
           2,
           3,
           1
-        ]
+        ]]
       }
     ],
     "ladderTicks": [
@@ -2034,8 +2033,7 @@
       {
         "state": 2,
         "plane": 1.6000000476837157,
-        "direction": 1,
-        "axis": 1
+        "direction": 1
       }
     ],
     "vertical": {

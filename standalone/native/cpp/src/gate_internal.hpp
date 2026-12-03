@@ -1,12 +1,11 @@
 // Pieces of gate.cpp that the C++ tests reach.
 #pragma once
 
-#include "pkc/program.hpp"
-#include "pkc/value.hpp"
+#include "pkc/scene/route.hpp"
 
 namespace pkc {
 
-// The program's route and profiles on `scene`: {status, route, profiles}.
-Value compile_program(const Value& scene_value, const Program& program, bool require_complete);
+// A checked scene's program compiled to its one-leg route, including the selected vertical profile.
+Route compile_program(const Scene& scene, const Program& program, bool require_complete);
 
 }  // namespace pkc

@@ -1,19 +1,18 @@
 # Scene surfaces
 
 [surfaces.hpp](../../native/cpp/include/pkc/spatial/surfaces.hpp) keeps one memoized `SceneGeometry` per collision
-scene. `scene_geometry(collision_scene)` returns it for `scene['collisionScene']` (solids and optional bounds); it never
-rides inside the scene dict. It serves the merged contact faces below and the obstacle clusters and sides of
-[avoidance](AVOIDANCE_PASSAGES.md).
+scene, built from `scene.collision_scene` (solids and optional bounds). It serves the merged contact faces below and
+the obstacle clusters and sides of [avoidance](AVOIDANCE_PASSAGES.md).
 
 ## Contact options
 
-`contact_options(axis, sign, *, clearance, members)` gives finite contact domains, one
-`ContactOption(surface, plane, members, boxes, regions)` per connected surface. `sign` is the expanded face's outward
+`contact_options` gives finite contact domains, one
+`ContactOption` (surface, plane, members, boxes, regions) per connected surface. `sign` is the expanded face's outward
 normal, minus the motion direction (a landing uses the top, +1; a ceiling hit the bottom, -1). Only `members`
 contribute, every solid of the scene clips (coverage bounds do not), and the union is eroded by the clearance along its
 horizontal tangent axes (the union of the shrunk maximal rectangles), so the seam between touching members stays inside
 one region; a clipping neighbour's edge stays exact, because touching it is allowed.
-`movement.contact_combinations.scene_contact_options` asks with every offered block as a member.
+`scene_contact_options` (`movement/contact_combinations`) asks with every offered block as a member.
 
 Every generator asks with the offered blocks' solids, so landings, steps, flight cases and ceilings are one choice per
 merged face (`top_faces`, `movement/generation`, named by `face_name`: its blocks' owners joined). Coplanar tops merge

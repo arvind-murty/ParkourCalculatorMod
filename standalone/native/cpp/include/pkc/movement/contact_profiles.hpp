@@ -1,5 +1,5 @@
-// Ceiling and contact profiles and contact combinations on JSON values. Face options over bare solids are the
-// contact options of a scene geometry built from those solids alone (spatial/surfaces.hpp).
+// Ceiling and contact profiles and contact combinations. Face options over bare solids are the contact options of a
+// scene geometry built from those solids alone (spatial/surfaces.hpp).
 #pragma once
 
 #include <cstdint>
@@ -7,58 +7,77 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pkc/movement/cases.hpp"  // contact_event
 #include "pkc/movement/contact_combinations.hpp"
-#include "pkc/value.hpp"
+#include "pkc/program.hpp"
 
 namespace pkc {
 
 // The contact options of a geometry of `solids` alone on `axis` and `sign`, with `clearance`, among `members`.
-std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Value& clearance,
-                                              const std::vector<std::int64_t>& members);
-std::pair<double, double> wall_heights(const Array& region, const std::string& axis);
+std::vector<FaceOption> solid_contact_options(const std::vector<Box>& solids, int axis, std::int64_t sign,
+                                              const Num& clearance, const std::vector<std::int64_t>& members);
+// The height span [lo, hi) of a wall's tangent rectangle on `axis` (X walls run along Y in the rectangle's first pair).
+std::pair<double, double> wall_heights(const Region& region, Axis axis);
 
 // Ceiling options with every solid a member and kSolverMargin clearance.
-std::vector<FaceOption> ceiling_options(const Array& solids);
+std::vector<FaceOption> ceiling_options(const std::vector<Box>& solids);
 // Every ceiling opportunity within `horizon`.
-Array ceiling_opportunities(const Array& solids, std::int64_t horizon);
-// The ceiling sequence of `option` along the schedule from input `start`.
-Array ceiling_sequence(const Object& schedule, const FaceOption& option, std::int64_t start = 0);
+std::vector<ContactEvent> ceiling_opportunities(const std::vector<Box>& solids, std::int64_t horizon);
+// The ceiling sequence of `option` along a trace of `ticks` inputs (with its ladder ticks) from input `start`.
+std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trace, const std::vector<bool>& ladder,
+                                           const FaceOption& option, std::int64_t start = 0);
 
-// The contact profile between the two tops through `events`: null when it does not hold.
+// The contact profile between the two tops through `events`: none when it does not hold.
 struct ContactProfileOptions {
     std::int64_t max_inputs = 200;
-    std::optional<Array> ladder, sneak;
-    Value initial_velocity;  // null: the rest carry
+    std::optional<std::vector<bool>> ladder, sneak;
+    std::optional<Num> initial_velocity;  // none: the rest carry
     bool initial_ground = true, jump_at_start = true;
     std::int64_t min_landing_state = 1;
 };
-Value contact_profile(const Value& source_top, const Value& target_top, const Array& events,
-                      const ContactProfileOptions& options);
-// Every contact opportunity within `horizon`.
-Array contact_opportunities(const Array& solids, std::int64_t horizon, const std::optional<Array>& block_ids = std::nullopt,
-                            bool ceilings = true, bool horizontal = true);
+// The profile's events keep only the wall regions a horizontal contact's height touches; it has no case events, rows
+// or units, and lands in its pre phase.
+std::optional<Profile> contact_profile(const Num& source_top, const std::optional<Num>& target_top,
+                                       const std::vector<ContactEvent>& events, const ContactProfileOptions& options);
+// Every contact opportunity within `horizon`, named by the block ids when given (else solid:<index>).
+std::vector<ContactEvent> contact_opportunities(const std::vector<Box>& solids, std::int64_t horizon,
+                                                const std::optional<std::vector<std::string>>& block_ids = std::nullopt,
+                                                bool ceilings = true, bool horizontal = true);
+
+// A leg's ladder window [start, end]: contacts more than one input apart combine only inside one.
+struct LadderWindow {
+    std::int64_t leg = 0, start = 0, end = 0;
+};
 
 // The contact combinations of `opportunities` as a lazy stream: consumers stop early.
 class ContactCombinations {
 public:
-    ContactCombinations(const Array& opportunities, std::int64_t max_events, std::int64_t limit, Array ladder_windows,
-                        std::function<bool()> cancelled, bool independent_events);
+    ContactCombinations(const std::vector<ContactEvent>& opportunities, std::int64_t max_events, std::int64_t limit,
+                        std::vector<LadderWindow> ladder_windows, std::function<bool()> cancelled,
+                        bool independent_events);
     ~ContactCombinations();
-    std::optional<Array> next();
+    std::optional<std::vector<ContactEvent>> next();
 
 private:
     struct State;
     std::unique_ptr<State> state_;
 };
 
-// The contact profiles between the two tops over `opportunities`.
-Value generate_contact_profiles(const Value& source_top, const Value& target_top, const Array& opportunities,
-                                std::int64_t max_inputs, std::int64_t max_events, std::int64_t limit,
-                                const std::optional<Array>& ladder, const std::optional<Array>& sneak,
-                                const Array& ladder_windows, std::function<bool()> cancelled,
-                                std::optional<std::int64_t> max_horizontal);
+// The contact profiles between the two tops over `opportunities`: distinct profiles, the combinations tried and the
+// work limit; never complete, since the combinations are bounded without route-specific pruning.
+struct ContactProfiles {
+    std::vector<Profile> profiles;
+    std::int64_t attempts = 0, work_limit = 0;
+};
+ContactProfiles generate_contact_profiles(const Num& source_top, const std::optional<Num>& target_top,
+                                          const std::vector<ContactEvent>& opportunities, std::int64_t max_inputs,
+                                          std::int64_t max_events, std::int64_t limit,
+                                          const std::optional<std::vector<bool>>& ladder,
+                                          const std::optional<std::vector<bool>>& sneak,
+                                          const std::vector<LadderWindow>& ladder_windows,
+                                          std::function<bool()> cancelled, std::optional<std::int64_t> max_horizontal);
 
 }  // namespace pkc

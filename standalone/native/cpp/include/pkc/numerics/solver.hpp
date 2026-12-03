@@ -6,14 +6,17 @@
 #include <optional>
 #include <string>
 
+#include "pkc/numerics/model.hpp"
+#include "pkc/numerics/result.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-// Solves `request` with the IPOPT worker at `worker`; an empty `cancelled` never cancels and on_incumbent may be empty.
-// A malformed request throws std::invalid_argument.
-Value solve_numerical(const Value& request, std::optional<double> seconds, std::optional<bool> stop_on_feasible,
-                      const std::string& worker, const std::function<bool()>& cancelled,
-                      const std::function<void(const Value& candidate)>& on_incumbent);
+// Solves `request` with the IPOPT worker at `worker`, `seconds` and `stop_on_feasible` replacing its own; an empty
+// `cancelled` never cancels and on_incumbent may be empty. A non-positive budget throws std::invalid_argument.
+NumericalResult solve_numerical(const Problem& request, std::optional<double> seconds,
+                                std::optional<bool> stop_on_feasible, const std::string& worker,
+                                const std::function<bool()>& cancelled,
+                                const std::function<void(const Candidate& candidate)>& on_incumbent);
 
 }  // namespace pkc

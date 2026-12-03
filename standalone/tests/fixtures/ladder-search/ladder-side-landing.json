@@ -936,16 +936,10 @@
         0
       ]
     ],
-    "supportClearance": 1e-06,
     "landingPhases": [
       "pre"
     ],
     "constraints": [],
-    "passageCaps": {
-      "horizontal": 2,
-      "vertical": 2,
-      "total": 3
-    },
     "passages": [],
     "hitEvents": [],
     "ceilingEvents": [],
@@ -1290,6 +1284,7 @@
         "leg": 0
       }
     ],
+    "contactEvents": [],
     "profileDerivation": {
       "kind": "selected_height_profiles",
       "suppliedAirtimes": false,
@@ -1299,7 +1294,7 @@
     "sharedMovement": true,
     "verticalProfiles": [
       {
-        "airtime": 16,
+        "duration": 16,
         "landingPhase": "pre",
         "position": [
           1,
@@ -1422,13 +1417,17 @@
         ],
         "sourceBlock": "start@0",
         "targetBlock": "goal@1",
-        "profileKind": "ladder"
+        "profileKind": "ladder",
+        "contactEvents": [],
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": []
       }
     ]
   },
   "profiles": [
     {
-      "airtime": 16,
+      "duration": 16,
       "landingPhase": "pre",
       "position": [
         1,
@@ -1551,7 +1550,11 @@
       ],
       "sourceBlock": "start@0",
       "targetBlock": "goal@1",
-      "profileKind": "ladder"
+      "profileKind": "ladder",
+      "contactEvents": [],
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
     }
   ],
   "plan": {
@@ -2069,7 +2072,6 @@
       0
     ],
     "stage": "jump",
-    "passageFailures": [],
     "contacts": [
       {
         "state": 6,
@@ -2090,28 +2092,28 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           0,
           2,
           3,
           1
-        ]
+        ]]
       },
       {
         "state": 7,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
+        "boxes": [[
           1,
           0,
           0,
           2,
           3,
           1
-        ]
+        ]]
       }
     ],
     "ladderTicks": [

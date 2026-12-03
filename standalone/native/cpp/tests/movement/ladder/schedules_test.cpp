@@ -1,6 +1,7 @@
 #include "pkc/movement/ladder/schedules.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <initializer_list>
 #include <map>
@@ -22,6 +23,7 @@
 #include "movement/ladder/schedules_internal.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/ladder.hpp"
 #include "support/random.hpp"
 #include "support/values.hpp"
 
@@ -112,7 +114,7 @@ Value scalar(double position, double velocity) { return object({{"position", rea
 // trace_ladder_schedule with its keyword defaults (jump, target_top as given).
 Value trace_ladder(const Value& initial, const Value& ladder, const Value& sneak, const Value& hit, const Value& jump = kNull,
                    const Value& target_top = kNull) {
-    return trace_ladder_schedule(initial, ladder, sneak, hit, jump, target_top, integer_value(0), kNull, kNull, true,
+    return test::traced(initial, ladder, sneak, hit, jump, target_top, integer_value(0), kNull, kNull, true,
                                  real(.005));
 }
 
@@ -162,42 +164,38 @@ std::vector<std::vector<bool>> all_masks(std::size_t n) {  // every n-bit mask, 
 // ---- ClimbPatternTests
 
 TEST(ClimbPatternTests, FourStopChoicesOmitFirstFinalOrBothHits) {
-    const Array choices = climb_variants(2, 7, 9);
+    const std::vector<ClimbVariant> choices = climb_variants(2, 7, 9);
     EXPECT_EQ(4u, choices.size());
     const std::map<std::pair<bool, bool>, std::vector<std::int64_t>> expected{
         {{false, false}, {2, 3, 4, 5, 6}}, {{true, false}, {3, 4, 5, 6}}, {{false, true}, {2, 3, 4, 5}}, {{true, true}, {3, 4, 5}}};
-    for (const Value& variant : choices) {
+    for (const ClimbVariant& variant : choices) {
         std::vector<std::int64_t> hits;
-        const std::vector<bool> hit = bools(key(variant, "hit"));
-        for (std::size_t t = 0; t < hit.size(); ++t)
-            if (hit[t]) hits.push_back(static_cast<std::int64_t>(t));
-        EXPECT_EQ(expected.at({is_truthy(key(variant, "beginningStop")), is_truthy(key(variant, "endStop"))}), hits);
+        for (std::size_t t = 0; t < variant.hit.size(); ++t)
+            if (variant.hit[t]) hits.push_back(static_cast<std::int64_t>(t));
+        EXPECT_EQ(expected.at({variant.beginning_stop, variant.end_stop}), hits);
     }
-    std::optional<Value> end;
-    for (const Value& v : choices)
-        if (!end && is_truthy(key(v, "endStop")) && !is_truthy(key(v, "beginningStop"))) end = v;
+    std::optional<ClimbVariant> end;
+    for (const ClimbVariant& v : choices)
+        if (!end && v.end_stop && !v.beginning_stop) end = v;
     ASSERT_TRUE(end) << "not found";
-    EXPECT_FALSE(is_truthy(items(key(*end, "hit")).at(6)));
-    EXPECT_TRUE(is_truthy(items(key(*end, "hit")).at(5)));
+    EXPECT_FALSE(end->hit.at(6));
+    EXPECT_TRUE(end->hit.at(5));
 }
 
 TEST(ClimbPatternTests, TwoStopsAreNotAdjacentAndShortWindowsRemainValid) {
     for (const std::int64_t length : {1, 2}) {
         bool both = false;
-        for (const Value& v : climb_variants(0, length, 3))
-            both = both || (is_truthy(key(v, "beginningStop")) && is_truthy(key(v, "endStop")));
+        for (const ClimbVariant& v : climb_variants(0, length, 3)) both = both || (v.beginning_stop && v.end_stop);
         EXPECT_FALSE(both) << length;
     }
-    const Value both = climb_variants(0, 3, 3).at(3);
-    EXPECT_TRUE(json_eq(json("[false, true, false]"), key(both, "hit")));
+    EXPECT_EQ((std::vector<bool>{false, true, false}), climb_variants(0, 3, 3).at(3).hit);
 }
 
 TEST(ClimbPatternTests, InvalidClimbWindowsAreRejected) {
-    const Value cases = json("[[-1, 2, 3], [0, 0, 3], [2, 1, 3], [0, 4, 3], [true, 2, 3], [0, 1, 0]]");
-    for (const Value& values : items(cases)) {
-        SCOPED_TRACE(canonical_json(values));
-        const Array& v = items(values);
-        EXPECT_THROW(climb_variants(v.at(0), v.at(1), v.at(2)), std::invalid_argument);
+    const std::vector<std::array<std::int64_t, 3>> cases{{-1, 2, 3}, {0, 0, 3}, {2, 1, 3}, {0, 4, 3}, {0, 1, 0}};
+    for (const auto& [first, end, ticks] : cases) {
+        SCOPED_TRACE(std::to_string(first) + " " + std::to_string(end) + " " + std::to_string(ticks));
+        EXPECT_THROW(climb_variants(first, end, ticks), std::invalid_argument);
     }
 }
 
@@ -472,7 +470,7 @@ TEST(LadderHeightTests, TracesCrossCheckTheExistingIndependentScalarValidator) {
             }
         }
         const std::size_t ticks = static_cast<std::size_t>(n);
-        const Value problem = prepare_problem(object({{"version", integer_value(1)},
+        const Problem problem = prepare_problem(object({{"version", integer_value(1)},
                                                       {"ticks", integer_value(n)},
                                                       {"position", json("[0, 0]")},
                                                       {"velocity", json("[0, 0]")},
@@ -485,7 +483,7 @@ TEST(LadderHeightTests, TracesCrossCheckTheExistingIndependentScalarValidator) {
                                                       {"vertical", key(t, "vertical")},
                                                       {"objective", object({{"axis", text("X")}, {"sense", text("MAX")},
                                                                             {"tick", integer_value(n)}})}}));
-        const Value checked = validate(problem, key(problem, "yaw"));
+        const Value checked = to_value(validate(problem, problem.yaw));
         EXPECT_TRUE(is_truthy(key(checked, "feasible")));
         EXPECT_TRUE(json_eq(key(t, "position"), key(checked, "y")));
         EXPECT_TRUE(json_eq(key(t, "velocity"), key(checked, "vy")));
@@ -507,9 +505,9 @@ TEST(LadderGeneratorTests, FirstHitReachBoundPreservesEveryRemainingSmallFamilyW
                                        {"maxSkeletons", integer_value(1000)},
                                        {"maxSchedules", integer_value(10000)},
                                        {"maxMaskWork", integer_value(200000)}});
-    const Value original = generate_ladder_schedules(config);
+    const Value original = test::generate_ladder_schedules(config);
     config = with_entry(config, 0, "firstHitLowerBounds", json(R"({"0": 2})"));
-    const Value bounded = generate_ladder_schedules(config);
+    const Value bounded = test::generate_ladder_schedules(config);
     std::set<HitSneakY> expected, actual;
     for (const Value& s : items(key(original, "schedules")))
         if (!any_of(slice(key(s, "hit"), 0, 2))) expected.insert(hit_sneak_y(s));
@@ -536,7 +534,7 @@ TEST(LadderGeneratorTests, MalformedFirstHitBoundsAreRejected) {
 }
 
 TEST(LadderGeneratorTests, GeneratedEndStopLowersExitHeightAndLandsOneInputEarlier) {
-    const Value result = generate_ladder_schedules(request());
+    const Value result = test::generate_ladder_schedules(request());
     std::optional<Value> baseline, stopped;
     for (const Value& s : items(key(result, "schedules"))) {
         if (!json_equal(key(s, "climbWindow"), json("[0, 6]")) || is_truthy(key(s, "beginningStop")) || any_of(key(s, "sneak")))
@@ -564,7 +562,7 @@ TEST(LadderGeneratorTests, FrontSideAndAllSixEntryTimesArePreserved) {
     Array entries = items(key(config, "entries"));
     entries.push_back(json(R"({"family": "side", "firstValidatedState": 1})"));
     config = updated(config, {{"entries", array(entries)}});
-    const Value result = generate_ladder_schedules(config);
+    const Value result = test::generate_ladder_schedules(config);
     std::set<std::pair<std::string, std::int64_t>> actual, expected;
     for (const Value& s : items(key(result, "schedules")))
         actual.emplace(as_text(key(s, "entryFamily")), as_int(key(s, "entryState")));
@@ -573,12 +571,12 @@ TEST(LadderGeneratorTests, FrontSideAndAllSixEntryTimesArePreserved) {
     EXPECT_EQ(expected, actual);
     EXPECT_TRUE(json_eq(json("[0]"), key(items(key(result, "entryWindows")).at(0), "unresolvedStates")));
     config = updated(config, {{"entryDelay", integer_value(3)}});
-    const Value shorter = generate_ladder_schedules(config);
+    const Value shorter = test::generate_ladder_schedules(config);
     EXPECT_TRUE(json_eq(json("[1, 2, 3, 4]"), key(items(key(shorter, "entryWindows")).at(0), "entryStates")));
 }
 
 TEST(LadderGeneratorTests, ExitStepCannotBeAClimbHitAndFirstCapUsesEntryState) {
-    const Value result = generate_ladder_schedules(request());
+    const Value result = test::generate_ladder_schedules(request());
     for (const Value& schedule : items(key(result, "schedules"))) {
         const std::int64_t entry = as_int(key(schedule, "entryState")), exit = as_int(key(schedule, "exitState"));
         const Value& ladder = key(schedule, "ladderTicks");
@@ -600,7 +598,7 @@ TEST(LadderGeneratorTests, SmallFamilyMatchesExhaustiveHitAndSneakEnumeration) {
                                              {"maxSkeletons", integer_value(100)},
                                              {"maxSchedules", integer_value(10000)},
                                              {"maxMaskWork", integer_value(100000)}});
-    const Value result = generate_ladder_schedules(config);
+    const Value result = test::generate_ladder_schedules(config);
     EXPECT_TRUE(is_truthy(key(result, "generationComplete"))) << canonical_json(key(result, "stats"));
     using Row = std::tuple<std::vector<bool>, std::vector<bool>, std::vector<double>, std::vector<double>>;
     std::set<Row> actual, expected;
@@ -631,7 +629,7 @@ TEST(LadderGeneratorTests, LargerContactFamilyMatchesExhaustiveWindowsAndSneaks)
                                              {"exitStates", json("[4]")},
                                              {"maxSchedules", integer_value(10000)},
                                              {"maxMaskWork", integer_value(100000)}});
-    const Value result = generate_ladder_schedules(config);
+    const Value result = test::generate_ladder_schedules(config);
     EXPECT_TRUE(is_truthy(key(result, "generationComplete")));
     std::set<HitSneakY> actual, expected;
     for (const Value& s : items(key(result, "schedules"))) actual.insert(hit_sneak_y(s));
@@ -668,7 +666,7 @@ TEST(LadderGeneratorTests, GeneratorPreservesAllEightTickNonclimbSneakPrefixes) 
                                              {"maxSkeletons", integer_value(1)},
                                              {"maxSchedules", integer_value(1200)},
                                              {"maxMaskWork", integer_value(10000)}});
-    const Value result = generate_ladder_schedules(config);
+    const Value result = test::generate_ladder_schedules(config);
     std::set<std::vector<bool>> prefixes;
     for (const Value& s : items(key(result, "schedules"))) prefixes.insert(head(bools(key(s, "sneak")), 8));
     const std::vector<std::vector<bool>> masks = all_masks(8);
@@ -690,7 +688,7 @@ TEST(LadderGeneratorTests, TopExitRequiresActualYCrossingAndRecordsTheStopConseq
                                              {"targetTop", real(1.)},
                                              {"maxInputs", integer_value(9)},
                                              {"maxSchedules", integer_value(1000)}});
-    const Value result = generate_ladder_schedules(config);
+    const Value result = test::generate_ladder_schedules(config);
     EXPECT_TRUE(is_truthy(key(result, "schedules")));
     bool crossed = true, first_hit = true, climbing = true;
     for (const Value& s : items(key(result, "schedules"))) {
@@ -705,7 +703,7 @@ TEST(LadderGeneratorTests, TopExitRequiresActualYCrossingAndRecordsTheStopConseq
 
 TEST(LadderGeneratorTests, TimingBucketsKeepPostExitTimeAndCoverEveryScheduleOnce) {
     const Value config = updated(request(), {{"exitStates", json("[6, 7]")}, {"maxSchedules", integer_value(500)}});
-    const Value result = generate_ladder_schedules(config);
+    const Value result = test::generate_ladder_schedules(config);
     const Array& schedules = items(key(result, "schedules"));
     std::vector<std::int64_t> indices;
     for (const Value& group : items(key(result, "timingGroups")))
@@ -741,7 +739,7 @@ TEST(LadderGeneratorTests, CapsAreExplicitAndDoNotClaimCompleteGeneration) {
                                       {"exitStates", json("[2]")},
                                       {"maxMaskWork", integer_value(10000)},
                                       {"maxSchedules", integer_value(10000)}});
-        const Value result = generate_ladder_schedules(config);
+        const Value result = test::generate_ladder_schedules(config);
         EXPECT_TRUE(json_eq(text(reason), key(result, "termination")));
         EXPECT_FALSE(is_truthy(key(result, "generationComplete")));
         EXPECT_TRUE(is_truthy(key(result, "heuristicDrops")));
@@ -751,9 +749,9 @@ TEST(LadderGeneratorTests, CapsAreExplicitAndDoNotClaimCompleteGeneration) {
 TEST(LadderGeneratorTests, InputOutputAndSeparateCandidatesDoNotAlias) {
     const Value config = request();
     const Value original = config;
-    const Value first = generate_ladder_schedules(config);
+    const Value first = test::generate_ladder_schedules(config);
     EXPECT_TRUE(json_eq(original, config));  // passes by construction: Values are immutable
-    const Value second = generate_ladder_schedules(config);
+    const Value second = test::generate_ladder_schedules(config);
     EXPECT_TRUE(json_eq(first, second));
     const Value original_second = items(key(first, "schedules")).at(1);
     const Value& schedule = items(key(first, "schedules")).at(0);
@@ -784,7 +782,7 @@ TEST(LadderGeneratorTests, BadRequestsAndNonfinitePhysicsAreRejected) {
 TEST(LadderGeneratorTests, CancelledGenerationRetainsExplicitStatus) {
     ScheduleStops stops;
     stops.cancelled = [] { return true; };  // a set cancel_event
-    const Value result = generate_ladder_schedules(request(), stops);
+    const Value result = test::generate_ladder_schedules(request(), stops);
     EXPECT_TRUE(json_eq(text("cancelled"), key(result, "termination")));
     EXPECT_FALSE(is_truthy(key(result, "generationComplete")));
     EXPECT_TRUE(json_eq(json("[]"), key(result, "schedules")));

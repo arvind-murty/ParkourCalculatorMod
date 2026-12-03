@@ -13,10 +13,13 @@
 #include <gtest/gtest.h>
 
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/units.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "program_internal.hpp"
+#include "program_records.hpp"
 #include "search/application_internal.hpp"
 #include "support/values.hpp"
+#include "codec.hpp"
 
 namespace pkc {
 namespace {
@@ -110,6 +113,66 @@ TEST(ProgramModelTests, RejectsUnknownKeysAndWrongTypesByPath) {
     }
 }
 
+TEST(ProgramModelTests, MovementTypesRejectInvalidNamesAndKeepEffectsOutOfTheRegistry) {
+    for (const auto& [type, name] : codec::EnumNames<MovementType>::values) {
+        const Value unit = object({{"type", text(std::string(name))},
+                                   {"start", integer_value(0)}, {"end", integer_value(1)}});
+        const MovementUnit parsed = codec::from_value<MovementUnit>(unit, "unit");
+        EXPECT_EQ(type, parsed.type);
+        EXPECT_TRUE(identical(unit, codec::encode(parsed)));
+        if (type == MovementType::ladder_ceiling) {
+            EXPECT_THROW(movement_unit(type, 0, 1), std::invalid_argument);
+            EXPECT_THROW(is_ladder_type(type), std::invalid_argument);
+        } else {
+            EXPECT_EQ(type, movement_unit(type, 0, 1).type);
+            EXPECT_EQ(type == MovementType::ladder_climb || type == MovementType::ladder_fall,
+                      is_ladder_type(type));
+        }
+    }
+    for (const Value& bad : {text("unknown"), text(""), integer_value(1), kNull}) {
+        const Value unit = object({{"type", bad}, {"start", integer_value(0)}, {"end", integer_value(1)}});
+        try {
+            codec::from_value<MovementUnit>(unit, "unit");
+            ADD_FAILURE() << "accepted invalid movement type";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string::npos, std::string(error.what()).find("unit.type"));
+        }
+    }
+}
+
+TEST(ProgramModelTests, ScopePurposesRoundTripAndRejectUnknownNames) {
+    const Value base = key(expected("programs"), "rejectBase");
+    for (const auto& [purpose, name] : {std::pair{SolvePurpose::preliminary, "preliminary"},
+                                      std::pair{SolvePurpose::complete, "complete"}}) {
+        const Value scope = object({{"purpose", text(name)}});
+        const Program parsed = program_from_value(object(with(fields(base), "solveScope", scope)));
+        ASSERT_TRUE(parsed.solve_scope.has_value());
+        ASSERT_TRUE(parsed.solve_scope->purpose.has_value());
+        EXPECT_EQ(purpose, parsed.solve_scope->purpose.value());
+        EXPECT_TRUE(identical(scope, key(to_value(parsed), "solveScope")));
+    }
+    {
+        codec::EncodeMemo memo;
+        codec::UseMemo use(memo);
+        Program parsed = program_from_value(
+            object(with(fields(base), "solveScope", json(R"({"purpose": "preliminary"})"))));
+        const Value before = to_value(parsed);
+        parsed.solve_scope->purpose = SolvePurpose::complete;
+        const Value after = to_value(parsed);
+        EXPECT_TRUE(identical(text("preliminary"), key(key(before, "solveScope"), "purpose")));
+        EXPECT_TRUE(identical(text("complete"), key(key(after, "solveScope"), "purpose")));
+    }
+    for (const Value& bad : {text("unknown"), integer_value(1), kNull}) {
+        const Value request = object(with(fields(base), "solveScope", object({{"purpose", bad}})));
+        try {
+            program_from_value(request);
+            ADD_FAILURE() << "accepted invalid solve purpose";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_NE(std::string::npos, std::string(error.what()).find("program.solveScope.purpose"));
+        }
+    }
+}
+
 // ---- parent extension
 
 using test::boxes_request;
@@ -122,7 +185,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
                                           {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"middle", json("[1, -1, -2, 2, 0, 2]")},
                                            {"slab", json("[2, -1, -2, 3, 0.5, 2]")}, {"goal", json("[8, -1, -1, 9, 0, 1]")}}));
     put(request, "movementSearch", json(R"({"types": ["normal", "stepping"], "maxInputs": 30})"));
-    const Value scene = prepare_scene(object(request));
+    const Scene scene = prepare_scene(object(request));
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
     int compared = 0;
     std::set<std::string> kinds;
@@ -133,14 +196,14 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
         context.max_inputs = 30;
         context.threshold = Num{0., false};
         context.scene = generation_scene;
-        const std::vector<MovementChoice> normal = generate_choices("normal", context);
-        const std::vector<MovementChoice> stepping = generate_choices("stepping", context);
+        const std::vector<MovementChoice> normal = generate_choices(MovementType::normal, context);
+        const std::vector<MovementChoice> stepping = generate_choices(MovementType::stepping, context);
         std::vector<MovementChoice> out;
         for (std::size_t i = 0; i < normal.size(); i += 7) out.push_back(normal[i]);
         for (std::size_t i = 0; i < std::min<std::size_t>(3, stepping.size()); ++i) out.push_back(stepping[i]);
         return out;
     };
-    std::vector<Program> level = {program_from_value(empty_program(key(scene, "initial"), 0.))};
+    std::vector<Program> level = {empty_program(scene.initial, 0.)};
     for (int depth = 0; depth < 3; ++depth) {
         std::vector<Program> parents = level;
         for (const Program& p : level)
@@ -182,19 +245,21 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
 // A step onto a raised corner block can enter it across either of its sides: one move, two variants.
 TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
     Object request = fields(boxes_request(json("[0.5, 1, 0.5]"), json("[0, -0.0784000015258789, 0]"), -45,
-                                          {{"start", json("[-2, 0, -2, 1, 1, 3]")}, {"floor", json("[1, 0, -2, 3, 1, 1]")},
-                                           {"step", json("[1, 0, 1, 3, 1.5, 3]")}, {"goal", json("[8, -1, -1, 9, 0, 1]")}}));
+                                          {{"start", json("[-2, 0, -2, 1, 1, 3]")},
+                                           {"floor", json("[1, 0, -2, 3, 1, 1]")},
+                                           {"step", json("[1, 0, 1, 3, 1.5, 3]")},
+                                           {"goal", json("[8, -1, -1, 9, 0, 1]")}}));
     put(request, "movementSearch", json(R"({"types": ["stepping"], "maxInputs": 30})"));
-    const Value scene = prepare_scene(object(request));
+    const Scene scene = prepare_scene(object(request));
     GenerationContext context;
-    const Program start = program_from_value(empty_program(key(scene, "initial"), 0.));
+    const Program start = empty_program(scene.initial, 0.);
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.max_inputs = 30;
     context.threshold = Num{0., false};
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::map<std::string, std::set<std::string>> variants;  // the key without its rows -> the full keys
-    for (const MovementChoice& choice : generate_choices("stepping", context)) {
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, context)) {
         const std::optional<Program> child = append_choice(start, choice);
         if (!child) continue;
         const std::string key = move_key(start, *child);

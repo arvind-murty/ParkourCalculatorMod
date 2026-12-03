@@ -1,57 +1,53 @@
 // Equivalent numerical rows. Group keys compare numbers by value (1 == 1.0), in first-seen order.
 #include "pkc/numerics/constraints.hpp"
 
+#include <optional>
+#include <string>
+#include <tuple>
 #include <vector>
-
-#include "../schema.hpp"
 
 namespace pkc {
 
-Value reduce_walls(const Value& walls_value) {
-    const Array& walls = items(walls_value);
+ReducedWalls reduce_walls(const std::vector<ConstraintRow>& walls) {
+    using Key = std::tuple<ConstraintMode, std::optional<std::int64_t>, std::optional<std::int64_t>,
+                           std::optional<RowOperation>, Comparison, std::optional<double>>;
     struct Group {
-        Array key;
+        Key key;
         std::size_t representative;
-        Array sources;
+        std::vector<std::int64_t> sources;
     };
     std::vector<Group> groups;
     for (std::size_t index = 0; index < walls.size(); ++index) {
-        const Object& wall = fields(walls[index]);
-        const Value& mode = at(wall, "mode");
-        const Value& t2 = get_or_null(wall, "t2");
-        const std::string& name = as_text(mode);
-        const std::string& cmp = as_text(at(wall, "cmp"));
-        const bool simple = (name == "X" || name == "Z") && is_null(t2) && (cmp == "GE" || cmp == "LE");
+        const ConstraintRow& wall = walls[index];
+        const Comparison cmp = wall.cmp;
+        const bool simple = (wall.mode == ConstraintMode::x || wall.mode == ConstraintMode::z) && !wall.t2 &&
+                            (cmp == Comparison::greater_equal || cmp == Comparison::less_equal);
         // Facing residuals wrap, so different facing bounds are not ordered like
         // scalar X/Z bounds. Relative and cross-axis rows only deduplicate exact
         // expressions; no coordinate rounding or algebraic relaxation occurs.
-        const bool relative = !is_null(t2) && name != "DXZ" && name != "DZX";
-        const Value* op = get(wall, "op");
-        Array key{mode, at(wall, "t1"), t2, relative ? (op ? *op : text("PLUS")) : Value{nullptr}, at(wall, "cmp"),
-                  simple ? Value{nullptr} : at(wall, "rhs")};
+        const bool relative = wall.t2 && wall.mode != ConstraintMode::dxz && wall.mode != ConstraintMode::dzx;
+        Key key{wall.mode, wall.t1, wall.t2,
+                relative ? std::optional<RowOperation>(wall.op.value_or(RowOperation::plus)) : std::nullopt, cmp,
+                simple ? std::nullopt : std::optional<double>(wall.rhs.value)};
         Group* group = nullptr;
         for (auto& candidate : groups)
-            if (json_equal(candidate.key, key)) group = &candidate;
+            if (candidate.key == key) group = &candidate;
         if (!group) group = &groups.emplace_back(Group{std::move(key), index, {}});
-        group->sources.push_back(integer_value(static_cast<std::int64_t>(index)));
+        group->sources.push_back(static_cast<std::int64_t>(index));
         if (simple) {
-            double old = num(at(fields(walls[group->representative]), "rhs")).value;
-            double rhs = num(at(wall, "rhs")).value;
-            if (cmp == "GE" ? rhs > old : rhs < old) group->representative = index;
+            const double old = walls[group->representative].rhs.value;
+            if (cmp == Comparison::greater_equal ? wall.rhs.value > old : wall.rhs.value < old) group->representative = index;
         }
     }
-    Array selected, representatives, sources;
-    for (const auto& group : groups) {
-        selected.push_back(walls[group.representative]);
-        representatives.push_back(integer_value(static_cast<std::int64_t>(group.representative)));
-        sources.push_back(array(group.sources));
+    ReducedWalls out;
+    out.audit.original = static_cast<std::int64_t>(walls.size());
+    out.audit.retained = static_cast<std::int64_t>(groups.size());
+    for (auto& group : groups) {
+        out.walls.push_back(walls[group.representative]);
+        out.audit.representatives.push_back(static_cast<std::int64_t>(group.representative));
+        out.audit.source_indices.push_back(std::move(group.sources));
     }
-    const auto retained = static_cast<std::int64_t>(groups.size());
-    return object({{"walls", array(std::move(selected))},
-                   {"audit", object({{"original", integer_value(static_cast<std::int64_t>(walls.size()))},
-                                     {"retained", integer_value(retained)},
-                                     {"representatives", array(std::move(representatives))},
-                                     {"sourceIndices", array(std::move(sources))}})}});
+    return out;
 }
 
 }  // namespace pkc

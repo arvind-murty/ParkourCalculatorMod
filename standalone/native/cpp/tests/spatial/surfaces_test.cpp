@@ -11,6 +11,7 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/scene/geometry.hpp"
+#include "program_records.hpp"
 #include "schema.hpp"
 #include "support/random.hpp"
 #include "support/spatial.hpp"
@@ -65,10 +66,28 @@ bool nested(const Value& a, const Value& b) {
     return contains(a, b) || contains(b, a);
 }
 
+// The sides as [bounds [[axis, direction, plane], ...], owners [[solid, ...], ...], region] rows.
+Value side_rows(const std::vector<ClusterSide>& sides) {
+    Array out;
+    for (const ClusterSide& side : sides) {
+        Array bounds, owners;
+        for (const SideBound& b : side.bounds) {
+            bounds.push_back(array({codec::encode(b.axis), integer_value(b.direction), value(b.plane)}));
+            Array ids;
+            for (std::int64_t o : b.owners) ids.push_back(integer_value(o));
+            owners.push_back(array(ids));
+        }
+        const Rect& r = side.region;
+        const Value region = array({value(r[0]), value(r[1]), value(r[2]), value(r[3])});
+        out.push_back(array({array(bounds), array(owners), region}));
+    }
+    return array(out);
+}
+
 // The test's sides(geometry, cluster, y): {side bounds: sorted union of its owners}, as (bounds, owners) pairs.
 std::vector<std::pair<Value, Value>> sides(const SceneGeometry& geometry, const Ids& members, double y) {
     std::vector<std::pair<Value, Value>> out;
-    const Value rows = geometry.sides(members, active(geometry, members, y, y));
+    const Value rows = side_rows(geometry.sides(members, active(geometry, members, y, y)));
     for (const Value& s : items(rows)) {
         Ids owners;
         for (const Value& group : items(at_index(s, 1)))
@@ -121,7 +140,7 @@ bool within(const Rect& region, double x, double z) {
 }
 
 TEST(ClusterTests, Real11FlushBlocksFormOneClusterWithSharedSides) {
-    const SceneGeometry geometry(array({b5(), b6(), b7()}));
+    const SceneGeometry geometry(test::boxes_of(array({b5(), b6(), b7()})));
     const std::vector<Ids> all = clusters(geometry, {0, 1, 2});
     ASSERT_EQ(1u, all.size());
     const Ids& cluster = all[0];
@@ -142,12 +161,12 @@ TEST(ClusterTests, Real11FlushBlocksFormOneClusterWithSharedSides) {
 }
 
 TEST(ClusterTests, LowerAndUpperSidesOnOneSideAreNested) {
-    const SceneGeometry geometry(array({b6(), b7()}));
+    const SceneGeometry geometry(test::boxes_of(array({b6(), b7()})));
     const std::vector<Ids> all = clusters(geometry, {0, 1});
     ASSERT_EQ(1u, all.size());
     const Ids& cluster = all[0];
-    const auto low = by_bounds(geometry.sides(cluster, {0, 1}));
-    const auto high = by_bounds(geometry.sides(cluster, {0}));
+    const auto low = by_bounds(side_rows(geometry.sides(cluster, {0, 1})));
+    const auto high = by_bounds(side_rows(geometry.sides(cluster, {0})));
     const Value& west_low = at_side(low, array({bound("X", -1, items(expanded(b7())).at(0))}));
     const Value& west_high = at_side(high, array({bound("X", -1, items(expanded(b6())).at(0))}));
     EXPECT_TRUE(nested(at_index(west_low, 2), at_index(west_high, 2)));
@@ -172,14 +191,14 @@ TEST(ClusterTests, RingEnclosesOneBoundedPocket) {
 }
 
 TEST(ClusterTests, BlocksARealGapApartAreSeparateClusters) {
-    const SceneGeometry apart(json("[[0, 0, 0, 1, 2, 1], [1.612, 0, 0, 2.612, 2, 1]]"));
+    const SceneGeometry apart(test::boxes_of(json("[[0, 0, 0, 1, 2, 1], [1.612, 0, 0, 2.612, 2, 1]]")));
     EXPECT_EQ((std::vector<Ids>{{0}, {1}}), clusters(apart, {0, 1}));
-    const SceneGeometry close(json("[[0, 0, 0, 1, 2, 1], [1.5, 0, 0, 2.5, 2, 1]]"));
+    const SceneGeometry close(test::boxes_of(json("[[0, 0, 0, 1, 2, 1], [1.5, 0, 0, 2.5, 2, 1]]")));
     EXPECT_EQ((std::vector<Ids>{{0, 1}}), clusters(close, {0, 1}));
 }
 
 TEST(ClusterTests, OutOfScopeSolidsAreIgnored) {
-    const SceneGeometry geometry(array({b5(), b6(), b7()}));
+    const SceneGeometry geometry(test::boxes_of(array({b5(), b6(), b7()})));
     EXPECT_EQ((std::vector<Ids>{{1}}), clusters(geometry, {1}));
 }
 
@@ -235,7 +254,7 @@ TEST(ClusterTests, ClustersMatchThePairwiseDefinitionWithNearGaps) {
             const std::int64_t y1 = rng.randint(3, 4);
             solids.push_back(array({real(x), integer_value(y0), real(z), real(x + 2), integer_value(y1), real(z + 2)}));
         }
-        const SceneGeometry geometry(array(solids));
+        const SceneGeometry geometry(test::boxes_of(array(solids)));
         const std::int64_t k = rng.randint(1, static_cast<std::int64_t>(solids.size()));
         Ids indices;
         for (std::size_t i : rng.sample(solids.size(), static_cast<std::size_t>(k)))
@@ -287,7 +306,7 @@ TEST(ClusterTests, NearMatchesAScanOnCellBordersAndLongBoxes) {
             solids.push_back(array({integer_value(x), integer_value(y), integer_value(z), integer_value(x + dx),
                                     integer_value(6), integer_value(z + dz)}));
         }
-        const SceneGeometry geometry(array(solids));
+        const SceneGeometry geometry(test::boxes_of(array(solids)));
         // Every element of a choice's list is drawn before the choice itself.
         auto corner = [&]() {
             const double a = rng.uniform(-30, 30);

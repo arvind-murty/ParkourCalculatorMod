@@ -7,47 +7,35 @@
 #include "../schema.hpp"
 
 namespace pkc {
-namespace {
 
-Array listed(const Object& route, const char* key) {
-    const Value* value = get(route, key);
-    return value ? items(*value) : Array{};
-}
-
-}  // namespace
-
-Num face_clearance(const Object& route, std::int64_t leg, std::int64_t offset, const Object& face) {
-    for (const auto& hit_value : listed(route, "contactEvents")) {
-        const Object& hit = fields(hit_value);
-        if (as_int(at(hit, "leg")) == leg && as_int(at(hit, "offset")) + 1 == offset &&
-            json_equal(at(hit, "axis"), at(face, "axis")) && json_equal(at(hit, "plane"), at(face, "plane")) &&
-            num(at(hit, "direction")).value == -num(at(face, "direction")).value)
+Num face_clearance(const Route& route, std::int64_t leg, std::int64_t offset, const SideBound& face) {
+    for (const ContactEvent& hit : route.contact_events)
+        if (hit.leg == leg && hit.offset + 1 == offset && hit.axis == face.axis &&
+            hit.plane->value == face.plane.value && hit.direction == -face.direction)
             return flt(0.);
-    }
     return flt(kSolverMargin);
 }
 
-std::vector<std::int64_t> phase_states(std::int64_t tick, const std::string& phase, const std::string& axis) {
-    if (axis == "X") {
-        if (phase == "Y") return {tick};
-        if (phase == "X") return {tick, tick + 1};
+std::vector<std::int64_t> phase_states(std::int64_t tick, MovementPhase phase, Axis axis) {
+    if (axis == Axis::x) {
+        if (phase == MovementPhase::y) return {tick};
+        if (phase == MovementPhase::x) return {tick, tick + 1};
         return {tick + 1};
     }
-    if (axis == "Z") return phase == "Z" ? std::vector<std::int64_t>{tick, tick + 1} : std::vector<std::int64_t>{tick};
-    return phase == "Y" ? std::vector<std::int64_t>{tick, tick + 1} : std::vector<std::int64_t>{tick + 1};
+    if (axis == Axis::z) return phase == MovementPhase::z ? std::vector<std::int64_t>{tick, tick + 1} : std::vector<std::int64_t>{tick};
+    return phase == MovementPhase::y ? std::vector<std::int64_t>{tick, tick + 1} : std::vector<std::int64_t>{tick + 1};
 }
 
-Value blockage_counts(const Array& chain) {
+BlockageCounts blockage_counts(const std::vector<EncounterSide>& chain) {
     std::int64_t horizontal = 0;
     for (std::size_t i = 0; i + 1 < chain.size(); ++i)
-        horizontal += as_text(at(fields(chain[i]), "axis")) != "Y" && as_text(at(fields(chain[i + 1]), "axis")) != "Y";
+        horizontal += chain[i].axis != EncounterAxis::y && chain[i + 1].axis != EncounterAxis::y;
     const auto total = static_cast<std::int64_t>(chain.size()) - 1;
-    return object({{"horizontal", integer_value(horizontal)}, {"vertical", integer_value(total - horizontal)},
-                   {"total", integer_value(total)}});
+    return {horizontal, total - horizontal, total};
 }
 
-std::string passage_kind(const Array& chain) {
-    const auto count = std::get<std::int64_t>(at(fields(blockage_counts(chain)), "horizontal").data);
+std::string passage_kind(const std::vector<EncounterSide>& chain) {
+    const std::int64_t count = blockage_counts(chain).horizontal;
     return count == 1 ? "cross_neo" : count == 2 ? "wide_neo" : count == 0 ? "vertical_passage" : "long_neo";
 }
 
@@ -58,6 +46,7 @@ void validate_passages(Object& route) {
     if (!items(passages).empty())
         throw Unsupported("a route with passages is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
+    erase(route, "passages");
 }
 
 }  // namespace pkc

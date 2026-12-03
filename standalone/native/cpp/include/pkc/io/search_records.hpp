@@ -6,6 +6,7 @@
 #include <string>
 
 #include "pkc/value.hpp"
+#include "pkc/search/events.hpp"
 
 namespace pkc {
 
@@ -14,6 +15,7 @@ public:
     // Opens `path`, truncating it, or appending to it for a resumed run; an unwritable path throws std::runtime_error.
     SearchRecords(const std::string& path, bool append);
     void write(const Value& event);
+    void write(const SearchEvent& event);
 
 private:
     std::ofstream out_;

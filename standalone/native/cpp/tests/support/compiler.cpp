@@ -7,7 +7,11 @@
 #include "pkc/numerics/solver.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/static_collision.hpp"
+#include "pkc/search/repair.hpp"
+#include "scene/records.hpp"
+#include "support/movement.hpp"
 #include "support/values.hpp"
+#include "validation/candidate_records.hpp"
 
 namespace pkc::test {
 
@@ -20,23 +24,9 @@ void check_budget(std::chrono::steady_clock::time_point deadline) {
     if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
 }
 
-Value coefficient_request(const Value& route, const Value& plan) {
-    const Object& r = fields(route);
-    const Object& p = fields(plan);
-    Object message{{"grounded", at(p, "grounded")}, {"jump", at(p, "jump")}, {"inputs", at(r, "inputs")}};
-    if (is_truthy(get_or_null(r, "sharedMovement"))) {
-        put(message, "sharedMovement", boolean(true));
-        const Value* contacts = get(p, "sceneContacts");
-        put(message, "contacts", contacts ? *contacts : array({}));
-        for (const char* name : {"sneak", "ladderTicks", "vertical"})
-            if (const Value* v = get(p, name)) put(message, name, *v);
-    }
-    return object(message);
-}
-
-Value compile(const Value& route, const Value& plan, double seconds) {
+Coefficients compile(const Route& route, const Plan& plan, double seconds) {
     const auto deadline = deadline_after(seconds);
-    const Value result = compile_coefficients(coefficient_request(route, plan));
+    const Coefficients result = compile_coefficients(coefficient_request(route, plan));
     check_budget(deadline);
     return result;
 }
@@ -52,37 +42,49 @@ Value scene_check(const Value& scene, const Value& positions, const Value& movem
     return result;
 }
 
+Value geometry_check(const Value& geometry, const Object& plan, const Object& candidate, const Object& vertical,
+                     const SolveHooks& hooks, double seconds) {
+    const VerticalCheck check =
+        codec::from_value<VerticalCheck>(merged(object({{"feasible", boolean(true)}}), object(vertical)), "vertical");
+    return to_value(check_geometry(codec::from_value<CollisionScene>(geometry, "geometry"),
+                                   plan_from_value(object(plan)),
+                                   candidate_from_value(object(candidate)), check, hooks, seconds));
+}
+
+Object evidence_plan(const Value& plan) { return with(fields(plan), "movementUnits", array({})); }
+
+Route evidence_route(const Value& route) {
+    Object current = fields(route);
+    erase(current, "passages");
+    erase(current, "hitEvents");
+    put(current, "ladderEvents", array({}));
+    return route_from_value(object(std::move(current)));
+}
+
 SolveHooks route_compiler() {
-    const auto within = [](double seconds, const std::function<Value()>& call) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                                      std::chrono::duration<double>(seconds));
-        const Value result = call();
-        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+    SolveHooks h;
+    h.compile = [](const CoefficientRequest& request, double seconds) {
+        const auto deadline = deadline_after(seconds);
+        const Coefficients result = compile_coefficients(request);
+        check_budget(deadline);
         return result;
     };
-    SolveHooks h;
-    h.compile = [within](const Value& route, const Value& plan, double seconds) {
-        return within(seconds, [&] { return compile_coefficients(coefficient_request(route, plan)); });
+    for (const bool standing : {false, true})
+        (standing ? h.derive_standing_footprints : h.derive_footprints) =
+            [standing](const std::vector<RouteBlock>& blocks, double seconds) {
+                const auto deadline = deadline_after(seconds);
+                std::vector<Region> footprints = route_footprints(blocks, standing);
+                check_budget(deadline);
+                return footprints;
+            };
+    h.check_scene = [](const CollisionScene& geometry, const SceneCheckRequest& request, double seconds) {
+        const auto deadline = deadline_after(seconds);
+        const SceneCheck result = check_scene(geometry, request, seconds);
+        check_budget(deadline);
+        return result;
     };
-    h.derive_footprints = [within](const Value& route, double seconds) {
-        return within(seconds, [&] { return route_footprints(key(route, "blocks"), false); });
-    };
-    h.derive_standing_footprints = [within](const Value& route, double seconds) {
-        return within(seconds, [&] { return route_footprints(key(route, "blocks"), true); });
-    };
-    h.check_scene = [within](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                             double seconds, const Value& contacts, const Object& contract) {
-        for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
-                throw std::invalid_argument("Unsupported scene contract");
-        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
-                       {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", is_truthy(contacts) ? contacts : array({})}};
-        for (const auto& [name, v] : contract) put(message, name, v);
-        return within(seconds, [&] { return check_scene(object(message), seconds); });
-    };
-    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
-                 const std::function<void(const Value&)>& on_incumbent) {
+    h.solve = [](const Problem& problem, double seconds, bool stop_on_feasible,
+                 const std::function<void(const Candidate&)>& on_incumbent) {
         return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
     };
     return h;
@@ -90,27 +92,18 @@ SolveHooks route_compiler() {
 
 SolveHooks compiler() {
     SolveHooks h;
-    h.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                       double seconds, const Value& contacts, const Object& contract) {
-        for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
-                throw std::invalid_argument("Unsupported scene contract");
-        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
-                       {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", is_null(contacts) ? array({}) : contacts}};
-        for (const auto& [name, v] : contract) put(message, name, v);
-        return check_scene(object(message), seconds);
+    h.check_scene = [](const CollisionScene& geometry, const SceneCheckRequest& request, double seconds) {
+        return check_scene(geometry, request, seconds);
     };
-    h.compile = [](const Value& route, const Value& plan, double seconds) {
-        const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(
-                                                                      std::chrono::duration<double>(seconds));
-        const Value result = compile_coefficients(coefficient_request(route, plan));
-        if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+    h.compile = [](const CoefficientRequest& request, double seconds) {
+        const auto deadline = deadline_after(seconds);
+        const Coefficients result = compile_coefficients(request);
+        check_budget(deadline);
         return result;
     };
     // The numerical solve on the IPOPT worker built beside the tests.
-    h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
-                 const std::function<void(const Value&)>& on_incumbent) {
+    h.solve = [](const Problem& problem, double seconds, bool stop_on_feasible,
+                 const std::function<void(const Candidate&)>& on_incumbent) {
         return solve_numerical(problem, seconds, stop_on_feasible, worker(), {}, on_incumbent);
     };
     return h;

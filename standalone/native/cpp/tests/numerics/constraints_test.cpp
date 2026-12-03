@@ -1,11 +1,14 @@
 #include "pkc/numerics/constraints.hpp"
 
 #include <cmath>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #include "pkc/numerics/model.hpp"
+#include "numerics/records.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
 #include "support/random.hpp"
@@ -21,15 +24,16 @@ using test::problem;
 using test::json_eq;
 using test::repeated;
 
-using test::wall;
+ConstraintRow wall(const std::string& mode, std::int64_t t1, Comparison cmp, double rhs) {
+    return ConstraintRow{cmp, codec::from_value<ConstraintMode>(text(mode), "mode"), std::nullopt, Num{rhs, false}, t1};
+}
 
-Value relative(const std::string& mode, std::int64_t t1, std::int64_t t2, const std::string& op,
-               const std::string& cmp, double rhs) {
-    Object row = {{"mode", text(mode)}, {"t1", integer_value(t1)}, {"t2", integer_value(t2)}};
-    if (!op.empty()) row.emplace_back("op", text(op));
-    row.emplace_back("cmp", text(cmp));
-    row.emplace_back("rhs", real(rhs));
-    return object(row);
+ConstraintRow relative(const std::string& mode, std::int64_t t1, std::int64_t t2, std::optional<RowOperation> op,
+                       Comparison cmp, double rhs) {
+    ConstraintRow row = wall(mode, t1, cmp, rhs);
+    row.t2 = t2;
+    row.op = op;
+    return row;
 }
 
 double position(const Value& validated, std::size_t t, std::size_t axis) {
@@ -37,51 +41,57 @@ double position(const Value& validated, std::size_t t, std::size_t axis) {
 }
 
 TEST(NumericalConstraintTests, StrongestBoundsPreserveAllSourceIndicesWithoutMutation) {
-    Array walls;
+    std::vector<ConstraintRow> walls;
     const double ge[] = {1., 3., 2., 3.};
-    for (std::int64_t i = 0; i < 4; ++i)
-        walls.push_back(object(with(with(fields(wall("X", 2, "GE", ge[i])), "name", text(std::to_string(i))), "owner",
-                                    integer_value(i))));
-    for (double v : {9., 7., 8.}) walls.push_back(wall("X", 2, "LE", v));
-    const Value original = array(walls);
-    const Value reduced = reduce_walls(array(walls));
+    for (std::int64_t i = 0; i < 4; ++i) {
+        walls.push_back(wall("X", 2, Comparison::greater_equal, ge[i]));
+        walls.back().name = std::to_string(i);
+    }
+    for (double v : {9., 7., 8.}) walls.push_back(wall("X", 2, Comparison::less_equal, v));
+    const Value original = to_value(walls);
+    const ReducedWalls reduced = reduce_walls(walls);
     Array rhs;
-    for (const Value& r : items(key(reduced, "walls"))) rhs.push_back(key(r, "rhs"));
+    for (const ConstraintRow& r : reduced.walls) rhs.push_back(value(r.rhs));
     EXPECT_TRUE(json_eq(json("[3.0, 7.0]"), array(rhs)));
-    EXPECT_TRUE(json_eq(json("[1, 5]"), key(key(reduced, "audit"), "representatives")));
-    EXPECT_TRUE(json_eq(json("[[0, 1, 2, 3], [4, 5, 6]]"), key(key(reduced, "audit"), "sourceIndices")));
-    EXPECT_TRUE(json_eq(original, array(walls)));
+    EXPECT_EQ((std::vector<std::int64_t>{1, 5}), reduced.audit.representatives);
+    EXPECT_EQ((std::vector<std::vector<std::int64_t>>{{0, 1, 2, 3}, {4, 5, 6}}), reduced.audit.source_indices);
+    EXPECT_TRUE(json_eq(original, to_value(walls)));
 }
 
 TEST(NumericalConstraintTests, OnlyExactFacingRelativeAndCrossAxisDuplicatesMerge) {
-    Array walls;
-    for (double v : {170., -170.}) walls.push_back(wall("F", 1, "GE", v));
-    for (double v : {1., 2.}) walls.push_back(relative("X", 2, 0, "MINUS", "LE", v));
-    for (double v : {1., 2.}) walls.push_back(relative("DXZ", 2, 0, "", "GE", v));
-    Array all = walls;
-    for (const Value& row : walls) all.push_back(object(with(fields(row), "name", text("different provenance"))));
-    const Value reduced = reduce_walls(array(all));
-    EXPECT_TRUE(json_eq(array(walls), key(reduced, "walls")));
-    Array indices;
-    for (std::int64_t i = 0; i < 6; ++i) indices.push_back(array({integer_value(i), integer_value(i + 6)}));
-    EXPECT_TRUE(json_eq(array(indices), key(key(reduced, "audit"), "sourceIndices")));
+    std::vector<ConstraintRow> walls;
+    for (double v : {170., -170.}) walls.push_back(wall("F", 1, Comparison::greater_equal, v));
+    for (double v : {1., 2.}) walls.push_back(relative("X", 2, 0, RowOperation::minus, Comparison::less_equal, v));
+    for (double v : {1., 2.}) walls.push_back(relative("DXZ", 2, 0, std::nullopt, Comparison::greater_equal, v));
+    std::vector<ConstraintRow> all = walls;
+    for (ConstraintRow row : walls) {
+        row.name = "different provenance";
+        all.push_back(std::move(row));
+    }
+    const ReducedWalls reduced = reduce_walls(all);
+    EXPECT_TRUE(json_eq(to_value(walls), to_value(reduced.walls)));
+    std::vector<std::vector<std::int64_t>> indices;
+    for (std::int64_t i = 0; i < 6; ++i) indices.push_back({i, i + 6});
+    EXPECT_EQ(indices, reduced.audit.source_indices);
 }
 
 TEST(NumericalConstraintTests, ContradictionsEqualitiesDistinctTicksAndAxesSurvive) {
-    Array walls;
-    for (const auto& [cmp, v] : {std::pair{"GE", 3.}, {"LE", 2.}, {"EQ", 1.}, {"EQ", 2.}})
+    std::vector<ConstraintRow> walls;
+    for (const auto& [cmp, v] : {std::pair{Comparison::greater_equal, 3.}, {Comparison::less_equal, 2.},
+                                 {Comparison::equal, 1.}, {Comparison::equal, 2.}})
         walls.push_back(wall("X", 2, cmp, v));
-    walls.push_back(wall("Z", 2, "GE", 3.));
-    walls.push_back(wall("X", 1, "GE", 3.));
-    EXPECT_TRUE(json_eq(array(walls), key(reduce_walls(array(walls)), "walls")));
+    walls.push_back(wall("Z", 2, Comparison::greater_equal, 3.));
+    walls.push_back(wall("X", 1, Comparison::greater_equal, 3.));
+    EXPECT_TRUE(json_eq(to_value(walls), to_value(reduce_walls(walls).walls)));
 }
 
 TEST(NumericalConstraintTests, OperatorDefaultsAndFloatPrecision) {
-    const Value row = relative("Z", 2, 0, "", "LE", 1.);
-    const Array walls = {row, object(with(fields(row), "op", text("PLUS"))),
-                         object(with(fields(row), "op", text("MINUS"))),
-                         object(with(fields(row), "rhs", real(std::nextafter(1., 2.))))};
-    EXPECT_EQ(3u, items(key(reduce_walls(array(walls)), "walls")).size());
+    const ConstraintRow row = relative("Z", 2, 0, std::nullopt, Comparison::less_equal, 1.);
+    std::vector<ConstraintRow> walls(4, row);
+    walls[1].op = RowOperation::plus;
+    walls[2].op = RowOperation::minus;
+    walls[3].rhs = Num{std::nextafter(1., 2.), false};
+    EXPECT_EQ(3u, reduce_walls(walls).walls.size());
 }
 
 TEST(NumericalConstraintTests, ReductionPreservesAcceptanceOnTranslatedRandomTrajectories) {
@@ -101,32 +111,34 @@ TEST(NumericalConstraintTests, ReductionPreservesAcceptanceOnTranslatedRandomTra
         put(request, "base", array(repeated(5, real(0.))));
         Array start = {real(-90.)};
         for (const Value& v : random_yaw(4)) start.push_back(v);
-        const Value known = validate(prepare_problem(object(request)), array(start));
-        Array walls;
+        const Value known = to_value(validate(prepare_problem(object(request)), nums(array(start))));
+        std::vector<ConstraintRow> walls;
         const char* modes[] = {"X", "Z"};
         for (std::size_t axis = 0; axis < 2; ++axis)
             for (std::size_t t : {0, 2, 5}) {
                 const double v = position(known, t, axis);
                 for (const auto& [cmp, offset] :
-                     {std::pair{"GE", -.02}, {"GE", -.1}, {"LE", .02}, {"LE", .1}, {"LE", .02}})
+                     {std::pair{Comparison::greater_equal, -.02}, {Comparison::greater_equal, -.1},
+                      {Comparison::less_equal, .02}, {Comparison::less_equal, .1}, {Comparison::less_equal, .02}})
                     walls.push_back(wall(modes[axis], static_cast<std::int64_t>(t), cmp, v + offset));
             }
-        walls.push_back(wall("F", 0, "GE", 170.));
-        walls.push_back(wall("F", 0, "GE", -170.));
-        walls.push_back(relative("X", 4, 1, "MINUS", "GE", position(known, 4, 0) - position(known, 1, 0) - .02));
-        walls.push_back(relative("DZX", 5, 0, "", "LE",
+        walls.push_back(wall("F", 0, Comparison::greater_equal, 170.));
+        walls.push_back(wall("F", 0, Comparison::greater_equal, -170.));
+        walls.push_back(relative("X", 4, 1, RowOperation::minus, Comparison::greater_equal,
+                                 position(known, 4, 0) - position(known, 1, 0) - .02));
+        walls.push_back(relative("DZX", 5, 0, std::nullopt, Comparison::less_equal,
                                  std::fabs(position(known, 5, 1) - position(known, 0, 1)) -
                                      std::fabs(position(known, 5, 0) - position(known, 0, 0)) + .02));
-        put(request, "walls", array(walls));
-        const Value original = prepare_problem(object(request));
+        put(request, "walls", to_value(walls));
+        const Problem original = prepare_problem(object(request));
         const std::string digest = fingerprint(original);
-        const Value reduced = prepare_problem(
-            object(with(fields(original), "walls", key(reduce_walls(key(original, "walls")), "walls"))));
-        EXPECT_TRUE(is_truthy(key(validate(original, key(known, "yaw")), "feasible")));
+        Problem reduced = original;
+        reduced.walls = reduce_walls(original.walls).walls;
+        EXPECT_TRUE(is_truthy(key(to_value(validate(original, nums(key(known, "yaw")))), "feasible")));
         std::vector<Value> yaws = {key(known, "yaw")};
         for (int i = 0; i < 10; ++i) yaws.push_back(array(random_yaw(5)));
         for (const Value& yaw : yaws)
-            EXPECT_TRUE(json_eq(key(validate(original, yaw), "feasible"), key(validate(reduced, yaw), "feasible")));
+            EXPECT_EQ(validate(original, nums(yaw)).feasible, validate(reduced, nums(yaw)).feasible);
         EXPECT_EQ(digest, fingerprint(original));
     }
 }

@@ -10,13 +10,13 @@
 
 namespace pkc {
 
-// Records one decision check's observation; `metrics` may be null.
-void observe(Observations& state, const Value& guides, const Value& program, std::int64_t span, std::int64_t start,
-             const Value& model, const std::string& status, const Num& elapsed, const std::string& kind,
-             const Value& metrics, const QueryService& service);
+// Records one decision check's observation; `metrics` (the check's work) may be absent.
+void observe(Observations& state, const GuidePlan& guides, const Program& program, std::int64_t span,
+             std::int64_t start, const std::string& model, NodeStatus status, const Num& elapsed,
+             ObservationKind kind, const std::optional<WorkSummary>& metrics, const QueryService& service);
 
 // Replays a validated point into the ancestor's observations.
-void replay(Observations& state, const Value& guides, const std::string& ancestor, std::int64_t span,
-            const Value& point, const Value& model);
+void replay(Observations& state, const GuidePlan& guides, const std::string& ancestor, std::int64_t span,
+            const std::vector<Num>& point, const std::string& model);
 
 }  // namespace pkc

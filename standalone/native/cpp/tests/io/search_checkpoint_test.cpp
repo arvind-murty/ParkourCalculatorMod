@@ -24,6 +24,7 @@
 #include "support/repair.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
+#include "codec.hpp"
 
 namespace pkc {
 namespace {
@@ -38,7 +39,7 @@ using test::worker;
 
 using SearchCheckpointTests = StoreCase;
 
-Array path_of(const char* literal) { return items(json(literal)); }
+CheckpointPath path_of(const char* literal) { return codec::from_value<CheckpointPath>(json(literal), "path"); }
 
 Value nested_dfs(const Value& repair, std::int64_t calls) {
     const Value program = object({{"repairState", repair}});
@@ -54,19 +55,19 @@ Value nested_outer(const Value& dfs) {
 
 TEST_F(SearchCheckpointTests, NestedInternalNodeRepairPatchesProgramCacheAndCalls) {
     auto store = std::make_shared<CheckpointStore>(path.string());
-    SearchSaver writer(store, json("{}"), nested_outer(kNull), {});
+    SearchSaver writer(store, json("{}"), EventSearchSnapshot{nested_outer(kNull)}, {});
     // begin_repair(outer, program, (entry,)): a full save naming the program and the node entry.
     RepairTargets repair;
     repair.token = 1;
     repair.program = {path_of(R"(["stack", 0, "generation", "nodeInFlight"])")};
     repair.targets = {{path_of(R"(["stack", 0, "generation", "nodes", "node"])")}};
     Value dfs = nested_dfs(kNull, 0);
-    writer.save(dfs, repair);
+    writer.save(DfsSnapshot{dfs, repair});
     repair.patch = true;
     for (std::int64_t i = 0; i < 2; ++i) {
         const Value state = object({{"pending", array({integer_value(i)})}, {"attemptLog", array({integer_value(i)})}});
         dfs = nested_dfs(state, i + 1);
-        writer.progress(dfs, repair);
+        writer.progress(DfsSnapshot{dfs, repair});
         EXPECT_EQ(1, writer.saves);
         EXPECT_EQ(i + 1, writer.patches);
         EXPECT_TRUE(json_eq(nested_outer(dfs), key(read_report(path.string()), "searchState")));
@@ -91,20 +92,20 @@ TEST_F(SearchCheckpointTests, RepairPatchIsFullStateEquivalentIncludingAliases) 
     Value state = aliased_state(json(R"({"pending": [1], "seen": [], "attemptLog": [], "contactLog": []})"), 1);
     const Value metadata = json(R"({"source": "test", "fixture": {}})");
     auto store = std::make_shared<CheckpointStore>(path.string());
-    SearchSaver writer(store, metadata, kNull, {});
+    SearchSaver writer(store, metadata, EventSearchSnapshot{}, {});
     // writer(state): the active anchor-leg program, at every path where it occurs.
     RepairTargets repair;
     repair.token = 1;
     repair.program = {path_of(R"(["stack", 0, "inFlight", "program"])"), path_of(R"(["stack", 0, "records", 0, "program"])"),
                       path_of(R"(["frames", 0, "inFlight", "program"])"), path_of(R"(["frames", 0, "records", 0, "program"])")};
-    writer.save(state, repair);
+    writer.save(DfsSnapshot{state, repair});
     repair.patch = true;
     for (std::int64_t i = 0; i < 3; ++i) {
         state = aliased_state(object({{"pending", array({integer_value(2 + i)})}, {"completed", array({integer_value(i)})},
                                       {"attemptLog", array({integer_value(i)})}}),
                               2 + i);
         // A repair publication must not walk/archive the outer tree.
-        writer.progress(state, repair);
+        writer.progress(DfsSnapshot{state, repair});
         EXPECT_EQ(1, writer.saves);
         EXPECT_EQ(i + 1, writer.patches);
         EXPECT_TRUE(json_eq(state, key(read_report(path.string()), "searchState")));
@@ -155,11 +156,11 @@ TEST_F(SearchCheckpointTests, CompletedRepairIsNotResolvedAfterPersistentResume)
     const Value initial = json(R"({"pending": [1], "seen": [], "attemptLog": [], "contactLog": []})");
     {
         auto store = std::make_shared<CheckpointStore>(path.string());
-        SearchSaver writer(store, json("{}"), kNull, {});
+        SearchSaver writer(store, json("{}"), EventSearchSnapshot{}, {});
         RepairTargets repair = state_targets();
-        writer.save(aliased_state(initial, 1), repair);
+        writer.save(DfsSnapshot{aliased_state(initial, 1), repair});
         repair.patch = true;
-        writer.progress(aliased_state(key(first, "repairState"), 1), repair);
+        writer.progress(DfsSnapshot{aliased_state(key(first, "repairState"), 1), repair});
     }
     const Value restored = stack_repair(key(read_report(path.string()), "searchState"));
     const Value second = invoke(
@@ -177,13 +178,13 @@ TEST_F(SearchCheckpointTests, InterruptedRepairKeepsPendingBranchAndAudit) {
     Value state = aliased_state(json(R"({"pending": [1], "seen": [], "attemptLog": [], "contactLog": []})"), 1);
     {
         auto store = std::make_shared<CheckpointStore>(path.string());
-        SearchSaver writer(store, json("{}"), kNull, {});
+        SearchSaver writer(store, json("{}"), EventSearchSnapshot{}, {});
         RepairTargets repair = state_targets();
-        writer.save(state, repair);
+        writer.save(DfsSnapshot{state, repair});
         repair.patch = true;
         const auto progress = [&](const Value& repair_state) {
             state = aliased_state(repair_state, 1);
-            writer.progress(state, repair);
+            writer.progress(DfsSnapshot{state, repair});
         };
         try {
             invoke(route(), [](const Value&) -> Value { throw std::runtime_error("interrupted worker"); }, kNull,
@@ -208,7 +209,7 @@ using SolveCheckpointTests = StoreCase;
 
 TEST_F(SolveCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchLiveState) {
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the persistence checks";
-    Object request = fields(flat_scene());
+    Object request = fields(to_value(flat_scene()));
     Object movement = fields(key(object(request), "movementSearch"));
     put(movement, "maxInputs", integer_value(28));
     put(movement, "maxPrefixes", integer_value(64));
@@ -221,17 +222,20 @@ TEST_F(SolveCheckpointTests, NestedAnchorAndInternalNodeRepairPublicationsMatchL
     std::vector<std::string> hooks;
     SolveCaseOptions options;
     options.worker = worker();
-    options.store = std::make_shared<CheckpointStore>(path.string());
-    options.metadata = json("{}");
+    const Value metadata = json(R"({"fixture": {"name": "checkpoint-publications"}, "bridge": {"bridge": "native"}})");
+    options.make_saver = search_saver_factory(std::make_shared<CheckpointStore>(path.string()), metadata);
     options.save_progress = true;
-    options.observe_publication = [&](const std::string& hook, const Value& outer, const DfsSnapshot& snapshot) {
+    options.observe_publication = [&](const std::string& hook, const EventSearchSnapshot& outer,
+                                      const DfsSnapshot& snapshot) {
         hooks.push_back(hook);
         if (hook == "begin_repair") owners.push_back(!snapshot.repair.targets.empty());  // the decision check's entry
-        const Value live = object(with(fields(outer), "dfs", snapshot.state));
+        const Value live = object(with(fields(outer.state), "dfs", snapshot.state));
         EXPECT_TRUE(json_eq(live, key(read_report(path.string()), "searchState"))) << hook << " " << hooks.size();
         if (hook == "repair_progress") ++checked;
     };
     const Value run = solve_case(fixture, options);
+    EXPECT_TRUE(json_eq(key(metadata, "fixture"), key(read_report(path.string()), "fixture")));
+    EXPECT_TRUE(json_eq(key(metadata, "bridge"), key(read_report(path.string()), "bridge")));
     EXPECT_TRUE(json_eq(key(run, "result"), key(read_report(path.string()), "result")));
     EXPECT_GT(checked, 0);
     EXPECT_NE(owners.end(), std::find(owners.begin(), owners.end(), true)) << "No internal-node checkpoint was exercised";

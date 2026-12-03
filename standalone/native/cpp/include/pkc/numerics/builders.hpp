@@ -1,12 +1,24 @@
 // Numerical requests from scheduled routes.
 #pragma once
 
+#include "pkc/validation/numerical.hpp"
+#include "pkc/numerics/model.hpp"
+#include "pkc/scene/route.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-// numerical_problem(route, plan, coefficients, parent): the prepared request for a
-// scheduled plan; `parent` may be null.
-Value numerical_problem(const Value& route, const Value& plan, const Value& coefficients, const Value* parent);
+// The model of a scheduled plan's coefficients from `start`: the plan's ticks, walls and contacts and the route's
+// threshold; the vertical setup and the ladder ticks are the caller's.
+Model plan_model(const Route& route, const Plan& plan, const Coefficients& coefficients, const SceneInitial& start);
+
+// plan_model as a problem with prepare_problem's run settings, each wall's operation and the route's objective at the
+// plan's last tick; the facings are the caller's.
+Problem plan_problem(const Route& route, const Plan& plan, const Coefficients& coefficients, const SceneInitial& start);
+
+// The problem of a scheduled plan from the route's start, its vertical setup and ladder ticks, facing the initial
+// guess; `parent` may be null.
+Problem numerical_problem(const Route& route, const Plan& plan, const Coefficients& coefficients,
+                          const Candidate* parent);
 
 }  // namespace pkc

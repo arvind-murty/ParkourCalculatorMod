@@ -17,12 +17,9 @@ FALLBACK_GAP = 0.3
 REPORT_TOOL = STANDALONE_ROOT / 'build/native/cpp/pkc_report'
 
 
-def branch_key(rows, passages, hits):
+def branch_key(rows):
     """The key the solver files a repair branch's choices under (native/cpp/include/pkc/search/repair.hpp)."""
-    return json.dumps([sorted({(r['leg'], r['offset'], r['mode'], r['cmp'], r['rhs']) for r in rows}),
-        sorted((p['leg'], p['solidIndex'], tuple((f['axis'], f['direction'], f['plane']) for f in p['faces']),
-                tuple(p['gates'])) for p in passages),
-        sorted((h['leg'], h['offset'], h['axis'], h['direction'], h['solidIndex']) for h in hits)], sort_keys=True)
+    return json.dumps(sorted({(r['leg'], r['offset'], r['mode'], r['cmp'], r['rhs']) for r in rows}), sort_keys=True)
 
 
 def read_report(path, tool=REPORT_TOOL):
@@ -108,7 +105,7 @@ def item_label(item):
 
 def family_sides(choices, family, regions=()):
     first = family['points'][family['order'][0]]['keys'][0]
-    chosen = {tuple(r) for r in json.loads(first)[0]}
+    chosen = {tuple(r) for r in json.loads(first)}
     rectangles = [f'{item["owner"].upper()}: '+region_text(option) for item in regions for option in item['rows']
                   if all((r['leg'],r['offset'],r['mode'],r['cmp'],r['rhs']) in chosen for r in option)]
     return '; '.join([f'{p["blockId"].upper()}: '+' then '.join(side(f) for f in p['faces'])
@@ -147,7 +144,7 @@ def repair_trace(repair, final=False):
                                        optionRows=e['optionRows'],passage=e['passage'])
                                   if 'item' in e else {}))
                           for e in generation.get('screenExclusions',[])],
-        alternatives=[dict(branch=c['branch'],rows=json.loads(c['branch'])[0],status=c['status'],validation=c.get('validationStatus'),
+        alternatives=[dict(branch=c['branch'],rows=json.loads(c['branch']),status=c['status'],validation=c.get('validationStatus'),
                            oracleRejected=c.get('oracleRejected',False),proven=c.get('proven',False),
                            certificates=[e['reason'] for e in c.get('certificates',[])],
                            solves=[dict(problemHash=h,**attempts.get(h,{})) for h in c.get('problemHashes',[])])
@@ -157,7 +154,7 @@ def repair_trace(repair, final=False):
                        points=[dict({k:f['points'][n][k] for k in ('switches','status','rank','objective','keys')},
                                     held=len(f['points'][n]['held'])) for n in f['order']])
                   for f in (repair.get('families') or {}).values()],
-        kept=branch_key(repair['incumbent']['rows'],repair['incumbent']['passages'],repair['incumbent']['hits'])
+        kept=branch_key(repair['incumbent']['rows'])
              if repair.get('incumbent') else None,
         fallbacks=None if final else [v['branch'] for v in repair.get('fallbackVariants') or []],
         unresolved=[b['rows'] for b in repair.get('unresolved') or []],
@@ -165,9 +162,10 @@ def repair_trace(repair, final=False):
 
 
 def block_names(scene):
-    """Box -> name; a block of several boxes names each `id#index`, as the solve's support ids do."""
-    return {tuple(box):block['id']+(f'#{i}' if len(block['boxes']) > 1 else '') for block in (scene or {}).get('blocks',[])
-            for i,box in enumerate(block.get('boxes',[]))}
+    """Collision solid -> its prepared support ID, including any sub-box suffix."""
+    solids = ((scene or {}).get('collisionScene') or {}).get('solids', [])
+    return {tuple(solids[block['solidIndex']]):block['id'] for block in (scene or {}).get('blocks', [])
+            if 'solidIndex' in block}
 
 
 # Rows putting the player beside a case's block before the case, as (row name, ticks after the case input, axes): the
@@ -225,7 +223,7 @@ def route_trace(state, scene=None):
                 owners[record['candidateKey']] = record
                 for c in repair['completed']:
                     for h in c.get('problemHashes',[]):
-                        accepted[h] = json.loads(c['branch'])[0]
+                        accepted[h] = json.loads(c['branch'])
         parent = records.get((frame.get('parent') or {}).get('candidate'))
         walls = (parent.get('witness') or {}).get('plan',{}).get('walls',[]) if parent else []
         retained = [{k:v for k,v in w.items() if k in ('mode','t1','t2','op','cmp','rhs','name')} for w in walls
@@ -241,8 +239,6 @@ def route_trace(state, scene=None):
                 acceptedAlternative=accepted.get(witness['problemHash']) if witness else None,
                 inheritedRows=[r for r in retained if r in rows],
                 movement=movement(record['program']['profile'],names),
-                passages=[dict(block=p['blockId'],ticks=p['segment'],sides=[side(f) for f in p['faces']],kind=p['kind'])
-                          for p in witness.get('passages',[])] if witness else None,
                 seededFacings='guideSeedYaw' in record['program'],
                 repair=repair_trace(record['program']['repairState'],record.get('complete',False)) if record is owner else None))
     return routes
@@ -337,7 +333,7 @@ def node_trace(state, scene=None):
                 return '+'.join(sorted({solids.get(o,'?').upper() for o in bound['owners']})) or block.upper()
             sides = [dict(segment=p['segment'],faces=[[(owners(b,p['blockId']),side(b)) for b in f.get('bounds') or [f]]
                                                       for f in p['faces']])
-                     for p in (repair.get('interactionChoices',{}).get(branch_key(kept['rows'],kept['passages'],kept['hits']),[])
+                     for p in (repair.get('interactionChoices',{}).get(branch_key(kept['rows']),[])
                                if kept else [])]
             parent = solved(node['parent'])
             start = ends.get(parent,(frame.get('goalRequest') or {}).get('afterTick',0))
@@ -393,7 +389,7 @@ OUTCOMES = dict(
 
 def generator_exclusions(result):
     """The movement generators' reachability rejections per DFS frame, one row per choice and check."""
-    names = block_names(result.get('effectiveRequest'))
+    names = block_names((result.get('task') or {}).get('scene'))
     grouped = {}
     for entry in (result.get('interactionGate') or {}).get('exclusions', []):
         proof = entry['proof']
@@ -597,17 +593,8 @@ def movement_text(m):
     return '; '.join(parts)
 
 
-def passages_text(passages):
-    if passages is None:
-        return '-'
-    return '; '.join(f'{p["block"].upper()}: '+' then '.join(p['sides'])+f' (t{p["ticks"][0]}-{p["ticks"][1]})'
-                     for p in passages) or 'no obstacle in reach'
-
-
-def row_owners(repair, goal, passages=None):
-    used = {(p['block'],side[i:i+2]) for p in passages or () for side in p['sides'] for i in range(0,len(side),2)}
-    faces = [(name.upper(),a,c,plane) for cluster,name,a,c,plane in repair['faceOwners']
-             if passages is None or (cluster,a+('+' if c == 'GE' else '-')) in used]
+def row_owners(repair):
+    faces = [(name.upper(),a,c,plane) for _,name,a,c,plane in repair['faceOwners']]
     regions = [(f'{region["owner"].upper()} region',r['mode'],r['cmp'],r['rhs']) for region in repair.get('contactRegions',[])
                for option in region['options'] for r in option]
     return faces+regions
@@ -651,7 +638,7 @@ def repair_lines(repair, goal, request_index):
         [[i,(e['encounter'].upper() if e['encounter'].endswith(' region') else f'{e["encounter"].upper()} sides')+
             (f' t{e["segment"][0]}' if e['segment'][0] == e['segment'][1] else f' t{e["segment"][0]}-{e["segment"][1]}')
           if e.get('segment') else e.get('encounter','whole branch'),
-          (region_text(e['optionRows']) if e['encounter'].endswith('region') else rows_text(e['optionRows'],row_owners(repair,goal)))
+          (region_text(e['optionRows']) if e['encounter'].endswith('region') else rows_text(e['optionRows'],row_owners(repair)))
           if 'optionRows' in e else 'the rows already selected',
           CHECKS.get(e['reason'],e['reason']),proof_text(e)] for i,e in enumerate(rejected,1)])
     dropped = repair['droppedOptions']
@@ -660,14 +647,14 @@ def repair_lines(repair, goal, request_index):
                   ', '.join(f'{n} {k}' for k,n in Counter(d['reason'] for d in dropped).most_common())+').','']
         lines += table(['#','Decision','Reason','Option'],
             [[i,f'{(d["owner"] or "cluster "+str(d["clusterId"])).upper()} sides t{d["segment"][0]}-{d["segment"][1]}',
-              d['reason'],rows_text(d['rows'],row_owners(repair,goal))]
+              d['reason'],rows_text(d['rows'],row_owners(repair))]
              for i,d in enumerate(dropped,1)])
     choice = interacting or any(a['rows'] for a in repair['alternatives'])
     lines += [f'Alternatives solved: {len(repair["alternatives"])}. Each combines one surviving option per decision; '
               'the best feasible one is kept.' if choice else
               'No obstacle is in reach, so there is no avoidance choice: the movement was solved once as is.','']
     lines += table(['#','Rows the alternative adds' if choice else 'Rows added','Outcome','Scene validation','Solves'],
-        [[i,alternative_text(a['rows'],row_owners(repair,goal)),alternative_outcome(a,request_index),a['validation'] or '-',
+        [[i,alternative_text(a['rows'],row_owners(repair)),alternative_outcome(a,request_index),a['validation'] or '-',
           '; '.join(solve_text(s,request_index) for s in a['solves'])]
          for i,a in enumerate(repair['alternatives'],1)])
     timed = [request_index[h]['seconds'] for h in {s['problemHash'] for a in repair['alternatives'] for s in a['solves']}
@@ -689,7 +676,7 @@ def repair_lines(repair, goal, request_index):
                                             or 'none')+'.','']
     for label, branches in (('Unresolved',repair['unresolved']),('Pending',repair['pending'])):
         if branches:
-            lines += [f'{label} alternatives (kept for an explicit retry):','']+[f'- {rows_text(b,row_owners(repair,goal))}' for b in branches]+['']
+            lines += [f'{label} alternatives (kept for an explicit retry):','']+[f'- {rows_text(b,row_owners(repair))}' for b in branches]+['']
     return lines
 
 
@@ -855,11 +842,11 @@ def render(report, requests, routes, stop, trees):
         screens = relaxation.get('screen', {})
         lines += [f'Disk-relaxation pre-checks: {screens.get("solved", 0)} solved ({screens.get("cacheHits", 0)} more from cache), '
                   f'{screens.get("infeasible", 0)} proved infeasible.','']
-    blocks = (result.get('effectiveRequest') or {}).get('blocks',[])
-    if blocks:
+    names = block_names((result.get('task') or {}).get('scene'))
+    if names:
         lines += ['## Blocks','','Collision boxes in world coordinates, exact; a block of several boxes lists each.','']
         lines += table(['Block','X','Y','Z'],
-                       [[name.upper()]+[f'[{box[i]}, {box[i+3]}]' for i in range(3)] for box,name in block_names(dict(blocks=blocks)).items()])
+                       [[name.upper()]+[f'[{box[i]}, {box[i+3]}]' for i in range(3)] for box,name in names.items()])
     lines += ['## Route tree','','Each frame extends one parent route to the next anchor. Route `F.N` is route N of frame F.','']
     def tree(fid, depth):
         group = by_frame[fid]
@@ -924,11 +911,10 @@ def render(report, requests, routes, stop, trees):
             lines += [f'#### Movement: {movement_text(owner["movement"])}','',
                       ('This movement produced one route.' if len(members) == 1 else
                        f'{len(members)} routes use this movement: same jumps and landings, different sides of the obstacles.'),'']
-            lines += table(['Route','Outcome','Solved ticks','Objective','Obstacles passed','Accepted avoidance rows'],
+            lines += table(['Route','Outcome','Solved ticks','Objective','Accepted avoidance rows'],
                 [[numbers[r['record']],r['node'],r['solvedTicks'] if r['solvedTicks'] is not None else '-',
                   number(r['objective']) if r['objective'] is not None else '-',
-                  passages_text(r['passages']),
-                  alternative_text(r['acceptedAlternative'],row_owners(repair,goal,r['passages']))] for r in members])
+                  alternative_text(r['acceptedAlternative'],row_owners(repair))] for r in members])
             lines += repair_lines(repair,goal,request_index)
         follow = sorted(children.get(fid,[]))
         if follow:
@@ -945,7 +931,7 @@ def write(directory, report, requests):
     owners = request_owners(state)
     for request in requests:
         request['owners'] = owners.get(request['fingerprint'],[])
-    scene = report.get('result',report).get('effectiveRequest')
+    scene = (report.get('result',report).get('task') or {}).get('scene')
     routes = route_trace(state,scene)
     trees = node_trace(state,scene)
     stop = stop_report(state,requests)

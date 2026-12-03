@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include "schema.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -23,7 +24,10 @@ TEST(EnvelopeTests, Real11AnalysesBuildAsRecorded) {
         const Value& parent = key(row, "parentTicks");
         const std::optional<std::int64_t> parent_ticks =
             is_null(parent) ? std::nullopt : std::optional<std::int64_t>(std::get<std::int64_t>(parent.data));
-        const Value actual = reachable_envelopes(key(row, "problem"), key(row, "y"), parent_ticks);
+        const Value& y = key(row, "y");
+        const std::optional<std::vector<Num>> heights = is_null(y) ? std::nullopt : std::optional(nums(y));
+        const Value actual =
+            to_value(reachable_envelopes(model_from_value(key(row, "problem")), heights, parent_ticks));
         EXPECT_TRUE(identical(key(row, "expected"), actual));
         const Value& contradiction = key(key(row, "expected"), "contradiction");
         reasons.insert(is_null(contradiction) ? "" : as_text(key(contradiction, "reason")));

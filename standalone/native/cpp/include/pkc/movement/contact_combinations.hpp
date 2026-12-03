@@ -1,4 +1,4 @@
-// Contact events on JSON values.
+// Route contact events, their merge and compiled rows, and the scene's contact faces.
 #pragma once
 
 #include <cstdint>
@@ -9,39 +9,54 @@
 #include <vector>
 
 #include "pkc/program.hpp"
+#include "pkc/scene/route.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/spatial/surfaces.hpp"
-#include "pkc/value.hpp"
 
 namespace pkc {
 
-// merge_contacts(contacts, scene=scene) on (state, axis) keys; `axis` stands in for every contact's own.
-Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64_t> axis = std::nullopt);
-void validate_contact_events(Object& route);  // edits the route in place
-Value bounding_region(const Array& regions);
-Value expanded_face(const Array& box, int axis, const Num& clearance);
-// finite_rows(axis, region, **at): `at` holds the trailing keys (t1, or leg and offset).
-Array finite_rows(int axis, const Array& region, const Object& at);
+// The contact events merged by input slot (offset, axis), in slot order: events on one slot must agree on plane,
+// direction and surface (std::invalid_argument otherwise), and the first is kept.
+std::vector<ContactEvent> merge_contact_events(std::vector<ContactEvent> events);
+// Checks a route's contact events against its leg airtimes; an authored single `box` becomes its boxes and region and
+// a missing role is "contact".
+void validate_contact_events(std::vector<ContactEvent>& events, const std::vector<std::int64_t>& airtimes,
+                             bool shared_movement);
+// The smallest rectangle holding every region.
+Region bounding_region(const std::vector<Region>& regions);
+// The tangent rectangle of the player-space face of `box` on `axis`, shrunk by `clearance`.
+Region expanded_face(const Box& box, int axis, const Num& clearance);
+// The rows that keep the position on the tangent rectangle `region` of a face on `axis`, at state t1.
+std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t t1);
+// The same rows addressed by leg and input offset.
+std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t leg, std::int64_t offset);
 struct CompiledContacts {
-    Array rows, horizontal, scene, vertical;
+    std::vector<ConstraintRow> rows;
+    std::vector<HorizontalContact> horizontal;
+    std::vector<SceneContact> scene;
+    std::vector<VerticalContact> vertical;
 };
-CompiledContacts compile_contact_events(const Object& route, const Array& events, std::int64_t ticks);
+CompiledContacts compile_contact_events(const Route& route, const std::vector<PlanEvent>& events, std::int64_t ticks);
 
 // spatial/surfaces.ContactOption: one connected face of the member solids.
 struct FaceOption {
     std::string surface;
-    Value plane;
+    Num plane;
     std::vector<std::int64_t> members;
-    Array boxes;    // the members' collision solids
-    Array regions;  // player-space rectangles [u0, v0, u1, v1]
+    std::vector<Box> boxes;       // the members' collision solids
+    std::vector<Region> regions;  // player-space rectangles [u0, v0, u1, v1]
 };
+
+// A contact option of `solids` (the solids its member indices refer to) as a FaceOption.
+FaceOption face_option(const ContactOption& option, const std::vector<Box>& solids);
 
 using SolidOwners = std::map<std::int64_t, std::set<std::string>>;
 
 // The scene's contact options on `axis` and `sign` (no members: the offered blocks').
-std::vector<FaceOption> scene_contact_options(const Value& scene, const SceneGeometry& geometry, int axis,
+std::vector<FaceOption> scene_contact_options(const Scene& scene, const SceneGeometry& geometry, int axis,
                                               std::int64_t sign,
                                               std::optional<std::vector<std::int64_t>> members = std::nullopt);
-SolidOwners solid_owners(const Value& scene);
+SolidOwners solid_owners(const Scene& scene);
 std::string face_name(const FaceOption& option, const SolidOwners& owners);
 // The owners of the top face `name` (every top face's owners without a name).
 std::set<std::string> face_owners(const std::vector<FaceOption>& top_faces, const SolidOwners& owners,

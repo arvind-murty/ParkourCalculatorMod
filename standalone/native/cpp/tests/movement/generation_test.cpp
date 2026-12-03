@@ -14,6 +14,7 @@
 #include <gtest/gtest.h>
 
 #include "gate_internal.hpp"
+#include "program_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/constraints/contacts.hpp"
@@ -31,6 +32,7 @@
 #include "search/application_internal.hpp"
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
 
@@ -50,7 +52,7 @@ Program empty_program(const Value& scalar) {
     const Object& s = fields(scalar);
     Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
         "contactEvents": [], "caseEvents": [], "positionConstraints": [], "generatedUnits": [],
-        "composition": "movement_program", "landingPhase": "post"})"));
+        "landingPhase": "post"})"));
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
@@ -65,13 +67,17 @@ Program empty_program(const Value& scalar) {
 struct Ceiling {
     std::shared_ptr<const GenerationScene> scene;
     explicit Ceiling(const Value& solids) : scene(std::make_shared<const GenerationScene>(scene_of(solids))) {}
-    static Value scene_of(const Value& solids) {
-        Array blocks;
-        for (std::size_t i = 0; i < items(solids).size(); ++i)
-            blocks.push_back(object({{"id", text("c" + std::to_string(i))},
-                                     {"solidIndex", integer_value(static_cast<std::int64_t>(i))}}));
-        return object({{"collisionScene", object({{"solids", solids}})}, {"ceilingHits", boolean(true)},
-                       {"blocks", array(blocks)}});
+    static Scene scene_of(const Value& solids) {
+        Scene scene;
+        CollisionScene& collision = scene.collision_scene.emplace();
+        for (std::size_t i = 0; i < items(solids).size(); ++i) {
+            const Box box = test::box_of(items(solids)[i]);
+            collision.solids.push_back(box);
+            scene.blocks.push_back({"c" + std::to_string(i), std::nullopt, static_cast<std::int64_t>(i),
+                                    {box[0], box[3], box[2], box[5]}, box[4]});
+        }
+        scene.ceiling_hits = true;
+        return scene;
     }
     GenerationContext context() const {
         GenerationContext c;
@@ -94,7 +100,7 @@ bool has_ceiling_event(const Program& p) {  // a contact event with role ceiling
 }
 
 // ceiling_scene(bottom): a wide start block under a ceiling box with the given bottom, the goal out of one jump's reach.
-Value ceiling_scene(const Value& bottom) {
+Scene ceiling_scene(const Value& bottom) {
     Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-5, -5, -5, 20, 10, 10],
         "initial": {"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0]}, "startBlock": "start",
         "goalBlock": "goal"})"));
@@ -111,9 +117,9 @@ Value ceiling_scene(const Value& bottom) {
 TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
     for (const Value& bottom : {json("3"), json("3.4"), json("3.9")}) {
         SCOPED_TRACE(canonical_json(bottom));
-        const Value scene = ceiling_scene(bottom);
+        const Scene scene = ceiling_scene(bottom);
         std::vector<Program> hits;
-        for (const Program& p : landing_programs(scene, "ceiling", "start"))
+        for (const Program& p : landing_programs(scene, MovementType::ceiling, "start"))
             if (has_ceiling_event(p)) hits.push_back(p);
         EXPECT_FALSE(hits.empty());
         if (hits.empty()) continue;  // hits[0] raises, ending the subTest
@@ -144,34 +150,35 @@ TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
         EXPECT_TRUE(strictly);
     }
     bool any = false;
-    for (const Program& p : landing_programs(ceiling_scene(json("5")), "ceiling", "start")) any = any || has_ceiling_event(p);
+    for (const Program& p : landing_programs(ceiling_scene(json("5")), MovementType::ceiling, "start"))
+        any = any || has_ceiling_event(p);
     EXPECT_FALSE(any);
 }
 
 using test::worker;
-using test::coefficient_request;
 using test::route_compiler;
 
 TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) {
     REQUIRE_WORKER();
-    const Value scene = prepare_scene(test::fixture("movement/ceiling-bonk.json"));
+    const Scene scene = prepare_scene(test::fixture("movement/ceiling-bonk.json"));
     bool jumping = false;
-    for (const Program& p : landing_programs(scene, "normal")) jumping = jumping || p.profile.jump.at(0);
+    for (const Program& p : landing_programs(scene, MovementType::normal)) jumping = jumping || p.profile.jump.at(0);
     EXPECT_TRUE(jumping);
-    const std::vector<Program> ceiling = landing_programs(scene, "ceiling");
+    const std::vector<Program> ceiling = landing_programs(scene, MovementType::ceiling);
     const auto bonk = std::find_if(ceiling.begin(), ceiling.end(), has_ceiling_event);
     ASSERT_NE(ceiling.end(), bonk);
     EXPECT_EQ(3, bonk->profile.duration);
-    const Value compiled = compile_program(scene, *bonk, true);
+    Route route = compile_program(scene, *bonk, true);
     const SolveHooks compiler = route_compiler();
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 1;
     options.retries = 0;
-    options.geometry = key(scene, "collisionScene");
-    const Value profiles = key(compiled, "profiles");
-    const Array checks = floor_checks(scene, {"start", "goal"}, items(profiles), nullptr);
-    const Value result = solve_contact_branches(key(compiled, "route"), profiles, array(checks), compiler, options, nullptr);
+    options.geometry = scene.collision_scene;
+    const std::vector<LegProfile>& profiles = *route.vertical_profiles;
+    const std::vector<ContactCheck> checks = floor_checks(scene, {"start", "goal"}, profiles, nullptr);
+    const Value result = to_value(
+        solve_contact_branches(route, profiles, checks, compiler, options, nullptr));
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");
@@ -182,11 +189,9 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     for (const Value& c : items(key(key(candidate, "movement"), "horizontalCollision"))) collided = collided || is_truthy(c);
     EXPECT_TRUE(sprinting);
     EXPECT_FALSE(collided);
-    Object route_request = fields(key(compiled, "route"));
-    put(route_request, "maxTotalRunTicks", integer_value(2));
-    put(route_request, "runBounds", json("[[0, 2]]"));
-    const Value route = prepare_route(object(route_request));
-    const Value plan = schedule(route, {2});
+    route.max_total_run_ticks = 2;
+    route.run_bounds = {{{0, 2}}};
+    const Value plan = to_value(schedule(route, {2}));
     std::optional<std::int64_t> first_up;
     for (const Value& c : items(key(plan, "sceneContacts")))
         if (as_int(key(c, "axis")) == 1 && num(key(c, "direction")).value > 0) {
@@ -195,13 +200,14 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
         }
     ASSERT_TRUE(first_up.has_value());
     EXPECT_EQ(3, *first_up);
-    EXPECT_TRUE(is_truthy(key(validate_vertical_schedule(route, profiles, plan), "feasible")));
+    EXPECT_TRUE(validate_vertical_schedule(route, profiles, plan_from_value(plan)).feasible);
     const Value missing = object(with(fields(key(best, "plan")), "sceneContacts", array({})));
     const Object vertical{{"vertical", key(best, "vertical")},
                           {"y", key(candidate, "y")},
                           {"vy", key(candidate, "vy")},
                           {"onGround", key(candidate, "onGround")}};
-    EXPECT_FALSE(is_truthy(key(check_geometry(key(scene, "collisionScene"), fields(missing), fields(candidate), vertical,
+    EXPECT_FALSE(is_truthy(key(test::geometry_check(to_value(scene.collision_scene.value()), fields(missing),
+                                                    fields(candidate), vertical,
                                               compiler, 5),
                                "feasible")));
 }
@@ -212,7 +218,7 @@ std::vector<MovementChoice> choices(const Value& solids, bool region_items = fal
     GenerationContext c = ceiling.context();
     c.region_items = region_items;
     std::vector<MovementChoice> out;
-    for (MovementChoice& choice : generate_choices("ceiling", c))
+    for (MovementChoice& choice : generate_choices(MovementType::ceiling, c))
         if (!choice.profile.contact_events.empty()) out.push_back(std::move(choice));
     return out;
 }
@@ -228,10 +234,10 @@ Value offered(const std::optional<Forward>& forward = std::nullopt) {
     GenerationContext c = ceiling.context();
     c.forward = forward;
     std::vector<std::string> kinds;
-    for (const MovementChoice& choice : generate_choices("ceiling", c)) {
+    for (const MovementChoice& choice : generate_choices(MovementType::ceiling, c)) {
         std::vector<std::string> entry;
-        for (const PositionConstraint& r : choice.profile.position_constraints)
-            if (r.name == std::string("grind:outside")) entry.push_back(r.mode + (r.cmp == "GE" ? "+" : "-"));
+        for (const ConstraintRow& r : choice.profile.position_constraints)
+            if (r.name == std::string("grind:outside")) entry.push_back(std::string(codec::enum_name(r.mode)) + (r.cmp == Comparison::greater_equal ? "+" : "-"));
         kinds.push_back(entry.empty() ? "ceiling" : "grind " + entry[0]);
     }
     std::sort(kinds.begin(), kinds.end());

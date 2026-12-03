@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "../value_ops.hpp"
+#include "../search/application_records.hpp"
 #include "executable.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/search/application.hpp"
@@ -84,15 +85,18 @@ int main(int argc, char** argv) {
             if (!state || !pkc::is_truthy(*state))
                 state = pkc::is_object(prior) ? pkc::get(pkc::fields(prior), "searchState") : nullptr;
             if (!state || !pkc::is_truthy(*state)) return usage("Resume report has no saved automatic search state");
-            options.resume_state = *state;
+            options.load_resume_state = [saved = *state] {
+                return pkc::codec::from_value<pkc::EventSearchState>(saved, "state");
+            };
         }
         if (records) options.records = std::make_shared<pkc::SearchRecords>(*records, resume.has_value());
         options.worker = pkc::worker_beside(argv[0]);
         options.cancelled = [] { return cancel.load(); };
-        options.store = std::make_shared<pkc::CheckpointStore>(*output);
-        options.metadata = pkc::object({{"fixture", fixture}, {"bridge", pkc::object({{"bridge", pkc::text("native")}})}});
+        const auto store = std::make_shared<pkc::CheckpointStore>(*output);
+        options.make_saver = pkc::search_saver_factory(
+            store, pkc::object({{"fixture", fixture}, {"bridge", pkc::object({{"bridge", pkc::text("native")}})}}));
         const pkc::Value solved = pkc::solve_case(fixture, options);
-        options.store->close();
+        store->close();
         const pkc::Object& r = pkc::fields(pkc::at(pkc::fields(solved), "result"));
         const pkc::Value& best = pkc::at(r, "best");
         const pkc::Value& generation = pkc::get_or_null(r, "routeGeneration");

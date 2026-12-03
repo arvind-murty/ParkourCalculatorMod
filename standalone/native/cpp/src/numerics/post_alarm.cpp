@@ -11,6 +11,7 @@
 
 #include "../angles.hpp"
 #include "../schema.hpp"
+#include "records.hpp"
 #include "pkc/validation/numerical.hpp"
 
 namespace pkc {
@@ -29,34 +30,29 @@ const int RACE_STEPS = 5, RACE_FINISH_CAP = 30;
 const double SHORT = 1e-3;  // a tick this short is a reversal candidate whatever its kind
 const int DECAY_CAP = 30;
 
-std::string termination_for(const std::string& method) { return "post_alarm_" + method; }  // TERMINATIONS
+std::string termination_for(PostAlarmMethod method) {
+    return "post_alarm_" + std::string(codec::enum_name(method));  // TERMINATIONS
+}
 
-struct Stop {  // _Stop: the deadline passed or the caller cancelled
+struct Stop {  // Deadline passed or caller cancelled
     std::string reason;
 };
 
-Controls controls_of(const Value& value) {
-    Controls out;
-    for (const auto& c : items(value)) out.push_back({num(items(c)[0]).value, num(items(c)[1]).value});
-    return out;
+DiskSpec without_objective(DiskSpec content) {
+    content.objective.reset();
+    return content;
 }
 
-Value controls_value(const Controls& controls) {
-    Array out;
-    for (const auto& c : controls) out.push_back(array({real(c[0]), real(c[1])}));
-    return array(std::move(out));
+// The problem's disk content; the pipeline runs only on problems inside the disk class.
+DiskSpec content_of(const Problem& problem) {
+    std::optional<DiskSpec> content = disk_spec(problem, {}, nullptr, true);
+    if (!content) throw std::invalid_argument("The post-alarm pipeline needs a problem in the disk class");
+    return *content;
 }
 
-Value without_objective(const Value& content) {
-    Object out;
-    for (const auto& [k, v] : fields(content))
-        if (k != "objective") out.emplace_back(k, v);
-    return object(std::move(out));
-}
+double objective_of(const Candidate& candidate) { return candidate.objective.value; }
 
-double objective_of(const Value& candidate) { return num(at(fields(candidate), "objective")).value; }
-
-// _Node: a Clarabel problem the push steps re-solve with new linear costs: the request's rows plus cuts and a level row.
+// Clarabel problem the push steps re-solve with new linear costs: the request's rows plus cuts and a level row.
 struct Node {
     bool feasible = false;
     Controls central, disk;
@@ -68,12 +64,12 @@ struct PushState {  // (y, w, last_full, best, history)
     Controls y;
     double w = W0;
     std::optional<Controls> last_full;
-    Value best{nullptr};
+    std::optional<Candidate> best;
     std::vector<std::optional<double>> history;
 };
 
-struct Pushed {  // (best accepted or null, last iterate, steps, state)
-    Value best{nullptr};
+struct Pushed {  // (best accepted if any, last iterate, steps, state)
+    std::optional<Candidate> best;
     std::optional<Controls> last;
     int steps = 0;
     PushState state;
@@ -81,29 +77,27 @@ struct Pushed {  // (best accepted or null, last iterate, steps, state)
 
 class Pipeline {
 public:
-    Pipeline(const Value& problem, const Value& relaxed_candidate, const Value& relaxed, double seconds,
+    Pipeline(const Problem& problem, const Candidate& relaxed_candidate, const DiskRecord& relaxed, double seconds,
              const RelaxedServices& services)
         : started(seconds_now()),
-          sense(as_text(at(fields(at(fields(problem), "objective")), "sense")) == "MAX" ? 1 : -1),
+          sense(problem.objective.sense == ObjectiveSense::maximize ? 1 : -1),
           problem_(problem), relaxed_candidate_(relaxed_candidate), relaxed_(relaxed), services_(services),
-          deadline_(started + seconds), content_(disk_spec(problem, array({}), nullptr, true)) {
-        Array magnitude;
-        for (const auto& m : items(at(fields(content_), "magnitude")))
-            magnitude.push_back(real(num(m).value - kDiskAllowance));
-        exact_ = object(with(fields(content_), "magnitude", array(std::move(magnitude))));
+          deadline_(started + seconds), content_(content_of(problem)) {
+        exact_ = content_;
+        for (Num& m : exact_.magnitude) m = flt(m.value - kDiskAllowance);
     }
 
-    std::pair<Value, std::string> answer();
+    std::pair<std::optional<Candidate>, std::string> answer();
 
     double started;
     int sense;
     int clarabel = 0;
-    Value best{nullptr};  // the best answer so far, which a deadline does not discard
+    std::optional<Candidate> best;  // the best answer so far, which a deadline does not discard
     // info
-    std::string method = "none";
+    PostAlarmMethod method = PostAlarmMethod::none;
     int push_steps = 0, probes_made = 0, raced = 0;
     std::optional<std::int64_t> reversal_tick;
-    std::optional<std::string> quadrant_verdict;
+    std::optional<QuadrantVerdict> quadrant_verdict;
 
 private:
     bool step_deadline() const { return services_.deadline_at && services_.deadline_at(step_); }
@@ -118,24 +112,24 @@ private:
         if (step_deadline()) throw Stop{"time_limit"};
     }
 
-    std::pair<Value, std::shared_ptr<DiskProblem>> decide(const Value& content, const std::vector<DiskCut>& cuts = {},
+    std::pair<DiskDecision, std::shared_ptr<DiskProblem>> decide(const DiskSpec& content,
+                                                          const std::vector<DiskCut>& cuts = {},
                                                           const std::optional<DiskLevel>& level = std::nullopt) {
         check();
         auto result = disk_decide(content, deadline_ - seconds_now(), services_.limits, cuts, level);
-        const Object& r = fields(result.first);
-        clarabel += 1 + static_cast<int>(is_truthy(get_or_null(r, "retried")));
-        const std::string& status = as_text(at(r, "status"));
+        clarabel += 1 + static_cast<int>(result.first.retried.value_or(false));
+        const std::string& status = result.first.status;
         if (status == "MaxIterations" || status == "MaxTime") check();  // a limit the deadline cut short is no verdict
         return result;
     }
 
-    Node node(const Value& content, const std::vector<DiskCut>& cuts = {},
+    Node node(const DiskSpec& content, const std::vector<DiskCut>& cuts = {},
               const std::optional<DiskLevel>& level = std::nullopt,
               const std::optional<std::pair<double, Controls>>& disk_point = std::nullopt) {
         Node out;
         const auto central = decide(without_objective(content), cuts, level);
-        if (as_text(at(fields(central.first), "outcome")) != "feasible") return out;
-        out.central = controls_of(at(fields(central.first), "controls"));
+        if (central.first.outcome != DiskOutcome::feasible) return out;
+        out.central = controls_of(central.first.controls.value.value());
         if (disk_point) {
             // The request's own disk solve already gave the bound and its point (setup reuse).
             std::tie(out.bound, out.disk) = *disk_point;
@@ -147,10 +141,10 @@ private:
         } else {
             auto result = decide(content, cuts, level);
             out.built = result.second;
-            const Object& r = fields(result.first);
-            if (as_text(at(r, "outcome")) != "feasible") return out;
-            out.bound = num(at(r, "objective")).value;
-            out.disk = controls_of(at(r, "controls"));
+            const DiskDecision& r = result.first;
+            if (r.outcome != DiskOutcome::feasible) return out;
+            out.bound = r.objective.value.value().value;
+            out.disk = controls_of(r.controls.value.value());
         }
         out.feasible = true;
         return out;
@@ -169,26 +163,27 @@ private:
         return node.built->solve_controls();
     }
 
-    bool better(double value, const Value& other) const {
-        return is_null(other) || sense * value > sense * objective_of(other);
+    bool better(double value, const std::optional<Candidate>& other) const {
+        return !other || sense * value > sense * objective_of(*other);
     }
 
     double peak(const Controls& controls) const {
-        return num(items(disk_deficits(problem_, controls_value(controls)))[0]).value;
+        return disk_deficits(problem_, controls).peak;
     }
 
-    // The validated candidate of a full-strength point, else null.
-    Value accept(const Controls& controls) const {
-        if (peak(controls) >= kPostAlarmFull) return kNull;
-        Value candidate = validate(problem_, post_alarm_facings(problem_, controls_value(controls)));
-        return is_truthy(at(fields(candidate), "feasible")) ? candidate : kNull;
+    // The validated candidate of a full-strength point, if any.
+    std::optional<Candidate> accept(const Controls& controls) const {
+        if (peak(controls) >= kPostAlarmFull) return std::nullopt;
+        Candidate candidate = validate(problem_, post_alarm_facings(problem_, controls));
+        if (!candidate.feasible) return std::nullopt;
+        return candidate;
     }
 
     // The penalty push from `start`, or continuing an earlier push's `state`, stopped within G of the node's bound,
     // after a gain under G/10 over 3 steps, or at the cap. `decaying` halves w after every step short of full strength
     // until the first full-strength one: at W0 the objective can hold ticks short indefinitely.
     Pushed push(Node& node, const Controls* start, int cap, bool decaying = false, const PushState* state = nullptr) {
-        PushState s = state ? *state : PushState{*start};
+        PushState s = state ? *state : PushState{*start, W0, {}, {}, {}};
         Pushed out;
         for (int k = 0; k < cap; ++k) {
             auto point = step(node, s.y, s.w);
@@ -196,13 +191,12 @@ private:
             out.last = *point;
             ++out.steps;
             const Controls& u = *point;
-            Value accepted = accept(u);
-            if (!is_null(accepted) && (is_null(s.best) || better(objective_of(accepted), s.best))) s.best = accepted;
-            s.history.push_back(is_null(s.best) ? std::nullopt : std::optional<double>(objective_of(s.best)));
-            if (!is_null(s.best) && sense * (node.bound - objective_of(s.best)) <= G) break;
+            std::optional<Candidate> accepted = accept(u);
+            if (accepted && better(objective_of(*accepted), s.best)) s.best = std::move(accepted);
+            s.history.push_back(s.best ? std::optional<double>(objective_of(*s.best)) : std::nullopt);
+            if (s.best && sense * (node.bound - objective_of(*s.best)) <= G) break;
             const std::size_t n = s.history.size();
-            if (!is_null(s.best) && n > 3 && s.history[n - 4] &&
-                sense * (objective_of(s.best) - *s.history[n - 4]) < G / 10)
+            if (s.best && n > 3 && s.history[n - 4] && sense * (objective_of(*s.best) - *s.history[n - 4]) < G / 10)
                 break;
             const bool full = peak(u) < kPostAlarmFull;
             if (s.last_full) {
@@ -234,10 +228,10 @@ private:
 
     // 'infeasible' when every full-strength completion is excluded, else 'open': branch on the worst tick's direction
     // (4 quadrants, then halves), each sector relaxed to its chord, diving on the parent's peak shortfall.
-    std::string quadrant() {
+    QuadrantVerdict quadrant() {
         enter("quadrant");
-        const Value free = without_objective(content_);
-        const Value& magnitude = at(fields(problem_), "magnitude");
+        const DiskSpec free = without_objective(content_);
+        const std::vector<Num>& magnitude = problem_.magnitude;
         using Entry = std::tuple<double, std::int64_t, Sectors>;
         auto later = [](const Entry& a, const Entry& b) {
             return std::tie(std::get<0>(a), std::get<1>(a)) > std::tie(std::get<0>(b), std::get<1>(b));
@@ -247,37 +241,39 @@ private:
         std::int64_t counter = 1;
         int solves = 0;
         while (!heap.empty()) {
-            if (solves >= QUADRANT_BUDGET) return "open";
+            if (solves >= QUADRANT_BUDGET) return QuadrantVerdict::open;
             const Sectors sectors = std::get<2>(heap.top());
             heap.pop();
             const auto result = decide(free, sector_cuts(sectors, magnitude));
             ++solves;
-            const Object& r = fields(result.first);
-            if (as_text(at(r, "outcome")) != "feasible") continue;
-            const Value deficit = disk_deficits(problem_, at(r, "controls"));
-            const double worst = num(items(deficit)[0]).value;
-            if (worst <= QUADRANT_FULL) return "open";
-            const std::int64_t tick = as_int(items(deficit)[2]);
-            const Array& point = items(items(at(r, "controls"))[tick]);
-            for (auto& child : sector_children(sectors, tick, {num(point[0]).value, num(point[1]).value}))
+            const DiskDecision& r = result.first;
+            if (r.outcome != DiskOutcome::feasible) continue;
+            const std::vector<std::array<Num, 2>>& controls = r.controls.value.value();
+            const DiskDeficits deficit = disk_deficits(problem_, controls_of(controls));
+            const double worst = deficit.peak;
+            if (worst <= QUADRANT_FULL) return QuadrantVerdict::open;
+            const std::int64_t tick = deficit.tick.value();
+            const std::array<Num, 2>& point = controls.at(static_cast<std::size_t>(tick));
+            for (auto& child : sector_children(sectors, tick, {point[0].value, point[1].value}))
                 heap.emplace(worst, counter++, std::move(child));
         }
-        return "infeasible";
+        return QuadrantVerdict::infeasible;
     }
 
     // Objective-cut probes: push inside objective >= best+LEVEL_STEP (MAX) while best is more than G below the bound.
     // The level row holds the objective, so the probe push decays.
-    Value probes(const Node& plain, Value found_best) {
+    Candidate probes(const Node& plain, Candidate found_best) {
         enter("probes");
         while (probes_made < LEVEL_PROBES && sense * (plain.bound - objective_of(found_best)) > G) {
             ++probes_made;
-            const DiskLevel level{at(fields(content_), "objective"), objective_of(found_best) + sense * LEVEL_STEP};
+            const DiskLevel level{content_.objective.value(), objective_of(found_best) + sense * LEVEL_STEP};
             Node probe = node(exact_, {}, level);
             if (!probe.feasible) break;
             const Pushed pushed = push(probe, &probe.central, PROBE_CAP, true);
-            if (is_null(pushed.best) || !better(objective_of(pushed.best), found_best)) break;
-            found_best = best = pushed.best;
-            method = "probe";
+            if (!pushed.best || sense * objective_of(*pushed.best) <= sense * objective_of(found_best)) break;
+            found_best = *pushed.best;
+            best = pushed.best;
+            method = PostAlarmMethod::probe;
         }
         return found_best;
     }
@@ -286,89 +282,80 @@ private:
     // against the disk point's direction. Candidates are screened with RACE_STEPS push steps in order of their cut
     // node's bound until no remaining bound can beat the answer; only when no screen answers does the best-bound
     // candidate's push go on, to RACE_FINISH_CAP steps.
-    Value race(const Node& plain) {
+    std::optional<Candidate> race(const Node& plain) {
         enter("race");
-        const Object& p = fields(problem_);
-        const std::int64_t ticks = as_int(at(p, "ticks"));
-        const Value& vertical = get_or_null(p, "vertical");
-        const Value& jump_value = is_truthy(vertical) ? get_or_null(fields(vertical), "jumpVelocity") : kNull;
-        auto is_jump = [&](std::int64_t t) { return is_truthy(jump_value) && !is_null(items(jump_value).at(t)); };
+        const std::int64_t ticks = problem_.ticks;
+        const std::vector<Nullable<Num>>* jumps = problem_.vertical ? &problem_.vertical->jump_velocity : nullptr;
+        auto is_jump = [&](std::int64_t t) { return jumps && !jumps->empty() && jumps->at(t).value; };
         std::set<std::int64_t> candidates;
-        for (const auto& alarm : items(at(fields(relaxed_), "alarmTicks"))) {
-            const std::int64_t a = as_int(alarm);
+        for (const std::int64_t a : relaxed_.alarm_ticks.value()) {
             for (std::int64_t t = std::max<std::int64_t>(0, a - RACE_WINDOW); t < std::min(ticks, a + RACE_WINDOW + 1); ++t)
                 if (is_jump(t)) candidates.insert(t);
         }
-        const Value deficit = disk_deficits(problem_, controls_value(plain.disk));
-        const Array& shortfall = items(items(deficit)[1]);
+        const std::vector<double> shortfall = disk_deficits(problem_, plain.disk).values;
         std::int64_t top = 0;
         for (std::int64_t t = 1; t < ticks; ++t)
-            if (num(shortfall[t]).value > num(shortfall[top]).value) top = t;
-        if (num(shortfall[top]).value >= SHORT) candidates.insert(top);
-        const Array& magnitude = items(at(p, "magnitude"));
+            if (shortfall[t] > shortfall[top]) top = t;
+        if (shortfall[top] >= SHORT) candidates.insert(top);
+        const std::vector<Num>& magnitude = problem_.magnitude;
         std::vector<std::pair<std::int64_t, Node>> nodes;
         for (std::int64_t t : candidates) {
             const double direction = std::atan2(plain.disk[t][1], plain.disk[t][0]) + M_PI;
-            const DiskCut cut{t, std::cos(direction), std::sin(direction), RACE_CUT * num(magnitude[t]).value};
+            const DiskCut cut{t, std::cos(direction), std::sin(direction), RACE_CUT * magnitude[t].value};
             Node cut_node = node(exact_, {cut});
             if (cut_node.feasible) nodes.emplace_back(t, std::move(cut_node));
         }
         std::stable_sort(nodes.begin(), nodes.end(),
                          [&](const auto& a, const auto& b) { return -sense * a.second.bound < -sense * b.second.bound; });
-        Value found{nullptr};
+        std::optional<Candidate> found;
         std::optional<PushState> first;
         for (std::size_t i = 0; i < nodes.size(); ++i) {
             auto& [t, cut_node] = nodes[i];
             Pushed pushed = push(cut_node, &cut_node.central, RACE_STEPS);
             ++raced;
             if (!first) first = pushed.state;
-            if (!is_null(pushed.best) && (is_null(found) || better(objective_of(pushed.best), found))) {
+            if (pushed.best && better(objective_of(*pushed.best), found)) {
                 found = best = pushed.best;
-                method = "race";
+                method = PostAlarmMethod::race;
                 reversal_tick = t;
             }
-            if (!is_null(found) &&
-                (i + 1 == nodes.size() || sense * (objective_of(found) - nodes[i + 1].second.bound) >= 0))
+            if (found && (i + 1 == nodes.size() || sense * (objective_of(*found) - nodes[i + 1].second.bound) >= 0))
                 break;
         }
-        if (is_null(found) && !nodes.empty()) {
+        if (!found && !nodes.empty()) {
             auto& [t, cut_node] = nodes[0];
             const Pushed pushed = push(cut_node, nullptr, RACE_FINISH_CAP - RACE_STEPS, false, &*first);
-            if (!is_null(pushed.best)) {
+            if (pushed.best) {
                 found = best = pushed.best;
-                method = "race";
+                method = PostAlarmMethod::race;
                 reversal_tick = t;
             }
         }
         return found;
     }
 
-    const Value& problem_;
-    const Value& relaxed_candidate_;
-    const Value& relaxed_;
+    const Problem& problem_;
+    const Candidate& relaxed_candidate_;
+    const DiskRecord& relaxed_;
     const RelaxedServices& services_;
     double deadline_;
-    Value content_, exact_;
+    DiskSpec content_, exact_;  // the problem's content, and with the disks at their exact radius
     std::string step_;  // the step deadline_at is asked about
 };
 
-// The best accepted candidate or null, and the termination.
-std::pair<Value, std::string> Pipeline::answer() {
-    const std::pair<double, Controls> alarmed_point{num(at(fields(relaxed_), "objective")).value,
-                                                    controls_of(at(fields(relaxed_candidate_), "controls"))};
+// The best accepted candidate if any, and the termination.
+std::pair<std::optional<Candidate>, std::string> Pipeline::answer() {
+    const std::pair<double, Controls> alarmed_point{relaxed_.objective.value().value.value().value,
+                                                    controls_of(relaxed_candidate_.controls.value())};
     Node plain = node(exact_, {}, std::nullopt, alarmed_point);
-    if (!plain.feasible) return {kNull, "post_alarm_none"};
+    if (!plain.feasible) return {std::nullopt, "post_alarm_none"};
     Controls start = plain.central;
-    const Object& p = fields(problem_);
-    const Value& warm = get_or_null(p, "warmYaw");
-    if (is_truthy(warm)) {
+    if (problem_.warm_yaw && !problem_.warm_yaw->empty()) {
         // A child starts its shared prefix from the parent's answer at full strength.
-        const Array& magnitude = items(at(p, "magnitude"));
-        const Array& base = items(at(p, "base"));
-        const Array& yaw = items(warm);
+        const std::vector<Num> &magnitude = problem_.magnitude, &base = problem_.base, &yaw = *problem_.warm_yaw;
         Controls warmed;
         for (std::size_t t = 0; t < std::min({magnitude.size(), base.size(), yaw.size()}); ++t) {
-            const double m = num(magnitude[t]).value, b = num(base[t]).value, y = num(yaw[t]).value;
+            const double m = magnitude[t].value, b = base[t].value, y = yaw[t].value;
             warmed.push_back({m * std::cos(b + radians(y)), m * std::sin(b + radians(y))});
         }
         for (std::size_t t = yaw.size(); t < start.size(); ++t) warmed.push_back(start[t]);
@@ -377,41 +364,37 @@ std::pair<Value, std::string> Pipeline::answer() {
     enter("push");
     Pushed pushed = push(plain, &start, PUSH_CAP);
     push_steps = pushed.steps;
-    Value found = pushed.best;
-    if (!is_null(found)) {
-        best = found;
-        method = "push";
-        found = probes(plain, found);
-        return {found, termination_for(method)};
+    if (pushed.best) {
+        best = pushed.best;
+        method = PostAlarmMethod::push;
+        return {probes(plain, *pushed.best), termination_for(method)};
     }
     quadrant_verdict = quadrant();
-    if (*quadrant_verdict == "infeasible") {
-        method = "quadrant";
-        return {kNull, "quadrant_infeasible"};
+    if (*quadrant_verdict == QuadrantVerdict::infeasible) {
+        method = PostAlarmMethod::quadrant;
+        return {std::nullopt, "quadrant_infeasible"};
     }
-    found = race(plain);
-    if (!is_null(found)) {
+    if (const std::optional<Candidate> raced_answer = race(plain)) {
         // The race answer is held below its cut node's bound; the probes are not.
-        found = probes(plain, found);
-        return {found, termination_for(method)};
+        return {probes(plain, *raced_answer), termination_for(method)};
     }
     // A restart, not the first push's state: continuing a stalled push answers fewer requests.
     enter("decay");
     pushed = push(plain, &plain.central, DECAY_CAP, true);
-    if (!is_null(pushed.best)) {
+    if (pushed.best) {
         best = pushed.best;
-        method = "decay";
-        return {pushed.best, termination_for("decay")};
+        method = PostAlarmMethod::decay;
+        return {pushed.best, termination_for(PostAlarmMethod::decay)};
     }
-    return {kNull, "post_alarm_none"};
+    return {std::nullopt, "post_alarm_none"};
 }
 
 }  // namespace
 
-Value post_alarm_run(const Value& problem, const Value& relaxed_candidate, const Value& relaxed, double seconds,
-                     const RelaxedServices& services) {
+NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_candidate, const DiskRecord& relaxed,
+                               double seconds, const RelaxedServices& services) {
     Pipeline pipeline(problem, relaxed_candidate, relaxed, seconds, services);
-    Value found{nullptr};
+    std::optional<Candidate> found;
     std::string termination;
     bool cancelled = false;
     try {
@@ -419,56 +402,50 @@ Value post_alarm_run(const Value& problem, const Value& relaxed_candidate, const
     } catch (const Stop& stop) {
         cancelled = stop.reason == "cancelled";
         found = pipeline.best;
-        termination = !is_null(found) ? termination_for(pipeline.method) : stop.reason;
+        termination = found ? termination_for(pipeline.method) : stop.reason;
     }
-    if (cancelled) found = kNull;
-    const char* status = cancelled ? "cancelled" : !is_null(found) ? "feasible" : "unknown";
-    const Object& r = fields(relaxed);
-    Object result = fields(decided_result(problem, pipeline.started, status, found, termination, at(r, "status"), relaxed));
+    if (cancelled) found.reset();
+    const NumericalStatus status =
+        cancelled ? NumericalStatus::cancelled : found ? NumericalStatus::feasible : NumericalStatus::unknown;
+    NumericalResult result =
+        decided_result(problem, pipeline.started, status, found, termination, relaxed.status, relaxed);
     // numerical_counts (search/engine.hpp) counts a confirmation without ipoptCalls as one IPOPT call.
-    const Value& disk_objective = at(fields(relaxed_candidate), "objective");
-    Object confirmation{{"peak", at(r, "peakRelativeDeficit")},
-                        {"tick", at(r, "peakTick")},
-                        {"cached", boolean(false)},
-                        {"diskObjective", disk_objective},
-                        {"ipoptObjective", kNull},
-                        {"gap", kNull},
-                        {"material", boolean(false)},
-                        {"method", text(pipeline.method)},
-                        {"pushSteps", integer_value(pipeline.push_steps)},
-                        {"probes", integer_value(pipeline.probes_made)},
-                        {"reversalTick", pipeline.reversal_tick ? integer_value(*pipeline.reversal_tick) : kNull},
-                        {"raced", integer_value(pipeline.raced)},
-                        {"quadrant", pipeline.quadrant_verdict ? text(*pipeline.quadrant_verdict) : kNull},
-                        {"ipoptCalls", integer_value(0)},
-                        {"clarabelSolves", integer_value(pipeline.clarabel)}};
-    if (!is_null(found)) {
-        const double gap = pipeline.sense * (num(disk_objective).value - objective_of(found));
-        put(confirmation, "ipoptObjective", at(fields(found), "objective"));
-        put(confirmation, "gap", real(gap));
-        put(confirmation, "material", boolean(gap > services.material_gap));
+    Confirmation confirmation;
+    confirmation.peak = relaxed.peak_relative_deficit.value();
+    confirmation.tick = relaxed.peak_tick.value();
+    confirmation.disk_objective = relaxed_candidate.objective;
+    confirmation.method = pipeline.method;
+    confirmation.push_steps = pipeline.push_steps;
+    confirmation.probes = pipeline.probes_made;
+    confirmation.reversal_tick = Nullable<std::int64_t>{pipeline.reversal_tick};
+    confirmation.raced = pipeline.raced;
+    confirmation.quadrant = Nullable<QuadrantVerdict>{pipeline.quadrant_verdict};
+    confirmation.ipopt_calls = 0;
+    confirmation.clarabel_solves = pipeline.clarabel;
+    if (found) {
+        const double gap = pipeline.sense * (objective_of(relaxed_candidate) - objective_of(*found));
+        confirmation.ipopt_objective.value = found->objective;
+        confirmation.gap.value = flt(gap);
+        confirmation.material = gap > services.material_gap;
     }
-    put(result, "confirmation", object(std::move(confirmation)));
-    return object(std::move(result));
+    result.confirmation = std::move(confirmation);
+    return result;
 }
 
-Value post_alarm_facings(const Value& problem, const Value& controls) {
-    const Array& base = items(at(fields(problem), "base"));
-    const Array& rows = items(controls);
-    Array out;
-    for (std::size_t t = 0; t < std::min(rows.size(), base.size()); ++t) {
-        const Array& c = items(rows[t]);
-        out.push_back(real(degrees(std::atan2(num(c[1]).value, num(c[0]).value) - num(base[t]).value)));
-    }
-    return array(std::move(out));
+std::vector<Num> post_alarm_facings(const Model& model, const Controls& controls) {
+    const std::vector<Num>& base = model.base;
+    std::vector<Num> out;
+    for (std::size_t t = 0; t < std::min(controls.size(), base.size()); ++t)
+        out.push_back(flt(degrees(std::atan2(controls[t][1], controls[t][0]) - base[t].value)));
+    return out;
 }
 
-std::vector<DiskCut> sector_cuts(const Sectors& sectors, const Value& magnitude) {
+std::vector<DiskCut> sector_cuts(const Sectors& sectors, const std::vector<Num>& magnitude) {
     std::vector<DiskCut> out;
     for (const auto& [t, sector] : sectors) {
         const auto [lo, hi] = sector;
         out.push_back({t, std::cos((lo + hi) / 2), std::sin((lo + hi) / 2),
-                       num(items(magnitude)[t]).value * std::cos((hi - lo) / 2)});
+                       magnitude[t].value * std::cos((hi - lo) / 2)});
     }
     return out;
 }

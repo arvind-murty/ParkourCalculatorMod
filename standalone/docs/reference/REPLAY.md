@@ -8,6 +8,9 @@ The current capability boundary, source map and unported mechanics are listed in
 
 ## Two sources of contacts
 
+Java replay reads `source.startTick`, `source.inputMode` and `source.sprintMode` from the original numerical
+request. Keep that request for replay/export; the C++ solver's typed problem and result summary omit provenance.
+
 **Declared contacts** reuse an IPOPT problem's horizontal contacts, vertical contacts and ladder flags. They check reach/approach, place the player on the declared plane and zero the blocked velocity component. A wall hit in a ladder sets the upward carry for the next input tick. Missing a declared contact adds a replay violation; a contact is not granted merely because the optimizer requested it. This mode supports source.startTick = 0. It validates the specified event model and does not discover other obstacles.
 
 **Static scenes** discover contacts from supplied collision boxes. They resolve Y, X and Z in Minecraft 1.8.9 order, preserve the moved bounding box between ticks, zero only blocked components, implement both step-up alternatives and the sneak edge guard, derive grounded state and check ladder occupancy from player-center X/Z and bounding-box minimum Y. Ladder caps use pre-movement occupancy; wall-triggered climb carry uses the resulting collision/occupancy. The following tick moves with that stored upward carry and its own pre-movement ladder caps.

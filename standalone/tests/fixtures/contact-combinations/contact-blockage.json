@@ -556,16 +556,10 @@
         0
       ]
     ],
-    "supportClearance": 1e-06,
     "landingPhases": [
       "pre"
     ],
     "constraints": [],
-    "passageCaps": {
-      "horizontal": 2,
-      "vertical": 2,
-      "total": 3
-    },
     "passages": [
       {
         "leg": 0,
@@ -627,7 +621,7 @@
     "sharedMovement": true,
     "verticalProfiles": [
       {
-        "airtime": 12,
+        "duration": 12,
         "landingPhase": "pre",
         "position": [
           1,
@@ -746,13 +740,16 @@
         ],
         "sourceBlock": "start@0",
         "targetBlock": "goal@1",
-        "profileKind": "contacts"
+        "profileKind": "contacts",
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": []
       }
     ]
   },
   "profiles": [
     {
-      "airtime": 12,
+      "duration": 12,
       "landingPhase": "pre",
       "position": [
         1,
@@ -871,7 +868,10 @@
       ],
       "sourceBlock": "start@0",
       "targetBlock": "goal@1",
-      "profileKind": "contacts"
+      "profileKind": "contacts",
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
     }
   ],
   "plan": {
@@ -1101,7 +1101,6 @@
       0
     ],
     "stage": "jump",
-    "passageFailures": [],
     "contacts": [
       {
         "state": 4,
@@ -1116,14 +1115,14 @@
         "axis": 2,
         "plane": -0.05149999999999999,
         "direction": -1,
-        "box": [
+        "boxes": [[
           0.8,
           0,
           -1,
           1.5,
           5,
           -0.35150001192092895
-        ]
+        ]]
       }
     ],
     "vertical": {

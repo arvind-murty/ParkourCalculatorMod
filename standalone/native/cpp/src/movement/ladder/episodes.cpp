@@ -4,179 +4,153 @@
 #include <set>
 
 #include "../../schema.hpp"
-#include "pkc/canonical.hpp"
 #include "pkc/movement/contact_profiles.hpp"
 #include "pkc/movement/ladder/choices.hpp"
 #include "pkc/movement/units.hpp"
-#include "pkc/movement/vertical_profiles.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
 namespace {
 
-bool horizontal_contact_at(const Array& contacts, std::int64_t t) {
-    return std::any_of(contacts.begin(), contacts.end(), [&](const Value& e) {
-        return as_text(at(fields(e), "axis")) != "Y" && as_int(at(fields(e), "offset")) == t;
-    });
-}
-
-Array flag_values(const std::vector<bool>& values, std::size_t count) {
-    Array out;
-    for (std::size_t t = 0; t < count; ++t) out.push_back(boolean(values.at(t)));
-    return out;
+bool horizontal_contact_at(const std::vector<ContactEvent>& contacts, std::int64_t t) {
+    return std::any_of(contacts.begin(), contacts.end(),
+                       [&](const ContactEvent& e) { return e.axis != Axis::y && e.offset == t; });
 }
 
 }  // namespace
 
-Value compose_ladder_episodes(const Value& source_top, const Value& target_top, const Value& episodes_value,
-                              const EpisodeOptions& options) {
-    std::int64_t max_inputs = integer(integer_value(options.max_inputs), "maximum inputs", 1, 200);
-    if (!is_list(episodes_value) || items(episodes_value).empty()) fail("Supply ladder episodes");
-    const Array& episodes = items(episodes_value);
+std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, const std::optional<Num>& target_top,
+                                                         const std::vector<LadderEpisode>& episodes,
+                                                         const EpisodeOptions& options) {
+    std::int64_t max_inputs = check_range(options.max_inputs, "maximum inputs", 1, 200);
+    if (episodes.empty()) fail("Supply ladder episodes");
     std::int64_t last_exit = 0;
-    for (const Value& e : episodes) last_exit = std::max(last_exit, as_int(at(fields(e), "exitState")));
-    if (is_null(target_top)) max_inputs = last_exit;
-    std::vector<bool> ladder(static_cast<std::size_t>(max_inputs + 1), false), climbing(static_cast<std::size_t>(max_inputs), false);
-    Array selected = options.contacts;
-    std::vector<std::pair<const Object*, std::vector<bool>>> templates;
+    for (const LadderEpisode& e : episodes) last_exit = std::max(last_exit, e.exit_state);
+    if (!target_top) max_inputs = last_exit;
+    const auto size = static_cast<std::size_t>(max_inputs);
+    std::vector<bool> ladder(size + 1, false), climbing(size, false);
+    std::vector<ContactEvent> selected = options.contacts;
+    std::vector<std::pair<const LadderEpisode*, std::vector<bool>>> templates;
     std::set<std::string> region_ids;
-    for (const Value& episode_value : episodes) {
-        const Object& episode = fields(episode_value);
-        const Value& exit_value = at(episode, "exitState");
-        at(episode, "column");
-        at(episode, "wall");
-        const std::int64_t e = integer(at(episode, "entryState"), "entry state", 0, max_inputs - 1);
-        const std::int64_t x = integer(exit_value, "exit state", e + 1, max_inputs);
-        const std::string id = dumps(at(fields(at(episode, "column")), "id"), false, true);
-        if (region_ids.count(id)) fail("Same-region re-entry remains outside this family");
-        region_ids.insert(id);
+    for (const LadderEpisode& episode : episodes) {
+        const std::int64_t e = check_range(episode.entry_state, "entry state", 0, max_inputs - 1);
+        const std::int64_t x = check_range(episode.exit_state, "exit state", e + 1, max_inputs);
+        if (!region_ids.insert(episode.column.id).second) fail("Same-region re-entry remains outside this family");
         if (std::any_of(ladder.begin() + e, ladder.begin() + x, [](bool v) { return v; })) fail("Ladder episodes overlap");
         std::fill(ladder.begin() + e, ladder.begin() + x, true);
-        std::vector<bool> local(static_cast<std::size_t>(max_inputs), false);
-        for (const Value& tick_value : items(at(episode, "hitInputs"))) {
-            const std::int64_t tick = integer(tick_value, "climb input", std::max<std::int64_t>(0, e - 1), x - 2);
+        std::vector<bool> local(size, false);
+        for (const std::int64_t tick_value : episode.hit_inputs) {
+            const std::int64_t tick = check_range(tick_value, "climb input", std::max<std::int64_t>(0, e - 1), x - 2);
             local[static_cast<std::size_t>(tick)] = climbing[static_cast<std::size_t>(tick)] = true;
         }
         templates.emplace_back(&episode, std::move(local));
     }
-    Array flags, vertical;
+    std::vector<bool> flags;
     for (std::int64_t t = 0; t < max_inputs; ++t)
-        flags.push_back(boolean(climbing[static_cast<std::size_t>(t)] || horizontal_contact_at(options.contacts, t)));
-    for (const Value& e : options.contacts) {
-        const Object& event = fields(e);
-        if (as_text(at(event, "axis")) != "Y") continue;
-        Object row{{"state", integer_value(as_int(at(event, "offset")) + 1)}, {"plane", at(event, "plane")},
-                   {"direction", at(event, "direction")}};
-        const Value& role = get_or_null(event, "role");
-        if (std::holds_alternative<std::string>(role.data) && as_text(role) == "step") put(row, "step", boolean(true));
-        vertical.push_back(object(std::move(row)));
+        flags.push_back(climbing[static_cast<std::size_t>(t)] || horizontal_contact_at(options.contacts, t));
+    std::vector<VerticalContact> vertical;
+    for (const ContactEvent& event : options.contacts) {
+        if (event.axis != Axis::y) continue;
+        if (!event.plane) fail("A vertical contact event needs its plane");
+        VerticalContact row;
+        row.state = event.offset + 1;
+        row.plane = *event.plane;
+        row.direction = event.direction;
+        if (event.role == ContactRole::step) row.step = true;
+        vertical.push_back(std::move(row));
     }
-    Array sneak;
-    if (!is_null(options.sneak)) {
-        const Array& given = items(options.sneak);
-        sneak.assign(given.begin(), given.begin() + std::min<std::ptrdiff_t>(max_inputs, static_cast<std::ptrdiff_t>(given.size())));
-    }
-    while (static_cast<std::int64_t>(sneak.size()) < max_inputs) sneak.push_back(boolean(false));
-    const Value velocity = is_null(options.initial_velocity) ? real(-kGravity * kYDrag) : options.initial_velocity;
-    const Value initial = object({{"position", source_top}, {"velocity", velocity}, {"onGround", boolean(options.initial_ground)}});
-    Array jump{options.jump_at_start ? real(f32(.42)) : kNull};
-    for (std::int64_t t = 1; t < max_inputs; ++t) jump.push_back(kNull);
-    const Value preview_value = trace_ladder_schedule(initial, array(flag_values(ladder, ladder.size())), array(sneak),
-                                                      array(flags), array(jump), target_top, integer_value(last_exit),
-                                                      array(vertical), kNull, true, real(.005));
-    const Object& preview = fields(preview_value);
-    const char* expected = is_null(target_top) ? "simulated" : "landed";
-    if (as_text(at(preview, "status")) != expected) return kNull;
-    const std::size_t preview_ticks = static_cast<std::size_t>(as_int(at(preview, "ticks")));
+    std::vector<bool> sneak = options.sneak.value_or(std::vector<bool>{});
+    sneak.resize(size, false);
+    const Num velocity = options.initial_velocity.value_or(flt(-kGravity * kYDrag));
+    const ScalarState initial{options.initial_ground, source_top, false, velocity};
+    std::vector<Nullable<Num>> jump(size);
+    if (options.jump_at_start && !jump.empty()) jump[0].value = flt(f32(.42));
+    TraceOptions preview_options;
+    preview_options.target_top = target_top;
+    preview_options.min_landing_state = last_exit;
+    preview_options.stop_on_landing = true;
+    const Trace preview =
+        trace_ladder_schedule(initial, ladder, sneak, flags, jump, vertical, flt(.005), preview_options);
+    const TraceStatus expected = target_top ? TraceStatus::landed : TraceStatus::simulated;
+    if (preview.status != expected) return std::nullopt;
+    const auto preview_ticks = static_cast<std::size_t>(preview.ticks);
     for (const auto& [episode, local] : templates) {
         try {
-            const Value hit = array(flag_values(local, std::min(preview_ticks, local.size())));
-            const Array climbs = climb_contacts(fields(object({{"hit", hit}, {"trace", preview_value}})), fields(at(*episode, "wall")));
-            selected.insert(selected.end(), climbs.begin(), climbs.end());
+            const std::vector<bool> hit(local.begin(), local.begin() + std::min(preview_ticks, local.size()));
+            for (ContactEvent& climb : climb_contacts(hit, preview, episode->wall))
+                selected.push_back(std::move(climb));
         } catch (const std::invalid_argument&) {
-            return kNull;
+            return std::nullopt;
         }
     }
     ContactProfileOptions profile_options;
     profile_options.max_inputs = max_inputs;
-    profile_options.ladder = flag_values(ladder, ladder.size());
+    profile_options.ladder = ladder;
     profile_options.sneak = sneak;
     profile_options.initial_velocity = velocity;
     profile_options.initial_ground = options.initial_ground;
     profile_options.jump_at_start = options.jump_at_start;
     profile_options.min_landing_state = last_exit;
-    const Value profile_value = contact_profile(source_top, target_top, selected, profile_options);
-    if (is_null(profile_value)) return kNull;
-    Object profile = fields(profile_value);
-    const std::int64_t n = as_int(at(profile, "duration"));
-    Array hits, profile_jump;
+    std::optional<Profile> profile = contact_profile(source_top, target_top, selected, profile_options);
+    if (!profile) return std::nullopt;
+    const std::int64_t n = profile->duration;
+    std::vector<bool> hits;
     for (std::int64_t t = 0; t < n; ++t)
-        hits.push_back(boolean(climbing.at(static_cast<std::size_t>(t)) || horizontal_contact_at(options.contacts, t)));
-    for (const Value& j : items(at(profile, "jump"))) profile_jump.push_back(is_truthy(j) ? real(f32(.42)) : kNull);
-    const Value trace_value = trace_ladder_schedule(initial, at(profile, "ladderTicks"), at(profile, "sneak"), array(hits),
-                                                    array(profile_jump), kNull, integer_value(0), at(profile, "contacts"),
-                                                    kNull, true, real(.005));
-    const Object& trace = fields(trace_value);
-    const Array& position = items(at(trace, "position"));
-    Array events;
-    for (const auto& [episode_ptr, local] : templates) {
-        const Object& episode = *episode_ptr;
-        const std::int64_t e = as_int(at(episode, "entryState")), x = as_int(at(episode, "exitState"));
-        const Object& column = fields(at(episode, "column"));
-        Array inside;
-        for (std::int64_t t = 0; t <= n; ++t) inside.push_back(boolean(e <= t && t < x));
-        const double min_y = num(at(column, "minY")).value, max_y = num(at(column, "maxY")).value;
-        for (std::size_t t = 0; t < std::min(position.size(), inside.size()); ++t) {
-            const double y = num(position[t]).value;
-            if (is_truthy(inside[t]) && !(min_y <= y && y < max_y)) return kNull;
+        hits.push_back(climbing.at(static_cast<std::size_t>(t)) || horizontal_contact_at(options.contacts, t));
+    TraceOptions landing;
+    landing.stop_on_landing = true;
+    Trace trace = trace_ladder_schedule(initial, profile->ladder_ticks, profile->sneak, hits,
+                                        jump_impulses(profile->jump), profile->contacts, flt(.005), landing);
+    std::vector<LadderEvent> events;
+    for (const auto& [episode, local] : templates) {
+        const std::int64_t e = episode->entry_state, x = episode->exit_state;
+        std::vector<bool> inside;
+        for (std::int64_t t = 0; t <= n; ++t) inside.push_back(e <= t && t < x);
+        const double min_y = static_cast<double>(episode->column.min_y);
+        const double max_y = static_cast<double>(episode->column.max_y);
+        for (std::size_t t = 0; t < std::min(trace.position.size(), inside.size()); ++t) {
+            const double y = trace.position[t].value;
+            if (inside[t] && !(min_y <= y && y < max_y)) return std::nullopt;
         }
-        const Value* kind_value = get(episode, "exitKind");
-        const std::string kind = kind_value ? as_text(*kind_value) : "side";
-        if (!exit_matches(kind, num(position.at(static_cast<std::size_t>(x))).value, column)) return kNull;
-        const Object& entry_face = fields(at(episode, "entryFace"));
-        Object s{{"ticks", integer_value(n)},
-                 {"entryState", integer_value(e)},
-                 {"exitState", integer_value(x)},
-                 {"exitKind", text(kind)},
-                 {"entryFamily", at(entry_face, "family")},
-                 {"entryChannel", at(entry_face, "channel")},
-                 {"entryDelay", integer_value(0)},
-                 {"hit", array(flag_values(local, std::min(static_cast<std::size_t>(n), local.size())))},
-                 {"sneak", at(profile, "sneak")},
-                 {"ladderTicks", array(inside)},
-                 {"trace", trace_value},
-                 {"postExitTicks", integer_value(n - x)},
-                 {"firstClampedInput", integer_value(e)},
-                 {"exitInput", integer_value(x - 1)},
-                 {"lastClimbEligibleInput", integer_value(x - 2)},
-                 {"contactEvents", array({})}};
-        if (const Value* window = get(episode, "climbWindow"); window && !is_null(*window)) put(s, "climbWindow", *window);
-        if (const Value* units = get(episode, "generatedUnits")) put(s, "generatedUnits", *units);
+        const LadderExitKind kind = episode->exit_kind.value_or(LadderExitKind::side);
+        if (!exit_matches(kind, trace.position.at(static_cast<std::size_t>(x)).value, min_y, max_y))
+            return std::nullopt;
+        LadderSchedule s;
+        s.ticks = n;
+        s.entry_state = e;
+        s.exit_state = x;
+        s.exit_kind = kind;
+        s.entry_family = episode->entry_face.family.value();
+        s.entry_channel = episode->entry_face.channel.value();
+        s.entry_delay = 0;
+        s.hit.assign(local.begin(), local.begin() + std::min(static_cast<std::size_t>(n), local.size()));
+        s.sneak = profile->sneak;
+        s.ladder_ticks = inside;
+        s.trace = trace;
+        s.post_exit_ticks = n - x;
+        s.first_clamped_input = e;
+        s.exit_input = x - 1;
+        s.last_climb_eligible_input.value = x - 2;
+        if (episode->climb_window) s.climb_window = Nullable<ClimbWindow>{episode->climb_window};
+        s.generated_units = episode->generated_units;
         try {
-            climb_contacts(s, fields(at(episode, "wall")));
+            climb_contacts(s.hit, s.trace, episode->wall);
         } catch (const std::invalid_argument&) {
-            return kNull;
+            return std::nullopt;
         }
-        events.push_back(object({{"schedule", object(std::move(s))},
-                                 {"column", at(episode, "column")},
-                                 {"wall", at(episode, "wall")},
-                                 {"entryFace", at(episode, "entryFace")},
-                                 {"exitFace", at(episode, "exitFace")}}));
+        events.push_back({std::nullopt, std::move(s), episode->column, episode->wall, episode->entry_face,
+                          episode->exit_face});
     }
-    put(profile, "contactEvents", array(options.contacts));
-    Array units;
+    profile->contact_events = options.contacts;
+    std::vector<MovementUnit> units;
     try {
         units = movement_program(n, events);
     } catch (const std::invalid_argument&) {
-        return kNull;
+        return std::nullopt;
     }
-    put(profile, "movementUnits", array(units));
-    return object({{"profile", object(std::move(profile))},
-                   {"ladderEvents", array(events)},
-                   {"trace", trace_value},
-                   {"movementUnits", array(units)},
-                   {"terminal", text(is_null(target_top) ? "airborne" : "landed")},
-                   {"episodes", episodes_value}});
+    profile->generated_units = units;
+    return LadderComposition{std::move(*profile), std::move(events), std::move(trace), std::move(units),
+                             target_top ? LadderTerminal::landed : LadderTerminal::airborne, episodes};
 }
 
 }  // namespace pkc

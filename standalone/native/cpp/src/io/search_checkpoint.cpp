@@ -6,7 +6,10 @@
 #include <stdexcept>
 
 #include "../value_ops.hpp"
+#include "../codec.hpp"
+#include "../search/application_records.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/search/dfs_state.hpp"
 
 namespace pkc {
 namespace {
@@ -22,9 +25,9 @@ const Value& at_path(const Value& root, const Array& path) {
     return *node;
 }
 
-Array joined(const Array& head, const Array& tail) {
+Array joined(const Array& head, const CheckpointPath& tail) {
     Array out = head;
-    out.insert(out.end(), tail.begin(), tail.end());
+    for (const CheckpointPathStep& part : tail) out.push_back(codec::encode(part));
     return out;
 }
 
@@ -41,13 +44,33 @@ struct Timer {
 
 }  // namespace
 
-SearchSaver::SearchSaver(std::shared_ptr<CheckpointStore> store, Value metadata, Value outer,
+Snapshot encode_search_snapshot(const DfsState& state, RepairTargets repair) {
+    return std::make_shared<const DfsSnapshot>(DfsSnapshot{to_value(state), std::move(repair)});
+}
+
+EventSearchSnapshot encode_event_search_snapshot(const EventSearchState& state) {
+    const Nullable<DfsState> omitted;
+    codec::FieldCount count;
+    codec::describe_event_search_state(state, count, omitted);
+    codec::Writer writer(count.count);
+    codec::describe_event_search_state(state, writer, omitted);
+    return {writer.done()};
+}
+
+SearchSaver::SearchSaver(std::shared_ptr<CheckpointStore> store, Value metadata, EventSearchSnapshot outer,
                          std::vector<std::string> windows)
     : store_(std::move(store)),
       metadata_(std::move(metadata)),
-      outer_(std::move(outer)),
+      outer_(std::move(outer.state)),
       windows_(std::move(windows)) {
     dfs_path_ = is_null(outer_) ? Array{text("searchState")} : Array{text("searchState"), text("dfs")};
+}
+
+SearchSaverFactory search_saver_factory(std::shared_ptr<CheckpointStore> store, Value metadata) {
+    return [store = std::move(store), metadata = std::move(metadata)](EventSearchSnapshot outer,
+                                                                    std::vector<std::string> windows) {
+        return std::make_shared<SearchSaver>(store, metadata, std::move(outer), std::move(windows));
+    };
 }
 
 void SearchSaver::store_windows(const Value& dfs) {
@@ -86,7 +109,9 @@ std::string SearchSaver::document(CheckpointEncoder& e,
     return e.entries(saved);
 }
 
-void SearchSaver::save(const Value& state, const RepairTargets& repair) {
+void SearchSaver::save(const DfsSnapshot& snapshot) {
+    const Value& state = snapshot.state;
+    const RepairTargets& repair = snapshot.repair;
     Timer timer{seconds, max_seconds};
     ++saves;
     store_windows(state);
@@ -99,10 +124,10 @@ void SearchSaver::save(const Value& state, const RepairTargets& repair) {
     token_ = repair.token;
     paths_.clear();
     extra_.clear();
-    for (const Array& path : repair.program) paths_.push_back(joined(dfs_path_, path));
+    for (const CheckpointPath& path : repair.program) paths_.push_back(joined(dfs_path_, path));
     for (const auto& paths : repair.targets) {
         std::vector<Array> full;
-        for (const Array& path : paths) full.push_back(joined(dfs_path_, path));
+        for (const CheckpointPath& path : paths) full.push_back(joined(dfs_path_, path));
         extra_.push_back(std::move(full));
     }
 }
@@ -133,9 +158,11 @@ void SearchSaver::finish(const Value& result, const Value& validation) {
     store_->compact();
 }
 
-void SearchSaver::progress(const Value& state, const RepairTargets& repair) {
+void SearchSaver::progress(const DfsSnapshot& snapshot) {
+    const Value& state = snapshot.state;
+    const RepairTargets& repair = snapshot.repair;
     if (!base_ || !repair.patch || repair.token != token_) {
-        save(state, repair);
+        save(snapshot);
         return;
     }
     Timer timer{seconds, max_seconds};

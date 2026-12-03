@@ -8,7 +8,6 @@
 
 #include "../schema.hpp"
 #include "../value_ops.hpp"
-#include "pkc/canonical.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/vertical.hpp"
 
@@ -35,22 +34,21 @@ const Value& component(const Value& state, std::string_view key, std::size_t axi
 
 }  // namespace
 
-Value attach_capture(const Value& request, const Value& capture, std::optional<std::int64_t> start_tick) {
+Problem attach_capture(const Value& request, const Value& capture, std::optional<std::int64_t> start_tick) {
     const Value* version = is_object(capture) ? get(fields(capture), "mcVersion") : nullptr;
     if (!version || !std::holds_alternative<std::string>(version->data) || as_text(*version).rfind("1.8.", 0) != 0)
         fail("Captured ladder physics currently requires Minecraft 1.8.x");
     const Object& recorded = fields(capture);
-    Object result = fields(prepare_problem(request));
-    const std::int64_t n = as_int(at(result, "ticks"));
-    const Value* source = get(result, "source");
+    const Value* source = get(fields(request), "source");
     if (source && !is_object(*source)) fail("Captured state attachment requires object source metadata");
-    Object metadata = source ? fields(*source) : Object{};
     Value start_value = integer_value(0);
     if (start_tick) {
         start_value = integer_value(*start_tick);
-    } else if (const Value* recorded_start = get(metadata, "startTick")) {
-        start_value = *recorded_start;
+    } else if (source) {
+        if (const Value* recorded_start = get(fields(*source), "startTick")) start_value = *recorded_start;
     }
+    Object result = fields(to_value(prepare_problem(request)));
+    const std::int64_t n = as_int(at(result, "ticks"));
     const Value* states_value = get(recorded, "debug");
     const Value* rows_value = get(recorded, "rows");
     const Value empty = array({});
@@ -91,12 +89,10 @@ Value attach_capture(const Value& request, const Value& capture, std::optional<s
             std::fabs(num(velocity[axis]).value - num(component(initial, "vel", source_axis)).value) > kTolerance)
             fail("Capture and compiled initial position/velocity disagree");
     }
-    std::vector<std::int64_t> climbs;
     std::set<Cell> cells;
     for (std::int64_t t = 0; t < count(states); ++t) {
         if (is_truthy(get_or_null(fields(states[t]), "wallCollision")) &&
             std::fabs(num(component(states[t], "vel", 1)).value - kClimbCarry) <= 1e-9) {
-            climbs.push_back(t);
             cells.insert(cell(states[t]));
         }
     }
@@ -122,14 +118,13 @@ Value attach_capture(const Value& request, const Value& capture, std::optional<s
         }
     }
     std::vector<bool> ladder;
-    Array ladder_ticks, reference_position, reference_velocity, recorded_collision;
+    Array ladder_ticks, reference_position, reference_velocity;
     for (std::int64_t t = 0; t <= n; ++t) {
         const Value& state = states[start + t];
         ladder.push_back(cells.count(cell(state)) || explicit_ticks.count(start + t));
         ladder_ticks.push_back(boolean(ladder.back()));
         reference_position.push_back(component(state, "pos", 1));
         reference_velocity.push_back(component(state, "vel", 1));
-        recorded_collision.push_back(boolean(flag(fields(state), "wallCollision")));
     }
     const Object& first = fields(initial);
     Object config{{"profile", text("minecraft-1.8.9")},
@@ -159,7 +154,10 @@ Value attach_capture(const Value& request, const Value& capture, std::optional<s
         sneak.push_back(boolean(contains(keys, text("SNEAK"))));
         put(config, "jumpVelocity", array(jumps));
         put(config, "sneak", array(sneak));
-        const double raw = num(vertical_move(config, t, component(states[start + t], "vel", 1), ladder[t])).value;
+        const Nullable<Num> impulse = is_null(jumps.back()) ? Nullable<Num>{} : Nullable<Num>{num(jumps.back())};
+        const double raw = vertical_move(num(at(config, "threshold")), impulse, is_truthy(sneak.back()),
+                                         num(component(states[start + t], "vel", 1)), ladder[t])
+                               .value;
         const double actual = num(component(states[start + t + 1], "pos", 1)).value -
                               num(component(states[start + t], "pos", 1)).value;
         if (std::fabs(raw - actual) > kTolerance) {
@@ -178,20 +176,6 @@ Value attach_capture(const Value& request, const Value& capture, std::optional<s
     }
     put(result, "ladderTicks", array(ladder_ticks));
     put(result, "vertical", object(config));
-    Array climb_states, known_cells;
-    for (const std::int64_t t : climbs)
-        if (start <= t && t <= start + n) climb_states.push_back(integer_value(t));
-    for (const Cell& c : cells)
-        known_cells.push_back(array({integer_value(c[0]), integer_value(c[1]), integer_value(c[2])}));
-    put(metadata, "ladderCapture",
-        object({{"method", text("recorded climb carry and climb-proven voxel membership")},
-                {"climbStates", array(climb_states)},
-                {"knownClimbableCells", array(known_cells)},
-                {"recordedHorizontalCollision", array(recorded_collision)},
-                {"prescribedVerticalContacts", integer_value(static_cast<std::int64_t>(contacts.size()))},
-                {"captureDataSha256", text(sha256_hex(dumps(capture, true, true)))},
-                {"model", text("prescribed ladder, horizontal and vertical contacts; fixed recorded Y reference")}}));
-    put(result, "source", object(std::move(metadata)));
     return prepare_problem(object(std::move(result)));
 }
 

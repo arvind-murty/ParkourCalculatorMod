@@ -11,10 +11,10 @@ Trace replay(const ScalarState& initial, std::int64_t ticks, bool jumping, const
              const std::vector<ContactEvent>& finite, const Num& threshold) {
     std::vector<bool> hit(ticks, false), jump(ticks, false);
     for (const auto& c : finite)
-        if (c.axis != "Y" && c.offset >= 0 && c.offset < ticks) hit[c.offset] = true;
+        if (c.axis != Axis::y && c.offset >= 0 && c.offset < ticks) hit[c.offset] = true;
     if (ticks) jump[0] = jumping;
-    return trace_ladder_schedule(initial, std::vector<bool>(ticks + 1, false), std::vector<bool>(ticks, false), hit, jump,
-                                 vertical, threshold);
+    return trace_ladder_schedule(initial, std::vector<bool>(ticks + 1, false), std::vector<bool>(ticks, false), hit,
+                                 jump_impulses(jump), vertical, threshold);
 }
 
 std::optional<std::int64_t> first_descent(const Trace& trace, double top) {
@@ -55,7 +55,7 @@ std::vector<Approach> approaches(const GenerationContext& context) {
     std::vector<Approach> out;
     for (bool jumping : initial.on_ground ? std::vector<bool>{true, false} : std::vector<bool>{false}) {
         Trace trace = replay(initial, horizon, jumping, {}, {}, context.threshold);
-        if (trace.status != "invalid") out.push_back({jumping, std::move(trace)});
+        if (trace.status != TraceStatus::invalid) out.push_back({jumping, std::move(trace)});
     }
     return out;
 }
@@ -67,19 +67,19 @@ std::vector<Approach> choice_approaches(const GenerationContext& context) {
     return out;
 }
 
-std::optional<MovementChoice> event_choice(const GenerationContext& context, const std::string& kind,
+std::optional<MovementChoice> event_choice(const GenerationContext& context, MovementType kind,
                                            const ScalarState& initial, std::int64_t duration, bool jumping,
                                            ChoiceParts parts) {
     Trace trace = replay(initial, duration, jumping, parts.vertical, parts.finite, context.threshold);
-    if (trace.status == "invalid") return std::nullopt;
+    if (trace.status == TraceStatus::invalid) return std::nullopt;
     return movement_choice(kind, initial, trace, std::move(parts.finite), std::move(parts.cases),
                            std::move(parts.constraints), std::move(parts.support), parts.landing_phase,
                            std::move(parts.region_choices));
 }
 
-std::optional<MovementChoice> named_choice(const GenerationContext& context, const std::string& kind,
+std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,
                                            const ScalarState& initial, CaseEvent event, bool jumping,
-                                           std::vector<PositionConstraint> constraints,
+                                           std::vector<ConstraintRow> constraints,
                                            std::vector<ContactEvent> finite, std::optional<std::string> support,
                                            std::vector<RegionChoice> region_choices) {
     event.type = kind;

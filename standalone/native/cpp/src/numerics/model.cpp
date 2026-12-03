@@ -1,4 +1,5 @@
-// Continuous request checks. prepare fills missing defaults at the end of each object, so key order is stable.
+// Continuous request checks and the problem's JSON form.
+// prepare fills missing defaults at the end of each object, then decodes strictly.
 #include "pkc/numerics/model.hpp"
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
+#include "records.hpp"
 
 namespace pkc {
 namespace {
@@ -24,8 +26,8 @@ bool is_one_of(const Value& value, std::initializer_list<const char*> options) {
 // The text of a value for an error message.
 std::string message_text(const Value& value) {
     if (auto* s = std::get_if<std::string>(&value.data)) return *s;
-    if (is_null(value)) return "None";
-    if (auto* b = std::get_if<bool>(&value.data)) return *b ? "True" : "False";
+    if (is_null(value)) return "null";
+    if (auto* b = std::get_if<bool>(&value.data)) return *b ? "true" : "false";
     if (auto* i = std::get_if<std::int64_t>(&value.data)) return std::to_string(*i);
     if (auto* d = std::get_if<double>(&value.data)) return float_text(*d);
     return dumps(value, false, false);
@@ -100,11 +102,12 @@ Value check_vertical(const Value& config_value, std::int64_t n) {
 
 }  // namespace
 
-Value prepare_problem(const Value& request) {
+Problem prepare_problem(const Value& request) {
     if (!is_object(request) || !is_int(get_or_null(fields(request), "version")) ||
         as_int(at(fields(request), "version")) != 1)
         fail("Expected a version 1 continuous problem");
     Object problem = fields(request);
+    erase(problem, "source");  // Replay settings are resolved at import; provenance is not solver state.
     const std::int64_t n = integer(get_or_null(problem, "ticks"), "ticks", 1, 100000);
     const auto ticks = static_cast<std::size_t>(n);
     for (const auto& [key, length] : std::initializer_list<std::pair<const char*, std::size_t>>{
@@ -257,14 +260,19 @@ Value prepare_problem(const Value& request) {
     }
     Value prepared = object(std::move(problem));
     canonical_json(prepared);  // throws on NaN or infinity
-    return prepared;
+    return codec::from_value<Problem>(prepared, "problem");
 }
 
-std::string fingerprint(const Value& problem) {
+Model model_from_value(const Value& value) { return codec::from_value<Model>(value, "model"); }
+Value to_value(const Model& model) { return codec::encode(model); }
+Value to_value(const Problem& problem) { return codec::encode(problem); }
+
+std::string fingerprint(const Problem& problem) {
+    const Value encoded = to_value(problem);
     Object physical;
-    for (const auto& [key, value] : fields(problem))
+    for (const auto& [key, value] : fields(encoded))
         if (key != "seconds" && key != "yaw" && key != "fallbackYaw" && key != "stopOnFeasible" &&
-            key != "objectiveMode" && key != "source" && key != "maxIterations" && key != "warmYaw")
+            key != "objectiveMode" && key != "maxIterations" && key != "warmYaw")
             physical.emplace_back(key, value);
     return sha256_hex(dumps(object(std::move(physical)), true, true));
 }

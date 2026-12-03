@@ -2,167 +2,115 @@
 // alternatives it asks. Proofs keep integer and real kinds (canonical digests tell 1 from 1.0), which reach their digests.
 #include "pkc/screen.hpp"
 
-
 #include <algorithm>
 #include <array>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "pkc/canonical.hpp"
 #include "pkc/envelopes.hpp"
+#include "pkc/numerics/builders.hpp"
 #include "pkc/scene/geometry.hpp"
+#include "envelope_records.hpp"
+#include "numerics/records.hpp"
+#include "screen_records.hpp"
 #include "value_ops.hpp"
 
 namespace pkc {
-namespace {
 
-Value box_value(const Box& box) {
-    Array out;
-    for (const Num& n : box) out.push_back(value(n));
-    return array(std::move(out));
+Model analysis_model(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal) {
+    const Plan& plan = prepared.plan;
+    Model model = plan_model(prepared.route, plan, coefficients, prepared.route.initial);
+    if (open_terminal)
+        model.walls.erase(std::remove_if(model.walls.begin(), model.walls.end(),
+                                         [](const ConstraintRow& row) {
+                                             return row.name && row.name->rfind("landing:1:", 0) == 0;
+                                         }),
+                          model.walls.end());
+    model.vertical = prepared.vertical.vertical;
+    model.ladder_ticks = plan.ladder_ticks.value_or(std::vector<bool>(plan.ticks + 1, false));
+    return model;
 }
 
-// interaction_reachability(envelopes, {alternatives: [{regions: [region]}]}) for one
-// non-interior region, as query_interaction asks it.
-Value region_check(const Value& envelopes, const std::array<Num, 6>& box, std::int64_t tick, const char* phase) {
-    Array bounds;
-    for (const Num& n : box) bounds.push_back(value(n));
-    Value region = object({{"tick", integer_value(tick)}, {"phase", text(phase)}, {"bounds", array(std::move(bounds))},
-                           {"interior", boolean(false)}});
-    return interaction_reachability(envelopes, object({{"alternatives", array({object({{"regions", array({region})}})})}}));
-}
-
-// query_interaction for a required_contact request on one box at one tick.
-Value required_contact(const Value& envelopes_value, const std::string& context_key, const Box& box, std::int64_t tick) {
-    const Object& envelopes = fields(envelopes_value);
-    const char* phases[3] = {"Y", "X", "Z"};
-    Array windows;
-    for (const char* p : phases) windows.push_back(object({{"tick", integer_value(tick)}, {"phase", text(p)}}));
-    Value request = object({{"box", box_value(box)}, {"role", text("required_contact")},
-                            {"windows", array(windows)}, {"interior", boolean(false)}});
-    std::string id = digest(object({{"policy", integer_value(kProofPolicy)}, {"context", text(context_key)},
-                                    {"request", request}}));
-    std::size_t count = items(at(envelopes, "phases")).size();
-    auto expanded = expanded_box(box);
-    Array checked_phases;
-    bool absent = true;
-    for (int k = 0; k < 3; ++k) {
-        Object entry;
-        if (tick >= static_cast<std::int64_t>(count)) {
-            entry = {{"tick", integer_value(tick)}, {"phase", text(phases[k])}, {"ruledOut", boolean(false)},
-                     {"reason", text("window_outside_context")}};
-        } else {
-            entry = fields(region_check(envelopes_value, expanded, tick, phases[k]));  // the check extended by the window
-            put(entry, "tick", integer_value(tick));
-            put(entry, "phase", text(phases[k]));
-        }
-        absent = absent && std::get<bool>(at(entry, "ruledOut").data);
-        checked_phases.push_back(object(std::move(entry)));
-    }
-    return object({{"policy", integer_value(kProofPolicy)}, {"id", text(id)}, {"context", text(context_key)},
-                   {"role", text("required_contact")}, {"ruledOut", boolean(absent)},
-                   {"status", text(absent ? "absent" : "not_ruled_out")},
-                   {"reason", text(absent ? "all_scoped_phases_excluded" : "interaction_retained")},
-                   {"phases", array(std::move(checked_phases))}, {"owner", kNull}, {"interior", boolean(false)},
-                   {"invalidation", text("exact_context_only")}});
-}
-
-}  // namespace
-
-Value coefficient_request(const Value& prepared) {
-    const Object& route = fields(at(fields(prepared), "route"));
-    const Object& plan = fields(at(fields(prepared), "plan"));
-    Object message = {{"grounded", at(plan, "grounded")}, {"jump", at(plan, "jump")}, {"inputs", at(route, "inputs")}};
-    if (is_truthy(get_or_null(route, "sharedMovement"))) {
-        message.emplace_back("sharedMovement", boolean(true));
-        const Value* contacts = get(plan, "sceneContacts");
-        message.emplace_back("contacts", contacts ? *contacts : array({}));
-        for (const char* key : {"sneak", "ladderTicks", "vertical"})
-            if (const Value* v = get(plan, key)) message.emplace_back(key, *v);
-    }
-    return object(std::move(message));
-}
-
-Value analysis_model(const Value& prepared, const Value& coefficient, bool open_terminal) {
-    const Object& result = fields(prepared);
-    const Object& route = fields(at(result, "route"));
-    const Object& plan = fields(at(result, "plan"));
-    const Object& vertical = fields(at(result, "vertical"));
-    Array rows;
-    for (const auto& row : items(at(plan, "walls"))) {
-        const Value& name = get_or_null(fields(row), "name");
-        bool landing = !is_null(name) && as_text(name).rfind("landing:1:", 0) == 0;
-        if (!open_terminal || !landing) rows.push_back(row);
-    }
-    const Object& initial = fields(at(route, "initial"));
-    auto horizontal = [&](const char* field) {
-        const Array& v = items(at(initial, field));
-        return array({v.at(0), v.at(2)});
-    };
-    std::int64_t ticks = std::get<std::int64_t>(at(plan, "ticks").data);
-    Value ladder;
-    if (const Value* listed = get(plan, "ladderTicks")) {
-        ladder = *listed;
-    } else {
-        Array flags(ticks + 1, boolean(false));
-        ladder = array(std::move(flags));
-    }
-    Object model = fields(coefficient);  // the coefficients extended by ticks and the rest
-    put(model, "ticks", integer_value(ticks));
-    put(model, "walls", array(std::move(rows)));
-    put(model, "contacts", at(plan, "contacts"));
-    put(model, "position", horizontal("position"));
-    put(model, "velocity", horizontal("velocity"));
-    const Value* threshold = get(route, "physicsThreshold");
-    put(model, "threshold", threshold ? *threshold : real(.005));
-    put(model, "vertical", at(vertical, "vertical"));
-    put(model, "ladderTicks", ladder);
-    return object(std::move(model));
-}
-
-GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient, bool open_terminal,
+GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal,
                               std::optional<std::int64_t> parent_ticks, std::string key) {
-    GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficient, open_terminal), kNull, coefficient,
-                          at(fields(at(fields(prepared), "vertical")), "y")};
-    Object envelopes = fields(reachable_envelopes(analysis.model, analysis.y, parent_ticks));
-    envelopes.emplace_back("modelKey", text(digest(coefficient)));
-    analysis.envelopes = object(std::move(envelopes));
+    GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficients, open_terminal), {}, coefficients,
+                          prepared.vertical.y};
+    analysis.envelopes = reachable_envelopes(analysis.model, analysis.y, parent_ticks);
+    analysis.envelopes.model_key = digest(codec::encode(coefficients));
     return analysis;
 }
 
-Value required_proof(const GateAnalysis& analysis, const Program& program) {
-    const Object& envelopes = fields(analysis.envelopes);
-    const Value& contradiction = get_or_null(envelopes, "contradiction");
-    if (is_truthy(contradiction)) {
-        Object proof = {{"ruledOut", boolean(true)}};
-        for (const auto& field : fields(contradiction)) proof.push_back(field);
-        return object({{"reason", text("required_interaction_unreachable")},
-                       {"input", get_or_null(fields(contradiction), "state")},
-                       {"proof", object(std::move(proof))}});
-    }
-    auto check = [&](const std::vector<Box>& boxes, std::int64_t tick) -> Value {
-        Value first = kNull;
-        for (const Box& box : boxes) {
-            Value proof = required_contact(analysis.envelopes, analysis.key, box, tick);
-            if (is_null(first)) first = proof;
-            if (std::get<std::string>(at(fields(proof), "status").data) != "absent") return kNull;
+InteractionProof query_interaction(const InteractionQuery& query, const Envelopes& envelopes,
+                                   const std::string& context) {
+    for (const InteractionWindow& w : query.windows)
+        if (w.tick < 0 || w.phase == MovementPhase::state)
+            throw std::invalid_argument("Interaction windows require nonnegative ticks and Y/X/Z phases");
+    InteractionProof proof;
+    proof.policy = kProofPolicy;
+    proof.context = context;
+    proof.id = digest(object({{"policy", integer_value(kProofPolicy)},
+                              {"context", text(proof.context)},
+                              {"request", codec::encode(query)}}));
+    proof.role = query.role;
+    proof.interior = query.interior.value_or(query.role == InteractionRole::unwanted_contact);
+    proof.owner = {query.owner};
+    InteractionStatus status = InteractionStatus::unknown;
+    std::string reason = "unknown_motion_family";
+    if (!query.windows.empty()) {
+        const Box expanded = expanded_box(query.box);
+        bool all = true;
+        for (const InteractionWindow& w : query.windows) {
+            ReachVerdict checked;
+            checked.reason = "window_outside_context";
+            if (w.tick < static_cast<std::int64_t>(envelopes.phases.size()))
+                checked = interaction_reachability(envelopes,
+                                                   phase_alternatives(w.tick, expanded, {w.phase}, proof.interior));
+            checked.tick = w.tick;
+            checked.phase = w.phase;
+            all = all && checked.ruled_out;
+            proof.phases.push_back(std::move(checked));
         }
-        Array listed;
-        for (const Box& box : boxes) listed.push_back(box_value(box));
-        return object({{"reason", text("required_interaction_unreachable")}, {"input", integer_value(tick)},
-                       {"boxes", array(std::move(listed))}, {"proof", first}});
+        status = all ? InteractionStatus::absent : InteractionStatus::not_ruled_out;
+        reason = all ? "all_scoped_phases_excluded" : "interaction_retained";
+    }
+    proof.ruled_out = status == InteractionStatus::absent;
+    proof.status = status;
+    proof.reason = reason;
+    return proof;
+}
+
+std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program) {
+    if (const std::optional<ReachContradiction>& contradiction = analysis.envelopes.contradiction.value) {
+        ProgramProof out;
+        out.reason = "required_interaction_unreachable";
+        out.input = contradiction->state;
+        out.proof = contradiction_verdict(*contradiction);
+        return out;
+    }
+    auto check = [&](const std::vector<Box>& boxes, std::int64_t tick) -> std::optional<ProgramProof> {
+        ProgramProof out;
+        out.reason = "required_interaction_unreachable";
+        out.input = tick;
+        out.boxes = boxes;
+        for (const Box& box : boxes) {
+            const InteractionQuery query{box, InteractionRole::required_contact, false, std::nullopt,
+                                         {{tick, MovementPhase::y}, {tick, MovementPhase::x}, {tick, MovementPhase::z}}};
+            InteractionProof proof = query_interaction(query, analysis.envelopes, analysis.key);
+            if (proof.status != InteractionStatus::absent) return std::nullopt;
+            if (!out.proof) out.proof = std::move(proof);
+        }
+        return out;
     };
     for (const auto& event : program.profile.contact_events) {
         if (!event.boxes) continue;
-        Value proof = check(*event.boxes, event.offset);
-        if (!is_null(proof)) return proof;
+        if (auto proof = check(*event.boxes, event.offset)) return proof;
     }
-    for (const auto& event : program.profile.case_events) {
-        Value proof = check(event.boxes, event.input);
-        if (!is_null(proof)) return proof;
-    }
-    return kNull;
+    for (const auto& event : program.profile.case_events)
+        if (auto proof = check(event.boxes, event.input)) return proof;
+    return std::nullopt;
 }
 
 }  // namespace pkc

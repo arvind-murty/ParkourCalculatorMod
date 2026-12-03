@@ -1,41 +1,62 @@
-// Ladder climb contacts and the ladder movement choices, on JSON values.
+// Ladder climb contacts and the ladder movement choices.
 #pragma once
 
 #include <cstdint>
 #include <functional>
 #include <map>
-#include <memory>
+#include <optional>
 #include <string>
+#include <vector>
 
 #include "pkc/movement/contacts.hpp"
+#include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-// climb_contacts(schedule, wall); std::invalid_argument('Climb hit has no finite face').
-Array climb_contacts(const Object& schedule, const Object& wall);
-// with_contacts(schedule, extra, column, wall, target_top, max_inputs=...): null when the contacts do not compose.
-Value with_contacts(const Value& schedule, const Array& extra, const Object& column, const Object& wall,
-                    const Value& target_top, std::int64_t max_inputs);
-// The movement choice of a ladder event from input `start`, or null for an invalid trace.
-Value ladder_event_choice(const Value& event, std::int64_t start = 0);
+// The wall contacts of each climb hit, on the wall part its height touches; a hit with none throws
+// std::invalid_argument("Climb hit has no finite face").
+std::vector<ContactEvent> climb_contacts(const std::vector<bool>& hit, const Trace& trace, const ClimbWall& wall);
+// The schedule regenerated with `extra` contacts added to its own and its climb's, landing on `target_top` (or
+// finishing in the air at its exit without one): none when nothing is added or the contacts do not compose.
+std::optional<LadderSchedule> with_contacts(const LadderSchedule& schedule, const std::vector<ContactEvent>& extra,
+                                            const LadderRegion& column, const ClimbWall& wall,
+                                            const std::optional<Num>& target_top, std::int64_t max_inputs);
+// The movement choice of a ladder event from input `start`, or none for an invalid trace.
+std::optional<MovementChoice> ladder_event_choice(const LadderEvent& event, std::int64_t start = 0);
 
-// A ladder generator context's pool cache: one schedule pool per region, wall, inside and
-// jump.
+// A ladder pool: the schedules generated for one region, wall, inside flag and jump, the run, and the mixed contact
+// pool (its schedules joined to the pool's) when contact variants were proposed.
+struct LadderPool {
+    std::vector<LadderSchedule> schedules;
+    GenerationRun run;
+    std::optional<MixedSchedulePool> mixed;
+};
+// A ladder generator context's pool cache, by region, wall, inside and jump.
 struct LadderPools {
-    std::map<std::string, Value> by_key;
+    std::map<std::string, LadderPool> by_key;
+};
+// The generation record of a new pool: its region, run and mixed contact pool.
+struct LadderPoolRecord {
+    std::string region;
+    GenerationRun run;
+    std::optional<MixedSchedulePool> mixed;
 };
 
 struct LadderContext {
-    Value scene, program, state;  // `program` or `state` (scalar), the other null
+    const Scene* scene = nullptr;
+    // The boundary of `program`, else `state`.
+    std::optional<Program> program;
+    ScalarState state;
     std::optional<std::int64_t> max_inputs, max_entry_inputs;
-    Object ladder_request;
-    std::function<bool(const Value& region)> region_allowed;
+    std::function<bool(const LadderRegion& region)> region_allowed;
     std::function<void()> check_budget;
     ContactStops stops;  // deadline, cancel event and box_allowed
 };
 
 // The ladder choices of `kind`, filling the context's ladder `pools` and appending to its generation `records`.
-Array ladder_choices(const LadderContext& context, const std::string& kind, LadderPools& pools, Array& records);
+std::vector<MovementChoice> ladder_choices(const LadderContext& context, MovementType kind, LadderPools& pools,
+                                           std::vector<LadderPoolRecord>& records);
 
 }  // namespace pkc
