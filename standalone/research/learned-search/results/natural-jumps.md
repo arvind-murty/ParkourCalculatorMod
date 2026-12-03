@@ -148,3 +148,17 @@ unmatched.
   route takes next fits at least as well as every jump offered at that tick.
 - **p3a1 i11-oracle:** the b1 hops at ticks 0 to 3 score 0.43, 0.36, 0.30, 0.23; the b1 -> b4 jump at tick 4 scores
   0.19 (aimed at b5's point; b4 is a turnaround); the b4 -> b5 jump at tick 53, 0.06 short, scores 0.98.
+
+### The 355 taken jumps with fit below 0.4
+
+`low_fit.py` (`low_fit.jsonl`, `low_fit.txt`) in `runs/learned-search/natural/fit2/`. Every one lands on a block the
+frame's anchor guide point does not point at: the angle between the aim at that point and the take-off-to-landing
+line is 30 degrees or more for 347 (90 or more for 195), and none of the 148 jumps onto another block lands on the
+frame's anchor.
+
+- 207 are hops back onto their launch block: 178 have more hops on that block after them, 29 are the last before the
+  route leaves it (turnarounds and run-ups; 136 of them were braking jumps in the earlier reading).
+- 75 are jumps onto a block the route then hops on: the jump into a turnaround or run-up.
+- 73 are jumps onto a block the route leaves directly, on frames whose anchor is several blocks on, around a turn
+  (p3a2 i36-oracle frame 0 heads for b7 around a U-turn; b3 -> b4 at tick 62 scores 0.38, then b4 -> b5, b5 -> b7
+  score 1).
