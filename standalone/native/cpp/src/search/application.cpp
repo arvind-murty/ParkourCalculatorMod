@@ -1091,7 +1091,7 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     problem.vertical = check.vertical;
     problem.yaw = witness.yaw;
     // A relaxed search witness replays its own acceleration vectors.
-    Candidate replayed = witness.model == "relaxed_disk"
+    Candidate replayed = witness.model == CandidateModel::relaxed_disk
                              ? validate_controls(problem, witness.controls.value())
                              : validate(problem, problem.yaw);
     replayed.raw_movement = raw_movement(problem, replayed);

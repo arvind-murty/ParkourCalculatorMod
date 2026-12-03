@@ -334,7 +334,7 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     const WitnessReplay checked = replay_witness(scene, relaxed_witness);
     EXPECT_TRUE(checked.passed);
     ASSERT_TRUE(checked.model.has_value());
-    EXPECT_EQ(std::optional<std::string>("relaxed_disk"), checked.model->value);
+    EXPECT_EQ(std::optional<CandidateModel>(CandidateModel::relaxed_disk), checked.model->value);
     Num& control = relaxed_witness.candidate.controls.value().at(3)[0];
     control = flt(control.value * .9);
     EXPECT_FALSE(replay_witness(scene, relaxed_witness).passed);

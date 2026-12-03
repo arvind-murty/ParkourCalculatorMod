@@ -11,6 +11,12 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<CandidateModel> {
+    inline static constexpr std::array<std::pair<CandidateModel, std::string_view>, 1> values{{
+        {CandidateModel::relaxed_disk, "relaxed_disk"}}};
+};
+
 PKC_RECORD(ReplayResume);
 PKC_RECORD(ContactMiss);
 PKC_RECORD(WrongSideContact);

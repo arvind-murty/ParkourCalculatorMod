@@ -75,7 +75,7 @@ void fixed_phase_check(bool stop, bool final_only, bool pure) {
                                {"mode": "DXZ", "t1": 2, "t2": 0, "cmp": "GE", "rhs": -0.1}])"));
     Problem prepared = prepare_problem(object(raw));
     prepared.stop_on_feasible = stop;
-    prepared.objective_mode = pure ? "constant_zero" : "configured";
+    prepared.objective_mode = pure ? ObjectiveMode::constant_zero : ObjectiveMode::configured;
     const Value request = to_value(prepared);
     const Value original = request;
     EXPECT_FALSE(is_truthy(key(to_value(validate(prepared, nums(key(request, "yaw")))), "feasible")));

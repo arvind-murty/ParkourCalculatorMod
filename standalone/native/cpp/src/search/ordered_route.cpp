@@ -334,7 +334,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 diagnostic.request = problem;
                 if (std::isfinite(budget)) diagnostic.call_options.seconds.value = flt(budget);
                 diagnostic.call_options.stop_on_feasible = early_stop;
-                diagnostic.objective_mode = "configured";
+                diagnostic.objective_mode = ObjectiveMode::configured;
                 diagnostic.worker_launched = result.worker_launched;
                 diagnostic.worker_status = result.worker_status;
                 diagnostic.backend = result.backend;

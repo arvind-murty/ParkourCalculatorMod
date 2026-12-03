@@ -15,6 +15,7 @@
 namespace pkc {
 
 enum class NumericalObjectiveKind { position, motion };
+enum class ObjectiveMode { configured, constant_zero };
 
 struct NumericalObjective {
     Axis axis = Axis::x;  // X or Z
@@ -53,7 +54,7 @@ struct Problem : Model {
     Num start_yaw;
     Nullable<Num> seconds{Num{10.}};  // null: no wall limit (a work-only run, pkc/work.hpp); JSON carries no infinity
     bool stop_on_feasible = false;
-    std::string objective_mode = "configured";  // or constant_zero
+    ObjectiveMode objective_mode = ObjectiveMode::configured;
     std::int64_t max_iterations = 10000;
     std::optional<std::vector<Num>> fallback_yaw;
 };

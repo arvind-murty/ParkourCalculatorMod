@@ -837,7 +837,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     record->status = result.status;
     record->termination.value = result.termination;
     record->node_feasibility.value = result.node_feasibility;
-    record->objective_mode = "configured";
+    record->objective_mode = ObjectiveMode::configured;
     if (best) record->arrival.value = program->profile.duration;
     if (best) record->value.value = best->candidate.objective;
     record->work = work;

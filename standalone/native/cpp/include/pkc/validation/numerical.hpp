@@ -44,6 +44,8 @@ struct MovementMismatch {
     std::string reason;  // horizontal_collision_schedule or ground_schedule
 };
 
+enum class CandidateModel { relaxed_disk };
+
 // A replayed candidate: its facings (and a relaxed candidate's controls), the trajectory they produce and how they
 // fail the problem. The solve and the route search add the model, the raw movement, the movement and the friction.
 struct Candidate {
@@ -65,7 +67,7 @@ struct Candidate {
     std::optional<std::vector<VerticalFailure>> vertical_failures;
     std::optional<ReplayResume> resume;
     std::optional<std::vector<std::array<Num, 2>>> controls;
-    std::optional<std::string> model;
+    std::optional<CandidateModel> model;
     std::optional<std::vector<std::array<Num, 2>>> raw_movement;
     std::optional<CompiledMovement> movement;
     std::optional<std::vector<Num>> friction;

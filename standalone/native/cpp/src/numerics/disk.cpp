@@ -366,8 +366,8 @@ std::optional<DiskSpec> disk_spec(const Model& model, const std::vector<Constrai
 
 std::optional<DiskSpec> disk_spec(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
                                   const Objective* objective, bool strict) {
-    return spec(problem, problem.objective_mode == "constant_zero" ? nullptr : &problem.objective, extra_rows,
-                objective, strict);
+    return spec(problem, problem.objective_mode == ObjectiveMode::constant_zero ? nullptr : &problem.objective,
+                extra_rows, objective, strict);
 }
 
 Controls controls_of(const std::vector<std::array<Num, 2>>& points) {
@@ -703,7 +703,7 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     relaxed.peak_tick = {deficits.tick};
     relaxed.alarm_ticks = alarm_ticks(problem, deficits.values, services.alarm_fraction);
     relaxed.objective = solved.objective;
-    candidate.model = "relaxed_disk";
+    candidate.model = CandidateModel::relaxed_disk;
     if (mode == DispatchMode::full_strength)
         return frame_end(problem, candidate, relaxed, started, seconds, on_incumbent, services);
     if (mode == DispatchMode::confirmed && !relaxed.alarm_ticks->empty() && !stop_on_feasible)

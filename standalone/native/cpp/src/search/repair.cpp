@@ -412,7 +412,7 @@ std::vector<AcceptedVariant> usable(const std::vector<AcceptedVariant>& accepted
 // The alarm ticks of the result's relaxed-disk best answer (empty for any other best).
 std::vector<std::int64_t> alarmed(const SolveResult& result) {
     const RouteBest& best = *result.best.value;
-    if (best.candidate.model != "relaxed_disk" || !result.attempts) return {};
+    if (best.candidate.model != CandidateModel::relaxed_disk || !result.attempts) return {};
     const std::vector<RouteAttempt>& attempts = *result.attempts;
     for (auto a = attempts.rbegin(); a != attempts.rend(); ++a)
         if (a->diagnostics)

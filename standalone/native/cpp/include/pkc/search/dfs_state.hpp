@@ -49,7 +49,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::string status;
     Nullable<std::string> termination;
     Nullable<NodeFeasibility> node_feasibility;
-    std::string objective_mode;
+    ObjectiveMode objective_mode = ObjectiveMode::configured;
     Nullable<std::int64_t> arrival;
     Nullable<Num> value;
     Nullable<WorkSummary> work;

@@ -124,7 +124,7 @@ struct NumericalDiagnostic {
     std::string problem_hash;
     Problem request;
     NumericalCallOptions call_options;
-    std::string objective_mode;
+    ObjectiveMode objective_mode = ObjectiveMode::configured;
     bool worker_launched = false;
     Nullable<std::string> worker_status;
     std::optional<std::string> backend, fallback;
@@ -238,7 +238,7 @@ struct SolveResult {
     std::optional<SolveScope> solve_scope;
     std::optional<std::string> solve_identity;
     std::optional<SolvePolicy> solve_policy;
-    std::optional<std::string> objective_mode;
+    std::optional<ObjectiveMode> objective_mode;
     std::optional<NodeFeasibility> node_feasibility;
     std::optional<bool> full_scene_validated;
     std::optional<SolveReachability> reachability;

@@ -90,7 +90,7 @@ struct WorkerPhase {
     bool simple_bound_extraction = false;
     std::int64_t constraint_rows_before_extraction = 0;
     WallReduction wall_reduction;
-    std::string objective_mode;
+    ObjectiveMode objective_mode = ObjectiveMode::configured;
     bool stop_on_feasible = false;
 };
 
@@ -99,7 +99,8 @@ struct NumericalResult {
     std::string status;  // feasible, unknown, error or cancelled
     bool feasible = false;
     Nullable<Candidate> candidate;
-    std::string objective_mode, problem_hash;
+    ObjectiveMode objective_mode = ObjectiveMode::configured;
+    std::string problem_hash;
     Num elapsed_seconds;
     Nullable<Num> first_feasible_seconds;
     ProblemSummary problem;

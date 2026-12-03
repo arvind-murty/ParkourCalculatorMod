@@ -22,6 +22,9 @@ The numerical solver, anchor orchestration and local replay share one implementa
 independent of Minecraft. Implementation findings, validation results and archived research provenance are summarized in
 [MOVEMENT_PORT.md](MOVEMENT_PORT.md).
 
+Requests, worker phases and solve diagnostics share `ObjectiveMode` (`configured` or `constant_zero`). A candidate's
+optional `CandidateModel::relaxed_disk` marks a control-vector witness; an ordinary witness replays its facings.
+
 ## Disk relaxation
 
 `numerics/disk` solves the convex relaxation of a threshold-0 request with

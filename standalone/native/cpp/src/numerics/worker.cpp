@@ -302,7 +302,7 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& ya
         cost = point(objective.axis == Axis::x ? 0 : 1);
     }
     cost = cost * SX(objective.sense == ObjectiveSense::maximize ? -1. : 1.);
-    if (problem.request.objective_mode == "constant_zero") cost = SX(0.);
+    if (problem.request.objective_mode == ObjectiveMode::constant_zero) cost = SX(0.);
     SX x = SX::vertcat(variables), g = SX::vertcat(rows);
     casadi::Function decode("decode", {x}, {SX::vertcat(facings)});
     casadi::Function constraints("original_constraints", {x}, {g});

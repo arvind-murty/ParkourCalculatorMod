@@ -10,6 +10,12 @@
 namespace pkc::codec {
 
 template <>
+struct EnumNames<ObjectiveMode> {
+    inline static constexpr std::array<std::pair<ObjectiveMode, std::string_view>, 2> values{{
+        {ObjectiveMode::configured, "configured"}, {ObjectiveMode::constant_zero, "constant_zero"}}};
+};
+
+template <>
 struct EnumNames<NumericalObjectiveKind> {
     inline static constexpr std::array<std::pair<NumericalObjectiveKind, std::string_view>, 2> values{{
         {NumericalObjectiveKind::position, "POSITION"}, {NumericalObjectiveKind::motion, "MOTION"}}};

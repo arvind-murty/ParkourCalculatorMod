@@ -216,7 +216,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     result.solve_scope = scope;
     result.solve_identity = identity;
     result.solve_policy = policy;
-    result.objective_mode = "configured";
+    result.objective_mode = ObjectiveMode::configured;
     result.node_feasibility = std::move(feasibility);
     result.full_scene_validated = has_best && complete;
     const auto groups = static_cast<std::int64_t>(variants.item_count());
