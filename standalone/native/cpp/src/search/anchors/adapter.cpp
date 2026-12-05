@@ -216,8 +216,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         required_event_rejections_ += !required;
         FilterVerdict verdict;
         verdict.accepted = required;
-        verdict.reason = std::optional<AnchorFilterReason>{};
-        if (!required) *verdict.reason = AnchorFilterReason::required_event_not_observed;
+        if (!required) verdict.reason = AnchorFilterReason::required_event_not_observed;
         verdict.required_events_satisfied = required;
         verdict.task_satisfied = required && terminal;
         verdict.guide_classification = GuideCommitment::uncommitted;

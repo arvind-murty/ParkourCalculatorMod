@@ -875,7 +875,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     if (old && old->child && record->child && candidate_key(**old->child) != candidate_key(**record->child))
         record->tried = false;
     if (old) {
-        record->refinement_session = old->refinement_session ? *old->refinement_session : std::optional<std::int64_t>{};
+        record->refinement_session = old->refinement_session;
         std::replace(f.records.begin(), f.records.end(), old, record);
     } else {
         f.records.push_back(record);
@@ -1231,8 +1231,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
         entry = NodeEntry{};
         entry.status = NodeStatus::suspended;
         entry.parent = parent;
-        entry.repair_state = std::optional<NodeHooks::Repair>{};
-        if (program.repair_state) *entry.repair_state = program.repair_state;
+        entry.repair_state = program.repair_state;
         nodes[identity] = entry;
         RepairTargets targets;
         std::vector<CheckpointPath> entries;
@@ -1261,13 +1260,13 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     if (hooks_.progress)
         h.progress = [&](const NodeHooks::Repair& repair) {
             program.repair_state = repair;
-            entry.repair_state = std::optional<NodeHooks::Repair>{repair};
+            entry.repair_state = repair;
             nodes[identity] = entry;
             repair_progress();
         };
     h.settle = [&](const NodeHooks::Repair& repair) {
         program.repair_state = repair;
-        entry.repair_state = std::optional<NodeHooks::Repair>{repair};
+        entry.repair_state = repair;
         nodes[identity] = entry;
     };
     h.observe = [&](const std::string& model, NodeStatus status, double elapsed,

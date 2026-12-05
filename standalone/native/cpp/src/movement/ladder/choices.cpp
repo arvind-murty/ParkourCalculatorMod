@@ -82,7 +82,7 @@ std::vector<ContactEvent> climb_contacts(const std::vector<bool>& hit, const Tra
         contact.plane = wall.plane;
         contact.direction = wall.direction;
         contact.boxes = std::vector<Box>{part->box};
-        contact.surface = std::optional<std::string>{};
+        contact.surface.reset();
         contact.regions = std::vector<Region>{expanded_face(part->box, axis_index(wall.axis), kSolverMargin)};
         contact.role = ContactRole::climb;
         contacts.push_back(std::move(contact));

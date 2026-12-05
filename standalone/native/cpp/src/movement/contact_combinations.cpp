@@ -63,7 +63,7 @@ void validate_contact_events(std::vector<ContactEvent>& events, const std::vecto
         const int axis = axis_index(event.axis);
         if (event.box) {
             event.boxes = std::vector<Box>{*event.box};
-            event.surface = std::optional<std::string>{};
+            event.surface.reset();
             event.regions = std::vector<Region>{expanded_face(*event.box, axis, kSolverMargin)};
             event.box.reset();
         }

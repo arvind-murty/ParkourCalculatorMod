@@ -88,7 +88,7 @@ struct SideVariantRecord {
 struct NodeEntry {
     NodeStatus status = NodeStatus::suspended;
     std::optional<std::string> parent;
-    std::optional<std::shared_ptr<const RepairState>> repair_state;
+    std::shared_ptr<const RepairState> repair_state;  // null before the check saves one
     std::optional<NodeFeasibility> query;
     std::optional<std::int64_t> depth, last_solved_depth;
     std::optional<Program> program;

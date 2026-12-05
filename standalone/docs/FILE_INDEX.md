@@ -60,7 +60,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 30478 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 318322 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 318320 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5449 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -156,7 +156,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/search/events.hpp](../native/cpp/include/pkc/search/events.hpp) | 4721 |
 | [native/cpp/include/pkc/search/exclusions.hpp](../native/cpp/include/pkc/search/exclusions.hpp) | 2575 |
 | [native/cpp/include/pkc/search/feasibility.hpp](../native/cpp/include/pkc/search/feasibility.hpp) | 941 |
-| [native/cpp/include/pkc/search/frontier.hpp](../native/cpp/include/pkc/search/frontier.hpp) | 10878 |
+| [native/cpp/include/pkc/search/frontier.hpp](../native/cpp/include/pkc/search/frontier.hpp) | 10899 |
 | [native/cpp/include/pkc/search/goals.hpp](../native/cpp/include/pkc/search/goals.hpp) | 1219 |
 | [native/cpp/include/pkc/search/identity.hpp](../native/cpp/include/pkc/search/identity.hpp) | 1047 |
 | [native/cpp/include/pkc/search/node.hpp](../native/cpp/include/pkc/search/node.hpp) | 11128 |
@@ -197,13 +197,13 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/io/search_records.cpp](../native/cpp/src/io/search_records.cpp) | 4118 |
 | [native/cpp/src/io/store.cpp](../native/cpp/src/io/store.cpp) | 16938 |
 | [native/cpp/src/movement/cases.cpp](../native/cpp/src/movement/cases.cpp) | 12300 |
-| [native/cpp/src/movement/contact_combinations.cpp](../native/cpp/src/movement/contact_combinations.cpp) | 12536 |
+| [native/cpp/src/movement/contact_combinations.cpp](../native/cpp/src/movement/contact_combinations.cpp) | 12513 |
 | [native/cpp/src/movement/contact_profiles.cpp](../native/cpp/src/movement/contact_profiles.cpp) | 16129 |
 | [native/cpp/src/movement/contact_records.hpp](../native/cpp/src/movement/contact_records.hpp) | 1616 |
 | [native/cpp/src/movement/contacts.cpp](../native/cpp/src/movement/contacts.cpp) | 13730 |
 | [native/cpp/src/movement/generation.cpp](../native/cpp/src/movement/generation.cpp) | 27084 |
 | [native/cpp/src/movement/ladder/ceiling.cpp](../native/cpp/src/movement/ladder/ceiling.cpp) | 5769 |
-| [native/cpp/src/movement/ladder/choices.cpp](../native/cpp/src/movement/ladder/choices.cpp) | 19175 |
+| [native/cpp/src/movement/ladder/choices.cpp](../native/cpp/src/movement/ladder/choices.cpp) | 19152 |
 | [native/cpp/src/movement/ladder/choices_internal.hpp](../native/cpp/src/movement/ladder/choices_internal.hpp) | 610 |
 | [native/cpp/src/movement/ladder/composition_records.hpp](../native/cpp/src/movement/ladder/composition_records.hpp) | 2989 |
 | [native/cpp/src/movement/ladder/episodes.cpp](../native/cpp/src/movement/ladder/episodes.cpp) | 7915 |
@@ -252,7 +252,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/schema.hpp](../native/cpp/src/schema.hpp) | 1988 |
 | [native/cpp/src/screen.cpp](../native/cpp/src/screen.cpp) | 5432 |
 | [native/cpp/src/screen_records.hpp](../native/cpp/src/screen_records.hpp) | 2506 |
-| [native/cpp/src/search/anchors/adapter.cpp](../native/cpp/src/search/anchors/adapter.cpp) | 11430 |
+| [native/cpp/src/search/anchors/adapter.cpp](../native/cpp/src/search/anchors/adapter.cpp) | 11367 |
 | [native/cpp/src/search/anchors/adapter_records.hpp](../native/cpp/src/search/anchors/adapter_records.hpp) | 1483 |
 | [native/cpp/src/search/anchors/guide_records.hpp](../native/cpp/src/search/anchors/guide_records.hpp) | 8780 |
 | [native/cpp/src/search/anchors/policy.cpp](../native/cpp/src/search/anchors/policy.cpp) | 34877 |
@@ -264,8 +264,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/bounds/remaining_internal.hpp](../native/cpp/src/search/bounds/remaining_internal.hpp) | 485 |
 | [native/cpp/src/search/comparison.cpp](../native/cpp/src/search/comparison.cpp) | 7074 |
 | [native/cpp/src/search/comparison_records.hpp](../native/cpp/src/search/comparison_records.hpp) | 4574 |
-| [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 15879 |
-| [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 84209 |
+| [native/cpp/src/search/dfs.cpp](../native/cpp/src/search/dfs.cpp) | 15839 |
+| [native/cpp/src/search/dfs_search.cpp](../native/cpp/src/search/dfs_search.cpp) | 83990 |
 | [native/cpp/src/search/dfs_state.cpp](../native/cpp/src/search/dfs_state.cpp) | 1280 |
 | [native/cpp/src/search/dfs_state_records.hpp](../native/cpp/src/search/dfs_state_records.hpp) | 15079 |
 | [native/cpp/src/search/engine.cpp](../native/cpp/src/search/engine.cpp) | 11651 |

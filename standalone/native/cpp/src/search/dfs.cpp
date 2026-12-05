@@ -117,7 +117,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             return out;
         }
         if (saved->repair_state) {
-            program.repair_state = *saved->repair_state;
+            program.repair_state = saved->repair_state;
             hooks.assign(program.repair_state);
         }
     }
@@ -275,12 +275,12 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         (status == NodeStatus::oracle_rejected || status == NodeStatus::exhausted))
         recovery = Recovery{RecoveryReason::restored_internal_preparation_failed, identity, query.model, {}, {}};
     const std::optional<std::string> parent = program.notes.decision_parent.value_or(std::optional<std::string>{});
-    NodeEntry record{status, parent, std::nullopt, query, depth, program.notes.last_solved_depth.value_or(0), program,
+    NodeEntry record{status, parent, nullptr, query, depth, program.notes.last_solved_depth.value_or(0), program,
                      std::nullopt, side_outcome};
     if (!alternatives.empty()) record.alternatives = alternatives;
     // The committed program drops its repair; the solve report reads the node's alternatives from it.
     if (status == NodeStatus::feasible && record_repair)
-        record.repair_state = std::optional<NodeHooks::Repair>{record_repair};
+        record.repair_state = record_repair;
     hooks.store(identity, record, NodeResult{parent, depth, std::nullopt, query}, recovery);
     return NodeEvaluation{status, std::move(program), std::move(alternatives), side_outcome, input_program};
 }
