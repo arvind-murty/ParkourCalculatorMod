@@ -185,16 +185,16 @@ Audit AnchorScene::audit(const Program& program, const std::vector<std::string>&
         if (std::find(required.begin() + static_cast<std::ptrdiff_t>(std::min(index, required.size())), required.end(),
                       name) != required.end()) {
             if (name != required[index]) {
-                result.reason = "required_anchor_order";
+                result.reason = AnchorFilterReason::required_anchor_order;
                 break;
             }
             result.ticks.push_back(tick);
             ++index;
         }
     if (!result.visits.valid) {
-        result.reason = "departed_owner_return";
+        result.reason = AnchorFilterReason::departed_owner_return;
     } else if (!result.reason && reached && static_cast<std::int64_t>(index) < *reached) {
-        result.reason = "missing_prior_anchor";
+        result.reason = AnchorFilterReason::missing_prior_anchor;
     }
     result.reached = static_cast<std::int64_t>(index);
     return result;
@@ -263,20 +263,21 @@ TransferStructure AnchorScene::transfer_structure(const Program& program, std::i
         if ((e.type == MovementType::stepping || kFeetCases.count(e.movement_case)) && boundary <= e.input &&
             (!arrival || e.input < *arrival))
             stepping.push_back(e.input);
-    std::optional<std::string> reason;
+    using R = TransferStructureReason;
+    std::optional<R> reason;
     if (std::any_of(contacts.begin(), contacts.end(), [&](const Visit& v) { return v.second != source && v.second != target; })) {
-        reason = "intermediate_support_between_anchors";
+        reason = R::intermediate_support_between_anchors;
     } else if (arrival && std::any_of(contacts.begin(), contacts.end(),
                                       [&](const Visit& v) { return v.first > *arrival && v.second == source; })) {
-        reason = "return_after_target_arrival";
+        reason = R::return_after_target_arrival;
     } else if (arrival && std::any_of(launches.begin(), launches.end(), [&](std::int64_t t) { return t >= *arrival; })) {
-        reason = "jump_after_target_arrival";
+        reason = R::jump_after_target_arrival;
     } else if (transfer.size() > 1) {
-        reason = "multiple_transfer_impulses";
+        reason = R::multiple_transfer_impulses;
     } else if (arrival && !stepping.empty()) {
-        reason = "stepping_during_hard_transfer";
+        reason = R::stepping_during_hard_transfer;
     } else if (complete && (!arrival || transfer.size() != 1)) {
-        reason = "missing_transfer_jump";
+        reason = R::missing_transfer_jump;
     }
     TransferStructure out;
     out.valid = !reason;

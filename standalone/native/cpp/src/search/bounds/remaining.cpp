@@ -89,14 +89,14 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
         const TransferBound* r = transfers.find(key);
         if (!hard_latches.count(key) || !r || r->ticks == 0) continue;
         std::int64_t ticks = r->ticks;
-        std::string reason = "future_transfer";
+        TransferTermReason reason = TransferTermReason::future_transfer;
         if (i == span && !vertical_reached) {
             if (p.position.empty() || p.velocity.empty()) continue;
             if (p.grounded.back() && supported_by(i)) {
                 if (std::fabs(p.position.back().value - r->source_top.value) > 1e-7 ||
                     std::fabs(p.velocity.back().value - (-kGravity * kYDrag)) > 1e-7)
                     continue;
-                reason = "grounded_source";
+                reason = TransferTermReason::grounded_source;
             } else if (!p.grounded.back()) {
                 std::int64_t boundary = 0;
                 for (const auto& e : p.contact_events)
@@ -116,7 +116,7 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
                     }))
                     continue;
                 ticks = std::max<std::int64_t>(0, ticks - (n_ticks - launch));
-                reason = "paid_transfer_inputs";
+                reason = TransferTermReason::paid_transfer_inputs;
             } else {
                 continue;
             }
@@ -141,7 +141,7 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
     out.vertical_ticks = vertical;
     out.transfer_terms = std::move(terms);
     out.proof_ids = std::move(proofs);
-    out.reason = unknown ? "partial_unknown_landing_enclosure" : "relaxed_remaining_time";
+    out.reason = unknown ? RemainingReason::partial_unknown_landing_enclosure : RemainingReason::relaxed_remaining_time;
     out.distance_lower_bound = gap;
     out.movement_upper_bound = speed;
     out.segments = std::move(segments);

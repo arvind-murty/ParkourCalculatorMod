@@ -21,6 +21,43 @@ struct EnumNames<CoverPhase> {
         {CoverPhase::pre_or_post, "pre_or_post"}, {CoverPhase::pre, "pre"}, {CoverPhase::post, "post"}}};
 };
 
+template <>
+struct EnumNames<TransferBoundReason> {
+    inline static constexpr std::array<std::pair<TransferBoundReason, std::string_view>, 6> values{{
+        {TransferBoundReason::no_ordinary_profile, "no_ordinary_profile"},
+        {TransferBoundReason::no_shortening_ceiling_height_window, "no_shortening_ceiling_height_window"},
+        {TransferBoundReason::shortening_ceiling_not_excluded, "shortening_ceiling_not_excluded"},
+        {TransferBoundReason::shortening_ceilings_unreachable, "shortening_ceilings_unreachable"},
+        {TransferBoundReason::unknown_launch_enclosure, "unknown_launch_enclosure"},
+        {TransferBoundReason::unknown_scalar_approach, "unknown_scalar_approach"}}};
+};
+
+template <>
+struct EnumNames<TransferTermReason> {
+    inline static constexpr std::array<std::pair<TransferTermReason, std::string_view>, 3> values{{
+        {TransferTermReason::future_transfer, "future_transfer"},
+        {TransferTermReason::grounded_source, "grounded_source"},
+        {TransferTermReason::paid_transfer_inputs, "paid_transfer_inputs"}}};
+};
+
+template <>
+struct EnumNames<RemainingReason> {
+    inline static constexpr std::array<std::pair<RemainingReason, std::string_view>, 2> values{{
+        {RemainingReason::partial_unknown_landing_enclosure, "partial_unknown_landing_enclosure"},
+        {RemainingReason::relaxed_remaining_time, "relaxed_remaining_time"}}};
+};
+
+template <>
+struct EnumNames<TransferStructureReason> {
+    inline static constexpr std::array<std::pair<TransferStructureReason, std::string_view>, 6> values{{
+        {TransferStructureReason::intermediate_support_between_anchors, "intermediate_support_between_anchors"},
+        {TransferStructureReason::jump_after_target_arrival, "jump_after_target_arrival"},
+        {TransferStructureReason::missing_transfer_jump, "missing_transfer_jump"},
+        {TransferStructureReason::multiple_transfer_impulses, "multiple_transfer_impulses"},
+        {TransferStructureReason::return_after_target_arrival, "return_after_target_arrival"},
+        {TransferStructureReason::stepping_during_hard_transfer, "stepping_during_hard_transfer"}}};
+};
+
 PKC_RECORD(MotionBound);
 PKC_RECORD(CeilingCheck);
 PKC_RECORD(TransferBound);

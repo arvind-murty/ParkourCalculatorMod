@@ -519,7 +519,7 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
     const std::vector<Num>& suffix = *item.suffix_cost;
     const auto phase_count = static_cast<std::int64_t>(phases.size());
     auto& state = owner.mutable_state();
-    auto dropped = [&](const char* reason, const std::vector<ConstraintRow>& rows) {
+    auto dropped = [&](DropReason reason, const std::vector<ConstraintRow>& rows) {
         state.dropped_options.push_back({*item.cluster_id, *item.members, {*item.begin, *item.end}, reason, rows});
     };
     while (!cursor.pending->empty()) {
@@ -544,7 +544,7 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
             owner.metric("optionLeaves");
             if (std::find(cursor.completed->begin(), cursor.completed->end(), key) != cursor.completed->end()) {
                 owner.metric("duplicateOptions");
-                dropped("duplicate", rows);
+                dropped(DropReason::duplicate, rows);
                 continue;
             }
             // Same remaining capabilities: a completed weaker cover subsumes a stricter description. Never used on
@@ -558,7 +558,7 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
                     }
             if (dominated) {
                 owner.metric("dominatedOptions");
-                dropped("dominated", rows);
+                dropped(DropReason::dominated, rows);
                 continue;
             }
             cursor.completed->push_back(key);

@@ -18,7 +18,7 @@ namespace {
 FilterVerdict audit_verdict(const Audit& a) {  // a failed audit's verdict
     FilterVerdict verdict;
     verdict.accepted = !a.reason;
-    verdict.reason = Nullable<std::string>{a.reason};
+    verdict.reason = Nullable<AnchorFilterReason>{a.reason};
     verdict.visits = VerdictVisits{1, Nullable<std::string>{a.visits.current}, a.visits.departed, a.visits.valid};
     verdict.reached = a.reached;
     verdict.ticks = a.ticks;
@@ -215,8 +215,8 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         required_event_rejections_ += !required;
         FilterVerdict verdict;
         verdict.accepted = required;
-        verdict.reason = Nullable<std::string>{};
-        if (!required) verdict.reason->value = "required_event_not_observed";
+        verdict.reason = Nullable<AnchorFilterReason>{};
+        if (!required) verdict.reason->value = AnchorFilterReason::required_event_not_observed;
         verdict.required_events_satisfied = required;
         verdict.task_satisfied = required && terminal;
         verdict.guide_classification = "uncommitted";

@@ -148,12 +148,14 @@ struct EncounterLogEntry {
     std::vector<std::int64_t> uncertain;
 };
 
+enum class DropReason { dominated, duplicate };
+
 // An encounter option the walk dropped, and why.
 struct DroppedOption {
     std::int64_t cluster_id = 0;
     std::vector<std::int64_t> members;
     std::array<std::int64_t, 2> segment{};
-    std::string reason;
+    DropReason reason = DropReason::duplicate;
     std::vector<ConstraintRow> rows;
 };
 
@@ -217,6 +219,13 @@ PKC_RECORD(VariantTimings);
 PKC_RECORD(ScreenExclusion);
 PKC_RECORD(UncertainInteraction);
 PKC_RECORD(EncounterLogEntry);
+
+template <>
+struct EnumNames<DropReason> {
+    inline static constexpr std::array<std::pair<DropReason, std::string_view>, 2> values{{
+        {DropReason::dominated, "dominated"}, {DropReason::duplicate, "duplicate"}}};
+};
+
 PKC_RECORD(DroppedOption);
 PKC_RECORD(ConstraintVariants::State);
 

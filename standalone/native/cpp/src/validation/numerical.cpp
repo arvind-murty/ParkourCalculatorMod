@@ -129,7 +129,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
         caps.push_back(tick_caps);
         previous_hits.push_back(hit);
         if (movement && hit != movement->horizontal_collision[t + 1])
-            movement_mismatches.push_back({t + 1, "horizontal_collision_schedule"});
+            movement_mismatches.push_back({t + 1, MovementMismatchReason::horizontal_collision_schedule});
         if (vertical) {
             StepResult step = vertical_step(rows, jumps, sneak, vertical_threshold, t, y[t], vy[t], ladder[t],
                                             grounded[t], kReplayTolerance, &vertical_failures);
@@ -137,7 +137,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
             vy.push_back(vertical_carry(step.carry, ladder[t + 1], previous_hits[t + 1]));
             grounded.push_back(step.ground);
             if (movement && grounded[t] != movement->ground[t])
-                movement_mismatches.push_back({t, "ground_schedule"});
+                movement_mismatches.push_back({t, MovementMismatchReason::ground_schedule});
         }
     }
     Num worst = flt(0.0);

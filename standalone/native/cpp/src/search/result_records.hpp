@@ -67,6 +67,40 @@ struct EnumNames<MemberStatus> {
         {MemberStatus::held, "held"}, {MemberStatus::visited, "visited"}, {MemberStatus::settled, "settled"}}};
 };
 
+template <>
+struct EnumNames<AnchorFilterReason> {
+    inline static constexpr std::array<std::pair<AnchorFilterReason, std::string_view>, 5> values{{
+        {AnchorFilterReason::departed_owner_return, "departed_owner_return"},
+        {AnchorFilterReason::missing_prior_anchor, "missing_prior_anchor"},
+        {AnchorFilterReason::required_anchor_order, "required_anchor_order"},
+        {AnchorFilterReason::required_event_not_observed, "required_event_not_observed"},
+        {AnchorFilterReason::spatial_goal_not_satisfied, "spatial_goal_not_satisfied"}}};
+};
+
+template <>
+struct EnumNames<RepairCheckReason> {
+    inline static constexpr std::array<std::pair<RepairCheckReason, std::string_view>, 4> values{{
+        {RepairCheckReason::candidate_filter, "candidate_filter"},
+        {RepairCheckReason::enumerated_obstacle_hit, "enumerated_obstacle_hit"},
+        {RepairCheckReason::obstacle_added, "obstacle_added"},
+        {RepairCheckReason::vertical_schedule_mismatch, "vertical_schedule_mismatch"}}};
+};
+
+template <>
+struct EnumNames<CertificateReason> {
+    inline static constexpr std::array<std::pair<CertificateReason, std::string_view>, 1> values{{
+        {CertificateReason::vertical_schedule, "vertical_schedule"}}};
+};
+
+template <>
+struct EnumNames<BranchValidation> {
+    inline static constexpr std::array<std::pair<BranchValidation, std::string_view>, 4> values{{
+        {BranchValidation::accepted, "accepted"},
+        {BranchValidation::no_candidate, "no_candidate"},
+        {BranchValidation::not_run, "not_run"},
+        {BranchValidation::rejected, "rejected"}}};
+};
+
 PKC_RECORD(VerdictVisits);
 PKC_RECORD(FilterVerdict);
 PKC_RECORD(SupportFailure);

@@ -16,6 +16,7 @@
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/search/comparison.hpp"
+#include "pkc/search/ordered_route.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/spatial/surfaces.hpp"
@@ -35,10 +36,19 @@ struct VisitState {
 };
 
 struct Audit {
-    std::optional<std::string> reason;
+    std::optional<AnchorFilterReason> reason;
     VisitState visits;
     std::int64_t reached = 0;
     std::vector<std::int64_t> ticks;
+};
+
+enum class TransferStructureReason {
+    intermediate_support_between_anchors,
+    jump_after_target_arrival,
+    missing_transfer_jump,
+    multiple_transfer_impulses,
+    return_after_target_arrival,
+    stepping_during_hard_transfer
 };
 
 // The jumps of a hard transfer between two anchors: valid when one transfer jump leaves the source and reaches the
@@ -46,7 +56,7 @@ struct Audit {
 struct TransferStructure {
     std::int64_t version = kHardJumpPolicyVersion;
     bool valid = false;
-    Nullable<std::string> reason;
+    Nullable<TransferStructureReason> reason;
     std::string source, target;  // owner faces
     std::int64_t span_start = 0, preparation_through = 0;
     std::vector<std::int64_t> preparation_jumps, transfer_jumps;

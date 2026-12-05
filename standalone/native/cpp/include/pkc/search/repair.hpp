@@ -183,10 +183,14 @@ struct RepairSource {
 
 // A branch whose route search finished: its status, its validation, and for one without a candidate whether the
 // oracle rejected it or its attempts' certificates prove it.
+enum class BranchValidation { accepted, no_candidate, not_run, rejected };
+
 struct CompletedBranch {
     std::string branch;
     NumericalStatus status = NumericalStatus::unknown;
-    std::string validation_status;
+    // Its candidate's audit: no candidate, not run yet, accepted, or rejected (by the rejection's reason when there is
+    // one).
+    std::variant<BranchValidation, RepairCheckReason, AnchorFilterReason> validation_status;
     std::vector<std::string> problem_hashes;
     std::optional<bool> oracle_rejected, proven;
     std::optional<std::vector<AttemptCertificate>> certificates;

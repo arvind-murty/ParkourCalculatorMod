@@ -94,9 +94,11 @@ Value solve_case(const Value& fixture, const SolveCaseOptions& options);
 // An incumbent's independent replay on its scene: it passes when the scalar replay is feasible, reproduces the
 // incumbent's horizontal motion exactly, keeps its support checks and passes the scene geometry check. A replay whose
 // vertical schedule fails stops with only a reason.
+enum class WitnessReplayReason { vertical_replay };
+
 struct WitnessReplay {
     bool passed = false;
-    std::optional<std::string> reason;
+    std::optional<WitnessReplayReason> reason;
     std::optional<bool> scalar_feasible, supports;
     std::optional<SceneCheck> geometry;  // the scene geometry check
     std::optional<bool> exact_horizontal_replay;

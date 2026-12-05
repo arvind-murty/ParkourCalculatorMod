@@ -266,7 +266,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 const VerticalCheck vertical = validate_vertical_schedule(route, *route.vertical_profiles, scheduled);
                 if (!vertical.feasible) {
                     RouteProbe blocked = outcome(AttemptStatus::blocked, std::nullopt, scheduled);
-                    blocked.attempt.certificate = AttemptCertificate{"vertical_schedule"};
+                    blocked.attempt.certificate = AttemptCertificate{CertificateReason::vertical_schedule};
                     return blocked;
                 }
                 scheduled.vertical = with_reference(vertical);

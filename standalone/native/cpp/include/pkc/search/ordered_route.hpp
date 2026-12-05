@@ -60,9 +60,24 @@ struct VerdictVisits {
 
 // The candidate check's verdict on a solved point (search/anchors/adapter.hpp): whether it is accepted, why not, and
 // what the check observed. Each check fills its own fields; `alternatives` are further branch rows to try.
+// Why the anchor audit or the candidate filter rejects a candidate (the audit's three, then the filter's own).
+enum class AnchorFilterReason {
+    departed_owner_return,
+    missing_prior_anchor,
+    required_anchor_order,
+    required_event_not_observed,
+    spatial_goal_not_satisfied
+};
+
+// The repair loop's own reasons to set a solved point aside: its vertical schedule fails, the candidate filter
+// rejects it without a reason, or its collision added an obstacle or hit an already enumerated one.
+enum class RepairCheckReason { candidate_filter, enumerated_obstacle_hit, obstacle_added, vertical_schedule_mismatch };
+// Why the repair loop's audit rejected a point without conflicts.
+using PointRejection = std::variant<RepairCheckReason, AnchorFilterReason>;
+
 struct FilterVerdict {
     bool accepted = false;
-    std::optional<Nullable<std::string>> reason;
+    std::optional<Nullable<AnchorFilterReason>> reason;
     std::optional<VerdictVisits> visits;
     std::optional<std::int64_t> reached;
     std::optional<std::vector<std::int64_t>> ticks;
@@ -138,8 +153,10 @@ struct NumericalDiagnostic {
     std::optional<std::vector<SupportFailure>> support_failures;  // set once a feasible answer is checked
 };
 
+enum class CertificateReason { vertical_schedule };
+
 struct AttemptCertificate {
-    std::string reason;  // why the allocation cannot be solved
+    CertificateReason reason = CertificateReason::vertical_schedule;  // why the allocation cannot be solved
 };
 
 // One probe of the allocation search: an allocation's stage and its outcome (feasible, unknown, blocked, error or
@@ -170,9 +187,8 @@ struct ContactAttempt {
     std::vector<std::string> incumbent_audit_errors;
     std::vector<ContactConflictLog> conflicts;
     Termination termination = Termination::search_exhausted;  // the branch's route search's
-    // Why the repair set the solved branch aside: a candidate filter's or geometry check's reason, or the obstacle a
-    // collision added (obstacle_added) or found already enumerated (enumerated_obstacle_hit).
-    std::optional<std::string> reason;
+    // Why the repair set the solved branch aside: its own check, the candidate filter's reason or the geometry check's.
+    std::optional<std::variant<RepairCheckReason, AnchorFilterReason, SceneCheckReason>> reason;
     std::optional<FilterVerdict> candidate_filter;
     std::optional<SceneCheck> geometry_check;
 };

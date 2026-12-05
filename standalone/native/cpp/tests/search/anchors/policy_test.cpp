@@ -337,7 +337,8 @@ TEST(AnchorPolicyTests, GroupEndArrivalRequiresEveryAnchorInsideTheGroup) {
     EXPECT_TRUE(view.program_allowed(cursor, visited));
     const auto candidate = view.adapter->candidate(skipped, request, cursor, false);
     const FilterVerdict verdict = candidate(Plan{}, test::candidate(kPositions), VerticalCheck{}, SolveScope{});
-    EXPECT_EQ("missing_prior_anchor", verdict.reason.value().value.value_or(""));
+    EXPECT_EQ(std::optional<AnchorFilterReason>(AnchorFilterReason::missing_prior_anchor),
+              verdict.reason.value().value);
     EXPECT_TRUE(view.feet_allowed(cursor, history(s, {"mid"}))("goal"));
 }
 
@@ -351,7 +352,8 @@ TEST(AnchorPolicyTests, OwnerReturnsExcludedButAllSameOwnerJumpsPreserved) {
         EXPECT_TRUE(json_eq(integer_value(static_cast<std::int64_t>(names.size())), key(local_counts(p), "J")));
     }
     EXPECT_FALSE(a.visit_state(history(s, {"optional", "start"})).valid);
-    EXPECT_EQ(std::optional<std::string>("departed_owner_return"), a.audit(history(s, {"optional", "start"}), {"mid"}).reason);
+    EXPECT_EQ(std::optional<AnchorFilterReason>(AnchorFilterReason::departed_owner_return),
+              a.audit(history(s, {"optional", "start"}), {"mid"}).reason);
 }
 
 TEST(AnchorPolicyTests, AnchorOrderOptionalContactsAndSpanCounts) {
@@ -631,7 +633,7 @@ TEST(AnchorPolicyTests, FeetCasesCannotTouchADepartedOwnerButCeilingsCan) {
     Program p = history(s, {"start", "mid"});
     p.profile.position[2] = flt(2.);
     p.profile.case_events = {case_event(1, MovementType::stepping, MovementCase::blip_up, {solid(s, "start")})};
-    EXPECT_EQ(std::optional<std::string>("departed_owner_return"), a.audit(p, {"mid"}).reason);
+    EXPECT_EQ(std::optional<AnchorFilterReason>(AnchorFilterReason::departed_owner_return), a.audit(p, {"mid"}).reason);
     p.profile.case_events = {case_event(0, MovementType::stepping, MovementCase::blip_up, {solid(s, "start")})};
     EXPECT_FALSE(a.audit(p, {"mid"}).reason.has_value());
     p.profile.case_events = {case_event(1, MovementType::ceiling, MovementCase::ceiling_hit, {solid(s, "start")})};
@@ -669,7 +671,8 @@ TEST(AnchorPolicyTests, RunTicksAcrossAFlushSeamStayOnOneFace) {
     EXPECT_TRUE(state.valid);
     EXPECT_EQ(std::optional<std::string>("A+B"), state.current);
     EXPECT_EQ(std::vector<std::string>{"start"}, state.departed);
-    EXPECT_EQ(std::optional<std::string>("departed_owner_return"), a.audit(history(s, {"start", "A", "B", "start"}), {}).reason);
+    EXPECT_EQ(std::optional<AnchorFilterReason>(AnchorFilterReason::departed_owner_return),
+              a.audit(history(s, {"start", "A", "B", "start"}), {}).reason);
 }
 
 TEST(AnchorPolicyTests, AnchorsStartAndGoalMustBeWholeFaces) {

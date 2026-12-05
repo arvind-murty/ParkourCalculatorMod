@@ -347,7 +347,7 @@ Box box_value(const Aabb& box) {
     return out;
 }
 
-SceneCheck failed(std::optional<std::int64_t> tick, const char* reason) {
+SceneCheck failed(std::optional<std::int64_t> tick, SceneCheckReason reason) {
     SceneCheck out;
     out.tick = tick;
     out.reason = reason;
@@ -366,7 +366,7 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
     const std::optional<std::vector<bool>>& ladder = request.ladder_ticks;
     Aabb body = scene.start_box(finite(request.positions[0]));
     if (ladder && (ladder->size() != n + 1 || scene.ladder(request.positions[0]) != (*ladder)[0]))
-        return failed(std::nullopt, "initial_ladder_membership");
+        return failed(std::nullopt, SceneCheckReason::initial_ladder_membership);
     for (std::size_t t = 0; t < n; ++t) {
         if (seconds && std::chrono::duration<double>(Clock::now() - started).count() > *seconds)
             throw Timeout(Termination::deadline, "Scene check exceeded the budget");
@@ -375,13 +375,13 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
         const auto tick = static_cast<std::int64_t>(t);
         if (scene.ladder(center(body))) {
             if (std::abs(move[0]) > kCap || std::abs(move[2]) > kCap || move[1] < -.15 || (sneaking && move[1] < 0))
-                return failed(tick, "ladder_cap_contract");
+                return failed(tick, SceneCheckReason::ladder_cap_contract);
         }
         Motion hit;
         try {
             hit = scene.move(body, finite(move), expected_ground[t], sneaking);
         } catch (const std::invalid_argument& error) {
-            SceneCheck out = failed(tick, "scene_query");
+            SceneCheck out = failed(tick, SceneCheckReason::scene_query);
             out.message = error.what();
             return out;
         }
@@ -406,7 +406,8 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
             const std::vector<Clip>& diagnostics = hit.stepped ? hit.step_triggers : hit.clips;
             std::map<int, std::size_t> last;
             for (std::size_t i = 0; i < diagnostics.size(); ++i) last[diagnostics[i].axis] = i;
-            SceneCheck out = failed(tick, hit.stepped ? "unplanned_step" : "scene_collision");
+            SceneCheck out =
+                failed(tick, hit.stepped ? SceneCheckReason::unplanned_step : SceneCheckReason::scene_collision);
             std::vector<SceneClip>& clips = out.clips.emplace();
             for (std::size_t i = 0; i < diagnostics.size(); ++i) {
                 int axis = diagnostics[i].axis;

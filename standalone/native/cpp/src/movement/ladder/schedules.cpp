@@ -188,7 +188,9 @@ private:
             return false;
         };
         if (std::any_of(trace->failures.begin(), trace->failures.end(),
-                        [](const VerticalFailure& f) { return f.reason == "occupied_y_outside_region"; })) {
+                        [](const VerticalFailure& f) {
+                            return f.reason == VerticalFailureReason::occupied_y_outside_region;
+                        })) {
             reason = "inside_y";
         } else if (trace->status == TraceStatus::invalid) {
             reason = "vertical_model";

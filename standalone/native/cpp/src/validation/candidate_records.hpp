@@ -22,6 +22,14 @@ PKC_RECORD(ContactMiss);
 PKC_RECORD(WrongSideContact);
 PKC_RECORD(PatternMismatch);
 PKC_RECORD(CapMismatch);
+
+template <>
+struct EnumNames<MovementMismatchReason> {
+    inline static constexpr std::array<std::pair<MovementMismatchReason, std::string_view>, 2> values{{
+        {MovementMismatchReason::ground_schedule, "ground_schedule"},
+        {MovementMismatchReason::horizontal_collision_schedule, "horizontal_collision_schedule"}}};
+};
+
 PKC_RECORD(MovementMismatch);
 PKC_RECORD(Candidate);
 PKC_RECORD(VerticalCheck);

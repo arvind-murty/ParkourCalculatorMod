@@ -223,12 +223,12 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
     record.source_top = from.top;
     record.source_box = solids.at(static_cast<std::size_t>(from.solid_index.value()));
     record.threshold = flt(0.);
-    const auto with_reason = [&](const char* reason) {
+    const auto with_reason = [&](TransferBoundReason reason) {
         record.reason = reason;
         return record;
     };
     const auto profile = ordinary_jump_profile(from.top, to.top, flt(0.));
-    if (!profile) return with_reason("no_ordinary_profile");
+    if (!profile) return with_reason(TransferBoundReason::no_ordinary_profile);
     const auto& [duration, positions] = *profile;
     record.ordinary_ticks = duration;
     const double body = f32(1.8);  // the player's height
@@ -256,11 +256,11 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
     if (possible.empty()) {
         record.ticks = duration;
         record.status = TransferBoundStatus::bounded;
-        return with_reason("no_shortening_ceiling_height_window");
+        return with_reason(TransferBoundReason::no_shortening_ceiling_height_window);
     }
     const std::vector<NumBox> covers = state_covers(guides, source, motion);
     if (covers.empty() || !motion.stored_speed_norm || !std::isfinite(motion.stored_speed_norm->value))
-        return with_reason("unknown_launch_enclosure");
+        return with_reason(TransferBoundReason::unknown_launch_enclosure);
     const double speed = motion.stored_speed_norm->value;
     for (const NumBox& cover : covers) {
         if (check) check();
@@ -280,11 +280,11 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         context.threshold = flt(0.);
         const std::optional<MovementChoice> choice =
             event_choice(context, MovementType::normal, context.state, duration, true, ChoiceParts{});
-        if (!choice) return with_reason("unknown_scalar_approach");
+        if (!choice) return with_reason(TransferBoundReason::unknown_scalar_approach);
         const std::optional<Program> program = append_choice(*context.program, *choice);
         if (!program) throw std::invalid_argument("append_choice rejected the transfer's ordinary jump");
         const std::shared_ptr<const Preparation> prepared = gate.prepare(*program, family_scene, false);
-        if (!prepared) return with_reason("unknown_scalar_approach");
+        if (!prepared) return with_reason(TransferBoundReason::unknown_scalar_approach);
         const auto analysis = gate.analyze_open(*prepared, {{{cover[0], cover[2]},
                                                              {cover[3], cover[5]},
                                                              {flt(-speed), flt(-speed)},
@@ -296,12 +296,13 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
                 analysis->envelopes, interaction_context_key(analysis->envelopes));
             record.ceilings.push_back({c.solid, c.tick, proof.status, proof.id});
             record.proof_ids.push_back(proof.id);
-            if (proof.status != InteractionStatus::absent) return with_reason("shortening_ceiling_not_excluded");
+            if (proof.status != InteractionStatus::absent)
+                return with_reason(TransferBoundReason::shortening_ceiling_not_excluded);
         }
     }
     record.ticks = duration;
     record.status = TransferBoundStatus::bounded;
-    return with_reason("shortening_ceilings_unreachable");
+    return with_reason(TransferBoundReason::shortening_ceilings_unreachable);
 }
 
 namespace {
@@ -1083,7 +1084,7 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     const VerticalCheck check = validate_vertical_schedule(route, best.profiles.value(), scheduled);
     WitnessReplay out;
     if (!check.feasible) {
-        out.reason = "vertical_replay";
+        out.reason = WitnessReplayReason::vertical_replay;
         return out;
     }
     scheduled.vertical = check.vertical;

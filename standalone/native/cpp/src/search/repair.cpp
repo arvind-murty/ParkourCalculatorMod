@@ -419,7 +419,7 @@ struct PointAudit {
     std::vector<ContactConflict> conflicts;
     bool accepted = false;
     std::optional<VerticalCheck> vertical;
-    std::optional<std::string> reason;  // why a point without conflicts failed
+    std::optional<PointRejection> reason;  // why a point without conflicts failed
     std::optional<FilterVerdict> verdict;
     std::optional<SceneCheck> geometry_check;
     bool reported_acceptance = false;  // the work counted it as accepted
@@ -847,7 +847,7 @@ PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch) {
     if (!checked.conflicts.empty()) return checked;
     const VerticalCheck& vertical = checked.vertical.emplace(vertical_check(branch, best.plan));
     if (!vertical.feasible) {
-        checked.reason = "vertical_schedule_mismatch";
+        checked.reason = RepairCheckReason::vertical_schedule_mismatch;
         return checked;
     }
     const auto accept_all = [](const Plan&, const Candidate&, const VerticalCheck&) {
@@ -859,7 +859,8 @@ PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch) {
         o_.candidate_filter ? o_.candidate_filter(best.plan, best.candidate, vertical)
                             : accept_all(best.plan, best.candidate, vertical));
     if (!verdict.accepted) {
-        checked.reason = verdict.reason && verdict.reason->value ? *verdict.reason->value : "candidate_filter";
+        checked.reason = verdict.reason && verdict.reason->value ? PointRejection{*verdict.reason->value}
+                                                                 : PointRejection{RepairCheckReason::candidate_filter};
         return checked;
     }
     if (!o_.geometry) {
@@ -1034,10 +1035,10 @@ void RepairLoop::grow(const SceneCheck& collision) {
     const auto key = generator->obstacle_key(collision.solid_index.value(), collision.tick.value());
     const Obstacles& enumerated = *generator->obstacles();
     if (std::find(enumerated.begin(), enumerated.end(), key) != enumerated.end()) {
-        attempts_.back().reason = "enumerated_obstacle_hit";
+        attempts_.back().reason = RepairCheckReason::enumerated_obstacle_hit;
         return;
     }
-    attempts_.back().reason = "obstacle_added";
+    attempts_.back().reason = RepairCheckReason::obstacle_added;
     Obstacles grown = enumerated;
     grown.push_back(key);
     owned_ = generator->with_obstacles(std::move(grown));
@@ -1422,7 +1423,9 @@ SolveResult RepairLoop::run() {
         const std::vector<RouteAttempt> tried = result.attempts.value_or(std::vector<RouteAttempt>{});
         inner_attempts_.insert(inner_attempts_.end(), tried.begin(), tried.end());
         const bool has_best = result.best.value.has_value();
-        CompletedBranch completion{key, result.status, has_best ? "not_run" : "no_candidate", {}, {}, {}, {}};
+        CompletedBranch completion{key, result.status,
+                                   has_best ? BranchValidation::not_run : BranchValidation::no_candidate,
+                                   {}, {}, {}, {}};
         for (const RouteAttempt& a : tried)
             if (a.problem_hash) completion.problem_hashes.push_back(*a.problem_hash);
         completed_.push_back(completion);
@@ -1432,8 +1435,13 @@ SolveResult RepairLoop::run() {
         try {
             if (has_best) {
                 checked = audit(*result.best.value);
-                completion.validation_status =
-                    checked->accepted ? "accepted" : checked->reason ? *checked->reason : "rejected";
+                auto& validation = completion.validation_status;
+                if (checked->accepted)
+                    validation = BranchValidation::accepted;
+                else if (checked->reason)
+                    std::visit([&validation](auto reason) { validation = reason; }, *checked->reason);
+                else
+                    validation = BranchValidation::rejected;
                 update_completion(completion);
             }
         } catch (const Timeout&) {
@@ -1525,7 +1533,7 @@ SolveResult RepairLoop::run() {
             }
             if (checked->reason) {
                 attempts_.back().status = NumericalStatus::unknown;
-                attempts_.back().reason = *checked->reason;
+                std::visit([this](auto reason) { attempts_.back().reason = reason; }, *checked->reason);
                 if (checked->verdict && checked->verdict->alternatives)
                     for (const std::vector<ConstraintRow>& extra : *checked->verdict->alternatives)
                         offer(RepairBranch{add(score, whole(1)), joined_rows(rows, extra), proposal_yaw, meta, {}, {}},

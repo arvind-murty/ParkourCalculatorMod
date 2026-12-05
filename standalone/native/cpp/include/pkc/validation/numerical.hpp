@@ -39,9 +39,11 @@ struct CapMismatch {
     Num raw;
     std::int64_t branch = 0;
 };
+enum class MovementMismatchReason { ground_schedule, horizontal_collision_schedule };
+
 struct MovementMismatch {
     std::int64_t state = 0;
-    std::string reason;  // horizontal_collision_schedule or ground_schedule
+    MovementMismatchReason reason = MovementMismatchReason::ground_schedule;
 };
 
 enum class CandidateModel { relaxed_disk };

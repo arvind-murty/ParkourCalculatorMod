@@ -31,6 +31,17 @@ struct CeilingCheck {
     std::string proof;  // the proof's id
 };
 
+enum class TransferBoundReason {
+    no_ordinary_profile,
+    no_shortening_ceiling_height_window,
+    shortening_ceiling_not_excluded,
+    shortening_ceilings_unreachable,
+    unknown_launch_enclosure,
+    unknown_scalar_approach
+};
+enum class TransferTermReason { future_transfer, grounded_source, paid_transfer_inputs };
+enum class RemainingReason { partial_unknown_landing_enclosure, relaxed_remaining_time };
+
 // The hard transfer time from anchor `source` to `target` (threshold 0): bounded once every ceiling that could
 // shorten the ordinary jump is proved unreachable, else unknown with the reason.
 struct TransferBound {
@@ -45,7 +56,8 @@ struct TransferBound {
     std::vector<std::string> proof_ids;
     std::vector<CeilingCheck> ceilings;
     std::optional<std::int64_t> ordinary_ticks;
-    std::optional<std::string> ceiling_domain, reason;
+    std::optional<std::string> ceiling_domain;
+    std::optional<TransferBoundReason> reason;
     std::string id;  // "transfer-time:" and the digest of the other fields
 };
 
@@ -56,7 +68,7 @@ using TransferBounds = OrderedMap<TransferBound>;  // by "source→target"
 struct TransferTerm {
     std::string source, target;
     std::int64_t ticks = 0;
-    std::string reason;
+    TransferTermReason reason = TransferTermReason::future_transfer;
     std::string proof;  // the transfer bound's id
 };
 
@@ -71,7 +83,7 @@ struct RemainingBound {
     std::int64_t remaining_ticks = 0, horizontal_ticks = 0, vertical_ticks = 0;
     std::vector<TransferTerm> transfer_terms;
     std::vector<std::string> proof_ids;
-    std::string reason;  // "relaxed_remaining_time", or "partial_unknown_landing_enclosure" when a cover is missing
+    RemainingReason reason = RemainingReason::relaxed_remaining_time;  // partial_unknown_...: a cover is missing
     Num distance_lower_bound, movement_upper_bound;
     std::vector<CoverSegment> segments;
     Num guide_distance_estimate;  // the guide points' straight-line distance, for reports

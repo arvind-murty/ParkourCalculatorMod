@@ -177,12 +177,12 @@ struct Sourced {
 };
 
 // A scene check's answer naming the solid hit at tick 0, as a failed check reports it.
-SceneCheck scene_hit(bool feasible, std::int64_t solid, const char* reason) {
+SceneCheck scene_hit(bool feasible, std::int64_t solid) {
     SceneCheck check;
     check.feasible = feasible;
     check.solid_index = solid;
     check.tick = 0;
-    check.reason = reason;
+    check.reason = SceneCheckReason::scene_collision;
     return check;
 }
 
@@ -439,7 +439,7 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
     o.geometry = solids_scene("[[1.5, 0.0, 0.0, 2.5, 3.0, 1.0]]");
     o.vertical = checked_vertical();
     o.check_scene = [&](const CollisionScene&, const SceneCheckRequest&, double) {
-        return scene_hit(!items(requests.back()).empty(), 0, "unselected_collision");
+        return scene_hit(!items(requests.back()).empty(), 0);
     };
     o.compile = [](const CoefficientRequest&, double) { return walking(2); };
     const Value first = invoke_source(o, nullptr, solve);
@@ -495,7 +495,7 @@ TEST(RepairResumeTests, RepairSourcePlacesItsPassageSwitchesOnThePlanLegs) {
     o.check_scene = [&](const CollisionScene&, const SceneCheckRequest&, double) {
         bool around = false;
         for (const Value& row : items(requests.back())) around = around || test::is(key(row, "mode"), "Z");
-        return scene_hit(around, 0, "unselected_collision");
+        return scene_hit(around, 0);
     };
     o.compile = [](const CoefficientRequest&, double) { return walking(4); };
     o.seconds = 30;
@@ -535,7 +535,7 @@ Conflict conflict_driven(bool repeat_hit, std::int64_t solves) {
     o.vertical = checked_vertical();
     std::vector<Value>& requests = out.requests;
     o.check_scene = [&requests, repeat_hit](const CollisionScene&, const SceneCheckRequest&, double) {
-        return scene_hit(requests.size() > 1 && !repeat_hit, 1, "scene_collision");
+        return scene_hit(requests.size() > 1 && !repeat_hit, 1);
     };
     out.result = invoke_source(o, out.owner.get(), [&requests](const Value& request, bool) {
         requests.push_back(key(request, "constraints"));
@@ -1186,7 +1186,7 @@ TEST(AnchorRepairTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPend
 }
 
 TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
-    const Value certificate = json(R"({"reason": "disk_control_relaxation_infeasible"})");
+    const Value certificate = json(R"({"reason": "vertical_schedule"})");
     const auto invoke_with = [&](const char* termination) {
         const Value response = object({{"status", text("unknown")}, {"best", kNull}, {"termination", text(termination)},
                                        {"attempts", array({object({{"status", text("blocked")}, {"certificate", certificate}})})}});

@@ -37,6 +37,13 @@ PKC_RECORD(CompilerSummary);
 PKC_RECORD(GateSummary);
 PKC_RECORD(RouteAllocation);
 PKC_RECORD(SpanTurns);
+
+template <>
+struct EnumNames<WitnessReplayReason> {
+    inline static constexpr std::array<std::pair<WitnessReplayReason, std::string_view>, 1> values{{
+        {WitnessReplayReason::vertical_replay, "vertical_replay"}}};
+};
+
 PKC_RECORD(WitnessReplay);
 PKC_RECORD(EventSearchState);
 PKC_RECORD(SearchTask);

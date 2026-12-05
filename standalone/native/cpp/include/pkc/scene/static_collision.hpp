@@ -36,10 +36,19 @@ struct SceneClip {
 
 // A scene check's verdict: feasible over `ticks`, or the tick and reason it failed with the replay's errors and last
 // clips. A geometry check adds the first clip's solid and axis.
+enum class SceneCheckReason {
+    initial_ladder_membership,
+    ladder_cap_contract,
+    scene_collision,
+    scene_query,
+    unplanned_step
+};
+
 struct SceneCheck {
     bool feasible = false;
     std::optional<std::int64_t> tick, ticks;
-    std::optional<std::string> reason, message;
+    std::optional<SceneCheckReason> reason;
+    std::optional<std::string> message;
     std::optional<Num> position_error;
     std::optional<bool> contact_mismatch, occupancy_mismatch;
     std::optional<Num> velocity_error;

@@ -204,10 +204,18 @@ struct Profile {
     std::optional<Num> threshold;
 };
 
+enum class VerticalFailureReason {
+    invalid_movement_case,
+    invalid_step,
+    jump_requires_ground,
+    missed_vertical_contact,
+    occupied_y_outside_region
+};
+
 // A vertical step's failure: the state and why, with the invalid movement case or how far a missed contact was short.
 struct VerticalFailure {
     std::int64_t state = 0;
-    std::string reason;
+    VerticalFailureReason reason = VerticalFailureReason::invalid_step;
     std::optional<MovementCase> movement_case;  // key "case"
     std::optional<Num> short_by;
 };

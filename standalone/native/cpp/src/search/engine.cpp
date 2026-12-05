@@ -190,7 +190,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         if (verdict.accepted && options.required_landing &&
             !landing_satisfied(scene, *options.required_landing, full_vertical)) {
             verdict.accepted = false;
-            verdict.reason = Nullable<std::string>{"spatial_goal_not_satisfied"};
+            verdict.reason = Nullable<AnchorFilterReason>{AnchorFilterReason::spatial_goal_not_satisfied};
         }
         return verdict;
     };

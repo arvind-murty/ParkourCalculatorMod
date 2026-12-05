@@ -177,6 +177,17 @@ PKC_RECORD(PlanEvent);
 PKC_RECORD(HorizontalContact);
 PKC_RECORD(SceneContact);
 PKC_RECORD(SceneClip);
+
+template <>
+struct EnumNames<SceneCheckReason> {
+    inline static constexpr std::array<std::pair<SceneCheckReason, std::string_view>, 5> values{{
+        {SceneCheckReason::initial_ladder_membership, "initial_ladder_membership"},
+        {SceneCheckReason::ladder_cap_contract, "ladder_cap_contract"},
+        {SceneCheckReason::scene_collision, "scene_collision"},
+        {SceneCheckReason::scene_query, "scene_query"},
+        {SceneCheckReason::unplanned_step, "unplanned_step"}}};
+};
+
 PKC_RECORD(SceneCheck);
 
 template <class R, class V>

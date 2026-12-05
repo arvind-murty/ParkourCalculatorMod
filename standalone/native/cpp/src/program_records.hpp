@@ -141,6 +141,17 @@ PKC_RECORD(MovementUnit);
 PKC_RECORD(RegionChoice);
 PKC_RECORD(WalkOff);
 PKC_RECORD(Profile);
+
+template <>
+struct EnumNames<VerticalFailureReason> {
+    inline static constexpr std::array<std::pair<VerticalFailureReason, std::string_view>, 5> values{{
+        {VerticalFailureReason::invalid_movement_case, "invalid_movement_case"},
+        {VerticalFailureReason::invalid_step, "invalid_step"},
+        {VerticalFailureReason::jump_requires_ground, "jump_requires_ground"},
+        {VerticalFailureReason::missed_vertical_contact, "missed_vertical_contact"},
+        {VerticalFailureReason::occupied_y_outside_region, "occupied_y_outside_region"}}};
+};
+
 PKC_RECORD(VerticalFailure);
 PKC_RECORD(TraceResume);
 PKC_RECORD(VerticalTrace);
