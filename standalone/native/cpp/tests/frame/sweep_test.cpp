@@ -1,10 +1,13 @@
 #include "pkc/frame/sweep.hpp"
 
+#include <algorithm>
 #include <cmath>
+#include <tuple>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "pkc/canonical.hpp"
 #include "pkc/frame/natural_jump.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
@@ -32,14 +35,29 @@ struct Pillar {
     double x0, z0, x1, z1;
 };
 
-// A scene check over pillars: the first state strictly inside one hits it.
+// Whether the segment a..b enters the open box (the slab test), as a scene check sweeps each move.
+bool crosses(const Array& a, const Array& b, const Pillar& p) {
+    double from = 0., to = 1.;
+    for (const auto& [axis, lo, hi] : {std::tuple{0, p.x0, p.x1}, std::tuple{1, p.z0, p.z1}}) {
+        const double start = number(a[axis]), step = number(b[axis]) - start;
+        if (step == 0.) {
+            if (start <= lo || start >= hi) return false;
+            continue;
+        }
+        const double t1 = (lo - start) / step, t2 = (hi - start) / step;
+        from = std::max(from, std::min(t1, t2));
+        to = std::min(to, std::max(t1, t2));
+    }
+    return from < to;
+}
+
+// A scene check over pillars: the first move entering one hits it.
 std::function<Value(const Value&)> pillars(std::vector<Pillar> all) {
     return [all](const Value& jump) -> Value {
         const Array& positions = items(key(jump, "positions"));
         for (std::size_t t = 1; t < positions.size(); ++t) {
-            const double x = number(items(positions[t])[0]), z = number(items(positions[t])[1]);
             for (const Pillar& p : all)
-                if (p.x0 < x && x < p.x1 && p.z0 < z && z < p.z1)
+                if (crosses(items(positions[t - 1]), items(positions[t]), p))
                     return object({{"solid", integer_value(p.id)},
                                    {"tick", integer_value(static_cast<std::int64_t>(t) - 1)},
                                    {"axis", integer_value(0)},
@@ -54,6 +72,7 @@ std::function<Value(const Value&)> pillars(std::vector<Pillar> all) {
 const Pillar kOnTheLine{7, 2.8, 2.3, 3.2, 2.7};  // the aimed path and up to 10 degrees either way hit it
 const Pillar kUpLeft{8, 3.0, 3.0, 3.3, 3.25};    // the paths 25 to 35 degrees left hit it
 const Pillar kDownRight{9, 3.2, 1.5, 3.6, 1.8};  // the path 40 degrees right hits it
+const Pillar kAlongside{10, 2.4, 2.52, 3.4, 3.0};  // its -z face lies along the aimed path, which clips it
 
 // The jump held at `turn` off the aimed heading.
 Value turned(const Value& swept, double turn, const Value& rows) {
@@ -112,7 +131,21 @@ TEST(SweepTests, APillarOnTheAimedLineIsClearedOnBothSidesAtItsCorners) {
         // Refined to an eighth of a step: a little nearer the aim, it hits.
         EXPECT_FALSE(is_null(pillars({kOnTheLine})(turned(swept, number(key(stop, "turn")) - sign * kStep / 8, json("[]")))));
         EXPECT_EQ(z, number(items(key(stop, "corner"))[1])) << side;
+        const Array& touched = items(key(stop, "touched"));
+        EXPECT_TRUE(std::any_of(touched.begin(), touched.end(), [&](const Value& c) { return json_equal(c, key(stop, "corner")); }))
+            << side;
     }
+}
+
+// Cleared flush along a face, the path touches both of its ends.
+TEST(SweepTests, APathFlushAlongAFaceTouchesBothItsEnds) {
+    const Value swept = frame::sweep(start(), coefficients(), target(), json("[]"), pillars({kAlongside}));
+    ASSERT_EQ(1u, stops(swept, "right").size());
+    const Value& stop = stops(swept, "right")[0];
+    EXPECT_EQ(10, as_int(key(stop, "cleared")));
+    EXPECT_TRUE(json_equal(array({array({real(kAlongside.x0), real(kAlongside.z0)}), array({real(kAlongside.x1), real(kAlongside.z0)})}),
+                           key(stop, "touched")))
+        << dumps(key(stop, "touched"), false, true);
 }
 
 // A region past the second pillar: the path that clears the first pillar does not land yet, so the walk goes on and

@@ -22,7 +22,8 @@ namespace pkc::frame {
 // options with `trigger` and `corner` [x, z]:
 // - "obstacle": the previous option hits and the sample is clear; refined by 3 bisection steps to the clear end,
 //   with `cleared` (the solid the last hitting heading hit) and the corner of that hit nearest where that heading,
-//   which barely hits, clips it: the corner the cleared path goes around.
+//   which barely hits, clips it: the corner the cleared path goes around; and `touched`, every corner of the hit
+//   the cleared path passes within the refinement's own error (a path flush along a face touches both its ends).
 // - "landing": the previous option (or obstacle stop) is clear with fit below 1 and the sample is clear with fit 1;
 //   refined by 3 bisection steps to the clear fit-1 end; the corner is the stop's state at the tick whose region
 //   bound the unfit end (the landing region's edge, or a ceiling's).

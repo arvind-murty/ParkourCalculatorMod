@@ -113,10 +113,24 @@ Value sweep(const Value& start, const Value& coefficients, const Value& target, 
                         segment_distance(blocked.state(t), blocked.state(t + 1), {d(items(c)[0]), d(items(c)[1])});
                     if (distance < best) best = distance, nearest = &c;
                 }
+                // Every corner the cleared path passes within the refinement's own error (its reach times the tangent
+                // of the last bisection step): a path flush along a face touches both of its ends.
+                double reach = 0.;
+                for (std::size_t s = 1; s <= stop.last(); ++s)
+                    reach = std::max(reach, std::hypot(stop.state(s)[0] - stop.state(0)[0], stop.state(s)[1] - stop.state(0)[1]));
+                const double tolerance = reach * std::tan(kStep / (1 << kBisections));
+                Array touched;
+                for (const Value& c : items(at(h, "corners"))) {
+                    double closest = std::numeric_limits<double>::infinity();
+                    for (std::size_t s = 0; s < stop.last(); ++s)
+                        closest = std::min(closest, segment_distance(stop.state(s), stop.state(s + 1), {d(items(c)[0]), d(items(c)[1])}));
+                    if (std::sqrt(closest) <= tolerance) touched.push_back(c);
+                }
                 Object value = stop.value();
                 value.emplace_back("trigger", text("obstacle"));
                 value.emplace_back("cleared", at(h, "solid"));
                 value.emplace_back("corner", nearest ? *nearest : kNull);
+                value.emplace_back("touched", array(std::move(touched)));
                 stops.push_back(object(std::move(value)));
                 done = stop.lands();
                 previous = std::move(stop);
