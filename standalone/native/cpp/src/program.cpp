@@ -564,7 +564,7 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     result.initial = program.initial;
     result.movement_units = profile.generated_units;
     result.profile = std::move(profile);
-    result.terminal = "open";
+    result.terminal = ProgramTerminal::open;
     result.terminal_support = choice.terminal_support;
     result.interactions = program.interactions + (choice.interaction ? 1 : 0);
     result.trace.value = std::move(trace);
@@ -737,7 +737,7 @@ Program truncate_program(const Program& program, std::int64_t ticks) {
     profile.generated_units = profile_units(profile);
     profile.landing_phase = LandingPhase::post;
     result.movement_units = profile.generated_units;
-    result.terminal = "open";
+    result.terminal = ProgramTerminal::open;
     result.terminal_support.value.reset();
     result.interactions = std::count_if(profile.generated_units.begin(), profile.generated_units.end(),
                                         [](const MovementUnit& u) { return u.type != MovementType::normal; });

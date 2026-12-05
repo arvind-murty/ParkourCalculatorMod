@@ -40,6 +40,10 @@ enum class TransferBoundReason {
     unknown_scalar_approach
 };
 enum class TransferTermReason { future_transfer, grounded_source, paid_transfer_inputs };
+// What a hard-transfer record assumes: one transfer jump without stepping.
+enum class TransferAssumption { hard_transfer_without_stepping };
+// Why a transfer bound has no ceiling domain: ceilings are off.
+enum class CeilingDomain { disabled };
 enum class RemainingReason { partial_unknown_landing_enclosure, relaxed_remaining_time };
 
 // The hard transfer time from anchor `source` to `target` (threshold 0): bounded once every ceiling that could
@@ -50,13 +54,13 @@ struct TransferBound {
     Num source_top;
     Box source_box;
     Num threshold;
-    std::string assumption = "hard_transfer_without_stepping";
+    TransferAssumption assumption = TransferAssumption::hard_transfer_without_stepping;
     std::int64_t ticks = 0;
     TransferBoundStatus status = TransferBoundStatus::unknown;
     std::vector<std::string> proof_ids;
     std::vector<CeilingCheck> ceilings;
     std::optional<std::int64_t> ordinary_ticks;
-    std::optional<std::string> ceiling_domain;
+    std::optional<CeilingDomain> ceiling_domain;
     std::optional<TransferBoundReason> reason;
     std::string id;  // "transfer-time:" and the digest of the other fields
 };

@@ -806,16 +806,10 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     const Nullable<std::string> solve_identity{result.solve_identity};
     const std::string model = result.solve_identity.value_or(identity);
     // A solve that never reached the node solve (an unscheduled route) is judged by its own status.
-    auto fallback_status = [](NumericalStatus status) {
-        if (status == NumericalStatus::feasible) return NodeStatus::feasible;
-        if (status == NumericalStatus::error) return NodeStatus::error;
-        if (status == NumericalStatus::cancelled) return NodeStatus::cancelled;
-        return NodeStatus::unknown;
-    };
     const NodeFeasibility feasibility =
         result.node_feasibility
             ? *result.node_feasibility
-            : NodeFeasibility{{}, fallback_status(result.status), model, {}, {}, {}};
+            : NodeFeasibility{{}, node_status(result.status), model, {}, {}, {}};
     const Nullable<WorkSummary> work{result.work};
     pkc::observe(state_.observations, options_.guide_plan, *program, span, start, model, feasibility.status,
             result.timings ? sum_values(*result.timings) : whole(0), ObservationKind::anchor, result.work,
@@ -830,7 +824,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         node.verdict = feasibility;
         node.parent = notes.decision_parent.value_or(Nullable<std::string>{});
         node.depth = notes.decision_depth.value_or(0);
-        node.kind = final_frame(f) ? "terminal" : "anchor";
+        node.kind = final_frame(f) ? PolicyPurpose::terminal : PolicyPurpose::anchor;
         state_.node_results[node_id] = std::move(node);
     }
     auto record = std::make_shared<Record>();
@@ -952,7 +946,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     f.in_flight.value.reset();
     Transition scored;
     scored.candidate = identity;
-    scored.status = std::string(codec::enum_name(record->status));
+    scored.status = node_status(record->status);
     scored.arrival = record->arrival;
     transition(SearchEventKind::scored, f, std::move(scored));
     if (result.status == NumericalStatus::error || result.status == NumericalStatus::cancelled)

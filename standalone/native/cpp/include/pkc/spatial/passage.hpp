@@ -54,6 +54,10 @@ struct PhaseReference {
 };
 
 // One encounter's passage over its stretch: the faces it passes in order and the phases it switches at.
+// A passage's kind by its horizontal blockages (vertical_passage none, cross_neo one, wide_neo two, long_neo more), or
+// plain passage for one a variant observed.
+enum class PassageKind { cross_neo, long_neo, passage, vertical_passage, wide_neo };
+
 struct Passage {
     std::int64_t leg = 0, cluster_id = 0;
     std::vector<std::int64_t> members;
@@ -63,7 +67,7 @@ struct Passage {
     std::vector<std::int64_t> gates, switch_phases;  // each switch's tick, and its phase 3 * tick + Y/X/Z
     std::vector<std::tuple<std::int64_t, std::int64_t, SideKey>> phase_spans;  // [first, last phase, face]
     std::vector<EncounterSide> entry_faces, exit_faces;
-    std::string kind;
+    PassageKind kind = PassageKind::passage;
     BlockageCounts blockage_counts;
     std::int64_t blockage_count = 0;
     std::optional<std::vector<PhaseReference>> phase_references;  // set once a plan places the switches

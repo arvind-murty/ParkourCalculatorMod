@@ -147,7 +147,7 @@ RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& tas
     domain.input_domain = input_domain;
     domain.mechanics = input_domain.types;
     domain.surfaces = surface_groups(supports);
-    domain.coverage = {d.bounds, EnclosureKind::unknown, "complete", "unresolved"};
+    domain.coverage = {d.bounds, EnclosureKind::unknown, EnclosureKind::complete, Attachment::unresolved};
     domain.domain_id = route_domain_key(domain);
     return domain;
 }
@@ -247,7 +247,7 @@ std::vector<SupportEpisode> support_episodes(const RouteDomain& data, const Prof
             episode.kind = EpisodeKind::named_contact;
             episode.movement_case = event.named_case->movement_case;
             episode.event = *event.named_case;
-            episode.classification = "observed_program";
+            episode.classification = Observation::observed_program;
             result.push_back(std::move(episode));
         } else {
             bool shared = false, owned = false;
@@ -257,7 +257,7 @@ std::vector<SupportEpisode> support_episodes(const RouteDomain& data, const Prof
             if (!(profile.grounded.at(at_tick) && !profile.jump.at(at_tick) && shared && !owned)) {
                 episode.kind = EpisodeKind::support_visit;
                 episode.tick = tick + 1;
-                episode.classification = surface_set.empty() ? "unknown" : "observed_program";
+                episode.classification = surface_set.empty() ? Observation::unknown : Observation::observed_program;
                 result.push_back(std::move(episode));
             }
         }
@@ -345,13 +345,13 @@ ObservedRoute observed_route(const RouteDomain& data, const Profile& profile,
                 }
                 features.push_back(std::move(matches));
             }
-            variant.push_back({"passage", std::move(features), passage.gates, passage.blockage_counts,
-                               "selected_model", {0, profile.duration}});
+            variant.push_back({PassageKind::passage, std::move(features), passage.gates, passage.blockage_counts,
+                               Observation::selected_model, {0, profile.duration}});
         }
         out.passage_alternatives.push_back(std::move(variant));
     }
-    out.optional_guide = "uncommitted";
-    out.validation = "fixed_model_evidence";
+    out.optional_guide = GuideCommitment::uncommitted;
+    out.validation = EventValidation::fixed_model_evidence;
     out.after = after;
     return out;
 }

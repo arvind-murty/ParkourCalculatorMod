@@ -113,12 +113,17 @@ struct BranchMeta {
 // A contact branch: the rows a solve adds to the route, with its queue score, the yaw it
 // warm-starts from (null: the route's own), its family meta, why it ended unresolved (`cause`) and a held branch's
 // selected passages.
+// Why a branch ended unresolved: its solve errored, its generator left uncertain interactions, or its route search
+// (or geometry check) ended with this termination.
+enum class BranchCause { solver_error, uncertain_interactions };
+using UnresolvedCause = std::variant<BranchCause, Termination>;
+
 struct RepairBranch {
     Num score;
     std::vector<ConstraintRow> rows;
     Nullable<std::vector<Num>> warm_yaw;
     std::optional<BranchMeta> meta;
-    std::optional<std::string> cause;
+    std::optional<UnresolvedCause> cause;
     std::optional<std::vector<Passage>> selected;  // the passages the branch's variant selected
 };
 

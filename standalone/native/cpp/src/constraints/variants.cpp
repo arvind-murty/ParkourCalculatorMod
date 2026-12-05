@@ -474,7 +474,7 @@ std::optional<Variant> ConstraintVariants::next_variant() {
             }
             variant.selected_passages = done.passages;
             for (Passage observed : done.passages) {
-                observed.kind = "passage";
+                observed.kind = PassageKind::passage;
                 variant.semantic_observations.push_back(std::move(observed));
             }
             Array family;

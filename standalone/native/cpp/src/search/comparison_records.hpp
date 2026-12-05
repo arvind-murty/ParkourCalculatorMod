@@ -8,12 +8,6 @@
 namespace pkc::codec {
 
 template <>
-struct EnumNames<ComparisonMode> {
-    inline static constexpr std::array<std::pair<ComparisonMode, std::string_view>, 2> values{{
-        {ComparisonMode::ordinary, "ordinary"}, {ComparisonMode::turnaround, "turnaround"}}};
-};
-
-template <>
 struct EnumNames<ComparisonBasis> {
     inline static constexpr std::array<std::pair<ComparisonBasis, std::string_view>, 2> values{{
         {ComparisonBasis::anchor_arrival, "anchor_arrival"}, {ComparisonBasis::open_prefix, "open_prefix"}}};

@@ -48,6 +48,18 @@ struct EnumNames<RemainingReason> {
 };
 
 template <>
+struct EnumNames<TransferAssumption> {
+    inline static constexpr std::array<std::pair<TransferAssumption, std::string_view>, 1> values{{
+        {TransferAssumption::hard_transfer_without_stepping, "hard_transfer_without_stepping"}}};
+};
+
+template <>
+struct EnumNames<CeilingDomain> {
+    inline static constexpr std::array<std::pair<CeilingDomain, std::string_view>, 1> values{{
+        {CeilingDomain::disabled, "disabled"}}};
+};
+
+template <>
 struct EnumNames<TransferStructureReason> {
     inline static constexpr std::array<std::pair<TransferStructureReason, std::string_view>, 6> values{{
         {TransferStructureReason::intermediate_support_between_anchors, "intermediate_support_between_anchors"},

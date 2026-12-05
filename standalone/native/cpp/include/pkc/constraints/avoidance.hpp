@@ -15,7 +15,7 @@ namespace pkc {
 
 // The blockage counts and the passage kind of a face chain.
 BlockageCounts blockage_counts(const std::vector<EncounterSide>& chain);
-std::string passage_kind(const std::vector<EncounterSide>& chain);
+PassageKind passage_kind(const std::vector<EncounterSide>& chain);
 
 // face_clearance(route, leg, offset, face): no clearance against a face a contact event hits there, else the solver
 // margin.

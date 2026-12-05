@@ -82,7 +82,8 @@ struct FilterVerdict {
     std::optional<std::int64_t> reached;
     std::optional<std::vector<std::int64_t>> ticks;
     std::optional<bool> required_events_satisfied, task_satisfied;
-    std::optional<std::string> guide_classification, validation;
+    std::optional<GuideCommitment> guide_classification;
+    std::optional<EventValidation> validation;
     std::optional<std::vector<SupportEpisode>> observed_events;
     std::optional<std::vector<std::vector<ConstraintRow>>> alternatives;
 };
@@ -146,7 +147,7 @@ struct NumericalDiagnostic {
     bool worker_launched = false;
     Nullable<std::string> worker_status;
     std::optional<DiagnosticBackend> backend;
-    std::optional<std::string> fallback;
+    std::optional<RelaxedFallback> fallback;
     std::optional<DiskRecord> disk;
     std::optional<Confirmation> confirmation;
     std::optional<FrameEndRecord> frame_end;
@@ -183,7 +184,7 @@ struct ContactAttempt {
     std::string branch;
     NumericalStatus status = NumericalStatus::unknown;
     std::int64_t constraint_count = 0;
-    std::vector<std::string> passage_kinds;
+    std::vector<PassageKind> passage_kinds;
     std::vector<std::string> incumbent_audit_errors;
     std::vector<ContactConflictLog> conflicts;
     Termination termination = Termination::search_exhausted;  // the branch's route search's
@@ -217,6 +218,17 @@ struct RepairState;  // search/repair.hpp
 enum class PolicyPurpose { anchor, node, terminal };
 enum class NumericalBackend { full_strength, ipopt, relaxed, relaxed_pipeline };
 enum class NodeStatus { cancelled, error, exhausted, feasible, oracle_rejected, suspended, unknown, untested };
+
+// A solve's status as a node status of the same name.
+inline NodeStatus node_status(NumericalStatus status) {
+    switch (status) {
+    case NumericalStatus::feasible: return NodeStatus::feasible;
+    case NumericalStatus::error: return NodeStatus::error;
+    case NumericalStatus::cancelled: return NodeStatus::cancelled;
+    case NumericalStatus::unknown: break;
+    }
+    return NodeStatus::unknown;
+}
 
 // A solve's policy (search/feasibility.hpp policy_spec): what it solves for (a node, an anchor or the terminal),
 // whether it stops at the first feasible seed, ranks equal costs and lets the oracle reject, and its numerical backend.

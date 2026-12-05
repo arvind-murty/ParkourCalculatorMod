@@ -305,7 +305,7 @@ BranchMeta variant_meta(const Variant& v, const std::string& family) {
 }
 
 // The branch with its warm-start yaw, and why it ended without a verdict when `cause` is set.
-RepairBranch with_yaw(RepairBranch branch, const Yaw& warm_yaw, std::optional<std::string> cause = std::nullopt) {
+RepairBranch with_yaw(RepairBranch branch, const Yaw& warm_yaw, std::optional<UnresolvedCause> cause = std::nullopt) {
     branch.warm_yaw = warm_yaw;
     branch.cause = std::move(cause);
     branch.selected.reset();
@@ -1264,7 +1264,7 @@ SolveResult RepairLoop::run() {
                 if (state && !state->uncertain_interactions.empty()) {
                     const RepairSource& r = record.record;
                     RepairBranch unknown{r.score, r.rows, Yaw{r.candidate.yaw}, r.meta.value,
-                                         "uncertain_interactions", {}};
+                                         BranchCause::uncertain_interactions, {}};
                     const std::string key = branch_key(unknown.rows);
                     if (std::none_of(unresolved_.begin(), unresolved_.end(), [&](const RepairBranch& b) {
                             return branch_key(b.rows) == key;
@@ -1453,7 +1453,7 @@ SolveResult RepairLoop::run() {
             throw;
         } catch (const std::exception& error) {
             if (!dynamic_cast<const std::invalid_argument*>(&error) && !dynamic_cast<const std::runtime_error*>(&error)) throw;
-            unresolved_.push_back(with_yaw(popped, proposal_yaw, "geometry_error"));
+            unresolved_.push_back(with_yaw(popped, proposal_yaw, Termination::geometry_error));
             if (best_result_) return finish_best(Termination::geometry_error, std::nullopt, error.what());
             return finish_without_best(NumericalStatus::error, Termination::geometry_check, std::nullopt, error.what());
         }
@@ -1477,7 +1477,7 @@ SolveResult RepairLoop::run() {
                 interrupted_ = in_flight_;
                 completed_.pop_back();
             } else {
-                unresolved_.push_back(with_yaw(popped, proposal_yaw, "solver_error"));
+                unresolved_.push_back(with_yaw(popped, proposal_yaw, BranchCause::solver_error));
             }
             if (best_result_)
                 return finish_best(status == NumericalStatus::cancelled ? Termination::cancelled : Termination::error);
@@ -1520,8 +1520,7 @@ SolveResult RepairLoop::run() {
                     termination = Termination::deadline;
                     break;
                 }
-                unresolved_.push_back(
-                    with_yaw(popped, proposal_yaw, std::string(codec::enum_name(result.termination))));
+                unresolved_.push_back(with_yaw(popped, proposal_yaw, result.termination));
             }
             continue;
         }

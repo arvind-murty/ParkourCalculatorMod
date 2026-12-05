@@ -83,7 +83,7 @@ TEST(TransferTimeBoundTests, Real11VerticalClocksNeedNoSteppingAbsenceOrNumerica
     bool all_hard = true;
     for (const auto& [name, row] : r.table.items) {
         ticks.push_back(row.ticks);
-        all_hard = all_hard && row.assumption == "hard_transfer_without_stepping";
+        all_hard = all_hard && row.assumption == TransferAssumption::hard_transfer_without_stepping;
     }
     EXPECT_EQ((std::vector<std::int64_t>{9, 9, 10, 15, 9}), ticks);
     EXPECT_TRUE(all_hard);

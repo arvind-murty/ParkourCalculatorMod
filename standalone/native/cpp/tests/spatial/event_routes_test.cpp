@@ -240,8 +240,8 @@ TEST(EventDomainTests, ObservedPassagesNameTheirMembersDomainFaces) {
     EXPECT_TRUE(json_eq(json(R"({"kind": "passage", "features": [], "gates": [2, 3], "resources": {"horizontal": 1,
         "vertical": 0, "total": 1}, "classification": "selected_model", "window": [0, 4]})"),
                         with_field(codec::encode(both[0]), "features", array({}))));
-    EXPECT_EQ("uncommitted", observed.optional_guide);
-    EXPECT_EQ("fixed_model_evidence", observed.validation);
+    EXPECT_EQ(GuideCommitment::uncommitted, observed.optional_guide);
+    EXPECT_EQ(EventValidation::fixed_model_evidence, observed.validation);
     EXPECT_EQ(1, observed.after);
 }
 

@@ -27,7 +27,7 @@ FilterVerdict audit_verdict(const Audit& a) {  // a failed audit's verdict
 }
 
 // An accepted verdict on the required events.
-FilterVerdict events_verdict(bool required, bool task, const char* validation) {
+FilterVerdict events_verdict(bool required, bool task, EventValidation validation) {
     FilterVerdict verdict;
     verdict.accepted = true;
     verdict.required_events_satisfied = required;
@@ -152,8 +152,9 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         node_query ? cursor.anchor_index.value() : std::min(cursor.group_end.value() + 1, anchors);
     const Audit prior = scene_->audit(program, anchor_policy_.anchors, required);
     if (prior.reason || node_query) {
-        const FilterVerdict verdict =
-            prior.reason ? audit_verdict(prior) : events_verdict(true, false, "exact_node_prior_anchors_only");
+        const FilterVerdict verdict = prior.reason ? audit_verdict(prior)
+                                                   : events_verdict(true, false,
+                                                                    EventValidation::exact_node_prior_anchors_only);
         return [verdict](const Plan&, const pkc::Candidate&, const VerticalCheck&, const SolveScope&) {
             return verdict;
         };
@@ -192,8 +193,8 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
     return [this, episodes, observed, states, surface, terminal](const Plan&, const pkc::Candidate& candidate,
                                                                  const VerticalCheck&, const SolveScope& scope) {
         if (scope.purpose == SolvePurpose::preliminary) {
-            FilterVerdict verdict = events_verdict(false, false, "preliminary_required_event_omitted");
-            verdict.guide_classification = "unknown";
+            FilterVerdict verdict = events_verdict(false, false, EventValidation::preliminary_required_event_omitted);
+            verdict.guide_classification = GuideCommitment::unknown;
             return verdict;
         }
         ++event_audits_;
@@ -219,7 +220,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         if (!required) verdict.reason->value = AnchorFilterReason::required_event_not_observed;
         verdict.required_events_satisfied = required;
         verdict.task_satisfied = required && terminal;
-        verdict.guide_classification = "uncommitted";
+        verdict.guide_classification = GuideCommitment::uncommitted;
         verdict.observed_events = episodes;
         verdict.alternatives.emplace();
         return verdict;

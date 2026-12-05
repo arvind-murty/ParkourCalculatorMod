@@ -34,9 +34,12 @@ BlockageCounts blockage_counts(const std::vector<EncounterSide>& chain) {
     return {horizontal, total - horizontal, total};
 }
 
-std::string passage_kind(const std::vector<EncounterSide>& chain) {
+PassageKind passage_kind(const std::vector<EncounterSide>& chain) {
     const std::int64_t count = blockage_counts(chain).horizontal;
-    return count == 1 ? "cross_neo" : count == 2 ? "wide_neo" : count == 0 ? "vertical_passage" : "long_neo";
+    return count == 1   ? PassageKind::cross_neo
+           : count == 2 ? PassageKind::wide_neo
+           : count == 0 ? PassageKind::vertical_passage
+                        : PassageKind::long_neo;
 }
 
 void validate_passages(Object& route) {

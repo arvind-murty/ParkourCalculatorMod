@@ -6,6 +6,12 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<CorridorKind> {
+    inline static constexpr std::array<std::pair<CorridorKind, std::string_view>, 1> values{{
+        {CorridorKind::event_guidance, "event_guidance"}}};
+};
+
 PKC_RECORD(GoalConnector);
 PKC_RECORD(StageGuide);
 PKC_RECORD(EventCorridor);

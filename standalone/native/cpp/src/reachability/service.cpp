@@ -557,13 +557,13 @@ bool behind_decision(const GenerationContext& context, const Region& region, std
         if (x0 > x1 || z0 > z1) return false;
     }
     // Order disallowed moves by larger need, then larger side name.
-    std::optional<std::pair<double, std::string>> worst;
+    std::optional<std::pair<double, GuideSide>> worst;
     for (Axis axis : {Axis::x, Axis::z})
         for (std::int64_t sign : {-1, 1}) {
             if (forward.allowed.count({axis, sign})) continue;
             const double point = forward.point[axis == Axis::x ? 0 : 1];
             const double need = sign < 0 ? point - (axis == Axis::x ? x1 : z1) : (axis == Axis::x ? x0 : z0) - point;
-            std::pair<double, std::string> candidate{need, std::string(codec::enum_name(axis)) + (sign > 0 ? "+" : "-")};
+            std::pair<double, GuideSide> candidate{need, guide_side(axis, sign)};
             if (!worst || candidate > *worst) worst = std::move(candidate);
         }
     if (worst->first <= forward.margin.value) return false;
@@ -574,14 +574,17 @@ bool behind_decision(const GenerationContext& context, const Region& region, std
     return true;
 }
 
+GuideSide guide_side(Axis axis, std::int64_t sign) {
+    if (axis == Axis::x) return sign > 0 ? GuideSide::x_plus : GuideSide::x_minus;
+    return sign > 0 ? GuideSide::z_plus : GuideSide::z_minus;
+}
+
 bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t sign, const Region& region,
                     const GateLabel& label) {
     if (!context.forward || context.forward->allowed.count({axis, -sign})) return false;
     InteractionGate* gate = context.gate;
     if (!gate) return true;
-    const GuideProof proof{GuideReason::entry_against_guide,
-                           std::string(codec::enum_name(axis)) + (sign > 0 ? "+" : "-"),
-                           std::nullopt, std::nullopt};
+    const GuideProof proof{GuideReason::entry_against_guide, guide_side(axis, sign), std::nullopt, std::nullopt};
     gate->exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id}, region,
                                 context.program->profile.duration, proof, std::nullopt});
     return true;

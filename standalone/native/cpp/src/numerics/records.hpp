@@ -89,6 +89,12 @@ struct EnumNames<QuadrantVerdict> {
 };
 
 template <>
+struct EnumNames<RelaxedFallback> {
+    inline static constexpr std::array<std::pair<RelaxedFallback, std::string_view>, 1> values{{
+        {RelaxedFallback::unsupported, "unsupported"}}};
+};
+
+template <>
 struct EnumNames<NumericalTermination> {
     inline static constexpr std::array<std::pair<NumericalTermination, std::string_view>, 15> values{{
         {NumericalTermination::cancelled, "cancelled"},

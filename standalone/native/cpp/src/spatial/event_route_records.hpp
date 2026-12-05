@@ -29,6 +29,34 @@ struct EnumNames<EpisodeKind> {
         {EpisodeKind::support_visit, "support_visit"}, {EpisodeKind::named_contact, "named_contact"}}};
 };
 
+template <>
+struct EnumNames<Observation> {
+    inline static constexpr std::array<std::pair<Observation, std::string_view>, 3> values{{
+        {Observation::observed_program, "observed_program"},
+        {Observation::selected_model, "selected_model"},
+        {Observation::unknown, "unknown"}}};
+};
+
+template <>
+struct EnumNames<Attachment> {
+    inline static constexpr std::array<std::pair<Attachment, std::string_view>, 1> values{{
+        {Attachment::unresolved, "unresolved"}}};
+};
+
+template <>
+struct EnumNames<GuideCommitment> {
+    inline static constexpr std::array<std::pair<GuideCommitment, std::string_view>, 2> values{{
+        {GuideCommitment::uncommitted, "uncommitted"}, {GuideCommitment::unknown, "unknown"}}};
+};
+
+template <>
+struct EnumNames<EventValidation> {
+    inline static constexpr std::array<std::pair<EventValidation, std::string_view>, 3> values{{
+        {EventValidation::exact_node_prior_anchors_only, "exact_node_prior_anchors_only"},
+        {EventValidation::fixed_model_evidence, "fixed_model_evidence"},
+        {EventValidation::preliminary_required_event_omitted, "preliminary_required_event_omitted"}}};
+};
+
 PKC_RECORD(SurfaceGroup);
 PKC_RECORD(DomainFeature);
 PKC_RECORD(RouteGeometry);

@@ -8,6 +8,16 @@
 namespace pkc::codec {
 
 template <>
+struct EnumNames<PassageKind> {
+    inline static constexpr std::array<std::pair<PassageKind, std::string_view>, 5> values{{
+        {PassageKind::cross_neo, "cross_neo"},
+        {PassageKind::long_neo, "long_neo"},
+        {PassageKind::passage, "passage"},
+        {PassageKind::vertical_passage, "vertical_passage"},
+        {PassageKind::wide_neo, "wide_neo"}}};
+};
+
+template <>
 struct EnumNames<EncounterAxis> {
     inline static constexpr std::array<std::pair<EncounterAxis, std::string_view>, 4> values{{
         {EncounterAxis::x, "X"}, {EncounterAxis::xz, "XZ"}, {EncounterAxis::y, "Y"}, {EncounterAxis::z, "Z"}}};

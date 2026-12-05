@@ -47,9 +47,11 @@ struct StageGuide {
     bool hard_constraints = false;
 };
 
+enum class CorridorKind { event_guidance };
+
 // The adapter view a solve runs under, part of its identity.
 struct EventCorridor {
-    std::string kind = "event_guidance";
+    CorridorKind kind = CorridorKind::event_guidance;
     std::int64_t schema = 1;
     std::string domain_id, request, guide;
 };

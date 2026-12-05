@@ -68,9 +68,9 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
                 bump("confirmationClarabelSolves", c.clarabel_solves.value_or(0));
                 bump("materialGaps", c.material);
             }
-            if (d.fallback && !d.fallback->empty()) {
+            if (d.fallback) {
                 bump("relaxedFallbacks", 1);
-                bump("relaxedFallback:" + *d.fallback, 1);
+                bump("relaxedFallback:" + std::string(codec::enum_name(*d.fallback)), 1);
             }
         }
     return counts;

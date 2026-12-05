@@ -25,6 +25,10 @@ enum class SolvePurpose { preliminary, complete };
 
 // Keep lexical order for ordered collections; ladder_ceiling is an owned effect, not a generator.
 enum class MovementType { ceiling, ladder_ceiling, ladder_climb, ladder_fall, normal, stepping };
+// How a comparison label counts tick cost: run ticks, or a turnaround's air ticks (search/comparison.hpp).
+enum class ComparisonMode { ordinary, turnaround };
+// Whether a program's end is still open or has landed (the frontier emits landed programs).
+enum class ProgramTerminal { landed, open };
 enum class ContactRole { ceiling, climb, contact, landing, reversal, step };
 enum class ContactEffect { ladder_ceiling };
 enum class MovementCase {
@@ -402,7 +406,7 @@ struct SearchNotes {
     std::optional<bool> decision_turnaround, priority_turnaround;
     std::optional<std::int64_t> owned_endpoint;  // the duration of the arrival this program owns
     // The deferral decision and what it was assessed under: frame, peer index and latch revisions, label id and mode.
-    using ComparisonCacheToken = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::string, std::string>;
+    using ComparisonCacheToken = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::string, ComparisonMode>;
     std::optional<ComparisonCacheToken> comparison_cache_token;
     std::shared_ptr<const ComparisonDecision> comparison_decision;
     std::optional<std::int64_t> decision_depth, last_solved_depth;
@@ -422,7 +426,7 @@ struct Program {
     Profile profile;
     std::vector<MovementUnit> movement_units;
     std::vector<LadderEvent> ladder_events;
-    std::string terminal;
+    ProgramTerminal terminal = ProgramTerminal::open;
     Nullable<std::string> terminal_support;
     std::int64_t interactions = 0;
     Nullable<Trace> trace;

@@ -15,6 +15,7 @@
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/reachability/service.hpp"
@@ -62,7 +63,7 @@ struct TransferStructure {
     std::vector<std::int64_t> preparation_jumps, transfer_jumps;
     Nullable<std::int64_t> arrival;
     std::vector<std::int64_t> transfer_stepping_inputs;
-    std::string assumption = "hard_transfer_without_stepping";
+    TransferAssumption assumption = TransferAssumption::hard_transfer_without_stepping;
 };
 
 // The turn a guide must make at an anchor to be a turnaround, and the margin a route takes inside it.

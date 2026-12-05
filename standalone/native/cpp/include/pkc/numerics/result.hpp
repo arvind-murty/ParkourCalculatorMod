@@ -19,6 +19,8 @@ enum class DiskOutcome { feasible, limit, infeasible };
 enum class PostAlarmMethod { none, direct, push, probe, quadrant, race, decay };
 enum class QuadrantVerdict { open, infeasible };
 enum class NumericalStatus { feasible, unknown, error, cancelled };
+// Why the relaxed dispatch handed a request to IPOPT: the disk relaxation does not support it.
+enum class RelaxedFallback { unsupported };
 
 // An IPOPT return status (an open set of names that changes across IPOPT versions; records keep the raw name) as the
 // search reads it: converged, stopped by the caller, gave up without a point after its own analysis (infeasibility, a
@@ -151,7 +153,7 @@ struct NumericalResult {
     NumericalDiagnostics diagnostics;
     std::optional<Confirmation> confirmation;
     std::optional<FrameEndRecord> frame_end;
-    std::optional<std::string> fallback;  // why the relaxed dispatch fell back to IPOPT
+    std::optional<RelaxedFallback> fallback;  // why the relaxed dispatch fell back to IPOPT
 };
 
 ProblemSummary problem_summary(const Problem& problem);

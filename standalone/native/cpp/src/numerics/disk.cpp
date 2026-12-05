@@ -684,14 +684,14 @@ NumericalResult frame_end(const Problem& problem, const Candidate& relaxed_candi
 NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
                                  const std::function<void(const Candidate& candidate)>& on_incumbent,
                                  const RelaxedServices& services) {
-    auto full = [&](const char* reason) {
+    auto full = [&](RelaxedFallback reason) {
         NumericalResult result = services.full(problem, seconds, stop_on_feasible, on_incumbent);
         result.backend = DiagnosticBackend::ipopt;
         result.fallback = reason;
         return result;
     };
     const std::optional<DiskSpec> content = disk_spec(problem, {}, nullptr, true);
-    if (!content) return full("unsupported");
+    if (!content) return full(RelaxedFallback::unsupported);
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())
         return decided_result(problem, started, NumericalStatus::cancelled, std::nullopt,

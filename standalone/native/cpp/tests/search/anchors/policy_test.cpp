@@ -100,7 +100,7 @@ Program history(const Scene& s, const std::vector<std::string>& names) {
     const Value* hit = get(initial, "previousHorizontalCollision");
     p.initial.previous_horizontal_collision = hit ? std::get<bool>(hit->data) : false;
     p.threshold = flt(0.);
-    p.terminal = "open";
+    p.terminal = ProgramTerminal::open;
     const std::size_t n = names.size();
     Profile& f = p.profile;
     f.duration = static_cast<std::int64_t>(n);
@@ -566,7 +566,7 @@ TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
                             codec::encode(outcome(test::solve_result(other), "m", policy).status)));
     }
     // An unresolved branch is infeasible, not unfinished work.
-    const Value done = to_value(RepairBranch{{}, {}, {}, {}, "done", {}});
+    const Value done = to_value(RepairBranch{{}, {}, {}, {}, Termination::search_exhausted, {}});
     const Value other =
         with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved", array({done})));
     EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"),
@@ -605,7 +605,7 @@ TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRej
                             codec::encode(outcome(test::solve_result(unfinished), "empty-node", policy).status)));
     }
     const Value unresolved = with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved",
-        array({to_value(RepairBranch{{}, {}, {}, {}, "uncertain_interactions", {}})})));
+        array({to_value(RepairBranch{{}, {}, {}, {}, BranchCause::uncertain_interactions, {}})})));
     EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"),
                         codec::encode(outcome(test::solve_result(unresolved), "empty-node", policy).status)));
     const Value no_evidence = json(R"({"status": "unknown", "best": null, "repairState": {"completed": []}})");

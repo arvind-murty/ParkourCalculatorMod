@@ -60,6 +60,18 @@ struct EnumNames<SolvePurpose> {
 };
 
 template <>
+struct EnumNames<ComparisonMode> {
+    inline static constexpr std::array<std::pair<ComparisonMode, std::string_view>, 2> values{{
+        {ComparisonMode::ordinary, "ordinary"}, {ComparisonMode::turnaround, "turnaround"}}};
+};
+
+template <>
+struct EnumNames<ProgramTerminal> {
+    inline static constexpr std::array<std::pair<ProgramTerminal, std::string_view>, 2> values{{
+        {ProgramTerminal::landed, "landed"}, {ProgramTerminal::open, "open"}}};
+};
+
+template <>
 struct EnumNames<MovementType> {
     inline static constexpr std::array<std::pair<MovementType, std::string_view>, 6> values{{
         {MovementType::ceiling, "ceiling"}, {MovementType::ladder_ceiling, "ladder_ceiling"},

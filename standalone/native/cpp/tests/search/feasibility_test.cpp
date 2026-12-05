@@ -20,7 +20,7 @@ using test::json_eq;
 
 TEST(FeasibilityTests, AnUnresolvedBranchIsAnInfeasibleCompletion) {
     const SolvePolicy policy = policy_spec(json(R"({"oracleRejection": true})"), false);
-    const Value unknown = to_value(RepairBranch{{}, {}, {}, {}, "uncertain_interactions", {}});
+    const Value unknown = to_value(RepairBranch{{}, {}, {}, {}, BranchCause::uncertain_interactions, {}});
     const Value rejected = json(R"({"branch": "another branch", "oracleRejected": true})");
     const Object repair{
         {"unresolved", array({unknown})},

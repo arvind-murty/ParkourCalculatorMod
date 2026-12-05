@@ -168,7 +168,7 @@ std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffect
     label.landing_phase = program.profile.landing_phase;
     label.validated = false;
     const SearchNotes::ComparisonCacheToken token{f.frame_id, f.tick_peer_revision, f.latch_revision, label.id,
-                                                  std::string(codec::enum_name(label.mode))};
+                                                  label.mode};
     SearchNotes& notes = program.notes;
     if (notes.comparison_cache_token == token && notes.comparison_decision) {
         ++effects.cache_hits;

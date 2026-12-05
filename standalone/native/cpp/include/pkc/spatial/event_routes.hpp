@@ -53,11 +53,14 @@ struct DomainBody {
 enum class EnclosureKind { unknown, complete };
 enum class RouteEventKind { support_visit, finish };
 enum class EpisodeKind { support_visit, named_contact };
+// How the domain attaches to what lies outside it: not resolved.
+enum class Attachment { unresolved };
 
 struct DomainCoverage {
     NumBox bounds;
     EnclosureKind enclosure = EnclosureKind::unknown;
-    std::string local, outside_attachment;
+    EnclosureKind local = EnclosureKind::complete;
+    Attachment outside_attachment = Attachment::unresolved;
 };
 
 // The route domain: the scene, its geometry graph, surfaces and faces, and the movement settings it was built with.
@@ -90,9 +93,18 @@ struct EventGraph {
     std::int64_t schema = 1;
     std::string domain_id;
     std::vector<RouteEvent> events;
-    std::string backing_context, outside_attachment;
+    std::string backing_context;
+    Attachment outside_attachment = Attachment::unresolved;
     std::optional<std::string> id;  // the content's geometry key; absent only while it is computed
 };
+
+// Where an episode or passage comes from: observed on the program, the selected model's (a passage), or not placed on
+// a known surface.
+enum class Observation { observed_program, selected_model, unknown };
+// Whether an event route's optional guide is committed (it never is yet), or unknown for a preliminary solve.
+enum class GuideCommitment { uncommitted, unknown };
+// What a route's or a filter verdict's event check rests on.
+enum class EventValidation { exact_node_prior_anchors_only, fixed_model_evidence, preliminary_required_event_omitted };
 
 // A program's landing (support_visit) or named contact (named_contact).
 struct SupportEpisode {
@@ -104,15 +116,15 @@ struct SupportEpisode {
     std::vector<std::int64_t> solids;
     std::vector<std::string> surfaces;
     std::optional<CaseEvent> event;  // a named case's own event
-    std::string classification;
+    Observation classification = Observation::observed_program;
 };
 
 struct ObservedPassage {
-    std::string kind;
+    PassageKind kind = PassageKind::passage;
     std::vector<std::vector<std::string>> features;
     std::vector<std::int64_t> gates;
     BlockageCounts resources;
-    std::string classification;
+    Observation classification = Observation::observed_program;
     std::array<std::int64_t, 2> window{};
 };
 
@@ -120,7 +132,8 @@ struct ObservedPassage {
 struct ObservedRoute {
     std::vector<SupportEpisode> events;
     std::vector<std::vector<ObservedPassage>> passage_alternatives;
-    std::string optional_guide, validation;
+    GuideCommitment optional_guide = GuideCommitment::uncommitted;
+    EventValidation validation = EventValidation::fixed_model_evidence;
     std::int64_t after = 0;
 };
 

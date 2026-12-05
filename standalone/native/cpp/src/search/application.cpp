@@ -81,7 +81,7 @@ Program empty_program(const SceneInitial& initial, double threshold) {
     program.profile.grounded = {program.initial.on_ground};
     program.profile.ladder_ticks = {false};
     program.profile.landing_phase = LandingPhase::post;
-    program.terminal = "open";
+    program.terminal = ProgramTerminal::open;
     // Omitting the default preserves the root's saved form.
     if (threshold != .005) program.threshold = Num{threshold, false};
     return program;
@@ -251,7 +251,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
     const bool ceilings = std::find(types.begin(), types.end(), MovementType::ceiling) != types.end();
     if (!ceilings || !scene.ceiling_hits.value_or(true)) {
         possible.clear();
-        record.ceiling_domain = "disabled";
+        record.ceiling_domain = CeilingDomain::disabled;
     }
     if (possible.empty()) {
         record.ticks = duration;
@@ -724,10 +724,10 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
     const EventTotals& totals = search.totals;
     const DfsState* dfs = state.dfs.value ? &*state.dfs.value : nullptr;
     Object report = search.last ? session_report(state, *search.last, totals, settings) : Object{};
-    const std::string status = state.best.value                                     ? "feasible"
-                               : totals.ending.termination == Termination::cancelled ? "cancelled"
-                                                                                     : "unknown";
-    put(report, "status", text(status));
+    const NumericalStatus status = state.best.value ? NumericalStatus::feasible
+                                   : totals.ending.termination == Termination::cancelled ? NumericalStatus::cancelled
+                                                                                         : NumericalStatus::unknown;
+    put(report, "status", codec::encode(status));
     put(report, "termination", codec::encode(totals.ending.termination));
     if (totals.ending.message) put(report, "message", text(*totals.ending.message));
     put(report, "best", codec::encode(state.best));
@@ -1021,7 +1021,8 @@ Settings prepare_search_settings(const Value& fixture_value, const SolveCaseOpti
 Value to_value(const CaseSearchResult& result, const Settings& settings) {
     if (const auto* search = std::get_if<EventSearchResult>(&result)) return event_report(*search, settings);
     const auto& stopped = std::get<InterruptedSearchResult>(result);
-    Object report{{"status", text(stopped.ending.termination == Termination::cancelled ? "cancelled" : "unknown")},
+    const bool cancelled = stopped.ending.termination == Termination::cancelled;
+    Object report{{"status", codec::encode(cancelled ? NumericalStatus::cancelled : NumericalStatus::unknown)},
                   {"termination", codec::encode(stopped.ending.termination)},
                   {"best", kNull},
                   {"windows", array({})},

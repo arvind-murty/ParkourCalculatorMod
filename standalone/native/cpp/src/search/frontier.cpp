@@ -502,7 +502,7 @@ std::optional<Program> Frontier::run() {
                 }
                 record(program, SearchEventKind::emitted);
                 ++s.emitted;
-                program.terminal = "landed";
+                program.terminal = ProgramTerminal::landed;
                 update();
                 return program;
             }
@@ -550,7 +550,7 @@ std::optional<Program> Frontier::run() {
                     const NodeStatus status = result.status;
                     if (hooks_.record) {
                         FateEvent event;
-                        event.status = std::string(codec::enum_name(status));
+                        event.status = status;
                         event.alternatives.emplace();
                         for (const Program& h : result.alternatives)
                             event.alternatives->push_back({candidate_key(h), node_id(h)});

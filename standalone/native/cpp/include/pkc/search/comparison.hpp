@@ -14,7 +14,6 @@ namespace pkc {
 
 inline constexpr std::int64_t kComparisonPolicyVersion = 1;  // the comparison policy version
 
-enum class ComparisonMode { ordinary, turnaround };
 enum class ComparisonBasis { anchor_arrival, open_prefix };
 enum class ComparisonBackend { automatic_anchor };
 enum class ComparisonAction {

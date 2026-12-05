@@ -137,7 +137,7 @@ struct HardLatch {  // the state's hard latch of one pair
 struct NodeResult {  // a decision node's verdict with its parent, depth and kind
     Nullable<std::string> parent;
     std::int64_t depth = 0;
-    std::optional<std::string> kind;
+    std::optional<PolicyPurpose> kind;  // a frame record's (anchor or terminal); absent for a decision node
     NodeFeasibility verdict;
 };
 

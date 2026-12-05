@@ -49,7 +49,8 @@ Route compile_program(const Scene& scene, const Program& program, bool require_c
     route.contact_entries.resize(1);
     route.walk_off_exits.resize(1);
     route.run_bounds = {{{0, 0}}};
-    route.profile_derivation = ProfileDerivation{DerivationKind::selected_height_profiles, false, "pkc/vertical", false};
+    route.profile_derivation =
+        ProfileDerivation{DerivationKind::selected_height_profiles, false, "pkc/vertical", false};
     route.shared_movement = true;
     route.vertical_profiles = std::vector<LegProfile>{leg_profile(scene, program)};
     route.contact_events = program.profile.contact_events;
