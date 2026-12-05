@@ -1305,19 +1305,20 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
             return found;
         };
         std::vector<Lander> found;
-        std::string target_name;
+        ScanTarget target = ScanTarget::next;
         std::int64_t k = 0;
         bool hit = false;
-        const std::vector<std::pair<std::string, std::function<bool(const std::string&)>>> targets{
-            {"next", [&](const std::string& o) { return o == upcoming; }},
-            {"block", [&](const std::string& o) { return !dead.count(o) && (!here || o != *here) && o != upcoming; }}};
-        for (const auto& [name, wanted] : targets) {
+        const std::vector<std::pair<ScanTarget, std::function<bool(const std::string&)>>> targets{
+            {ScanTarget::next, [&](const std::string& o) { return o == upcoming; }},
+            {ScanTarget::block,
+             [&](const std::string& o) { return !dead.count(o) && (!here || o != *here) && o != upcoming; }}};
+        for (const auto& [candidate, wanted] : targets) {
             for (k = start; k <= max_runs; ++k) {
                 found = landers(k, wanted);
                 if (!found.empty()) break;
             }
             if (!found.empty()) {
-                target_name = name;
+                target = candidate;
                 hit = true;
                 break;
             }
@@ -1338,15 +1339,15 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
         for (const auto& l : found)
             kept->push_back(
                 {entry_key(EntryKind::scan, l.owner), l.ticks, l.ticks - scan_runs(*l.item), {decision_node(*l.item)}});
-        record(entry_key(EntryKind::scan, target_name), {N - R}, {R}, {N}, {N}, lower, number, MinimumRunOutcome::kept,
-               nodes);
+        record(entry_key(EntryKind::scan, std::string(codec::enum_name(target))), {N - R}, {R}, {N}, {N}, lower,
+               number, MinimumRunOutcome::kept, nodes);
         if (k + 1 <= max_runs) {
             std::set<std::string> next_dead = dead;
-            if (target_name != "next")
+            if (target != ScanTarget::next)
                 for (const auto& l : found) next_dead.insert(l.owner);
             MinimumRunSearch scanned;
             scanned.kind = MinimumRunSearchKind::scan;
-            scanned.target = target_name;
+            scanned.target = target;
             scanned.dead = std::vector<std::string>(next_dead.begin(), next_dead.end());
             scanned.start = k + 1;
             scanned.lower = N;

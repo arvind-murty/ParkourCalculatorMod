@@ -378,12 +378,15 @@ struct HeldEntry {
 // A held minimum-run search at a decision node, and the state its kind resumes from: the next run count of an entry
 // (next), the dominated entries (dominated), a scan for a target past dead owners (scan), or a widened round past
 // the blocking owner (widen).
+// What a scan looks for: the next owner, or any other block past the dead owners.
+enum class ScanTarget { block, next };
+
 struct MinimumRunSearch {
     std::optional<std::string> node;
     MinimumRunSearchKind kind = MinimumRunSearchKind::next;
     std::optional<AdvantageousEntry> entry;
     std::optional<std::vector<HeldEntry>> entries;
-    std::optional<std::string> target;
+    std::optional<ScanTarget> target;
     std::optional<std::vector<std::string>> dead;
     std::optional<std::vector<ExpansionLanding>> landings;
     std::optional<std::int64_t> start, landing_limit, lower;  // landing_limit: key "N"

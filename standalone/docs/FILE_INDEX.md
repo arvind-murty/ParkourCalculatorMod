@@ -132,7 +132,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/numerics/solver.hpp](../native/cpp/include/pkc/numerics/solver.hpp) | 964 |
 | [native/cpp/include/pkc/observability/turns.hpp](../native/cpp/include/pkc/observability/turns.hpp) | 907 |
 | [native/cpp/include/pkc/ordered_map.hpp](../native/cpp/include/pkc/ordered_map.hpp) | 1291 |
-| [native/cpp/include/pkc/program.hpp](../native/cpp/include/pkc/program.hpp) | 23181 |
+| [native/cpp/include/pkc/program.hpp](../native/cpp/include/pkc/program.hpp) | 23303 |
 | [native/cpp/include/pkc/reachability/screen.hpp](../native/cpp/include/pkc/reachability/screen.hpp) | 650 |
 | [native/cpp/include/pkc/reachability/service.hpp](../native/cpp/include/pkc/reachability/service.hpp) | 10037 |
 | [native/cpp/include/pkc/reachability/viability.hpp](../native/cpp/include/pkc/reachability/viability.hpp) | 2062 |
@@ -235,7 +235,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/observability/turns.cpp](../native/cpp/src/observability/turns.cpp) | 5352 |
 | [native/cpp/src/program.cpp](../native/cpp/src/program.cpp) | 39462 |
 | [native/cpp/src/program_internal.hpp](../native/cpp/src/program_internal.hpp) | 542 |
-| [native/cpp/src/program_records.hpp](../native/cpp/src/program_records.hpp) | 20701 |
+| [native/cpp/src/program_records.hpp](../native/cpp/src/program_records.hpp) | 20908 |
 | [native/cpp/src/reachability/records.hpp](../native/cpp/src/reachability/records.hpp) | 3397 |
 | [native/cpp/src/reachability/screen.cpp](../native/cpp/src/reachability/screen.cpp) | 2424 |
 | [native/cpp/src/reachability/service.cpp](../native/cpp/src/reachability/service.cpp) | 29588 |
@@ -276,7 +276,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/frontier.cpp](../native/cpp/src/search/frontier.cpp) | 31026 |
 | [native/cpp/src/search/goals.cpp](../native/cpp/src/search/goals.cpp) | 4431 |
 | [native/cpp/src/search/identity.cpp](../native/cpp/src/search/identity.cpp) | 6022 |
-| [native/cpp/src/search/node.cpp](../native/cpp/src/search/node.cpp) | 77021 |
+| [native/cpp/src/search/node.cpp](../native/cpp/src/search/node.cpp) | 77097 |
 | [native/cpp/src/search/node_internal.hpp](../native/cpp/src/search/node_internal.hpp) | 1539 |
 | [native/cpp/src/search/ordered_route.cpp](../native/cpp/src/search/ordered_route.cpp) | 20919 |
 | [native/cpp/src/search/ordered_route_internal.hpp](../native/cpp/src/search/ordered_route_internal.hpp) | 1260 |

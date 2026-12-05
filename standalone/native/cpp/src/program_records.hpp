@@ -175,6 +175,12 @@ struct EnumNames<MinimumRunSearchKind> {
         {MinimumRunSearchKind::dominated, "dominated"}, {MinimumRunSearchKind::next, "next"},
         {MinimumRunSearchKind::scan, "scan"}, {MinimumRunSearchKind::widen, "widen"}}};
 };
+
+template <>
+struct EnumNames<ScanTarget> {
+    inline static constexpr std::array<std::pair<ScanTarget, std::string_view>, 2> values{
+        {{ScanTarget::block, "block"}, {ScanTarget::next, "next"}}};
+};
 PKC_RECORD(RestoredRun);
 PKC_RECORD(ScalarState);
 PKC_RECORD(ConstraintRow);
