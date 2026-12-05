@@ -88,4 +88,13 @@ NumericalResult numerical_result_from_value(const Value& value) {
     return codec::from_value<NumericalResult>(value, "result");
 }
 
+IpoptOutcome ipopt_outcome(std::string_view status) {
+    if (status == "Solve_Succeeded" || status == "Solved_To_Acceptable_Level") return IpoptOutcome::succeeded;
+    if (status == kIpoptStopped) return IpoptOutcome::stopped;
+    if (status == "Infeasible_Problem_Detected" || status == "Search_Direction_Becomes_Too_Small" ||
+        status == "Restoration_Failed")
+        return IpoptOutcome::gave_up;
+    return IpoptOutcome::unfinished;
+}
+
 }  // namespace pkc

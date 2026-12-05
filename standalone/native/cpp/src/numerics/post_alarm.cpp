@@ -126,8 +126,7 @@ private:
         check();
         auto result = disk_decide(content, deadline_ - seconds_now(), services_.limits, cuts, level);
         clarabel += 1 + static_cast<int>(result.first.retried.value_or(false));
-        const std::string& status = result.first.status;
-        if (status == "MaxIterations" || status == "MaxTime") check();  // a limit the deadline cut short is no verdict
+        if (disk_limit(result.first.status)) check();  // a limit the deadline cut short is no verdict
         return result;
     }
 

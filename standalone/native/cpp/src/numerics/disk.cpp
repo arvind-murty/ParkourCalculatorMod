@@ -277,10 +277,12 @@ std::optional<Controls> DiskProblem::solve_controls() {
     return controls;
 }
 
+bool disk_limit(const std::string& status) { return status == "MaxIterations" || status == "MaxTime"; }
+
 DiskOutcome disk_outcome(const std::string& status, bool finite) {
     if ((status == "Solved" || status == "AlmostSolved") && finite) return DiskOutcome::feasible;
     // Every status but a limit is a verdict: no undecided result reaches IPOPT.
-    return status == "MaxIterations" || status == "MaxTime" ? DiskOutcome::limit : DiskOutcome::infeasible;
+    return disk_limit(status) ? DiskOutcome::limit : DiskOutcome::infeasible;
 }
 
 DiskDecision DiskProblem::run() {

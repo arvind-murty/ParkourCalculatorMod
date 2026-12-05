@@ -18,9 +18,7 @@ std::vector<double> key(const std::vector<Num>& yaw) {
     return out;
 }
 
-bool succeeded(const std::string& status) {
-    return status == "Solve_Succeeded" || status == "Solved_To_Acceptable_Level";
-}
+bool succeeded(const std::string& status) { return ipopt_outcome(status) == IpoptOutcome::succeeded; }
 
 }  // namespace
 
@@ -32,9 +30,10 @@ std::string run(const Problem& problem, const Phase& phase,
     const std::vector<Num>& initial = problem.yaw;
     ContinuationIncumbent incumbent(problem, emit);
     incumbent.consider(initial);
-    if (incumbent.best && stop) return "User_Requested_Stop";
+    const std::string stopped(kIpoptStopped);
+    if (incumbent.best && stop) return stopped;
     const std::vector<Branches> free(static_cast<std::size_t>(problem.ticks), {2, 2});
-    std::string status = "Not_Started";
+    std::string status(kIpoptNotStarted);
     std::set<std::vector<double>> polished;
     auto on_candidate = [&](const std::vector<Num>& yaw) { return incumbent.consider(yaw); };
 
@@ -63,7 +62,7 @@ std::string run(const Problem& problem, const Phase& phase,
         for (std::size_t index = 0; index < seeds.size(); ++index) {
             const auto& [name, seed] = seeds[index];
             incumbent.consider(seed);
-            if (incumbent.best && stop) return "User_Requested_Stop";
+            if (incumbent.best && stop) return stopped;
             const double remaining = end - clock();
             const double deadline = index + 1 < seeds.size() ? clock() + remaining * .4 : end;
             solve_phase(seed, free, deadline, 1, WorkerPhaseKind::carry, name);
@@ -80,7 +79,7 @@ std::string run(const Problem& problem, const Phase& phase,
             auto [carried, ran] = solve_phase(seed, free, deadline, 0.3, WorkerPhaseKind::carry, name);
             yaw = carried;
             if (ran) {
-                if (incumbent.best && stop) return "User_Requested_Stop";
+                if (incumbent.best && stop) return stopped;
                 std::vector<Branches> zeros = infer(yaw);
                 for (auto& row : zeros)
                     for (auto& branch : row) branch = branch == 0 ? 0 : 2;
@@ -93,7 +92,7 @@ std::string run(const Problem& problem, const Phase& phase,
             std::vector<Branches> pattern;
             WorkerPhaseKind kind;
             if (incumbent.best) {
-                if (stop) return "User_Requested_Stop";
+                if (stop) return stopped;
                 if (polished.count(key(incumbent.best->yaw))) break;
                 yaw = incumbent.best->yaw;
                 pattern = incumbent.pattern();
@@ -106,7 +105,7 @@ std::string run(const Problem& problem, const Phase& phase,
             yaw = next;
             if (ran && succeeded(status) && incumbent.best && incumbent.pattern() == pattern)
                 polished.insert(key(incumbent.best->yaw));
-            if (!ran || succeeded(status) || status == "User_Requested_Stop") break;
+            if (!ran || succeeded(status) || ipopt_outcome(status) == IpoptOutcome::stopped) break;
         }
     }
     return status;

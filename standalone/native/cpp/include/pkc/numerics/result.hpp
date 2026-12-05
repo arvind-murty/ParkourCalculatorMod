@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -18,6 +19,14 @@ enum class DiskOutcome { feasible, limit, infeasible };
 enum class PostAlarmMethod { none, direct, push, probe, quadrant, race, decay };
 enum class QuadrantVerdict { open, infeasible };
 enum class NumericalStatus { feasible, unknown, error, cancelled };
+
+// An IPOPT return status (an open set of names that changes across IPOPT versions; records keep the raw name) as the
+// search reads it: converged, stopped by the caller, gave up without a point after its own analysis (infeasibility, a
+// vanishing step, failed restoration), or anything else (a limit, an error, not started).
+enum class IpoptOutcome { succeeded, stopped, gave_up, unfinished };
+IpoptOutcome ipopt_outcome(std::string_view status);
+inline constexpr std::string_view kIpoptStopped = "User_Requested_Stop";  // also the stop the caller asks for
+inline constexpr std::string_view kIpoptNotStarted = "Not_Started";       // no phase ran
 // How a numerical solve ended: the IPOPT worker's run (worker_*, first_feasible, time_limit, the transport errors), the
 // relaxed disk's verdict (disk_*) or the post-alarm pipeline's answer (post_alarm_*, quadrant_infeasible).
 enum class NumericalTermination {

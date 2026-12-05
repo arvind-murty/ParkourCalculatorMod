@@ -88,6 +88,8 @@ struct DiskDecision {
 // DiskProblem::run's verdict for a Clarabel status name and whether every primal value is finite: 'feasible',
 // 'limit' or 'infeasible'. Exposed for the tests, which cannot make Clarabel return a chosen status.
 DiskOutcome disk_outcome(const std::string& status, bool finite);
+// Whether a Clarabel status name is its iteration or time limit (a limit is no verdict).
+bool disk_limit(const std::string& status);
 
 // A spec's Clarabel problem, built and set up with the cut and level rows. `run` solves it and decodes its verdict:
 // feasible, limit (time or iteration limit), or infeasible for every other status. `update_q` replaces the linear

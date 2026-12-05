@@ -349,7 +349,7 @@ std::pair<std::vector<Num>, std::string> phase(
     std::set<Rows> seen;
     std::vector<Num> best = yaw;
     double best_cost = kInf;
-    std::string best_status = "Not_Started";
+    std::optional<std::string> best_status;  // none until an attempt ran
     std::int64_t attempt = 0;
     const std::int64_t limit = searching ? 4 : 1;
     while (!queue.empty() && attempt < limit) {
@@ -366,10 +366,10 @@ std::pair<std::vector<Num>, std::string> phase(
             best = result.yaw;
             best_cost = result.cost;
             best_status = result.status;
-        } else if (best_status == "Not_Started") {
+        } else if (!best_status) {
             best_status = result.status;
         }
-        if (explicit_caps || !problem.has_ladders || result.status == "User_Requested_Stop") break;
+        if (explicit_caps || !problem.has_ladders || ipopt_outcome(result.status) == IpoptOutcome::stopped) break;
         const Replay replay = forward(problem, doubles_of(result.yaw), problem.threshold, &pattern, &chosen_caps);
         if (replay.caps != chosen_caps) queue.emplace_back(result.yaw, replay.caps);
         Rows adjacent = chosen_caps;
@@ -387,7 +387,7 @@ std::pair<std::vector<Num>, std::string> phase(
         if (changed) queue.emplace_back(result.yaw, adjacent);
         if (!std::isfinite(result.cost)) queue.emplace_back(seed_yaw, Rows(problem.n, {0, 0}));
     }
-    return {best, best_status};
+    return {best, best_status.value_or(std::string(kIpoptNotStarted))};
 }
 
 }  // namespace
