@@ -103,15 +103,15 @@ Value sweep(const Value& start, const Value& coefficients, const Value& target, 
             if (previous.hits() && sample.clear()) {
                 auto [stop, blocked] = refine(previous, sample, [](const Option& o) { return o.clear(); });
                 const Object& h = fields(blocked.hit);
-                // The obstacle's corner the cleared path passes nearest.
+                // The corner it goes around: the one nearest where the last hitting heading, which barely hits,
+                // clips the obstacle (the cleared path itself can run along a whole face, level with two corners).
+                const auto t = static_cast<std::size_t>(as_int(at(h, "tick")));
                 const Value* nearest = nullptr;
                 double best = std::numeric_limits<double>::infinity();
                 for (const Value& c : items(at(h, "corners"))) {
-                    const std::array<double, 2> point{d(items(c)[0]), d(items(c)[1])};
-                    for (std::size_t t = 0; t < stop.last(); ++t) {
-                        const double distance = segment_distance(stop.state(t), stop.state(t + 1), point);
-                        if (distance < best) best = distance, nearest = &c;
-                    }
+                    const double distance =
+                        segment_distance(blocked.state(t), blocked.state(t + 1), {d(items(c)[0]), d(items(c)[1])});
+                    if (distance < best) best = distance, nearest = &c;
                 }
                 Object value = stop.value();
                 value.emplace_back("trigger", text("obstacle"));
@@ -135,7 +135,11 @@ Value sweep(const Value& start, const Value& coefficients, const Value& target, 
             const Option* best = nullptr;
             for (const Option& s : sampled)
                 if (s.clear() && (!best || s.fit() > best->fit())) best = &s;
-            if (best) {
+            // Not again when a stop already sits at that heading.
+            const bool repeated = best && std::any_of(stops.begin(), stops.end(), [&](const Value& s) {
+                return d(at(fields(s), "turn")) == best->turn;
+            });
+            if (best && !repeated) {
                 Object value = best->value();
                 value.emplace_back("trigger", text("best_fit"));
                 value.emplace_back("corner", corner(*best, at(fields(best->jump), "fitTick")));
