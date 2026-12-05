@@ -17,9 +17,14 @@ namespace pkc::frame {
 // carries past it. Fit is a weighting, not a cut-off: per tick with rows, 1 less the state's distance from the region
 // the rows bound over its distance from the start, the lowest over those ticks, floored at 0 (1 when every state
 // meets its rows); it falls off with the miss whether the jump overshoots, falls short or passes beside the region.
-// Returns {fits (every row met), fit, heading (radians, the
-// acceleration's angle from +X toward +Z), positions [[x, z]] for every state, distance (landing to target), miss (the
-// worst row violation: 0 when it fits)}.
+// Returns {fits (every row met), fit, fitTick (the tick whose region sets fit: which constraint binds; null when fit is
+// 1), heading (radians, the acceleration's angle from +X toward +Z), positions [[x, z]] and velocities [[vx, vz]] (the
+// replay's velocity after friction) for every state, distance (landing to target), miss (the worst row violation: 0
+// when it fits)}.
 Value natural_jump(const Value& start, const Value& coefficients, const Value& target, const Value& rows);
+
+// The same jump held at `heading` instead of the aimed one (a sweep's turned heading); `target` only sets distance.
+Value natural_jump_at(const Value& start, const Value& coefficients, double heading, const Value& target,
+                      const Value& rows);
 
 }  // namespace pkc::frame

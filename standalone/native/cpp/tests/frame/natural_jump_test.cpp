@@ -62,6 +62,23 @@ TEST(NaturalJumpTests, AnUnconstrainedJumpHeadsFromTheCoastPointAtTheTarget) {
     EXPECT_NEAR(number(key(jump, "distance")), std::fabs(std::hypot(4.0 - cx, 2.5 - cz) - reach), 1e-12);
     EXPECT_EQ(0., number(key(jump, "miss")));
     EXPECT_EQ(1., number(key(jump, "fit")));
+    EXPECT_TRUE(is_null(key(jump, "fitTick")));
+}
+
+TEST(NaturalJumpTests, ItIsTheJumpHeldAtItsAimedHeading) {
+    const Value rows = json(R"([{"mode": "X", "t1": 6, "cmp": "LE", "rhs": 2.5}])");
+    const Value jump = frame::natural_jump(start(), coefficients(), json("[4.0, 2.5]"), rows);
+    EXPECT_TRUE(json_equal(jump, frame::natural_jump_at(start(), coefficients(), number(key(jump, "heading")),
+                                                        json("[4.0, 2.5]"), rows)));
+}
+
+TEST(NaturalJumpTests, AnyHeldHeadingIsTheCoreReplayOfIt) {
+    for (const double heading : {0.3, 2.0}) {
+        const Value jump = frame::natural_jump_at(start(), coefficients(), heading, json("[4.0, 2.5]"), json("[]"));
+        const Value core = replay(heading);
+        EXPECT_TRUE(json_equal(key(jump, "positions"), key(core, "positions")));
+        EXPECT_TRUE(json_equal(key(jump, "velocities"), key(core, "velocity")));
+    }
 }
 
 TEST(NaturalJumpTests, RowsNeverTurnTheHeading) {
@@ -83,6 +100,7 @@ TEST(NaturalJumpTests, ALandingPastTheRegionsFarEdgeLosesFitWithTheOvershoot) {
     EXPECT_FALSE(is_truthy(key(jump, "fits")));
     EXPECT_EQ(x - 2.5, number(key(jump, "miss")));
     EXPECT_EQ(1. - (x - 2.5) / std::hypot(x - 1.5, z - 2.5), number(key(jump, "fit")));
+    EXPECT_EQ(6, as_int(key(jump, "fitTick")));
 }
 
 TEST(NaturalJumpTests, ALandingShortOfTheRegionLosesFitWithTheShortfall) {
