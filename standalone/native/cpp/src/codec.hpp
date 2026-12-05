@@ -71,7 +71,20 @@ struct IsMemoized : std::false_type {};
     template <>         \
     struct IsMemoized<T> : std::true_type {}
 
+// A value saved as one JSON string in its own text form (a key): TextCodec<T> gives to_text and from_text.
+template <class T>
+struct TextCodec;
+template <class T>
+struct IsTextCoded : std::false_type {};
+#define PKC_TEXT_CODED(T) \
+    template <>           \
+    struct IsTextCoded<T> : std::true_type {}
+
 // Declared up front because records and containers nest in each other.
+template <class T>
+std::enable_if_t<IsTextCoded<T>::value> decode(const Value& value, T& out, const Path& path);
+template <class T>
+std::enable_if_t<IsTextCoded<T>::value, Value> encode(const T& value);
 template <class T>
 std::enable_if_t<IsRecord<T>::value> decode(const Value& value, T& out, const Path& path);
 template <class T>
@@ -90,8 +103,8 @@ template <class T>
 void decode(const Value& value, std::shared_ptr<T>& out, const Path& path);
 template <class T>
 void decode(const Value& value, std::shared_ptr<const T>& out, const Path& path);
-template <class T>
-void decode(const Value& value, OrderedMap<T>& out, const Path& path);
+template <class T, class K>
+void decode(const Value& value, OrderedMap<T, K>& out, const Path& path);
 template <class T>
 std::enable_if_t<IsRecord<T>::value, Value> encode(const T& record);
 template <class T>
@@ -108,8 +121,8 @@ template <class... T>
 Value encode(const std::variant<T...>& value);
 template <class T>
 Value encode(const std::shared_ptr<T>& value);
-template <class T>
-Value encode(const OrderedMap<T>& map);
+template <class T, class K>
+Value encode(const OrderedMap<T, K>& map);
 
 inline void decode(const Value& value, bool& out, const Path& path) { out = as<bool>(value, path, "boolean"); }
 
@@ -128,6 +141,15 @@ inline void decode(const Value& value, Num& out, const Path& path) {
 
 inline void decode(const Value& value, std::string& out, const Path& path) {
     out = as<std::string>(value, path, "string");
+}
+
+template <class T>
+std::enable_if_t<IsTextCoded<T>::value> decode(const Value& value, T& out, const Path& path) {
+    try {
+        out = TextCodec<T>::from_text(as<std::string>(value, path, "string"));
+    } catch (const std::invalid_argument& error) {
+        fail(path, error.what());
+    }
 }
 
 template <class T>
@@ -218,15 +240,21 @@ void decode(const Value& value, std::shared_ptr<const T>& out, const Path& path)
     out = std::move(decoded);
 }
 
-template <class T>
-void decode(const Value& value, OrderedMap<T>& out, const Path& path) {
+template <class T, class K>
+void decode(const Value& value, OrderedMap<T, K>& out, const Path& path) {
     const auto& fields = *as<std::shared_ptr<const Object>>(value, path, "object");
     out.items.clear();
     out.items.reserve(fields.size());
     for (const auto& [key, item] : fields) {
         T decoded{};
         decode(item, decoded, child(path, key));
-        out.items.emplace_back(key, std::move(decoded));
+        if constexpr (std::is_same_v<K, std::string>) {
+            out.items.emplace_back(key, std::move(decoded));
+        } else {
+            K typed{};
+            decode(Value{key}, typed, child(path, key));
+            out.items.emplace_back(std::move(typed), std::move(decoded));
+        }
     }
 }
 
@@ -312,6 +340,11 @@ std::enable_if_t<std::is_enum_v<T>, Value> encode(const T& value) {
     return {std::string(enum_name(value))};
 }
 
+template <class T>
+std::enable_if_t<IsTextCoded<T>::value, Value> encode(const T& value) {
+    return {TextCodec<T>::to_text(value)};
+}
+
 inline Value encode(const Anchors& anchors) {
     auto object = std::make_shared<Object>();
     for (const auto& [key, value] : anchors) object->emplace_back(key, Value{value});
@@ -365,11 +398,16 @@ Value encode(const std::shared_ptr<T>& value) {
     return encode(*value);
 }
 
-template <class T>
-Value encode(const OrderedMap<T>& map) {
+template <class T, class K>
+Value encode(const OrderedMap<T, K>& map) {
     auto object = std::make_shared<Object>();
     object->reserve(map.items.size());
-    for (const auto& [key, value] : map.items) object->emplace_back(key, encode(value));
+    for (const auto& [key, value] : map.items) {
+        if constexpr (std::is_same_v<K, std::string>)
+            object->emplace_back(key, encode(value));
+        else
+            object->emplace_back(TextCodec<K>::to_text(key), encode(value));
+    }
     return {std::shared_ptr<const Object>(std::move(object))};
 }
 
@@ -462,6 +500,10 @@ public:
     std::enable_if_t<std::is_enum_v<T>> add(T value) {
         word(static_cast<std::uint64_t>(value));
     }
+    template <class T>
+    std::enable_if_t<IsTextCoded<T>::value> add(const T& value) {
+        add(TextCodec<T>::to_text(value));
+    }
     void add(const Num& value) {
         word(value.integral);
         std::uint64_t bits;
@@ -532,8 +574,8 @@ public:
         word(reinterpret_cast<std::uintptr_t>(value.get()));
         kept_.push_back(value);
     }
-    template <class T>
-    void add(const OrderedMap<T>& map) {
+    template <class T, class K>
+    void add(const OrderedMap<T, K>& map) {
         word(map.items.size());
         for (const auto& [key, value] : map.items) {
             add(key);

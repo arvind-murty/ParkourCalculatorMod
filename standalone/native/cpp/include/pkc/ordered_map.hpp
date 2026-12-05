@@ -1,4 +1,5 @@
-// A string-keyed map that keeps insertion order, for state whose iteration order decides what runs next.
+// A map that keeps insertion order, for state whose iteration order decides what runs next.
+// It is saved as a JSON object; a key that is not a string is saved in its codec text form (codec.hpp TextCodec).
 #pragma once
 
 #include <string>
@@ -8,22 +9,30 @@
 
 namespace pkc {
 
-template <class T>
+template <class T, class K = std::string>
 struct OrderedMap {
-    std::vector<std::pair<std::string, T>> items;
+    std::vector<std::pair<K, T>> items;
 
-    T* find(std::string_view key) {
+    template <class Q>
+    T* find(const Q& key) {
         for (auto& [name, value] : items)
             if (name == key) return &value;
         return nullptr;
     }
-    const T* find(std::string_view key) const { return const_cast<OrderedMap*>(this)->find(key); }
-    bool contains(std::string_view key) const { return find(key) != nullptr; }
+    template <class Q>
+    const T* find(const Q& key) const {
+        return const_cast<OrderedMap*>(this)->find(key);
+    }
+    template <class Q>
+    bool contains(const Q& key) const {
+        return find(key) != nullptr;
+    }
 
     // d[key]: the existing entry, or a default one appended.
-    T& operator[](std::string_view key) {
+    template <class Q>
+    T& operator[](const Q& key) {
         if (T* found = find(key)) return *found;
-        items.emplace_back(std::string(key), T{});
+        items.emplace_back(K(key), T{});
         return items.back().second;
     }
 };

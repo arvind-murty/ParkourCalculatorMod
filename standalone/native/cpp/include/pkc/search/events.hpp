@@ -45,7 +45,7 @@ struct ExpansionRule {
 struct MinimumRunRule {
     MinimumRunRole role = MinimumRunRole::base;
     std::int64_t level = 0;
-    std::optional<std::string> entry;
+    std::optional<EntryKey> entry;
 };
 using CandidateRule = std::variant<ExpansionRule, MinimumRunRule>;
 

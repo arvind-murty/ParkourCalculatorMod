@@ -42,8 +42,6 @@ std::string joined(const std::set<std::string>& names) {
 const std::set<MovementCase> kFeetCases{
     MovementCase::normal_step, MovementCase::slab_boost, MovementCase::blip, MovementCase::blip_up,
     MovementCase::corner_jump_cancel, MovementCase::corner_blip, MovementCase::corner_blip_up};
-const std::set<MovementCase> kAdvantageCases{
-    MovementCase::grind, MovementCase::slab_boost, MovementCase::corner_jump_cancel};
 
 }  // namespace
 
@@ -206,8 +204,8 @@ std::string AnchorScene::next_anchor(const Program& program, const std::vector<s
     return owner(reached < anchors.size() ? anchors[reached] : task);
 }
 
-std::set<std::pair<std::string, std::optional<std::string>>> AnchorScene::advantageous_targets(
-    const Program& base, const Program& child, const std::string& next_owner) const {
+std::set<EntryKey> AnchorScene::advantageous_targets(const Program& base, const Program& child,
+                                                     const std::string& next_owner) const {
     const Profile& p = child.profile;
     const std::int64_t start = base.profile.duration;
     auto owners = [&](const std::vector<Box>& boxes) {
@@ -216,17 +214,21 @@ std::set<std::pair<std::string, std::optional<std::string>>> AnchorScene::advant
             if (auto o = box_owner_.find(key_of(b)); o != box_owner_.end()) names.insert(o->second);
         return joined(names);
     };
-    std::set<std::pair<std::string, std::optional<std::string>>> keys;
+    std::set<EntryKey> keys;
     if (p.grounded.back() && child.terminal_support.value && owner(*child.terminal_support.value) == next_owner)
-        keys.emplace("anchor", next_owner);
+        keys.insert(entry_key(EntryKind::anchor, next_owner));
     if (!p.jump.at(start)) return keys;
     for (const auto& e : p.contact_events)
-        if (e.role == ContactRole::ceiling && e.offset >= start) keys.emplace("ceiling", owners(e.boxes.value()));
+        if (e.role == ContactRole::ceiling && e.offset >= start)
+            keys.insert(entry_key(EntryKind::ceiling, owners(e.boxes.value())));
     for (const auto& e : p.case_events)
-        if (kAdvantageCases.count(e.movement_case) && e.input >= start)
-            keys.emplace(std::string(codec::enum_name(e.movement_case)),
-                         e.movement_case == MovementCase::grind ? std::optional<std::string>(owners(e.boxes))
-                                                                : face(e.boxes));
+        if (e.input >= start) {
+            if (e.movement_case == MovementCase::grind) keys.insert(entry_key(EntryKind::grind, owners(e.boxes)));
+            if (e.movement_case == MovementCase::slab_boost)
+                keys.insert(entry_key(EntryKind::slab_boost, face(e.boxes)));
+            if (e.movement_case == MovementCase::corner_jump_cancel)
+                keys.insert(entry_key(EntryKind::corner_jump_cancel, face(e.boxes)));
+        }
     return keys;
 }
 

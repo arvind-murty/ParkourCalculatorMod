@@ -2,9 +2,41 @@
 #pragma once
 
 #include "codec.hpp"
+#include "pkc/canonical.hpp"
 #include "pkc/program.hpp"
+#include "value_ops.hpp"
 
 namespace pkc::codec {
+
+template <>
+struct EnumNames<EntryKind> {
+    inline static constexpr std::array<std::pair<EntryKind, std::string_view>, 9> values{{
+        {EntryKind::anchor, "anchor"},
+        {EntryKind::ceiling, "ceiling"},
+        {EntryKind::corner_jump_cancel, "corner_jump_cancel"},
+        {EntryKind::grind, "grind"},
+        {EntryKind::landing, "landing"},
+        {EntryKind::same_face, "same_face"},
+        {EntryKind::scan, "scan"},
+        {EntryKind::slab_boost, "slab_boost"},
+        {EntryKind::step, "step"}}};
+};
+
+PKC_TEXT_CODED(EntryKey);
+
+template <>
+struct TextCodec<EntryKey> {
+    static std::string to_text(const EntryKey& key) {
+        return dumps(array({encode(key.kind), key.name ? text(*key.name) : Value{nullptr}}), false, false);
+    }
+    static EntryKey from_text(const std::string& saved) {
+        const Value list = loads(saved);
+        const Array& parts = items(list);
+        if (parts.size() != 2) throw std::invalid_argument("an entry key is a [kind, name] list");
+        const EntryKind kind = from_value<EntryKind>(parts[0], "kind");
+        return entry_key(kind, is_null(parts[1]) ? std::nullopt : std::optional<std::string>(as_text(parts[1])));
+    }
+};
 
 PKC_RECORD(SideVariant);
 PKC_RECORD(ScopeRequest);

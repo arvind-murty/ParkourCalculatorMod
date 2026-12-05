@@ -332,11 +332,27 @@ struct RestoredRun {
     std::string candidate;
 };
 
-// An advantageous move from a launch toward the next owner (search/node.hpp advantageous_candidates): its key (the
-// compact JSON list naming it, [kind, name]), its fastest airtime, the face a run-off or step-up reaches (null for a
-// jump), and a run-off's tick limit.
+// The kind of a minimum-run target: an anchor or ceiling jump, an advantageous case (grind, slab boost, corner jump
+// cancel), a run-off landing or step-up, a same-face jump, or a scan. Declared in name order, which orders keys.
+enum class EntryKind { anchor, ceiling, corner_jump_cancel, grind, landing, same_face, scan, slab_boost, step };
+
+// A minimum-run target: its kind and the face, owners or scan target it names (none for a slab boost or corner cancel
+// on no face). Saved as the JSON list text ["kind", "name"] (null name when absent) and ordered as that text: by
+// kind, then named before unnamed, then by name; entry_key admits only names that keep that order.
+struct EntryKey {
+    EntryKind kind = EntryKind::anchor;
+    std::optional<std::string> name;
+};
+bool operator==(const EntryKey& a, const EntryKey& b);
+bool operator!=(const EntryKey& a, const EntryKey& b);
+bool operator<(const EntryKey& a, const EntryKey& b);
+// A key whose name is printable ASCII without `"` or `\` (std::invalid_argument otherwise).
+EntryKey entry_key(EntryKind kind, std::optional<std::string> name);
+
+// An advantageous move from a launch toward the next owner (search/node.hpp advantageous_candidates): its key, its
+// fastest airtime, the face a run-off or step-up reaches (null for a jump), and a run-off's tick limit.
 struct AdvantageousEntry {
-    std::string key;
+    EntryKey key;
     std::int64_t airtime = 0;  // key "A"
     Nullable<std::string> via;
     std::optional<std::int64_t> limit;
@@ -344,7 +360,7 @@ struct AdvantageousEntry {
 
 // A run that reached an advantageous target: its key, its total ticks and airtime, and the decision nodes reaching it.
 struct KeptRun {
-    std::string key;
+    EntryKey key;
     std::int64_t total = 0, airtime = 0;
     std::vector<Nullable<std::string>> nodes;
 };

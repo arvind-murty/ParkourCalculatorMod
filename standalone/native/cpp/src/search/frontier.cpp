@@ -275,7 +275,7 @@ void Frontier::hold_same_face(ExpansionState& e) {
         (*state_->alternatives)[digest(array({node_value(node), text("sameFace"), node_value(node_id(child))}))] =
             std::move(alternative);
         if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
-        MinimumRunLog log{node, dumps(array({text("same_face"), text(fit.face.value())}), false, false),
+        MinimumRunLog log{node, entry_key(EntryKind::same_face, fit.face.value()),
                           {0}, {fit.total.value()}, {}, {}, 0, 0, MinimumRunOutcome::held, {node_id(child)},
                           fit.room, fit.jump};
         state_->minimum_run_candidates->push_back(std::move(log));
@@ -428,7 +428,7 @@ void Frontier::expand(ExpansionState& e) {
             queue_child(e, e.program, record.side_variant, child);
             if (e.reached) {
                 const ProposalRecord::Ordinary& found = record.ordinary.value();
-                for (const std::string& target : found.targets)
+                for (const EntryKey& target : found.targets)
                     (*e.reached)[target].push_back({node_id(child), found.landed});
                 for (ExpansionLanding landing : found.landings) {
                     landing.node = node_id(child);

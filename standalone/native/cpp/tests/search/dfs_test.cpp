@@ -1086,18 +1086,18 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     ASSERT_TRUE(rp.terminal_support.value.has_value());
     const std::string next = anchors.next_anchor(rp, {"mid"}, "goal");
     const std::string face = anchors.support_face(*rp.terminal_support.value);
-    using Targets = std::set<std::pair<std::string, std::optional<std::string>>>;
+    const EntryKey mid{EntryKind::anchor, "mid"};
     EXPECT_TRUE((anchors.advantageous_targets(rp, program_from_value(extend(s, root, "mid", 10)), next) ==
-                 Targets{{"anchor", std::string("mid")}}));
+                 std::set<EntryKey>{mid}));
     EXPECT_TRUE(anchors.advantageous_targets(rp, program_from_value(extend(s, root, "goal", 10)), next).empty());
     EXPECT_EQ("mid", next);
     EXPECT_EQ("start", face);
     const std::vector<MovementType> types = s.movement_search.value().types.value();
-    std::vector<std::string> candidate_keys;
+    std::vector<EntryKey> candidate_keys;
     for (const AdvantageousEntry& e :
          advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, Num{0., false}))
         candidate_keys.push_back(e.key);
-    EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), R"(["anchor", "mid"])"));
+    EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), mid));
 
     const Value initial_velocity = key(to_value(s.initial), "velocity");
     EXPECT_TRUE(json_eq(array({items(initial_velocity).at(0), items(initial_velocity).at(2)}), key(root, "decisionVelocity")));

@@ -671,6 +671,22 @@ std::string program_search_key(const Program& program) {
     return key;
 }
 
+bool operator==(const EntryKey& a, const EntryKey& b) { return a.kind == b.kind && a.name == b.name; }
+bool operator!=(const EntryKey& a, const EntryKey& b) { return !(a == b); }
+
+bool operator<(const EntryKey& a, const EntryKey& b) {
+    if (a.kind != b.kind) return a.kind < b.kind;
+    if (a.name.has_value() != b.name.has_value()) return a.name.has_value();  // `"` sorts before `null`
+    return a.name && *a.name < *b.name;
+}
+
+EntryKey entry_key(EntryKind kind, std::optional<std::string> name) {
+    // Below `"`, the closing quote would sort after the character; `"` and `\` are escaped in the text.
+    if (name && std::any_of(name->begin(), name->end(), [](char c) { return c <= '"' || c > '~' || c == '\\'; }))
+        pkc::fail("An entry name must be printable ASCII without quotes or backslashes: " + *name);
+    return {kind, std::move(name)};
+}
+
 std::string move_key(const Program& parent, const Program& child) {
     std::string out;
     for (bool j : child.profile.jump) out += j ? 'J' : '-';

@@ -731,9 +731,7 @@ TEST(AnchorPolicyTests, AMergedPairGivesOneAdvantageousEntryAndOneTargetKey) {
     for (const AdvantageousEntry& e :
          advantageous_candidates(gate, a, std::string("start"), flt(1.), "goal",
                                   {MovementType::normal, MovementType::stepping}, flt(0.))) {
-        const Value k = json(e.key);
-        const std::string target = as_text(items(k).at(1));
-        if (target != "A+B" && target != "goal") keys.push_back(k);
+        if (e.key.name != "A+B" && e.key.name != "goal") keys.push_back(json(as_text(codec::encode(e.key))));
     }
     EXPECT_TRUE(json_eq(json(R"([["corner_jump_cancel", "P+Q"], ["landing", "C+D"], ["slab_boost", "P+Q"], ["step", "P+Q"]])"),
                       array(keys)));
@@ -743,8 +741,7 @@ TEST(AnchorPolicyTests, AMergedPairGivesOneAdvantageousEntryAndOneTargetKey) {
     child.profile.grounded.back() = false;
     child.terminal_support.value.reset();
     child.profile.case_events = {case_event(1, MovementType::stepping, MovementCase::slab_boost, {solid(s, "Q")})};
-    using Target = std::pair<std::string, std::optional<std::string>>;
-    EXPECT_EQ((std::set<Target>{{"slab_boost", "P+Q"}}), a.advantageous_targets(base, child, "goal"));
+    EXPECT_EQ((std::set<EntryKey>{{EntryKind::slab_boost, "P+Q"}}), a.advantageous_targets(base, child, "goal"));
 }
 
 TEST(AnchorPolicyTests, NextAnchorFollowsTheRequiredOrderThenTheTaskBlock) {
@@ -774,11 +771,10 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
         c.profile.case_events.insert(c.profile.case_events.end(), cases.begin(), cases.end());
         return c;
     };
-    using Target = std::pair<std::string, std::optional<std::string>>;
-    using Targets = std::set<Target>;
+    using Targets = std::set<EntryKey>;
     auto targets = [&](const Program& c) { return a.advantageous_targets(base, c, "mid"); };
-    EXPECT_EQ((Targets{{"anchor", "mid"}}), targets(child("mid")));
-    EXPECT_EQ((Targets{{"anchor", "mid"}}), targets(child("mid", false)));
+    EXPECT_EQ((Targets{{EntryKind::anchor, "mid"}}), targets(child("mid")));
+    EXPECT_EQ((Targets{{EntryKind::anchor, "mid"}}), targets(child("mid", false)));
     EXPECT_EQ(Targets{}, targets(child("optional")));
     EXPECT_EQ(Targets{}, targets(child("start")));
     auto ceiling = [&](std::vector<std::string> names, std::int64_t offset = 1) {
@@ -792,13 +788,15 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
         e.boxes = boxes;
         return std::vector<ContactEvent>{e};
     };
-    EXPECT_EQ((Targets{{"ceiling", "optional"}}), targets(child(std::nullopt, true, ceiling({"optional"}))));
-    EXPECT_EQ((Targets{{"ceiling", "goal+optional"}}), targets(child(std::nullopt, true, ceiling({"optional", "goal"}))));
+    EXPECT_EQ((Targets{{EntryKind::ceiling, "optional"}}), targets(child(std::nullopt, true, ceiling({"optional"}))));
+    EXPECT_EQ((Targets{{EntryKind::ceiling, "goal+optional"}}),
+              targets(child(std::nullopt, true, ceiling({"optional", "goal"}))));
     EXPECT_EQ(Targets{}, targets(child(std::nullopt, false, ceiling({"optional"}))));
     EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, ceiling({"optional"}, 0))));
-    for (const MovementCase c :
-         {MovementCase::grind, MovementCase::slab_boost, MovementCase::corner_jump_cancel})
-        EXPECT_EQ((Targets{{std::string(codec::enum_name(c)), "optional"}}),
+    for (const auto& [c, kind] : {std::pair{MovementCase::grind, EntryKind::grind},
+                                  std::pair{MovementCase::slab_boost, EntryKind::slab_boost},
+                                  std::pair{MovementCase::corner_jump_cancel, EntryKind::corner_jump_cancel}})
+        EXPECT_EQ((Targets{{kind, "optional"}}),
                   targets(child(std::nullopt, true, {},
                                 {case_event(1, c == MovementCase::grind ? MovementType::ceiling
                                                                         : MovementType::stepping,
@@ -849,9 +847,8 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
         return out;
     };
     auto landed = [](const Program& child) { return child.profile.grounded.back() && child.terminal_support.value.has_value(); };
-    using Target = std::pair<std::string, std::optional<std::string>>;
     // Airtime from base of the generators' fastest jump with this key (ceilings/grinds through their landing).
-    auto built = [&](const Program& base, const Target& target) {
+    auto built = [&](const Program& base, const EntryKey& target) {
         const AnchorScene a(s);
         std::optional<std::int64_t> best;
         for (const auto& [c, m] : children(base, types)) {
@@ -876,37 +873,36 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     };
     auto entries_of = [&](const std::vector<MovementType>& kinds) {
         InteractionGate gate(s);
-        std::map<std::string, Value> out;
+        std::map<EntryKey, Value> out;
         for (const AdvantageousEntry& e :
              advantageous_candidates(gate, AnchorScene(s), std::string("start"), flt(2.), "goal", kinds, flt(0.)))
             out[e.key] = codec::encode(e);  // the last entry of a key wins
         return out;
     };
-    std::map<std::string, Value> entries = entries_of(types);
+    std::map<EntryKey, Value> entries = entries_of(types);
     for (const auto& [k, e] : entries) {
-        SCOPED_TRACE(k);
-        const Array parsed = items(json(k));
-        const std::string kind = as_text(parsed.at(0)), target = as_text(parsed.at(1));
+        SCOPED_TRACE(as_text(codec::encode(k)));
+        const std::string target = k.name.value();
         // A run-off's walk-off input and a step-up's step input are run ticks, not airtime.
-        if (kind == "landing") {
+        if (k.kind == EntryKind::landing) {
             // A run-off competes with the jump-now landing on the same block, whatever follows either.
             EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false) - 1), integer_value(fastest(target, true)), text(target)}),
                               array({key(e, "A"), key(e, "limit"), key(e, "via")})));
-        } else if (kind == "step") {
+        } else if (k.kind == EntryKind::step) {
             EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false) - 1), boolean(false), text(target)}),
                               array({key(e, "A"), boolean(get(fields(e), "limit") != nullptr), key(e, "via")})));
         } else {
             EXPECT_TRUE(is_null(key(e, "via")));
-            EXPECT_TRUE(json_eq(integer_value(kind == "slab_boost" ? 2 : built(root, {kind, target})), key(e, "A")));
+            EXPECT_TRUE(json_eq(integer_value(k.kind == EntryKind::slab_boost ? 2 : built(root, k)), key(e, "A")));
         }
     }
-    std::set<std::string> keys;
+    std::set<EntryKey> keys;
     for (const auto& [k, e] : entries) keys.insert(k);
-    EXPECT_EQ((std::set<std::string>{R"(["anchor", "goal"])", R"(["ceiling", "lid"])", R"(["grind", "lid"])",
-                                     R"(["slab_boost", "slab"])", R"(["corner_jump_cancel", "slab"])", R"(["landing", "low"])",
-                                     R"(["step", "slab"])"}),
+    EXPECT_EQ((std::set<EntryKey>{{EntryKind::anchor, "goal"}, {EntryKind::ceiling, "lid"}, {EntryKind::grind, "lid"},
+                                  {EntryKind::slab_boost, "slab"}, {EntryKind::corner_jump_cancel, "slab"},
+                                  {EntryKind::landing, "low"}, {EntryKind::step, "slab"}}),
               keys);
-    const std::string cancel = R"(["corner_jump_cancel", "slab"])";
+    const EntryKey cancel{EntryKind::corner_jump_cancel, "slab"};
     EXPECT_TRUE(json_eq(json("2"), key(entries.at(cancel), "A")));
     // A ledge below the take-off adds its fall to the airtime: the generators' fastest cancel landing on it.
     s = course(real(1.5));
@@ -915,7 +911,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     {
         const AnchorScene a(s);
         for (const auto& [c, m] : children(root, types)) {
-            if (!(c.profile.jump.at(0) && a.advantageous_targets(root, m, "goal").count(Target{"corner_jump_cancel", "slab"})))
+            if (!(c.profile.jump.at(0) && a.advantageous_targets(root, m, "goal").count(cancel)))
                 continue;
             for (const auto& [c2, e] : children(m, types))
                 if (landed(e) && e.terminal_support.value == std::string("ledge"))
@@ -936,9 +932,9 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
                 break;
             }
     EXPECT_TRUE(cancels.empty());
-    std::set<std::string> kinds;
-    for (const auto& [k, e] : entries_of({MovementType::normal})) kinds.insert(as_text(items(json(k)).at(0)));
-    EXPECT_EQ((std::set<std::string>{"anchor", "landing"}), kinds);
+    std::set<EntryKind> kinds;
+    for (const auto& [k, e] : entries_of({MovementType::normal})) kinds.insert(k.kind);
+    EXPECT_EQ((std::set<EntryKind>{EntryKind::anchor, EntryKind::landing}), kinds);
 }
 
 TEST(AnchorPolicyTests, HardStructureExcludesSetupHopRunoffAndZeroJumpFinish) {

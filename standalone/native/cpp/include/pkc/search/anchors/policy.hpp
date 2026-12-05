@@ -171,8 +171,8 @@ public:
     // The objective toward the next required anchor (decision_objective).
     Objective program_objective(const Program& program, const GuidePlan& guides,
                                 const std::vector<std::string>& anchors) const;
-    // advantageous_targets: (kind, name) keys; a slab boost or corner cancel on no face has no name.
-    std::set<std::pair<std::string, std::optional<std::string>>> advantageous_targets(
+    // The minimum-run targets `child` reaches past `base`; a slab boost or corner cancel on no face has no name.
+    std::set<EntryKey> advantageous_targets(
         const Program& base, const Program& child, const std::string& next_owner) const;
 
 private:

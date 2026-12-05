@@ -37,18 +37,6 @@ Nullable<std::string> present(const std::optional<Nullable<std::string>>& v) {
     return v.value_or(Nullable<std::string>{});
 }
 
-// An advantageous entry's key: the canonical [kind, name] list text, name null when absent.
-std::string entry_key(const std::string& kind, const std::optional<std::string>& name) {
-    return "[" + json_quote(kind) + ", " + (name ? json_quote(*name) : "null") + "]";
-}
-
-bool key_kind_is(const AdvantageousEntry& entry, std::string_view expected) {
-    const std::string& k = entry.key;
-    const std::size_t i = k.find('"');
-    if (i == std::string::npos || k.size() <= i + 1 + expected.size()) return false;
-    return k.compare(i + 1, expected.size(), expected) == 0 && k[i + 1 + expected.size()] == '"';
-}
-
 bool supported_by(const Program& p, const std::vector<std::string>& names) {
     return p.terminal_support.value &&
            std::find(names.begin(), names.end(), *p.terminal_support.value) != names.end();
@@ -632,10 +620,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
     };
     const std::string next_owner = ordinary ? search.anchors->next_anchor(*parent, f.anchors, f.task_block) : std::string();
     auto target_keys = [&](const Program& child) {
-        std::vector<std::string> keys;
-        for (const auto& [kind_name, name] : search.anchors->advantageous_targets(*parent, child, next_owner))
-            keys.push_back(entry_key(kind_name, name));
-        return keys;
+        const std::set<EntryKey> keys = search.anchors->advantageous_targets(*parent, child, next_owner);
+        return std::vector<EntryKey>(keys.begin(), keys.end());
     };
     const std::optional<std::string> own_face = terminal_face(search, *parent);
     Expansion expansion;
@@ -658,7 +644,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             std::vector<std::pair<std::optional<std::string>, std::int64_t>> landed;  // face, ticks after the decision
             Nullable<SameFaceFit> fit;
             const bool grounded = child.profile.grounded.back();
-            std::vector<std::string> targets;
+            std::vector<EntryKey> targets;
             bool lands = false;
             if (ordinary) {
                 targets = target_keys(child);
@@ -779,16 +765,17 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
             if (keep(n)) out.push_back(tops.at(n).value);
         return out;
     };
-    // Jump (kind, name) -> airtime A, in first-added order.
-    std::vector<std::pair<std::pair<std::string, std::string>, std::int64_t>> found;
-    auto add_jump = [&](std::string kind, std::string name, std::optional<std::int64_t> airtime) {
+    // Jump key -> airtime A, in first-added order.
+    std::vector<std::pair<EntryKey, std::int64_t>> found;
+    auto add_jump = [&](EntryKind kind, std::string name, std::optional<std::int64_t> airtime) {
         if (!airtime) return;
-        for (auto& [key, a] : found)
-            if (key.first == kind && key.second == name) {
+        const EntryKey key = entry_key(kind, std::move(name));
+        for (auto& [seen, a] : found)
+            if (seen == key) {
                 if (*airtime < a) a = *airtime;
                 return;
             }
-        found.push_back({{std::move(kind), std::move(name)}, *airtime});
+        found.push_back({key, *airtime});
     };
     const FaceTable& kinds = gate.reachable_faces(launch);
     const std::vector<double> landing_tops = heights_of(kinds.landing, [](const std::string&) { return true; });
@@ -812,7 +799,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
         return t.ticks;
     };
     if (enabled(MovementType::normal))
-        add_jump("anchor", next_owner,
+        add_jump(EntryKind::anchor, next_owner,
                  landing(trace, heights_of(kinds.landing, [&](const std::string& b) { return anchors.owner(b) == next_owner; })));
     for (const auto& option : undersides) {
         if (std::none_of(option.members.begin(), option.members.end(), [&](std::int64_t i) { return kinds.ceiling_solids.count(i); }))
@@ -837,7 +824,8 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
             contact.state = *hit + 1;
             contact.plane = option.plane;
             contact.direction = 1;
-            add_jump("ceiling", names, landing(replay(rest(top), 200, true, {contact}, {}, threshold), landing_tops));
+            add_jump(EntryKind::ceiling, names,
+                     landing(replay(rest(top), 200, true, {contact}, {}, threshold), landing_tops));
         }
         const Num clearance = sub(option.plane, top);
         if (0 <= clearance.value && clearance.value < f32(.42)) {
@@ -851,7 +839,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
                 const std::optional<std::int64_t> duration = case_airtime(grind, u);
                 if (duration && (!best || *duration < *best)) best = duration;
             }
-            add_jump("grind", names, best);
+            add_jump(EntryKind::grind, names, best);
         }
     }
     // Fastest corner jump cancel past a convex corner of block `name` onto a ledge at or below the feet.
@@ -885,17 +873,17 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
     if (enabled(MovementType::stepping))
         for (const auto& b : kinds.stepping)
             if (f32(.42) < tops.at(b).value - top.value && tops.at(b).value - top.value <= f32(.6)) {
-                add_jump("slab_boost", anchors.support_face(b), 2);
-                add_jump("corner_jump_cancel", anchors.support_face(b), corner_airtime(b));
+                add_jump(EntryKind::slab_boost, anchors.support_face(b), 2);
+                add_jump(EntryKind::corner_jump_cancel, anchors.support_face(b), corner_airtime(b));
             }
-    std::map<std::string, AdvantageousEntry> entries;  // sorted by key
-    auto add = [&](const std::string& key, std::int64_t airtime, Nullable<std::string> via,
+    std::map<EntryKey, AdvantageousEntry> entries;  // sorted by key
+    auto add = [&](const EntryKey& key, std::int64_t airtime, Nullable<std::string> via,
                    std::optional<std::int64_t> limit) {
         auto it = entries.find(key);
         if (it != entries.end() && airtime >= it->second.airtime) return;
         entries[key] = AdvantageousEntry{key, airtime, std::move(via), limit};
     };
-    for (const auto& [key, airtime] : found) add(entry_key(key.first, key.second), airtime, {}, std::nullopt);
+    for (const auto& [key, airtime] : found) add(key, airtime, {}, std::nullopt);
     const Trace fall = replay(rest(top), 200, false, {}, {}, threshold);
     std::set<std::string> candidates(kinds.landing.begin(), kinds.landing.end());
     candidates.insert(kinds.stepping.begin(), kinds.stepping.end());
@@ -908,10 +896,10 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
             const auto t = first_descent(fall, u);
             const auto limit = landing(trace, heights_of(kinds.landing, [&](const std::string& c) { return anchors.support_face(c) == name; }));
             if (!t || !limit) continue;
-            add(entry_key("landing", name), *t, {name}, *limit);
+            add(entry_key(EntryKind::landing, name), *t, {name}, *limit);
         } else if (enabled(MovementType::stepping) && kinds.stepping.count(b) &&
                    0 < u - top.value && u - top.value <= f32(.6)) {
-            add(entry_key("step", name), 0, {name}, std::nullopt);
+            add(entry_key(EntryKind::step, name), 0, {name}, std::nullopt);
         }
     }
     std::vector<AdvantageousEntry> out;
@@ -920,7 +908,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
 }
 
 MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
-                         const std::optional<OrderedMap<std::vector<ReachedBy>>>& reached_runs,
+                         const std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>>& reached_runs,
                          const std::optional<std::vector<ExpansionLanding>>& expansion_landings,
                          const std::vector<std::string>& stop_supports,
                          const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
@@ -940,10 +928,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
     auto lands = [&](const Program& child) { return child.profile.grounded.back() ? terminal_face(search, child) : std::nullopt; };
     auto target_keys = [&](const Program& base, const Program& child) {
         const std::string next = search.anchors->next_anchor(base, f.anchors, f.task_block);
-        std::set<std::string> keys;
-        for (const auto& [kind, name] : search.anchors->advantageous_targets(base, child, next))
-            keys.insert(entry_key(kind, name));
-        return keys;
+        return search.anchors->advantageous_targets(base, child, next);
     };
     auto lands_later = [&](const Program& base, const Program& child) {
         return !child.profile.grounded.back() && !target_keys(base, child).empty();
@@ -956,7 +941,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
         Composed proposal;
         bool checked = false, has_child = false;
         CheckedOutcome outcome = CheckedOutcome::accepted;  // once checked
-        std::optional<std::set<std::string>> keys;
+        std::optional<std::set<EntryKey>> keys;
         std::optional<std::size_t> candidate;  // its event in out.candidates
     };
     std::vector<std::vector<std::shared_ptr<const Program>>> bases{{std::make_shared<const Program>(program)}};
@@ -1094,14 +1079,14 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
         return found;
     };
     auto runs = [&](const AdvantageousEntry& entry, std::int64_t k) {
-        return key_kind_is(entry, "landing") || key_kind_is(entry, "step") ? k + 1 : k;
+        return entry.key.kind == EntryKind::landing || entry.key.kind == EntryKind::step ? k + 1 : k;
     };
     auto nodes_of = [&](const std::vector<Found>& found) {
         std::vector<Nullable<std::string>> nodes;
         for (const auto& f2 : found) nodes.push_back(decision_node(*f2.item));
         return nodes;
     };
-    auto record = [&](const std::string& key, Nullable<std::int64_t> airtime, Nullable<std::int64_t> k,
+    auto record = [&](const EntryKey& key, Nullable<std::int64_t> airtime, Nullable<std::int64_t> k,
                       Nullable<std::int64_t> total, Nullable<std::int64_t> limit, std::int64_t lower,
                       std::int64_t number, MinimumRunOutcome outcome, std::vector<Nullable<std::string>> nodes = {}) {
         out.log.push_back({node, key, k, total, airtime, limit, lower, number, outcome, std::move(nodes), {}, {}});
@@ -1174,14 +1159,14 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                      std::int64_t number, const Landed& landed, const Landings& landings, bool widen) {
             struct Pair {
                 std::int64_t total, A;
-                std::string key;
+                EntryKey key;
                 std::int64_t k;
                 AdvantageousEntry entry;
             };
             std::vector<Pair> pairs;
             std::optional<std::set<std::optional<std::string>>> reachable;
             for (AdvantageousEntry entry : candidates()) {
-                const bool is_step = key_kind_is(entry, "step");
+                const bool is_step = entry.key.kind == EntryKind::step;
                 const std::int64_t A = entry.airtime;
                 std::vector<std::int64_t> counts;
                 if (!entry.via.value) {
@@ -1206,7 +1191,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
             std::stable_sort(pairs.begin(), pairs.end(), [](const Pair& a, const Pair& b) {
                 return std::tie(a.total, a.A, a.key, a.k) < std::tie(b.total, b.A, b.key, b.k);
             });
-            std::set<std::string> resolved;
+            std::set<EntryKey> resolved;
             std::vector<std::pair<std::vector<std::string>, std::vector<HeldEntry>>> beaten;
             for (const auto& pair : pairs) {
                 if (resolved.count(pair.key)) continue;
@@ -1336,7 +1321,8 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
             }
         }
         if (!hit) {
-            record("[" + json_quote("scan") + "]", {}, {}, {}, {}, lower, number, MinimumRunOutcome::unreached);
+            record(entry_key(EntryKind::scan, std::nullopt), {}, {}, {}, {}, lower, number,
+                   MinimumRunOutcome::unreached);
             return;
         }
         std::vector<Nullable<std::string>> nodes;
@@ -1349,8 +1335,9 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
         const std::int64_t N = fastest->ticks, R = scan_runs(*fastest->item);
         for (const auto& l : found)
             kept->push_back(
-                {entry_key("scan", l.owner), l.ticks, l.ticks - scan_runs(*l.item), {decision_node(*l.item)}});
-        record(entry_key("scan", target_name), {N - R}, {R}, {N}, {N}, lower, number, MinimumRunOutcome::kept, nodes);
+                {entry_key(EntryKind::scan, l.owner), l.ticks, l.ticks - scan_runs(*l.item), {decision_node(*l.item)}});
+        record(entry_key(EntryKind::scan, target_name), {N - R}, {R}, {N}, {N}, lower, number, MinimumRunOutcome::kept,
+               nodes);
         if (k + 1 <= max_runs) {
             std::set<std::string> next_dead = dead;
             if (target_name != "next")
@@ -1396,7 +1383,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
             landings = expansion_landings.value();
             landed = std::make_shared<std::vector<LandedOwner>>();
             kept = std::make_shared<std::vector<KeptRun>>();
-            std::set<std::string> entries;
+            std::set<EntryKey> entries;
             for (const AdvantageousEntry& entry : candidates())
                 if (!entry.via.value) entries.insert(entry.key);
             for (const auto& [key, reached] : reached_runs.value().items) {

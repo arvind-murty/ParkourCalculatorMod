@@ -51,7 +51,7 @@ struct ExpansionState {  // one decision's expansion, a movement type at a time
     std::int64_t kind = 0, cursor = 0;  // kind == types.size(): the types are done
     // An ordinary decision's jump-now children for minimum_runs: advantageous key -> [[node, landed ticks]], and the
     // landings on other faces.
-    std::optional<OrderedMap<std::vector<ReachedBy>>> reached;
+    std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>> reached;
     std::optional<std::vector<ExpansionLanding>> landings;
     std::optional<std::vector<HeldSameFace>> held;
     std::optional<OrderedMap<SideMove>> sides;  // hold_sides reserves them at the expansion's end

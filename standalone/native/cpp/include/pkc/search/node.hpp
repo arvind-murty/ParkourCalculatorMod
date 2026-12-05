@@ -122,7 +122,7 @@ struct NodeSearch {
 // same-face jump, which adds its room and jump) and the decision nodes it queued.
 struct MinimumRunLog {
     Nullable<std::string> node;
-    std::string key;
+    EntryKey key;
     Nullable<std::int64_t> k, total, airtime, landing_limit;
     std::int64_t lower = 0, round = 0;
     MinimumRunOutcome outcome = MinimumRunOutcome::kept;
@@ -159,7 +159,7 @@ struct MinimumRuns {
     std::vector<CandidateEvent> candidates;  // with records: one event per checked proposal, in check order
 };
 MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
-                         const std::optional<OrderedMap<std::vector<ReachedBy>>>& reached,
+                         const std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>>& reached,
                          const std::optional<std::vector<ExpansionLanding>>& landings,
                          const std::vector<std::string>& stop_supports, const std::array<double, 4>& initial_bounds,
                          std::int64_t settings_max_inputs, const std::set<std::string>& seen,
@@ -184,7 +184,7 @@ struct ProposalRecord {
     // An ordinary decision's accepted child: the advantageous keys it reaches, its earliest landing's ticks after the
     // decision (null without one), its landings on other faces, and its same-face fit (null without one).
     struct Ordinary {
-        std::vector<std::string> targets;
+        std::vector<EntryKey> targets;
         Nullable<std::int64_t> landed;
         std::vector<ExpansionLanding> landings;
         Nullable<SameFaceFit> fit;
