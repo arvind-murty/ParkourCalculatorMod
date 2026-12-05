@@ -568,7 +568,7 @@ struct SideRun {
     Array log;
     Continuation state;
     std::vector<Program> emitted;
-    std::string termination;
+    Termination termination = Termination::running;
 };
 
 // The fixture's request with the decision start state moved: from the fixture's own start the real gate drops the
@@ -812,7 +812,7 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
             if (p.profile.case_events.empty()) throw std::out_of_range("empty list");
             if (p.profile.case_events.back().movement_case == MovementCase::slab_boost && !stopped) {
                 stopped = true;
-                throw Timeout("deadline");
+                throw Timeout(Termination::deadline);
             }
         }
         return Value{nullptr};
@@ -822,7 +822,7 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
     o.live = Live::forwards;
     SideRun r = side_frontier(o);
     ASSERT_TRUE(stopped);  // the screen interrupted the expansion
-    EXPECT_EQ("deadline", r.termination);
+    EXPECT_EQ(Termination::deadline, r.termination);
     EXPECT_TRUE(json_eq(json("[]"), array(r.log)));
     // The stepping batch commits nothing when its screen throws, so the expansion stays at the stepping type's cursor 0 with no sides.
     ASSERT_TRUE(r.state.expansion.value.has_value());

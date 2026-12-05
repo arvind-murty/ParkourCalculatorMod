@@ -229,6 +229,7 @@ void describe(R& r, V& v, SolveResult*) {
     v.opt("backtracks", r.backtracks);
     v.opt("unresolvedEqualCost", r.unresolved_equal_cost);
     v.req("termination", r.termination);
+    v.opt("message", r.message);
     v.opt("elapsedSeconds", r.elapsed_seconds);
     v.opt("searchPolicy", r.search_policy);
     v.opt("validationLevel", r.validation_level);
@@ -266,6 +267,7 @@ void describe(R& a, V& v, ContactAttempt*) {
     v.req("incumbentAuditErrors", a.incumbent_audit_errors);
     v.req("conflicts", a.conflicts);
     v.req("termination", a.termination);
+    v.opt("reason", a.reason);
     v.opt("candidateFilter", a.candidate_filter);
     v.opt("geometryCheck", a.geometry_check);
 }

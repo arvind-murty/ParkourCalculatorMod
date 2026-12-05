@@ -67,7 +67,7 @@ public:
                                                                 std::chrono::duration<double>(*seconds));
     }
     void check(const char* message) const {
-        if (end_ && std::chrono::steady_clock::now() >= *end_) throw Timeout(message);
+        if (end_ && std::chrono::steady_clock::now() >= *end_) throw Timeout(Termination::deadline, message);
     }
 
 private:

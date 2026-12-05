@@ -78,7 +78,8 @@ struct FrameParent {  // a frame's or discovery's parent
 
 // The semantic fields mirrored from a saved transition into its candidate's later fate.
 struct TransitionDetails {
-    std::optional<std::string> status, termination, span;
+    std::optional<std::string> status, span;
+    std::optional<Termination> termination;
     std::optional<Nullable<std::int64_t>> arrival;
     std::optional<Num> objective;
     std::optional<std::int64_t> count, inputs, revision;

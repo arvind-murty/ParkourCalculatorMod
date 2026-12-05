@@ -467,10 +467,13 @@ private:
     void walk();
     void grow(const SceneCheck& collision);
     SolveResult best_result_fields() const;  // best_result with its aliased attempt lists materialized
-    // The best result with its termination (and an error), its attempts and contact attempts, finished.
-    SolveResult finish_best(const std::string& termination, const std::optional<std::string>& error = std::nullopt);
+    // The best result with its termination (with the budget's message, or an error), its attempts and contact attempts,
+    // finished.
+    SolveResult finish_best(Termination termination, const std::optional<std::string>& message = std::nullopt,
+                            const std::optional<std::string>& error = std::nullopt);
     // A result without a best, with the attempt logs.
-    SolveResult finish_without_best(NumericalStatus status, const std::string& termination,
+    SolveResult finish_without_best(NumericalStatus status, Termination termination,
+                                    const std::optional<std::string>& message = std::nullopt,
                                     const std::optional<std::string>& error = std::nullopt);
     std::unique_ptr<ConstraintVariants> for_plan(const RepairSource& record, double seconds);
     ConstraintVariants* source() const { return owned_ ? owned_.get() : source_; }
@@ -703,18 +706,22 @@ SolveResult RepairLoop::best_result_fields() const {
     return out;
 }
 
-SolveResult RepairLoop::finish_best(const std::string& termination, const std::optional<std::string>& error) {
+SolveResult RepairLoop::finish_best(Termination termination, const std::optional<std::string>& message,
+                                    const std::optional<std::string>& error) {
     best_result_->termination = termination;
+    best_result_->message = message;
     if (error) best_result_->error = *error;
     best_aliased_ = true;
     return finish(best_result_fields());
 }
 
-SolveResult RepairLoop::finish_without_best(NumericalStatus status, const std::string& termination,
+SolveResult RepairLoop::finish_without_best(NumericalStatus status, Termination termination,
+                                            const std::optional<std::string>& message,
                                             const std::optional<std::string>& error) {
     SolveResult result;
     result.status = status;
     result.termination = termination;
+    result.message = message;
     result.error = error;
     result.attempts = inner_attempts_;
     result.contact_attempts = attempts_;
@@ -860,7 +867,7 @@ PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch) {
         return checked;
     }
     const double remaining = deadline_ - monotonic();
-    if (remaining <= 0) throw Timeout("Geometry validation exceeded the contact budget");
+    if (remaining <= 0) throw Timeout(Termination::deadline, "Geometry validation exceeded the contact budget");
     checked.accepted =
         checked.geometry_check.emplace(scene_check(best.plan, best.candidate, vertical, remaining)).feasible;
     return checked;
@@ -1013,7 +1020,7 @@ void RepairLoop::walk() {
     best_result_ = SolveResult{};
     best_result_->status = NumericalStatus::feasible;
     best_result_->best.value = std::move(point);
-    best_result_->termination = "validated_incumbent";
+    best_result_->termination = Termination::validated_incumbent;
     best_result_->minimum_proven = false;
     best_aliased_ = false;
 }
@@ -1025,15 +1032,12 @@ void RepairLoop::grow(const SceneCheck& collision) {
     // way, keeping the stretch's settled rows. A hit on an enumerated obstacle has no repair.
     ConstraintVariants* generator = source();
     const auto key = generator->obstacle_key(collision.solid_index.value(), collision.tick.value());
-    auto set_termination = [&](const char* termination) {
-        attempts_.back().termination = termination;
-    };
     const Obstacles& enumerated = *generator->obstacles();
     if (std::find(enumerated.begin(), enumerated.end(), key) != enumerated.end()) {
-        set_termination("enumerated_obstacle_hit");
+        attempts_.back().reason = "enumerated_obstacle_hit";
         return;
     }
-    set_termination("obstacle_added");
+    attempts_.back().reason = "obstacle_added";
     Obstacles grown = enumerated;
     grown.push_back(key);
     owned_ = generator->with_obstacles(std::move(grown));
@@ -1106,9 +1110,9 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const RepairSource& rec
     const double deadline = deadline_;
     const SolveHooks& hooks = hooks_;
     inputs.check = [&hooks, deadline] {
-        if (hooks.is_cancelled()) throw Timeout("cancelled");
+        if (hooks.is_cancelled()) throw Timeout(Termination::cancelled);
         if (hooks.work_check) hooks.work_check();
-        if (monotonic() >= deadline) throw Timeout("constraint_generation_deadline");
+        if (monotonic() >= deadline) throw Timeout(Termination::constraint_generation_deadline);
     };
     std::unique_ptr<ConstraintVariants::State> saved;
     if (record.state) saved = std::make_unique<ConstraintVariants::State>(*record.state);
@@ -1211,7 +1215,8 @@ SolveResult RepairLoop::run() {
         }
     }
 
-    std::string termination = "contact_search_exhausted";
+    Termination termination = Termination::contact_search_exhausted;
+    std::optional<std::string> message;
     while (!queue_.empty() || !source_exhausted_ || !repair_sources_.empty()) {
         if (settling_) {
             const Settling done = std::move(*settling_);
@@ -1221,20 +1226,21 @@ SolveResult RepairLoop::run() {
         in_flight_.reset();
         publish();
         if (hooks_.is_cancelled()) {
-            if (best_result_) return finish_best("cancelled");
-            return finish_without_best(NumericalStatus::cancelled, "cancelled");
+            if (best_result_) return finish_best(Termination::cancelled);
+            return finish_without_best(NumericalStatus::cancelled, Termination::cancelled);
         }
         if (hooks_.work_check) {
             try {
                 hooks_.work_check();
             } catch (const Timeout& error) {
-                termination = error.what();
+                termination = error.termination;
+                message = error.message;
                 break;
             }
         }
         const double remaining = deadline_ - monotonic();
         if (remaining <= 0) {
-            termination = "deadline";
+            termination = Termination::deadline;
             break;
         }
         if (!repair_sources_.empty() && queue_.empty()) {
@@ -1247,7 +1253,8 @@ SolveResult RepairLoop::run() {
             } catch (const Timeout& error) {
                 if (record.instance)
                     record.record.state = std::make_shared<const ConstraintVariants::State>(record.instance->state());
-                termination = error.what();
+                termination = error.termination;
+                message = error.message;
                 break;
             }
             if (!variant) {
@@ -1305,7 +1312,8 @@ SolveResult RepairLoop::run() {
             try {
                 variant = source()->next();
             } catch (const Timeout& error) {
-                termination = error.what();
+                termination = error.termination;
+                message = error.message;
                 break;
             }
             if (!variant) {
@@ -1327,12 +1335,13 @@ SolveResult RepairLoop::run() {
             try {
                 hooks_.work_check();
             } catch (const Timeout& error) {
-                termination = error.what();
+                termination = error.termination;
+                message = error.message;
                 break;
             }
         }
         if (monotonic() >= deadline_) {
-            termination = "deadline";
+            termination = Termination::deadline;
             break;
         }
         const RepairBranch popped = heap_pop(queue_).branch;
@@ -1392,7 +1401,7 @@ SolveResult RepairLoop::run() {
             best_result_ = SolveResult{};
             best_result_->status = NumericalStatus::feasible;
             best_result_->best.value = std::move(accepted);
-            best_result_->termination = "validated_incumbent";
+            best_result_->termination = Termination::validated_incumbent;
             best_result_->attempts.emplace();
             best_result_->contact_attempts.emplace();
             best_result_->minimum_proven = false;
@@ -1430,15 +1439,15 @@ SolveResult RepairLoop::run() {
         } catch (const Timeout&) {
             interrupted_ = in_flight_;
             completed_.pop_back();
-            termination = "geometry_deadline";
+            termination = Termination::geometry_deadline;
             break;
         } catch (const Unsupported&) {
             throw;
         } catch (const std::exception& error) {
             if (!dynamic_cast<const std::invalid_argument*>(&error) && !dynamic_cast<const std::runtime_error*>(&error)) throw;
             unresolved_.push_back(with_yaw(popped, proposal_yaw, "geometry_error"));
-            if (best_result_) return finish_best("geometry_error", error.what());
-            return finish_without_best(NumericalStatus::error, "geometry_check", error.what());
+            if (best_result_) return finish_best(Termination::geometry_error, std::nullopt, error.what());
+            return finish_without_best(NumericalStatus::error, Termination::geometry_check, std::nullopt, error.what());
         }
         const std::vector<ContactConflict> conflicts = checked ? checked->conflicts : std::vector<ContactConflict>{};
         const std::vector<Passage>* chosen = nullptr;
@@ -1462,7 +1471,8 @@ SolveResult RepairLoop::run() {
             } else {
                 unresolved_.push_back(with_yaw(popped, proposal_yaw, "solver_error"));
             }
-            if (best_result_) return finish_best(std::string(codec::enum_name(status)));
+            if (best_result_)
+                return finish_best(status == NumericalStatus::cancelled ? Termination::cancelled : Termination::error);
             result.attempts = inner_attempts_;
             result.contact_attempts = attempts_;
             return finish(std::move(result));
@@ -1475,7 +1485,7 @@ SolveResult RepairLoop::run() {
                 if (a.diagnostics)
                     for (const NumericalDiagnostic& d : *a.diagnostics) diagnostics.push_back(&d);
             }
-            const bool proven = result.termination == "search_exhausted" && !tried.empty() &&
+            const bool proven = result.termination == Termination::search_exhausted && !tried.empty() &&
                                 certificates.size() == tried.size();
             bool oracle_completed = o_.oracle_rejection && !diagnostics.empty();
             for (const NumericalDiagnostic* g : diagnostics) {
@@ -1502,10 +1512,11 @@ SolveResult RepairLoop::run() {
                     // The deadline cut this solve: the branch stays in flight and a resume repeats it.
                     interrupted_ = in_flight_;
                     completed_.pop_back();
-                    termination = "deadline";
+                    termination = Termination::deadline;
                     break;
                 }
-                unresolved_.push_back(with_yaw(popped, proposal_yaw, result.termination));
+                unresolved_.push_back(
+                    with_yaw(popped, proposal_yaw, std::string(codec::enum_name(result.termination))));
             }
             continue;
         }
@@ -1517,7 +1528,7 @@ SolveResult RepairLoop::run() {
             }
             if (checked->reason) {
                 attempts_.back().status = NumericalStatus::unknown;
-                attempts_.back().termination = *checked->reason;
+                attempts_.back().reason = *checked->reason;
                 if (checked->verdict && checked->verdict->alternatives)
                     for (const std::vector<ConstraintRow>& extra : *checked->verdict->alternatives)
                         offer(RepairBranch{add(score, whole(1)), joined_rows(rows, extra), proposal_yaw, meta, {}, {}},
@@ -1531,7 +1542,7 @@ SolveResult RepairLoop::run() {
                 if (!geometry_check.feasible) {
                     attempts_.back().status = NumericalStatus::unknown;
                     if (!geometry_check.solid_index) {
-                        attempts_.back().termination = geometry_check.reason.value();
+                        attempts_.back().reason = geometry_check.reason.value();
                         continue;
                     }
                     if (source() && source()->conflict_driven()) {
@@ -1599,9 +1610,10 @@ SolveResult RepairLoop::run() {
         settle(done);
     }
     if (o_.confirm && o_.rank_equal_cost) walk();
-    if (best_result_) return finish_best(termination);
-    return finish_without_best(termination == "cancelled" ? NumericalStatus::cancelled : NumericalStatus::unknown,
-                               termination);
+    if (best_result_) return finish_best(termination, message);
+    return finish_without_best(
+        termination == Termination::cancelled ? NumericalStatus::cancelled : NumericalStatus::unknown, termination,
+        message);
 }
 
 }  // namespace

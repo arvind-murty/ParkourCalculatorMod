@@ -27,7 +27,7 @@ enum class EventSearchKind { event_route_search };
 // One session's allocation of work, including whether its DFS advanced.
 struct RouteAllocation {
     std::int64_t calls = 0, expanded = 0;
-    std::string termination;
+    Termination termination = Termination::exhausted;
     std::int64_t before_depth = -1, after_depth = -1;  // deepest frame index, -1 with none
     bool advanced = false;
 };

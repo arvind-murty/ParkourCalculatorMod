@@ -810,7 +810,8 @@ def render(report, requests, routes, stop, trees):
         ['Best route ticks',best['plan']['ticks'] if best else 'none'],
         ['Best objective',best['candidate']['objective'] if best else 'none'],
         ['First full solution',f'{dfs.get("firstFullSolutionSeconds"):.1f} s' if dfs.get('firstFullSolutionSeconds') is not None else 'none'],
-        ['Search ended',f'{result["elapsedSeconds"]:.1f} s, `{termination}`'],
+        ['Search ended',f'{result["elapsedSeconds"]:.1f} s, `{termination}`'
+                        +(f' ({result["message"]})' if result.get('message') else '')],
         ['Solver requests / worker launches',f'{result["work"].get("solverCalls")} / {result["work"].get("workerLaunches")}'],
         *([['Frame-end re-solves',f'{result["work"]["frameEnds"]}, {result["work"]["frameEndRejections"]} rejected, '
                                   f'{result["work"]["frameEndIpoptCalls"]} IPOPT calls']] if 'frameEnds' in result['work'] else []),

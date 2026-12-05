@@ -369,7 +369,7 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
         return failed(std::nullopt, "initial_ladder_membership");
     for (std::size_t t = 0; t < n; ++t) {
         if (seconds && std::chrono::duration<double>(Clock::now() - started).count() > *seconds)
-            throw Timeout("Scene check exceeded the budget");
+            throw Timeout(Termination::deadline, "Scene check exceeded the budget");
         const Vector& move = request.movement[t];
         const bool sneaking = request.sneak && request.sneak->at(t);
         const auto tick = static_cast<std::int64_t>(t);

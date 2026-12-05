@@ -40,7 +40,8 @@ using test::repair_resume::best;
 using test::repair_resume::outcome;
 using test::repair_resume::vertical;
 
-const char* const kUnknown = R"({"status": "unknown", "termination": "done", "best": null, "attempts": []})";
+const char* const kUnknown =
+    R"({"status": "unknown", "termination": "search_exhausted", "best": null, "attempts": []})";
 
 Value round_trip(const Value& v) { return json(dumps(v, false, false)); }
 
@@ -294,7 +295,9 @@ Walk walk(const Twin& twin, ConstraintVariants* source, const std::vector<std::s
                                    {"iterations", integer_value(1)},
                                    {"cached", boolean(false)},
                                    {"alarmTicks", confirmed.count(i) ? json("[0]") : json("[]")}});
-        return object({{"status", text("feasible")}, {"termination", text("done")}, {"best", object(std::move(found_best))},
+        return object({{"status", text("feasible")},
+                       {"termination", text("search_exhausted")},
+                       {"best", object(std::move(found_best))},
                        {"attempts", array({object({{"diagnostics", array({object({{"problemHash", text(std::to_string(i))},
                                                                                   {"status", text("feasible")},
                                                                                   {"disk", disk}})})}})})}});
@@ -351,7 +354,7 @@ TEST(RepairResumeTests, GenerationExpiryPreservesNewBranchBeforeDispatch) {
     Sourced o;
     o.work = std::make_shared<SearchWork>(2);
     o.work_check = [expired, work = o.work] {
-        if (*expired) throw Timeout("deadline");
+        if (*expired) throw Timeout(Termination::deadline);
         work->check();
     };
     const Value first = invoke_source(o, variants.get(), [](const Value&, bool) -> Value {
@@ -576,7 +579,7 @@ TEST(RepairResumeTests, AHitObstacleRestartsGenerationWithItAndTheOldBranchesAre
     EXPECT_TRUE(json_eq(array({array({integer_value(wall0[0]), integer_value(wall0[1])}),
                              array({integer_value(wall1[0]), integer_value(wall1[1])})}),
                       key(key(key(c.result, "repairState"), "constraintGeneration"), "obstacles")));
-    EXPECT_EQ("obstacle_added", as_text(key(first_of(key(c.result, "contactAttempts")), "termination")));
+    EXPECT_EQ("obstacle_added", as_text(key(first_of(key(c.result, "contactAttempts")), "reason")));
 }
 
 // As above with every request hitting wall 1: after the restart every hit is on an enumerated obstacle, so no further
@@ -590,10 +593,10 @@ TEST(RepairResumeTests, AHitOnAnEnumeratedObstacleHasNoRepair) {
     EXPECT_TRUE(json_eq(text("contact_search_exhausted"), key(c.result, "termination")));
     EXPECT_TRUE(json_eq(array(Array(expected.begin(), expected.end())), array(Array(c.requests.begin(), c.requests.end()))));
     EXPECT_TRUE(is_null(key(c.result, "best")));
-    Array terminations, enumerated{text("obstacle_added")};
-    for (const Value& a : items(key(c.result, "contactAttempts"))) terminations.push_back(key(a, "termination"));
+    Array reasons, enumerated{text("obstacle_added")};
+    for (const Value& a : items(key(c.result, "contactAttempts"))) reasons.push_back(key(a, "reason"));
     for (std::size_t i = 1; i < expected.size(); ++i) enumerated.push_back(text("enumerated_obstacle_hit"));
-    EXPECT_TRUE(json_eq(array(enumerated), array(terminations)));
+    EXPECT_TRUE(json_eq(array(enumerated), array(reasons)));
 }
 
 TEST(RepairResumeTests, WorkerInterruptionRestoresTheInflightBranch) {
@@ -646,7 +649,8 @@ TEST(RepairResumeTests, AnUnknownBranchIsLoggedWithItsCauseAndNeverRetried) {
     const Value& unresolved_list = key(key(first, "repairState"), "unresolved");
     ASSERT_EQ(1u, length(unresolved_list));  // (unresolved,) = ...
     const Value& unresolved = items(unresolved_list)[0];
-    EXPECT_TRUE(json_eq(json(R"([[8, 8], "done"])"), array({key(unresolved, "warmYaw"), key(unresolved, "cause")})));
+    EXPECT_TRUE(json_eq(json(R"([[8, 8], "search_exhausted"])"),
+                        array({key(unresolved, "warmYaw"), key(unresolved, "cause")})));
     const Value second =
         invoke(request, fail("Unknown branch retried"), accepts(true), resuming(key(first, "repairState")));
     EXPECT_TRUE(json_eq(array({unresolved_list, kNull}), array({key(key(second, "repairState"), "unresolved"), key(second, "best")})));
@@ -871,7 +875,9 @@ TEST(RepairResumeTests, FallbacksKeepAtMostTwoCloseLosersWithTheSameTicks) {
         const int family = static_cast<int>(found - roles.begin());
         requests.push_back(family);
         if (family == 5)
-            return object({{"status", text("feasible")}, {"termination", text("done")}, {"attempts", json("[]")},
+            return object({{"status", text("feasible")},
+                           {"termination", text("search_exhausted")},
+                           {"attempts", json("[]")},
                            {"best", object(with(fields(best(real(10.1))), "plan", json(R"({"ticks": 3, "events": []})")))}});
         return outcome(real(values.at(static_cast<std::size_t>(family))));
     });
@@ -1058,11 +1064,12 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
         if (calls.size() == 1) {
             search.on_candidate(test::route_best(best(integer_value(valid_seed ? 1 : 2))));
             const char* status = error ? "error" : cancel ? "cancelled" : "feasible";
-            return test::solve_result(object({{"status", text(status)}, {"termination", text(status)},
+            const char* termination = error ? "error" : cancel ? "cancelled" : "search_exhausted";
+            return test::solve_result(object({{"status", text(status)}, {"termination", text(termination)},
                                               {"attempts", json("[]")},
                                               {"best", error || cancel ? kNull : best(integer_value(2))}}));
         }
-        return test::solve_result(object({{"status", text("feasible")}, {"termination", text("done")},
+        return test::solve_result(object({{"status", text("feasible")}, {"termination", text("search_exhausted")},
                                           {"attempts", json("[]")}, {"best", best(integer_value(3))}}));
     };
     o.vertical_check = [](const Route&, const std::vector<LegProfile>&, const Plan&) { return vertical(); };

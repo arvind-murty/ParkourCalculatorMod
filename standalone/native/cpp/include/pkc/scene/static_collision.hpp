@@ -12,13 +12,9 @@
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/value.hpp"
+#include "pkc/work.hpp"
 
 namespace pkc {
-
-// Thrown when a replay runs past its budget.
-struct Timeout : std::runtime_error {
-    using std::runtime_error::runtime_error;
-};
 
 // A replay to check on a collision scene: the expected X/Y/Z position of each state, the movement each tick requests,
 // the expected ground of each state and the contacts the plan expects. The full replay adds the sneak and ladder

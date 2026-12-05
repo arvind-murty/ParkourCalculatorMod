@@ -103,7 +103,8 @@ private:
             }
         } elapsed{*this, name, started};
         auto result = call();
-        if (seconds_now() > started + seconds) throw Timeout("Movement coefficient compilation exceeded the budget");
+        if (seconds_now() > started + seconds)
+            throw Timeout(Termination::deadline, "Movement coefficient compilation exceeded the budget");
         return result;
     }
 
@@ -271,7 +272,7 @@ struct Settings {
 Settings prepare_search_settings(const Value& fixture, const SolveCaseOptions& options, const SearchTask& task);
 
 struct SessionSummary {
-    std::string termination;
+    Ending ending;
     std::int64_t expanded = 0;  // prefixes this session expanded
     GateSummary interaction_gate;
     std::int64_t viability_checked = 0, viability_excluded = 0;
@@ -281,7 +282,7 @@ struct EventTotals {
     std::int64_t calls = 0, expanded = 0, used_expansions = 0, used_materializations = 0;
     WorkCounts numerical;                      // the sessions' numerical counters (kNumericalCounts, relaxedFallback:*)
     std::vector<RouteAllocation> allocations;  // this run's sessions
-    std::string termination = "exhausted";
+    Ending ending;
     std::int64_t event_audits = 0, required_event_rejections = 0;
 };
 
@@ -295,7 +296,7 @@ struct EventSearchResult {
 };
 
 struct InterruptedSearchResult {
-    std::string termination;
+    Ending ending;
     WorkSummary work;
     CompilerSummary compiler;
     double elapsed_seconds = 0;

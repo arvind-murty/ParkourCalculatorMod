@@ -45,6 +45,7 @@
 #include "support/movement.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
+#include "work_records.hpp"
 
 namespace pkc {
 namespace {
@@ -394,7 +395,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     };
     hooks.apply = [](const NodeEffects&, const std::string&) {};
     hooks.ordinary = [](const Program&) { return false; };
-    hooks.termination = [] { return std::optional<std::string>{}; };
+    hooks.termination = [] { return std::optional<Termination>{}; };
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 
@@ -442,17 +443,17 @@ TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
     const AnchorScene anchors(scene);
     bool cancel = true;
     const double deadline = monotonic() - 1;
-    const std::vector<std::pair<std::function<void()>, std::string>> cases = {
+    const std::vector<std::pair<std::function<void()>, Termination>> cases = {
         {[cancel] {
-             if (cancel) throw Timeout("cancelled");
+             if (cancel) throw Timeout(Termination::cancelled);
          },
-         "cancelled"},
+         Termination::cancelled},
         {[deadline] {
-             if (monotonic() >= deadline) throw Timeout("deadline");
+             if (monotonic() >= deadline) throw Timeout(Termination::deadline);
          },
-         "deadline"}};
+         Termination::deadline}};
     for (const auto& [budget, expected] : cases) {
-        SCOPED_TRACE(expected);
+        SCOPED_TRACE(codec::enum_name(expected));
         Generation report;
         Frontier source = persistent_programs(report, scene, movement_settings(scene), gate, anchors, budget);
         std::vector<Program> emitted;

@@ -131,7 +131,7 @@ struct Options {  // MinimumRunTickTests.frontier's keyword arguments
 struct Outcome {
     std::vector<Program> emitted;
     Continuation state;
-    std::string termination;
+    Termination termination = Termination::running;
 };
 
 // The DFS's root annotations (dfs_search.cpp generate): native ordinary decisions read the decision's point.
@@ -855,11 +855,11 @@ TEST(MinimumRunTickTests, DeadlineInsideTheMinimumRunStepRedoesItOnResume) {
     const Screen late3 = late(3);
     const Outcome whole = frontier(s, screened(late3));
     const Outcome interrupted = frontier(s, screened([&late3](const Program& p) {
-        if (local_counts(p).R >= 2) throw Timeout("deadline");
+        if (local_counts(p).R >= 2) throw Timeout(Termination::deadline);
         return late3(p);
     }));
     EXPECT_TRUE(json_eq(json(R"(["deadline", [], [0], []])"),
-                      array({text(interrupted.termination), array(to_values(interrupted.emitted)),
+                      array({codec::encode(interrupted.termination), array(to_values(interrupted.emitted)),
                              runs(interrupted.state.pending), reserves(interrupted.state)})));
     ASSERT_TRUE(interrupted.state.expansion.value.has_value());
     // The minimum-run step runs after the expansion's types (kind == types.size()), from cursor 0.

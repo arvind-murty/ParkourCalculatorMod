@@ -179,6 +179,7 @@ void describe(R& c, V& v, Continuation*) {
 template <class R, class V>
 void describe(R& r, V& v, GenerationReport*) {
     v.req("termination", r.termination);
+    v.opt("message", r.message);
     v.req("expandedPrefixes", r.expanded_prefixes);
     v.req("totalExpandedPrefixes", r.total_expanded_prefixes);
     v.req("generated", r.generated);

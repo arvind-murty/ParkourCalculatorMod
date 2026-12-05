@@ -40,7 +40,7 @@ enum class DfsStateKind { ordered_goal_dfs };
 // A chosen record's frame-end re-solve: its solve's termination and full-strength records, the IPOPT calls it made,
 // its seconds, and whether it confirmed the record ("confirmed") or failed it ("failed").
 struct FrameEndCheck {
-    std::string termination;
+    Termination termination = Termination::search_exhausted;
     std::vector<FrameEndRecord> attempts;
     std::int64_t ipopt_calls = 0;
     Num seconds;
@@ -51,7 +51,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::string id;
     SharedProgram program;
     NumericalStatus status = NumericalStatus::unknown;
-    Nullable<std::string> termination;
+    Nullable<Termination> termination;
     Nullable<NodeFeasibility> node_feasibility;
     ObjectiveMode objective_mode = ObjectiveMode::configured;
     Nullable<std::int64_t> arrival;

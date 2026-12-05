@@ -617,9 +617,9 @@ void DfsSearch::generate(Frame& f) {
     frontier_options.comparison_policy = options_.comparison_policy;
     FrontierHooks h;
     h.budget = [this] {
-        if (hooks_.cancelled()) throw Timeout("cancelled");
+        if (hooks_.cancelled()) throw Timeout(Termination::cancelled);
         hooks_.check();
-        if (hooks_.monotonic() >= options_.deadline) throw Timeout("deadline");
+        if (hooks_.monotonic() >= options_.deadline) throw Timeout(Termination::deadline);
     };
     h.priority = [this, &f](const Program& p, const std::string& identity) { return priority(p, f, identity); };
     h.ineligibility = [this, &f](Program& p) {
@@ -694,7 +694,8 @@ void DfsSearch::generate(Frame& f) {
     for (std::size_t i = 0; i < keyed.size(); ++i) f.ready[i] = keyed[i].second;
     ++f.batches;
     if (f.ready.empty() && !f.source_exhausted) {
-        throw Timeout(f.generation.report ? f.generation.report->termination : "generation_suspended");
+        if (!f.generation.report) throw Timeout(Termination::generation_suspended);
+        throw Timeout(f.generation.report->termination, f.generation.report->message);
     }
     f.phase = FramePhase::score;
     Transition batch;
@@ -733,7 +734,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     if (!prepared) {
         SolveResult unscheduled;
         unscheduled.status = NumericalStatus::unknown;
-        unscheduled.termination = "vertical_schedule";
+        unscheduled.termination = Termination::vertical_schedule;
         unscheduled.attempts.emplace();
         unscheduled.contact_attempts.emplace();
         unscheduled.work.emplace().counts["solverCalls"] = 0;
@@ -904,7 +905,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         record->witness.reset();
         record->child.reset();
         record->status = NumericalStatus::unknown;
-        record->termination.value = "preliminary_scope_not_a_terminal_witness";
+        record->termination.value = Termination::preliminary_scope_not_a_terminal_witness;
     }
     if (record->witness && final_validated) {
         const auto [first, last, group_start] = group_span(f);
@@ -955,7 +956,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     scored.arrival = record->arrival;
     transition(SearchEventKind::scored, f, std::move(scored));
     if (result.status == NumericalStatus::error || result.status == NumericalStatus::cancelled)
-        throw Timeout(std::string(codec::enum_name(result.status)));
+        throw Timeout(result.status == NumericalStatus::cancelled ? Termination::cancelled : Termination::error);
     return record;
 }
 
@@ -1349,7 +1350,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     const SolveResult result = evaluate_leg(f, program, args);
     if (result.status == NumericalStatus::cancelled || hooks_.cancelled()) {
         chosen.tried = false;  // untried again, so a resume repeats this solve
-        throw Timeout("cancelled");
+        throw Timeout(Termination::cancelled);
     }
     FrameEndCheck check;
     check.termination = result.termination;
@@ -1470,8 +1471,8 @@ void DfsSearch::confirm_at_budget_end() {
     }
 }
 
-std::string DfsSearch::run() {
-    std::string termination = "exhausted";
+Ending DfsSearch::run() {
+    Ending ending{Termination::exhausted, std::nullopt};
     state_.discovery_work = DiscoveryWork{};
     if (state_.stack.empty() && state_.next_frame == 0 && state_.goal_owners.items.empty())
         frame(0, options_.roots, {}, std::nullopt);
@@ -1531,12 +1532,12 @@ std::string DfsSearch::run() {
                                                   : FramePhase::select;
                 state_.stack.push_back(f);
             }
-            if (hooks_.cancelled()) throw Timeout("cancelled");
+            if (hooks_.cancelled()) throw Timeout(Termination::cancelled);
             const FramePtr f = state_.stack.back();
             // An uninterrupted run would have finished a solve the cancellation cut off; resume it before any other
             // work so a continued search repeats that run exactly.
             if (RecordPtr interrupted = first_record(*f, [&](const Record& r) {
-                    return r.termination.value && *r.termination.value == "cancelled" && numerical_pending(r) &&
+                    return r.termination.value == Termination::cancelled && numerical_pending(r) &&
                            refinement_session_differs(r);
                 })) {
                 refine(*f, interrupted);
@@ -1700,26 +1701,27 @@ std::string DfsSearch::run() {
             }
             close_frame(f);
         }
-        if (state_.stack.empty() && !state_.suspended.empty()) termination = "numerical_unknown";
+        if (state_.stack.empty() && !state_.suspended.empty()) ending.termination = Termination::numerical_unknown;
     } catch (const Timeout& error) {
-        const std::optional<std::string> work_termination = hooks_.termination();
-        termination = work_termination && !work_termination->empty() ? *work_termination : error.what();
-        if (termination != "cancelled" && termination != "error") {
+        // The work budget's own termination names the budget; another budget's Timeout names itself.
+        const std::optional<Termination> work_termination = hooks_.termination();
+        ending = work_termination ? Ending{*work_termination, std::nullopt} : Ending{error.termination, error.message};
+        if (ending.termination != Termination::cancelled && ending.termination != Termination::error) {
             try {
                 confirm_at_budget_end();
             } catch (const Timeout&) {
-                termination = "cancelled";
+                ending = {Termination::cancelled, std::nullopt};
             }
         }
     }
     publish();
-    if (termination == "exhausted")
+    if (ending.termination == Termination::exhausted)
         for (const auto& [_, d] : state_.discovery.items)
             if (!d.exhausted) {
-                termination = "discovery_work_limit";
+                ending.termination = Termination::discovery_work_limit;
                 break;
             }
-    return termination;
+    return ending;
 }
 
 }  // namespace pkc

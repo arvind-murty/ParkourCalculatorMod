@@ -267,7 +267,7 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
 }
 
 Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, const Value& repair) {
-    Object result{{"status", text("feasible")}, {"termination", text("done")}, {"best", best},
+    Object result{{"status", text("feasible")}, {"termination", text("search_exhausted")}, {"best", best},
                   {"work", object({{"solverCalls", integer_value(requests)}})}, {"fullSceneValidated", boolean(true)},
                   {"nodeFeasibility", object({{"status", text("feasible")}, {"model", text(std::to_string(n))}})}};
     if (!is_null(repair)) put(result, "repairState", repair);
@@ -362,7 +362,8 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
             work->count("workerLaunches");
             out.frame_ends.push_back(Leg{support_of(p), n, options, p, frame});
             const Value physical = t.final ? t.final(p, options, best) : best;
-            return object({{"status", text(is_null(physical) ? "unknown" : "feasible")}, {"termination", text("done")},
+            return object({{"status", text(is_null(physical) ? "unknown" : "feasible")},
+                           {"termination", text("search_exhausted")},
                            {"best", physical}, {"work", json(R"({"workerLaunches": 1})")},
                            {"fullSceneValidated", boolean(!is_null(physical))}});
         }
@@ -449,18 +450,18 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.initial_expanded = initial_expanded;
     o.comparison_policy = 1;
     DfsSearch search(dfs_state_from_value(object(std::move(state))), std::move(o), std::move(h), gate, anchors, adapter);
-    const std::string termination = search.run();
+    const Termination termination = search.run().termination;
     const Value dfs = to_value(search.state());
     const Value& best = key(dfs, "best");
     std::int64_t restorations = 0;
     for (const Value& r : items(key(dfs, "minimumRunExclusions"))) restorations += is_truthy(get_or_null(fields(r), "restored"));
     const std::string status = !is_null(best)                ? "feasible"
-                               : termination == "cancelled" ? "cancelled"
-                               : termination == "error"     ? "error"
+                               : termination == Termination::cancelled ? "cancelled"
+                               : termination == Termination::error     ? "error"
                                                             : "unknown";
     out.result = object(
         {{"status", text(status)},
-         {"termination", text(termination)},
+         {"termination", codec::encode(termination)},
          {"best", best},
          {"searchState", object({{"dfs", dfs}})},
          {"adapter", object({{"guidePlan", codec::encode(session.guide_plan)}})},
@@ -664,7 +665,9 @@ Tree recovery_tree(const Recovery& rule) {
             put(repair, "acceptedVariants", array(alternatives));
         }
         const std::string feasibility = rejected ? (rule.oracle ? "oracle_rejected" : "suspended") : "feasible";
-        return object({{"status", text(rejected ? "unknown" : "feasible")}, {"termination", text("done")}, {"best", best},
+        return object({{"status", text(rejected ? "unknown" : "feasible")},
+                       {"termination", text("search_exhausted")},
+                       {"best", best},
                        {"nodeFeasibility", object({{"status", text(feasibility)}, {"model", text(std::to_string(n))}})},
                        {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(!rejected)},
                        {"repairState", object(std::move(repair))}});
@@ -776,7 +779,9 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
             put(repair, "acceptedVariants", array(alternatives));
         }
         const std::string feasibility = rejected ? (rule.oracle ? "oracle_rejected" : "suspended") : "feasible";
-        return object({{"status", text(rejected ? "unknown" : "feasible")}, {"termination", text("done")}, {"best", best},
+        return object({{"status", text(rejected ? "unknown" : "feasible")},
+                       {"termination", text("search_exhausted")},
+                       {"best", best},
                        {"nodeFeasibility", object({{"status", text(feasibility)}, {"model", text(std::to_string(n))}})},
                        {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(!rejected)},
                        {"repairState", object(std::move(repair))}});
@@ -2130,7 +2135,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
                                    {"allocation", json("[0]")},
                                    {"cost", integer_value(0)},
                                    {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")}});
-        return object({{"status", text("feasible")}, {"termination", text("done")}, {"best", best},
+        return object({{"status", text("feasible")}, {"termination", text("search_exhausted")}, {"best", best},
                        {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(true)}});
     };
     auto published = std::make_shared<std::vector<std::string>>();

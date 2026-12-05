@@ -340,7 +340,7 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     };
     hooks.apply = [](const NodeEffects&, const std::string&) {};
     hooks.ordinary = [](const Program&) { return false; };
-    hooks.termination = [] { return std::optional<std::string>{}; };
+    hooks.termination = [] { return std::optional<Termination>{}; };
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 
@@ -462,13 +462,14 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     {
         Frontier source = persistent_programs(report, scene, cfg, gate, anchors, {}, [&interrupted_screened](Program& p) -> Value {
             interrupted_screened.push_back(program_search_key(p));
-            throw Timeout("screen_deadline");
+            throw Timeout(Termination::deadline, "screen_deadline");
         }, initial);
         drain(source);
         source.close();
     }
     ASSERT_EQ(1u, interrupted_screened.size());  // the screen was interrupted at its first proposal
-    EXPECT_EQ("screen_deadline", report.report.value().termination);
+    EXPECT_EQ(Termination::deadline, report.report.value().termination);
+    EXPECT_EQ(std::optional<std::string>("screen_deadline"), report.report.value().message);
     const Continuation state = saved_and_resumed(report.report.value().continuation);
     // The batch commits nothing when its screen throws, so the root's expansion stays at its first type's cursor 0.
     ASSERT_TRUE(state.expansion.value.has_value());

@@ -169,7 +169,10 @@ struct ContactAttempt {
     std::vector<std::string> passage_kinds;
     std::vector<std::string> incumbent_audit_errors;
     std::vector<ContactConflictLog> conflicts;
-    std::string termination;
+    Termination termination = Termination::search_exhausted;  // the branch's route search's
+    // Why the repair set the solved branch aside: a candidate filter's or geometry check's reason, or the obstacle a
+    // collision added (obstacle_added) or found already enumerated (enumerated_obstacle_hit).
+    std::optional<std::string> reason;
     std::optional<FilterVerdict> candidate_filter;
     std::optional<SceneCheck> geometry_check;
 };
@@ -215,7 +218,7 @@ struct NodeFeasibility {
     NodeStatus status = NodeStatus::suspended;
     std::string model;
     std::optional<SolvePolicy> policy;
-    std::optional<std::string> termination;
+    std::optional<Termination> termination;
     std::optional<std::vector<std::string>> rejected_alternatives;
 };
 
@@ -232,7 +235,8 @@ struct SolveResult {
     std::optional<std::vector<RouteAttempt>> attempts;
     std::optional<std::int64_t> backtracks;
     std::optional<std::vector<RouteAttempt>> unresolved_equal_cost;
-    std::string termination;
+    Termination termination = Termination::search_exhausted;
+    std::optional<std::string> message;  // the budget that ended a repair, when it named itself (Timeout::message)
     std::optional<Num> elapsed_seconds;
     std::optional<std::string> search_policy;
     std::optional<std::string> validation_level, game_replay;

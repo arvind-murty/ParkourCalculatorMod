@@ -465,7 +465,7 @@ TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
         int calls = 0;
         Args paused = a;
         paused.check = [&] {
-            if (++calls == stop) throw Timeout("paused");
+            if (++calls == stop) throw Timeout(Termination::deadline);
         };
         Source owner = source(paused);
         std::vector<Value> actual;

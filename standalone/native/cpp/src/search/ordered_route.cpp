@@ -88,7 +88,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     std::vector<RouteAttempt> attempts, unresolved;
     std::optional<RouteBest> best;
     std::int64_t backtracks = 0;
-    std::optional<std::string> stopped;
+    std::optional<Termination> stopped;
     std::vector<std::int64_t> minima;
     for (const auto& bounds : route.run_bounds) minima.push_back(bounds[0]);
     const std::int64_t max_total = route.max_total_run_ticks;
@@ -97,11 +97,11 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
 
     auto interrupted = [&] {
         if (hooks.is_cancelled()) {
-            stopped = "cancelled";
+            stopped = Termination::cancelled;
             return true;
         }
         if (monotonic() >= deadline) {
-            stopped = "deadline";
+            stopped = Termination::deadline;
             return true;
         }
         return false;
@@ -134,11 +134,11 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                     run = probe(allocation, ScheduleStage::run, parent);
                     const AttemptStatus status = run.attempt.status;
                     if (status == AttemptStatus::error) {
-                        stopped = "error";
+                        stopped = Termination::error;
                         return;
                     }
                     if (status == AttemptStatus::cancelled) {
-                        stopped = "cancelled";
+                        stopped = Termination::cancelled;
                         return;
                     }
                     if (status == AttemptStatus::blocked || status == AttemptStatus::unknown) break;
@@ -148,11 +148,11 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                 const RouteProbe result = probe(allocation, ScheduleStage::jump, seed);
                 const AttemptStatus status = result.attempt.status;
                 if (status == AttemptStatus::error) {
-                    stopped = "error";
+                    stopped = Termination::error;
                     return;
                 }
                 if (status == AttemptStatus::cancelled) {
-                    stopped = "cancelled";
+                    stopped = Termination::cancelled;
                     return;
                 }
                 if (status != AttemptStatus::feasible) continue;
@@ -171,7 +171,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                         best = std::move(found);
                     }
                     if (!rank_equal_cost && (!improve || cost == sum(minima))) {
-                        stopped = improve ? "lower_bound_reached" : "first_feasible";
+                        stopped = improve ? Termination::lower_bound_reached : Termination::first_feasible;
                         return;
                     }
                 } else {
@@ -193,8 +193,8 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     bool declared = false;
     for (const RouteBlock& b : route.blocks) declared = declared || b.center_bounds;
     const NumericalStatus status = best                    ? NumericalStatus::feasible
-                                   : stopped == "cancelled" ? NumericalStatus::cancelled
-                                   : stopped == "error"     ? NumericalStatus::error
+                                   : stopped == Termination::cancelled ? NumericalStatus::cancelled
+                                   : stopped == Termination::error     ? NumericalStatus::error
                                                             : NumericalStatus::unknown;
     SolveResult out;
     out.status = status;
@@ -206,7 +206,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     out.attempts = std::move(attempts);
     out.backtracks = backtracks;
     out.unresolved_equal_cost = std::move(equal);
-    out.termination = stopped ? *stopped : "search_exhausted";
+    out.termination = stopped.value_or(Termination::search_exhausted);
     out.elapsed_seconds = flt(monotonic() - started);
     out.search_policy = "first-failure-increment-backtrack";
     out.validation_level = declared ? "continuous_horizontal_declared_regions_with_supplied_airtimes"

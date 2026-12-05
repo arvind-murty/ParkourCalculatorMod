@@ -78,7 +78,7 @@ TEST(OptionKeyTests, InterruptedAnalysisKeepsSelectedUnprocessedChild) {
     const std::size_t interrupted_call = static_cast<std::size_t>(second - seen.begin());  // 1-based index of that check
     std::size_t calls = 0;
     auto owner = option_source(4, kNull, [&] {
-        if (++calls == interrupted_call) throw Timeout("analysis interrupted");
+        if (++calls == interrupted_call) throw Timeout(Termination::deadline);
     });
     EXPECT_THROW(owner->next(), Timeout);
     const Value state = codec::encode(owner->state());
@@ -94,7 +94,7 @@ TEST(OptionKeyTests, EveryBudgetBoundaryRestoresIdenticalUnfinishedAlternatives)
         SCOPED_TRACE(allowance);
         int calls = 0;
         auto owner = option_source(4, kNull, [&] {
-            if (++calls > allowance) throw Timeout("global budget");
+            if (++calls > allowance) throw Timeout(Termination::deadline);
         });
         std::vector<Value> actual;
         try {
@@ -130,7 +130,8 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
             const Value request = to_value(request_route);
             work->before_solve();
             requests.push_back(dumps(key(request, "constraints"), true, false));
-            return test::solve_result(json(R"({"status": "unknown", "best": null, "termination": "done", "attempts": [{
+            return test::solve_result(json(R"({"status": "unknown", "best": null, "termination": "search_exhausted",
+                "attempts": [{
                 "diagnostics": [{"status": "unknown", "termination": "worker_finished",
                                  "workerStatus": "Infeasible_Problem_Detected"}]}]})"));
         };
@@ -319,7 +320,7 @@ TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExact
         SCOPED_TRACE(allowance);
         int counter = 0;
         auto current = normalization_source(kNull, [&] {
-            if (++counter > allowance) throw Timeout("allocation");
+            if (++counter > allowance) throw Timeout(Termination::deadline);
         });
         std::vector<Value> actual;
         try {

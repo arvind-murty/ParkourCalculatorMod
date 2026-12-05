@@ -21,7 +21,8 @@ std::chrono::steady_clock::time_point deadline_after(double seconds) {
 }
 
 void check_budget(std::chrono::steady_clock::time_point deadline) {
-    if (std::chrono::steady_clock::now() > deadline) throw Timeout("Movement coefficient compilation exceeded the budget");
+    if (std::chrono::steady_clock::now() > deadline)
+        throw Timeout(Termination::deadline, "Movement coefficient compilation exceeded the budget");
 }
 
 Coefficients compile(const Route& route, const Plan& plan, double seconds) {

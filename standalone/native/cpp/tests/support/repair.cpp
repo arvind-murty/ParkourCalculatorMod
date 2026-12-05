@@ -157,7 +157,10 @@ Value best(const Value& value) {
 }
 
 Value outcome(const Value& value) {
-    return object({{"status", text("feasible")}, {"termination", text("done")}, {"attempts", json("[]")}, {"best", best(value)}});
+    return object({{"status", text("feasible")},
+                   {"termination", text("search_exhausted")},
+                   {"attempts", json("[]")},
+                   {"best", best(value)}});
 }
 
 VerticalCheck vertical() {

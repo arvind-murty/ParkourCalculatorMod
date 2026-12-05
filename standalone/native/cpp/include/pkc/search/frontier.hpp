@@ -116,8 +116,9 @@ struct Continuation {  // persistent_programs' state
     std::optional<std::vector<SideVariantRecord>> side_variants;
 };
 
-struct GenerationReport {  // persistent_programs' update()
-    std::string termination;
+struct GenerationReport {  // the frontier's progress, rewritten at each update
+    Termination termination = Termination::running;
+    std::optional<std::string> message;  // the budget that ended the run, when it named itself
     std::int64_t expanded_prefixes = 0, total_expanded_prefixes = 0, generated = 0, emitted_programs = 0,
                  screened_prefixes = 0, remaining_prefixes = 0, queued_complete_programs = 0,
                  queue_drops = 0, partial_queue_drops = 0, complete_queue_drops = 0, policy_rejections = 0;
@@ -161,7 +162,7 @@ struct FrontierHooks {
     std::function<NodeSearch(std::string& context_id)> node_search;
     std::function<void(const NodeEffects& effects, const std::string& context_id)> apply;
     std::function<bool(const Program& program)> ordinary;  // the run policy's ordinary test
-    std::function<std::optional<std::string>()> termination;  // the work budget's termination
+    std::function<std::optional<Termination>()> termination;  // the work budget's termination
     // Writes a search-records event (io/search_records.hpp); empty when records are off.
     std::function<void(SearchEvent event)> record;
 };
@@ -199,7 +200,7 @@ private:
     void hold_sides(ExpansionState& e);
     void settle_sides(const Nullable<std::string>& node, const NodeEvaluation* result = nullptr);
     void expand(ExpansionState& e);
-    void update(const std::string& reason = "running");
+    void update(const Ending& ending = {Termination::running, std::nullopt});
     std::optional<Program> run();
     // A search-records fate event of `program` (keyed by its candidate id as it is now) when records are on.
     void record(const Program& program, SearchEventKind fate, FateEvent event = {}) const;

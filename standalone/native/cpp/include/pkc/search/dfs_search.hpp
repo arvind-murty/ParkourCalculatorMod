@@ -60,7 +60,7 @@ struct DfsHooks {
     std::function<std::int64_t()> solver_calls;
     std::function<void(const std::string& name, std::int64_t by)> count;
     std::function<void()> accepted;
-    std::function<std::optional<std::string>()> termination;
+    std::function<std::optional<Termination>()> termination;
     // An anchor-leg or finish solve, a node solve on the scene with `landing` as its goal block and the frame's stage
     // view, with `options` {landing, policy, firstWitness, guideObjective, seconds, finalRoute (or absent), progress,
     // ownWork, candidateSeconds}, runs after the gate's preparation of the complete program on that scene
@@ -118,7 +118,7 @@ public:
     DfsSearch(DfsState state, DfsOptions options, DfsHooks hooks, std::shared_ptr<InteractionGate> gate,
               std::shared_ptr<AnchorScene> anchors, std::shared_ptr<AnchorAdapter> adapter);
 
-    std::string run();      // the main loop; the termination
+    Ending run();  // the main loop; how it ended
     const DfsState& state() const { return state_; }  // the state as published
     // The state as a frozen snapshot with these repair targets (none for the result's).
     Snapshot snapshot(RepairTargets repair = {}) const;

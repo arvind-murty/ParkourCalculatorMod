@@ -5,8 +5,8 @@
 #include <cmath>
 
 #include "pkc/numerics/disk.hpp"
-#include "pkc/scene/static_collision.hpp"
 #include "value_ops.hpp"
+#include "work_records.hpp"
 
 namespace pkc {
 
@@ -15,6 +15,11 @@ bool work_only_mode = false;
 }  // namespace
 
 bool work_only() { return work_only_mode; }
+
+Timeout::Timeout(Termination termination, std::optional<std::string> message)
+    : std::runtime_error(message ? *message : std::string(codec::enum_name(termination))),
+      termination(termination),
+      message(std::move(message)) {}
 
 void set_work_only(bool enabled) {
     if (enabled == work_only_mode) return;
@@ -28,8 +33,9 @@ SearchWork::SearchWork(std::optional<std::int64_t> max_solver_calls, std::option
 }
 
 void SearchWork::check() {
-    if (deadline && seconds_now() >= *deadline) termination = "deadline";
-    if (max_solver_calls_ && counts("solverCalls") >= *max_solver_calls_) termination = "numerical_call_limit";
+    if (deadline && seconds_now() >= *deadline) termination = Termination::deadline;
+    if (max_solver_calls_ && counts("solverCalls") >= *max_solver_calls_)
+        termination = Termination::numerical_call_limit;
     if (termination) throw Timeout(*termination);
 }
 
@@ -89,7 +95,9 @@ std::optional<double> ScopedWork::deadline() const {
     return std::isinf(earlier) ? std::nullopt : std::optional<double>(earlier);
 }
 
-std::optional<std::string> ScopedWork::termination() const { return parent->termination ? parent->termination : local.termination; }
+std::optional<Termination> ScopedWork::termination() const {
+    return parent->termination ? parent->termination : local.termination;
+}
 
 void ScopedWork::check() {
     local.check();

@@ -6,6 +6,34 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<Termination> {
+    inline static constexpr std::array<std::pair<Termination, std::string_view>, 23> values{{
+        {Termination::cancelled, "cancelled"},
+        {Termination::consumer_closed, "consumer_closed"},
+        {Termination::constraint_generation_deadline, "constraint_generation_deadline"},
+        {Termination::contact_search_exhausted, "contact_search_exhausted"},
+        {Termination::deadline, "deadline"},
+        {Termination::discovery_work_limit, "discovery_work_limit"},
+        {Termination::error, "error"},
+        {Termination::exhausted, "exhausted"},
+        {Termination::first_feasible, "first_feasible"},
+        {Termination::generation_suspended, "generation_suspended"},
+        {Termination::geometry_check, "geometry_check"},
+        {Termination::geometry_deadline, "geometry_deadline"},
+        {Termination::geometry_error, "geometry_error"},
+        {Termination::lower_bound_reached, "lower_bound_reached"},
+        {Termination::numerical_call_limit, "numerical_call_limit"},
+        {Termination::numerical_unknown, "numerical_unknown"},
+        {Termination::prefix_limit, "prefix_limit"},
+        {Termination::preliminary_scope_not_a_terminal_witness, "preliminary_scope_not_a_terminal_witness"},
+        {Termination::running, "running"},
+        {Termination::search_exhausted, "search_exhausted"},
+        {Termination::suspended, "suspended"},
+        {Termination::validated_incumbent, "validated_incumbent"},
+        {Termination::vertical_schedule, "vertical_schedule"}}};
+};
+
 PKC_RECORD(WorkSummary);
 
 template <class R, class V>

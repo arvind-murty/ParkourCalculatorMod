@@ -119,7 +119,7 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     FrontierHooks hooks;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
     hooks.budget = [deadline] {
-        if (std::chrono::steady_clock::now() >= deadline) throw Timeout("deadline");
+        if (std::chrono::steady_clock::now() >= deadline) throw Timeout(Termination::deadline);
     };
     hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
         return priority_key(comparison_label(p, 0, std::nullopt, identity, ComparisonMode::ordinary));
@@ -135,7 +135,7 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     hooks.node_search = [this](std::string&) { return node_search(); };
     hooks.apply = [](const NodeEffects&, const std::string&) {};
     hooks.ordinary = [this](const Program& p) { return ordinary ? ordinary(p) : false; };
-    hooks.termination = [] { return std::optional<std::string>{}; };
+    hooks.termination = [] { return std::optional<Termination>{}; };
     if (record) hooks.record = [sink = record](SearchEvent event) {
         TemporaryDirectory directory;
         const auto path = directory.path() / "event.jsonl";

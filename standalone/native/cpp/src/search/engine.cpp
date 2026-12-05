@@ -96,7 +96,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     if (!vertical.feasible) {
         SolveResult unscheduled;
         unscheduled.status = NumericalStatus::unknown;
-        unscheduled.termination = "vertical_schedule";
+        unscheduled.termination = Termination::vertical_schedule;
         unscheduled.attempts.emplace();
         unscheduled.contact_attempts.emplace();
         unscheduled.work = hooks.work_summary();

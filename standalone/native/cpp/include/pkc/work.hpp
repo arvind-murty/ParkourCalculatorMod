@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,6 +14,47 @@
 #include "pkc/program.hpp"
 
 namespace pkc {
+
+// How a search, a route search, a repair or a generation run ended (numerics has its own NumericalTermination).
+enum class Termination {
+    cancelled,
+    consumer_closed,
+    constraint_generation_deadline,
+    contact_search_exhausted,
+    deadline,
+    discovery_work_limit,
+    error,
+    exhausted,
+    first_feasible,
+    generation_suspended,
+    geometry_check,
+    geometry_deadline,
+    geometry_error,
+    lower_bound_reached,
+    numerical_call_limit,
+    numerical_unknown,
+    prefix_limit,
+    preliminary_scope_not_a_terminal_witness,
+    running,
+    search_exhausted,
+    suspended,
+    validated_incumbent,
+    vertical_schedule
+};
+
+// How a search or a generation run ended, with the message of the budget that ended it when it named itself.
+struct Ending {
+    Termination termination = Termination::exhausted;
+    std::optional<std::string> message;
+};
+
+// Thrown when work is cancelled or runs past a budget. A component's own budget names itself in `message`, which
+// what() returns; otherwise what() is the termination's name.
+struct Timeout : std::runtime_error {
+    explicit Timeout(Termination termination, std::optional<std::string> message = std::nullopt);
+    Termination termination;
+    std::optional<std::string> message;
+};
 
 // Work-only mode (case setting `work_only`): no time limit decides an outcome, only work counts do. Process-wide
 // because the disk screens and their decided cache are; solve_case sets it for the run's duration. A change empties the disk's decided cache, which holds verdicts under the limits in force.
@@ -27,7 +69,7 @@ struct WorkSummary {
     OrderedMap<std::int64_t> units_by_type;
     Nullable<Num> first_proposal_seconds, first_accepted_seconds;
     Nullable<std::int64_t> max_solver_calls;
-    Nullable<std::string> termination;
+    Nullable<Termination> termination;
     WorkCounts counts;
 };
 
@@ -46,7 +88,7 @@ public:
     WorkSummary summary() const;
 
     std::optional<double> deadline;
-    std::optional<std::string> termination;
+    std::optional<Termination> termination;
 
 private:
     std::optional<std::int64_t> max_solver_calls_;
@@ -60,7 +102,7 @@ public:
     ScopedWork(std::shared_ptr<SearchWork> parent, std::optional<double> deadline);
 
     std::optional<double> deadline() const;  // the earlier of the local and the parent's
-    std::optional<std::string> termination() const;
+    std::optional<Termination> termination() const;
     void check();
     void proposal();
     void before_solve();

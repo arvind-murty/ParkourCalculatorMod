@@ -436,9 +436,9 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
     };
     h.reachable_faces = [core](const std::string& face) -> const FaceTable& { return core->reachable_faces(face); };
     h.check_generation = [&run, scoped, deadline] {  // cancellation, work and deadline
-        if (run.cancelled()) throw Timeout("cancelled");
+        if (run.cancelled()) throw Timeout(Termination::cancelled);
         scoped->check();
-        if (deadline && seconds_now() >= *deadline) throw Timeout("constraint_generation_deadline");
+        if (deadline && seconds_now() >= *deadline) throw Timeout(Termination::constraint_generation_deadline);
     };
     h.record_counts = [work, scoped](const WorkCounts& counts) {
         work->update(counts);
@@ -620,7 +620,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     o.comparison_policy = kComparisonPolicy;
     o.records = run.options.records;
     DfsSearch search(std::move(state), std::move(o), std::move(h), run.core, anchors, adapter);
-    std::string termination;
+    Ending ending;
     struct Counts {  // the adapter summary's counts, added however the run ends
         Session& s;
         const AnchorAdapter& adapter;
@@ -631,10 +631,10 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     };
     {
         Counts counts{s, *adapter};
-        termination = search.run();
+        ending = search.run();
     }
     GoalSearch out{search.state(), {}};
-    out.summary.termination = termination;
+    out.summary.ending = ending;
     out.summary.expanded = out.state.expanded - initial_expanded;
     out.summary.interaction_gate = gate.summary();
     out.summary.viability_checked = search.viability_checked();
@@ -723,11 +723,12 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
     const EventTotals& totals = search.totals;
     const DfsState* dfs = state.dfs.value ? &*state.dfs.value : nullptr;
     Object report = search.last ? session_report(state, *search.last, totals, settings) : Object{};
-    const std::string status = state.best.value                   ? "feasible"
-                               : totals.termination == "cancelled" ? "cancelled"
-                                                                   : "unknown";
+    const std::string status = state.best.value                                     ? "feasible"
+                               : totals.ending.termination == Termination::cancelled ? "cancelled"
+                                                                                     : "unknown";
     put(report, "status", text(status));
-    put(report, "termination", text(totals.termination));
+    put(report, "termination", codec::encode(totals.ending.termination));
+    if (totals.ending.message) put(report, "message", text(*totals.ending.message));
     put(report, "best", codec::encode(state.best));
     put(report, "searchState", codec::encode(state));
     put(report, "task", codec::encode(state.task));
@@ -882,7 +883,7 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     std::optional<SessionSummary> last;
     while (seconds_now() < deadline && totals.calls < settings.max_solver_calls && totals.expanded < max_prefixes) {
         if (run.cancelled()) {
-            totals.termination = "cancelled";
+            totals.ending = {Termination::cancelled, std::nullopt};
             break;
         }
         auto work = std::make_shared<SearchWork>(settings.max_solver_calls - totals.calls, deadline);
@@ -910,13 +911,14 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
             if (counted) totals.numerical[name] += n;
         }
         const std::int64_t after_depth = max_index(state.dfs.value->stack);
-        const RouteAllocation allocation{made, last->expanded, last->termination,
+        const RouteAllocation allocation{made, last->expanded, last->ending.termination,
                                          before_depth, after_depth, after_depth > before_depth};
         totals.allocations.push_back(allocation);
         state.allocations.push_back(allocation);
         if (progress) save_state(run, state);
-        totals.termination = last->termination;
-        if (totals.termination == "error" || totals.termination == "cancelled") break;
+        totals.ending = last->ending;
+        const Termination ended = totals.ending.termination;
+        if (ended == Termination::error || ended == Termination::cancelled) break;
         const DfsState& dfs = *state.dfs.value;
         const bool active = !dfs.stack.empty() || !dfs.goal_queue.empty();
         bool open = false;
@@ -926,9 +928,9 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
         if (!active && !discoverable) break;
         if (!made && !last->expanded && dfs.next_frame == before_frames && !active) break;
     }
-    if (seconds_now() >= deadline) totals.termination = "deadline";
-    else if (totals.calls >= settings.max_solver_calls) totals.termination = "numerical_call_limit";
-    else if (totals.expanded >= max_prefixes) totals.termination = "prefix_limit";
+    if (seconds_now() >= deadline) totals.ending = {Termination::deadline, std::nullopt};
+    else if (totals.calls >= settings.max_solver_calls) totals.ending = {Termination::numerical_call_limit};
+    else if (totals.expanded >= max_prefixes) totals.ending = {Termination::prefix_limit, std::nullopt};
     totals.event_audits = s.event_audits;
     totals.required_event_rejections = s.required_event_rejections;
     const double elapsed = seconds_now() - started;
@@ -1017,20 +1019,22 @@ Settings prepare_search_settings(const Value& fixture_value, const SolveCaseOpti
 Value to_value(const CaseSearchResult& result, const Settings& settings) {
     if (const auto* search = std::get_if<EventSearchResult>(&result)) return event_report(*search, settings);
     const auto& stopped = std::get<InterruptedSearchResult>(result);
-    return object({{"status", text(stopped.termination == "cancelled" ? "cancelled" : "unknown")},
-                   {"termination", text(stopped.termination)},
-                   {"best", kNull},
-                   {"windows", array({})},
-                   {"finalAttempts", array({})},
-                   {"routeGeneration", kNull},
-                   {"expandedPrefixes", integer_value(0)},
-                   {"movementGeneration", array({})},
-                   {"work", codec::encode(stopped.work)},
-                   {"compiler", codec::encode(stopped.compiler)},
-                   {"elapsedSeconds", real(stopped.elapsed_seconds)},
-                   {"threshold", real(0.)},
-                   {"objectiveOptimalityProven", boolean(false)},
-                   {"minimumTicksProven", boolean(false)}});
+    Object report{{"status", text(stopped.ending.termination == Termination::cancelled ? "cancelled" : "unknown")},
+                  {"termination", codec::encode(stopped.ending.termination)},
+                  {"best", kNull},
+                  {"windows", array({})},
+                  {"finalAttempts", array({})},
+                  {"routeGeneration", kNull},
+                  {"expandedPrefixes", integer_value(0)},
+                  {"movementGeneration", array({})},
+                  {"work", codec::encode(stopped.work)},
+                  {"compiler", codec::encode(stopped.compiler)},
+                  {"elapsedSeconds", real(stopped.elapsed_seconds)},
+                  {"threshold", real(0.)},
+                  {"objectiveOptimalityProven", boolean(false)},
+                  {"minimumTicksProven", boolean(false)}};
+    if (stopped.ending.message) put(report, "message", text(*stopped.ending.message));
+    return object(std::move(report));
 }
 
 // The checkpoint route search for a run with an initial-jump domain.
@@ -1038,15 +1042,16 @@ CaseSearchResult find_checkpoint_route(Run& run, const SearchTask& task, const S
                             const Nullable<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now();
     SearchWork work(settings.max_solver_calls, started + settings.seconds);
-    const auto unfinished = [&](const std::string& reason) {
-        return InterruptedSearchResult{reason, work.summary(), Compiler(true).summary(), seconds_now() - started};
+    const auto unfinished = [&](Ending ending) {
+        return InterruptedSearchResult{std::move(ending), work.summary(), Compiler(true).summary(),
+                                       seconds_now() - started};
     };
-    if (run.cancelled()) return unfinished("cancelled");
+    if (run.cancelled()) return unfinished({Termination::cancelled, std::nullopt});
     const WorkOnlyMode mode(settings.work_only);
     try {
         return search_event_routes(run, task, settings, checkpoint_identity);
     } catch (const Timeout& error) {
-        return unfinished(error.what());
+        return unfinished({error.termination, error.message});
     }
 }
 
