@@ -10,6 +10,25 @@
 namespace pkc::codec {
 
 template <>
+struct EnumNames<DerivationKind> {
+    inline static constexpr std::array<std::pair<DerivationKind, std::string_view>, 1> values{{
+        {DerivationKind::selected_height_profiles, "selected_height_profiles"}}};
+};
+
+template <>
+struct EnumNames<ProfileKind> {
+    inline static constexpr std::array<std::pair<ProfileKind, std::string_view>, 8> values{{
+        {ProfileKind::ceiling, "ceiling"},
+        {ProfileKind::contacts, "contacts"},
+        {ProfileKind::ladder, "ladder"},
+        {ProfileKind::movement, "movement"},
+        {ProfileKind::ordinary, "ordinary"},
+        {ProfileKind::run_off, "run_off"},
+        {ProfileKind::stair, "stair"},
+        {ProfileKind::step, "step"}}};
+};
+
+template <>
 struct EnumNames<RouteKind> {
     inline static constexpr std::array<std::pair<RouteKind, std::string_view>, 4> values{{
         {RouteKind::jump, "jump"}, {RouteKind::movement, "movement"},

@@ -37,10 +37,14 @@ struct WalkOffExit {
     std::int64_t direction = 0;
 };
 
+enum class DerivationKind { selected_height_profiles };
+// How a leg's profile was made (an input label; contact checks read stair and step).
+enum class ProfileKind { ceiling, contacts, ladder, movement, ordinary, run_off, stair, step };
+
 struct ProfileDerivation {
-    std::string kind;
+    DerivationKind kind = DerivationKind::selected_height_profiles;
     bool supplied_airtimes = false;
-    std::string vertical_model;
+    std::string vertical_model;  // the vertical model's name
     bool solid_side_faces = false;
 };
 
@@ -48,7 +52,8 @@ struct ProfileDerivation {
 // (compile_program sets all three).
 struct LegProfile {
     Profile profile;
-    std::optional<std::string> source_block, target_block, profile_kind;
+    std::optional<std::string> source_block, target_block;
+    std::optional<ProfileKind> profile_kind;
 };
 
 // A selected ceiling on a leg: at input `offset` the player's head meets the underside `plane` of its member `boxes`,

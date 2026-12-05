@@ -120,9 +120,10 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
                 emit(offset, block, ContactCheckReason::earlier_floor);
             }
         }
-        const std::string kind = leg_profile.profile_kind.value_or("");
+        const std::optional<ProfileKind> kind = leg_profile.profile_kind;
         for (const Support& block : scene.blocks) {
-            bool selected_step = (kind == "stair" || kind == "step") && block.id == target_id;
+            bool selected_step =
+                (kind == ProfileKind::stair || kind == ProfileKind::step) && block.id == target_id;
             for (const CaseEvent& event : profile.case_events)
                 selected_step |= event.input == 0 &&
                                  (event.movement_case == MovementCase::normal_step ||

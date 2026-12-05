@@ -114,7 +114,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/movement/ladder/choices.hpp](../native/cpp/include/pkc/movement/ladder/choices.hpp) | 2745 |
 | [native/cpp/include/pkc/movement/ladder/episodes.hpp](../native/cpp/include/pkc/movement/ladder/episodes.hpp) | 2079 |
 | [native/cpp/include/pkc/movement/ladder/events.hpp](../native/cpp/include/pkc/movement/ladder/events.hpp) | 542 |
-| [native/cpp/include/pkc/movement/ladder/schedules.hpp](../native/cpp/include/pkc/movement/ladder/schedules.hpp) | 4675 |
+| [native/cpp/include/pkc/movement/ladder/schedules.hpp](../native/cpp/include/pkc/movement/ladder/schedules.hpp) | 5006 |
 | [native/cpp/include/pkc/movement/ladder/settings.hpp](../native/cpp/include/pkc/movement/ladder/settings.hpp) | 990 |
 | [native/cpp/include/pkc/movement/ladder/transfers.hpp](../native/cpp/include/pkc/movement/ladder/transfers.hpp) | 5142 |
 | [native/cpp/include/pkc/movement/normal.hpp](../native/cpp/include/pkc/movement/normal.hpp) | 2193 |
@@ -140,7 +140,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/scene/ladders.hpp](../native/cpp/include/pkc/scene/ladders.hpp) | 2057 |
 | [native/cpp/include/pkc/scene/normalize.hpp](../native/cpp/include/pkc/scene/normalize.hpp) | 325 |
 | [native/cpp/include/pkc/scene/objectives.hpp](../native/cpp/include/pkc/scene/objectives.hpp) | 180 |
-| [native/cpp/include/pkc/scene/route.hpp](../native/cpp/include/pkc/scene/route.hpp) | 7501 |
+| [native/cpp/include/pkc/scene/route.hpp](../native/cpp/include/pkc/scene/route.hpp) | 7847 |
 | [native/cpp/include/pkc/scene/scene.hpp](../native/cpp/include/pkc/scene/scene.hpp) | 3974 |
 | [native/cpp/include/pkc/scene/static_collision.hpp](../native/cpp/include/pkc/scene/static_collision.hpp) | 2345 |
 | [native/cpp/include/pkc/screen.hpp](../native/cpp/include/pkc/screen.hpp) | 4068 |
@@ -180,7 +180,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/coefficients.cpp](../native/cpp/src/coefficients.cpp) | 5827 |
 | [native/cpp/src/constraints/avoidance.cpp](../native/cpp/src/constraints/avoidance.cpp) | 2169 |
 | [native/cpp/src/constraints/contact_records.hpp](../native/cpp/src/constraints/contact_records.hpp) | 742 |
-| [native/cpp/src/constraints/contacts.cpp](../native/cpp/src/constraints/contacts.cpp) | 16817 |
+| [native/cpp/src/constraints/contacts.cpp](../native/cpp/src/constraints/contacts.cpp) | 16857 |
 | [native/cpp/src/constraints/encounters.cpp](../native/cpp/src/constraints/encounters.cpp) | 31518 |
 | [native/cpp/src/constraints/hit_events.cpp](../native/cpp/src/constraints/hit_events.cpp) | 2736 |
 | [native/cpp/src/constraints/variant_records.hpp](../native/cpp/src/constraints/variant_records.hpp) | 1390 |
@@ -189,7 +189,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/envelope_records.hpp](../native/cpp/src/envelope_records.hpp) | 2035 |
 | [native/cpp/src/envelopes.cpp](../native/cpp/src/envelopes.cpp) | 18890 |
 | [native/cpp/src/envelopes_internal.hpp](../native/cpp/src/envelopes_internal.hpp) | 565 |
-| [native/cpp/src/gate.cpp](../native/cpp/src/gate.cpp) | 4004 |
+| [native/cpp/src/gate.cpp](../native/cpp/src/gate.cpp) | 4029 |
 | [native/cpp/src/gate_internal.hpp](../native/cpp/src/gate_internal.hpp) | 323 |
 | [native/cpp/src/io/capture.cpp](../native/cpp/src/io/capture.cpp) | 9980 |
 | [native/cpp/src/io/checkpoint_store.cpp](../native/cpp/src/io/checkpoint_store.cpp) | 7020 |
@@ -208,8 +208,8 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/movement/ladder/composition_records.hpp](../native/cpp/src/movement/ladder/composition_records.hpp) | 2989 |
 | [native/cpp/src/movement/ladder/episodes.cpp](../native/cpp/src/movement/ladder/episodes.cpp) | 7944 |
 | [native/cpp/src/movement/ladder/events.cpp](../native/cpp/src/movement/ladder/events.cpp) | 2378 |
-| [native/cpp/src/movement/ladder/schedule_records.hpp](../native/cpp/src/movement/ladder/schedule_records.hpp) | 2689 |
-| [native/cpp/src/movement/ladder/schedules.cpp](../native/cpp/src/movement/ladder/schedules.cpp) | 27601 |
+| [native/cpp/src/movement/ladder/schedule_records.hpp](../native/cpp/src/movement/ladder/schedule_records.hpp) | 3427 |
+| [native/cpp/src/movement/ladder/schedules.cpp](../native/cpp/src/movement/ladder/schedules.cpp) | 28133 |
 | [native/cpp/src/movement/ladder/schedules_internal.hpp](../native/cpp/src/movement/ladder/schedules_internal.hpp) | 4258 |
 | [native/cpp/src/movement/ladder/settings.cpp](../native/cpp/src/movement/ladder/settings.cpp) | 2409 |
 | [native/cpp/src/movement/ladder/transfers.cpp](../native/cpp/src/movement/ladder/transfers.cpp) | 21007 |
@@ -244,7 +244,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/scene/ladders.cpp](../native/cpp/src/scene/ladders.cpp) | 16998 |
 | [native/cpp/src/scene/normalize.cpp](../native/cpp/src/scene/normalize.cpp) | 9564 |
 | [native/cpp/src/scene/objectives.cpp](../native/cpp/src/scene/objectives.cpp) | 960 |
-| [native/cpp/src/scene/records.hpp](../native/cpp/src/scene/records.hpp) | 12105 |
+| [native/cpp/src/scene/records.hpp](../native/cpp/src/scene/records.hpp) | 12815 |
 | [native/cpp/src/scene/route.cpp](../native/cpp/src/scene/route.cpp) | 29706 |
 | [native/cpp/src/scene/scene.cpp](../native/cpp/src/scene/scene.cpp) | 1718 |
 | [native/cpp/src/scene/static_collision.cpp](../native/cpp/src/scene/static_collision.cpp) | 22724 |
@@ -276,11 +276,11 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/frontier.cpp](../native/cpp/src/search/frontier.cpp) | 31206 |
 | [native/cpp/src/search/goals.cpp](../native/cpp/src/search/goals.cpp) | 4512 |
 | [native/cpp/src/search/identity.cpp](../native/cpp/src/search/identity.cpp) | 6022 |
-| [native/cpp/src/search/node.cpp](../native/cpp/src/search/node.cpp) | 78439 |
+| [native/cpp/src/search/node.cpp](../native/cpp/src/search/node.cpp) | 78147 |
 | [native/cpp/src/search/node_internal.hpp](../native/cpp/src/search/node_internal.hpp) | 1527 |
 | [native/cpp/src/search/ordered_route.cpp](../native/cpp/src/search/ordered_route.cpp) | 21096 |
 | [native/cpp/src/search/ordered_route_internal.hpp](../native/cpp/src/search/ordered_route_internal.hpp) | 1257 |
-| [native/cpp/src/search/repair.cpp](../native/cpp/src/search/repair.cpp) | 80238 |
+| [native/cpp/src/search/repair.cpp](../native/cpp/src/search/repair.cpp) | 80273 |
 | [native/cpp/src/search/repair_internal.hpp](../native/cpp/src/search/repair_internal.hpp) | 1034 |
 | [native/cpp/src/search/result_records.hpp](../native/cpp/src/search/result_records.hpp) | 16261 |
 | [native/cpp/src/sha256.cpp](../native/cpp/src/sha256.cpp) | 3234 |
@@ -344,7 +344,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/scene/normalize_test.cpp](../native/cpp/tests/scene/normalize_test.cpp) | 4715 |
 | [native/cpp/tests/scene/route_test.cpp](../native/cpp/tests/scene/route_test.cpp) | 14832 |
 | [native/cpp/tests/scene/static_collision_test.cpp](../native/cpp/tests/scene/static_collision_test.cpp) | 10208 |
-| [native/cpp/tests/search/anchors/policy_test.cpp](../native/cpp/tests/search/anchors/policy_test.cpp) | 61101 |
+| [native/cpp/tests/search/anchors/policy_test.cpp](../native/cpp/tests/search/anchors/policy_test.cpp) | 61115 |
 | [native/cpp/tests/search/application_test.cpp](../native/cpp/tests/search/application_test.cpp) | 28321 |
 | [native/cpp/tests/search/bounds/flight_test.cpp](../native/cpp/tests/search/bounds/flight_test.cpp) | 8833 |
 | [native/cpp/tests/search/bounds/remaining_test.cpp](../native/cpp/tests/search/bounds/remaining_test.cpp) | 2823 |
