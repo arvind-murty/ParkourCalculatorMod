@@ -83,7 +83,7 @@ Value descending_scene() {
 // The ordinary jump profile between the two tops with the default threshold.
 std::optional<LegProfile> ordinary_jump_profile(std::int64_t source_top, std::int64_t target_top) {
     const std::optional<Profile> profile = ordinary_jump_program_profile(
-        Num{static_cast<double>(source_top)}, Num{static_cast<double>(target_top)}, Num{.005});
+        static_cast<double>(source_top), static_cast<double>(target_top), .005);
     if (!profile) return std::nullopt;
     return LegProfile{*profile, {}, {}, {}};
 }
@@ -96,7 +96,7 @@ std::vector<std::string> check_blocks(const std::vector<ContactCheck>& checks) {
 
 TEST(FloorContactTests, HigherIntermediateFloorIsCheckedEvenIfItIsNotInTheRoute) {
     Scene scene = prepare_scene(descending_scene());
-    scene.blocks.push_back({"unselected", std::nullopt, std::nullopt, {whole(5), whole(6), whole(0), whole(1)}, flt(2.5)});
+    scene.blocks.push_back({"unselected", std::nullopt, std::nullopt, {5., 6., 0., 1.}, 2.5});
     const std::optional<LegProfile> profile = ordinary_jump_profile(2, 1);
     ASSERT_TRUE(profile.has_value());
     const std::vector<std::string> ids = check_blocks(floor_checks(scene, {"start", "goal"}, {*profile}, nullptr));
@@ -193,15 +193,15 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     route.run_bounds = {{{0, 2}}};
     const Plan plan = schedule(route, {2});
     Candidate candidate;
-    candidate.positions.assign(static_cast<std::size_t>(plan.ticks + 1), {whole(10), whole(10)});
-    candidate.positions.at(13) = {flt(.5), flt(.5)};
+    candidate.positions.assign(static_cast<std::size_t>(plan.ticks + 1), {10., 10.});
+    candidate.positions.at(13) = {.5, .5};
     const std::vector<ContactConflict> conflicts = contact_conflicts(checks, plan, candidate);
     ASSERT_EQ(1u, conflicts.size());
     const ContactConflict& conflict = conflicts[0];
     EXPECT_EQ(13, conflict.state);
     const ContactCheck& c = conflict.check;
     const auto rows = avoid_contact_rows(c.leg, c.offset, std::string(codec::enum_name(c.reason)), c.block.id, c.region,
-                                         conflict.position[0].value, conflict.position[1].value);
+                                         conflict.position[0], conflict.position[1]);
     std::set<std::pair<std::string, std::string>> kinds;
     bool placed = true;
     for (const ConstraintRow& r : rows) {
@@ -210,7 +210,7 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     }
     EXPECT_EQ((std::set<std::pair<std::string, std::string>>{{"X", "LE"}, {"X", "GE"}, {"Z", "LE"}, {"Z", "GE"}}), kinds);
     EXPECT_TRUE(placed);
-    candidate.positions.at(13) = {whole(2), flt(.5)};
+    candidate.positions.at(13) = {2., .5};
     EXPECT_TRUE(contact_conflicts(checks, plan, candidate).empty());
 }
 
@@ -229,9 +229,9 @@ using test::scalar_program;
 GenerationContext landing_context(const Scene& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(landing_state()));
-    c.state = ScalarState{true, Num{1.2}, false, Num{kRestCarry}};
+    c.state = ScalarState{true, 1.2, false, kRestCarry};
     c.max_inputs = 30;
-    c.threshold = Num{0.};
+    c.threshold = 0.;
     c.scene = std::make_shared<const GenerationScene>(scene);
     return c;
 }
@@ -303,7 +303,7 @@ TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGo
     for (const Value& r : regions) pairs = pairs && items(r).size() == 2;
     EXPECT_TRUE(pairs);
     // The leg runs +Z; the L's short rectangle ends at z 0.7, 0.8 behind a decision point at z 1.5.
-    const Forward forward{{1., 1.5}, leg_class(0., 1.).allowed, Num{.3}};
+    const Forward forward{{1., 1.5}, leg_class(0., 1.).allowed, .3};
     GenerationContext c = landing_context(scene);
     c.forward = forward;
     c.region_items = true;
@@ -341,7 +341,7 @@ GenerationContext program_context(const Program& program, InteractionGate* gate,
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = max_inputs;
-    c.threshold = Num{0.};
+    c.threshold = 0.;
     c.gate = gate;
     if (!gate) c.scene = std::make_shared<const GenerationScene>(scene);
     return c;
@@ -371,7 +371,7 @@ TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
     EXPECT_TRUE(json_eq(json("[]"), reached_items));
     EXPECT_EQ(1u, items(reached).size());
     EXPECT_TRUE(contains(items(regions), items(reached).at(0)));
-    EXPECT_GE(num(items(items(reached).at(0)).at(0)).value, 742.3);
+    EXPECT_GE(num(items(items(reached).at(0)).at(0)), 742.3);
 }
 
 TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
@@ -415,7 +415,7 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
             }
         }
     }
-    const Box far{flt(10000.), flt(0.), flt(10000.), flt(10001.), flt(1.), flt(10001.)};
+    const Box far{10000., 0., 10000., 10001., 1., 10001.};
     const GateLabel label{"far", "test"};
     const std::vector<MovementPhase> phases{MovementPhase::y, MovementPhase::x, MovementPhase::z};
     const GenerationContext ctx = program_context(root, &gate, scene, horizon);
@@ -455,12 +455,12 @@ TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
     const Scene scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 1, 3, 3, 2]]"), {{"floor", integer_value(1)}, {"pillar", integer_value(3)}});
     LegProfile profile;
     profile.profile.duration = 2;
-    profile.profile.position = {Num{1.5}, Num{1.2}, Num{.9}};
-    profile.profile.velocity = {Num{-.1}, Num{-.2}, Num{-.3}};
+    profile.profile.position = {1.5, 1.2, .9};
+    profile.profile.velocity = {-.1, -.2, -.3};
     profile.profile.jump = profile.profile.sneak = {false, false};
     profile.profile.ladder_ticks = {false, false, false};
     Scene with_start = scene;
-    with_start.blocks.push_back({"start", std::nullopt, std::nullopt, {}, whole(5)});
+    with_start.blocks.push_back({"start", std::nullopt, std::nullopt, {}, 5.});
     std::vector<ContactCheck> checks;
     for (const ContactCheck& c : floor_checks(with_start, {"start", "start"}, {profile}, nullptr))
         if (c.block.id == "floor" && c.reason == ContactCheckReason::earlier_floor) checks.push_back(c);
@@ -468,19 +468,20 @@ TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
     Plan plan;
     plan.events.emplace_back().jump = 0;
     Candidate inside, notch;
-    inside.positions = {{whole(0), whole(0)}, {whole(1), flt(1.5)}, {whole(0), whole(0)}};
-    notch.positions = {{whole(0), whole(0)}, {flt(2.), flt(1.5)}, {whole(0), whole(0)}};
+    inside.positions = {{0., 0.}, {1., 1.5}, {0., 0.}};
+    notch.positions = {{0., 0.}, {2., 1.5}, {0., 0.}};
     EXPECT_TRUE(contact_conflicts(checks, plan, notch).empty());
     const std::vector<ContactConflict> conflicts = contact_conflicts(checks, plan, inside);
     ASSERT_EQ(1u, conflicts.size());
     const ContactCheck& conflict = conflicts[0].check;
     const Region& region = conflict.region;
     const auto rows = avoid_contact_rows(conflict.leg, conflict.offset, std::string(codec::enum_name(conflict.reason)),
-                                         conflict.block.id, region, conflicts[0].position[0].value,
-                                         conflicts[0].position[1].value);
+                                         conflict.block.id, region, conflicts[0].position[0],
+                                         conflicts[0].position[1]);
     std::set<std::tuple<std::string, std::string, double>> found;
-    for (const ConstraintRow& r : rows) found.insert({as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), r.rhs.value});
-    const auto edge = [&](std::size_t i) { return region.at(i).value; };
+    for (const ConstraintRow& r : rows)
+        found.insert({as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), r.rhs});
+    const auto edge = [&](std::size_t i) { return region.at(i); };
     const std::set<std::tuple<std::string, std::string, double>> expected{
         {"X", "LE", edge(0) - kSolverMargin}, {"X", "GE", edge(2) + kSolverMargin},
         {"Z", "LE", edge(1) - kSolverMargin}, {"Z", "GE", edge(3) + kSolverMargin}};
@@ -507,15 +508,15 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
     Program program;
     program.profile.grounded = {true, true};
     program.profile.ladder_ticks = {false, false};
-    program.profile.position = {whole(1), whole(1)};
+    program.profile.position = {1., 1.};
     ContactEvent landed;
     landed.offset = 0;
     landed.role = ContactRole::landing;
     landed.boxes = std::vector<Box>{solids.at(start)};
     program.profile.contact_events = {landed};
     const double inf = std::numeric_limits<double>::infinity();
-    const Interval open{flt(-inf), flt(inf)};
-    const SpaceBox state{{flt(x.first), flt(x.second)}, open, {flt(z.first), flt(z.second)}};
+    const Interval open{-inf, inf};
+    const SpaceBox state{{x.first, x.second}, open, {z.first, z.second}};
     const SpaceBox unknown{open, open, open};
     Envelopes envelopes;
     envelopes.states = {state, state};
@@ -898,10 +899,10 @@ TEST(RunTickChoiceTests, WithheldRunTickChoicesAreExactlyTheGroundedNoJumpOnes) 
 
 TEST(RunTickChoiceTests, AdvantageousRunTicksStopBeforeAFlatJumpCouldLand) {
     ScalarState rest;
-    rest.position = flt(0.);
-    rest.velocity = flt(kRestCarry);
+    rest.position = 0.;
+    rest.velocity = kRestCarry;
     rest.on_ground = true;
-    const std::optional<std::int64_t> descent = first_descent(replay(rest, 30, true, {}, {}, flt(0.)), 0.);
+    const std::optional<std::int64_t> descent = first_descent(replay(rest, 30, true, {}, {}, 0.), 0.);
     ASSERT_TRUE(descent.has_value());
     EXPECT_EQ(flat_jump_ticks(), *descent + 1);
     EXPECT_EQ((std::pair<std::int64_t, std::int64_t>{12, 11}), (std::pair{flat_jump_ticks(), max_advantageous_run_ticks()}));

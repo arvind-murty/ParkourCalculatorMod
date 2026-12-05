@@ -175,20 +175,20 @@ private:
     }
 
     MaskItem trace_item(const std::vector<bool>& sneak) {
-        std::vector<std::optional<Num>> jump(static_cast<std::size_t>(n_));
-        if (config_.jump_at_start) jump[0] = flt(f32(.42));
+        std::vector<std::optional<double>> jump(static_cast<std::size_t>(n_));
+        if (config_.jump_at_start) jump[0] = f32(.42);
         TraceOptions options;
         if (!finish_) options.target_top = config_.target_top;
         options.min_landing_state = min_landing_;
-        options.occupied_y = std::make_pair(whole(config_.min_y), whole(config_.max_y));
+        options.occupied_y = std::make_pair(static_cast<double>(config_.min_y), static_cast<double>(config_.max_y));
         options.stop_on_landing = true;
         auto trace = std::make_shared<const Trace>(trace_ladder_schedule(config_.initial, ladder_, sneak, actual_hits_,
-                                                                         jump, vertical_, flt(.005), options));
+                                                                         jump, vertical_, .005, options));
         const LadderSchedule& skeleton = skeleton_.schedule;
         std::optional<ScheduleRejection> reason;
         const auto outside = [&] {
             for (std::size_t t = 0; t < trace->position.size(); ++t) {
-                const double y = trace->position[t].value;
+                const double y = trace->position[t];
                 if (ladder_.at(t) && !(config_.min_y <= y && y < config_.max_y)) return true;
             }
             return false;
@@ -206,7 +206,7 @@ private:
             reason = ScheduleRejection::airborne_terminal_required;
         } else if (outside()) {
             reason = ScheduleRejection::inside_y;
-        } else if (!exit_matches(skeleton.exit_kind, trace->position.at(static_cast<std::size_t>(exit_)).value,
+        } else if (!exit_matches(skeleton.exit_kind, trace->position.at(static_cast<std::size_t>(exit_)),
                                  static_cast<double>(config_.min_y), static_cast<double>(config_.max_y))) {
             reason = wrong_exit(skeleton.exit_kind);
         } else if (!finish_ && trace->status != TraceStatus::landed) {

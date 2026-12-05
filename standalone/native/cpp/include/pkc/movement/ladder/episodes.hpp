@@ -28,7 +28,7 @@ struct EpisodeOptions {
     std::int64_t max_inputs = 200;
     std::optional<std::vector<bool>> sneak;
     std::vector<ContactEvent> contacts;
-    std::optional<Num> initial_velocity;  // none: REST_CARRY
+    std::optional<double> initial_velocity;  // none: REST_CARRY
     bool initial_ground = true, jump_at_start = true;
 };
 
@@ -45,7 +45,7 @@ struct LadderComposition {
 
 // The program composed from `episodes` between the two tops (airborne at the last exit without a target), or none
 // when it does not hold; malformed episodes throw std::invalid_argument.
-std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, const std::optional<Num>& target_top,
+std::optional<LadderComposition> compose_ladder_episodes(double source_top, const std::optional<double>& target_top,
                                                          const std::vector<LadderEpisode>& episodes,
                                                          const EpisodeOptions& options);
 

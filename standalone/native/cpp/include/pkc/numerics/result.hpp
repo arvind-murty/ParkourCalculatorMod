@@ -56,21 +56,21 @@ struct DiskRecord {
     DiskOutcome outcome = DiskOutcome::infeasible;
     std::int64_t iterations = 0;
     bool cached = false;
-    std::optional<Num> peak_relative_deficit;
+    std::optional<double> peak_relative_deficit;
     std::optional<std::optional<std::int64_t>> peak_tick;
     std::optional<std::vector<std::int64_t>> alarm_ticks;
-    std::optional<std::optional<Num>> objective;
+    std::optional<std::optional<double>> objective;
 };
 
 // An alarmed relaxed point's confirmation: the point's peak deficit and its tick, its disk objective against the
 // confirmed answer's (null without one) and the gap between them, material above the material gap. The post-alarm
 // pipeline adds how it answered; an IPOPT confirmation has none of those keys.
 struct Confirmation {
-    Num peak;
+    double peak{};
     std::optional<std::int64_t> tick;
     bool cached = false;
-    Num disk_objective;
-    std::optional<Num> ipopt_objective, gap;
+    double disk_objective{};
+    std::optional<double> ipopt_objective, gap;
     bool material = false;
     std::optional<PostAlarmMethod> method;
     std::optional<std::int64_t> push_steps, probes;
@@ -84,7 +84,7 @@ struct Confirmation {
 // objective before and after the IPOPT polish, and the solves it made.
 struct FrameEndRecord {
     PostAlarmMethod method = PostAlarmMethod::direct;
-    std::optional<Num> push_objective, ipopt_objective;
+    std::optional<double> push_objective, ipopt_objective;
     std::int64_t ipopt_calls = 0, clarabel_solves = 0;
     bool cached = false;
 };
@@ -104,7 +104,7 @@ struct NumericalDiagnostics {
 // The solved problem's size, threshold and objective.
 struct ProblemSummary {
     std::int64_t ticks = 0, constraints = 0, contacts = 0;
-    Num threshold;
+    double threshold{};
     NumericalObjective objective;
 };
 
@@ -118,7 +118,7 @@ struct WorkerPhase {
     std::string type;  // "phase"
     std::string status;
     std::int64_t iterations = 0;
-    Num seconds;
+    double seconds{};
     std::int64_t zeros = 0, survivors = 0;
     WorkerPhaseKind kind = WorkerPhaseKind::carry;
     WorkerSeed seed = WorkerSeed::initial;
@@ -139,14 +139,14 @@ struct NumericalResult {
     std::optional<Candidate> candidate;
     ObjectiveMode objective_mode = ObjectiveMode::configured;
     std::string problem_hash;
-    Num elapsed_seconds;
-    std::optional<Num> first_feasible_seconds;
+    double elapsed_seconds{};
+    std::optional<double> first_feasible_seconds;
     ProblemSummary problem;
     NumericalTermination termination = NumericalTermination::worker_finished;
     std::optional<std::string> worker_status;
     bool worker_launched = false;
     std::optional<std::string> error;
-    Num tolerance;
+    double tolerance{};
     std::vector<WorkerPhase> phases;
     std::optional<DiagnosticBackend> backend;  // absent for a plain IPOPT solve
     std::optional<DiskRecord> disk;      // the relaxed dispatch's

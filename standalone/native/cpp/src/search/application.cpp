@@ -83,7 +83,7 @@ Program empty_program(const SceneInitial& initial, double threshold) {
     program.profile.landing_phase = LandingPhase::post;
     program.terminal = ProgramTerminal::open;
     // Omitting the default preserves the root's saved form.
-    if (threshold != .005) program.threshold = Num{threshold};
+    if (threshold != .005) program.threshold = threshold;
     return program;
 }
 
@@ -93,36 +93,36 @@ namespace {
 MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds) {
     CoefficientRequest request{{true, true, false}, {false, true, false}, scene.inputs, true, {}, std::nullopt, false};
     const Coefficients sample = compiler.compile(request, seconds);
-    const std::vector<Num>& magnitude = sample.magnitude;
-    const std::array<Num, 3>& velocity = scene.initial.velocity;
+    const std::vector<double>& magnitude = sample.magnitude;
+    const std::array<double, 3>& velocity = scene.initial.velocity;
     double carried = -INFINITY, largest = -INFINITY;
     for (std::size_t i = 0; i < std::min(magnitude.size(), sample.friction.size()); ++i) {
-        const double m = magnitude[i].value, f = sample.friction[i].value;
+        const double m = magnitude[i], f = sample.friction[i];
         carried = std::max(carried, f * m / (1 - f));
     }
-    for (const Num& m : magnitude) largest = std::max(largest, m.value);
-    const double speed = std::max(std::hypot(velocity[0].value, velocity[2].value), carried);
-    return {flt(speed + 1e-8), flt(speed + largest + 1e-8), magnitude.at(0)};
+    for (double m : magnitude) largest = std::max(largest, m);
+    const double speed = std::max(std::hypot(velocity[0], velocity[2]), carried);
+    return {speed + 1e-8, speed + largest + 1e-8, magnitude.at(0)};
 }
 
 // An ordinary jump's landed flight: its duration, per-state Y position, carry and ground flag,
 // and the target contact.
 struct OrdinaryJump {
     std::int64_t duration = 0;
-    std::vector<Num> positions, velocities;
+    std::vector<double> positions, velocities;
     std::vector<bool> grounded;
     std::vector<VerticalContactRow> contacts;
 };
 
 // The ordinary jump from `source_top` to `target_top`, or nullopt when it never lands.
-std::optional<OrdinaryJump> ordinary_jump(const Num& source_top, const Num& target_top, const Num& threshold) {
+std::optional<OrdinaryJump> ordinary_jump(double source_top, double target_top, double threshold) {
     constexpr std::int64_t kMaxInputs = 200;
-    std::vector<std::optional<Num>> jumps(kMaxInputs);
-    jumps[0] = flt(kJumpVelocity);
+    std::vector<std::optional<double>> jumps(kMaxInputs);
+    jumps[0] = kJumpVelocity;
     const std::vector<bool> sneak(kMaxInputs, false);
     OrdinaryJump out;
     std::vector<VerticalContactRow>& contacts = out.contacts;
-    Num y = source_top, vy = flt(rest_carry());
+    double y = source_top, vy = rest_carry();
     bool ground = true;
     out.positions = {y};
     out.velocities = {vy};
@@ -130,7 +130,7 @@ std::optional<OrdinaryJump> ordinary_jump(const Num& source_top, const Num& targ
     for (std::int64_t tick = 0; tick < kMaxInputs; ++tick) {
         std::vector<VerticalFailure> failures;
         StepResult step = vertical_step(contacts, jumps, sneak, threshold, tick, y, vy, false, ground, 0, &failures);
-        if (step.carry.value < 0 && y.value >= target_top.value && step.proposed.value <= target_top.value) {
+        if (step.carry < 0 && y >= target_top && step.proposed <= target_top) {
             contacts = {VerticalContactRow{tick + 1, -1, target_top, false, {}, {}, {}, {}}};
             failures.clear();
             step = vertical_step(contacts, jumps, sneak, threshold, tick, y, vy, false, ground, 0, &failures);
@@ -155,18 +155,18 @@ std::optional<OrdinaryJump> ordinary_jump(const Num& source_top, const Num& targ
 }  // namespace
 
 // The ordinary jump's duration and positions, or nullopt when it never lands.
-std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(const Num& source_top,
-                                                                                  const Num& target_top,
-                                                                                  const Num& threshold) {
+std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(double source_top,
+                                                                                  double target_top,
+                                                                                  double threshold) {
     const std::optional<OrdinaryJump> jump = ordinary_jump(source_top, target_top, threshold);
     if (!jump) return std::nullopt;
     std::vector<double> positions;
-    for (const Num& y : jump->positions) positions.push_back(y.value);
+    for (double y : jump->positions) positions.push_back(y);
     return std::make_pair(jump->duration, std::move(positions));
 }
 
-std::optional<Profile> ordinary_jump_program_profile(const Num& source_top, const Num& target_top,
-                                                     const Num& threshold) {
+std::optional<Profile> ordinary_jump_program_profile(double source_top, double target_top,
+                                                     double threshold) {
     const std::optional<OrdinaryJump> jump = ordinary_jump(source_top, target_top, threshold);
     if (!jump) return std::nullopt;
     Profile p;
@@ -192,13 +192,13 @@ std::vector<NumBox> state_covers(const GuidePlan& guides, const std::string& nam
     if (!covers || covers->empty()) return {};
     double pad = 0.;
     if (guides.cover_phase != CoverPhase::post) {
-        pad = motion.movement_after_support_check ? motion.movement_after_support_check->value : 0.;
+        pad = motion.movement_after_support_check ? *motion.movement_after_support_check : 0.;
         if (!std::isfinite(pad) || pad <= 0) return {};
     }
     std::vector<NumBox> out;
     for (const NumBox& box : *covers)
-        out.push_back({flt(box[0].value - pad), box[1], flt(box[2].value - pad), flt(box[3].value + pad), box[4],
-                       flt(box[5].value + pad)});
+        out.push_back({box[0] - pad, box[1], box[2] - pad, box[3] + pad, box[4],
+                       box[5] + pad});
     return out;
 }
 
@@ -222,25 +222,25 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
     record.target = target;
     record.source_top = from.top;
     record.source_box = solids.at(static_cast<std::size_t>(from.solid_index.value()));
-    record.threshold = flt(0.);
+    record.threshold = 0.;
     const auto with_reason = [&](TransferBoundReason reason) {
         record.reason = reason;
         return record;
     };
-    const auto profile = ordinary_jump_profile(from.top, to.top, flt(0.));
+    const auto profile = ordinary_jump_profile(from.top, to.top, 0.);
     if (!profile) return with_reason(TransferBoundReason::no_ordinary_profile);
     const auto& [duration, positions] = *profile;
     record.ordinary_ticks = duration;
     const double body = f32(1.8);  // the player's height
     struct Possible {
         std::int64_t solid;
-        Box box;
+        Box box{};
         std::int64_t tick;
     };
     std::vector<Possible> possible;
     for (std::size_t i = 0; i < solids.size(); ++i) {
         if (check) check();
-        const double plane = solids[i][1].value - body;
+        const double plane = solids[i][1] - body;
         for (std::int64_t t = 0; t + 1 < duration; ++t)
             if (positions[t] <= plane && plane < positions[t + 1]) {
                 possible.push_back({static_cast<std::int64_t>(i), solids[i], t});
@@ -259,16 +259,16 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         return with_reason(TransferBoundReason::no_shortening_ceiling_height_window);
     }
     const std::vector<NumBox> covers = state_covers(guides, source, motion);
-    if (covers.empty() || !motion.stored_speed_norm || !std::isfinite(motion.stored_speed_norm->value))
+    if (covers.empty() || !motion.stored_speed_norm || !std::isfinite(*motion.stored_speed_norm))
         return with_reason(TransferBoundReason::unknown_launch_enclosure);
-    const double speed = motion.stored_speed_norm->value;
+    const double speed = *motion.stored_speed_norm;
     for (const NumBox& cover : covers) {
         if (check) check();
         const Region& bounds = from.bounds;
         Scene family_scene = scene;
-        family_scene.initial.position = {flt((bounds[0].value + bounds[1].value) / 2), from.top,
-                                         flt((bounds[2].value + bounds[3].value) / 2)};
-        family_scene.initial.velocity = {flt(0.), flt(rest_carry()), flt(0.)};
+        family_scene.initial.position = {(bounds[0] + bounds[1]) / 2, from.top,
+                                         (bounds[2] + bounds[3]) / 2};
+        family_scene.initial.velocity = {0., rest_carry(), 0.};
         family_scene.start_block = source;
         family_scene.goal_block = target;
         Program prefix = empty_program(family_scene.initial, 0.);
@@ -277,7 +277,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         context.state = prefix.initial;
         context.program = std::make_shared<const Program>(std::move(prefix));
         context.max_inputs = duration;
-        context.threshold = flt(0.);
+        context.threshold = 0.;
         const std::optional<MovementChoice> choice =
             event_choice(context, MovementType::normal, context.state, duration, true, ChoiceParts{});
         if (!choice) return with_reason(TransferBoundReason::unknown_scalar_approach);
@@ -287,8 +287,8 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         if (!prepared) return with_reason(TransferBoundReason::unknown_scalar_approach);
         const auto analysis = gate.analyze_open(*prepared, {{{cover[0], cover[2]},
                                                              {cover[3], cover[5]},
-                                                             {flt(-speed), flt(-speed)},
-                                                             {flt(speed), flt(speed)}}});
+                                                             {-speed, -speed},
+                                                             {speed, speed}}});
         for (const Possible& c : possible) {
             if (check) check();
             const InteractionProof proof = query_interaction(
@@ -339,7 +339,7 @@ TurnsSummary turns_summary(const Observations& observations) {
         }
         for (const ObservationQuery& q : e.queries) {
             ++g.outcomes[std::string(codec::enum_name(q.status))];
-            g.solver_seconds = add(g.solver_seconds, q.elapsed_seconds);
+            g.solver_seconds = g.solver_seconds + q.elapsed_seconds;
             const auto metric = [&q](const char* name) {
                 const std::int64_t* n = q.metrics.counts.find(name);
                 return n ? *n : 0;
@@ -475,15 +475,15 @@ struct GoalSearch {
 };
 
 bool same_initial(const ScalarState& a, const ScalarState& b) {
-    return a.on_ground == b.on_ground && a.position.value == b.position.value &&
-           a.previous_horizontal_collision == b.previous_horizontal_collision && a.velocity.value == b.velocity.value;
+    return a.on_ground == b.on_ground && a.position == b.position &&
+           a.previous_horizontal_collision == b.previous_horizontal_collision && a.velocity == b.velocity;
 }
 
 bool same_initial(const SceneInitial& a, const SceneInitial& b) {
     for (std::size_t axis = 0; axis < a.position.size(); ++axis)
-        if (a.position[axis].value != b.position[axis].value || a.velocity[axis].value != b.velocity[axis].value)
+        if (a.position[axis] != b.position[axis] || a.velocity[axis] != b.velocity[axis])
             return false;
-    return a.yaw.value == b.yaw.value && a.on_ground == b.on_ground &&
+    return a.yaw == b.yaw && a.on_ground == b.on_ground &&
            a.previous_horizontal_collision == b.previous_horizontal_collision;
 }
 
@@ -502,7 +502,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     const std::vector<Program> roots = resume ? resume->initial_roots : std::vector<Program>{seed};
     if (roots.empty()) throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
     for (const Program& p : roots)
-        if (!same_initial(p.initial, seed.initial) || p.threshold.value_or(flt(.005)).value != 0.)
+        if (!same_initial(p.initial, seed.initial) || p.threshold.value_or(.005) != 0.)
             throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
     auto anchors = std::make_shared<AnchorScene>(s.scene);
     for (const Program& p : roots)
@@ -950,9 +950,9 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
     if (options.max_solver_calls) put(given, "max_solver_calls", integer_value(*options.max_solver_calls));
     for (const auto& [key, value] : given) {
         if (key == "seconds") {
-            out.seconds = number(value, key).value;
+            out.seconds = number(value, key);
         } else if (key == "candidate_seconds") {
-            out.candidate_seconds = number(value, key).value;
+            out.candidate_seconds = number(value, key);
         } else if (key == "max_solver_calls") {
             out.max_solver_calls = integer(value, key, 1, 100000);
         } else if (key == "max_candidates") {
@@ -1069,9 +1069,9 @@ TransferBounds transfer_bounds(const Scene& scene, const GuidePlan& guides, cons
 namespace {
 
 // Whether two point sequences hold the same values.
-bool same_points(const std::vector<std::array<Num, 2>>& a, const std::vector<std::array<Num, 2>>& b) {
+bool same_points(const std::vector<std::array<double, 2>>& a, const std::vector<std::array<double, 2>>& b) {
     return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& p, const auto& q) {
-        return p[0].value == q[0].value && p[1].value == q[1].value;
+        return p[0] == q[0] && p[1] == q[1];
     });
 }
 
@@ -1103,8 +1103,8 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     replayed.raw_movement = raw_movement(problem, replayed);
     bool support = true;
     for (const auto& [tick, block, kind] : scheduled.support_checks) {
-        const std::array<Num, 2>& at_tick = replayed.positions.at(static_cast<std::size_t>(tick));
-        support = supports(route.blocks.at(static_cast<std::size_t>(block)), at_tick[0].value, at_tick[1].value, kind);
+        const std::array<double, 2>& at_tick = replayed.positions.at(static_cast<std::size_t>(tick));
+        support = supports(route.blocks.at(static_cast<std::size_t>(block)), at_tick[0], at_tick[1], kind);
         if (!support) break;
     }
     replayed.friction = problem.friction;

@@ -65,7 +65,7 @@ int index_of(const Value& list, std::int64_t wanted) {
     throw std::invalid_argument("not in list");
 }
 
-double rhs(const Value& wall) { return num(key(wall, "rhs")).value; }
+double rhs(const Value& wall) { return num(key(wall, "rhs")); }
 
 Route full_route() { return prepare_route(test::fixture("movement/linkcraft11-j0-j16.json")); }
 
@@ -212,8 +212,8 @@ TEST(RunOffTests, AddedRunsRetimePrecedingSupportAndCurrentExitTogether) {
 TEST(RunOffTests, AuthoredRegionsAreNotExpandedTwice) {
     Route r = runoff_route();
     r.blocks[1].bounds.reset();
-    r.blocks[1].center_bounds = Region{whole(2), flt(2.4), flt(-0.3), flt(1.3)};
-    r.blocks[1].top = flt(0.5);
+    r.blocks[1].center_bounds = Region{2., 2.4, -0.3, 1.3};
+    r.blocks[1].top = 0.5;
     const Value p = to_value(schedule(r, {0}));
     const Value row = walls_named(p, "landing:1:X:lo").at(0);
     EXPECT_TRUE(almost_equal(rhs(row), 2.0001));
@@ -223,7 +223,7 @@ TEST(RunOffTests, DiagonalPolicyOnlyChangesGuessesNotFacingConstraints) {
     const Route r = runoff_route();
     const Value p = to_value(schedule(r, {1}));
     std::vector<double> guess;
-    for (const Num& yaw : initial_guess(r, plan_from_value(p), nullptr)) guess.push_back(yaw.value);
+    for (double yaw : initial_guess(r, plan_from_value(p), nullptr)) guess.push_back(yaw);
     EXPECT_EQ(std::vector<double>(5, -45.), guess);
     bool facing = false;
     for (const Value& w : items(key(p, "walls"))) facing = facing || as_text(key(w, "mode")) == "F";

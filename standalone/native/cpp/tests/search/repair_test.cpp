@@ -252,7 +252,7 @@ std::vector<std::size_t> only(const std::vector<std::size_t>& requests, const st
     return out;
 }
 
-double objective_of(const Value& result) { return num(key(key(key(result, "best"), "candidate"), "objective")).value; }
+double objective_of(const Value& result) { return num(key(key(key(result, "best"), "candidate"), "objective")); }
 
 // RepairResumeTests.walk(relaxed, confirmed, ...): role i is twin variant roles[i]; its loop solve answers relaxed[i] as
 // a relaxed best that alarms when `confirmed` has an entry, whose value (nullopt: no point) the confirmation walk's solve
@@ -406,9 +406,9 @@ VerticalCheck checked_vertical() {
     VerticalCheck check = vertical();
     VerticalSetup& setup = check.vertical;
     setup.profile = "minecraft-1.8.9";
-    setup.position = flt(0.);
-    setup.velocity = flt(0.);
-    setup.threshold = flt(.005);
+    setup.position = 0.;
+    setup.velocity = 0.;
+    setup.threshold = .005;
     setup.jump_velocity = {{}, {}};
     setup.sneak = {false, false};
     return check;
@@ -416,7 +416,7 @@ VerticalCheck checked_vertical() {
 
 // Magnitude 1, friction 0.9 and base 0 over `ticks` ticks.
 Coefficients walking(std::size_t ticks) {
-    return {std::vector<Num>(ticks, flt(1.)), std::vector<Num>(ticks, flt(.9)), std::vector<Num>(ticks, flt(0.)),
+    return {std::vector<double>(ticks, 1.), std::vector<double>(ticks, .9), std::vector<double>(ticks, 0.),
             std::nullopt, "walking"};
 }
 
@@ -489,8 +489,8 @@ TEST(RepairResumeTests, RepairSourcePlacesItsPassageSwitchesOnThePlanLegs) {
     VerticalSetup& setup = o.vertical.vertical;
     setup.jump_velocity = {{}, {}, {}, {}};
     setup.sneak = {false, false, false, false};
-    o.vertical.y = std::vector<Num>(5, whole(1));
-    o.vertical.vy = std::vector<Num>(5, whole(0));
+    o.vertical.y = std::vector<double>(5, 1.);
+    o.vertical.vy = std::vector<double>(5, 0.);
     o.vertical.on_ground = std::vector<bool>(5, true);
     o.check_scene = [&](const CollisionScene&, const SceneCheckRequest&, double) {
         bool around = false;

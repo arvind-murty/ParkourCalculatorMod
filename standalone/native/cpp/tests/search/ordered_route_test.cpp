@@ -48,7 +48,7 @@ const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 // tests/support/acceptance.NoMovementCompiler.compile.
 Coefficients no_movement_compile(const CoefficientRequest& request, double) {
     const std::size_t ticks = request.jump.size();
-    return {std::vector<Num>(ticks, flt(0.)), std::vector<Num>(ticks, flt(.91)), std::vector<Num>(ticks, flt(0.)),
+    return {std::vector<double>(ticks, 0.), std::vector<double>(ticks, .91), std::vector<double>(ticks, 0.),
             std::nullopt, "no movement"};
 }
 
@@ -68,7 +68,7 @@ TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid
         NumericalResult result;
         result.status = NumericalStatus::feasible;
         result.feasible = true;
-        result.candidate.emplace().yaw = std::vector<Num>(12, flt(0.0));
+        result.candidate.emplace().yaw = std::vector<double>(12, 0.0);
         return result;
     };
     RouteSearch search;
@@ -117,7 +117,7 @@ using test::route_compiler;
 
 Value movement_fixture(const std::string& name) { return test::fixture("movement/" + name); }
 
-double at_number(const Value& list, std::size_t i) { return num(items(list).at(i)).value; }
+double at_number(const Value& list, std::size_t i) { return num(items(list).at(i)); }
 
 bool supported(const Value& blocks, std::int64_t block, double x, double z, const std::string& kind = "landing") {
     return supports(test::route_block(items(blocks).at(static_cast<std::size_t>(block))), x, z,
@@ -150,11 +150,11 @@ TEST(OrderedRouteIntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleases
 TEST(OrderedRouteIntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingModel) {
     const Route r = prepare_route(movement_fixture("one-required-run-tick.json"));
     const Coefficients coefficients = compile(r, schedule(r, {1}), 3);
-    const std::vector<Num>&friction = coefficients.friction, &magnitude = coefficients.magnitude;
-    EXPECT_EQ(friction.at(0).value, friction.at(1).value);
-    EXPECT_LT(friction.at(0).value, friction.at(2).value);
-    EXPECT_GT(magnitude.at(1).value, magnitude.at(0).value);
-    EXPECT_GT(magnitude.at(0).value, magnitude.at(2).value);
+    const std::vector<double>&friction = coefficients.friction, &magnitude = coefficients.magnitude;
+    EXPECT_EQ(friction.at(0), friction.at(1));
+    EXPECT_LT(friction.at(0), friction.at(2));
+    EXPECT_GT(magnitude.at(1), magnitude.at(0));
+    EXPECT_GT(magnitude.at(0), magnitude.at(2));
 }
 
 TEST(OrderedRouteIntegrationTests, JavaReusesTheModFootprintDeriver) {
@@ -200,14 +200,14 @@ TEST(OrderedRouteIntegrationTests, KnownRoutesZeroOneAndBacktracking) {
             const Value position = items(positions).at(static_cast<std::size_t>(as_int(row.at(0))));
             EXPECT_TRUE(supported(blocks, as_int(row.at(1)), at_number(position, 0), at_number(position, 1)));
         }
-        if (name == "backtrack.json") EXPECT_GE(num(key(result, "backtracks")).value, 2);
+        if (name == "backtrack.json") EXPECT_GE(num(key(result, "backtracks")), 2);
         if (name == "turning-two-jumps.json") {
             const Value yaw = key(candidate, "yaw");
             ASSERT_FALSE(items(yaw).empty());
             double lo = std::numeric_limits<double>::infinity(), hi = -lo;
             for (const Value& y : items(yaw)) {
-                lo = std::min(lo, num(y).value);
-                hi = std::max(hi, num(y).value);
+                lo = std::min(lo, num(y));
+                hi = std::max(hi, num(y));
             }
             EXPECT_GT(hi - lo, 30);
         }
@@ -245,9 +245,9 @@ TEST(OrderedRouteIntegrationTests, LinkcraftSectionKeepsRunoffAndFindsWithoutRec
     const Value candidate = key(best, "candidate");
     const Value position = items(key(candidate, "positions")).at(departure);
     EXPECT_FALSE(supported(key(request, "blocks"), 1, at_number(position, 0), at_number(position, 1)));
-    const std::vector<Num> magnitude = compile(prepare_route(request), plan_from_value(plan), 3).magnitude;
-    EXPECT_LT(magnitude.at(departure).value, .14);
-    EXPECT_GT(magnitude.at(0).value, .32);
+    const std::vector<double> magnitude = compile(prepare_route(request), plan_from_value(plan), 3).magnitude;
+    EXPECT_LT(magnitude.at(departure), .14);
+    EXPECT_GT(magnitude.at(0), .32);
     EXPECT_TRUE(json_eq(json(R"("continuous_horizontal_declared_regions_with_supplied_airtimes")"),
                       key(result, "validationLevel")));
     EXPECT_TRUE(json_eq(json(R"("not_run")"), key(result, "gameReplay")));
@@ -526,19 +526,19 @@ TEST(OrderedRouteTests, OnlyCompletePlansPublishOuterIncumbents) {
 
 TEST(OrderedRouteTests, CustomProjectionControlsFallbackDirection) {
     Problem problem;
-    problem.yaw = {whole(0)};
-    problem.base = {whole(0)};
+    problem.yaw = {0.};
+    problem.base = {0.};
     problem.objective.axis = Axis::x;
     problem.objective.sense = ObjectiveSense::maximize;
-    problem.objective.custom_yaw = whole(0);
+    problem.objective.custom_yaw = 0.;
     EXPECT_TRUE(json_eq(json("[10.0]"), numbers(objective_seed(problem))));
-    problem.objective.custom_yaw = whole(-180);
+    problem.objective.custom_yaw = -180.;
     EXPECT_TRUE(json_eq(json("[-10.0]"), numbers(objective_seed(problem))));
 }
 
 TEST(OrderedRouteTests, CandidateRankRejectsOutOfRangePlanTicks) {
     RouteBest best;
-    best.candidate.objective = whole(1);
+    best.candidate.objective = 1.;
     best.plan.ticks = 0;
     EXPECT_THROW(candidate_rank(best, ObjectiveSense::maximize), std::invalid_argument);
     best.plan.ticks = 100001;

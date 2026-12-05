@@ -24,12 +24,12 @@ std::vector<Cover> state_covers(const GuidePlan& guides, const std::string& name
     double pad = 0.;
     // a cover taken before the support check grows by the movement after it
     if (guides.cover_phase != CoverPhase::post) {
-        pad = motion.movement_after_support_check ? motion.movement_after_support_check->value : 0.;
+        pad = motion.movement_after_support_check ? *motion.movement_after_support_check : 0.;
         if (!std::isfinite(pad) || pad <= 0) return {};
     }
     std::vector<Cover> out;
     for (const NumBox& b : *covers)
-        out.push_back({b[0].value - pad, b[1].value, b[2].value - pad, b[3].value + pad, b[4].value, b[5].value + pad});
+        out.push_back({b[0] - pad, b[1], b[2] - pad, b[3] + pad, b[4], b[5] + pad});
     return out;
 }
 
@@ -72,13 +72,14 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
         }
         const double distance = cover_distance(left, right);
         distances.push_back(distance);
-        segments.push_back({a, b, flt(distance)});
+        segments.push_back({a, b, distance});
     }
-    const Num gap = distances.empty() ? whole(0) : flt(std::accumulate(distances.begin(), distances.end(), 0.));  // an integer 0 when empty
-    const Num speed = motion.movement_after_support_check.value_or(flt(0.));
-    const double s = speed.value;
+    const double gap = std::accumulate(distances.begin(), distances.end(), 0.);
+    const double speed = motion.movement_after_support_check.value_or(0.);
+    const double s = speed;
     const std::int64_t horizontal =
-        std::isfinite(s) && s > 0 ? std::max<std::int64_t>(0, static_cast<std::int64_t>(std::ceil((gap.value - 1e-7) / s))) : 0;
+        std::isfinite(s) && s > 0 ? std::max<std::int64_t>(0, static_cast<std::int64_t>(std::ceil((gap - 1e-7) / s)))
+                                  : 0;
     // The latched transfers' ticks still to pay.
     const std::int64_t n_ticks = p.duration;
     const bool vertical_reached = reached;
@@ -93,8 +94,8 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
         if (i == span && !vertical_reached) {
             if (p.position.empty() || p.velocity.empty()) continue;
             if (p.grounded.back() && supported_by(i)) {
-                if (std::fabs(p.position.back().value - r->source_top.value) > 1e-7 ||
-                    std::fabs(p.velocity.back().value - (-kGravity * kYDrag)) > 1e-7)
+                if (std::fabs(p.position.back() - r->source_top) > 1e-7 ||
+                    std::fabs(p.velocity.back() - (-kGravity * kYDrag)) > 1e-7)
                     continue;
                 reason = TransferTermReason::grounded_source;
             } else if (!p.grounded.back()) {
@@ -108,7 +109,7 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
                     if (p.grounded[t] && p.jump[t]) launches.push_back(t);
                 if (launches.size() != 1) continue;
                 const std::int64_t launch = launches[0];
-                if (std::fabs(p.position[launch].value - r->source_top.value) > 1e-7) continue;
+                if (std::fabs(p.position[launch] - r->source_top) > 1e-7) continue;
                 if (std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) { return e.input >= launch; }))
                     continue;
                 if (std::any_of(p.contact_events.begin(), p.contact_events.end(), [&](const ContactEvent& e) {
@@ -132,9 +133,9 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
     for (std::int64_t i = first; i < count - 1; ++i) {
         const GuidePoint& a = guides.points.at(static_cast<std::size_t>(i));
         const GuidePoint& b = guides.points.at(static_cast<std::size_t>(i + 1));
-        legs.push_back(std::hypot(b[0].value - a[0].value, b[2].value - a[2].value));
+        legs.push_back(std::hypot(b[0] - a[0], b[2] - a[2]));
     }
-    const Num estimate = legs.empty() ? whole(0) : flt(std::accumulate(legs.begin(), legs.end(), 0.));
+    const double estimate = legs.empty() ? 0. : std::accumulate(legs.begin(), legs.end(), 0.);
     RemainingBound out;
     out.remaining_ticks = std::max(horizontal, vertical);
     out.horizontal_ticks = horizontal;

@@ -36,11 +36,11 @@ Value ints(const std::vector<std::int64_t>& values) {
 // Adds the elapsed seconds to a timing on scope exit, also when the scope throws.
 class Timed {
 public:
-    explicit Timed(Num& total) : total_(total), started_(std::chrono::steady_clock::now()) {}
-    ~Timed() { total_.value += std::chrono::duration<double>(std::chrono::steady_clock::now() - started_).count(); }
+    explicit Timed(double& total) : total_(total), started_(std::chrono::steady_clock::now()) {}
+    ~Timed() { total_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - started_).count(); }
 
 private:
-    Num& total_;
+    double& total_;
     std::chrono::steady_clock::time_point started_;
 };
 
@@ -74,7 +74,7 @@ std::string context_key(const Value& context) {
 
 std::string interaction_context_key(const Envelopes& envelopes) { return context_key(to_value(envelopes)); }
 
-std::string interaction_context_key(const Model& model, const std::vector<Num>& y, const SolveScope* scope) {
+std::string interaction_context_key(const Model& model, const std::vector<double>& y, const SolveScope* scope) {
     return context_key(object({{"model", to_value(model)}, {"y", codec::encode(y)},
                                {"scope", scope ? codec::encode(*scope) : kNull}}));
 }
@@ -246,18 +246,18 @@ void ConstraintVariants::metric(const std::string& name, std::int64_t count) {
     state_->metrics[name] += count;
 }
 
-Num ConstraintVariants::coordinate(ConstraintMode mode, std::int64_t tick, const Envelopes& envelopes) const {
+double ConstraintVariants::coordinate(ConstraintMode mode, std::int64_t tick, const Envelopes& envelopes) const {
     if (state_->reference)
         return state_->reference->at(static_cast<std::size_t>(tick))[mode == ConstraintMode::x ? 0 : 1];
     const SpaceBox& state = envelopes.states.at(tick);
     const Interval& range = mode == ConstraintMode::x ? state.x : state.z;
-    return flt((range[0].value + range[1].value) / 2);
+    return (range[0] + range[1]) / 2;
 }
 
 ConstraintRow ConstraintVariants::face_row(const SideBound& face, std::int64_t t) const {
-    const Num margin = face_clearance(inputs_.route, 0, t, face);
+    const double margin = face_clearance(inputs_.route, 0, t, face);
     return ConstraintRow{face.direction > 0 ? Comparison::greater_equal : Comparison::less_equal, coordinate_mode(face.axis), "avoidance",
-                         add(face.plane, mul(whole(face.direction), margin)), t, {}, {}, 0, t};
+                         face.plane + static_cast<double>(face.direction) * margin, t, {}, {}, 0, t};
 }
 
 std::string ConstraintVariants::effective_key(const std::vector<ConstraintRow>& rows) const {
@@ -267,7 +267,7 @@ std::string ConstraintVariants::effective_key(const std::vector<ConstraintRow>& 
     for (const ConstraintRow& row : canonical_rows(rows)) {
         const std::int64_t t = *row.t1;
         const Interval& range = row.mode == ConstraintMode::x ? states.at(t).x : states.at(t).z;
-        const double lo = range[0].value, hi = range[1].value, rhs = row.rhs.value;
+        const double lo = range[0], hi = range[1], rhs = row.rhs;
         if ((row.cmp == Comparison::greater_equal && lo >= rhs) ||
             (row.cmp == Comparison::less_equal && hi <= rhs)) continue;
         bounds.push_back(array({integer_value(t), codec::encode(row.mode), codec::encode(row.cmp), value(row.rhs)}));
@@ -313,7 +313,7 @@ VariantItem ConstraintVariants::prepare_item(VariantItem item) {
         const ContactCheck& c = *item.contact_check;
         const std::int64_t t = c.offset;
         const Region& region = c.region;
-        const Box bounds{region[0], flt(-kInf), region[1], region[2], flt(kInf), region[3]};
+        const Box bounds{region[0], -kInf, region[1], region[2], kInf, region[3]};
         const Interaction contact{{}, {{t, MovementPhase::state, bounds, true}}, {}};
         std::vector<std::vector<ConstraintRow>> rows;
         if (interaction_reachability(envelopes, contact).ruled_out) {
@@ -321,12 +321,12 @@ VariantItem ConstraintVariants::prepare_item(VariantItem item) {
         } else {
             double x, z;
             if (state_->reference) {
-                const std::array<Num, 2>& point = state_->reference->at(static_cast<std::size_t>(t));
-                x = point[0].value;
-                z = point[1].value;
+                const std::array<double, 2>& point = state_->reference->at(static_cast<std::size_t>(t));
+                x = point[0];
+                z = point[1];
             } else {
-                x = (region[0].value + region[2].value) / 2;
-                z = (region[1].value + region[3].value) / 2;
+                x = (region[0] + region[2]) / 2;
+                z = (region[1] + region[3]) / 2;
             }
             for (const auto& row : avoid_contact_rows(c.leg, t, std::string(codec::enum_name(c.reason)), c.block.id,
                                                       region, x, z))

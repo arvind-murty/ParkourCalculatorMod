@@ -79,11 +79,11 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
 SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
                               const std::vector<LegProfile>& profiles, const VerticalCheck& vertical,
                               const EvaluateHooks& hooks, const EvaluateOptions& options) {
-    OrderedMap<Num> timings = options.timings;
+    OrderedMap<double> timings = options.timings;
     double marked = monotonic();
     auto mark = [&](const char* name) {
         const double now = monotonic();
-        timings[name] = flt(now - marked);
+        timings[name] = now - marked;
         marked = now;
     };
     const SolvePolicy& policy = options.policy;

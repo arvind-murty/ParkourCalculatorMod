@@ -128,7 +128,7 @@ struct SupportFailure {
 };
 
 struct NumericalCallOptions {
-    std::optional<Num> seconds;  // null for a work-only run's unlimited budget, as on the worker wire
+    std::optional<double> seconds;  // null for a work-only run's unlimited budget, as on the worker wire
     bool stop_on_feasible = false;
 };
 
@@ -138,7 +138,7 @@ enum class AttemptStatus { feasible, unknown, blocked, error, cancelled };
 struct NumericalDiagnostic {
     NumericalStatus status = NumericalStatus::unknown;
     NumericalTermination termination = NumericalTermination::worker_finished;
-    Num elapsed_seconds;
+    double elapsed_seconds{};
     std::optional<std::string> error;
     std::string problem_hash;
     Problem request;
@@ -265,7 +265,7 @@ struct SolveResult {
     std::optional<std::vector<RouteAttempt>> unresolved_equal_cost;
     Termination termination = Termination::search_exhausted;
     std::optional<std::string> message;  // the budget that ended a repair, when it named itself (Timeout::message)
-    std::optional<Num> elapsed_seconds;
+    std::optional<double> elapsed_seconds;
     std::optional<std::string> search_policy;
     std::optional<std::string> validation_level, game_replay;
     std::optional<std::int64_t> mandatory_ground_ticks;
@@ -275,7 +275,7 @@ struct SolveResult {
     std::optional<AvoidanceMetrics> avoidance_metrics;
     std::optional<RepairResume> repair_resume;
     // The node solve's (engine.cpp evaluate_prepared).
-    std::optional<OrderedMap<Num>> timings;  // seconds by phase
+    std::optional<OrderedMap<double>> timings;  // seconds by phase
     std::optional<WorkSummary> work;
     std::optional<SolveScope> solve_scope;
     std::optional<std::string> solve_identity;
@@ -304,7 +304,7 @@ struct RouteSearch {
 SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& search);
 
 // A best candidate's rank: [ticks, objective], a maximized objective negated so that smaller ranks first.
-using CandidateRank = std::tuple<std::int64_t, Num>;
+using CandidateRank = std::tuple<std::int64_t, double>;
 
 CandidateRank candidate_rank(const RouteBest& best, ObjectiveSense sense);
 bool rank_less(const CandidateRank& a, const CandidateRank& b);

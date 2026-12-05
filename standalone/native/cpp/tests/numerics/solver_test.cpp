@@ -61,7 +61,7 @@ TEST(SolverIntegrationTests, ZeroThresholdAxisExtremumRecoversWithDeclaredFallba
     put(request, "threshold", real(0.));
     put(request, "yaw", json("[0.0, 0.0, 0.0, 0.0]"));
     put(request, "fallbackYaw", json("[5.0, 5.0, 5.0, 5.0]"));
-    const double extent = validate(prepare_problem(object(request)), nums(at(request, "yaw"))).objective.value;
+    const double extent = validate(prepare_problem(object(request)), nums(at(request, "yaw"))).objective;
     put(request, "walls",
         array({object({{"mode", text("X")}, {"t1", integer_value(4)}, {"cmp", text("GE")}, {"rhs", real(.2 * extent)}}),
                object({{"mode", text("X")}, {"t1", integer_value(4)}, {"cmp", text("LE")}, {"rhs", real(.5 * extent)}})}));
@@ -388,7 +388,7 @@ TEST(WorkerProcessTests, ValidSeedSurvivesRuntimeErrorAndWeakerWorkerCandidate) 
     put(request, "magnitude", json("[0.1, 0.1]"));
     put(request, "base", json("[0, 0]"));
     Value result = run_worker("echo '{\"type\":\"candidate\",\"yaw\":[180,180]}'\n", object(request));
-    EXPECT_TRUE(almost_equal(num(key(key(result, "candidate"), "objective")).value, 0.25, 7));
+    EXPECT_TRUE(almost_equal(num(key(key(result, "candidate"), "objective")), 0.25, 7));
     {
         test::TemporaryDirectory directory;
         result = to_value(solve_numerical(prepare_problem(object(request)), std::nullopt, std::nullopt,

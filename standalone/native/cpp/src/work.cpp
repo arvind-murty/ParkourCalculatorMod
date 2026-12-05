@@ -75,7 +75,7 @@ std::int64_t SearchWork::counts(const std::string& name) const {
 
 WorkSummary SearchWork::summary() const {
     const auto seconds = [](const std::optional<double>& v) {
-        return v ? std::optional<Num>{flt(*v)} : std::optional<Num>{};
+        return v ? std::optional<double>{*v} : std::optional<double>{};
     };
     WorkSummary out;
     out.first_proposal_seconds = seconds(first_proposal_);

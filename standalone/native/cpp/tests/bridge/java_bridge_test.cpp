@@ -150,7 +150,7 @@ TEST(CompilerServiceTests, MalformedRequestsAreInvalidArguments) {
     put(check, "scene", scene);
     EXPECT_THROW(check_scene(object(check), 5.), std::invalid_argument);
     const CoefficientRequest legacy{
-        {true}, {true}, InputPolicy{flt(.5), flt(0.), false, false, false}, false, {}, {}, false};
+        {true}, {true}, InputPolicy{.5, 0., false, false, false}, false, {}, {}, false};
     EXPECT_THROW(compile_coefficients(legacy), std::invalid_argument);
 }
 

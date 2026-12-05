@@ -20,7 +20,7 @@ Value value_of(const NumBox& box);     // the box as a six-number row
 bool contains_point(const NumBox& box, const std::array<double, 3>& point);
 
 struct Cell {
-    NumBox bounds;
+    NumBox bounds{};
     int dimension;
 };
 std::vector<Cell> cells(const Decomposition& d);  // the decomposition's cells as (bounds, dimension)

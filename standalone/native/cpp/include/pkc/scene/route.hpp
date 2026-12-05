@@ -22,7 +22,7 @@ struct Candidate;
 struct RouteBlock {
     std::string id;
     std::optional<Region> bounds, center_bounds, standing_bounds;
-    Num top;
+    double top{};
     std::optional<Region> derived_footprint, derived_standing_footprint;
 };
 
@@ -60,7 +60,7 @@ struct LegProfile {
 // inside the tangent `regions`; `avoid_before` holds leg-relative rows before it.
 struct CeilingEvent {
     std::int64_t leg = 0, offset = 0;
-    Num plane;
+    double plane{};
     std::vector<Box> boxes;
     std::vector<Region> regions;
     std::optional<std::vector<ConstraintRow>> avoid_before;
@@ -92,8 +92,8 @@ struct Route {
     std::optional<bool> shared_movement;
     std::optional<std::vector<LegProfile>> vertical_profiles;
     std::optional<bool> terminal_support_required;
-    std::optional<Num> physics_threshold;
-    std::optional<std::vector<Num>> warm_yaw;
+    std::optional<double> physics_threshold;
+    std::optional<std::vector<double>> warm_yaw;
     std::optional<Objective> guide_objective;
 };
 
@@ -110,13 +110,13 @@ struct PlanEvent {
 // checked heights and vertical speeds as the reference once a solve uses it.
 struct VerticalSetup {
     std::string profile;
-    Num position, velocity;
+    double position{}, velocity{};
     bool on_ground = true, previous_horizontal_collision = false;
-    Num threshold;
-    std::vector<std::optional<Num>> jump_velocity;  // the jump speed on jump ticks, else null
+    double threshold{};
+    std::vector<std::optional<double>> jump_velocity;  // the jump speed on jump ticks, else null
     std::vector<bool> sneak;
     std::vector<VerticalContact> contacts;
-    std::optional<std::vector<Num>> reference_position, reference_velocity;
+    std::optional<std::vector<double>> reference_position, reference_velocity;
 };
 
 Value to_value(const VerticalSetup& setup);
@@ -128,14 +128,14 @@ using SupportCheck = std::tuple<std::int64_t, std::int64_t, SupportKind>;  // (s
 // At `state` the player stops against `plane` on `axis` (0 is X, 1 is Z), moving in `direction` (-1 or 1).
 struct HorizontalContact {
     std::int64_t state = 0, axis = 0;
-    Num plane, direction;
+    double plane{}, direction{};
 };
 
 // A face the scene check expects the player against at `state`: `axis` 0/1/2 is X/Y/Z, with its member collision
 // boxes and tangent regions. A step or stepping case also names how the player reaches it.
 struct SceneContact {
     std::int64_t state = 0, axis = 0, direction = 0;
-    Num plane;
+    double plane{};
     std::vector<Box> boxes;
     std::optional<std::vector<Region>> regions;
     std::optional<bool> step;
@@ -186,6 +186,6 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
 bool supports(const RouteBlock& block, double x, double z, SupportKind kind = SupportKind::landing);
 Region center_bounds(const RouteBlock& block, SupportKind kind = SupportKind::landing);
 // The solver's starting yaws for the plan; parent may be null.
-std::vector<Num> initial_guess(const Route& route, const Plan& plan, const Candidate* parent);
+std::vector<double> initial_guess(const Route& route, const Plan& plan, const Candidate* parent);
 
 }  // namespace pkc

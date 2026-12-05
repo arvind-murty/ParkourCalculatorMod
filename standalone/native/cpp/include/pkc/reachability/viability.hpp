@@ -16,9 +16,9 @@ namespace pkc {
 // and the first input's verdict (null without inputs).
 struct FloorExclusion {
     std::string block;
-    Num top;
+    double top{};
     std::int64_t checked_inputs = 0;
-    Num max_feet_y;
+    double max_feet_y{};
     std::optional<ReachVerdict> first_exclusion;
 };
 

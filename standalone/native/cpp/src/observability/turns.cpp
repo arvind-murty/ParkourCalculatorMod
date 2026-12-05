@@ -23,7 +23,7 @@ bool listed(const std::vector<T>& rows, const T& item) {
 }  // namespace
 
 void observe(Observations& state, const GuidePlan& guides, const Program& program, std::int64_t span,
-             std::int64_t start, const std::string& model, NodeStatus status, const Num& elapsed,
+             std::int64_t start, const std::string& model, NodeStatus status, double elapsed,
              ObservationKind kind, const std::optional<WorkSummary>& metrics, const QueryService& service) {
     if (!state.enabled) return;
     const SearchNotes& notes = program.notes;
@@ -34,7 +34,7 @@ void observe(Observations& state, const GuidePlan& guides, const Program& progra
     const std::string ident =
         node ? *node : digest(array({text(model), integer_value(span), codec::encode(kind)}));
     if (!state.decisions.contains(ident)) {
-        std::vector<Num> point;
+        std::vector<double> point;
         if (notes.decision_point && !notes.decision_point->empty()) {
             point = *notes.decision_point;
         } else {  // the start's X and Z
@@ -70,7 +70,7 @@ void observe(Observations& state, const GuidePlan& guides, const Program& progra
 }
 
 void replay(Observations& state, const GuidePlan& guides, const std::string& ancestor, std::int64_t span,
-            const std::vector<Num>& point, const std::string& model) {
+            const std::vector<double>& point, const std::string& model) {
     if (!state.enabled) return;
     ObservationDecision* event = state.decisions.find(ancestor);
     if (!event) return;

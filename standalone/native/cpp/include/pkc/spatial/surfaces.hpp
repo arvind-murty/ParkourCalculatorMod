@@ -18,20 +18,20 @@ std::vector<Rect> free_rectangles(const std::vector<NumBox>& boxes);
 struct SideBound {
     Axis axis = Axis::x;
     std::int64_t direction = 0;
-    Num plane;
+    double plane{};
     std::vector<std::int64_t> owners;
 };
 
 // A free X/Z region around a cluster and the cluster faces bounding it (a missing side is unbounded: infinite).
 struct ClusterSide {
     std::vector<SideBound> bounds;
-    Rect region;
+    Rect region{};
 };
 
 // A connected face of the member solids on one plane, and the regions of it a player can stand or press on.
 struct ContactOption {
     std::string surface;
-    Num plane;
+    double plane{};
     std::vector<std::int64_t> members;
     std::vector<Rect> regions;
 };
@@ -48,7 +48,7 @@ public:
                                    const std::vector<std::int64_t>& active) const;
 
     // The members' contact options on `axis` facing `sign`, their regions shrunk by `clearance`.
-    std::vector<ContactOption> contact_options(int axis, std::int64_t sign, const Num& clearance,
+    std::vector<ContactOption> contact_options(int axis, std::int64_t sign, double clearance,
                                                std::vector<std::int64_t> members) const;
 
     // near(rectangle): the sorted indices of the expanded boxes meeting the closed X/Z rectangle.

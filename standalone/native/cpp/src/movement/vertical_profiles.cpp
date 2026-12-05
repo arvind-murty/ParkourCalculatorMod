@@ -39,11 +39,11 @@ std::vector<bool> flag_list(const Value& values, const std::string& name, std::o
     return out;
 }
 
-std::vector<std::optional<Num>> impulse_list(const Value& jump, std::size_t ticks) {
-    if (is_null(jump)) return std::vector<std::optional<Num>>(ticks);
-    std::vector<std::optional<Num>> out;
+std::vector<std::optional<double>> impulse_list(const Value& jump, std::size_t ticks) {
+    if (is_null(jump)) return std::vector<std::optional<double>>(ticks);
+    std::vector<std::optional<double>> out;
     for (const auto& v : items(jump))
-        out.push_back(is_null(v) ? std::optional<Num>{} : std::optional<Num>{number(v, "jump impulse")});
+        out.push_back(is_null(v) ? std::optional<double>{} : std::optional<double>{number(v, "jump impulse")});
     return out;
 }
 

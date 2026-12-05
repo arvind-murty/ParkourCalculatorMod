@@ -38,7 +38,7 @@ constexpr double kInf = std::numeric_limits<double>::infinity();
 
 using StateBox = std::array<Interval, 3>;  // X, Z, Y
 
-Num clamp(const Num& value) { return num_max(flt(-kCap), num_min(flt(kCap), value)); }  // the vertical clamp
+double clamp(double value) { return std::max(-kCap, std::min(kCap, value)); }  // the vertical clamp
 
 SpaceBox space(const StateBox& box) { return {box[0], box[2], box[1]}; }
 
@@ -57,32 +57,32 @@ ReachContradiction reason(std::int64_t state, int axis, ProofReason why) {
 }  // namespace
 
 // The cumulative travel radius after each tick (0 first) from `speed`, each tick's move padded by `margin`.
-std::vector<double> travel_radii(double speed, const std::vector<Num>& magnitudes, const std::vector<Num>& frictions,
-                                 double margin) {
+std::vector<double> travel_radii(double speed, const std::vector<double>& magnitudes,
+                                 const std::vector<double>& frictions, double margin) {
     std::vector<double> radii = {0.};
     for (std::size_t t = 0; t < std::min(magnitudes.size(), frictions.size()); ++t) {
-        double move = speed + magnitudes[t].value + margin;
+        double move = speed + magnitudes[t] + margin;
         radii.push_back(radii.back() + move);
-        speed = frictions[t].value * move;
+        speed = frictions[t] * move;
     }
     return radii;
 }
 
-Envelopes reachable_envelopes(const Model& model, const std::optional<std::vector<Num>>& y,
+Envelopes reachable_envelopes(const Model& model, const std::optional<std::vector<double>>& y,
                               std::optional<std::int64_t> parent_ticks) {
     std::map<std::pair<std::int64_t, int>, Interval> bounds;
     for (const ConstraintRow& row : model.walls) {
         const ConstraintMode mode = row.mode;
         if ((mode != ConstraintMode::x && mode != ConstraintMode::z) || row.t2) continue;
-        auto& range =
-            bounds.try_emplace({row.t1.value(), mode == ConstraintMode::x ? 0 : 1}, Interval{flt(-kInf), flt(kInf)}).first->second;
+        auto& range = bounds.try_emplace({row.t1.value(), mode == ConstraintMode::x ? 0 : 1}, Interval{-kInf, kInf})
+                          .first->second;
         const Comparison cmp = row.cmp;
-        const Num& rhs = row.rhs;
-        if (cmp == Comparison::greater_equal || cmp == Comparison::equal) range[0] = num_max(range[0], sub(rhs, flt(1e-7)));
-        if (cmp == Comparison::less_equal || cmp == Comparison::equal) range[1] = num_min(range[1], add(rhs, flt(1e-7)));
+        double rhs = row.rhs;
+        if (cmp == Comparison::greater_equal || cmp == Comparison::equal) range[0] = std::max(range[0], rhs - 1e-7);
+        if (cmp == Comparison::less_equal || cmp == Comparison::equal) range[1] = std::min(range[1], rhs + 1e-7);
     }
-    std::array<Num, 2> p_lo = model.position, p_hi = p_lo;
-    std::array<Num, 2> v_lo = model.velocity, v_hi = v_lo;
+    std::array<double, 2> p_lo = model.position, p_hi = p_lo;
+    std::array<double, 2> v_lo = model.velocity, v_hi = v_lo;
     if (model.initial_intervals) {
         p_lo = (*model.initial_intervals)[0];
         p_hi = (*model.initial_intervals)[1];
@@ -93,53 +93,53 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
     for (const auto& contact : model.contacts) contacts[{contact.state, contact.axis}] = &contact;
     const std::int64_t ticks = model.ticks;
     const std::vector<bool> ladder = model.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
-    const std::vector<Num> &magnitudes = model.magnitude, &frictions = model.friction;
+    const std::vector<double> &magnitudes = model.magnitude, &frictions = model.friction;
     std::vector<StateBox> states;
-    std::vector<std::array<std::array<Num, 2>, 2>> velocities;  // [v_lo, v_hi]
+    std::vector<std::array<std::array<double, 2>, 2>> velocities;  // [v_lo, v_hi]
     std::vector<std::array<Interval, 2>> movements;
     std::optional<ReachContradiction> contradiction;
     for (std::int64_t tick = 0; tick <= ticks; ++tick) {
         for (int axis = 0; axis < 2; ++axis) {
             auto found = bounds.find({tick, axis});
-            Interval range = found == bounds.end() ? Interval{flt(-kInf), flt(kInf)} : found->second;
-            p_lo[axis] = num_max(p_lo[axis], range[0]);
-            p_hi[axis] = num_min(p_hi[axis], range[1]);
-            if (p_lo[axis].value > p_hi[axis].value + 1e-9 * (1 + std::fabs(p_lo[axis].value) + std::fabs(p_hi[axis].value)))
+            Interval range = found == bounds.end() ? Interval{-kInf, kInf} : found->second;
+            p_lo[axis] = std::max(p_lo[axis], range[0]);
+            p_hi[axis] = std::min(p_hi[axis], range[1]);
+            if (p_lo[axis] > p_hi[axis] + 1e-9 * (1 + std::fabs(p_lo[axis]) + std::fabs(p_hi[axis])))
                 contradiction = reason(tick, axis, ProofReason::interval_reach_contradiction);
         }
-        Interval height = {flt(-kInf), flt(kInf)};
+        Interval height = {-kInf, kInf};
         if (y) height = {y->at(tick), y->at(tick)};
         states.push_back({Interval{p_lo[0], p_hi[0]}, Interval{p_lo[1], p_hi[1]}, height});
         velocities.push_back({v_lo, v_hi});
         if (contradiction || tick == ticks) break;
-        Num magnitude = magnitudes.at(tick), friction = frictions.at(tick);
-        std::array<Interval, 2> move;
+        double magnitude = magnitudes.at(tick), friction = frictions.at(tick);
+        std::array<Interval, 2> move{};
         for (int axis = 0; axis < 2; ++axis) {
-            Num movement_lo = sub(num_min(v_lo[axis], flt(0.)), magnitude);
-            Num movement_hi = add(num_max(v_hi[axis], flt(0.)), magnitude);
+            double movement_lo = std::min(v_lo[axis], 0.) - magnitude;
+            double movement_hi = std::max(v_hi[axis], 0.) + magnitude;
             if (ladder.at(tick)) {
                 movement_lo = clamp(movement_lo);
                 movement_hi = clamp(movement_hi);
             }
-            move[axis] = {sub(movement_lo, flt(1e-8)), add(movement_hi, flt(1e-8))};
+            move[axis] = {movement_lo - 1e-8, movement_hi + 1e-8};
             auto contact = contacts.find({tick + 1, axis});
             if (contact != contacts.end()) {
-                Num plane = contact->second->plane;
-                double direction = contact->second->direction.value;
-                double lo = p_lo[axis].value, hi = p_hi[axis].value;
-                if ((direction > 0 && (lo > plane.value + 1e-7 || hi + movement_hi.value < plane.value - 1e-7)) ||
-                    (direction < 0 && (hi < plane.value - 1e-7 || lo + movement_lo.value > plane.value + 1e-7)))
+                double plane = contact->second->plane;
+                double direction = contact->second->direction;
+                double lo = p_lo[axis], hi = p_hi[axis];
+                if ((direction > 0 && (lo > plane + 1e-7 || hi + movement_hi < plane - 1e-7)) ||
+                    (direction < 0 && (hi < plane - 1e-7 || lo + movement_lo > plane + 1e-7)))
                     contradiction = reason(tick + 1, axis, ProofReason::contact_reach_contradiction);
                 p_lo[axis] = p_hi[axis] = plane;
-                v_lo[axis] = v_hi[axis] = flt(0.);
+                v_lo[axis] = v_hi[axis] = 0.;
                 continue;
             }
-            Num padding = flt(1e-12 * (1 + std::fabs(p_lo[axis].value) + std::fabs(p_hi[axis].value) +
-                                       std::fabs(movement_lo.value) + std::fabs(movement_hi.value)));
-            p_lo[axis] = add(p_lo[axis], sub(movement_lo, padding));
-            p_hi[axis] = add(p_hi[axis], add(movement_hi, padding));
-            v_lo[axis] = sub(mul(movement_lo, friction), padding);
-            v_hi[axis] = add(mul(movement_hi, friction), padding);
+            double padding = 1e-12 * (1 + std::fabs(p_lo[axis]) + std::fabs(p_hi[axis]) +
+                                       std::fabs(movement_lo) + std::fabs(movement_hi));
+            p_lo[axis] = p_lo[axis] + (movement_lo - padding);
+            p_hi[axis] = p_hi[axis] + (movement_hi + padding);
+            v_lo[axis] = movement_lo * friction - padding;
+            v_hi[axis] = movement_hi * friction + padding;
         }
         movements.push_back(move);
     }
@@ -149,18 +149,18 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
             for (std::size_t t = count - 1; t-- > 0;)
                 for (int i = 0; i < 2; ++i) {
                     const auto& [lo, hi] = movements[t][i];
-                    states[t][i][0] = num_max(states[t][i][0], sub(states[t + 1][i][0], hi));
-                    states[t][i][1] = num_min(states[t][i][1], sub(states[t + 1][i][1], lo));
+                    states[t][i][0] = std::max(states[t][i][0], states[t + 1][i][0] - hi);
+                    states[t][i][1] = std::min(states[t][i][1], states[t + 1][i][1] - lo);
                 }
             for (std::size_t t = 0; t + 1 < count; ++t)
                 for (int i = 0; i < 2; ++i) {
                     const auto& [lo, hi] = movements[t][i];
-                    states[t + 1][i][0] = num_max(states[t + 1][i][0], add(states[t][i][0], lo));
-                    states[t + 1][i][1] = num_min(states[t + 1][i][1], add(states[t][i][1], hi));
+                    states[t + 1][i][0] = std::max(states[t + 1][i][0], states[t][i][0] + lo);
+                    states[t + 1][i][1] = std::min(states[t + 1][i][1], states[t][i][1] + hi);
                 }
             for (std::size_t t = 0; t < count; ++t)
                 for (int i = 0; i < 2; ++i)
-                    if (states[t][i][0].value > states[t][i][1].value + 1e-7)
+                    if (states[t][i][0] > states[t][i][1] + 1e-7)
                         contradiction =
                             reason(static_cast<std::int64_t>(t), i, ProofReason::interval_reach_contradiction);
         }
@@ -170,7 +170,7 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
     for (std::size_t t = 0; t + 1 < count; ++t) {
         const StateBox &a = states[t], &b = states[t + 1];
         auto sweep = [&](int axis) {
-            return Interval{num_min(a[axis][0], b[axis][0]), num_max(a[axis][1], b[axis][1])};
+            return Interval{std::min(a[axis][0], b[axis][0]), std::max(a[axis][1], b[axis][1])};
         };
         phases.push_back({StateBox{a[0], a[1], sweep(2)}, StateBox{sweep(0), a[1], b[2]}, StateBox{b[0], sweep(1), b[2]}});
     }
@@ -180,25 +180,25 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
         for (const VerticalContact& contact : model.vertical->contacts) {
             const std::int64_t tick = contact.state - 1;
             if (!contact.movement_case || tick < 0 || tick >= static_cast<std::int64_t>(phases.size())) continue;
-            for (auto& phase : phases[tick]) phase[2] = {flt(-kInf), flt(kInf)};
+            for (auto& phase : phases[tick]) phase[2] = {-kInf, kInf};
             for (int p : {1, 2}) {  // phases X and Z
                 for (int i = 0; i < 2; ++i) {
                     const Interval& range = states[tick][i];
                     const Interval& move = movements[tick][i];
                     const Interval& realized = states[tick + 1][i];
-                    phases[tick][p][i] = {num_min(num_min(range[0], add(range[0], move[0])), realized[0]),
-                                          num_max(num_max(range[1], add(range[1], move[1])), realized[1])};
+                    phases[tick][p][i] = {std::min(std::min(range[0], range[0] + move[0]), realized[0]),
+                                          std::max(std::max(range[1], range[1] + move[1]), realized[1])};
                 }
             }
         }
     }
     double speed;
     if (model.initial_intervals) {
-        const std::array<Num, 2> &lo = (*model.initial_intervals)[2], &hi = (*model.initial_intervals)[3];
-        auto widest = [&](int k) { return std::max(std::fabs(lo[k].value), std::fabs(hi[k].value)); };
+        const std::array<double, 2> &lo = (*model.initial_intervals)[2], &hi = (*model.initial_intervals)[3];
+        auto widest = [&](int k) { return std::max(std::fabs(lo[k]), std::fabs(hi[k])); };
         speed = std::hypot(widest(0), widest(1));
     } else {
-        speed = std::hypot(model.velocity[0].value, model.velocity[1].value);
+        speed = std::hypot(model.velocity[0], model.velocity[1]);
     }
     std::vector<double> radii = travel_radii(speed, magnitudes, frictions, 1e-8);
     std::int64_t constrained = 0;
@@ -212,12 +212,12 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
             for (std::int64_t i = earliest; i < j; ++i) {
                 double gaps[2];
                 for (int axis = 0; axis < 2; ++axis)
-                    gaps[axis] = std::max({0., states[j][axis][0].value - states[i][axis][1].value,
-                                           states[i][axis][0].value - states[j][axis][1].value});
+                    gaps[axis] = std::max({0., states[j][axis][0] - states[i][axis][1],
+                                           states[i][axis][0] - states[j][axis][1]});
                 double gap = std::hypot(gaps[0], gaps[1]);
                 if (gap > radii[j] - radii[i] + 1e-7) {
                     contradiction = ReachContradiction{j, std::nullopt, i, ProofReason::norm_reach_contradiction,
-                                                       flt(gap), flt(radii[j] - radii[i])};
+                                                       gap, radii[j] - radii[i]};
                     break;
                 }
             }
@@ -228,7 +228,7 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
     for (const auto& phase : phases) out.phases.push_back({space(phase[0]), space(phase[1]), space(phase[2])});
     for (const auto& [lo, hi] : velocities) out.velocities.push_back({lo, hi});
     out.contradiction = contradiction;
-    for (double radius : radii) out.radii.push_back(flt(radius));
+    for (double radius : radii) out.radii.push_back(radius);
     if (!model.initial_intervals) out.origin = model.position;
     return out;
 }
@@ -258,47 +258,47 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
     const std::vector<SpaceBox>& states = envelopes.states;
     const auto count = static_cast<std::int64_t>(states.size());
     auto in_states = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t < count; };
-    std::map<std::pair<std::int64_t, Axis>, std::array<Num, 2>> tightened;
+    std::map<std::pair<std::int64_t, Axis>, std::array<double, 2>> tightened;
     for (const ConstraintRow& row : interaction.rows) {
         const std::optional<std::int64_t> t_value = row.t1 ? row.t1 : row.offset;
         if ((row.mode != ConstraintMode::x && row.mode != ConstraintMode::z) || !in_states(t_value)) continue;
         const Axis axis = row.mode == ConstraintMode::x ? Axis::x : Axis::z;
         const std::int64_t t = *t_value;
         auto found = tightened.find({t, axis});
-        std::array<Num, 2> range;
+        std::array<double, 2> range{};
         if (found != tightened.end()) {
             range = found->second;
         } else {
             range = axis_of(states[t], axis);
         }
-        Num lo = range[0], hi = range[1];
+        double lo = range[0], hi = range[1];
         if (row.t2) {
             if (!in_states(row.t2)) continue;
             const auto& [a, b] = axis_of(states[*row.t2], axis);
             if (row.op == RowOperation::minus) {
-                std::tie(lo, hi) = std::make_pair(sub(lo, b), sub(hi, a));
+                std::tie(lo, hi) = std::make_pair(lo - b, hi - a);
             } else {
-                std::tie(lo, hi) = std::make_pair(add(lo, a), add(hi, b));
+                std::tie(lo, hi) = std::make_pair(lo + a, hi + b);
             }
         }
-        const Num& rhs = row.rhs;
+        double rhs = row.rhs;
         const Comparison cmp = row.cmp;
         const bool lower = cmp == Comparison::greater_equal || cmp == Comparison::equal,
                    upper = cmp == Comparison::less_equal || cmp == Comparison::equal;
-        if ((lower && hi.value < rhs.value - 1e-7) || (upper && lo.value > rhs.value + 1e-7)) {
+        if ((lower && hi < rhs - 1e-7) || (upper && lo > rhs + 1e-7)) {
             ReachVerdict out = ruled_out(ProofReason::interaction_row_unreachable);
             out.tick = t;
             out.phase = MovementPhase::state;
             out.axis = axis;
-            out.reachable = std::array<Num, 2>{lo, hi};
+            out.reachable = std::array<double, 2>{lo, hi};
             out.required = RowRequirement{cmp, rhs};
             return out;
         }
         if (!row.t2)
-            tightened[{t, axis}] = {lower ? num_max(lo, flt(rhs.value - 1e-7)) : lo,
-                                    upper ? num_min(hi, flt(rhs.value + 1e-7)) : hi};
+            tightened[{t, axis}] = {lower ? std::max(lo, rhs - 1e-7) : lo,
+                                    upper ? std::min(hi, rhs + 1e-7) : hi};
     }
-    const std::optional<std::array<Num, 2>>& origin = envelopes.origin;
+    const std::optional<std::array<double, 2>>& origin = envelopes.origin;
     for (const InteractionRegion& region : interaction.regions) {
         const MovementPhase phase = region.phase;
         const std::int64_t t = region.tick;
@@ -307,19 +307,19 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
         const SpaceBox& domain = phase == MovementPhase::state ? states[t] : phase_of(envelopes.phases[t], phase);
         const Box& box = region.bounds;
         if (origin) {
-            const Num& radius = envelopes.radii.at(phase == MovementPhase::state || phase == MovementPhase::y ? t : t + 1);
+            double radius = envelopes.radii.at(phase == MovementPhase::state || phase == MovementPhase::y ? t : t + 1);
             double gaps[2];
             for (int k = 0; k < 2; ++k) {
                 const int i = k * 2;
-                const Num c = (*origin)[k];
-                gaps[k] = num_max(num_max(sub(box[i], c), flt(0.)), sub(c, box[i + 3])).value;
+                const double c = (*origin)[k];
+                gaps[k] = std::max(std::max(box[i] - c, 0.), c - box[i + 3]);
             }
             const double gap = std::hypot(gaps[0], gaps[1]);
-            if (gap > radius.value + 1e-7) {
+            if (gap > radius + 1e-7) {
                 ReachVerdict out = ruled_out(ProofReason::interaction_distance_unreachable);
                 out.tick = t;
                 out.phase = phase;
-                out.gap = flt(gap);
+                out.gap = gap;
                 out.travel_upper_bound = radius;
                 return out;
             }
@@ -328,8 +328,8 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
         for (int i = 0; i < 3; ++i) {
             const Axis axis = i == 0 ? Axis::x : i == 1 ? Axis::y : Axis::z;
             const Interval& range = axis_of(domain, axis);
-            const double lo = range[0].value, hi = range[1].value;
-            const double low = box[i].value, high = box[i + 3].value;
+            const double lo = range[0], hi = range[1];
+            const double low = box[i], high = box[i + 3];
             const bool excluded = inside ? (hi <= low || lo >= high) : (hi < low - 1e-7 || lo > high + 1e-7);
             if (excluded) {
                 ReachVerdict out = ruled_out(ProofReason::interaction_region_unreachable);
@@ -337,7 +337,7 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
                 out.phase = phase;
                 out.axis = axis;
                 out.reachable = range;
-                out.required = std::array<Num, 2>{box[i], box[i + 3]};
+                out.required = std::array<double, 2>{box[i], box[i + 3]};
                 return out;
             }
         }

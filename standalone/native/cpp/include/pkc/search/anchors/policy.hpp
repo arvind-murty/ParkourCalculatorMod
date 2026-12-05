@@ -68,7 +68,7 @@ struct TransferStructure {
 
 // The turn a guide must make at an anchor to be a turnaround, and the margin a route takes inside it.
 struct TurnaroundSettings {
-    Num degrees{110.}, spatial_margin{.3};
+    double degrees{110.}, spatial_margin{.3};
 };
 
 // The anchor search's policy (anchor_settings): the anchors it must visit in order, its turnaround settings and how
@@ -82,19 +82,19 @@ struct AnchorPolicy {
     bool observability = true;
 };
 
-using GuidePoint = std::array<Num, 3>;  // x, y, z
+using GuidePoint = std::array<double, 3>;  // x, y, z
 
 // A sharp turn of the guide at an anchor: a route through span S..E is inside the turn once
 // normal . (x, z) - offset + margin >= 0, and then heads on to N.
 struct GuideTurn {
     std::int64_t version = 1, index = 0;
     std::string anchor;
-    GuidePoint s, e, n;
-    Num angle_degrees;
-    std::array<Num, 2> normal;
-    Num offset, margin;
+    GuidePoint s{}, e{}, n{};
+    double angle_degrees{};
+    std::array<double, 2> normal{};
+    double offset{}, margin{};
     std::string units = "blocks";
-    std::vector<std::array<Num, 2>> footprint;
+    std::vector<std::array<double, 2>> footprint;
     std::array<std::int64_t, 2> spans{};
     std::string id;  // "turn:" and the digest of the other fields
 };
@@ -110,7 +110,7 @@ struct EncounterGroup {
 // sharp turns between them.
 // A request's caps on the programs the search admits; an absent cap admits any program.
 struct SearchCaps {
-    std::optional<Num> max_jumps, max_total_run_ticks, max_run_ticks_per_jump;
+    std::optional<double> max_jumps, max_total_run_ticks, max_run_ticks_per_jump;
     // The inputs the first grounded jump may launch on; a program with no jump yet may run through the latest.
     std::optional<std::vector<std::int64_t>> initial_jump_inputs;
 };
@@ -132,7 +132,7 @@ struct GuidePlan {
 // A point's signed distance to one turn's boundary, before and after the turn's margin.
 struct TurnDistance {
     std::string boundary;
-    Num raw_distance, shifted_distance;
+    double raw_distance{}, shifted_distance{};
     bool inside = false;
 };
 
@@ -141,7 +141,7 @@ struct GuideClassification {
     std::int64_t version = 1;
     std::string guide;
     std::int64_t span = 0;
-    std::vector<Num> point;  // x, z
+    std::vector<double> point;  // x, z
     bool is_turnaround = false;
     std::vector<TurnDistance> distances;
 };
@@ -188,7 +188,7 @@ private:
 
 // The anchor guides' point classification and decision and onward objectives.
 // `point` keeps its numbers' kinds in the label.
-GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<Num>& point);
+GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point);
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, double x, double z);
 Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
                              const Objective& fallback);

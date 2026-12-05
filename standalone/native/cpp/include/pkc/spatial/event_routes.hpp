@@ -22,7 +22,7 @@ namespace pkc {
 struct SurfaceGroup {
     std::vector<std::string> components;
     std::vector<NumBox> cover;
-    Num height;
+    double height{};
     std::string id;
     std::vector<std::string> owners;
     std::vector<std::int64_t> solids;
@@ -31,7 +31,7 @@ struct SurfaceGroup {
 // One expanded face of a solid, owned by the last block on the solid.
 struct DomainFeature {
     std::int64_t axis = 0;
-    NumBox bounds;
+    NumBox bounds{};
     std::string id, owner;
     std::int64_t side = 0, solid_index = 0;
 };
@@ -47,7 +47,7 @@ struct RouteGeometry {
 };
 
 struct DomainBody {
-    Num half_width, height;
+    double half_width{}, height{};
 };
 
 enum class EnclosureKind { unknown, complete };
@@ -57,7 +57,7 @@ enum class EpisodeKind { support_visit, named_contact };
 enum class Attachment { unresolved };
 
 struct DomainCoverage {
-    NumBox bounds;
+    NumBox bounds{};
     EnclosureKind enclosure = EnclosureKind::unknown;
     EnclosureKind local = EnclosureKind::complete;
     Attachment outside_attachment = Attachment::unresolved;

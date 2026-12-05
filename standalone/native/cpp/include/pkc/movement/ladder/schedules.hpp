@@ -35,7 +35,7 @@ struct LadderRequest {
     ScalarState initial;
     std::int64_t min_y = 0, max_y = 0;
     std::vector<LadderEntry> entries;
-    std::optional<Num> target_top;
+    std::optional<double> target_top;
     std::vector<LadderExitKind> exit_kinds{LadderExitKind::side, LadderExitKind::top, LadderExitKind::bottom};
     std::optional<std::vector<std::int64_t>> exit_states;
     std::int64_t max_inputs = 40, entry_delay = 5, max_skeletons = 2048, max_mask_work = 200000,

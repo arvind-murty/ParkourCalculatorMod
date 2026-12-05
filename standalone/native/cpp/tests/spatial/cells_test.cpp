@@ -66,10 +66,10 @@ TEST(CellGeometryTests, RandomPointsAndDisjointInteriorsMatchObstacleUnion) {
     test::Random rng(42);
     for (int i = 0; i < 1500; ++i) {
         std::array<double, 3> point;
-        for (int a = 0; a < 3; ++a) point[a] = rng.uniform(bounds[a].value, bounds[a + 3].value);
+        for (int a = 0; a < 3; ++a) point[a] = rng.uniform(bounds[a], bounds[a + 3]);
         const bool occupied = std::any_of(expanded.begin(), expanded.end(), [&](const NumBox& b) {
             for (int a = 0; a < 3; ++a)
-                if (!(b[a].value < point[a] && point[a] < b[a + 3].value)) return false;
+                if (!(b[a] < point[a] && point[a] < b[a + 3])) return false;
             return true;
         });
         EXPECT_EQ(!occupied, !locate(d, point).empty());
@@ -115,7 +115,7 @@ TEST(CellGeometryTests, PartialPortalsAndPhysicalContactProvenance) {
     EXPECT_TRUE(partial);
     for (const ContactPatch& p : d.contacts) {
         EXPECT_EQ(std::to_string(p.solid), p.owner);
-        EXPECT_EQ(p.bounds[p.axis].value, p.bounds[p.axis + 3].value);
+        EXPECT_EQ(p.bounds[p.axis], p.bounds[p.axis + 3]);
     }
 }
 
@@ -128,7 +128,7 @@ TEST(CellGeometryTests, SplitAndReorderedSolidsPreserveFreeSpaceOnFacesAndVolume
     std::array<std::vector<double>, 3> axes;
     for (int i = 0; i < 3; ++i) {
         std::set<double> values{-5, 6, 0, .5, 1, 1.5, 2};
-        for (const NumBox& v : expanded) values.insert({v[i].value, v[i + 3].value});
+        for (const NumBox& v : expanded) values.insert({v[i], v[i + 3]});
         axes[i].assign(values.begin(), values.end());
     }
     for (double x : axes[0])

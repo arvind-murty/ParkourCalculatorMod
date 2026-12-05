@@ -35,8 +35,8 @@ TEST(WorkerBoundTests, MonitorChecksExpressionsInsteadOfSuppliedConstraintVector
     const SX x = SX::sym("x", 2);
     const casadi::Function constraints("original", {x}, {SX::vertcat({x(0), pow(x(0), SX(2)) + x(1)})});
     const casadi::Function decode("yaw", {x}, {x(0)});
-    std::vector<std::vector<Num>> seen;
-    const std::function<bool(const std::vector<Num>&)> on_candidate = [&](const std::vector<Num>& y) {
+    std::vector<std::vector<double>> seen;
+    const std::function<bool(const std::vector<double>&)> on_candidate = [&](const std::vector<double>& y) {
         seen.push_back(y);
         return true;
     };
@@ -52,7 +52,9 @@ TEST(WorkerBoundTests, MonitorChecksExpressionsInsteadOfSuppliedConstraintVector
 TEST(WorkerBoundTests, ConstantObjectiveTieKeepsTheAcceptedPoint) {
     const SX x = SX::sym("x");
     const casadi::Function identity("identity", {x}, {x});
-    const std::function<bool(const std::vector<Num>&)> on_candidate = [](const std::vector<Num>& y) { return y[0].value > .5; };
+    const std::function<bool(const std::vector<double>&)> on_candidate = [](const std::vector<double>& y) {
+        return y[0] > .5;
+    };
     const Monitor monitor(1, identity, identity, {0.}, {1.}, true, on_candidate);
     EXPECT_FALSE(monitor.record(DM(.2), 0.));
     EXPECT_TRUE(monitor.record(DM(.8), 0.));
@@ -80,7 +82,7 @@ void fixed_phase_check(bool stop, bool final_only, bool pure) {
     const Value original = request;
     EXPECT_FALSE(is_truthy(key(to_value(validate(prepared, nums(key(request, "yaw")))), "feasible")));
     std::vector<Value> candidates, phases;
-    const std::function<bool(const std::vector<Num>&)> accept = [&](const std::vector<Num>& yaw) {
+    const std::function<bool(const std::vector<double>&)> accept = [&](const std::vector<double>& yaw) {
         const Value checked = to_value(validate(prepared, yaw));
         if (is_truthy(key(checked, "feasible"))) candidates.push_back(checked);
         return is_truthy(key(checked, "feasible"));
@@ -102,13 +104,13 @@ void fixed_phase_check(bool stop, bool final_only, bool pure) {
     if (stop)
         EXPECT_EQ(std::string("User_Requested_Stop"), result.status);
     else
-        EXPECT_LT(std::fabs(num(key(to_value(validate(prepared, result.yaw)), "objective")).value - .18), 1e-6);
+        EXPECT_LT(std::fabs(num(key(to_value(validate(prepared, result.yaw)), "objective")) - .18), 1e-6);
     ASSERT_FALSE(phases.empty());
     EXPECT_TRUE(is_truthy(key(phases[0], "simpleBoundExtraction")));
     EXPECT_TRUE(json_eq(key(request, "objectiveMode"), key(phases[0], "objectiveMode")));
     const WallReduction reduction = reduce_walls(prepare_problem(request).walls).audit;
     EXPECT_TRUE(json_eq(codec::encode(reduction), key(phases[0], "wallReduction")));
-    EXPECT_LT(num(key(key(phases[0], "wallReduction"), "retained")).value,
+    EXPECT_LT(num(key(key(phases[0], "wallReduction"), "retained")),
               static_cast<double>(items(key(request, "walls")).size()));
     EXPECT_TRUE(json_eq(original, request));  // Values are immutable: passes by construction
 }

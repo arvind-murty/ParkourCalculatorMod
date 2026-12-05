@@ -75,11 +75,11 @@ Coefficients shared(const CoefficientRequest& request) {
         const auto* row = std::find_if(std::begin(kSharedRows), std::end(kSharedRows),
                                        [&](const SharedRow& candidate) { return candidate.key == key; });
         if (row == std::end(kSharedRows)) missing_row(key);
-        out.magnitude.push_back(flt(row->values[0]));
-        out.friction.push_back(flt(row->values[1]));
-        out.base.push_back(flt(row->values[2]));
-        movement.move_forward.push_back(flt(row->values[3]));
-        movement.move_strafe.push_back(flt(row->values[4]));
+        out.magnitude.push_back(row->values[0]);
+        out.friction.push_back(row->values[1]);
+        out.base.push_back(row->values[2]);
+        movement.move_forward.push_back(row->values[3]);
+        movement.move_strafe.push_back(row->values[4]);
         movement.sprinting.push_back(current);
         movement.air_sprinting.push_back(previous);
         previous = current;
@@ -92,8 +92,8 @@ Coefficients shared(const CoefficientRequest& request) {
 Coefficients legacy(const CoefficientRequest& request) {
     check_schedule(request);
     const InputPolicy& inputs = request.inputs;
-    const double forward = inputs.forward.value;
-    if (inputs.strafe.value != 0 || std::abs(forward - kLegacyForward) > kLegacyForwardTolerance)
+    const double forward = inputs.forward;
+    if (inputs.strafe != 0 || std::abs(forward - kLegacyForward) > kLegacyForwardTolerance)
         fail("Legacy coefficients cover forward movement without strafe");
     // legacy_forward_bits: Gson reads a float field as the parsed double cast to float.
     float narrowed = static_cast<float>(forward);
@@ -107,9 +107,9 @@ Coefficients legacy(const CoefficientRequest& request) {
             return candidate.bits == bits && candidate.key == key;
         });
         if (row == std::end(kLegacyRows)) missing_row(key, bits);
-        out.magnitude.push_back(flt(row->values[0]));
-        out.friction.push_back(flt(row->values[1]));
-        out.base.push_back(flt(row->values[2]));
+        out.magnitude.push_back(row->values[0]);
+        out.friction.push_back(row->values[1]);
+        out.base.push_back(row->values[2]);
     }
     out.label = kLegacyModel;
     return out;

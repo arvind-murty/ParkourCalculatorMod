@@ -43,9 +43,9 @@ using test::expect_invalid;
 
 TEST(OptionKeyTests, SignedZeroAndNonpreferredExactTimingsRemainDistinct) {
     auto owner = option_source();
-    const ConstraintRow row{Comparison::greater_equal, ConstraintMode::z, {}, flt(-0.0), {}, {}, {}, {}, 1};
+    const ConstraintRow row{Comparison::greater_equal, ConstraintMode::z, {}, -0.0, {}, {}, {}, {}, 1};
     ConstraintRow positive = row;
-    positive.rhs = flt(0.);
+    positive.rhs = 0.;
     EXPECT_NE(owner->effective_key({row}), owner->effective_key({positive}));
     const std::vector<Value> options = drain(*owner);
     EXPECT_GT(options.size(), 1u);
@@ -178,8 +178,8 @@ std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kN
 // The envelopes with phase 0's X window widened: X [-1000., 1000.] and Y [-inf, inf].
 Envelopes widened(Envelopes envelope) {
     SpaceBox& x = envelope.phases.at(0).x;
-    x.x = {flt(-1000.), flt(1000.)};
-    x.y = {flt(-INFINITY), flt(INFINITY)};
+    x.x = {-1000., 1000.};
+    x.y = {-INFINITY, INFINITY};
     return envelope;
 }
 
@@ -279,10 +279,10 @@ TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenc
 
 TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLaterBoundMutations) {
     Envelopes envelope = context_envelopes();
-    const Box far{flt(1.), flt(50.), flt(0.), flt(2.), flt(51.), flt(1.)};
+    const Box far{1., 50., 0., 2., 51., 1.};
     const std::vector<Interaction> queries{
         {{}, {{0, MovementPhase::x, far, false}}, {}},
-        {{ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::nullopt, flt(100.), 0}}, {}, {}},
+        {{ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::nullopt, 100., 0}}, {}, {}},
         {}};
     const Value before = to_value(envelope);
     auto singly = [&](const Envelopes& e) {

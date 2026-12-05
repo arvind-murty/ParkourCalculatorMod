@@ -24,7 +24,7 @@ enum class ContactCheckReason { earlier_floor, unplanned_stair };
 struct ContactCheck {
     std::int64_t leg = 0, offset = 0;
     Support block;
-    Region region;
+    Region region{};
     ContactCheckReason reason = ContactCheckReason::earlier_floor;
 };
 
@@ -40,7 +40,7 @@ std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t off
 // whether the walk-off leaves diagonally, and the face rows it can leave by.
 struct WalkOffFaces {
     std::vector<std::int64_t> solids;
-    Region region;
+    Region region{};
     bool diagonal = false;
     std::vector<ConstraintRow> options;
 };

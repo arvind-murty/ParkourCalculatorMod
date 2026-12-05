@@ -35,7 +35,7 @@ void check_rectangle(const Value* bounds, const char* shape, const char* bound, 
     if (!bounds || !is_list(*bounds) || items(*bounds).size() != 4) fail(shape);
     const Array& b = items(*bounds);
     for (const auto& v : b) number(v, bound);
-    if (num(b[0]).value >= num(b[1]).value || num(b[2]).value >= num(b[3]).value) fail(empty);
+    if (num(b[0]) >= num(b[1]) || num(b[2]) >= num(b[3])) fail(empty);
 }
 
 Array nulls(std::size_t n) { return Array(n, kNull); }
@@ -44,18 +44,18 @@ Array nulls(std::size_t n) { return Array(n, kNull); }
 
 bool supports(const RouteBlock& block, double x, double z, SupportKind kind) {
     auto overlaps = [&](const Region& b) {
-        return x + kHalfWidth > b[0].value && x - kHalfWidth < b[1].value && z + kHalfWidth > b[2].value &&
-               z - kHalfWidth < b[3].value;
+        return x + kHalfWidth > b[0] && x - kHalfWidth < b[1] && z + kHalfWidth > b[2] &&
+               z - kHalfWidth < b[3];
     };
     if (kind == SupportKind::run && block.standing_bounds) return overlaps(*block.standing_bounds);
-    if (const auto& b = block.center_bounds) return (*b)[0].value < x && x < (*b)[1].value && (*b)[2].value < z && z < (*b)[3].value;
+    if (const auto& b = block.center_bounds) return (*b)[0] < x && x < (*b)[1] && (*b)[2] < z && z < (*b)[3];
     return overlaps(block.bounds.value());
 }
 
 Region center_bounds(const RouteBlock& block, SupportKind kind) {
     auto widened = [](const Region& b) {
-        const Num half = flt(kHalfWidth);
-        return Region{sub(b[0], half), add(b[1], half), sub(b[2], half), add(b[3], half)};
+        const double half = kHalfWidth;
+        return Region{b[0] - half, b[1] + half, b[2] - half, b[3] + half};
     };
     if (kind == SupportKind::run && block.derived_standing_footprint) return *block.derived_standing_footprint;
     if (kind == SupportKind::run && block.standing_bounds) return widened(*block.standing_bounds);
@@ -75,8 +75,8 @@ std::vector<HorizontalContact> merge_contacts(const std::vector<HorizontalContac
     std::map<std::pair<std::int64_t, std::int64_t>, const HorizontalContact*> merged;
     for (const HorizontalContact& c : contacts) {
         auto [found, inserted] = merged.try_emplace({c.state, c.axis}, &c);
-        if (!inserted && (found->second->plane.value != c.plane.value ||
-                          found->second->direction.value != c.direction.value))
+        if (!inserted && (found->second->plane != c.plane ||
+                          found->second->direction != c.direction))
             fail("Conflicting contacts on one input axis");
     }
     std::vector<HorizontalContact> result;
@@ -86,14 +86,14 @@ std::vector<HorizontalContact> merge_contacts(const std::vector<HorizontalContac
 
 std::vector<SceneContact> merge_contacts(const std::vector<SceneContact>& contacts) {
     const auto same_region = [](const Region& a, const Region& b) {
-        return std::equal(a.begin(), a.end(), b.begin(), [](const Num& x, const Num& y) { return x.value == y.value; });
+        return std::equal(a.begin(), a.end(), b.begin(), [](double x, double y) { return x == y; });
     };
     std::map<std::pair<std::int64_t, std::int64_t>, SceneContact> merged;
     for (const SceneContact& c : contacts) {
         auto [found, inserted] = merged.try_emplace({c.state, c.axis}, c);
         if (inserted) continue;
         SceneContact& m = found->second;
-        if (m.plane.value != c.plane.value || m.direction != c.direction || m.step != c.step ||
+        if (m.plane != c.plane || m.direction != c.direction || m.step != c.step ||
             m.movement_case != c.movement_case)
             fail("Conflicting contacts on one input axis");
         for (const Box& box : c.boxes)
@@ -114,9 +114,9 @@ std::vector<SceneContact> merge_contacts(const std::vector<SceneContact>& contac
 void validate_route_start(const Route& route) {
     const auto& position = route.initial.position;
     const RouteBlock& start = route.blocks.at(0);
-    if (std::abs(sub(position[1], start.top).value) > 1e-7)
+    if (std::abs(position[1] - start.top) > 1e-7)
         fail("The initial feet height must equal the start block top");
-    if (!supports(start, position[0].value, position[2].value))
+    if (!supports(start, position[0], position[2]))
         fail("The initial player must overlap the start block");
 }
 
@@ -131,7 +131,7 @@ Route prepare_route(const Value& request) {
     if (const Value* required = get(route, "terminalSupportRequired"); required && !is_bool(*required))
         fail("terminalSupportRequired must be boolean");
     const Value* threshold = get(route, "physicsThreshold");
-    if (number(threshold ? *threshold : real(.005), "physicsThreshold").value < 0)
+    if (number(threshold ? *threshold : real(.005), "physicsThreshold") < 0)
         fail("physicsThreshold must be nonnegative");
     const Value& blocks_value = get_or_null(route, "blocks");
     if (!is_list(blocks_value) || items(blocks_value).size() < 2)
@@ -217,11 +217,11 @@ Route prepare_route(const Value& request) {
     if (!is_object(inputs_value)) fail("Invalid input policy");
     Object inputs = fields(inputs_value);
     for (auto [key, fallback] : {std::pair{"forward", f32(0.98)}, std::pair{"strafe", 0.0}})
-        if (std::abs(number(get_or_insert(inputs, key, real(fallback)), key).value) > 1)
+        if (std::abs(number(get_or_insert(inputs, key, real(fallback)), key)) > 1)
             fail("Movement inputs must be at the scaled moveFlying range");
     for (auto [key, fallback] : {std::pair{"sprint", true}, std::pair{"incomingSprint", false}, std::pair{"force45", false}})
         if (!is_bool(get_or_insert(inputs, key, boolean(fallback)))) fail(std::string(key) + " must be boolean");
-    if (std::abs(num(at(inputs, "forward")).value - f32(0.98)) > 1e-7 || num(at(inputs, "strafe")).value != 0)
+    if (std::abs(num(at(inputs, "forward")) - f32(0.98)) > 1e-7 || num(at(inputs, "strafe")) != 0)
         fail("The first route family uses forward movement without strafe");
     put(route, "inputs", object(std::move(inputs)));
     const Value total = get_or_insert(route, "maxTotalRunTicks", integer_value(40));
@@ -330,14 +330,14 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
     for (auto a : allocation) allocated += a;
     if (allocated > route.max_total_run_ticks) fail("Allocation exceeds the total run-tick limit");
     std::vector<ConstraintRow> walls;
-    const Num clearance = flt(kSolverMargin);
+    const double clearance = kSolverMargin;
     std::set<SupportCheck> checked(supports_at.begin(), supports_at.end());
     for (const auto& [tick, index, kind] : checked) {
         auto bounds = center_bounds(blocks.at(index), kind);
         for (int a = 0; a < 2; ++a) {
             const Axis axis = a == 0 ? Axis::x : Axis::z;
-            Num lower = add(flt(std::nextafter(bounds[2 * a].value, INFINITY)), clearance);
-            Num upper = sub(flt(std::nextafter(bounds[2 * a + 1].value, -INFINITY)), clearance);
+            double lower = std::nextafter(bounds[2 * a], INFINITY) + clearance;
+            double upper = std::nextafter(bounds[2 * a + 1], -INFINITY) - clearance;
             std::string name = std::string(codec::enum_name(kind)) + ":" + std::to_string(index) + ":" +
                                std::string(codec::enum_name(axis));
             walls.push_back(ConstraintRow{Comparison::greater_equal, coordinate_mode(axis), name + ":lo", lower, tick});
@@ -351,19 +351,19 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
         Axis axis;
         std::int64_t direction;
         if (!exit) {
-            Num dx = sub(sub(add(target[0], target[1]), source[0]), source[1]);
-            Num dz = sub(sub(add(target[2], target[3]), source[2]), source[3]);
-            bool along_x = std::abs(dx.value) > std::abs(dz.value);
+            double dx = target[0] + target[1] - source[0] - source[1];
+            double dz = target[2] + target[3] - source[2] - source[3];
+            bool along_x = std::abs(dx) > std::abs(dz);
             axis = along_x ? Axis::x : Axis::z;
-            direction = (along_x ? dx : dz).value >= 0 ? 1 : -1;
+            direction = (along_x ? dx : dz) >= 0 ? 1 : -1;
         } else {
             axis = exit->axis;
             direction = exit->direction;
         }
         int k = axis == Axis::x ? 0 : 2;
-        Num edge = direction > 0 ? source[k + 1] : source[k];
+        double edge = direction > 0 ? source[k + 1] : source[k];
         walls.push_back(ConstraintRow{direction > 0 ? Comparison::greater_equal : Comparison::less_equal, coordinate_mode(axis), "walk_off:" + std::to_string(index),
-                                      add(edge, mul(whole(direction), clearance)), tick});
+                                      edge + static_cast<double>(direction) * clearance, tick});
     }
     for (const PlanEvent& event : events) {
         if (!event.landing) continue;
@@ -374,18 +374,18 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
         Axis axis = entry.axis;
         std::int64_t direction = entry.direction;
         int k = axis == Axis::x ? 0 : 2;
-        Num edge = direction > 0 ? target[k + 1] : target[k];
+        double edge = direction > 0 ? target[k + 1] : target[k];
         std::string outside = "contact_outside:" + std::to_string(leg);
         for (std::int64_t offset = entry.outside_from; offset <= entry.outside_through; ++offset)
             walls.push_back(ConstraintRow{direction > 0 ? Comparison::greater_equal : Comparison::less_equal, coordinate_mode(axis), outside,
-                                          add(edge, mul(whole(direction), clearance)), fire + offset});
+                                          edge + static_cast<double>(direction) * clearance, fire + offset});
         std::int64_t tick = fire + entry.enter;
         supports_at.emplace_back(tick, leg + 1, SupportKind::contact);
         std::string enter = "contact_enter:" + std::to_string(leg);
         for (int a = 0; a < 2; ++a) {
             const ConstraintMode name = a == 0 ? ConstraintMode::x : ConstraintMode::z;
-            walls.push_back(ConstraintRow{Comparison::greater_equal, name, enter, add(target[2 * a], clearance), tick});
-            walls.push_back(ConstraintRow{Comparison::less_equal, name, enter, sub(target[2 * a + 1], clearance), tick});
+            walls.push_back(ConstraintRow{Comparison::greater_equal, name, enter, target[2 * a] + clearance, tick});
+            walls.push_back(ConstraintRow{Comparison::less_equal, name, enter, target[2 * a + 1] - clearance, tick});
         }
     }
     for (const ConstraintRow& row : route.constraints) {
@@ -424,7 +424,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
             if (c.movement_case == MovementCase::normal_step || c.movement_case == MovementCase::slab_boost) {
                 const auto owns = [&](const ContactEvent& e) {
                     if (e.leg != leg || e.role != ContactRole::step || e.offset != c.input ||
-                        e.plane->value != c.plane.value)
+                        *e.plane != c.plane)
                         return false;
                     for (const Box& b : c.boxes)
                         for (const Box& event_box : *e.boxes)
@@ -500,20 +500,20 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
     return plan;
 }
 
-std::vector<Num> initial_guess(const Route& route, const Plan& plan, const Candidate* parent) {
+std::vector<double> initial_guess(const Route& route, const Plan& plan, const Candidate* parent) {
     const std::vector<RouteBlock>& blocks = route.blocks;
-    Num yaw = route.initial.yaw;
+    double yaw = route.initial.yaw;
     const std::int64_t ticks = plan.ticks;
-    std::vector<Num> result(static_cast<std::size_t>(ticks), yaw);
-    const std::vector<Num>* prior = parent ? &parent->yaw : nullptr;
+    std::vector<double> result(static_cast<std::size_t>(ticks), yaw);
+    const std::vector<double>* prior = parent ? &parent->yaw : nullptr;
     if (prior) std::copy_n(prior->begin(), std::min(prior->size(), result.size()), result.begin());
     for (const PlanEvent& event : plan.events) {
         std::int64_t leg = event.leg;
         auto target = center_bounds(blocks.at(leg + 1));
         auto source = center_bounds(blocks.at(leg));
-        double dx = sub(sub(add(target[0], target[1]), source[0]), source[1]).value / 2;
-        double dz = sub(sub(add(target[2], target[3]), source[2]), source[3]).value / 2;
-        Num facing = dx != 0 || dz != 0 ? Num{kRadToDeg * std::atan2(-dx, dz)} : yaw;
+        double dx = (target[0] + target[1] - source[0] - source[1]) / 2;
+        double dz = (target[2] + target[3] - source[2] - source[3]) / 2;
+        double facing = dx != 0 || dz != 0 ? kRadToDeg * std::atan2(-dx, dz) : yaw;
         std::int64_t start = event.landed;
         std::int64_t end = event.landing.value_or(event.jump);
         if (prior) start = std::max<std::int64_t>(start, prior->size());
@@ -522,7 +522,7 @@ std::vector<Num> initial_guess(const Route& route, const Plan& plan, const Candi
     }
     if (route.inputs.force45) {
         for (std::size_t t = 0; t < result.size(); ++t)
-            if ((!prior || t >= prior->size()) && !plan.jump[t]) result[t] = add(result[t], whole(45));
+            if ((!prior || t >= prior->size()) && !plan.jump[t]) result[t] = result[t] + 45.;
     }
     if (!parent)
         if (const auto& warm = route.warm_yaw)

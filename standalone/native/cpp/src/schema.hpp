@@ -15,14 +15,14 @@ inline constexpr double kTolerance = 1e-7;  // the validators' numeric tolerance
 inline constexpr double kSolverMargin = 1e-4;
 inline constexpr double kReplayTolerance = 1e-4;
 
-inline Num check_finite(const std::optional<Num>& value, const std::string& name) {
-    if (!value || !std::isfinite(value->value)) fail(name + " must be a finite number");
+inline double check_finite(const std::optional<double>& value, const std::string& name) {
+    if (!value || !std::isfinite(*value)) fail(name + " must be a finite number");
     return *value;
 }
 
-inline Num number(const Value& value, const std::string& name) {  // a finite number, checked
-    if (auto* integer = std::get_if<std::int64_t>(&value.data)) return {static_cast<double>(*integer)};
-    if (auto* real_value = std::get_if<double>(&value.data)) return check_finite(Num{*real_value}, name);
+inline double number(const Value& value, const std::string& name) {  // a finite number, checked
+    if (auto* integer = std::get_if<std::int64_t>(&value.data)) return static_cast<double>(*integer);
+    if (auto* real_value = std::get_if<double>(&value.data)) return check_finite(*real_value, name);
     fail(name + " must be a finite number");
 }
 
@@ -43,10 +43,10 @@ inline std::int64_t as_int(const Value& value) {  // an integer index
     return *held;
 }
 
-inline Num num(const Value& value) { return number(value, "value"); }
+inline double num(const Value& value) { return number(value, "value"); }
 
-inline std::vector<Num> nums(const Value& values) {
-    std::vector<Num> out;
+inline std::vector<double> nums(const Value& values) {
+    std::vector<double> out;
     out.reserve(items(values).size());
     for (const auto& v : items(values)) out.push_back(num(v));
     return out;

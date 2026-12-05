@@ -14,7 +14,7 @@
 
 namespace pkc {
 
-using SideKey = std::vector<std::tuple<Axis, std::int64_t, Num>>;  // [axis, direction, plane] per bound
+using SideKey = std::vector<std::tuple<Axis, std::int64_t, double>>;  // [axis, direction, plane] per bound
 
 enum class EncounterAxis { x, xz, y, z };
 
@@ -37,10 +37,10 @@ struct EncounterSide {
     SideKey key;
     std::vector<SideBound> bounds;
     std::vector<std::int64_t> owners;
-    std::array<std::optional<Num>, 4> region;
+    std::array<std::optional<double>, 4> region;
     EncounterAxis axis = EncounterAxis::x;  // X, Z, Y, or XZ for a corner
     std::int64_t direction = 0;
-    std::optional<Num> plane;
+    std::optional<double> plane;
 };
 
 // How many switches between consecutive faces stay horizontal, involve the vertical, and in all.

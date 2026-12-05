@@ -51,11 +51,11 @@ Envelopes envelopes(const Value& partial, const Value& y) { return envelopes(mod
 std::unique_ptr<ConstraintVariants> option_source(int n, const Value& state, std::function<void()> check) {
     Model model;
     model.ticks = n;
-    model.position = {flt(-1.), flt(0.)};
-    model.velocity = {flt(0.), flt(0.)};
-    model.magnitude.assign(n, flt(1.));
-    model.friction.assign(n, flt(.9));
-    model.base.assign(n, flt(0.));
+    model.position = {-1., 0.};
+    model.velocity = {0., 0.};
+    model.magnitude.assign(n, 1.);
+    model.friction.assign(n, .9);
+    model.base.assign(n, 0.);
     const Value y = reals(std::vector<double>(n + 1, 1.));
     VariantInputs inputs;
     inputs.solids = codec::from_value<std::vector<Box>>(json("[[0.0, 0.0, -0.2, 1.0, 3.0, 0.2]]"), "solids");

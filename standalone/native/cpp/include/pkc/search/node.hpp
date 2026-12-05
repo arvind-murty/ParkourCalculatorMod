@@ -48,7 +48,7 @@ struct NodeFrame {
     bool minimum_run_pruning = false;
     GuidePlan guide_plan;
     MotionBound motion;
-    Num turnaround_margin;
+    double turnaround_margin{};
     std::vector<std::string> anchors;  // the anchor policy's
     std::string task_block;
     SearchCaps caps;
@@ -127,7 +127,7 @@ struct MinimumRunLog {
     std::int64_t lower = 0, round = 0;
     MinimumRunOutcome outcome = MinimumRunOutcome::kept;
     std::vector<std::optional<std::string>> nodes;
-    std::optional<Num> room, jump;
+    std::optional<double> room, jump;
 };
 
 // A minimum-run search held as an alternative of its decision until the watched nodes' branches die.
@@ -167,9 +167,9 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
 
 // The advantageous candidates from `launch` toward `next_owner`, sorted by key. A null launch is a program on no face.
 std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
-                                                       const std::optional<std::string>& launch, const Num& top,
+                                                       const std::optional<std::string>& launch, double top,
                                                        const std::string& next_owner,
-                                                       const std::vector<MovementType>& types, const Num& threshold);
+                                                       const std::vector<MovementType>& types, double threshold);
 
 // One proposal's outcome, in ordinal order.
 struct ProposalRecord {

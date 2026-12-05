@@ -59,7 +59,7 @@ using test::first_where;
 EpisodeOptions episode_options(std::int64_t max_inputs) {
     EpisodeOptions options;
     options.max_inputs = max_inputs;
-    options.initial_velocity = flt(kRestCarry);
+    options.initial_velocity = kRestCarry;
     return options;
 }
 
@@ -149,7 +149,7 @@ TEST(MovementUnitTests, OpenBottomExitUsesRealFallCapAndNoLanding) {
     EXPECT_TRUE(is_truthy(key(result, "schedules")));
     for (const Value& s : items(key(result, "schedules"))) {
         EXPECT_TRUE(json_eq(integer_value(1), key(s, "ticks")));
-        EXPECT_TRUE(almost_equal(num(last(key(key(s, "trace"), "position"))).value, -.05));
+        EXPECT_TRUE(almost_equal(num(last(key(key(s, "trace"), "position"))), -.05));
         EXPECT_TRUE(json_eq(json("[-0.15]"), key(key(s, "trace"), "movement")));
         EXPECT_TRUE(json_eq(text("airborne"), key(s, "terminal")));
         EXPECT_FALSE(any_of(key(key(s, "trace"), "onGround")));

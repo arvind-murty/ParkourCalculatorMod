@@ -54,7 +54,7 @@ Value replaced(const Value& root, const std::vector<std::string>& path, const Va
 Value head(const Value& list, std::size_t n);  // the first n items
 Value every_other(const Value& vector3);       // [x, z] of [x, y, z]
 // expanded_face of a fixture box as a fixture region.
-Value face_region(const Array& box, int axis, const Num& clearance);
+Value face_region(const Array& box, int axis, double clearance);
 // The first item that matches, failing when none does.
 const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match);
 bool any_of(const Value& list);                      // any item is truthy

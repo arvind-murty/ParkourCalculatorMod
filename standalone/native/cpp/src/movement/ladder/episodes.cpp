@@ -19,7 +19,7 @@ bool horizontal_contact_at(const std::vector<ContactEvent>& contacts, std::int64
 
 }  // namespace
 
-std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, const std::optional<Num>& target_top,
+std::optional<LadderComposition> compose_ladder_episodes(double source_top, const std::optional<double>& target_top,
                                                          const std::vector<LadderEpisode>& episodes,
                                                          const EpisodeOptions& options) {
     std::int64_t max_inputs = check_range(options.max_inputs, "maximum inputs", 1, 200);
@@ -61,16 +61,16 @@ std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, 
     }
     std::vector<bool> sneak = options.sneak.value_or(std::vector<bool>{});
     sneak.resize(size, false);
-    const Num velocity = options.initial_velocity.value_or(flt(-kGravity * kYDrag));
+    const double velocity = options.initial_velocity.value_or(-kGravity * kYDrag);
     const ScalarState initial{options.initial_ground, source_top, false, velocity};
-    std::vector<std::optional<Num>> jump(size);
-    if (options.jump_at_start && !jump.empty()) jump[0] = flt(f32(.42));
+    std::vector<std::optional<double>> jump(size);
+    if (options.jump_at_start && !jump.empty()) jump[0] = f32(.42);
     TraceOptions preview_options;
     preview_options.target_top = target_top;
     preview_options.min_landing_state = last_exit;
     preview_options.stop_on_landing = true;
     const Trace preview =
-        trace_ladder_schedule(initial, ladder, sneak, flags, jump, vertical, flt(.005), preview_options);
+        trace_ladder_schedule(initial, ladder, sneak, flags, jump, vertical, .005, preview_options);
     const TraceStatus expected = target_top ? TraceStatus::landed : TraceStatus::simulated;
     if (preview.status != expected) return std::nullopt;
     const auto preview_ticks = static_cast<std::size_t>(preview.ticks);
@@ -100,7 +100,7 @@ std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, 
     TraceOptions landing;
     landing.stop_on_landing = true;
     Trace trace = trace_ladder_schedule(initial, profile->ladder_ticks, profile->sneak, hits,
-                                        jump_impulses(profile->jump), profile->contacts, flt(.005), landing);
+                                        jump_impulses(profile->jump), profile->contacts, .005, landing);
     std::vector<LadderEvent> events;
     for (const auto& [episode, local] : templates) {
         const std::int64_t e = episode->entry_state, x = episode->exit_state;
@@ -109,11 +109,11 @@ std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, 
         const double min_y = static_cast<double>(episode->column.min_y);
         const double max_y = static_cast<double>(episode->column.max_y);
         for (std::size_t t = 0; t < std::min(trace.position.size(), inside.size()); ++t) {
-            const double y = trace.position[t].value;
+            const double y = trace.position[t];
             if (inside[t] && !(min_y <= y && y < max_y)) return std::nullopt;
         }
         const LadderExitKind kind = episode->exit_kind.value_or(LadderExitKind::side);
-        if (!exit_matches(kind, trace.position.at(static_cast<std::size_t>(x)).value, min_y, max_y))
+        if (!exit_matches(kind, trace.position.at(static_cast<std::size_t>(x)), min_y, max_y))
             return std::nullopt;
         LadderSchedule s;
         s.ticks = n;

@@ -30,7 +30,7 @@ struct SceneCheckRequest {
 
 // A clip the replay hit: the solid's box and the axis it blocked.
 struct SceneClip {
-    Box box;
+    Box box{};
     std::int64_t axis = 0;
 };
 
@@ -49,10 +49,10 @@ struct SceneCheck {
     std::optional<std::int64_t> tick, ticks;
     std::optional<SceneCheckReason> reason;
     std::optional<std::string> message;
-    std::optional<Num> position_error;
+    std::optional<double> position_error;
     std::optional<bool> contact_mismatch, occupancy_mismatch;
-    std::optional<Num> velocity_error;
-    std::optional<std::array<Num, 3>> actual_position;
+    std::optional<double> velocity_error;
+    std::optional<std::array<double, 3>> actual_position;
     std::optional<std::vector<SceneClip>> clips;
     std::optional<std::int64_t> solid_index, axis;
 };

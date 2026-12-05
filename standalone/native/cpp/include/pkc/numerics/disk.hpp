@@ -22,7 +22,7 @@
 namespace pkc {
 
 // A disk content row: (X or Z, state, the other state of a difference row or null, PLUS or MINUS, cmp, rhs).
-using DiskRow = std::tuple<ConstraintMode, std::int64_t, std::optional<std::int64_t>, RowOperation, Comparison, Num>;
+using DiskRow = std::tuple<ConstraintMode, std::int64_t, std::optional<std::int64_t>, RowOperation, Comparison, double>;
 
 // A content's objective at `tick`: an axis and sense, or a custom yaw (MOTION: the move into the tick); an objective
 // value's missing fields are null.
@@ -30,7 +30,7 @@ struct DiskObjective {
     std::int64_t tick = 0;
     std::optional<Axis> axis;
     std::optional<ObjectiveSense> sense;
-    std::optional<Num> custom_yaw;
+    std::optional<double> custom_yaw;
     std::optional<NumericalObjectiveKind> type;
 };
 
@@ -39,12 +39,12 @@ inline constexpr std::int64_t kModelVersion = 1;  // the disk content's model ve
 // A model's canonical disk content: what the relaxation solves and its decided cache keys on.
 struct DiskSpec {
     std::int64_t ticks = 0;
-    std::array<Num, 2> position, velocity;
-    std::vector<Num> magnitude, friction;
+    std::array<double, 2> position{}, velocity{};
+    std::vector<double> magnitude, friction;
     std::int64_t version = kModelVersion;
     std::vector<DiskRow> rows;  // sorted, without repeats
     std::vector<HorizontalContact> contacts;
-    std::optional<std::array<std::array<Num, 2>, 4>> initial_intervals;
+    std::optional<std::array<std::array<double, 2>, 4>> initial_intervals;
     std::optional<DiskObjective> objective;
 };
 
@@ -70,7 +70,7 @@ struct DiskLevel {
 };
 
 using Controls = std::vector<std::array<double, 2>>;
-Controls controls_of(const std::vector<std::array<Num, 2>>& points);
+Controls controls_of(const std::vector<std::array<double, 2>>& points);
 
 // The relaxation's verdict on a content: Clarabel's status and the outcome ('feasible', 'limit' or 'infeasible'),
 // a feasible point's controls and objective, the iterations and timings or an exception's message, and whether a
@@ -78,10 +78,10 @@ Controls controls_of(const std::vector<std::array<Num, 2>>& points);
 struct DiskDecision {
     std::string status;
     DiskOutcome outcome = DiskOutcome::infeasible;
-    std::optional<std::vector<std::array<Num, 2>>> controls;
-    std::optional<Num> objective;
+    std::optional<std::vector<std::array<double, 2>>> controls;
+    std::optional<double> objective;
     std::int64_t iterations = 0;
-    std::optional<Num> solve_seconds, assembly_seconds, setup_seconds;
+    std::optional<double> solve_seconds, assembly_seconds, setup_seconds;
     std::optional<std::string> message;
     std::optional<bool> retried, cached;
 };
@@ -174,7 +174,7 @@ struct DiskDeficits {
 };
 DiskDeficits disk_deficits(const Model& model, const Controls& controls);
 
-std::vector<Num> ipopt_seed(const std::vector<Num>& yaw);
+std::vector<double> ipopt_seed(const std::vector<double>& yaw);
 // The ticks whose shortfall raises the alarm (`fraction` is RelaxedServices::alarm_fraction).
 std::vector<std::int64_t> alarm_ticks(const Model& model, const std::vector<double>& shortfall, double fraction);
 

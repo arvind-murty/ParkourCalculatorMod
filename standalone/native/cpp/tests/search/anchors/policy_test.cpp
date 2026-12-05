@@ -54,7 +54,7 @@ const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
 using test::with_field;
 
 Box box_of(const Value& row) {
-    Box out;
+    Box out{};
     for (std::size_t a = 0; a < 6; ++a) out[a] = num(items(row).at(a));
     return out;
 }
@@ -99,13 +99,13 @@ Program history(const Scene& s, const std::vector<std::string>& names) {
     p.initial.on_ground = ground ? std::get<bool>(ground->data) : true;
     const Value* hit = get(initial, "previousHorizontalCollision");
     p.initial.previous_horizontal_collision = hit ? std::get<bool>(hit->data) : false;
-    p.threshold = flt(0.);
+    p.threshold = 0.;
     p.terminal = ProgramTerminal::open;
     const std::size_t n = names.size();
     Profile& f = p.profile;
     f.duration = static_cast<std::int64_t>(n);
-    f.position.assign(n + 1, flt(1.));
-    f.velocity.assign(n + 1, flt(0.));
+    f.position.assign(n + 1, 1.);
+    f.velocity.assign(n + 1, 0.);
     f.grounded.assign(n + 1, true);
     f.jump.assign(n, true);
     f.sneak.assign(n, false);
@@ -385,7 +385,7 @@ TEST(AnchorPolicyTests, UniqueAnchorsAndExplicitPolicyValidation) {
 // The objective of moving from `point` toward `target` in the XZ plane.
 Value aim(const Value& point, const Value& target) {
     const Array &p = items(point), &t = items(target);
-    return to_value(direction_objective(num(t[0]).value - num(p[0]).value, num(t[2]).value - num(p[2]).value));
+    return to_value(direction_objective(num(t[0]) - num(p[0]), num(t[2]) - num(p[2])));
 }
 
 TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
@@ -402,8 +402,8 @@ TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
     const Value objective = to_value(onward_objective(plan, 0, s.objective));
     ASSERT_EQ(3u, points.size());
     const Array &e = items(points.at(1)), &n = items(points.at(2));
-    const double expected = std::atan2(-(num(n[0]).value - num(e[0]).value), num(n[2]).value - num(e[2]).value) * (180.0 / M_PI);
-    EXPECT_NEAR(expected, num(key(objective, "customYaw")).value, 5e-8);  // equal to 7 decimal places
+    const double expected = std::atan2(-(num(n[0]) - num(e[0])), num(n[2]) - num(e[2])) * (180.0 / M_PI);
+    EXPECT_NEAR(expected, num(key(objective, "customYaw")), 5e-8);  // equal to 7 decimal places
     EXPECT_NO_THROW(dumps(guides, false, false));  // no NaN or infinity
 }
 
@@ -436,26 +436,26 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
     // Turnaround membership reads the end point's X and Z, never its height.
     GuidePlan g;
     g.id = "g";
-    g.points = {{whole(0), whole(0), whole(0)}, {whole(5), whole(0), whole(0)}, {whole(10), whole(0), whole(0)},
-                {whole(0), whole(0), whole(10)}};
+    g.points = {{0., 0., 0.}, {5., 0., 0.}, {10., 0., 0.},
+                {0., 0., 10.}};
     GuideTurn t;
     t.id = "t";
     t.index = 2;
     t.spans = {1, 2};
-    t.normal = {flt(0.), flt(1.)};
-    t.offset = flt(0.);
-    t.margin = flt(.3);
+    t.normal = {0., 1.};
+    t.offset = 0.;
+    t.margin = .3;
     g.turns = {t};
     EXPECT_TRUE(json_eq(aim(json("[3, 5, -1]"), json("[10, 0, 0]")),
-                        to_value(decision_objective(g, 1, GuidePoint{whole(3), whole(5), whole(-1)}, s.objective))));
+                        to_value(decision_objective(g, 1, GuidePoint{3., 5., -1.}, s.objective))));
     EXPECT_TRUE(json_eq(aim(json("[3, -5, 1]"), json("[0, 0, 10]")),
-                        to_value(decision_objective(g, 1, GuidePoint{whole(3), whole(-5), whole(1)}, s.objective))));
+                        to_value(decision_objective(g, 1, GuidePoint{3., -5., 1.}, s.objective))));
 }
 
 TEST(AnchorPolicyTests, NearestPreservesDisconnectedCoverAndStableTies) {
-    const std::vector<NumBox> boxes{{whole(0), whole(1), whole(0), whole(1), whole(1), whole(1)},
-                                    {whole(3), whole(1), whole(0), whole(4), whole(1), whole(1)}};
-    const GuidePoint point{whole(2), whole(1), flt(.5)};
+    const std::vector<NumBox> boxes{{0., 1., 0., 1., 1., 1.},
+                                    {3., 1., 0., 4., 1., 1.}};
+    const GuidePoint point{2., 1., .5};
     EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), codec::encode(nearest(boxes, point))));
     EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), codec::encode(nearest({boxes.rbegin(), boxes.rend()}, point))));
 }
@@ -469,9 +469,9 @@ TEST(AnchorPolicyTests, AxisAndDiagonalBinaryEdgeEqualityScopeAndReflection) {
         GuideTurn t;
         t.id = "t";
         t.spans = {0, 1};
-        t.normal = {flt(normal[0]), flt(normal[1])};
-        t.offset = flt(0.);
-        t.margin = flt(.3);
+        t.normal = {normal[0], normal[1]};
+        t.offset = 0.;
+        t.margin = .3;
         g.turns = {t};
         for (const auto& [distance, expected] :
              std::vector<std::pair<double, bool>>{{-.31, false}, {-.3, true}, {-.29, true}, {1., true}}) {
@@ -498,30 +498,30 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     GuideTurn t;
     t.id = "t";
     t.spans = {0, 1};
-    t.normal = {flt(1.), flt(0.)};
-    t.offset = flt(0.);
-    t.margin = flt(.3);
+    t.normal = {1., 0.};
+    t.offset = 0.;
+    t.margin = .3;
     g.turns = {t};
     const Scene s = scene();
     Program p = history(s, {"mid"});
     p.notes.decision_node = std::optional<std::string>{"n"};
-    p.notes.decision_point = {flt(-.4), flt(0.)};
+    p.notes.decision_point = {-.4, 0.};
     Observations observations;  // enabled by default
     observations.enabled = true;
     for (int i = 0; i < 2; ++i)
-        observe(observations, g, p, 0, 0, "m", NodeStatus::feasible, flt(0.), ObservationKind::node, std::nullopt,
+        observe(observations, g, p, 0, 0, "m", NodeStatus::feasible, 0., ObservationKind::node, std::nullopt,
                 QueryService{});
     EXPECT_EQ(1u, observations.decisions.items.size());
     EXPECT_EQ(1u, observations.decisions.find("n")->queries.size());
     const Value before = to_value(p);
-    replay(observations, g, "n", 0, {flt(1.), flt(0.)}, "later");
+    replay(observations, g, "n", 0, {1., 0.}, "later");
     const TurnsSummary turns = turns_summary(observations);
     ASSERT_NE(nullptr, turns.find("0"));
     EXPECT_EQ(1, turns.find("0")->replay_flips);
     EXPECT_TRUE(json_eq(before, to_value(p)));
     EXPECT_EQ(ComparisonMode::ordinary, observations.decisions.find("n")->mode);
     Observations disabled;
-    observe(disabled, g, p, 0, 0, "m", NodeStatus::feasible, flt(0.), ObservationKind::node, std::nullopt,
+    observe(disabled, g, p, 0, 0, "m", NodeStatus::feasible, 0., ObservationKind::node, std::nullopt,
             QueryService{});
     EXPECT_TRUE(disabled.decisions.items.empty());
     EXPECT_NO_THROW(dumps(observations_value(observations), false, false));
@@ -630,7 +630,7 @@ TEST(AnchorPolicyTests, FeetCasesCannotTouchADepartedOwnerButCeilingsCan) {
     const Scene s = scene();
     const AnchorScene a(s);
     Program p = history(s, {"start", "mid"});
-    p.profile.position[2] = flt(2.);
+    p.profile.position[2] = 2.;
     p.profile.case_events = {case_event(1, MovementType::stepping, MovementCase::blip_up, {solid(s, "start")})};
     EXPECT_EQ(std::optional<AnchorFilterReason>(AnchorFilterReason::departed_owner_return), a.audit(p, {"mid"}).reason);
     p.profile.case_events = {case_event(0, MovementType::stepping, MovementCase::blip_up, {solid(s, "start")})};
@@ -648,7 +648,7 @@ TEST(AnchorPolicyTests, ABlipLandingOnOneOwnerAndSteppingOntoAnotherIsNotAReturn
     const AnchorScene a(s);
     Program p = history(s, {"start", "start"});
     p.profile.contact_events.resize(1);
-    p.profile.position[2] = flt(2.);
+    p.profile.position[2] = 2.;
     CaseEvent e = case_event(1, MovementType::stepping, MovementCase::blip, {solid(s, "mid")});
     e.lower_boxes = std::vector<Box>{solid(s, "optional")};
     p.profile.case_events = {e};
@@ -728,8 +728,8 @@ TEST(AnchorPolicyTests, AMergedPairGivesOneAdvantageousEntryAndOneTargetKey) {
     const AnchorScene a(s);
     Array keys;
     for (const AdvantageousEntry& e :
-         advantageous_candidates(gate, a, std::string("start"), flt(1.), "goal",
-                                  {MovementType::normal, MovementType::stepping}, flt(0.))) {
+         advantageous_candidates(gate, a, std::string("start"), 1., "goal",
+                                  {MovementType::normal, MovementType::stepping}, 0.)) {
         if (e.key.name != "A+B" && e.key.name != "goal") keys.push_back(json(as_text(codec::encode(e.key))));
     }
     EXPECT_TRUE(json_eq(json(R"([["corner_jump_cancel", "P+Q"], ["landing", "C+D"], ["slab_boost", "P+Q"], ["step", "P+Q"]])"),
@@ -832,7 +832,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.max_inputs = 40;
-        c.threshold = flt(0.);
+        c.threshold = 0.;
         c.scene = std::make_shared<const GenerationScene>(s);  // no gate
         std::vector<MovementChoice> out;
         for (const auto& kind : kinds)
@@ -874,7 +874,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
         InteractionGate gate(s);
         std::map<EntryKey, Value> out;
         for (const AdvantageousEntry& e :
-             advantageous_candidates(gate, AnchorScene(s), std::string("start"), flt(2.), "goal", kinds, flt(0.)))
+             advantageous_candidates(gate, AnchorScene(s), std::string("start"), 2., "goal", kinds, 0.))
             out[e.key] = codec::encode(e);  // the last entry of a key wins
         return out;
     };
@@ -1059,13 +1059,13 @@ TEST(AnchorPolicyTests, ALegWithin225DegreesOfAnAxisIsThatAxisAndOtherwiseItsDia
 
 TEST(AnchorPolicyTests, AJumpBackOntoItsFaceFitsWhenTheRoomAheadExceedsMostOfItsNaturalJump) {
     const double deg = M_PI / 180.0;
-    std::vector<Num> sprint_m{flt(.3274)}, sprint_f{flt(.546)};
+    std::vector<double> sprint_m{.3274}, sprint_f{.546};
     for (int i = 0; i < 11; ++i) {
-        sprint_m.push_back(flt(.026));
-        sprint_f.push_back(flt(.91));
+        sprint_m.push_back(.026);
+        sprint_f.push_back(.91);
     }
     struct Schedule {
-        std::vector<Num> magnitudes, frictions;
+        std::vector<double> magnitudes, frictions;
     };
     const Schedule sprint{sprint_m, sprint_f};
     auto fit = [](const Value& point, const Value& velocity, std::array<double, 2> leg, const Value& regions,

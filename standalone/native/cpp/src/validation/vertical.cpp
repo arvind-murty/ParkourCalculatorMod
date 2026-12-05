@@ -14,13 +14,13 @@ namespace pkc {
 namespace {
 
 // Whether values[first, end) (clamped) equals `expected` value by value.
-bool slice_equals(const std::vector<Num>& values, std::int64_t first, std::int64_t end,
-                  const std::vector<Num>& expected) {
+bool slice_equals(const std::vector<double>& values, std::int64_t first, std::int64_t end,
+                  const std::vector<double>& expected) {
     const auto size = static_cast<std::int64_t>(values.size());
     first = std::min(std::max(first, std::int64_t{0}), size);
     end = std::min(std::max(end, first), size);
     return std::equal(values.begin() + first, values.begin() + end, expected.begin(), expected.end(),
-                      [](const Num& a, const Num& b) { return a.value == b.value; });
+                      [](double a, double b) { return a == b; });
 }
 
 }  // namespace
@@ -50,8 +50,8 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
     vertical.profile = "minecraft-1.8.9";
     vertical.position = route.initial.position[1];
     vertical.velocity = route.initial.velocity[1];
-    vertical.threshold = route.physics_threshold.value_or(Num{.005});
-    for (bool j : plan.jump) vertical.jump_velocity.push_back({j ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt});
+    vertical.threshold = route.physics_threshold.value_or(.005);
+    for (bool j : plan.jump) vertical.jump_velocity.push_back(j ? std::optional<double>(kJumpVelocity) : std::nullopt);
     vertical.sneak = plan.sneak.value_or(std::vector<bool>(n, false));
     vertical.contacts = std::move(merged);
     std::set<std::int64_t> hit_states;
@@ -59,14 +59,14 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
     const auto ticks = static_cast<std::size_t>(n);
     Problem problem;
     problem.ticks = n;
-    problem.position = problem.velocity = {whole(0), whole(0)};
-    problem.magnitude = std::vector<Num>(ticks, flt(.1));
-    problem.friction = problem.base = problem.yaw = std::vector<Num>(ticks, whole(0));
+    problem.position = problem.velocity = {0., 0.};
+    problem.magnitude = std::vector<double>(ticks, .1);
+    problem.friction = problem.base = problem.yaw = std::vector<double>(ticks, 0.);
     double x = 0.;
     for (std::int64_t t = 0; t < n; ++t) {
         const bool hit = hit_states.count(t + 1);
         x += hit ? .05 : .1;
-        if (hit) problem.contacts.push_back({t + 1, 0, flt(x), whole(1)});
+        if (hit) problem.contacts.push_back({t + 1, 0, x, 1.});
     }
     problem.ladder_ticks = plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
     problem.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt, n, NumericalObjectiveKind::position, {}};
@@ -80,7 +80,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
         terminal_ground = last_profile.grounded.back();
     }
     bool matched = true;
-    std::vector<Num> y = checked.y.value(), vy = checked.vy.value();
+    std::vector<double> y = checked.y.value(), vy = checked.vy.value();
     std::vector<bool> on_ground = checked.on_ground.value();
     for (std::size_t i = 0; i < pairs; ++i) {
         const PlanEvent& event = events[i];

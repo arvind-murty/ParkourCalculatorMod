@@ -31,7 +31,7 @@ using test::box_of;
 
 Value expanded(const Value& solid) {
     Array out;
-    for (const Num& v : expanded_box(box_of(solid))) out.push_back(value(v));
+    for (double v : expanded_box(box_of(solid))) out.push_back(value(v));
     return array(out);
 }
 
@@ -47,7 +47,7 @@ Ids active(const SceneGeometry& geometry, const Ids& members, double y_lo, doubl
     Ids out;
     for (std::size_t k = 0; k < members.size(); ++k) {
         const NumBox& b = geometry.boxes().at(static_cast<std::size_t>(members[k]));
-        if (b[1].value < y_hi && y_lo < b[4].value) out.push_back(static_cast<std::int64_t>(k));
+        if (b[1] < y_hi && y_lo < b[4]) out.push_back(static_cast<std::int64_t>(k));
     }
     return out;
 }
@@ -132,11 +132,11 @@ std::vector<std::pair<Value, Value>> by_bounds(const Value& rows) {
 }
 
 bool interior(const NumBox& box, double x, double z) {
-    return box[0].value < x && x < box[3].value && box[2].value < z && z < box[5].value;
+    return box[0] < x && x < box[3] && box[2] < z && z < box[5];
 }
 
 bool within(const Rect& region, double x, double z) {
-    return region[0].value <= x && x <= region[2].value && region[1].value <= z && z <= region[3].value;
+    return region[0] <= x && x <= region[2] && region[1] <= z && z <= region[3];
 }
 
 TEST(ClusterTests, Real11FlushBlocksFormOneClusterWithSharedSides) {
@@ -183,10 +183,10 @@ TEST(ClusterTests, RingEnclosesOneBoundedPocket) {
     for (const Value& b : items(ring_value)) ring.push_back(box_of(b));
     const std::vector<Rect> rects = free_rectangles(ring);
     EXPECT_TRUE(std::any_of(rects.begin(), rects.end(), [](const Rect& r) {
-        return r[0].value == 1 && r[1].value == 1 && r[2].value == 2 && r[3].value == 2;
+        return r[0] == 1 && r[1] == 1 && r[2] == 2 && r[3] == 2;
     }));
     EXPECT_EQ(1, std::count_if(rects.begin(), rects.end(), [](const Rect& r) {
-                  return std::all_of(r.begin(), r.end(), [](const Num& v) { return std::isfinite(v.value); });
+                  return std::all_of(r.begin(), r.end(), [](double v) { return std::isfinite(v); });
               }));
 }
 
@@ -205,7 +205,7 @@ TEST(ClusterTests, OutOfScopeSolidsAreIgnored) {
 TEST(ClusterTests, RandomUnionsAreCoveredExactlyByMaximalSides) {
     test::Random rng(7);
     auto overlaps = [](const NumBox& b, const std::array<double, 4>& r) {
-        return b[0].value < r[2] && r[0] < b[3].value && b[2].value < r[3] && r[1] < b[5].value;
+        return b[0] < r[2] && r[0] < b[3] && b[2] < r[3] && r[1] < b[5];
     };
     for (int iteration = 0; iteration < 60; ++iteration) {
         std::vector<NumBox> boxes;
@@ -215,7 +215,7 @@ TEST(ClusterTests, RandomUnionsAreCoveredExactlyByMaximalSides) {
             const double z = static_cast<double>(rng.randint(0, 6)) / 2;
             const double dx = static_cast<double>(rng.randint(1, 4)) / 2;
             const double dz = static_cast<double>(rng.randint(1, 4)) / 2;
-            boxes.push_back({flt(x), whole(0), flt(z), flt(x + dx), whole(1), flt(z + dz)});
+            boxes.push_back({x, 0., z, x + dx, 1., z + dz});
         }
         const std::vector<Rect> rects = free_rectangles(boxes);
         for (int i = 0; i < 300; ++i) {
@@ -226,7 +226,7 @@ TEST(ClusterTests, RandomUnionsAreCoveredExactlyByMaximalSides) {
                 << "iteration " << iteration << " point " << x << ", " << z;
         }
         for (const Rect& rect : rects) {
-            const std::array<double, 4> r{rect[0].value, rect[1].value, rect[2].value, rect[3].value};
+            const std::array<double, 4> r{rect[0], rect[1], rect[2], rect[3]};
             EXPECT_FALSE(std::any_of(boxes.begin(), boxes.end(), [&](const NumBox& b) { return overlaps(b, r); }))
                 << "iteration " << iteration;
             for (const auto& [i, step] : std::vector<std::pair<int, double>>{{0, -1e-6}, {1, -1e-6}, {2, 1e-6}, {3, 1e-6}}) {
@@ -273,8 +273,8 @@ TEST(ClusterTests, ClustersMatchThePairwiseDefinitionWithNearGaps) {
                              &bb = boxes.at(static_cast<std::size_t>(indices[b]));
                 bool near = true;
                 for (int axis = 0; axis < 3; ++axis)
-                    near = near && std::max(ba[axis].value, bb[axis].value) -
-                                           std::min(ba[axis + 3].value, bb[axis + 3].value) < .006;
+                    near = near && std::max(ba[axis], bb[axis]) -
+                                           std::min(ba[axis + 3], bb[axis + 3]) < .006;
                 if (near) parent[root(indices[b])] = root(indices[a]);
             }
         std::vector<std::int64_t> roots;
@@ -326,7 +326,7 @@ TEST(ClusterTests, NearMatchesAScanOnCellBordersAndLongBoxes) {
             Ids expected;
             for (std::size_t j = 0; j < geometry.boxes().size(); ++j) {
                 const NumBox& b = geometry.boxes()[j];
-                if (b[0].value <= x1 && x0 <= b[3].value && b[2].value <= z1 && z0 <= b[5].value)
+                if (b[0] <= x1 && x0 <= b[3] && b[2] <= z1 && z0 <= b[5])
                     expected.push_back(static_cast<std::int64_t>(j));
             }
             EXPECT_EQ(expected, geometry.near(x0, z0, x1, z1)) << canonical_json(array(solids));

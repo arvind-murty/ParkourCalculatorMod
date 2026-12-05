@@ -35,14 +35,14 @@ const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 Region center_bounds(const Support& support) {
     const Region& b = support.bounds;
-    const Num half = flt(kHalfWidth);
-    return {sub(b[0], half), add(b[1], half), sub(b[2], half), add(b[3], half)};
+    const double half = kHalfWidth;
+    return {b[0] - half, b[1] + half, b[2] - half, b[3] + half};
 }
 
 bool supports(const Support& support, double x, double z) {
     const Region& b = support.bounds;
-    return x + kHalfWidth > b[0].value && x - kHalfWidth < b[1].value && z + kHalfWidth > b[2].value &&
-           z - kHalfWidth < b[3].value;
+    return x + kHalfWidth > b[0] && x - kHalfWidth < b[1] && z + kHalfWidth > b[2] &&
+           z - kHalfWidth < b[3];
 }
 
 }  // namespace pkc

@@ -18,9 +18,9 @@ using Cell = std::array<std::int64_t, 3>;
 
 Cell cell(const Value& state) {
     const Array& pos = items(at(fields(state), "pos"));
-    return {static_cast<std::int64_t>(std::floor(num(pos[0]).value)),
-            static_cast<std::int64_t>(std::floor(num(pos[1]).value)),
-            static_cast<std::int64_t>(std::floor(num(pos[2]).value))};
+    return {static_cast<std::int64_t>(std::floor(num(pos[0]))),
+            static_cast<std::int64_t>(std::floor(num(pos[1]))),
+            static_cast<std::int64_t>(std::floor(num(pos[2])))};
 }
 
 bool flag(const Object& state, std::string_view key) {  // false when absent, else checked to be a bool
@@ -85,14 +85,14 @@ Problem attach_capture(const Value& request, const Value& capture, std::optional
     const Array& velocity = items(at(result, "velocity"));
     for (std::size_t axis = 0; axis < 2; ++axis) {
         const std::size_t source_axis = axis ? 2 : 0;
-        if (std::fabs(num(position[axis]).value - num(component(initial, "pos", source_axis)).value) > kTolerance ||
-            std::fabs(num(velocity[axis]).value - num(component(initial, "vel", source_axis)).value) > kTolerance)
+        if (std::fabs(num(position[axis]) - num(component(initial, "pos", source_axis))) > kTolerance ||
+            std::fabs(num(velocity[axis]) - num(component(initial, "vel", source_axis))) > kTolerance)
             fail("Capture and compiled initial position/velocity disagree");
     }
     std::set<Cell> cells;
     for (std::int64_t t = 0; t < count(states); ++t) {
         if (is_truthy(get_or_null(fields(states[t]), "wallCollision")) &&
-            std::fabs(num(component(states[t], "vel", 1)).value - kClimbCarry) <= 1e-9) {
+            std::fabs(num(component(states[t], "vel", 1)) - kClimbCarry) <= 1e-9) {
             cells.insert(cell(states[t]));
         }
     }
@@ -154,16 +154,16 @@ Problem attach_capture(const Value& request, const Value& capture, std::optional
         sneak.push_back(boolean(contains(keys, text("SNEAK"))));
         put(config, "jumpVelocity", array(jumps));
         put(config, "sneak", array(sneak));
-        const std::optional<Num> impulse =
-            is_null(jumps.back()) ? std::optional<Num>{} : std::optional<Num>{num(jumps.back())};
+        const std::optional<double> impulse =
+            is_null(jumps.back()) ? std::optional<double>{} : std::optional<double>{num(jumps.back())};
         const double raw = vertical_move(num(at(config, "threshold")), impulse, is_truthy(sneak.back()),
                                          num(component(states[start + t], "vel", 1)), ladder[t])
-                               .value;
-        const double actual = num(component(states[start + t + 1], "pos", 1)).value -
-                              num(component(states[start + t], "pos", 1)).value;
+                               ;
+        const double actual = num(component(states[start + t + 1], "pos", 1)) -
+                              num(component(states[start + t], "pos", 1));
         if (std::fabs(raw - actual) > kTolerance) {
-            const Num reset = vertical_carry(flt(0.), ladder[t + 1], flag(after, "wallCollision"));
-            if (std::fabs(num(component(states[start + t + 1], "vel", 1)).value - reset.value) > kTolerance)
+            const double reset = vertical_carry(0., ladder[t + 1], flag(after, "wallCollision"));
+            if (std::fabs(num(component(states[start + t + 1], "vel", 1)) - reset) > kTolerance)
                 fail("Unresolved vertical event at captured movement " + std::to_string(start + t));
             const bool step = (std::get<bool>(at(before, "onGround").data) || raw < 0) && actual > std::max(raw, 0.) &&
                               actual <= f32(0.6) + kTolerance;

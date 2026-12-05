@@ -32,7 +32,7 @@ std::optional<MovementChoice> named(const GenerationContext& context, MovementTy
 }
 
 // A case event at `input` on `plane` against `boxes`, with its anchors.
-CaseEvent case_event(MovementCase movement_case, std::int64_t input, const Num& plane,
+CaseEvent case_event(MovementCase movement_case, std::int64_t input, double plane,
                      const std::vector<Box>& boxes, Anchors anchors) {
     CaseEvent event;
     event.movement_case = movement_case;
@@ -69,12 +69,12 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
             context.budget();
             const std::string name = face_name(face, owners);
             if (!context.feet_allowed(name)) continue;
-            const auto t = first_descent(trace, face.plane.value);
+            const auto t = first_descent(trace, face.plane);
             if (!t) continue;
             const auto option = reachable_option(context, face, *t, jumping, label(name, "landing"));
             if (!option) continue;
             ContactEvent event = contact_event(*option, Axis::y, -1, *t, ContactRole::landing);
-            if (context.state.on_ground && !jumping && face.plane.value < context.state.position.value &&
+            if (context.state.on_ground && !jumping && face.plane < context.state.position &&
                 !walk_off_allowed(context, event.boxes.value(), label(name, "landing")))
                 continue;
             ChoiceParts parts;
@@ -97,14 +97,14 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
 
 void flight_cases(const GenerationContext& context, bool jumping, const std::vector<Face>& faces, const Face& lower,
                   const std::vector<Box>& lower_boxes, const std::vector<ConstraintRow>& lower_rows,
-                  const std::vector<RegionChoice>& lower_regions, std::int64_t landing, const Num& y_value,
+                  const std::vector<RegionChoice>& lower_regions, std::int64_t landing, double y_value,
                   std::vector<MovementChoice>& out) {
-    const double y = y_value.value;
+    const double y = y_value;
     for (const Face& entry : faces) {  // named references, not structured bindings: the lambdas below capture them
         const FaceOption& higher = entry.face;
         const std::string& name = entry.name;
         const std::vector<const Support*>& members = entry.members;
-        if (higher.plane.value <= lower.face.plane.value || !context.feet_allowed(name)) continue;
+        if (higher.plane <= lower.face.plane || !context.feet_allowed(name)) continue;
         const std::vector<Box>& boxes = higher.boxes;
         std::set<std::string> made;
         std::map<std::string, bool> sequenced;
@@ -124,7 +124,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             }
             return found->second;
         };
-        auto event_of = [&](MovementCase c, const Num& plane) {
+        auto event_of = [&](MovementCase c, double plane) {
             CaseEvent event = case_event(c, landing, plane, boxes, {{"landing", landing}, {"hit", landing + 1}});
             event.lower_height = lower.face.plane;
             event.higher_height = higher.plane;
@@ -136,7 +136,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             const Box& box = context_scene(context).collision_scene.value().solids.at(*block->solid_index);
             const std::string& id = block->id;
             if (!interaction_allowed(context, box, landing, label(id, "flight case"), jumping)) continue;
-            const double rise = higher.plane.value - y;
+            const double rise = higher.plane - y;
             if (enabled(context, MovementCase::blip) && 0 <= rise && rise <= f32(.6)) {
                 for (const auto& [top, regions] : top_choices(context, higher, name, landing + 1, "case:region", jumping)) {
                     // On the lower landing the player keeps clear of each exposed side of the higher block; a hit on
@@ -162,7 +162,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             for (const MovementCase c :
                  {MovementCase::blip_up, MovementCase::corner_blip, MovementCase::corner_blip_up}) {
                 const bool above = c == MovementCase::blip_up || c == MovementCase::corner_blip_up;
-                if (!enabled(context, c) || !(above ? y > higher.plane.value : 0 <= rise && rise <= f32(.6))) continue;
+                if (!enabled(context, c) || !(above ? y > higher.plane : 0 <= rise && rise <= f32(.6))) continue;
                 const CaseEvent shared = event_of(c, y_value);
                 const auto tops = c == MovementCase::blip_up
                                       ? top_choices(context, higher, name, landing + 1, "case:region", jumping)
@@ -215,9 +215,9 @@ struct Found {
     std::optional<ConstraintRow> row;
 };
 
-bool satisfies(const ConstraintRow& row, const std::vector<Num>& point) {
-    const double value = point.at(row.mode == ConstraintMode::x ? 0 : 1).value;
-    return row.cmp == Comparison::less_equal ? value <= row.rhs.value : value >= row.rhs.value;
+bool satisfies(const ConstraintRow& row, const std::vector<double>& point) {
+    const double value = point.at(row.mode == ConstraintMode::x ? 0 : 1);
+    return row.cmp == Comparison::less_equal ? value <= row.rhs : value >= row.rhs;
 }
 
 // side_variants: tag each side of a normal step or slab boost move entered from several sides. A side whose row
@@ -230,7 +230,7 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
         if (f.key) moves[*f.key].push_back(&*f.row);
     for (auto& f : found) {
         if (context.decision_point && f.key) {
-            const std::vector<Num>& point = *context.decision_point;
+            const std::vector<double>& point = *context.decision_point;
             const auto& rows = moves.at(*f.key);
             const bool forward_exists =
                 std::any_of(rows.begin(), rows.end(), [&](const ConstraintRow* r) { return satisfies(*r, point); });
@@ -248,7 +248,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
     std::vector<MovementChoice> out;
     const Scene& scene = context_scene(context);
     const std::vector<Box>& solids = scene.collision_scene.value().solids;
-    const double y0 = context.state.position.value;
+    const double y0 = context.state.position;
     std::vector<Face> faces;
     for (auto& face : candidate_faces(context, FaceTableKind::stepping)) {
         Face f{face, face_name(face, context_owners(context)), {}};
@@ -259,7 +259,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
     if (context.state.on_ground) {
         for (const auto& [face, name, members] : faces) {
             if (!context.feet_allowed(name)) continue;
-            const double rise = face.plane.value - y0;
+            const double rise = face.plane - y0;
             const Region bounding = bounding_region(face.regions);
             std::set<std::string> made;
             std::vector<Found> found;
@@ -272,7 +272,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                         (!jumping && !context.run_tick_choices))
                         continue;
                     if (!interaction_allowed(context, box, 0, label(id, c), jumping)) continue;
-                    const auto clearances = ceiling_clearances(context, y0, face.plane.value, jumping);
+                    const auto clearances = ceiling_clearances(context, y0, face.plane, jumping);
                     for (Axis axis : {Axis::x, Axis::z})
                         for (std::int64_t direction : {-1, 1}) {
                             if (!exposed_side(context, *block, axis, -direction, y0) ||
@@ -300,7 +300,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                 if (enabled(context, MovementCase::corner_jump_cancel) && f32(.42) < rise && rise <= f32(.6) &&
                     interaction_allowed(context, box, 0, label(id, MovementCase::corner_jump_cancel), true)) {
                     // Its zero rise is the step's, so a low ceiling over the take-off stops it as it stops a slab boost.
-                    const auto clearances = ceiling_clearances(context, y0, face.plane.value, true);
+                    const auto clearances = ceiling_clearances(context, y0, face.plane, true);
                     for (std::int64_t xdir : {-1, 1})
                         for (std::int64_t zdir : {-1, 1}) {
                             // corner_rows enter across the X side facing -xdir; the Z side is only passed.
@@ -331,7 +331,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
         for (const auto& lower : faces) {
             context.budget();
             if (!context.feet_allowed(lower.name)) continue;
-            const auto landing = first_descent(trace, lower.face.plane.value);
+            const auto landing = first_descent(trace, lower.face.plane);
             if (!landing) continue;
             bool reachable = false;
             for (const Support* b : lower.members)
@@ -342,10 +342,10 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                 }
             if (!reachable) continue;
             const std::vector<Box>& lower_boxes = lower.face.boxes;
-            if (context.state.on_ground && !jumping && lower.face.plane.value < y0 &&
+            if (context.state.on_ground && !jumping && lower.face.plane < y0 &&
                 !walk_off_allowed(context, lower_boxes, label(lower.name, "lower landing")))
                 continue;
-            const Num& y = trace.position[*landing];
+            double y = trace.position[*landing];
             for (const auto& [lower_rows, lower_regions] :
                  top_choices(context, lower.face, lower.name, *landing, "case:lower_landing", jumping))
                 flight_cases(context, jumping, faces, lower, lower_boxes, lower_rows, lower_regions, *landing, y, out);
@@ -376,12 +376,12 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
     for (const auto& option : undersides) {
         context.budget();
         if (!candidate_option(context, option, CandidateSolids::ceiling_solids)) continue;
-        const double plane = option.plane.value;
+        const double plane = option.plane;
         const std::string owner = owner_of(option);
         for (const auto& [jumping, trace] : choice_approaches(context)) {
             std::optional<std::int64_t> hit;
             for (std::size_t t = 0; t < trace.movement.size(); ++t)
-                if (trace.movement[t].value > 0 && trace.position[t].value <= plane && plane < trace.position[t + 1].value) {
+                if (trace.movement[t] > 0 && trace.position[t] <= plane && plane < trace.position[t + 1]) {
                     hit = static_cast<std::int64_t>(t);
                     break;
                 }
@@ -403,13 +403,13 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
         }
     }
     if (!context.state.on_ground) return out;
-    const Num feet = context.state.position;
+    const double feet = context.state.position;
     for (const auto& underside : undersides) {
         context.budget();
         if (!candidate_option(context, underside, CandidateSolids::ceiling_solids)) continue;
-        const Num clearance = sub(underside.plane, feet);
+        const double clearance = underside.plane - feet;
         const std::string owner = owner_of(underside);
-        if (!(0 <= clearance.value && clearance.value < f32(.42))) continue;
+        if (!(0 <= clearance && clearance < f32(.42))) continue;
         bool allowed = false;
         for (const auto& box : underside.boxes)
             if (interaction_allowed(context, box, 0, label(owner, "grind"), true)) {
@@ -437,11 +437,11 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
             const Box& box = scene.collision_scene->solids.at(index);
             for (Axis axis : {Axis::x, Axis::z})
                 for (std::int64_t sign : {-1, 1}) {
-                    if (!exposed_side(context, *blocks.at(index), axis, sign, option->plane.value) ||
+                    if (!exposed_side(context, *blocks.at(index), axis, sign, option->plane) ||
                         entry_backward(context, axis, sign, bounding, label(owner, "grind")))
                         continue;
                     const ConstraintRow row = outside_row(box, axis, sign, 0, "grind:outside");
-                    if (!sides.insert({axis, sign, row.rhs.value}).second) continue;
+                    if (!sides.insert({axis, sign, row.rhs}).second) continue;
                     CaseEvent event = case_event(MovementCase::grind, 0, feet, option->boxes,
                                                  {{"beforeJump", 0}, {"jump", 1}});
                     event.clearance = clearance;

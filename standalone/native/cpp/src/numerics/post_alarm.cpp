@@ -58,7 +58,7 @@ DiskSpec content_of(const Problem& problem) {
     return *content;
 }
 
-double objective_of(const Candidate& candidate) { return candidate.objective.value; }
+double objective_of(const Candidate& candidate) { return candidate.objective; }
 
 // Clarabel problem the push steps re-solve with new linear costs: the request's rows plus cuts and a level row.
 struct Node {
@@ -92,7 +92,7 @@ public:
           problem_(problem), relaxed_candidate_(relaxed_candidate), relaxed_(relaxed), services_(services),
           deadline_(started + seconds), content_(content_of(problem)) {
         exact_ = content_;
-        for (Num& m : exact_.magnitude) m = flt(m.value - kDiskAllowance);
+        for (double& m : exact_.magnitude) m = m - kDiskAllowance;
     }
 
     std::pair<std::optional<Candidate>, NumericalTermination> answer();
@@ -150,7 +150,7 @@ private:
             out.built = result.second;
             const DiskDecision& r = result.first;
             if (r.outcome != DiskOutcome::feasible) return out;
-            out.bound = r.objective.value().value;
+            out.bound = r.objective.value();
             out.disk = controls_of(r.controls.value());
         }
         out.feasible = true;
@@ -238,7 +238,7 @@ private:
     QuadrantVerdict quadrant() {
         enter("quadrant");
         const DiskSpec free = without_objective(content_);
-        const std::vector<Num>& magnitude = problem_.magnitude;
+        const std::vector<double>& magnitude = problem_.magnitude;
         using Entry = std::tuple<double, std::int64_t, Sectors>;
         auto later = [](const Entry& a, const Entry& b) {
             return std::tie(std::get<0>(a), std::get<1>(a)) > std::tie(std::get<0>(b), std::get<1>(b));
@@ -255,13 +255,13 @@ private:
             ++solves;
             const DiskDecision& r = result.first;
             if (r.outcome != DiskOutcome::feasible) continue;
-            const std::vector<std::array<Num, 2>>& controls = r.controls.value();
+            const std::vector<std::array<double, 2>>& controls = r.controls.value();
             const DiskDeficits deficit = disk_deficits(problem_, controls_of(controls));
             const double worst = deficit.peak;
             if (worst <= QUADRANT_FULL) return QuadrantVerdict::open;
             const std::int64_t tick = deficit.tick.value();
-            const std::array<Num, 2>& point = controls.at(static_cast<std::size_t>(tick));
-            for (auto& child : sector_children(sectors, tick, {point[0].value, point[1].value}))
+            const std::array<double, 2>& point = controls.at(static_cast<std::size_t>(tick));
+            for (auto& child : sector_children(sectors, tick, {point[0], point[1]}))
                 heap.emplace(worst, counter++, std::move(child));
         }
         return QuadrantVerdict::infeasible;
@@ -292,7 +292,8 @@ private:
     std::optional<Candidate> race(const Node& plain) {
         enter("race");
         const std::int64_t ticks = problem_.ticks;
-        const std::vector<std::optional<Num>>* jumps = problem_.vertical ? &problem_.vertical->jump_velocity : nullptr;
+        const std::vector<std::optional<double>>* jumps =
+            problem_.vertical ? &problem_.vertical->jump_velocity : nullptr;
         auto is_jump = [&](std::int64_t t) { return jumps && !jumps->empty() && jumps->at(t); };
         std::set<std::int64_t> candidates;
         for (const std::int64_t a : relaxed_.alarm_ticks.value()) {
@@ -304,11 +305,11 @@ private:
         for (std::int64_t t = 1; t < ticks; ++t)
             if (shortfall[t] > shortfall[top]) top = t;
         if (shortfall[top] >= SHORT) candidates.insert(top);
-        const std::vector<Num>& magnitude = problem_.magnitude;
+        const std::vector<double>& magnitude = problem_.magnitude;
         std::vector<std::pair<std::int64_t, Node>> nodes;
         for (std::int64_t t : candidates) {
             const double direction = std::atan2(plain.disk[t][1], plain.disk[t][0]) + M_PI;
-            const DiskCut cut{t, std::cos(direction), std::sin(direction), RACE_CUT * magnitude[t].value};
+            const DiskCut cut{t, std::cos(direction), std::sin(direction), RACE_CUT * magnitude[t]};
             Node cut_node = node(exact_, {cut});
             if (cut_node.feasible) nodes.emplace_back(t, std::move(cut_node));
         }
@@ -352,17 +353,17 @@ private:
 
 // The best accepted candidate if any, and the termination.
 std::pair<std::optional<Candidate>, NumericalTermination> Pipeline::answer() {
-    const std::pair<double, Controls> alarmed_point{relaxed_.objective.value().value().value,
+    const std::pair<double, Controls> alarmed_point{relaxed_.objective.value().value(),
                                                     controls_of(relaxed_candidate_.controls.value())};
     Node plain = node(exact_, {}, std::nullopt, alarmed_point);
     if (!plain.feasible) return {std::nullopt, NumericalTermination::post_alarm_none};
     Controls start = plain.central;
     if (problem_.warm_yaw && !problem_.warm_yaw->empty()) {
         // A child starts its shared prefix from the parent's answer at full strength.
-        const std::vector<Num> &magnitude = problem_.magnitude, &base = problem_.base, &yaw = *problem_.warm_yaw;
+        const std::vector<double> &magnitude = problem_.magnitude, &base = problem_.base, &yaw = *problem_.warm_yaw;
         Controls warmed;
         for (std::size_t t = 0; t < std::min({magnitude.size(), base.size(), yaw.size()}); ++t) {
-            const double m = magnitude[t].value, b = base[t].value, y = yaw[t].value;
+            const double m = magnitude[t], b = base[t], y = yaw[t];
             warmed.push_back({m * std::cos(b + radians(y)), m * std::sin(b + radians(y))});
         }
         for (std::size_t t = yaw.size(); t < start.size(); ++t) warmed.push_back(start[t]);
@@ -432,27 +433,27 @@ NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_
     if (found) {
         const double gap = pipeline.sense * (objective_of(relaxed_candidate) - objective_of(*found));
         confirmation.ipopt_objective = found->objective;
-        confirmation.gap = flt(gap);
+        confirmation.gap = gap;
         confirmation.material = gap > services.material_gap;
     }
     result.confirmation = std::move(confirmation);
     return result;
 }
 
-std::vector<Num> post_alarm_facings(const Model& model, const Controls& controls) {
-    const std::vector<Num>& base = model.base;
-    std::vector<Num> out;
+std::vector<double> post_alarm_facings(const Model& model, const Controls& controls) {
+    const std::vector<double>& base = model.base;
+    std::vector<double> out;
     for (std::size_t t = 0; t < std::min(controls.size(), base.size()); ++t)
-        out.push_back(flt(degrees(std::atan2(controls[t][1], controls[t][0]) - base[t].value)));
+        out.push_back(degrees(std::atan2(controls[t][1], controls[t][0]) - base[t]));
     return out;
 }
 
-std::vector<DiskCut> sector_cuts(const Sectors& sectors, const std::vector<Num>& magnitude) {
+std::vector<DiskCut> sector_cuts(const Sectors& sectors, const std::vector<double>& magnitude) {
     std::vector<DiskCut> out;
     for (const auto& [t, sector] : sectors) {
         const auto [lo, hi] = sector;
         out.push_back({t, std::cos((lo + hi) / 2), std::sin((lo + hi) / 2),
-                       magnitude[t].value * std::cos((hi - lo) / 2)});
+                       magnitude[t] * std::cos((hi - lo) / 2)});
     }
     return out;
 }

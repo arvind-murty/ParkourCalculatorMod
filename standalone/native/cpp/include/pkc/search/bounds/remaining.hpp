@@ -19,7 +19,7 @@ struct GuidePlan;  // search/anchors/policy.hpp
 // The scene's motion bounds from a sampled compile: the stored horizontal speed and the largest movement after a
 // support check, which pads a landing cover; a bound left out is unknown.
 struct MotionBound {
-    std::optional<Num> stored_speed_norm, movement_after_support_check, ground_magnitude;
+    std::optional<double> stored_speed_norm, movement_after_support_check, ground_magnitude;
 };
 
 enum class TransferBoundStatus { unknown, bounded };
@@ -51,9 +51,9 @@ enum class RemainingReason { partial_unknown_landing_enclosure, relaxed_remainin
 struct TransferBound {
     std::int64_t version = 1;
     std::string source, target;
-    Num source_top;
-    Box source_box;
-    Num threshold;
+    double source_top{};
+    Box source_box{};
+    double threshold{};
     TransferAssumption assumption = TransferAssumption::hard_transfer_without_stepping;
     std::int64_t ticks = 0;
     TransferBoundStatus status = TransferBoundStatus::unknown;
@@ -79,7 +79,7 @@ struct TransferTerm {
 // The landing-cover distance between consecutive anchors.
 struct CoverSegment {
     std::string source, target;
-    Num distance;
+    double distance{};
 };
 
 // The larger of the horizontal ticks (cover distance at the largest movement) and the latched transfers' ticks.
@@ -88,9 +88,9 @@ struct RemainingBound {
     std::vector<TransferTerm> transfer_terms;
     std::vector<std::string> proof_ids;
     RemainingReason reason = RemainingReason::relaxed_remaining_time;  // partial_unknown_...: a cover is missing
-    Num distance_lower_bound, movement_upper_bound;
+    double distance_lower_bound{}, movement_upper_bound{};
     std::vector<CoverSegment> segments;
-    Num guide_distance_estimate;  // the guide points' straight-line distance, for reports
+    double guide_distance_estimate{};  // the guide points' straight-line distance, for reports
 };
 
 // The optimistic remaining time of `program` from guide span `span`; `hard_latches` holds the latched anchor pairs.

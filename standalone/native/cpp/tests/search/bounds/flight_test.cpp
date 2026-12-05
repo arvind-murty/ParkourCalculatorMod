@@ -72,8 +72,8 @@ Program partial(const std::string& support, double position) {
     p.terminal_support = support;
     p.profile.duration = 38;
     p.profile.grounded = {true};
-    p.profile.position = {flt(position)};
-    p.profile.velocity = {flt(kRestCarry)};
+    p.profile.position = {position};
+    p.profile.velocity = {kRestCarry};
     return p;
 }
 
@@ -109,7 +109,7 @@ TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAn
     EXPECT_EQ(72, 38 + b.remaining_ticks);
     EXPECT_EQ(0, remaining_bound(r.g, 2, p, m, r.table, {}).vertical_ticks);
     p.terminal_support = "b4";
-    p.profile.position = {flt(7.5)};
+    p.profile.position = {7.5};
     EXPECT_EQ(24, remaining_bound(r.g, 2, p, m, r.table, r.latches()).vertical_ticks);
 }
 
@@ -120,7 +120,7 @@ TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezi
     ctx.program = std::make_shared<const Program>(parent);
     ctx.state = boundary_state(parent);
     ctx.max_inputs = 3;
-    ctx.threshold = flt(0.);
+    ctx.threshold = 0.;
     const auto flight = event_choice(ctx, MovementType::normal, boundary_state(parent), 3, true, {});
     ASSERT_TRUE(flight.has_value());
     std::optional<Program> p = append_choice(parent, *flight);
@@ -156,8 +156,8 @@ std::pair<Scene, GuidePlan> transfer_ceiling_scene(double x) {
     s.movement_search.value().types = std::vector<MovementType>{MovementType::normal, MovementType::ceiling};
     std::vector<Box>& solids = s.collision_scene.value().solids;
     const std::int64_t index = static_cast<std::int64_t>(solids.size());
-    solids.push_back({flt(x), flt(2.9), whole(-2), flt(x + 1), flt(3.9), whole(2)});
-    s.blocks.push_back({"ceiling", "ceiling", index, {flt(x), flt(x + 1), whole(-2), whole(2)}, flt(3.9)});
+    solids.push_back({x, 2.9, -2., x + 1, 3.9, 2.});
+    s.blocks.push_back({"ceiling", "ceiling", index, {x, x + 1, -2., 2.}, 3.9});
     const GuidePlan g = test::guide_plan(json(R"({"anchors": ["start", "goal"], "coverPhase": "pre_or_post", "covers": {
         "start": [[-2.3, 1, -2.3, 3.3, 1, 2.3]], "goal": [[4.7, 1, -1.3, 6.3, 1, 1.3]]}})"));
     return {s, g};
@@ -197,7 +197,7 @@ TEST(TransferTimeBoundTests, NoOrdinaryProfileAndUnknownCeilingLaunchBoundsAreNo
     EXPECT_EQ(0, transfer_bound(s, g, "start", "goal", {}, service, {}).ticks);
     for (Support& b : s.blocks)
         if (b.id == "goal") {
-            b.top = flt(4.);
+            b.top = 4.;
             break;
         }
     const Value r = codec::encode(transfer_bound(s, g, "start", "goal", {}, service, {}));

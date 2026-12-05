@@ -8,7 +8,7 @@
 namespace pkc {
 
 Trace replay(const ScalarState& initial, std::int64_t ticks, bool jumping, const std::vector<VerticalContact>& vertical,
-             const std::vector<ContactEvent>& finite, const Num& threshold) {
+             const std::vector<ContactEvent>& finite, double threshold) {
     std::vector<bool> hit(ticks, false), jump(ticks, false);
     for (const auto& c : finite)
         if (c.axis != Axis::y && c.offset >= 0 && c.offset < ticks) hit[c.offset] = true;
@@ -19,7 +19,7 @@ Trace replay(const ScalarState& initial, std::int64_t ticks, bool jumping, const
 
 std::optional<std::int64_t> first_descent(const Trace& trace, double top) {
     for (std::size_t t = 0; t < trace.movement.size(); ++t)
-        if (trace.movement[t].value < 0 && trace.position[t].value >= top && top > trace.position[t + 1].value)
+        if (trace.movement[t] < 0 && trace.position[t] >= top && top > trace.position[t + 1])
             return static_cast<std::int64_t>(t);
     return std::nullopt;
 }
@@ -27,23 +27,23 @@ std::optional<std::int64_t> first_descent(const Trace& trace, double top) {
 namespace {
 
 ScalarState rest(double position) {  // on the ground at `position` with the rest carry velocity
-    return {true, Num{position}, false, Num{-kGravity * kYDrag}};
+    return {true, position, false, -kGravity * kYDrag};
 }
 
 }  // namespace
 
 double jump_rise() {
     static const double rise = [] {
-        Trace trace = replay(rest(0.), 20, true, {}, {}, Num{.005});
-        double best = trace.position.front().value;
-        for (const auto& p : trace.position) best = std::max(best, p.value);
+        Trace trace = replay(rest(0.), 20, true, {}, {}, .005);
+        double best = trace.position.front();
+        for (const auto& p : trace.position) best = std::max(best, p);
         return best;
     }();
     return rise;
 }
 
 std::int64_t flat_jump_ticks() {
-    static const std::int64_t ticks = *first_descent(replay(rest(0.), 30, true, {}, {}, Num{.005}), 0.) + 1;
+    static const std::int64_t ticks = *first_descent(replay(rest(0.), 30, true, {}, {}, .005), 0.) + 1;
     return ticks;
 }
 

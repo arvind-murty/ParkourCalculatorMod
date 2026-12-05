@@ -32,7 +32,7 @@ using ScreenProof = std::variant<ProgramProof, ExclusionProof, Viability>;
 // Room ahead along the guide leg against a same-face jump's travel: fits when room exceeds kSameFaceFitFactor of
 // the jump. A held fit adds the face's name and landing ticks.
 struct SameFaceFit {
-    Num room, jump;
+    double room{}, jump{};
     bool fits = false;
     std::optional<std::string> face;
     std::optional<std::int64_t> total;
@@ -82,7 +82,7 @@ struct TransitionDetails {
     std::optional<std::string> span;
     std::optional<Termination> termination;
     std::optional<std::optional<std::int64_t>> arrival;
-    std::optional<Num> objective;
+    std::optional<double> objective;
     std::optional<std::int64_t> count, inputs, revision;
     std::optional<bool> exhausted, refinement, cached_witness;
     std::optional<GoalSpec> goal;
@@ -94,7 +94,7 @@ struct TransitionDetails {
 struct Transition : TransitionDetails {
     SearchEventKind kind = SearchEventKind::open;
     std::int64_t frame = 0, depth = 0, session = 0;
-    Num elapsed_seconds;
+    double elapsed_seconds{};
     std::optional<std::string> candidate;
     std::optional<ExclusionProof> proof;
 };

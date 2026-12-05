@@ -27,29 +27,29 @@ std::string route_domain_key(const RouteDomain& domain) {
 
 std::vector<double> key_of(const Box& box) {
     std::vector<double> out;
-    for (const Num& n : box) out.push_back(n.value);
+    for (double n : box) out.push_back(n);
     return out;
 }
 
-bool inside(const NumBox& box, const std::array<Num, 3>& point) {  // the box contains the point, tolerance 0
+bool inside(const NumBox& box, const std::array<double, 3>& point) {  // the box contains the point, tolerance 0
     for (std::size_t a = 0; a < 3; ++a)
-        if (!(box[a].value <= point[a].value && point[a].value <= box[a + 3].value)) return false;
+        if (!(box[a] <= point[a] && point[a] <= box[a + 3])) return false;
     return true;
 }
 
-bool flat(const NumBox& z) { return !(z[0].value < z[3].value && z[2].value < z[5].value); }
+bool flat(const NumBox& z) { return !(z[0] < z[3] && z[2] < z[5]); }
 
 // surface_groups' connected(a, b): equal heights and a common positive-area body-overlap region.
 bool connected(const SupportComponent& a, const SupportComponent& b) {
-    if (a.height.value != b.height.value) return false;
+    if (a.height != b.height) return false;
     for (const NumBox& x : a.cover)
         for (const NumBox& y : b.cover) {
             if (flat(x) || flat(y)) continue;
             double lo[3], hi[3];
             bool overlap = true;
             for (int i = 0; i < 3; ++i) {
-                lo[i] = std::max(x[i].value, y[i].value);
-                hi[i] = std::min(x[i + 3].value, y[i + 3].value);
+                lo[i] = std::max(x[i], y[i]);
+                hi[i] = std::min(x[i + 3], y[i + 3]);
                 overlap = overlap && lo[i] <= hi[i];
             }
             if (overlap && lo[0] < hi[0] && lo[2] < hi[2]) return true;
@@ -142,7 +142,7 @@ RouteDomain build_route_domain(const Scene& scene, const std::optional<GoalSpec>
     const MovementDomain input_domain = movement_settings(scene, registered).domain;
     domain.scene = scene;
     domain.scene.movement_search.reset();
-    domain.body = {flt(static_cast<double>(static_cast<float>(0.6)) / 2), flt(static_cast<double>(static_cast<float>(1.8)))};
+    domain.body = {static_cast<double>(static_cast<float>(0.6)) / 2, static_cast<double>(static_cast<float>(1.8))};
     domain.task = task;
     domain.input_domain = input_domain;
     domain.mechanics = input_domain.types;
@@ -231,12 +231,12 @@ std::vector<SupportEpisode> support_episodes(const RouteDomain& data, const Prof
             owner_set.insert(owner_of(*b));
             solid_set.insert(b->solid_index.value());
         }
-        const double height = profile.position.at(static_cast<std::size_t>(std::min(tick + 1, duration))).value;
+        const double height = profile.position.at(static_cast<std::size_t>(std::min(tick + 1, duration)));
         std::set<std::string> surface_set;
         for (const SurfaceGroup& s : data.surfaces) {
             const bool touched = std::any_of(blocks.begin(), blocks.end(),
                                              [&](const Support* b) { return has(s.solids, b->solid_index.value()); });
-            if (touched && std::fabs(s.height.value - height) <= 1e-7) surface_set.insert(s.id);
+            if (touched && std::fabs(s.height - height) <= 1e-7) surface_set.insert(s.id);
         }
         SupportEpisode episode;
         episode.input = tick;
@@ -288,9 +288,9 @@ EventCursor initial_cursor(const RouteDomain& data, const std::vector<Program>& 
                     solid = b.solid_index;
                     break;
                 }
-            const double y = profile.position.back().value;
+            const double y = profile.position.back();
             for (const SupportComponent& s : geometry.supports)
-                if (solid && has(s.solids, *solid) && std::fabs(s.height.value - y) <= 1e-7) keys.insert(s.key);
+                if (solid && has(s.solids, *solid) && std::fabs(s.height - y) <= 1e-7) keys.insert(s.key);
         }
         cursor.attachments.assign(keys.begin(), keys.end());
     }
@@ -326,7 +326,7 @@ ObservedRoute observed_route(const RouteDomain& data, const Profile& profile,
                     if (std::find(passage.members.begin(), passage.members.end(), f.solid_index) !=
                             passage.members.end() &&
                         f.axis == index && f.side == direction &&
-                        f.bounds[static_cast<std::size_t>(f.axis)].value == plane)
+                        f.bounds[static_cast<std::size_t>(f.axis)] == plane)
                         matches.push_back(f.id);
                 return matches;
             };
@@ -336,10 +336,10 @@ ObservedRoute observed_route(const RouteDomain& data, const Profile& profile,
                 if (face.bounds.empty()) {
                     const std::optional<Axis> axis = single_axis(face.axis);
                     if (!axis) throw std::invalid_argument("Unknown face axis '" + std::string(codec::enum_name(face.axis)) + "'");
-                    matches = matching(*axis, face.direction, face.plane.value().value);
+                    matches = matching(*axis, face.direction, face.plane.value());
                 } else {
                     for (const SideBound& bound : face.bounds) {
-                        std::vector<std::string> more = matching(bound.axis, bound.direction, bound.plane.value);
+                        std::vector<std::string> more = matching(bound.axis, bound.direction, bound.plane);
                         matches.insert(matches.end(), more.begin(), more.end());
                     }
                 }

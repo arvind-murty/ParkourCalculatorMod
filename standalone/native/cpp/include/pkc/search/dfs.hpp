@@ -46,7 +46,7 @@ struct NodeHooks {
                        const std::optional<WorkSummary>& metrics)>
         observe;
     // replay the validated positions into the program's ancestors' observations
-    std::function<void(const std::vector<std::array<Num, 2>>& positions, const std::string& model)> replay;
+    std::function<void(const std::vector<std::array<double, 2>>& positions, const std::string& model)> replay;
     // stores the frame's recovery failure (when not null), the node record and its node result, then publishes
     std::function<void(const std::string& identity, const NodeEntry& record, const NodeResult& node_result,
                        const std::optional<Recovery>& recovery)>

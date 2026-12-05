@@ -20,19 +20,19 @@ int axis_index(Axis axis) { return axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2
 
 }  // namespace
 
-Region expanded_face(const Box& box, int axis, const Num& clearance) {
-    Num half = flt(kHalfWidth);
-    std::array<Num, 6> expanded = {sub(box[0], half), sub(box[1], flt(kBodyHeight)), sub(box[2], half),
-                                   add(box[3], half), box[4], add(box[5], half)};
+Region expanded_face(const Box& box, int axis, double clearance) {
+    double half = kHalfWidth;
+    std::array<double, 6> expanded = {box[0] - half, box[1] - kBodyHeight, box[2] - half,
+                                   box[3] + half, box[4], box[5] + half};
     int u = kTangentAxes[axis][0], v = kTangentAxes[axis][1];
-    Num shrink_u = u == 1 ? whole(0) : clearance, shrink_v = v == 1 ? whole(0) : clearance;
-    return {add(expanded[u], shrink_u), add(expanded[v], shrink_v), sub(expanded[u + 3], shrink_u),
-            sub(expanded[v + 3], shrink_v)};
+    double shrink_u = u == 1 ? 0. : clearance, shrink_v = v == 1 ? 0. : clearance;
+    return {expanded[u] + shrink_u, expanded[v] + shrink_v, expanded[u + 3] - shrink_u,
+            expanded[v + 3] - shrink_v};
 }
 
 std::vector<ContactEvent> merge_contact_events(std::vector<ContactEvent> events) {
     const auto surface = [](const ContactEvent& e) { return e.surface ? *e.surface : std::nullopt; };
-    const auto plane = [](const ContactEvent& e) { return e.plane ? std::optional(e.plane->value) : std::nullopt; };
+    const auto plane = [](const ContactEvent& e) { return e.plane ? std::optional(*e.plane) : std::nullopt; };
     std::map<std::pair<std::int64_t, Axis>, std::size_t> merged;
     for (std::size_t i = 0; i < events.size(); ++i) {
         auto [found, inserted] = merged.try_emplace({events[i].offset, events[i].axis}, i);
@@ -64,22 +64,22 @@ void validate_contact_events(std::vector<ContactEvent>& events, const std::vecto
         if (event.box) {
             event.boxes = std::vector<Box>{*event.box};
             event.surface = std::optional<std::string>{};
-            event.regions = std::vector<Region>{expanded_face(*event.box, axis, flt(kSolverMargin))};
+            event.regions = std::vector<Region>{expanded_face(*event.box, axis, kSolverMargin)};
             event.box.reset();
         }
         if (!event.boxes || event.boxes->empty()) fail("A contact needs its actual finite collision boxes");
         const double width = axis == 1 ? kBodyHeight : kHalfWidth;
         for (const Box& b : *event.boxes) {
             for (int a = 0; a < 3; ++a)
-                if (b[a].value >= b[a + 3].value) fail("Contact box must have positive volume");
-            Num plane = event.direction > 0 ? sub(b[axis], flt(width))
-                                            : add(b[axis + 3], axis == 1 ? whole(0) : flt(width));
-            if (!event.plane || event.plane->value != plane.value)
+                if (b[a] >= b[a + 3]) fail("Contact box must have positive volume");
+            double plane = event.direction > 0 ? b[axis] - width
+                                            : b[axis + 3] + (axis == 1 ? 0. : width);
+            if (!event.plane || *event.plane != plane)
                 fail("Contact plane must match its actual finite face");
         }
         if (!event.regions || event.regions->empty()) fail("A contact needs at least one finite region");
         for (const Region& r : *event.regions)
-            if (r[0].value > r[2].value || r[1].value > r[3].value)
+            if (r[0] > r[2] || r[1] > r[3])
                 fail("A contact region must be a finite tangent rectangle");
         if (!event.role) event.role = ContactRole::contact;
         const ContactRole role = *event.role;
@@ -108,7 +108,7 @@ void validate_contact_events(std::vector<ContactEvent>& events, const std::vecto
         for (std::size_t j = 0; j < i; ++j) {
             const ContactEvent &a = events[j], &b = events[i];
             if (a.leg != b.leg || a.offset != b.offset || a.axis != b.axis) continue;
-            if (a.plane->value != b.plane->value || a.direction != b.direction || surface(a) != surface(b))
+            if (*a.plane != *b.plane || a.direction != b.direction || surface(a) != surface(b))
                 fail("Conflicting contacts on one input axis");
             break;  // the first event on this slot is the one merged into
         }
@@ -116,10 +116,10 @@ void validate_contact_events(std::vector<ContactEvent>& events, const std::vecto
 
 Region bounding_region(const std::vector<Region>& regions) {
     auto pick = [&](int k, bool smallest) {
-        Num best = regions.at(0)[k];
+        double best = regions.at(0)[k];
         for (std::size_t i = 1; i < regions.size(); ++i) {
-            const Num& candidate = regions[i][k];
-            if (smallest ? candidate.value < best.value : candidate.value > best.value) best = candidate;
+            double candidate = regions[i][k];
+            if (smallest ? candidate < best : candidate > best) best = candidate;
         }
         return best;
     };
@@ -161,7 +161,7 @@ std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int6
 
 CompiledContacts compile_contact_events(const Route& route, const std::vector<PlanEvent>& events, std::int64_t ticks) {
     CompiledContacts out;
-    const Num margin = flt(kSolverMargin);
+    const double margin = kSolverMargin;
     for (const ContactEvent& event : route.contact_events) {
         const std::int64_t leg = *event.leg;
         if (leg >= static_cast<std::int64_t>(events.size())) continue;
@@ -170,7 +170,7 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
         const std::int64_t tick = jump + event.offset;
         const int axis = axis_index(event.axis);
         const bool step = event.role == ContactRole::step;
-        const Num& plane = *event.plane;
+        double plane = *event.plane;
         const std::int64_t direction = event.direction;
         SceneContact& scene = out.scene.emplace_back();
         scene.state = tick + 1;
@@ -185,7 +185,7 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
             if (step) vertical.step = true;
             out.vertical.push_back(std::move(vertical));
         } else {
-            out.horizontal.push_back({tick + 1, axis / 2, plane, whole(direction)});
+            out.horizontal.push_back({tick + 1, axis / 2, plane, static_cast<double>(direction)});
         }
         const std::int64_t region_offset = event.offset + (event.axis == Axis::z || (event.axis == Axis::y && step));
         for (auto& row : finite_rows(axis, bounding_region(*event.regions), jump + region_offset))
@@ -204,7 +204,7 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
         }
         if (event.role == ContactRole::reversal && tick + 2 <= ticks)
             out.rows.push_back(ConstraintRow{away, coordinate_mode(event.axis), "contact:reverse",
-                                             sub(plane, mul(whole(direction), margin)), tick + 2});
+                                             plane - static_cast<double>(direction) * margin, tick + 2});
     }
     return out;
 }
@@ -224,7 +224,7 @@ std::vector<FaceOption> scene_contact_options(const Scene& scene, const SceneGeo
     const double clearance = kSolverMargin;
     const std::vector<Box>& solids = scene.collision_scene.value().solids;
     std::vector<FaceOption> out;
-    for (const ContactOption& option : geometry.contact_options(axis, sign, flt(clearance), *members))
+    for (const ContactOption& option : geometry.contact_options(axis, sign, clearance, *members))
         out.push_back(face_option(option, solids));
     return out;
 }

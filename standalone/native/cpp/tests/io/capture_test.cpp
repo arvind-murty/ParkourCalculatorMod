@@ -55,13 +55,13 @@ TEST(CaptureTests, VerticalReferenceReplaysCaptureExactly) {
         const Array& ladder = items(key(request, "ladderTicks"));
         // The native vertical_step takes the config's parsed rows, jumps, sneak and threshold.
         const std::vector<VerticalContactRow> rows = vertical_rows(vertical_contacts_from_value(at(config, "contacts")));
-        std::vector<std::optional<Num>> jumps;
+        std::vector<std::optional<double>> jumps;
         for (const Value& j : items(at(config, "jumpVelocity")))
-            jumps.push_back(is_null(j) ? std::nullopt : std::optional<Num>(num(j)));
+            jumps.push_back(is_null(j) ? std::nullopt : std::optional<double>(num(j)));
         std::vector<bool> sneak;
         for (const Value& s : items(at(config, "sneak"))) sneak.push_back(std::get<bool>(s.data));
-        const Num threshold = num(at(config, "threshold"));
-        Num y = num(at(config, "position")), vy = num(at(config, "velocity"));
+        const double threshold = num(at(config, "threshold"));
+        double y = num(at(config, "position")), vy = num(at(config, "velocity"));
         bool ground = std::get<bool>(at(config, "onGround").data);
         for (std::int64_t t = 0; t < ticks; ++t) {
             const auto i = static_cast<std::size_t>(t);

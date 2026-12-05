@@ -21,7 +21,7 @@ std::vector<NumBox> canonical_cover(const std::vector<NumBox>& boxes);
 // A connected support surface of one owner at one height.
 struct SupportComponent {
     std::string key, owner;
-    Num height;
+    double height{};
     std::vector<NumBox> cover;
     std::vector<std::int64_t> cells, solids;
     std::vector<std::int64_t> patches;  // indices into the decomposition's contacts

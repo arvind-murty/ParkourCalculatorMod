@@ -26,7 +26,7 @@ namespace pkc {
 struct EncounterPhase {
     std::int64_t at = 0;
     OrderedMap<std::vector<ConstraintRow>> options;  // by side index
-    OrderedMap<Num> costs;
+    OrderedMap<double> costs;
 };
 
 struct RequiredStates {
@@ -65,7 +65,7 @@ struct VariantItem {
     std::optional<std::vector<std::int64_t>> entry_faces, exit_faces;
     std::optional<RequiredStates> required;
     std::optional<std::vector<std::tuple<std::int64_t, MovementPhase>>> possible_phases;  // [tick, phase]
-    std::optional<std::vector<Num>> suffix_cost;
+    std::optional<std::vector<double>> suffix_cost;
 };
 
 // An item's option: its rows, and for an encounter the passage they describe.
@@ -113,7 +113,7 @@ struct VariantNode {
 };
 
 struct VariantTimings {
-    Num preparation, generation, analysis;
+    double preparation{}, generation{}, analysis{};
 };
 
 // A variant the reachability screen excluded: its rows' hash and the verdict, with the item and option that produced it
@@ -168,7 +168,7 @@ struct ConstraintVariants::State {
     std::vector<std::string> seen, partial_seen;
     std::int64_t emitted = 0;
     bool exhausted = false;
-    std::optional<std::vector<std::array<Num, 2>>> reference;
+    std::optional<std::vector<std::array<double, 2>>> reference;
     std::int64_t preparation_steps = 0, duplicate_variants = 0;
     std::optional<Obstacles> obstacles;
     OrderedMap<std::int64_t> metrics;

@@ -20,7 +20,7 @@ bool compatible_repair_context(const RepairContext& previous, const RepairContex
 struct ContactConflict {
     ContactCheck check;
     std::int64_t state = 0;
-    std::array<Num, 2> position;
+    std::array<double, 2> position{};
 };
 std::vector<ContactConflict> contact_conflicts(const std::vector<ContactCheck>& checks, const Plan& plan,
                                                const Candidate& candidate);

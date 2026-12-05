@@ -12,8 +12,8 @@
 namespace pkc {
 namespace {
 
-bool same(const std::optional<Num>& a, const std::optional<Num>& b) {
-    return a.has_value() == b.has_value() && (!a || a->value == b->value);
+bool same(const std::optional<double>& a, const std::optional<double>& b) {
+    return a.has_value() == b.has_value() && (!a || *a == *b);
 }
 
 }  // namespace
@@ -24,7 +24,7 @@ std::vector<VerticalContact> merge_vertical_contacts(const std::vector<VerticalC
         auto [found, inserted] = merged.try_emplace(contact.state, &contact);
         if (inserted) continue;
         const VerticalContact& previous = *found->second;
-        if (previous.plane.value != contact.plane.value || previous.direction != contact.direction ||
+        if (previous.plane != contact.plane || previous.direction != contact.direction ||
             previous.movement_case != contact.movement_case || previous.step != contact.step ||
             !same(previous.lower_height, contact.lower_height) ||
             !same(previous.higher_height, contact.higher_height) || !same(previous.clearance, contact.clearance))
@@ -36,50 +36,50 @@ std::vector<VerticalContact> merge_vertical_contacts(const std::vector<VerticalC
     return result;
 }
 
-Num vertical_move(const Num& threshold, const std::optional<Num>& jump, bool sneak, const Num& velocity,
+double vertical_move(double threshold, const std::optional<double>& jump, bool sneak, double velocity,
                   bool on_ladder) {
-    Num movement = std::fabs(velocity.value) < threshold.value ? flt(0.) : velocity;
+    double movement = std::fabs(velocity) < threshold ? 0. : velocity;
     if (jump) movement = *jump;
     if (on_ladder) {
-        movement = num_max(movement, flt(-0.15));
-        if (sneak && movement.value < 0) movement = flt(0.);
+        movement = std::max(movement, -0.15);
+        if (sneak && movement < 0) movement = 0.;
     }
     return movement;
 }
 
-Num vertical_move(const VerticalTrace& config, std::int64_t tick, const Num& velocity, bool on_ladder) {
+double vertical_move(const VerticalTrace& config, std::int64_t tick, double velocity, bool on_ladder) {
     const auto t = static_cast<std::size_t>(tick);
     return vertical_move(config.threshold, config.jump_velocity.at(t), config.sneak.at(t), velocity, on_ladder);
 }
 
-StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const std::vector<std::optional<Num>>& jumps,
-                         const std::vector<bool>& sneak, const Num& threshold, std::int64_t tick, const Num& position,
-                         const Num& velocity, bool on_ladder, bool grounded, double tolerance,
-                         std::vector<VerticalFailure>* failures) {
+StepResult vertical_step(const std::vector<VerticalContactRow>& contacts,
+                         const std::vector<std::optional<double>>& jumps, const std::vector<bool>& sneak,
+                         double threshold, std::int64_t tick, double position, double velocity, bool on_ladder,
+                         bool grounded, double tolerance, std::vector<VerticalFailure>* failures) {
     auto failure = [&](std::int64_t state, VerticalFailureReason reason,
                        std::optional<MovementCase> movement_case = std::nullopt,
-                       std::optional<Num> short_by = std::nullopt) {
+                       std::optional<double> short_by = std::nullopt) {
         if (failures) failures->push_back({state, reason, movement_case, short_by});
     };
-    Num movement = std::abs(velocity.value) < threshold.value ? flt(0.0) : velocity;
+    double movement = std::abs(velocity) < threshold ? 0.0 : velocity;
     bool jumping = jumps[tick].has_value();
     if (jumping) movement = *jumps[tick];
     if (on_ladder) {
-        if (-0.15 > movement.value) movement = flt(-0.15);
-        if (sneak[tick] && movement.value < 0) movement = flt(0.0);
+        if (-0.15 > movement) movement = -0.15;
+        if (sneak[tick] && movement < 0) movement = 0.0;
     }
-    Num proposed = add(position, movement), carry = movement;
+    double proposed = position + movement, carry = movement;
     bool ground = false, failed = jumping && !grounded;
     if (failed) failure(tick, VerticalFailureReason::jump_requires_ground);
     for (const auto& contact : contacts) {
         if (contact.state != tick + 1) continue;
-        const Num& plane = contact.plane;
+        double plane = contact.plane;
         if (contact.movement_case) {
             const MovementCase kind = *contact.movement_case;
-            double delta = sub(plane, position).value;
-            double lower = contact.lower_height ? contact.lower_height->value : position.value;
-            double upper = contact.higher_height ? contact.higher_height->value : plane.value;
-            double m = movement.value, y = position.value;
+            double delta = plane - position;
+            double lower = contact.lower_height ? *contact.lower_height : position;
+            double upper = contact.higher_height ? *contact.higher_height : plane;
+            double m = movement, y = position;
             bool valid = false;
             if (kind == MovementCase::normal_step) {
                 valid = grounded && !jumping && 0 < delta && delta <= kStepHeight + tolerance;
@@ -87,11 +87,11 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const 
                 valid = grounded && jumping && m < delta && delta <= kStepHeight + tolerance;
             } else if (kind == MovementCase::blip || kind == MovementCase::blip_up ||
                        kind == MovementCase::corner_blip || kind == MovementCase::corner_blip_up) {
-                valid = !grounded && m < 0 && y >= lower && proposed.value < lower;
+                valid = !grounded && m < 0 && y >= lower && proposed < lower;
                 if (kind == MovementCase::blip) {
                     valid = valid && 0 <= delta && delta <= kStepHeight + tolerance;
                 } else {
-                    valid = valid && plane.value == y;
+                    valid = valid && plane == y;
                     double gap = upper - y;
                     const bool up = kind == MovementCase::blip_up || kind == MovementCase::corner_blip_up;
                     valid = valid && (up ? y > upper : 0 <= gap && gap <= kStepHeight + tolerance);
@@ -99,14 +99,14 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const 
             } else if (kind == MovementCase::corner_jump_cancel) {
                 double gap = upper - y;
                 valid = grounded && jumping && kJumpVelocity < gap && gap <= kStepHeight + tolerance &&
-                        plane.value == y;
+                        plane == y;
             } else if (kind == MovementCase::grind) {
-                double clearance = contact.clearance ? contact.clearance->value : -1;
-                valid = grounded && jumping && 0 <= clearance && clearance < m && plane.value == y;
+                double clearance = contact.clearance ? *contact.clearance : -1;
+                valid = grounded && jumping && 0 <= clearance && clearance < m && plane == y;
             }
             if (valid) {
                 proposed = plane;
-                carry = flt(0.0);
+                carry = 0.0;
                 ground = kind == MovementCase::normal_step || kind == MovementCase::blip ||
                          kind == MovementCase::blip_up || kind == MovementCase::corner_blip ||
                          kind == MovementCase::corner_blip_up;
@@ -115,45 +115,46 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const 
                 failure(tick + 1, VerticalFailureReason::invalid_movement_case, kind);
             }
         } else if (contact.step) {
-            double rise = sub(plane, position).value;
-            bool valid = (grounded || movement.value < 0) && movement.value < rise && 0 < rise &&
+            double rise = plane - position;
+            bool valid = (grounded || movement < 0) && movement < rise && 0 < rise &&
                          rise <= kStepHeight + tolerance;
             if (valid) {
                 proposed = plane;
-                carry = flt(0.0);
-                ground = movement.value < 0;
+                carry = 0.0;
+                ground = movement < 0;
             } else {
                 failed = true;
                 failure(tick + 1, VerticalFailureReason::invalid_step);
             }
         } else {
-            Num direction = whole(contact.direction);
-            Num approach = mul(direction, sub(position, plane));
-            Num reach = mul(direction, sub(proposed, plane));
-            if (approach.value > tolerance || reach.value < 0) {
+            double direction = static_cast<double>(contact.direction);
+            double approach = direction * (position - plane);
+            double reach = direction * (proposed - plane);
+            if (approach > tolerance || reach < 0) {
                 failed = true;
-                Num short_by = num_max(num_max(approach, {-reach.value}), flt(0.0));
+                double short_by = std::max(std::max(approach, {-reach}), 0.0);
                 failure(tick + 1, VerticalFailureReason::missed_vertical_contact, std::nullopt, short_by);
             } else {
                 proposed = plane;
-                carry = flt(0.0);
-                ground = contact.direction < 0 && movement.value < 0;
+                carry = 0.0;
+                ground = contact.direction < 0 && movement < 0;
             }
         }
     }
-    if (!std::isfinite(proposed.value) || !std::isfinite(carry.value)) fail("Non-finite vertical replay");
+    if (!std::isfinite(proposed) || !std::isfinite(carry)) fail("Non-finite vertical replay");
     return {proposed, carry, ground, failed};
 }
 
-Num vertical_carry(const Num& movement, bool on_ladder, bool previous_horizontal_collision) {
-    if (on_ladder && previous_horizontal_collision) return flt(kClimbCarry);
-    return mul(sub(movement, flt(kGravity)), flt(kYDrag));
+double vertical_carry(double movement, bool on_ladder, bool previous_horizontal_collision) {
+    if (on_ladder && previous_horizontal_collision) return kClimbCarry;
+    return (movement - kGravity) * kYDrag;
 }
 
 Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>& ladder,
                             const std::vector<bool>& sneak, const std::vector<bool>& hit,
-                            const std::vector<std::optional<Num>>& jump, const std::vector<VerticalContact>& contacts,
-                            const Num& threshold, const TraceOptions& options) {
+                            const std::vector<std::optional<double>>& jump,
+                            const std::vector<VerticalContact>& contacts, double threshold,
+                            const TraceOptions& options) {
     const auto n = static_cast<std::int64_t>(hit.size());
     if (n < 1 || n > 200) fail("ticks is out of range");
     if (static_cast<std::int64_t>(ladder.size()) != n + 1) fail("ladder has the wrong length");
@@ -161,23 +162,23 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
     if (static_cast<std::int64_t>(jump.size()) != n) fail("Jump impulses have the wrong length");
     if (options.min_landing_state < 0 || options.min_landing_state > n)
         fail("minimum landing state is out of range");
-    if (options.occupied_y && options.occupied_y->first.value >= options.occupied_y->second.value)
+    if (options.occupied_y && options.occupied_y->first >= options.occupied_y->second)
         fail("Occupied Y bounds must be nonempty");
     for (const auto& contact : contacts) {
         if (contact.state < 1 || contact.state > n) fail("vertical contact state is out of range");
         if (contact.direction != -1 && contact.direction != 1) fail("Vertical contact direction must be -1 or 1");
     }
     std::vector<VerticalContact> selected = merge_vertical_contacts(contacts);
-    if (threshold.value < 0) fail("Velocity threshold must be nonnegative");
-    std::vector<std::optional<Num>> jumps;
-    for (const std::optional<Num>& j : jump) jumps.push_back(j);
+    if (threshold < 0) fail("Velocity threshold must be nonnegative");
+    std::vector<std::optional<double>> jumps;
+    for (const std::optional<double>& j : jump) jumps.push_back(j);
     std::vector<VerticalContactRow> rows = vertical_rows(selected);
-    auto inside = [&](const Num& y) {
-        return options.occupied_y->first.value <= y.value && y.value < options.occupied_y->second.value;
+    auto inside = [&](double y) {
+        return options.occupied_y->first <= y && y < options.occupied_y->second;
     };
 
     Trace trace;
-    Num y = initial.position, vy = initial.velocity;
+    double y = initial.position, vy = initial.velocity;
     bool ground = initial.on_ground, landed = false;
     trace.position.push_back(y);
     trace.velocity.push_back(vy);
@@ -189,15 +190,15 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
         }
         if (options.target_top) {
             // The tick's movement before contacts (vertical_move).
-            Num movement = std::fabs(vy.value) < threshold.value ? flt(0.0) : vy;
+            double movement = std::fabs(vy) < threshold ? 0.0 : vy;
             if (jumps[t]) movement = *jumps[t];
             if (ladder[t]) {
-                if (-0.15 > movement.value) movement = flt(-0.15);
-                if (sneak[t] && movement.value < 0) movement = flt(0.0);
+                if (-0.15 > movement) movement = -0.15;
+                if (sneak[t] && movement < 0) movement = 0.0;
             }
-            const Num& top = *options.target_top;
-            if (t + 1 >= options.min_landing_state && movement.value < 0 && y.value >= top.value &&
-                add(y, movement).value < top.value &&
+            double top = *options.target_top;
+            if (t + 1 >= options.min_landing_state && movement < 0 && y >= top &&
+                (y + movement) < top &&
                 std::none_of(selected.begin(), selected.end(),
                              [&](const VerticalContact& c) { return c.state == t + 1; })) {
                 VerticalContact landing;
@@ -256,9 +257,9 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
     return trace;
 }
 
-std::vector<std::optional<Num>> jump_impulses(const std::vector<bool>& jump) {
-    std::vector<std::optional<Num>> out;
-    for (bool j : jump) out.push_back(j ? std::optional<Num>{flt(kJumpVelocity)} : std::optional<Num>{});
+std::vector<std::optional<double>> jump_impulses(const std::vector<bool>& jump) {
+    std::vector<std::optional<double>> out;
+    for (bool j : jump) out.push_back(j ? std::optional<double>{kJumpVelocity} : std::optional<double>{});
     return out;
 }
 

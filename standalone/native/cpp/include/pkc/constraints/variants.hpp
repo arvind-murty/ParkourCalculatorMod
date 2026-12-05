@@ -81,7 +81,7 @@ struct VariantInputs {
     Envelopes envelopes;
     std::vector<ContactCheck> checks;
     std::vector<WalkOff> walk_offs;
-    std::optional<std::vector<std::array<Num, 2>>> reference;  // the reference solve's horizontal positions
+    std::optional<std::vector<std::array<double, 2>>> reference;  // the reference solve's horizontal positions
     std::optional<std::vector<std::string>> owners;  // each solid's block, else "solid:<index>"
     std::optional<Objective> objective;
     std::optional<std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>>> segment_solids;  // sorted by begin
@@ -115,7 +115,7 @@ public:
     // Hooks constraints/encounters uses on its owner.
     void check() const;
     void metric(const std::string& name, std::int64_t count = 1);
-    Num coordinate(ConstraintMode mode, std::int64_t tick, const Envelopes& envelopes) const;
+    double coordinate(ConstraintMode mode, std::int64_t tick, const Envelopes& envelopes) const;
     ConstraintRow face_row(const SideBound& face, std::int64_t t) const;
     std::string effective_key(const std::vector<ConstraintRow>& rows) const;
     const SceneGeometry& geometry() const { return *geometry_; }
@@ -160,6 +160,6 @@ std::int64_t settled_through(const VariantProfile& profile, std::int64_t through
 // The key of the interaction context of `envelopes`: interaction proofs on the same envelopes share it.
 std::string interaction_context_key(const Envelopes& envelopes);
 // The key of a gate analysis of `model` with the vertical positions `y`; nullptr scope is unscoped.
-std::string interaction_context_key(const Model& model, const std::vector<Num>& y, const SolveScope* scope);
+std::string interaction_context_key(const Model& model, const std::vector<double>& y, const SolveScope* scope);
 
 }  // namespace pkc

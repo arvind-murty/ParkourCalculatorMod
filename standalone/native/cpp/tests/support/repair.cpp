@@ -143,8 +143,8 @@ namespace pkc::test::repair_resume {
 
 Value route() {
     Route r;
-    r.initial.position = {flt(.5), whole(1), flt(.5)};
-    r.initial.velocity = {whole(0), whole(0), whole(0)};
+    r.initial.position = {.5, 1., .5};
+    r.initial.velocity = {0., 0., 0.};
     r.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
     return to_value(r);
 }
@@ -166,8 +166,8 @@ Value outcome(const Value& value) {
 VerticalCheck vertical() {
     VerticalCheck check;
     check.feasible = true;
-    check.y = {whole(1), whole(1), whole(1)};
-    check.vy = {whole(0), whole(0), whole(0)};
+    check.y = {1., 1., 1.};
+    check.vy = {0., 0., 0.};
     check.on_ground = {true, true, true};
     return check;
 }

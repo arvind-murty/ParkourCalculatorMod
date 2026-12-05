@@ -293,7 +293,7 @@ struct AnchorFrontier {
                    bool latched = false)
         : run(flat_scene()) {
         run.evaluate = std::move(evaluate);
-        run.caps.max_total_run_ticks = whole(2);
+        run.caps.max_total_run_ticks = 2.;
         run.latched = latched;
         run.eligible = [this](Program& p) { return run.node_eligible(p); };
         run.policy_context = DecisionPolicy{};
@@ -336,7 +336,7 @@ TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejec
                 held.notes.needs_node_solve.reset();
                 // A held alternative differs from the winner in its retained rows.
                 held.profile.position_constraints.push_back(
-                    ConstraintRow{Comparison::greater_equal, ConstraintMode::x, "held", Num{-1e6}, 1});
+                    ConstraintRow{Comparison::greater_equal, ConstraintMode::x, "held", -1e6, 1});
                 if (held.profile.constraint_owners) held.profile.constraint_owners->push_back(0);
                 held.notes.decision_node = std::optional<std::string>{"held:0"};
                 held.notes.alternative_of = **p.notes.decision_node;
@@ -477,11 +477,11 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     Object root = fields(to_value(empty_program(s.initial, 0.)));
     put(root, "terminalSupport", text("start"));
     const Box& typed = s.collision_scene.value().solids.at(support_named(s, "goal").solid_index.value());
-    const Region region = expanded_face(typed, 1, Num{1e-6});
+    const Region region = expanded_face(typed, 1, 1e-6);
     GenerationContext threshold;
-    threshold.threshold = Num{0.};
+    threshold.threshold = 0.;
     ChoiceParts parts;
-    parts.vertical = {VerticalContact{12, -1, Num{1.}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
+    parts.vertical = {VerticalContact{12, -1, 1., std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
     ContactEvent finite;
     finite.offset = 11;
     finite.axis = Axis::y;
@@ -491,7 +491,7 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     finite.regions = std::vector<Region>{region};
     parts.finite = {finite};
     parts.constraints = {
-        ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::string("future-owned"), Num{100.}, 13}};
+        ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::string("future-owned"), 100., 13}};
     std::optional<MovementChoice> choice =
         event_choice(threshold, MovementType::normal, boundary_state(program_from_value(object(root))),
                      13, true, parts);
@@ -601,7 +601,7 @@ SideRun side_frontier(const SideOptions& o) {
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.max_inputs = 40;
-    context.threshold = Num{0.};
+    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> root;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
@@ -688,8 +688,8 @@ SideRun side_frontier(const SideOptions& o) {
     };
     const Array& leg = items(key(key(raw, "sideVariant"), "leg"));
     const double x = number(position.at(0)), y = number(position.at(1)), z = number(position.at(2));
-    run.guide_points = {GuidePoint{flt(x), flt(y), flt(z)},
-                        GuidePoint{flt(x + number(leg.at(0))), flt(y), flt(z + number(leg.at(1)))}};
+    run.guide_points = {GuidePoint{x, y, z},
+                        GuidePoint{x + number(leg.at(0)), y, z + number(leg.at(1))}};
     run.policy_context = DecisionPolicy{};
     run.seconds = 20;
     MovementSettings cfg = movement_settings(s);

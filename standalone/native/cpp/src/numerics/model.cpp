@@ -56,7 +56,7 @@ Value check_vertical(const Value& config_value, std::int64_t n) {
     for (const char* key : {"position", "velocity"}) number(get_or_null(config, key), std::string("vertical.") + key);
     for (const char* key : {"onGround", "previousHorizontalCollision"})
         if (!is_bool(get_or_null(config, key))) fail(std::string("vertical.") + key + " must be a boolean");
-    if (number(get_or_insert(config, "threshold", real(0.005)), "vertical.threshold").value < 0)
+    if (number(get_or_insert(config, "threshold", real(0.005)), "vertical.threshold") < 0)
         fail("vertical.threshold must be nonnegative");
     for (const char* key : {"sneak", "jumpVelocity"}) {
         const Value& values = get_or_null(config, key);
@@ -66,7 +66,7 @@ Value check_vertical(const Value& config_value, std::int64_t n) {
     for (const auto& value : items(at(config, "sneak")))
         if (!is_bool(value)) fail("vertical.sneak must contain booleans");
     for (const auto& value : items(at(config, "jumpVelocity")))
-        if (!is_null(value) && number(value, "vertical.jumpVelocity").value < 0)
+        if (!is_null(value) && number(value, "vertical.jumpVelocity") < 0)
             fail("Jump velocities must be nonnegative or null");
     const Value& contacts = get_or_insert(config, "contacts", array({}));
     if (!is_list(contacts)) fail("vertical.contacts must be a list");
@@ -122,16 +122,16 @@ Problem prepare_problem(const Value& request) {
         for (const auto& value : items(*warm)) number(value, "warmYaw");
     }
     for (const auto& m : items(at(problem, "magnitude")))
-        if (num(m).value < 0) fail("Acceleration magnitudes must be nonnegative");
+        if (num(m) < 0) fail("Acceleration magnitudes must be nonnegative");
     for (const auto& f : items(at(problem, "friction")))
-        if (num(f).value < 0 || num(f).value > 1) fail("Friction must be between zero and one");
-    const double threshold = number(get_or_insert(problem, "threshold", real(0.0)), "threshold").value;
+        if (num(f) < 0 || num(f) > 1) fail("Friction must be between zero and one");
+    const double threshold = number(get_or_insert(problem, "threshold", real(0.0)), "threshold");
     if (threshold < 0 || (0 < threshold && threshold <= 1e-8))
         fail("Threshold must be zero or greater than the 1e-8 branch guard");
     number(get_or_insert(problem, "startYaw", real(0.0)), "startYaw");
     // null: no wall limit (a work-only run, pkc/work.hpp); JSON carries no infinity.
     if (const Value& seconds = get_or_insert(problem, "seconds", real(10.0));
-        !is_null(seconds) && number(seconds, "seconds").value <= 0)
+        !is_null(seconds) && number(seconds, "seconds") <= 0)
         fail("seconds must be positive");
     if (!is_bool(get_or_insert(problem, "stopOnFeasible", boolean(false)))) fail("stopOnFeasible must be a boolean");
     const Value mode = get_or_insert(problem, "objectiveMode", text("configured"));

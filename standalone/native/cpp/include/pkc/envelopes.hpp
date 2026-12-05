@@ -15,10 +15,10 @@
 
 namespace pkc {
 
-using Interval = std::array<Num, 2>;  // [lo, hi]
+using Interval = std::array<double, 2>;  // [lo, hi]
 
 struct SpaceBox {  // keys X, Y, Z
-    Interval x, y, z;
+    Interval x{}, y{}, z{};
 };
 
 // The boxes a tick's movement sweeps in its Y, then X, then Z phase.
@@ -56,7 +56,7 @@ struct ReachContradiction {
     std::int64_t state = 0;
     std::optional<std::int64_t> axis, previous_state;
     ProofReason reason = ProofReason::interval_reach_contradiction;
-    std::optional<Num> gap, travel_upper_bound;
+    std::optional<double> gap, travel_upper_bound;
 };
 
 // The reachable states of a movement model. `contradiction` is null, or the proof that no path exists; `origin` is the
@@ -64,10 +64,10 @@ struct ReachContradiction {
 struct Envelopes {
     std::vector<SpaceBox> states;
     std::vector<PhaseBoxes> phases;
-    std::vector<std::array<std::array<Num, 2>, 2>> velocities;  // per state: (X, Z) lows, then (X, Z) highs
+    std::vector<std::array<std::array<double, 2>, 2>> velocities;  // per state: (X, Z) lows, then (X, Z) highs
     std::optional<ReachContradiction> contradiction;
-    std::vector<Num> radii;  // the travel radius after each tick
-    std::optional<std::array<Num, 2>> origin;
+    std::vector<double> radii;  // the travel radius after each tick
+    std::optional<std::array<double, 2>> origin;
     std::optional<Model> model;            // a refined screen runs the disk screen over it
     std::optional<std::string> model_key;  // the digest of the model's coefficients
 };
@@ -76,7 +76,7 @@ struct Envelopes {
 struct InteractionRegion {
     std::int64_t tick = 0;
     MovementPhase phase = MovementPhase::state;
-    Box bounds;
+    Box bounds{};
     bool interior = false;  // the reach must overlap the box, not only touch it
 };
 
@@ -96,13 +96,13 @@ Envelopes envelopes_from_value(const Value& value);  // strict, as program_from_
 
 // The envelopes of `model`, without its model or model key (callers that need them attach them); `y` is each state's
 // height when known.
-Envelopes reachable_envelopes(const Model& model, const std::optional<std::vector<Num>>& y,
+Envelopes reachable_envelopes(const Model& model, const std::optional<std::vector<double>>& y,
                               std::optional<std::int64_t> parent_ticks);
 
 // A row requirement a reach failed: the comparison and its right-hand side.
 struct RowRequirement {
     Comparison cmp = Comparison::equal;
-    Num rhs;
+    double rhs{};
 };
 
 // Whether an interaction is reachable, and why. Not ruled out: not_ruled_out (or why the question was not asked).
@@ -117,9 +117,9 @@ struct ReachVerdict {
     std::optional<std::int64_t> state, previous_state, tick;
     std::optional<MovementPhase> phase;
     std::optional<std::variant<std::int64_t, Axis>> axis;  // a contradiction's index, a reach's name
-    std::optional<std::array<Num, 2>> reachable;
-    std::optional<std::variant<RowRequirement, std::array<Num, 2>>> required;  // a row's, or a region's range
-    std::optional<Num> gap, travel_upper_bound;
+    std::optional<std::array<double, 2>> reachable;
+    std::optional<std::variant<RowRequirement, std::array<double, 2>>> required;  // a row's, or a region's range
+    std::optional<double> gap, travel_upper_bound;
     std::optional<std::string> relaxation, status;
     std::optional<std::vector<std::int64_t>> solids;
     std::optional<std::vector<ReachVerdict>> alternatives;

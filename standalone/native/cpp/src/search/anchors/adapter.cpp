@@ -200,15 +200,15 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         ++event_audits_;
         bool required = observed;
         if (required && surface) {
-            const double height = surface->height.value;
+            const double height = surface->height;
             required = false;
             for (std::int64_t t : states) {
-                const std::array<Num, 2>& p = candidate.positions.at(static_cast<std::size_t>(t));
-                const double point[3] = {p[0].value, height, p[1].value};
+                const std::array<double, 2>& p = candidate.positions.at(static_cast<std::size_t>(t));
+                const double point[3] = {p[0], height, p[1]};
                 for (const NumBox& box : surface->cover) {
                     bool in = true;
                     for (std::size_t a = 0; a < 3; ++a)
-                        in = in && box[a].value - 1e-7 <= point[a] && point[a] <= box[a + 3].value + 1e-7;
+                        in = in && box[a] - 1e-7 <= point[a] && point[a] <= box[a + 3] + 1e-7;
                     required = required || in;
                 }
             }

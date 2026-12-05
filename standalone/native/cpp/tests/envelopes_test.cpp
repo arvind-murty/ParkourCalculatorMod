@@ -25,7 +25,7 @@ TEST(EnvelopeTests, Real11AnalysesBuildAsRecorded) {
         const std::optional<std::int64_t> parent_ticks =
             is_null(parent) ? std::nullopt : std::optional<std::int64_t>(std::get<std::int64_t>(parent.data));
         const Value& y = key(row, "y");
-        const std::optional<std::vector<Num>> heights = is_null(y) ? std::nullopt : std::optional(nums(y));
+        const std::optional<std::vector<double>> heights = is_null(y) ? std::nullopt : std::optional(nums(y));
         const Value actual =
             to_value(reachable_envelopes(model_from_value(key(row, "problem")), heights, parent_ticks));
         EXPECT_TRUE(identical(key(row, "expected"), actual));

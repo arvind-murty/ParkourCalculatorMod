@@ -133,7 +133,7 @@ template <class T>
 bool prefix_equal(const std::vector<T>& before, const std::vector<T>& after) {
     if (before.size() > after.size()) return false;
     return std::equal(before.begin(), before.end(), after.begin(), [](const T& a, const T& b) {
-        if constexpr (std::is_same_v<T, Num>) return a.value == b.value;
+        if constexpr (std::is_same_v<T, double>) return a == b;
         else return a == b;
     });
 }
@@ -176,10 +176,10 @@ std::vector<ContactConflict> contact_conflicts(const std::vector<ContactCheck>& 
     std::vector<ContactConflict> conflicts;
     for (const ContactCheck& check : checks) {
         const std::int64_t tick = plan.events.at(static_cast<std::size_t>(check.leg)).jump + check.offset;
-        const std::array<Num, 2>& p = candidate.positions.at(static_cast<std::size_t>(tick));
-        const double x = p[0].value, z = p[1].value;
+        const std::array<double, 2>& p = candidate.positions.at(static_cast<std::size_t>(tick));
+        const double x = p[0], z = p[1];
         const Region& r = check.region;
-        if (r[0].value < x && x < r[2].value && r[1].value < z && z < r[3].value)
+        if (r[0] < x && x < r[2] && r[1] < z && z < r[3])
             conflicts.push_back({check, tick, p});
     }
     return conflicts;
@@ -248,28 +248,28 @@ std::vector<BlockageUsage> blockage_usage(const std::vector<Passage>& passages) 
 SceneCheck check_geometry(const CollisionScene& geometry, const Plan& plan, const Candidate& candidate,
                           const VerticalCheck& vertical, const SolveHooks& hooks, double seconds) {
     const std::int64_t ticks = plan.ticks;
-    const std::vector<std::array<Num, 2>>& xz = candidate.positions;
-    const std::vector<Num>&y = vertical.y, &vy = vertical.vy;
+    const std::vector<std::array<double, 2>>& xz = candidate.positions;
+    const std::vector<double>&y = vertical.y, &vy = vertical.vy;
     SceneCheckRequest request;
     for (std::size_t t = 0; t < std::min(xz.size(), y.size()); ++t)
-        request.positions.push_back({xz[t][0].value, y[t].value, xz[t][1].value});
+        request.positions.push_back({xz[t][0], y[t], xz[t][1]});
     const std::vector<bool> ladder = plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
     const VerticalSetup& config = vertical.vertical;
-    const auto clamp = [](const Num& v) { return num_max(flt(-kCap), num_min(flt(kCap), v)); };
+    const auto clamp = [](double v) { return std::max(-kCap, std::min(kCap, v)); };
     for (std::int64_t t = 0; t < ticks; ++t) {
         const auto i = static_cast<std::size_t>(t);
-        Num x, z;
+        double x{}, z{};
         if (candidate.raw_movement) {
             x = candidate.raw_movement->at(i)[0];
             z = candidate.raw_movement->at(i)[1];
         } else {
-            x = sub(xz.at(i + 1)[0], xz.at(i)[0]);
-            z = sub(xz.at(i + 1)[1], xz.at(i)[1]);
+            x = xz.at(i + 1)[0] - xz.at(i)[0];
+            z = xz.at(i + 1)[1] - xz.at(i)[1];
         }
         const bool on_ladder = ladder.at(i);
-        const Num move_y = vertical_move(config.threshold, config.jump_velocity.at(i), config.sneak.at(i), vy.at(i),
+        const double move_y = vertical_move(config.threshold, config.jump_velocity.at(i), config.sneak.at(i), vy.at(i),
                                          on_ladder);
-        request.movement.push_back({(on_ladder ? clamp(x) : x).value, move_y.value, (on_ladder ? clamp(z) : z).value});
+        request.movement.push_back({(on_ladder ? clamp(x) : x), move_y, (on_ladder ? clamp(z) : z)});
     }
     request.expected_ground = vertical.on_ground;
     request.contacts = plan.scene_contacts;
@@ -278,10 +278,10 @@ SceneCheck check_geometry(const CollisionScene& geometry, const Plan& plan, cons
     request.ladder_ticks = ladder;
     request.velocities.emplace();
     for (std::size_t t = 0; t < std::min(candidate.velocity.size(), vy.size()); ++t)
-        request.velocities->push_back({candidate.velocity[t][0].value, vy[t].value, candidate.velocity[t][1].value});
+        request.velocities->push_back({candidate.velocity[t][0], vy[t], candidate.velocity[t][1]});
     if (!candidate.friction) fail("A geometry check needs the candidate's friction");
     request.friction.emplace();
-    for (const Num& f : *candidate.friction) request.friction->push_back(f.value);
+    for (double f : *candidate.friction) request.friction->push_back(f);
     SceneCheck checked = hooks.check_scene(geometry, request, seconds);
     if (!checked.feasible && checked.clips && !checked.clips->empty()) {
         const SceneClip& clip = checked.clips->front();
@@ -297,7 +297,7 @@ SceneCheck check_geometry(const CollisionScene& geometry, const Plan& plan, cons
 
 namespace {
 
-using Yaw = std::optional<std::vector<Num>>;
+using Yaw = std::optional<std::vector<double>>;
 
 // A generated branch's meta: the variant's family (as `family`), switch ticks and decisions with their key.
 BranchMeta variant_meta(const Variant& v, const std::string& family) {
@@ -324,7 +324,7 @@ struct Entry {
 };
 
 bool entry_less(const Entry& a, const Entry& b) {
-    if (a.branch.score.value != b.branch.score.value) return a.branch.score.value < b.branch.score.value;
+    if (a.branch.score != b.branch.score) return a.branch.score < b.branch.score;
     return a.serial < b.serial;
 }
 
@@ -429,7 +429,7 @@ struct PointAudit {
 struct Settling {
     std::optional<BranchMeta> meta;
     std::optional<CandidateRank> rank;
-    std::optional<Num> objective;
+    std::optional<double> objective;
 };
 
 class RepairLoop {
@@ -1158,10 +1158,10 @@ SolveResult RepairLoop::run() {
         // Unresolved branches are infeasible: a log, never retried (user, 2026-11-23).
         unresolved_.insert(unresolved_.end(), resume->unresolved.begin(), resume->unresolved.end());
         // Floor at max(scores, 0) + 1, keeping the first maximal value.
-        Num floor = pending == 0 ? flt(0.) : all[0].score;
-        for (std::size_t i = 0; i < pending; ++i) floor = num_max(floor, all[i].score);
-        if (pending != 0) floor = num_max(floor, flt(0.));
-        floor = add(floor, whole(1));
+        double floor = pending == 0 ? 0. : all[0].score;
+        for (std::size_t i = 0; i < pending; ++i) floor = std::max(floor, all[i].score);
+        if (pending != 0) floor = std::max(floor, 0.);
+        floor = floor + 1.;
         // An accepted branch left in flight is an unfinished walk's candidate: keep its result, re-walk.
         std::vector<std::string> restored;
         if (exact_resume_)
@@ -1172,7 +1172,7 @@ SolveResult RepairLoop::run() {
             if (std::find(restored.begin(), restored.end(), key) != restored.end()) continue;
             restored.push_back(key);
             seen_.erase(key);
-            if (index >= pending) saved.score = add(floor, saved.score);
+            if (index >= pending) saved.score = floor + saved.score;
             saved.cause.reset();
             saved.selected.reset();
             offer(std::move(saved), nullptr);
@@ -1181,14 +1181,14 @@ SolveResult RepairLoop::run() {
         advance_all();
     }
     auto min_score_less_one = [&] {  // min(queued scores, 0) - 1 over the heap order
-        Num m = flt(0.);
+        double m = 0.;
         bool first = true;
         for (const auto& e : queue_) {
-            m = first ? e.branch.score : num_min(m, e.branch.score);
+            m = first ? e.branch.score : std::min(m, e.branch.score);
             first = false;
         }
-        m = first ? flt(0.) : num_min(m, flt(0.));
-        return sub(m, whole(1));
+        m = first ? 0. : std::min(m, 0.);
+        return m - 1.;
     };
     const Yaw route_yaw{route_.warm_yaw};
     if (!exact_resume_ && !source_)
@@ -1212,7 +1212,7 @@ SolveResult RepairLoop::run() {
             best_result_.reset();
             best_branch_.reset();
             seen_.erase(branch_key({}));
-            offer(RepairBranch{whole(-1), {}, route_yaw, {}, {}, {}}, nullptr);
+            offer(RepairBranch{-1., {}, route_yaw, {}, {}, {}}, nullptr);
         }
     }
 
@@ -1303,7 +1303,7 @@ SolveResult RepairLoop::run() {
             const RepairSource& r = record.record;
             const std::string source_key = branch_key(r.rows);
             const BranchMeta meta = variant_meta(v, digest(array({text(source_key), text(v.family)})));
-            const Num score = add(r.score, mul(whole(v.score), flt(1e-9)));
+            const double score = r.score + static_cast<double>(v.score) * 1e-9;
             arrive(RepairBranch{score, joined_rows(r.rows, converted), Yaw{r.candidate.yaw}, meta, {}, {}},
                    selected, std::optional<std::string>{source_key});
             continue;
@@ -1346,7 +1346,7 @@ SolveResult RepairLoop::run() {
             break;
         }
         const RepairBranch popped = heap_pop(queue_).branch;
-        const Num& score = popped.score;
+        double score = popped.score;
         const std::vector<ConstraintRow>& rows = popped.rows;
         Yaw proposal_yaw = popped.warm_yaw;
         const std::optional<BranchMeta>& meta = popped.meta;
@@ -1535,7 +1535,7 @@ SolveResult RepairLoop::run() {
                 std::visit([this](auto reason) { attempts_.back().reason = reason; }, *checked->reason);
                 if (checked->verdict && checked->verdict->alternatives)
                     for (const std::vector<ConstraintRow>& extra : *checked->verdict->alternatives)
-                        offer(RepairBranch{add(score, whole(1)), joined_rows(rows, extra), proposal_yaw, meta, {}, {}},
+                        offer(RepairBranch{score + 1., joined_rows(rows, extra), proposal_yaw, meta, {}, {}},
                               nullptr);
                 continue;
             }
@@ -1600,12 +1600,12 @@ SolveResult RepairLoop::run() {
         }
         const ContactConflict& conflict = conflicts[0];
         const ContactCheck& c = conflict.check;
-        const std::array<Num, 2>& position = conflict.position;
-        const double x = position[0].value, z = position[1].value;
+        const std::array<double, 2>& position = conflict.position;
+        const double x = position[0], z = position[1];
         for (const auto& row : avoid_contact_rows(c.leg, c.offset, std::string(codec::enum_name(c.reason)), c.block.id,
                                                   c.region, x, z)) {
-            const double delta = std::fabs(position[row.mode == ConstraintMode::x ? 0 : 1].value - row.rhs.value);
-            offer(RepairBranch{add(score, flt(delta)), joined_rows(rows, {row}), proposal_yaw, meta, {}, {}},
+            const double delta = std::fabs(position[row.mode == ConstraintMode::x ? 0 : 1] - row.rhs);
+            offer(RepairBranch{score + delta, joined_rows(rows, {row}), proposal_yaw, meta, {}, {}},
                   nullptr);
         }
     }

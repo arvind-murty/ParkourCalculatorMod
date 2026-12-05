@@ -66,20 +66,16 @@ struct SolveScope {
     std::vector<std::string> modeled_blocks;
 };
 
-// A real number; it is always written as a JSON real. Index and count fields use int64.
-struct Num {
-    double value = 0.;
-};
 
-using Box = std::array<Num, 6>;     // min x, y, z, max x, y, z
-using Region = std::array<Num, 4>;  // tangent rectangle
+using Box = std::array<double, 6>;     // min x, y, z, max x, y, z
+using Region = std::array<double, 4>;  // tangent rectangle
 using Anchors = std::map<std::string, std::int64_t>;
 
 struct ScalarState {  // program initial state, boundary_state()
     bool on_ground = false;
-    Num position;
+    double position{};
     bool previous_horizontal_collision = false;
-    Num velocity;
+    double velocity{};
 };
 
 // Ordered by their wire names so sorted row keys retain their existing order.
@@ -108,7 +104,7 @@ struct ConstraintRow {
     Comparison cmp = Comparison::equal;
     ConstraintMode mode = ConstraintMode::x;
     std::optional<std::string> name;
-    Num rhs;
+    double rhs{};
     std::optional<std::int64_t> t1{}, t2{};
     std::optional<RowOperation> op{};
     std::optional<std::int64_t> leg{}, offset{};
@@ -118,9 +114,9 @@ bool operator==(const ConstraintRow& a, const ConstraintRow& b);  // every field
 
 struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     std::int64_t state = 0, direction = 0;
-    Num plane;
+    double plane{};
     std::optional<MovementCase> movement_case{};  // key "case"
-    std::optional<Num> clearance{}, lower_height{}, higher_height{};
+    std::optional<double> clearance{}, lower_height{}, higher_height{};
     std::optional<bool> step{};  // a prescribed step (a recorded capture's or a step event's)
 };
 
@@ -128,7 +124,7 @@ struct ContactEvent {  // profile and route contactEvents
     Axis axis = Axis::x;
     std::int64_t direction = 0, offset = 0;
     std::optional<std::int64_t> leg, state, solid_index;  // state: ladder-ceiling contacts
-    std::optional<Num> plane;
+    std::optional<double> plane;
     std::optional<Box> box;  // an authored single box; validation turns it into boxes and regions
     std::optional<std::vector<Box>> boxes;
     std::optional<std::vector<Region>> regions;
@@ -147,11 +143,11 @@ struct CaseEvent {  // profile.caseEvents
     MovementType type = MovementType::normal;
     MovementCase movement_case = MovementCase::normal_step;  // key "case"
     std::int64_t input = 0;
-    Num plane;
+    double plane{};
     Anchors anchors;
     std::vector<Box> boxes;
     std::optional<std::vector<Box>> lower_boxes;  // the lower face's boxes
-    std::optional<Num> clearance, lower_height, higher_height;
+    std::optional<double> clearance, lower_height, higher_height;
 };
 
 // movementUnits / generatedUnits entries. Ladder units add region and state
@@ -166,7 +162,7 @@ struct MovementUnit {
     std::optional<MovementType> successor_type;
     std::optional<std::optional<std::string>> region;  // a ladder unit's region id, null for one generated without it
     std::optional<Anchors> anchors;
-    std::optional<Num> plane;
+    std::optional<double> plane;
     std::optional<std::vector<Box>> boxes;
     std::optional<std::vector<Region>> regions;
     std::optional<std::optional<std::string>> surface;
@@ -187,7 +183,7 @@ struct WalkOff {
 
 struct Profile {
     std::int64_t duration = 0;
-    std::vector<Num> position, velocity;
+    std::vector<double> position, velocity;
     std::vector<bool> grounded, jump, sneak, ladder_ticks;
     std::vector<VerticalContact> contacts;
     std::vector<ContactEvent> contact_events;
@@ -197,7 +193,7 @@ struct Profile {
     std::vector<MovementUnit> generated_units;
     std::optional<std::vector<RegionChoice>> region_choices;
     LandingPhase landing_phase = LandingPhase::pre;
-    std::optional<Num> threshold;
+    std::optional<double> threshold;
 };
 
 enum class VerticalFailureReason {
@@ -213,27 +209,27 @@ struct VerticalFailure {
     std::int64_t state = 0;
     VerticalFailureReason reason = VerticalFailureReason::invalid_step;
     std::optional<MovementCase> movement_case;  // key "case"
-    std::optional<Num> short_by;
+    std::optional<double> short_by;
 };
 
 struct TraceResume {
     bool on_ground = false, on_ladder = false, previous_horizontal_collision = false;
-    Num position, velocity;
+    double position{}, velocity{};
 };
 
 struct VerticalTrace {
     std::vector<VerticalContact> contacts;
-    std::vector<std::optional<Num>> jump_velocity;
+    std::vector<std::optional<double>> jump_velocity;
     std::vector<bool> sneak;
     bool on_ground = false, previous_horizontal_collision = false;
-    Num position, velocity, threshold;
+    double position{}, velocity{}, threshold{};
     std::string profile;
 };
 
 struct Trace {  // trace_ladder_schedule output
     TraceStatus status = TraceStatus::invalid;
     std::int64_t ticks = 0;
-    std::vector<Num> position, velocity, movement;
+    std::vector<double> position, velocity, movement;
     std::vector<bool> on_ground, ladder_ticks, hit, sneak, climb_refreshed;
     std::vector<VerticalFailure> failures;
     TraceResume resume;
@@ -255,7 +251,7 @@ struct LadderRegion {
 // A solid of a climb wall, by its index among the scene's solids.
 struct WallPart {
     std::int64_t solid_index = 0;
-    Box box;
+    Box box{};
 };
 
 // A wall a climb presses against: the plane on `axis` faced from `direction`, and the solids in it. The fall-only
@@ -264,7 +260,7 @@ struct ClimbWall {
     std::optional<ClimbWallMode> mode;
     Axis axis = Axis::x;
     std::int64_t direction = 0;
-    Num plane;
+    double plane{};
     std::vector<WallPart> parts;
 };
 
@@ -275,7 +271,7 @@ struct LadderFace {
     std::optional<std::string> channel;
     Axis axis = Axis::x;
     std::int64_t direction = 0;
-    Num plane;
+    double plane{};
 };
 
 // A ladder schedule: its entry (face family and channel, state and delay), its exit state and kind, its ticks and
@@ -408,7 +404,7 @@ struct SideVariant {
 // The search's bookkeeping on a program (search/node.cpp, search/dfs*.cpp): the decision node it belongs to and what
 // the search learned about it.
 struct SearchNotes {
-    std::optional<std::vector<Num>> decision_point, decision_velocity;  // X and Z at the decision
+    std::optional<std::vector<double>> decision_point, decision_velocity;  // X and Z at the decision
     std::optional<std::string> decision_point_source;
     std::optional<std::int64_t> decision_point_tick;
     std::optional<bool> decision_turnaround, priority_turnaround;
@@ -439,8 +435,8 @@ struct Program {
     std::int64_t interactions = 0;
     std::optional<Trace> trace;
     // Keys append_choice carries into a child.
-    std::optional<Num> threshold;
-    std::optional<std::vector<Num>> guide_seed_yaw;
+    std::optional<double> threshold;
+    std::optional<std::vector<double>> guide_seed_yaw;
     std::optional<std::int64_t> committed_through, settled_through;
     std::optional<std::vector<WalkOff>> walk_offs;
     std::shared_ptr<const RepairState> repair_state;  // the last solve's repair loop state; may be null

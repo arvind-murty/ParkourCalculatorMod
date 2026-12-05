@@ -44,7 +44,7 @@ struct RepairRouteContext {
     std::vector<std::array<std::int64_t, 2>> run_bounds;
     std::vector<LadderEvent> ladder_events;
     std::optional<bool> shared_movement;
-    std::optional<Num> physics_threshold;
+    std::optional<double> physics_threshold;
 };
 
 struct RepairContextPolicy {
@@ -119,9 +119,9 @@ enum class BranchCause { solver_error, uncertain_interactions };
 using UnresolvedCause = std::variant<BranchCause, Termination>;
 
 struct RepairBranch {
-    Num score;
+    double score{};
     std::vector<ConstraintRow> rows;
-    std::optional<std::vector<Num>> warm_yaw;
+    std::optional<std::vector<double>> warm_yaw;
     std::optional<BranchMeta> meta;
     std::optional<UnresolvedCause> cause;
     std::optional<std::vector<Passage>> selected;  // the passages the branch's variant selected
@@ -155,7 +155,7 @@ struct RepairMember {
     std::vector<std::int64_t> switches;
     MemberStatus status = MemberStatus::held;
     std::optional<CandidateRank> rank;
-    std::optional<Num> objective;
+    std::optional<double> objective;
     std::vector<RepairBranch> held;
     std::int64_t pending = 0;
     std::vector<std::string> keys;
@@ -180,7 +180,7 @@ struct RepairSource {
     Plan plan;
     VerticalCheck vertical;
     Candidate candidate;
-    Num score;
+    double score{};
     std::vector<ConstraintRow> rows;
     std::optional<BranchMeta> meta;
     std::shared_ptr<const ConstraintVariants::State> state;  // the generator's saved state once it started
@@ -216,7 +216,7 @@ struct RepairState {
     std::optional<SolveResult> accepted_result;
     std::optional<RepairBranch> in_flight;
     std::vector<CompletedBranch> completed;
-    std::optional<std::vector<Num>> reference_warm_yaw;  // the first accepted yaw
+    std::optional<std::vector<double>> reference_warm_yaw;  // the first accepted yaw
     OrderedMap<std::vector<Passage>> interaction_choices;  // by branch key
     OrderedMap<std::vector<std::vector<Passage>>> interaction_alternatives;
     std::shared_ptr<const ConstraintVariants::State> constraint_generation;  // the generator's saved state

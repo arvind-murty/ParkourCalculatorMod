@@ -169,7 +169,7 @@ TEST(MovementCompositionTests, EndpointStopsKeepTheirUnitAndChangeActualYCarry) 
         EXPECT_TRUE(json_eq(real(kRestCarry), items(key(key(s, "trace"), "velocity")).at(0)));
         EXPECT_TRUE(json_eq(key(s, "stopInputs"), key(items(key(s, "movementUnits")).at(0), "stopInputs")));
         if (k != std::pair{false, false})
-            EXPECT_LT(num(last(key(key(s, "trace"), "position"))).value, num(last(key(key(baseline, "trace"), "position"))).value);
+            EXPECT_LT(num(last(key(key(s, "trace"), "position"))), num(last(key(key(baseline, "trace"), "position"))));
         if (k.second) {
             EXPECT_FALSE(is_truthy(items(key(key(s, "trace"), "climbRefreshed")).at(5)));
             EXPECT_FALSE(json_equal(items(key(key(s, "trace"), "velocity")).at(6), items(key(key(baseline, "trace"), "velocity")).at(6)));
@@ -270,7 +270,7 @@ TEST(MovementCompositionTests, AppendReoptimizesACompletePrefixInsteadOfRequirin
     const Value prefix = test::open_program(items(key(c.program, "ladderEvents")).at(0));
     const Value& second = items(c.episodes).at(1);
     AppendOptions options;
-    options.toward = {flt(0.7), flt(2.5)};
+    options.toward = {0.7, 2.5};
     options.max_inputs = 48;
     options.max_entry = 6;
     options.max_programs = 64;
@@ -303,7 +303,7 @@ TEST(MovementCompositionTests, RealAppendGeneratorRepeatsAcrossFiveClimbingRegio
                                                                   integer_value(2), integer_value(i + 2),
                                                                   integer_value(2 * i + 1)})}})}));
         AppendOptions options;
-        options.toward = {flt(0.7), whole(9)};
+        options.toward = {0.7, 9.};
         options.max_inputs = 110;
         options.max_entry = 6;
         options.max_programs = 64;

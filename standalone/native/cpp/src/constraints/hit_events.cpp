@@ -26,10 +26,10 @@ void validate_ceiling_events(const std::vector<CeilingEvent>& ceilings, const st
             fail("ceiling input offset is out of range");
         if (c.boxes.empty() || c.regions.empty()) fail("A ceiling needs its member boxes and regions");
         for (const Box& box : c.boxes) {
-            if (c.plane.value != sub(box[1], flt(f32(1.8))).value)
+            if (c.plane != box[1] - f32(1.8))
                 fail("Ceiling plane must match the actual underside");
             for (int i = 0; i < 3; ++i)
-                if (box[i].value >= box[i + 3].value) fail("Invalid ceiling box");
+                if (box[i] >= box[i + 3]) fail("Invalid ceiling box");
         }
         if (!shared_movement) fail("Selected ceilings require shared movement compilation");
     }

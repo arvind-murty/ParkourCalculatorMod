@@ -21,27 +21,27 @@ struct Support {
     std::string id;
     std::optional<std::string> source_block;
     std::optional<std::int64_t> solid_index;
-    Region bounds;  // minX, maxX, minZ, maxZ
-    Num top;
+    Region bounds{};  // minX, maxX, minZ, maxZ
+    double top{};
 };
 
 struct CollisionScene {
     std::int64_t version = 1;
     std::string profile;
-    Box bounds;
+    Box bounds{};
     std::vector<Box> solids;
-    Num step_height;
+    double step_height{};
     std::optional<std::vector<BlockCell>> ladders;
 };
 
 struct SceneInitial {
-    std::array<Num, 3> position, velocity;
-    Num yaw;
+    std::array<double, 3> position{}, velocity{};
+    double yaw{};
     std::optional<bool> on_ground, previous_horizontal_collision;  // a support_planes scene's resume state
 };
 
 struct InputPolicy {
-    Num forward, strafe;
+    double forward{}, strafe{};
     bool sprint = true, incoming_sprint = false, force45 = true;
 };
 
@@ -50,7 +50,7 @@ enum class ObjectiveSense { maximize, minimize };
 struct Objective {
     Axis axis = Axis::x;  // X or Z
     ObjectiveSense sense = ObjectiveSense::maximize;
-    std::optional<Num> custom_yaw;  // a guide objective scores the position along this facing instead of the axis
+    std::optional<double> custom_yaw;  // a guide objective scores the position along this facing instead of the axis
 };
 
 // A scene's declared movement search: the limits and generator types it sets; movement_settings checks them and fills

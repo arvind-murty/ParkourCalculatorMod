@@ -66,7 +66,7 @@ Value contact_profile(const Value& source_top, const Value& target_top, const Ar
 Array ceiling_opportunities(const Array& solids, std::int64_t horizon);
 Array contact_opportunities(const Array& solids, std::int64_t horizon, bool ceilings, bool horizontal);
 std::vector<FaceOption> ceiling_options(const Array& solids);
-std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Num& clearance,
+std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, double clearance,
                                               const std::vector<std::int64_t>& members);
 std::string contact_signature(const Array& events);
 Value ladder_event_choice(const Value& event, std::int64_t start = 0);

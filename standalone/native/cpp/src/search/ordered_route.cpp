@@ -41,21 +41,21 @@ std::int64_t step_kinds(const Route& route) {
 
 }  // namespace
 
-std::vector<Num> objective_seed(const Problem& problem) {
+std::vector<double> objective_seed(const Problem& problem) {
     const NumericalObjective& objective = problem.objective;
-    double target = objective.custom_yaw ? radians(objective.custom_yaw->value) + M_PI / 2
+    double target = objective.custom_yaw ? radians(*objective.custom_yaw) + M_PI / 2
                     : objective.axis == Axis::x ? 0
                                             : M_PI / 2;
     if (objective.sense == ObjectiveSense::minimize) target += M_PI;
-    const std::vector<Num> &yaws = problem.yaw, &bases = problem.base;
-    std::vector<Num> seed;
+    const std::vector<double> &yaws = problem.yaw, &bases = problem.base;
+    std::vector<double> seed;
     for (std::size_t t = 0; t < std::min(yaws.size(), bases.size()); ++t) {
-        const Num yaw = yaws[t];
-        const double difference = target - bases[t].value - radians(yaw.value);
+        const double yaw = yaws[t];
+        const double difference = target - bases[t] - radians(yaw);
         const double turn = degrees(std::atan2(std::sin(difference), std::cos(difference)));
         // Keep the integer bound on ties.
-        const Num offset = num_max(whole(-10), num_min(whole(10), flt(turn)));
-        seed.push_back(add(yaw, std::fabs(offset.value) > 1e-3 ? offset : whole(5)));
+        const double offset = std::max(-10., std::min(10., turn));
+        seed.push_back(yaw + (std::fabs(offset) > 1e-3 ? offset : 5.));
     }
     return seed;
 }
@@ -160,7 +160,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                     const bool better_objective =
                         rank_equal_cost && best && cost == best->cost &&
                         (sense == ObjectiveSense::maximize ? 1 : -1) *
-                                (result.candidate->objective.value - best->candidate.objective.value) > 0;
+                                (result.candidate->objective - best->candidate.objective) > 0;
                     if (!best || cost < best->cost || better_objective) {
                         RouteBest found;
                         found.allocation = allocation;
@@ -207,7 +207,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     out.backtracks = backtracks;
     out.unresolved_equal_cost = std::move(equal);
     out.termination = stopped.value_or(Termination::search_exhausted);
-    out.elapsed_seconds = flt(monotonic() - started);
+    out.elapsed_seconds = monotonic() - started;
     out.search_policy = "first-failure-increment-backtrack";
     out.validation_level = declared ? "continuous_horizontal_declared_regions_with_supplied_airtimes"
                                     : "continuous_horizontal_support_with_supplied_airtimes";
@@ -222,17 +222,17 @@ SolveResult solve_result_from_value(const Value& value) { return codec::from_val
 
 CandidateRank candidate_rank(const RouteBest& best, ObjectiveSense sense) {
     const std::int64_t ticks = check_range(best.plan.ticks, "plan ticks", 1, 100000);
-    const Num& v = best.candidate.objective;
-    return {ticks, sense == ObjectiveSense::maximize ? Num{-v.value} : v};
+    double v = best.candidate.objective;
+    return {ticks, sense == ObjectiveSense::maximize ? -v : v};
 }
 
 bool rank_less(const CandidateRank& a, const CandidateRank& b) {
     if (std::get<0>(a) != std::get<0>(b)) return std::get<0>(a) < std::get<0>(b);
-    return std::get<1>(a).value < std::get<1>(b).value;
+    return std::get<1>(a) < std::get<1>(b);
 }
 
 bool within_gap(const CandidateRank& rank, const CandidateRank& top, double gap) {
-    return std::get<0>(rank) == std::get<0>(top) && std::get<1>(rank).value - std::get<1>(top).value <= gap;
+    return std::get<0>(rank) == std::get<0>(top) && std::get<1>(rank) - std::get<1>(top) <= gap;
 }
 
 SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& search) {
@@ -256,7 +256,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
         const double start = monotonic();
         Plan scheduled = schedule(route, allocation, stage);
         if (!scheduled.ticks) {
-            const std::array<Num, 3>& position = route.initial.position;
+            const std::array<double, 3>& position = route.initial.position;
             Candidate start;
             start.positions = {{position[0], position[2]}};
             return outcome(AttemptStatus::feasible, std::move(start), scheduled);
@@ -277,12 +277,12 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
             if (hooks.work_proposal) hooks.work_proposal(problem);
             const bool polish = search.optimize_goal && stage == ScheduleStage::jump && allocation.size() == legs;
             const bool early_stop = search.stop_on_feasible ? *search.stop_on_feasible : !polish;
-            const std::vector<Num> fallback =
+            const std::vector<double> fallback =
                 polish ? objective_seed(problem) : initial_guess(route, scheduled, nullptr);
             const bool same_yaw =
                 fallback.size() == problem.yaw.size() &&
                 std::equal(fallback.begin(), fallback.end(), problem.yaw.begin(),
-                           [](const Num& a, const Num& b) { return a.value == b.value; });
+                           [](double a, double b) { return a == b; });
             if (!same_yaw) problem.fallback_yaw = fallback;
 
             const std::vector<RouteBlock>& blocks = route.blocks;
@@ -291,16 +291,16 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 const bool relaxed = returned.controls.has_value();
                 Candidate candidate = relaxed ? validate_controls(problem_now, *returned.controls)
                                               : validate(problem_now, returned.yaw);
-                const std::vector<std::array<Num, 2>>& positions = candidate.positions;
+                const std::vector<std::array<double, 2>>& positions = candidate.positions;
                 std::vector<SupportFailure> failed;
                 for (const auto& [tick, block, kind] : scheduled.support_checks) {
-                    const std::array<Num, 2>& p = positions.at(tick);
-                    if (!supports(blocks.at(block), p[0].value, p[1].value, kind))
+                    const std::array<double, 2>& p = positions.at(tick);
+                    if (!supports(blocks.at(block), p[0], p[1], kind))
                         failed.push_back({tick, block, kind});
                 }
                 for (const auto& [tick, block] : scheduled.exit_checks) {
-                    const std::array<Num, 2>& p = positions.at(tick);
-                    if (supports(blocks.at(block), p[0].value, p[1].value, SupportKind::run))
+                    const std::array<double, 2>& p = positions.at(tick);
+                    if (supports(blocks.at(block), p[0], p[1], SupportKind::run))
                         failed.push_back({tick, block, RunOffFailure::still_supported});
                 }
                 if (failures) failures->insert(failures->end(), failed.begin(), failed.end());
@@ -347,7 +347,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 diagnostic.error = result.error;
                 diagnostic.problem_hash = fingerprint(problem);
                 diagnostic.request = problem;
-                if (std::isfinite(budget)) diagnostic.call_options.seconds = flt(budget);
+                if (std::isfinite(budget)) diagnostic.call_options.seconds = budget;
                 diagnostic.call_options.stop_on_feasible = early_stop;
                 diagnostic.objective_mode = ObjectiveMode::configured;
                 diagnostic.worker_launched = result.worker_launched;
@@ -395,7 +395,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
     };
     const double remaining = std::max(1e-9, search.seconds - (monotonic() - started));
     SolveResult result = search_allocations(route, evaluate, remaining, search.improve, search.rank_equal_cost, hooks);
-    result.elapsed_seconds = flt(monotonic() - started);
+    result.elapsed_seconds = monotonic() - started;
     const std::int64_t mandatory = step_kinds(route);
     result.mandatory_ground_ticks = mandatory;
     if (result.best) {

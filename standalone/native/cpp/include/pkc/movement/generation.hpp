@@ -28,7 +28,7 @@ struct GateLabel {
 struct Forward {  // an ordinary decision's point and the moves its guide leg allows (leg_class)
     std::array<double, 2> point;
     std::set<Move> allowed;
-    Num margin;
+    double margin{};
 };
 
 // The context's scene and what the generators derive from it, built as the gate builds its own; a context without a
@@ -45,14 +45,15 @@ struct GenerationContext {
     std::shared_ptr<const Program> program;
     ScalarState state;                  // boundary_state(program)
     std::int64_t max_inputs = 200;
-    Num threshold{.005};
+    double threshold{.005};
     bool run_tick_choices = true;
     std::optional<std::string> launch_face;
     std::function<bool(const std::string&)> feet_allowed_fn;  // feetAllowed (unset: every face)
     std::function<void()> check_budget;                        // checkBudget (unset: no budget)
     std::optional<std::set<MovementCase>> cases;           // the allowed cases (unset: every case)
     std::optional<Forward> forward;
-    std::optional<std::vector<Num>> decision_point;  // the decision's X and Z, absent without a decision or its point
+    // The decision's X and Z, absent without a decision or its point.
+    std::optional<std::vector<double>> decision_point;
     std::optional<std::int64_t> frame_id;  // the expanding frame's
     bool region_items = false;
     InteractionGate* gate = nullptr;  // null: no reachability gate

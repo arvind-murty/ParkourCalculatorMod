@@ -8,12 +8,12 @@
 
 namespace pkc {
 
-Num face_clearance(const Route& route, std::int64_t leg, std::int64_t offset, const SideBound& face) {
+double face_clearance(const Route& route, std::int64_t leg, std::int64_t offset, const SideBound& face) {
     for (const ContactEvent& hit : route.contact_events)
         if (hit.leg == leg && hit.offset + 1 == offset && hit.axis == face.axis &&
-            hit.plane->value == face.plane.value && hit.direction == -face.direction)
-            return flt(0.);
-    return flt(kSolverMargin);
+            *hit.plane == face.plane && hit.direction == -face.direction)
+            return 0.;
+    return kSolverMargin;
 }
 
 std::vector<std::int64_t> phase_states(std::int64_t tick, MovementPhase phase, Axis axis) {

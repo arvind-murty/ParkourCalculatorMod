@@ -43,20 +43,20 @@ Viability prefix_viability(const Scene& scene, const Program& program,
                                    });
     if (other || (scene.climbable_cells && !scene.climbable_cells->empty()) || scene.max_wall_hits.value_or(0) != 0)
         return live(ViabilityReason::unsupported_first_event_scope);
-    if (state.on_ground || state.velocity.value >= 0) return live(ViabilityReason::grounded_or_rising_continuation);
-    const Trace trace = replay(state, remaining, false, {}, {}, program.threshold.value_or(Num{.005}));
+    if (state.on_ground || state.velocity >= 0) return live(ViabilityReason::grounded_or_rising_continuation);
+    const Trace trace = replay(state, remaining, false, {}, {}, program.threshold.value_or(.005));
     if (trace.status == TraceStatus::invalid) return live(ViabilityReason::unknown_scalar_continuation);
     const double inf = std::numeric_limits<double>::infinity();
-    const Interval open{flt(-inf), flt(inf)};
+    const Interval open{-inf, inf};
     const SpaceBox unknown{open, open, open};
     Envelopes envelopes;  // the vertical trace only: only its Y phases are asked
     for (const auto& y : trace.position) envelopes.states.push_back({open, {y, y}, open});
     for (std::size_t t = 0; t + 1 < trace.position.size(); ++t) {
-        const Num &a = trace.position[t], &b = trace.position[t + 1];
-        envelopes.phases.push_back({{open, {num_min(a, b), num_max(a, b)}, open}, unknown, unknown});
+        const double &a = trace.position[t], &b = trace.position[t + 1];
+        envelopes.phases.push_back({{open, {std::min(a, b), std::max(a, b)}, open}, unknown, unknown});
     }
-    Num highest = trace.position.front();
-    for (const auto& y : trace.position) highest = num_max(highest, y);
+    double highest = trace.position.front();
+    for (const auto& y : trace.position) highest = std::max(highest, y);
     std::vector<FloorExclusion> excluded;
     for (const Support& block : scene.blocks) {
         const Region& b = block.bounds;

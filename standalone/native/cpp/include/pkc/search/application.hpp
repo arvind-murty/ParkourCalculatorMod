@@ -103,7 +103,7 @@ struct WitnessReplay {
     std::optional<SceneCheck> geometry;  // the scene geometry check
     std::optional<bool> exact_horizontal_replay;
     std::optional<std::int64_t> ticks;
-    std::optional<Num> threshold, objective;
+    std::optional<double> threshold, objective;
     std::optional<bool> objective_has_y;
     std::optional<std::optional<CandidateModel>> model;
 };

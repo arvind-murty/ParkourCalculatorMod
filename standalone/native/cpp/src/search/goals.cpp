@@ -15,7 +15,7 @@ namespace {
 bool holds(const std::vector<Box>& boxes, const Box& box) {  // `box` is one of `boxes`
     for (const auto& b : boxes) {
         bool equal = true;
-        for (std::size_t k = 0; k < 6; ++k) equal = equal && b[k].value == box[k].value;
+        for (std::size_t k = 0; k < 6; ++k) equal = equal && b[k] == box[k];
         if (equal) return true;
     }
     return false;
@@ -52,14 +52,14 @@ std::string goal_key(const Scene& scene, const GoalSpec& spec, const EventCorrid
 
 bool landing_satisfied(const Scene& scene, const std::string& block_id, const VerticalCheck& vertical) {
     const Support& block = support_named(scene, block_id);
-    return vertical.on_ground.back() && std::fabs(vertical.y.back().value - block.top.value) <= 1e-7;
+    return vertical.on_ground.back() && std::fabs(vertical.y.back() - block.top) <= 1e-7;
 }
 
 std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& program, const std::string& block_id,
                                             bool reuse_full) {
     const Support& block = support_named(scene, block_id);
     const Box& box = scene.collision_scene.value().solids.at(block.solid_index.value());
-    const double top = block.top.value;
+    const double top = block.top;
     const Profile& p = program.profile;
     const bool supported = program.terminal_support && *program.terminal_support == block_id;
     std::set<std::int64_t> times;
@@ -72,7 +72,8 @@ std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& p
     if (supported) times.insert(p.duration);
     std::vector<LandingPrefix> out;
     for (auto tick : times) {
-        if (!(0 < tick && tick <= p.duration) || !p.grounded[tick] || std::fabs(p.position[tick].value - top) > 1e-7) continue;
+        if (!(0 < tick && tick <= p.duration) || !p.grounded[tick] || std::fabs(p.position[tick] - top) > 1e-7)
+            continue;
         const bool reused = reuse_full && tick == p.duration && supported;
         LandingPrefix candidate{reused ? program : truncate_program(program, tick), reused};
         candidate.program.terminal_support = block_id;

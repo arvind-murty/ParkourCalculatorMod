@@ -12,7 +12,7 @@ namespace pkc {
 
 // Trace vertical motion from `initial` for `ticks` inputs without ladder or sneak.
 Trace replay(const ScalarState& initial, std::int64_t ticks, bool jumping, const std::vector<VerticalContact>& vertical,
-             const std::vector<ContactEvent>& finite, const Num& threshold);
+             const std::vector<ContactEvent>& finite, double threshold);
 
 std::optional<std::int64_t> first_descent(const Trace& trace, double top);
 

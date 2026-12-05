@@ -29,10 +29,10 @@ bool ruled_out(const Envelopes& envelopes, const Box& solid, std::int64_t tick,
 Region bounding(const std::vector<Region>& rs) {
     Region out = rs[0];
     for (const Region& r : rs) {  // keep the first of equal values
-        if (r[0].value < out[0].value) out[0] = r[0];
-        if (r[1].value < out[1].value) out[1] = r[1];
-        if (r[2].value > out[2].value) out[2] = r[2];
-        if (r[3].value > out[3].value) out[3] = r[3];
+        if (r[0] < out[0]) out[0] = r[0];
+        if (r[1] < out[1]) out[1] = r[1];
+        if (r[2] > out[2]) out[2] = r[2];
+        if (r[3] > out[3]) out[3] = r[3];
     }
     return out;
 }
@@ -41,7 +41,7 @@ Region bounding(const std::vector<Region>& rs) {
 
 std::vector<Region> exposed_tops(const SceneGeometry& geometry, const Support& block) {
     std::vector<Region> out;
-    for (const ContactOption& option : geometry.contact_options(1, 1, flt(0.), {block.solid_index.value()}))
+    for (const ContactOption& option : geometry.contact_options(1, 1, 0., {block.solid_index.value()}))
         for (const Rect& r : option.regions) out.push_back({r[0], r[1], r[2], r[3]});
     return out;
 }
@@ -50,12 +50,12 @@ std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t off
                                               const std::string& block_id, const Region& region, double x, double z) {
     const double clearance = kSolverMargin;
     std::vector<std::pair<double, ConstraintRow>> rows;
-    const std::tuple<ConstraintMode, double, double, double> axes[] = {{ConstraintMode::x, x, region[0].value, region[2].value},
-                                                                    {ConstraintMode::z, z, region[1].value, region[3].value}};
+    const std::tuple<ConstraintMode, double, double, double> axes[] = {{ConstraintMode::x, x, region[0], region[2]},
+                                                                    {ConstraintMode::z, z, region[1], region[3]}};
     for (const auto& [axis, coordinate, lo, hi] : axes)
         for (const auto& [cmp, edge] : {std::pair{Comparison::less_equal, lo - clearance},
                                        {Comparison::greater_equal, hi + clearance}}) {
-            ConstraintRow row{cmp, axis, reason + ":" + block_id, flt(edge)};
+            ConstraintRow row{cmp, axis, reason + ":" + block_id, edge};
             row.leg = leg;
             row.offset = offset;
             rows.emplace_back(std::fabs(coordinate - edge), std::move(row));
@@ -73,7 +73,7 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
     auto tops = [&](const Support& block) -> std::vector<Region> {
         if (!collision) {
             const Region b = center_bounds(block);
-            return {{flt(b[0].value), flt(b[2].value), flt(b[1].value), flt(b[3].value)}};
+            return {{b[0], b[2], b[1], b[3]}};
         }
         if (!geometry) geometry.emplace(collision->solids);
         return exposed_tops(*geometry, block);
@@ -91,31 +91,31 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
         const LegProfile& leg_profile = profiles[leg];
         const Profile& profile = leg_profile.profile;
         const std::string& target_id = block_ids.at(leg + 1);
-        const double target_top = support_named(scene, target_id).top.value;
+        const double target_top = support_named(scene, target_id).top;
         const std::int64_t duration = profile.duration;
-        const Num threshold = profile.threshold.value_or(Num{.005});
-        std::vector<std::optional<Num>> jumps;
-        for (bool j : profile.jump) jumps.push_back(j ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt);
+        const double threshold = profile.threshold.value_or(.005);
+        std::vector<std::optional<double>> jumps;
+        for (bool j : profile.jump) jumps.push_back(j ? std::optional<double>(kJumpVelocity) : std::nullopt);
         auto emit = [&](std::int64_t offset, const Support& block, ContactCheckReason reason) {
             for (const Region& region : tops(block))
                 checks.push_back({static_cast<std::int64_t>(leg), offset, block, region, reason});
         };
         for (std::int64_t offset = 0; offset < duration; ++offset) {
             const auto t = static_cast<std::size_t>(offset);
-            const double y = profile.position.at(t).value, next_y = profile.position.at(t + 1).value;
-            const std::optional<Num> jump = jumps.at(t) ? std::optional<Num>{*jumps[t]} : std::optional<Num>{};
+            const double y = profile.position.at(t), next_y = profile.position.at(t + 1);
+            const std::optional<double> jump = jumps.at(t) ? std::optional<double>{*jumps[t]} : std::optional<double>{};
             if (vertical_move(threshold, jump, profile.sneak.at(t), profile.velocity.at(t), profile.ladder_ticks.at(t))
-                    .value >= 0)
+                     >= 0)
                 continue;
             for (const Support& block : scene.blocks) {
-                const double top = block.top.value;
+                const double top = block.top;
                 if (!(next_y <= top && top <= y) || (offset + 1 == duration && top == target_top)) continue;
                 bool planned_floor = false;
                 for (const ContactEvent& event : profile.contact_events)
                     planned_floor |=
                         event.offset == offset &&
                         (event.role == ContactRole::landing || event.role == ContactRole::step) &&
-                        event.plane.value().value == top && has_solid(event.boxes.value(), solid_of(block));
+                        event.plane.value() == top && has_solid(event.boxes.value(), solid_of(block));
                 if (planned_floor || (envelopes && ruled_out(*envelopes, solid_of(block), offset, {MovementPhase::y}))) continue;
                 emit(offset, block, ContactCheckReason::earlier_floor);
             }
@@ -147,11 +147,11 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
                                            const std::vector<Box>& landing_boxes) {
     const Profile& profile = program.profile;
     if (!profile.grounded.at(cut) || profile.ladder_ticks.at(cut)) return std::nullopt;
-    const double y0 = profile.position.at(cut).value;
+    const double y0 = profile.position.at(cut);
     const std::vector<Box>& solids = scene.collision_scene.value().solids;
     std::vector<const Support*> feet;
     for (const Support& block : scene.blocks)
-        if (std::fabs(block.top.value - y0) < 1e-7 &&
+        if (std::fabs(block.top - y0) < 1e-7 &&
             !ruled_out(envelopes, solids.at(block.solid_index.value()), cut, {MovementPhase::y}))
             feet.push_back(&block);
     std::vector<std::pair<const Support*, Region>> regions;
@@ -166,8 +166,8 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     for (std::size_t i = 0; i < regions.size(); ++i)
         for (std::size_t j = 0; j < i; ++j) {
             const Region &a = regions[i].second, &b = regions[j].second;
-            const double dx = std::min(a[2].value, b[2].value) - std::max(a[0].value, b[0].value);
-            const double dz = std::min(a[3].value, b[3].value) - std::max(a[1].value, b[1].value);
+            const double dx = std::min(a[2], b[2]) - std::max(a[0], b[0]);
+            const double dz = std::min(a[3], b[3]) - std::max(a[1], b[1]);
             if (dx >= -1e-9 && dz >= -1e-9 && std::max(dx, dz) > 1e-9) parent[root(i)] = root(j);
         }
     std::vector<std::pair<std::size_t, std::vector<std::size_t>>> groups;  // in first-seen order
@@ -188,14 +188,14 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
                     const Box& solid = solids[i];
                     for (const auto& box : *e.boxes) {
                         bool equal = true;
-                        for (std::size_t k = 0; k < 6; ++k) equal = equal && solid[k].value == box[k].value;
+                        for (std::size_t k = 0; k < 6; ++k) equal = equal && solid[k] == box[k];
                         if (equal) launch.insert(static_cast<std::int64_t>(i));
                     }
                 }
     } else {
-        const std::array<Num, 3>& position = scene.initial.position;
+        const std::array<double, 3>& position = scene.initial.position;
         for (const Support* b : feet)
-            if (supports(*b, position[0].value, position[2].value)) launch.insert(*b->solid_index);
+            if (supports(*b, position[0], position[2])) launch.insert(*b->solid_index);
         std::vector<Region> start;
         for (const auto& [b, r] : regions)
             if (launch.count(*b->solid_index)) start.push_back(r);
@@ -215,16 +215,16 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
         blocks.emplace(regions[i].first->id, regions[i].first);
     }
     const Region region = bounding(pieces);
-    const double r0 = region[0].value, r1 = region[1].value, r2 = region[2].value, r3 = region[3].value;
+    const double r0 = region[0], r1 = region[1], r2 = region[2], r3 = region[3];
     std::vector<NumBox> free_input;
-    for (const Region& p : pieces) free_input.push_back({p[0], flt(0.), p[1], p[2], flt(1.), p[3]});
+    for (const Region& p : pieces) free_input.push_back({p[0], 0., p[1], p[2], 1., p[3]});
     for (auto i : geometry.near(r0, r1, r2, r3)) {
         const NumBox& b = geometry.boxes()[i];
-        if (b[1].value < y0 && y0 < b[4].value + 1e-6) free_input.push_back(b);
+        if (b[1] < y0 && y0 < b[4] + 1e-6) free_input.push_back(b);
     }
     for (const Rect& f : free_rectangles(free_input))
-        if (std::min(f[2].value, r2) - std::max(f[0].value, r0) > 1e-9 &&
-            std::min(f[3].value, r3) - std::max(f[1].value, r1) > 1e-9)
+        if (std::min(f[2], r2) - std::max(f[0], r0) > 1e-9 &&
+            std::min(f[3], r3) - std::max(f[1], r1) > 1e-9)
             return std::nullopt;
     std::set<std::int64_t> members;
     for (const auto& [_, b] : blocks) members.insert(*b->solid_index);
@@ -232,18 +232,18 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     std::string id;
     for (const auto& [name, _] : blocks) id += (id.empty() ? "" : "+") + name;
     const std::vector<ConstraintRow> rows =
-        avoid_contact_rows(0, cut, "walk_off", id, region, (0. + state.x[0].value + state.x[1].value) / 2,
-                           (0. + state.z[0].value + state.z[1].value) / 2);
+        avoid_contact_rows(0, cut, "walk_off", id, region, (0. + state.x[0] + state.x[1]) / 2,
+                           (0. + state.z[0] + state.z[1]) / 2);
     std::map<std::pair<Axis, int>, ConstraintRow> face;
     for (const auto& row : rows)
         face[{row.mode == ConstraintMode::x ? Axis::x : Axis::z, row.cmp == Comparison::greater_equal ? 1 : -1}] = row;
     double low[2] = {INFINITY, INFINITY}, high[2] = {-INFINITY, -INFINITY};
     for (auto i : members) {
         const Box& box = solids.at(i);
-        low[0] = std::min(low[0], box[0].value);
-        low[1] = std::min(low[1], box[2].value);
-        high[0] = std::max(high[0], box[3].value);
-        high[1] = std::max(high[1], box[5].value);
+        low[0] = std::min(low[0], box[0]);
+        low[1] = std::min(low[1], box[2]);
+        high[0] = std::max(high[0], box[3]);
+        high[1] = std::max(high[1], box[5]);
     }
     int beyond[2] = {0, 0};
     double displacement[2] = {0., 0.};
@@ -251,8 +251,8 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
         for (int k = 0; k < 2; ++k) {
             double lo = INFINITY, hi = -INFINITY;
             for (const Box& b : landing_boxes) {
-                lo = std::min(lo, b[2 * k].value);
-                hi = std::max(hi, b[2 * k + 3].value);
+                lo = std::min(lo, b[2 * k]);
+                hi = std::max(hi, b[2 * k + 3]);
             }
             beyond[k] = lo >= high[k] ? 1 : hi <= low[k] ? -1 : 0;
             displacement[k] = (lo + hi) / 2 - (low[k] + high[k]) / 2;
@@ -288,7 +288,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     std::vector<std::int64_t> active;  // the cluster's members active in [y0 - 1e-6, y0]
     for (std::size_t k = 0; k < cluster.size(); ++k) {
         const NumBox& b = geometry.boxes()[cluster[k]];
-        if (b[1].value < y0 && y0 - 1e-6 < b[4].value) active.push_back(static_cast<std::int64_t>(k));
+        if (b[1] < y0 && y0 - 1e-6 < b[4]) active.push_back(static_cast<std::int64_t>(k));
     }
     std::map<Face, double> edge{{{Axis::x, -1}, r0}, {{Axis::x, 1}, r2}, {{Axis::z, -1}, r1}, {{Axis::z, 1}, r3}};
     std::set<Face> open_faces;
@@ -296,7 +296,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
         for (const SideBound& bound : side.bounds) {
             Face f{bound.axis, static_cast<int>(bound.direction)};
             auto e = edge.find(f);
-            if (e == edge.end() || std::fabs(bound.plane.value - e->second) >= 1e-9) continue;
+            if (e == edge.end() || std::fabs(bound.plane - e->second) >= 1e-9) continue;
             if (std::any_of(bound.owners.begin(), bound.owners.end(), [&](std::int64_t o) { return members.count(o); }))
                 open_faces.insert(f);
         }

@@ -69,7 +69,7 @@ Airborne airborne_case() {
     }
     EpisodeOptions options;
     options.max_inputs = 60;
-    options.initial_velocity = flt(kRestCarry);
+    options.initial_velocity = kRestCarry;
     const Value program = test::compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
     return {scene, array(episodes), program};
 }
@@ -113,7 +113,8 @@ Value entry_channels(const Value& region, const Value& wall) {
     return codec::encode(pkc::entry_channels(region_of(region), codec::from_value<ClimbWall>(wall, "wall")));
 }
 Value exit_faces(const Value& region, const Value& target) {
-    return codec::encode(pkc::exit_faces(region_of(region), codec::from_value<std::array<Num, 2>>(target, "target")));
+    return codec::encode(
+        pkc::exit_faces(region_of(region), codec::from_value<std::array<double, 2>>(target, "target")));
 }
 Value schedule_constraints(const Value& schedule, const Value& region, const Value& wall, const Value& entry_face,
                            const Value& exit_face, const Value& start) {
@@ -149,7 +150,7 @@ Array ceiling_sequence(const Value& schedule, const FaceOption& option, std::int
 namespace {
 
 std::vector<Box> boxes_of(const Array& solids) { return codec::from_value<std::vector<Box>>(array(solids), "solids"); }
-std::optional<Num> top_of(const Value& top) { return is_null(top) ? std::nullopt : std::optional(num(top)); }
+std::optional<double> top_of(const Value& top) { return is_null(top) ? std::nullopt : std::optional(num(top)); }
 template <class T>
 Value value_or_null(const std::optional<T>& found) {
     return found ? codec::encode(*found) : kNull;
@@ -219,7 +220,7 @@ Array contact_opportunities(const Array& solids, std::int64_t horizon, bool ceil
         codec::encode(pkc::contact_opportunities(boxes_of(solids), horizon, std::nullopt, ceilings, horizontal)));
 }
 std::vector<FaceOption> ceiling_options(const Array& solids) { return pkc::ceiling_options(boxes_of(solids)); }
-std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, const Num& clearance,
+std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, double clearance,
                                               const std::vector<std::int64_t>& members) {
     return pkc::solid_contact_options(boxes_of(solids), axis, sign, clearance, members);
 }

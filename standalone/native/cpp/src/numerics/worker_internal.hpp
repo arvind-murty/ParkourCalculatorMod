@@ -23,7 +23,7 @@ using Rows = std::vector<Branches>;
 
 struct Contact {
     double plane;  // world coordinate
-    Num direction;
+    double direction{};
 };
 
 // A problem's numbers as casadi takes them: doubles, contacts by (state, axis) and a ladder flag per state.
@@ -47,7 +47,7 @@ struct CasadiInputs {
 class Monitor : public casadi::Callback {
 public:
     Monitor(casadi_int nx, casadi::Function decode, casadi::Function constraints, std::vector<double> lower,
-            std::vector<double> upper, bool stop, const std::function<bool(const std::vector<Num>&)>& on_candidate,
+            std::vector<double> upper, bool stop, const std::function<bool(const std::vector<double>&)>& on_candidate,
             bool iteration_candidates = true);
 
     casadi_int get_n_in() override;
@@ -59,25 +59,25 @@ public:
     std::vector<casadi::DM> eval(const std::vector<casadi::DM>& arguments) const override;
 
     mutable double best = std::numeric_limits<double>::infinity();
-    mutable std::optional<std::vector<Num>> best_yaw;
+    mutable std::optional<std::vector<double>> best_yaw;
 
 private:
     casadi_int nx_;
     casadi::Function decode_, constraints_;
     std::vector<double> lower_, upper_;
     bool stop_;
-    std::function<bool(const std::vector<Num>&)> on_candidate_;
+    std::function<bool(const std::vector<double>&)> on_candidate_;
     bool iteration_candidates_;
 };
 
 struct PhaseOutcome {
-    std::vector<Num> yaw;
+    std::vector<double> yaw;
     std::string status;
     double cost;
 };
 
-PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& yaw_value, const Rows& pattern,
-                         double seconds, bool stop, const std::function<bool(const std::vector<Num>&)>& on_candidate,
+PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<double>& yaw_value, const Rows& pattern,
+                         double seconds, bool stop, const std::function<bool(const std::vector<double>&)>& on_candidate,
                          WorkerPhaseKind kind, WorkerSeed seed_name, const Rows& caps, std::int64_t attempt,
                          bool iteration_candidates = true);
 

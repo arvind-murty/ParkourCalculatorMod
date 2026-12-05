@@ -43,7 +43,7 @@ struct FrameEndCheck {
     Termination termination = Termination::search_exhausted;
     std::vector<FrameEndRecord> attempts;
     std::int64_t ipopt_calls = 0;
-    Num seconds;
+    double seconds{};
     FrameEndStatus status = FrameEndStatus::failed;
 };
 
@@ -55,7 +55,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<NodeFeasibility> node_feasibility;
     ObjectiveMode objective_mode = ObjectiveMode::configured;
     std::optional<std::int64_t> arrival;
-    std::optional<Num> value;
+    std::optional<double> value;
     std::optional<WorkSummary> work;
     GoalSpec goal;
     std::optional<std::string> goal_key;
@@ -152,14 +152,14 @@ enum class ObservationKind { anchor, node };
 struct ObservationQuery {
     std::string model;  // the solve identity, or the candidate's when the solve had none
     NodeStatus status = NodeStatus::suspended;
-    Num elapsed_seconds;
+    double elapsed_seconds{};
     WorkSummary metrics;
     QueryService service;
 };
 
 struct ObservationReplay {
     std::string model;
-    std::vector<Num> point;
+    std::vector<double> point;
     std::vector<TurnDistance> distances;
     bool would_flip = false;
 };
@@ -172,7 +172,7 @@ struct ObservationDecision {  // an observation's event
     std::int64_t version = 0;  // the classify label's fields
     std::string guide;
     std::int64_t span = 0;
-    std::vector<Num> point;
+    std::vector<double> point;
     bool is_turnaround = false;
     std::vector<TurnDistance> distances;
     ComparisonCounts counts;
@@ -242,7 +242,7 @@ struct DfsState {
     std::optional<std::vector<LocalSetupAlias>> local_setup_aliases;
     std::optional<std::string> pending_goal_owner;
     std::optional<TransferBounds> transfer_time_bounds;
-    std::optional<Num> first_full_solution_seconds;
+    std::optional<double> first_full_solution_seconds;
 };
 
 DfsState dfs_state_from_value(const Value& value);

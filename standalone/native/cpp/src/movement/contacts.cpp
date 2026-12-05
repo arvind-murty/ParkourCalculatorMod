@@ -81,9 +81,9 @@ std::int64_t combinations_up_to(std::int64_t n, std::int64_t largest, std::int64
 // height span, else the distance.
 double miss(const ContactEvent& event, const ContactSeed& seed) {
     const auto t = static_cast<std::size_t>(event.offset);
-    const double y = seed.trace.position.at(t).value, after = y + seed.trace.movement.at(t).value;
+    const double y = seed.trace.position.at(t), after = y + seed.trace.movement.at(t);
     if (event.axis == Axis::y) {
-        const double plane = event.plane.value().value;
+        const double plane = event.plane.value();
         return y <= plane && plane < after ? 0 : 1 + std::fabs(plane - std::max(y, after));
     }
     std::optional<double> lowest;
@@ -248,14 +248,14 @@ MixedSchedulePool mixed_schedule_pool(const LadderRequest& request, const std::v
     for (const LadderSchedule* s : sorted) seeds.push_back(schedule_seed(*s));
     const std::int64_t n = request.max_inputs;
     const auto size = static_cast<std::size_t>(n);
-    std::vector<std::optional<Num>> jump(size);
-    if (request.jump_at_start && !jump.empty()) jump[0] = flt(f32(.42));
+    std::vector<std::optional<double>> jump(size);
+    if (request.jump_at_start && !jump.empty()) jump[0] = f32(.42);
     TraceOptions landing;
     landing.stop_on_landing = true;
     seeds.push_back({n,
                      trace_ladder_schedule(request.initial, std::vector<bool>(size + 1, false),
                                            std::vector<bool>(size, false), std::vector<bool>(size, false), jump, {},
-                                           flt(.005), landing),
+                                           .005, landing),
                      std::vector<bool>(size + 1, false),
                      {}});
     MixedSchedulePool out;

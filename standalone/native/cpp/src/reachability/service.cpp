@@ -34,7 +34,7 @@ std::optional<std::int64_t> walk_off_tick(const Program& program) {
     const Profile& p = program.profile;
     std::optional<std::int64_t> cut;
     for (std::int64_t c = p.duration - 1; c >= 0; --c)
-        if (p.grounded[c] && !p.jump[c] && !p.ladder_ticks[c] && p.position[c + 1].value < p.position[c].value) {
+        if (p.grounded[c] && !p.jump[c] && !p.ladder_ticks[c] && p.position[c + 1] < p.position[c]) {
             cut = c;
             break;
         }
@@ -126,7 +126,7 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
     std::map<std::string, std::int64_t> solid_of;
     for (const Support& block : scene_.blocks) {
         const std::string& id = block.id;
-        const double top = block.top.value;
+        const double top = block.top;
         lowest = std::min(lowest, top);
         by_solid[*block.solid_index].push_back(id);
         tops[id] = top;
@@ -136,12 +136,12 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
     std::vector<std::pair<std::string, double>> primaries;
     const std::set<std::string> owners = face_owners(top_faces_, owners_, name);
     auto near = [&](const NumBox& box, double radius) {
-        const double foot[4] = {box[0].value, box[2].value, box[3].value, box[5].value};
+        const double foot[4] = {box[0], box[2], box[3], box[5]};
         std::vector<std::int64_t> found;
         for (auto i : geometry_.near(foot[0] - radius, foot[1] - radius, foot[2] + radius, foot[3] + radius)) {
             const NumBox& other = geometry_.boxes()[i];
-            const double dx = std::max({0., other[0].value - foot[2], foot[0] - other[3].value});
-            const double dz = std::max({0., other[2].value - foot[3], foot[1] - other[5].value});
+            const double dx = std::max({0., other[0] - foot[2], foot[0] - other[3]});
+            const double dz = std::max({0., other[2] - foot[3], foot[1] - other[5]});
             if (std::hypot(dx, dz) <= radius) found.push_back(i);
         }
         return found;
@@ -150,17 +150,17 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
         if (!owners.count(block.source_block.value_or(block.id))) continue;
         const std::string& id = block.id;
         table.blocks.insert(id);
-        const double feet = block.top.value;
+        const double feet = block.top;
         auto trace = jump_traces_.find(feet);
         if (trace == jump_traces_.end()) {
-            const ScalarState state{true, block.top, false, Num{-kGravity * kYDrag}};
-            trace = jump_traces_.emplace(feet, replay(state, 200, true, {}, {}, Num{0.})).first;
+            const ScalarState state{true, block.top, false, -kGravity * kYDrag};
+            trace = jump_traces_.emplace(feet, replay(state, 200, true, {}, {}, 0.)).first;
         }
         const auto descent = first_descent(trace->second, lowest);
         const std::int64_t flight = descent ? *descent + 1 : 200;
         table.ticks = table.ticks ? std::min(*table.ticks, flight) : flight;
         for (auto i : near(geometry_.boxes()[*block.solid_index], .4 + .7 + .4 * (flight - 1))) {
-            const double bottom = geometry_.boxes()[i][1].value + kBodyHeight;
+            const double bottom = geometry_.boxes()[i][1] + kBodyHeight;
             if (bottom > feet + kBodyHeight + jump_rise()) continue;
             auto names = by_solid.find(i);
             if (names == by_solid.end()) continue;
@@ -183,7 +183,7 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
     for (const auto& n : table.ceiling) table.ceiling_solids.insert(solid_of[n]);
     count("blockTableBuilds");  // reports and profiling read these metric names
     double seconds = static_cast<double>(std::clock() - started) / CLOCKS_PER_SEC;
-    metrics_.block_table_seconds = Num{metrics_.block_table_seconds.value_or(Num{}).value + seconds};
+    metrics_.block_table_seconds = metrics_.block_table_seconds.value_or(0.) + seconds;
     return face_tables_.emplace(name, std::move(table)).first->second;
 }
 
@@ -240,7 +240,7 @@ std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& 
         return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
     });
     const Model model = analysis_model(prepared, *coefficients, false);
-    const std::vector<Num>& y = vertical.y;
+    const std::vector<double>& y = vertical.y;
     const std::string key = interaction_context_key(model, y, scope);
     return cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
         Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
@@ -277,7 +277,7 @@ const T& InteractionGate::remember(const std::string& key, const std::function<T
 std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationContext& context, std::int64_t tick,
                                                            bool jumping) {
     if (!context.prefix_key)
-        context.prefix_key = program_physics_key(*context.program) + "/" + float_text(context.threshold.value);
+        context.prefix_key = program_physics_key(*context.program) + "/" + float_text(context.threshold);
     const std::string prefix = *context.prefix_key + (jumping ? "/jump/" : "/run/");
     using Approach = std::shared_ptr<const Envelopes>;
     auto approach_at = [&](std::int64_t inputs) {
@@ -295,7 +295,7 @@ std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationConte
     };
     const std::int64_t horizon = remember<std::int64_t>(prefix + "horizon/" + std::to_string(context.max_inputs), [&] {
         double lowest = std::numeric_limits<double>::infinity();
-        for (const Support& b : scene_.blocks) lowest = std::min(lowest, b.top.value);
+        for (const Support& b : scene_.blocks) lowest = std::min(lowest, b.top);
         std::optional<std::int64_t> landing;
         for (const auto& a : approaches(context))
             if (a.jumping == jumping) {
@@ -320,7 +320,7 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
             return std::vector<ReachVerdict>(bounds.size(), *proof);
     struct Prepared {
         std::shared_ptr<const Envelopes> envelope;
-        Region horizontal;
+        Region horizontal{};
         std::int64_t at;
     };
     std::vector<Prepared> prepared;
@@ -330,8 +330,8 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
         std::shared_ptr<const Envelopes> envelope = approach(context, tick, jumping);
         const std::int64_t at = context.program->profile.duration + tick;
         Box box = given;  // the given box at every height
-        box[1] = flt(-inf);
-        box[4] = flt(inf);
+        box[1] = -inf;
+        box[4] = inf;
         requests.push_back(phase_alternatives(at, box, phases, false));
         prepared.push_back({std::move(envelope), {given[0], given[2], given[3], given[5]}, at});
     }
@@ -548,12 +548,12 @@ bool behind_decision(const GenerationContext& context, const Region& region, std
     const std::shared_ptr<const Envelopes> envelope = gate ? gate->approach(context, tick, jumping) : nullptr;
     const SpaceBox* reach = nullptr;
     if (envelope && at_tick < static_cast<std::int64_t>(envelope->states.size())) reach = &envelope->states[at_tick];
-    double x0 = region[0].value, z0 = region[1].value, x1 = region[2].value, z1 = region[3].value;
+    double x0 = region[0], z0 = region[1], x1 = region[2], z1 = region[3];
     if (reach) {
-        x0 = std::max(x0, reach->x[0].value);
-        x1 = std::min(x1, reach->x[1].value);
-        z0 = std::max(z0, reach->z[0].value);
-        z1 = std::min(z1, reach->z[1].value);
+        x0 = std::max(x0, reach->x[0]);
+        x1 = std::min(x1, reach->x[1]);
+        z0 = std::max(z0, reach->z[0]);
+        z1 = std::min(z1, reach->z[1]);
         if (x0 > x1 || z0 > z1) return false;
     }
     // Order disallowed moves by larger need, then larger side name.
@@ -566,9 +566,9 @@ bool behind_decision(const GenerationContext& context, const Region& region, std
             std::pair<double, GuideSide> candidate{need, guide_side(axis, sign)};
             if (!worst || candidate > *worst) worst = std::move(candidate);
         }
-    if (worst->first <= forward.margin.value) return false;
+    if (worst->first <= forward.margin) return false;
     if (!gate) return true;
-    const GuideProof proof{GuideReason::behind_decision_point, worst->second, flt(worst->first), forward.margin};
+    const GuideProof proof{GuideReason::behind_decision_point, worst->second, worst->first, forward.margin};
     gate->exclusions.push_back(
         {label.owner, label.role, std::nullopt, {context.frame_id}, region, at_tick, proof, std::nullopt});
     return true;

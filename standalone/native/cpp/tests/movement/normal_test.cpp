@@ -59,8 +59,8 @@ const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 // The test's initial(y=1).
 ScalarState initial(std::int64_t y = 1) {
     ScalarState s;
-    s.position = whole(y);
-    s.velocity = flt(kRestCarry);
+    s.position = static_cast<double>(y);
+    s.velocity = kRestCarry;
     s.on_ground = true;
     s.previous_horizontal_collision = false;
     return s;
@@ -105,7 +105,7 @@ GenerationContext state_context(const Program& program) {  // at the program's b
 std::vector<VerticalContact> floor_contact() {  // state 1, plane 1, direction -1
     VerticalContact c;
     c.state = 1;
-    c.plane = whole(1);
+    c.plane = 1.;
     c.direction = -1;
     return {c};
 }
@@ -151,12 +151,12 @@ TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContr
     Program program = empty_program(scalar_value(initial()));
     for (std::int64_t index = 0; index < 5; ++index) {
         const GenerationContext context = state_context(program);
-        const Num y = context.state.position;
+        const double y = context.state.position;
         CaseEvent event;
         event.movement_case = MovementCase::normal_step;
         event.input = 0;
-        event.plane = add(y, flt(.5));
-        event.boxes = {{whole(0), y, whole(0), whole(1), add(y, flt(.5)), whole(1)}};
+        event.plane = y + .5;
+        event.boxes = {{0., y, 0., 1., y + .5, 1.}};
         event.anchors = {{"hit", 1}};
         const auto choice = named_choice(context, MovementType::stepping, context.state, event, false, {}, {},
                                          std::to_string(index), {});
@@ -185,9 +185,9 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     CaseEvent grind;
     grind.movement_case = MovementCase::grind;
     grind.input = 0;
-    grind.plane = whole(1);
-    grind.clearance = flt(.1);
-    grind.boxes = {{whole(1), flt(2.9), whole(0), whole(2), whole(4), whole(1)}};
+    grind.plane = 1.;
+    grind.clearance = .1;
+    grind.boxes = {{1., 2.9, 0., 2., 4., 1.}};
     grind.anchors = {{"jump", 1}};
     auto choice = named_choice(context, MovementType::ceiling, context.state, grind, true, {}, {}, std::nullopt, {});
     ASSERT_TRUE(choice.has_value());
@@ -209,7 +209,7 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     ASSERT_TRUE(child.has_value());
     program = *child;
     // equal to 7 decimal places
-    EXPECT_LT(std::abs(program.profile.position.back().value - (1 + f32(.42))), 0.5e-7);
+    EXPECT_LT(std::abs(program.profile.position.back() - (1 + f32(.42))), 0.5e-7);
     EXPECT_TRUE(json_eq(json("[true, false, true]"), profile_field(program, "jump")));
     const Value p = to_value(program);
     EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "normal"])"), types(key(p, "movementUnits"))));
@@ -223,7 +223,7 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
     const auto choice = event_choice(context, MovementType::normal, initial(), 1, true, ChoiceParts{});
     ASSERT_TRUE(choice.has_value());
     MovementChoice bad = *choice;
-    bad.initial.velocity = whole(1);
+    bad.initial.velocity = 1.;
     EXPECT_THROW(append_choice(program, bad), std::invalid_argument);
     EXPECT_FALSE(append_choice(program, *choice, 0).has_value());
     // append_choice takes the program by const reference, so this mutation check passes by construction.
@@ -410,9 +410,9 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
         for (std::int64_t duration : {2, 1}) {
             std::vector<VerticalContact> contacts;
             for (std::int64_t t = 0; t < duration; ++t)
-                contacts.push_back(VerticalContact{t + 1, -1, Num{1.}, std::nullopt, std::nullopt, std::nullopt,
+                contacts.push_back(VerticalContact{t + 1, -1, 1., std::nullopt, std::nullopt, std::nullopt,
                                                    std::nullopt});
-            const Trace trace = replay(context.state, duration, false, contacts, {}, Num{.005});
+            const Trace trace = replay(context.state, duration, false, contacts, {}, .005);
             const std::optional<MovementChoice> choice = movement_choice(kind, context.state, trace, {}, {}, {}, goal,
                                                                          LandingPhase::post, {});
             if (choice) out.push_back(*choice);

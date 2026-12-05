@@ -87,7 +87,7 @@ std::optional<LadderComposition> open_program(const LadderEvent& event) {
 }
 
 std::optional<LadderComposition> recompose(const LadderComposition& prefix, const std::vector<LadderEpisode>& episodes,
-                                           const std::optional<Num>& target_top, std::int64_t max_inputs,
+                                           const std::optional<double>& target_top, std::int64_t max_inputs,
                                            const std::optional<std::vector<bool>>& sneak,
                                            const std::optional<std::vector<ContactEvent>>& contacts) {
     const Trace& trace = prefix.trace;
@@ -113,7 +113,7 @@ ContactSeed program_seed(const LadderComposition& program, std::int64_t horizon)
     Trace trace = trace_ladder_schedule(start, ladder, padded(profile.sneak, size, false),
                                         padded(initial.hit, size, false),
                                         jump_impulses(padded(profile.jump, size, false)), profile.contacts,
-                                        flt(.005), landing);
+                                        .005, landing);
     const std::int64_t ticks = trace.ticks;
     const auto ladder_end = std::min<std::ptrdiff_t>(ticks + 1, static_cast<std::ptrdiff_t>(ladder.size()));
     return {ticks, std::move(trace), std::vector<bool>(ladder.begin(), ladder.begin() + ladder_end), {}};
@@ -137,7 +137,7 @@ LadderExtensions append_ladder_programs(const LadderComposition& prefix, const L
         return (static_cast<double>(lo) + static_cast<double>(hi.value_or(lo + 1))) / 2;
     };
     const LadderFace preferred =
-        exit_faces(previous.column, {flt(span(column.x, column.max_x)), flt(span(column.z, column.max_z))}).at(0);
+        exit_faces(previous.column, {span(column.x, column.max_x), span(column.z, column.max_z)}).at(0);
     std::vector<LadderFace> faces = entry_channels(column, wall);
     std::stable_sort(faces.begin(), faces.end(), [&](const LadderFace& a, const LadderFace& b) {
         const auto key = [&](const LadderFace& f) {
@@ -268,7 +268,7 @@ LadderExtensions append_ladder_programs(const LadderComposition& prefix, const L
     return out;
 }
 
-FinishedPrograms finish_programs(const LadderComposition& prefix, const Num& target_top, const std::vector<Box>& solids,
+FinishedPrograms finish_programs(const LadderComposition& prefix, double target_top, const std::vector<Box>& solids,
                                  std::int64_t max_inputs, std::int64_t max_contact_variants, std::int64_t max_events,
                                  const ContactStops& stops) {
     FinishedPrograms out;
@@ -318,8 +318,8 @@ ChainPrograms iter_chain_programs(const LadderEvent& first, const std::vector<La
     std::vector<Entry> pending;
     pending.push_back({initial->profile.duration, 0, std::move(*initial)});
     std::int64_t serial = 0;
-    const std::array<Num, 2> point{flt((target.bounds[0].value + target.bounds[1].value) / 2),
-                                   flt((target.bounds[2].value + target.bounds[3].value) / 2)};
+    const std::array<double, 2> point{(target.bounds[0] + target.bounds[1]) / 2,
+                                   (target.bounds[2] + target.bounds[3]) / 2};
     report.termination = ChainTermination::exhausted;
     while (!pending.empty()) {
         if (stops.deadline_passed && stops.deadline_passed()) {

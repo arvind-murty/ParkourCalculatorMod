@@ -127,12 +127,12 @@ struct Face {
     double plane;
 };
 std::vector<Face> faces(const Box6& box) {
-    Box b;
-    for (int i = 0; i < 6; ++i) b[i] = flt(box[i]);
+    Box b{};
+    for (int i = 0; i < 6; ++i) b[i] = box[i];
     const auto bounds = expanded_box(b);
     std::vector<Face> out;
     for (int i = 0; i < 3; ++i)
-        for (int sign : {-1, 1}) out.push_back({"XYZ"[i], sign, bounds[i + (sign > 0 ? 3 : 0)].value});
+        for (int sign : {-1, 1}) out.push_back({"XYZ"[i], sign, bounds[i + (sign > 0 ? 3 : 0)]});
     return out;
 }
 
@@ -222,7 +222,7 @@ VariantProfile landing_on(const Box6& support) {
     out.contact_events = codec::from_value<std::vector<ContactEvent>>(
         array({object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(0)},
                        {"role", text("landing")}, {"boxes", array({box_value(support)})},
-                       {"regions", array({test::face_region(items(box_value(support)), 1, flt(1e-6))})}})}),
+                       {"regions", array({test::face_region(items(box_value(support)), 1, 1e-6)})}})}),
         "contactEvents");
     return out;
 }
@@ -354,8 +354,8 @@ TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
     bool none_at_zero = true;
     for (const Value& p : items(key(item, "phases"))) none_at_zero = none_at_zero && std::get<std::int64_t>(key(p, "at").data) / 3 != 0;
     EXPECT_TRUE(none_at_zero);
-    EXPECT_EQ(-INFINITY, s.envelopes.phases.at(0).x.y[0].value);
-    EXPECT_EQ(INFINITY, s.envelopes.phases.at(0).x.y[1].value);
+    EXPECT_EQ(-INFINITY, s.envelopes.phases.at(0).x.y[0]);
+    EXPECT_EQ(INFINITY, s.envelopes.phases.at(0).x.y[1]);
 }
 
 TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSibling) {
@@ -377,8 +377,8 @@ TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSiblin
         preparers.push_back(source(conditioned));
         prepared.push_back(to_value(preparers.back().owner->prepare_item(s.owner->mutable_state().items.at(0))));
     }
-    EXPECT_GT(av->envelopes.states.at(1).z[0].value, .79);
-    EXPECT_LT(bv->envelopes.states.at(1).z[1].value, -.79);
+    EXPECT_GT(av->envelopes.states.at(1).z[0], .79);
+    EXPECT_LT(bv->envelopes.states.at(1).z[1], -.79);
     EXPECT_TRUE(json_eq(base, to_value(s.owner->envelopes())));
     // At state1 Z is already outside this box; its second input Y/X phases
     // are removed before any timing choices for this encounter are expanded.
@@ -789,7 +789,7 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
     a.friction = 0.;
     Source s = source(a);
     const Interval& x = s.envelopes.states.at(4).x;
-    const double middle = (x[0].value + x[1].value) / 2;
+    const double middle = (x[0] + x[1]) / 2;
     auto rect = [&](const char* cmp) {
         return array({object({{"leg", integer_value(0)}, {"offset", integer_value(4)}, {"mode", text("X")}, {"cmp", text(cmp)},
                               {"rhs", real(middle)}})});
@@ -883,7 +883,7 @@ std::int64_t assert_dropped_members_are_clear(const Scene& scene, const std::vec
                         const Interval& y = (phase == MovementPhase::y   ? at_tick.y
                                              : phase == MovementPhase::x ? at_tick.x
                                                                          : at_tick.z).y;
-                        if (boxes[member][1].value < y[1].value && y[0].value < boxes[member][4].value) {
+                        if (boxes[member][1] < y[1] && y[0] < boxes[member][4]) {
                             const Interaction interaction = phase_alternatives(tick, bounds, {phase}, true);
                             EXPECT_TRUE(interaction_reachability(envelopes, interaction).ruled_out)
                                 << member << " " << begin << " " << tick << " " << codec::enum_name(phase);

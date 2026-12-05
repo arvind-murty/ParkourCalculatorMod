@@ -29,7 +29,7 @@ Scene task_scene(const Value& solids_value, const std::vector<std::string>& owne
                  const Value& bounds = json("[-5, -5, -5, 6, 6, 6]")) {
     Scene scene = scene_for(items(solids_value), bounds);
     for (std::size_t i = 0; i < owners.size() && i < scene.blocks.size(); ++i) scene.blocks[i].source_block = owners[i];
-    scene.initial.position = {flt(.5), whole(1), flt(.5)};
+    scene.initial.position = {.5, 1., .5};
     scene.start_block = "0";
     scene.goal_block = std::to_string(scene.blocks.size() - 1);
     return scene;
@@ -107,8 +107,8 @@ TEST(RouteRegionTests, LocalRefinementPreservesFreeVolumeBoundariesAndResidualAi
         double total = 0;
         for (const Cell& c : cells(d))
             if (c.dimension == 3)
-                total += (c.bounds[3].value - c.bounds[0].value) * (c.bounds[4].value - c.bounds[1].value) *
-                         (c.bounds[5].value - c.bounds[2].value);
+                total += (c.bounds[3] - c.bounds[0]) * (c.bounds[4] - c.bounds[1]) *
+                         (c.bounds[5] - c.bounds[2]);
         return total;
     };
     // Equal to 7 decimal places.
@@ -120,14 +120,14 @@ TEST(RouteRegionTests, LocalRefinementPreservesFreeVolumeBoundariesAndResidualAi
     std::vector<std::array<double, 3>> points;
     for (int i = 0; i < 1000; ++i) {
         std::array<double, 3> point;
-        for (int a = 0; a < 3; ++a) point[a] = rng.uniform(bounds[a].value, bounds[a + 3].value);
+        for (int a = 0; a < 3; ++a) point[a] = rng.uniform(bounds[a], bounds[a + 3]);
         points.push_back(point);
     }
     for (const Cell& c : before_cells)
         for (int x = 0; x < 2; ++x)
             for (int y = 0; y < 2; ++y)
                 for (int z = 0; z < 2; ++z)
-                    points.push_back({c.bounds[0 + 3 * x].value, c.bounds[1 + 3 * y].value, c.bounds[2 + 3 * z].value});
+                    points.push_back({c.bounds[0 + 3 * x], c.bounds[1 + 3 * y], c.bounds[2 + 3 * z]});
     for (const auto& point : points)
         EXPECT_EQ(locate(before, point).empty(), locate(after, point).empty())
             << point[0] << ", " << point[1] << ", " << point[2];
@@ -149,8 +149,8 @@ TEST(RouteRegionTests, LocalRefinementPreservesFreeVolumeBoundariesAndResidualAi
     const Value collision = to_value(scene.collision_scene.value());
     const NumBox support_box = expanded_box(box_of(items(key(collision, "solids")).at(0)));
     EXPECT_TRUE(std::any_of(after_cells.begin(), after_cells.end(), [&](const Cell& c) {
-        return c.bounds[0].value == support_box[0].value && c.bounds[3].value == support_box[3].value &&
-               c.bounds[1].value == 1;
+        return c.bounds[0] == support_box[0] && c.bounds[3] == support_box[3] &&
+               c.bounds[1] == 1;
     }));
     EXPECT_FALSE(locate(after, {4, 3, 4}).empty());
 }

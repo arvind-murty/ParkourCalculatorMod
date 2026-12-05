@@ -35,7 +35,7 @@ using test::scene_for;
 Scene task_scene(const Value& solids_value, const std::vector<std::string>& owners = {}) {
     Scene scene = scene_for(items(solids_value));
     for (std::size_t i = 0; i < owners.size() && i < scene.blocks.size(); ++i) scene.blocks[i].source_block = owners[i];
-    scene.initial.position = {flt(.5), whole(1), flt(.5)};
+    scene.initial.position = {.5, 1., .5};
     scene.start_block = "0";
     scene.goal_block = std::to_string(scene.blocks.size() - 1);
     return scene;
@@ -51,7 +51,7 @@ using test::value_of;
 bool contains_point(const Value& box, const std::array<double, 3>& point) {
     const Array& b = items(box);
     for (std::size_t a = 0; a < 3; ++a)
-        if (!(num(b.at(a)).value <= point[a] && point[a] <= num(b.at(a + 3)).value)) return false;
+        if (!(num(b.at(a)) <= point[a] && point[a] <= num(b.at(a + 3)))) return false;
     return true;
 }
 
@@ -162,7 +162,7 @@ TEST(EventDomainTests, RunningRowsAreSilentButLandingsRevisitsAndNamedCasesSurvi
     const Box solid = scene.collision_scene.value().solids.at(0);
     Profile profile;
     profile.duration = 4;
-    profile.position = std::vector<Num>(5, whole(1));
+    profile.position = std::vector<double>(5, 1.);
     profile.grounded = {true, true, false, true, true};
     profile.jump = {false, true, false, false};
     for (std::int64_t i : {0, 2, 3}) {
@@ -197,7 +197,7 @@ TEST(EventDomainTests, ObservedPassagesNameTheirMembersDomainFaces) {
     };
     Profile profile;
     profile.duration = 4;
-    profile.position = std::vector<Num>(5, whole(1));
+    profile.position = std::vector<double>(5, 1.);
     profile.grounded = {true, true, false, false, true};
     profile.jump = {false, true, false, false};
     // A face with no bounds matches on its own plane; a corner on each bound's; a non-member's faces never match.
@@ -211,7 +211,7 @@ TEST(EventDomainTests, ObservedPassagesNameTheirMembersDomainFaces) {
     EncounterSide missing;
     missing.axis = EncounterAxis::y;
     missing.direction = 1;
-    missing.plane = whole(7);
+    missing.plane = 7.;
     Passage first;
     first.members = {1, 2};
     first.faces = {west, corner, missing};

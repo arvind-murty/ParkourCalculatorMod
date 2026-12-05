@@ -60,7 +60,7 @@ std::string key_of(const Array& parts) {
 }  // namespace
 
 std::vector<FaceOption> solid_contact_options(const std::vector<Box>& solids, int axis, std::int64_t sign,
-                                              const Num& clearance, const std::vector<std::int64_t>& members) {
+                                              double clearance, const std::vector<std::int64_t>& members) {
     const SceneGeometry geometry(solids);
     std::vector<FaceOption> out;
     for (const ContactOption& option : geometry.contact_options(axis, sign, clearance, members))
@@ -69,11 +69,11 @@ std::vector<FaceOption> solid_contact_options(const std::vector<Box>& solids, in
 }
 
 std::pair<double, double> wall_heights(const Region& region, Axis axis) {
-    return axis == Axis::x ? std::pair{region[0].value, region[2].value} : std::pair{region[1].value, region[3].value};
+    return axis == Axis::x ? std::pair{region[0], region[2]} : std::pair{region[1], region[3]};
 }
 
 std::vector<FaceOption> ceiling_options(const std::vector<Box>& solids) {
-    return solid_contact_options(solids, 1, -1, flt(kSolverMargin), all_members(solids));
+    return solid_contact_options(solids, 1, -1, kSolverMargin, all_members(solids));
 }
 
 std::vector<ContactEvent> ceiling_opportunities(const std::vector<Box>& solids, std::int64_t horizon) {
@@ -93,20 +93,20 @@ std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trac
     for (const VerticalContact& c : config.contacts)
         if (c.direction > 0 || c.step.value_or(false) || c.movement_case)
             contacts.push_back(c);
-    std::vector<std::optional<Num>> jumps;
-    for (const std::optional<Num>& j : config.jump_velocity) jumps.push_back(j);
-    Num y = trace.position.at(0), vy = trace.velocity.at(0);
+    std::vector<std::optional<double>> jumps;
+    for (const std::optional<double>& j : config.jump_velocity) jumps.push_back(j);
+    double y = trace.position.at(0), vy = trace.velocity.at(0);
     bool ground = trace.on_ground.at(0);
-    const double plane = option.plane.value;
+    const double plane = option.plane;
     std::vector<ContactEvent> selected;
     for (std::int64_t tick = 0; tick < ticks; ++tick) {
         const auto t = static_cast<std::size_t>(tick);
         const bool on_ladder = ladder.at(t);
-        const double move = vertical_move(config, tick, vy, on_ladder).value;
-        if (tick >= start && move > 0 && y.value <= plane && plane < y.value + move) {
+        const double move = vertical_move(config, tick, vy, on_ladder);
+        if (tick >= start && move > 0 && y <= plane && plane < y + move) {
             const auto existing = std::find_if(contacts.begin(), contacts.end(),
                                                [&](const VerticalContact& c) { return c.state == tick + 1; });
-            if (existing != contacts.end() && (existing->plane.value != plane || existing->direction != 1)) return {};
+            if (existing != contacts.end() && (existing->plane != plane || existing->direction != 1)) return {};
             if (existing == contacts.end()) contacts.push_back({tick + 1, 1, option.plane});
             selected.push_back(contact_event(option, Axis::y, 1, tick, ContactRole::ceiling));
         }
@@ -120,7 +120,7 @@ std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trac
     return selected;
 }
 
-std::optional<Profile> contact_profile(const Num& source_top, const std::optional<Num>& target_top,
+std::optional<Profile> contact_profile(double source_top, const std::optional<double>& target_top,
                                        const std::vector<ContactEvent>& events, const ContactProfileOptions& options) {
     const std::int64_t n = options.max_inputs;
     const auto size = static_cast<std::size_t>(n);
@@ -147,9 +147,9 @@ std::optional<Profile> contact_profile(const Num& source_top, const std::optiona
             hit[static_cast<std::size_t>(tick)] = true;
         }
     }
-    std::vector<std::optional<Num>> jump(size);
-    if (options.jump_at_start && !jump.empty()) jump[0] = flt(f32(.42));
-    const Num velocity = options.initial_velocity.value_or(flt(-kGravity * kYDrag));
+    std::vector<std::optional<double>> jump(size);
+    if (options.jump_at_start && !jump.empty()) jump[0] = f32(.42);
+    const double velocity = options.initial_velocity.value_or(-kGravity * kYDrag);
     Trace trace;
     try {
         TraceOptions trace_options;
@@ -157,7 +157,7 @@ std::optional<Profile> contact_profile(const Num& source_top, const std::optiona
         trace_options.min_landing_state = options.min_landing_state;
         trace_options.stop_on_landing = true;
         trace = trace_ladder_schedule(ScalarState{options.initial_ground, source_top, false, velocity}, ladder, sneak,
-                                      hit, jump, vertical, flt(.005), trace_options);
+                                      hit, jump, vertical, .005, trace_options);
     } catch (const std::invalid_argument&) {
         return std::nullopt;
     }
@@ -167,7 +167,7 @@ std::optional<Profile> contact_profile(const Num& source_top, const std::optiona
     std::vector<ContactEvent> checked;
     for (ContactEvent event : events) {
         if (event.axis != Axis::y) {
-            const double y = trace.position.at(static_cast<std::size_t>(event.offset + 1)).value;
+            const double y = trace.position.at(static_cast<std::size_t>(event.offset + 1));
             std::vector<Region> regions;
             if (!event.regions) fail("A horizontal contact event needs its regions");
             for (const Region& r : *event.regions) {
@@ -186,7 +186,7 @@ std::optional<Profile> contact_profile(const Num& source_top, const std::optiona
     profile.velocity = trace.velocity;
     profile.grounded = trace.on_ground;
     profile.contacts = trace.vertical.contacts;
-    for (const std::optional<Num>& v : trace.vertical.jump_velocity) profile.jump.push_back(v.has_value());
+    for (const std::optional<double>& v : trace.vertical.jump_velocity) profile.jump.push_back(v.has_value());
     profile.sneak = trace.sneak;
     profile.ladder_ticks = trace.ladder_ticks;
     profile.contact_events = std::move(checked);
@@ -206,7 +206,7 @@ std::vector<ContactEvent> contact_opportunities(const std::vector<Box>& solids, 
         for (Axis axis : {Axis::x, Axis::z, Axis::y}) {
             const bool y = axis == Axis::y;
             if (!((!y && horizontal) || (y && ceilings && direction > 0))) continue;
-            for (FaceOption& option : solid_contact_options(solids, axis_index(axis), -direction, flt(kSolverMargin),
+            for (FaceOption& option : solid_contact_options(solids, axis_index(axis), -direction, kSolverMargin,
                                                             all_members(solids)))
                 faces.push_back({axis, direction, std::move(option)});
         }
@@ -323,7 +323,7 @@ std::optional<std::vector<ContactEvent>> ContactCombinations::next() {
     return std::nullopt;
 }
 
-ContactProfiles generate_contact_profiles(const Num& source_top, const std::optional<Num>& target_top,
+ContactProfiles generate_contact_profiles(double source_top, const std::optional<double>& target_top,
                                           const std::vector<ContactEvent>& opportunities, std::int64_t max_inputs,
                                           std::int64_t max_events, std::int64_t limit,
                                           const std::optional<std::vector<bool>>& ladder,

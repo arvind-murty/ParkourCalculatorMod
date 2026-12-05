@@ -204,7 +204,7 @@ std::pair<std::int64_t, std::int64_t> disk_calls() {
 TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends) {
     const Scene scene = test::flat_scene();
     Value p = test::flight(scene, 2);
-    const Objective objective{Axis::x, ObjectiveSense::maximize, flt(30.)};
+    const Objective objective{Axis::x, ObjectiveSense::maximize, 30.};
     const auto [calls_before, solved_before] = disk_calls();
     auto core = std::make_shared<InteractionGate>(scene);
     const auto [proof, selection] = core->check_program(std::make_shared<const Program>(program_from_value(p)), objective);
@@ -256,20 +256,20 @@ TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
     context.max_inputs = 20;
-    context.threshold = Num{0.};
+    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<MovementChoice> good;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
         if (good.size() < 2 && append_choice(root, c)) good.push_back(c);
     ASSERT_EQ(2u, good.size());
     MovementChoice wrong = good[0];
-    wrong.initial.position = Num{wrong.initial.position.value + 1};
+    wrong.initial.position = wrong.initial.position + 1;
     EXPECT_THROW(append_choice(root, wrong), std::invalid_argument);
     const std::vector<MovementChoice> choices{wrong, wrong, wrong, good[0], good[1]};
     NodeSearch search = run.node_search();
     search.choices_fn = [&](MovementType, const GenerationContext&) { return choices; };
     const Array position = items(key(to_value(scene.initial), "position"));
-    const double x = num(position.at(0)).value, z = num(position.at(2)).value;
+    const double x = num(position.at(0)), z = num(position.at(2));
     const Expansion expansion =
         expand_type(search, root, MovementType::normal, 3, {}, {x, x, z, z}, 200, 5, false, false, {}, [] {});
     std::vector<std::int64_t> ordinals;
@@ -284,7 +284,7 @@ struct CountingCompiler {
     Coefficients operator()(const CoefficientRequest& request) const {
         ++*calls;
         const std::size_t n = request.jump.size();
-        return {std::vector<Num>(n, flt(1.)), std::vector<Num>(n, flt(.9)), std::vector<Num>(n, flt(0.)), std::nullopt,
+        return {std::vector<double>(n, 1.), std::vector<double>(n, .9), std::vector<double>(n, 0.), std::nullopt,
                 "counting"};
     }
 };
@@ -303,7 +303,7 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     const auto prepared = gate.prepared(p);
     ASSERT_TRUE(prepared);
     Plan plan = prepared->result.plan;
-    plan.walls.push_back(ConstraintRow{Comparison::less_equal, ConstraintMode::x, std::nullopt, Num{10000.}, 1});
+    plan.walls.push_back(ConstraintRow{Comparison::less_equal, ConstraintMode::x, std::nullopt, 10000., 1});
     const auto other = gate.analyze_model(prepared->result.route, plan, prepared->result.vertical, nullptr);
     EXPECT_TRUE(json_eq(codec::encode(first->coefficients), codec::encode(other->coefficients)));
     EXPECT_NE(first->key, other->key);
@@ -319,7 +319,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     context.program = std::make_shared<const Program>(arrival);
     context.state = boundary_state(arrival);
     context.max_inputs = 1;
-    context.threshold = Num{0.};
+    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::optional<MovementChoice> hold;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
@@ -348,7 +348,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     EXPECT_EQ(std::optional<std::int64_t>(0),
               comparison_label(*owned, 0, std::nullopt, "", ComparisonMode::ordinary).R);
     bool tail_row = false;
-    for (const ConstraintRow& r : owned->profile.position_constraints) tail_row = tail_row || r.rhs.value == 10000.;
+    for (const ConstraintRow& r : owned->profile.position_constraints) tail_row = tail_row || r.rhs == 10000.;
     EXPECT_FALSE(tail_row);
     InteractionGate gate(scene);
     const CountingCompiler compiler;
@@ -384,7 +384,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     context.program = std::make_shared<const Program>(p);
     context.state = boundary_state(p);
     context.max_inputs = 200 - p.profile.duration;
-    context.threshold = Num{0.};
+    context.threshold = 0.;
     // The recorded cursor predates encounter groups; b3->b4 is a one-pair group.
     const std::int64_t anchor_index = as_int(key(key(saved, "cursor"), "anchorIndex"));
     const std::int64_t group_end = adapter.group_end(anchor_index);

@@ -47,8 +47,8 @@ Aabb box_of(const Value* value) {
     return checked_box(box);
 }
 
-Aabb box_of(const Box& box) { return checked_box({box[0].value, box[1].value, box[2].value, box[3].value,
-                                                  box[4].value, box[5].value}); }
+Aabb box_of(const Box& box) { return checked_box({box[0], box[1], box[2], box[3],
+                                                  box[4], box[5]}); }
 
 Cell cell_of(const Value* value) {
     if (!value || !is_list(*value) || items(*value).size() != 3) fail("A cell needs three integer coordinates");
@@ -136,7 +136,7 @@ StaticScene::StaticScene(const Value* value) {
 StaticScene::StaticScene(const CollisionScene& scene) {
     if (scene.version != 1 || scene.profile != "minecraft-1.8.9") fail("Expected scene version 1, minecraft-1.8.9");
     bounds_ = box_of(scene.bounds);
-    step_height_ = f32(scene.step_height.value);
+    step_height_ = f32(scene.step_height);
     for (const Box& solid : scene.solids) solids_.push_back(box_of(solid));
     if (scene.ladders) ladders_.insert(scene.ladders->begin(), scene.ladders->end());
     check();
@@ -174,7 +174,7 @@ Aabb StaticScene::start_box(const Vector& p) const {
 }
 
 const Aabb* StaticScene::member(const Box& box) const {
-    auto found = solid_set_.find({box[0].value, box[1].value, box[2].value, box[3].value, box[4].value, box[5].value});
+    auto found = solid_set_.find({box[0], box[1], box[2], box[3], box[4], box[5]});
     return found == solid_set_.end() ? nullptr : &*found;
 }
 
@@ -263,7 +263,7 @@ double num(const Value& value) {
 bool same_face(const Aabb& box, const SceneContact& contact, const Aabb& expected, const Aabb& before,
                const Motion& hit) {
     const auto axis = static_cast<int>(contact.axis);
-    const double direction = static_cast<double>(contact.direction), plane = contact.plane.value;
+    const double direction = static_cast<double>(contact.direction), plane = contact.plane;
     double width = axis == 1 ? kBodyHeight : kHalfWidth;
     double lo = axis == 0 ? box[0] : axis == 2 ? box[2] : box[1];
     double hi = axis == 0 ? box[3] : axis == 2 ? box[5] : box[4];
@@ -307,7 +307,7 @@ bool contact_mismatch(const StaticScene& scene, const std::vector<const SceneCon
     for (const SceneContact* e : events) {
         const SceneContact& event = *e;
         const auto axis = static_cast<int>(event.axis);
-        const double plane = event.plane.value;
+        const double plane = event.plane;
         if (event.movement_case) {
             bool trigger = false;
             for (const Box& listed : event.boxes)
@@ -342,8 +342,8 @@ bool contact_mismatch(const StaticScene& scene, const std::vector<const SceneCon
 }
 
 Box box_value(const Aabb& box) {
-    Box out;
-    for (int i = 0; i < 6; ++i) out[i] = Num{box[i]};
+    Box out{};
+    for (int i = 0; i < 6; ++i) out[i] = box[i];
     return out;
 }
 
@@ -415,11 +415,11 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
                 if (axis == 1 && std::abs(position[1] - expected[1]) <= kReplayTolerance && !ground_differs) continue;
                 clips.push_back({box_value(diagnostics[i].obstacle), axis});
             }
-            out.position_error = Num{error};
+            out.position_error = error;
             out.contact_mismatch = mismatch;
             out.occupancy_mismatch = occupancy;
-            out.velocity_error = Num{velocity_error};
-            out.actual_position = {Num{position[0]}, Num{position[1]}, Num{position[2]}};
+            out.velocity_error = velocity_error;
+            out.actual_position = {position[0], position[1], position[2]};
             return out;
         }
         body = hit.box;

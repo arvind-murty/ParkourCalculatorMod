@@ -138,8 +138,10 @@ struct Outcome {
 Program annotated(Program program, const Scene& scene, bool turnaround) {
     SearchNotes& notes = program.notes;
     const std::int64_t n = program.profile.duration;
-    if (!notes.decision_point) notes.decision_point = std::vector<Num>{scene.initial.position[0], scene.initial.position[2]};
-    if (!notes.decision_velocity) notes.decision_velocity = std::vector<Num>{scene.initial.velocity[0], scene.initial.velocity[2]};
+    const auto& initial = scene.initial;
+    if (!notes.decision_point) notes.decision_point = std::vector<double>{initial.position[0], initial.position[2]};
+    if (!notes.decision_velocity)
+        notes.decision_velocity = std::vector<double>{initial.velocity[0], initial.velocity[2]};
     if (!notes.decision_point_tick) notes.decision_point_tick = n;
     if (!notes.decision_point_source) notes.decision_point_source = n ? "validated_anchor" : "original_initial";
     if (turnaround) notes.decision_turnaround = true;
@@ -312,7 +314,7 @@ std::map<std::string, std::int64_t> landings(const Scene& s, const Program& prog
     GenerationContext context;
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
-    context.threshold = Num{0.};
+    context.threshold = 0.;
     context.max_inputs = max_inputs - program.profile.duration;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::map<std::string, std::int64_t> found;
@@ -384,7 +386,7 @@ TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     GenerationContext context;
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
-    context.threshold = Num{0.};
+    context.threshold = 0.;
     context.max_inputs = 40;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> decision;
@@ -458,8 +460,8 @@ TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
 TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBranchOfItsDecision) {
     const Scene s = step35();
     // A guide leg toward the goal gives the real fit.
-    const std::vector<GuidePoint> guide{GuidePoint{flt(.5), whole(1), flt(.5)},
-                                        GuidePoint{whole(4), whole(2), whole(0)}};
+    const std::vector<GuidePoint> guide{GuidePoint{.5, 1., .5},
+                                        GuidePoint{4., 2., 0.}};
     const char* search_key = R"(["same_face", "start"])";
     const auto hops = [](const std::vector<Program>& programs) {
         Array out;

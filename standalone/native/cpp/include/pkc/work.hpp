@@ -67,7 +67,7 @@ using WorkCounts = OrderedMap<std::int64_t>;  // work counters by name, in first
 struct WorkSummary {
     std::int64_t unique_complete_programs = 0;
     OrderedMap<std::int64_t> units_by_type;
-    std::optional<Num> first_proposal_seconds, first_accepted_seconds;
+    std::optional<double> first_proposal_seconds, first_accepted_seconds;
     std::optional<std::int64_t> max_solver_calls;
     std::optional<Termination> termination;
     WorkCounts counts;

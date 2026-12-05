@@ -67,7 +67,7 @@ bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds)
         if (cmp == Comparison::less_equal || cmp == Comparison::equal) interval[1] = std::min(interval[1], rhs);
     };
     for (const auto& r : profile.position_constraints)
-        if (r.t1 == 0) apply(r.mode, r.cmp, r.rhs.value);
+        if (r.t1 == 0) apply(r.mode, r.cmp, r.rhs);
     for (const auto& e : profile.contact_events) {
         if (!e.regions || e.regions->empty()) continue;
         const std::int64_t offset =
@@ -75,7 +75,7 @@ bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds)
         if (offset != 0) continue;
         for (const ConstraintRow& r :
              finite_rows(e.axis == Axis::x ? 0 : e.axis == Axis::y ? 1 : 2, bounding_region(*e.regions), offset))
-            apply(r.mode, r.cmp, r.rhs.value);
+            apply(r.mode, r.cmp, r.rhs);
     }
     return x[0] <= x[1] && z[0] <= z[1];
 }
@@ -246,23 +246,23 @@ std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene
     return [excluded](const std::string& name) { return !excluded.count(name); };
 }
 
-SameFaceFit same_face_fit(const std::vector<Num>& point, const std::vector<Num>& velocity,
+SameFaceFit same_face_fit(const std::vector<double>& point, const std::vector<double>& velocity,
                           const std::array<double, 2>& leg, const std::vector<Region>& regions,
-                          const std::vector<Num>& magnitudes, const std::vector<Num>& frictions) {
+                          const std::vector<double>& magnitudes, const std::vector<double>& frictions) {
     const auto [dx, dz] = leg;
     const std::array<double, 2> u = leg_class(dx, dz).heading;
-    const double px = point[0].value, pz = point[1].value;
+    const double px = point[0], pz = point[1];
     double room = -INFINITY;
     for (const Region& r : regions)
-        for (double x : {r[0].value, r[2].value})
-            for (double z : {r[1].value, r[3].value}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
-    double speed = velocity[0].value * dx + velocity[1].value * dz, radius = 0.;
+        for (double x : {r[0], r[2]})
+            for (double z : {r[1], r[3]}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
+    double speed = velocity[0] * dx + velocity[1] * dz, radius = 0.;
     for (std::size_t t = 0; t < magnitudes.size(); ++t) {
-        const double move = speed + magnitudes[t].value + 0.;  // travel_radii
+        const double move = speed + magnitudes[t] + 0.;  // travel_radii
         radius += move;
-        speed = frictions[t].value * move;
+        speed = frictions[t] * move;
     }
-    return {flt(room), flt(radius), room > kSameFaceFitFactor * radius, {}, {}};
+    return {room, radius, room > kSameFaceFitFactor * radius, {}, {}};
 }
 
 bool NodeSearch::admitted(const Program& program) const { return !refusal(program); }
@@ -329,7 +329,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.program = program;
     context.state = boundary_state(*program);
     context.max_inputs = settings_max_inputs - program->profile.duration;
-    context.threshold = Num{0.};
+    context.threshold = 0.;
     context.run_tick_choices = run_ticks;
     context.gate = search.gate;
     context.check_budget = budget;
@@ -343,11 +343,11 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
         const std::vector<GuidePoint>& points = f.guide_plan.points;
         if (k + 1 < static_cast<std::int64_t>(points.size())) {
             const GuidePoint &a = points[static_cast<std::size_t>(k)], &b = points[static_cast<std::size_t>(k + 1)];
-            const double dx = b[0].value - a[0].value, dz = b[2].value - a[2].value;
+            const double dx = b[0] - a[0], dz = b[2] - a[2];
             const double length = std::hypot(dx, dz);
             if (length > 1e-12) {
-                const std::vector<Num>& point = decision.notes.decision_point.value();
-                context.forward = Forward{{point.at(0).value, point.at(1).value},
+                const std::vector<double>& point = decision.notes.decision_point.value();
+                context.forward = Forward{{point.at(0), point.at(1)},
                                           leg_class(dx / length, dz / length).allowed, f.turnaround_margin};
             }
         }
@@ -529,22 +529,22 @@ std::vector<FaceOption> program_faces(const NodeSearch& search, const Program& p
     const auto found = search.anchors->launch(program);
     if (!found) return out;
     for (const auto& o : search.gate->top_faces())
-        if (o.plane.value == program.profile.position.back().value &&
+        if (o.plane == program.profile.position.back() &&
             face_name(o, search.gate->owners()) == found->second)
             out.push_back(o);
     return out;
 }
 
 std::optional<FaceOption> launch_face(const NodeSearch& search, const Program& decision) {
-    const std::vector<Num>& point = decision.notes.decision_point.value();
-    const double x = point.at(0).value, z = point.at(1).value;
+    const std::vector<double>& point = decision.notes.decision_point.value();
+    const double x = point.at(0), z = point.at(1);
     std::optional<FaceOption> best;
     double best_key = INFINITY;
     for (auto& o : program_faces(search, decision)) {
         double key = INFINITY;
         for (const Region& r : o.regions)
-            key = std::min(key, std::hypot(std::max({r[0].value - x, 0., x - r[2].value}),
-                                             std::max({r[1].value - z, 0., z - r[3].value})));
+            key = std::min(key, std::hypot(std::max({r[0] - x, 0., x - r[2]}),
+                                             std::max({r[1] - z, 0., z - r[3]})));
         if (!best || key < best_key) {
             best = o;
             best_key = key;
@@ -676,20 +676,20 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                     if (k + 1 < static_cast<std::int64_t>(points.size())) {
                         const GuidePoint &a = points[static_cast<std::size_t>(k)];
                         const GuidePoint &b = points[static_cast<std::size_t>(k + 1)];
-                        const double dx = b[0].value - a[0].value, dz = b[2].value - a[2].value;
+                        const double dx = b[0] - a[0], dz = b[2] - a[2];
                         const double length = std::hypot(dx, dz);
                         if (length > 1e-12) leg = std::array<double, 2>{dx / length, dz / length};
                     }
                     auto analysis = search.gate->analysis(std::make_shared<const Program>(landing));
                     if (leg && analysis) {
-                        const std::vector<Num> &magnitude = analysis->model.magnitude,
+                        const std::vector<double> &magnitude = analysis->model.magnitude,
                                                &friction = analysis->model.friction;
                         const std::size_t begin = std::min<std::size_t>(start, magnitude.size());
                         const std::size_t end = std::max(begin, std::min<std::size_t>(landing.profile.duration, magnitude.size()));
                         SameFaceFit fitted = same_face_fit(
                             parent->notes.decision_point.value(), parent->notes.decision_velocity.value(), *leg,
-                            launch->regions, std::vector<Num>(magnitude.begin() + begin, magnitude.begin() + end),
-                            std::vector<Num>(friction.begin() + begin, friction.begin() + end));
+                            launch->regions, std::vector<double>(magnitude.begin() + begin, magnitude.begin() + end),
+                            std::vector<double>(friction.begin() + begin, friction.begin() + end));
                         fitted.face = face_name(*launch, search.gate->owners());
                         fitted.total = landings[first].second.profile.duration - start;
                         fit = std::move(fitted);
@@ -735,24 +735,24 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
 }
 
 std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
-                                                       const std::optional<std::string>& launch, const Num& top,
+                                                       const std::optional<std::string>& launch, double top,
                                                        const std::string& next_owner,
-                                                       const std::vector<MovementType>& types, const Num& threshold) {
+                                                       const std::vector<MovementType>& types, double threshold) {
     const Scene& scene = gate.scene();
     auto enabled = [&](MovementType type) { return std::find(types.begin(), types.end(), type) != types.end(); };
-    std::map<std::string, Num> tops;
+    std::map<std::string, double> tops;
     for (const Support& b : scene.blocks) tops.emplace(b.id, b.top);
     std::map<std::vector<double>, std::string> by_box;  // box_owners: the last block on a box names it
     const std::vector<Box>& solids = scene.collision_scene.value().solids;
     for (const Support& b : scene.blocks) {
         std::vector<double> key;
-        for (const Num& v : solids.at(b.solid_index.value())) key.push_back(v.value);
+        for (double v : solids.at(b.solid_index.value())) key.push_back(v);
         by_box[key] = anchors.owner(b.id);
     }
     const std::vector<FaceOption> undersides = enabled(MovementType::ceiling) && scene.ceiling_hits.value_or(true)
                                                    ? scene_contact_options(gate.scene(), gate.geometry(), 1, -1)
                                                    : std::vector<FaceOption>{};
-    auto rest = [](const Num& y) { return ScalarState{true, y, false, Num{-kGravity * kYDrag}}; };
+    auto rest = [](double y) { return ScalarState{true, y, false, -kGravity * kYDrag}; };
     auto landing = [](const Trace& trace, const std::vector<double>& heights) {
         std::optional<std::int64_t> best;
         for (double u : heights)
@@ -762,7 +762,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
     auto heights_of = [&](const std::set<std::string>& names, const std::function<bool(const std::string&)>& keep) {
         std::vector<double> out;
         for (const auto& n : names)
-            if (keep(n)) out.push_back(tops.at(n).value);
+            if (keep(n)) out.push_back(tops.at(n));
         return out;
     };
     // Jump key -> airtime A, in first-added order.
@@ -781,12 +781,12 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
     const std::vector<double> landing_tops = heights_of(kinds.landing, [](const std::string&) { return true; });
     const Trace trace = replay(rest(top), 200, true, {}, {}, threshold);
     // Ticks a jump with `contact` at input 0 takes to land on height u.
-    auto case_airtime = [&](VerticalContact contact, const Num& u) -> std::optional<std::int64_t> {
+    auto case_airtime = [&](VerticalContact contact, double u) -> std::optional<std::int64_t> {
         contact.state = 1;
         contact.direction = -1;
         contact.plane = top;
-        std::vector<std::optional<Num>> jump(200);
-        jump[0] = flt(kJumpVelocity);
+        std::vector<std::optional<double>> jump(200);
+        jump[0] = kJumpVelocity;
         TraceOptions options;
         options.target_top = u;
         options.min_landing_state = 2;
@@ -794,7 +794,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
         const Trace t = trace_ladder_schedule(rest(top), std::vector<bool>(201, false), std::vector<bool>(200, false),
                                               std::vector<bool>(200, false), jump, {contact}, threshold, options);
         if (t.status == TraceStatus::invalid || !t.on_ground.back() ||
-            std::fabs(t.position.back().value - u.value) > 1e-8)
+            std::fabs(t.position.back() - u) > 1e-8)
             return std::nullopt;
         return t.ticks;
     };
@@ -807,15 +807,15 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
         std::set<std::string> owners;
         for (const Box& b : option.boxes) {
             std::vector<double> key;
-            for (const Num& v : b) key.push_back(v.value);
+            for (double v : b) key.push_back(v);
             if (auto o = by_box.find(key); o != by_box.end()) owners.insert(o->second);
         }
         std::string names;
         for (const auto& o : owners) names += (names.empty() ? "" : "+") + o;
-        const double plane = option.plane.value;
+        const double plane = option.plane;
         std::optional<std::int64_t> hit;
         for (std::size_t h = 0; h < trace.movement.size(); ++h)
-            if (trace.movement[h].value > 0 && trace.position[h].value <= plane && plane < trace.position[h + 1].value) {
+            if (trace.movement[h] > 0 && trace.position[h] <= plane && plane < trace.position[h + 1]) {
                 hit = static_cast<std::int64_t>(h);
                 break;
             }
@@ -827,8 +827,8 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
             add_jump(EntryKind::ceiling, names,
                      landing(replay(rest(top), 200, true, {contact}, {}, threshold), landing_tops));
         }
-        const Num clearance = sub(option.plane, top);
-        if (0 <= clearance.value && clearance.value < f32(.42)) {
+        const double clearance = option.plane - top;
+        if (0 <= clearance && clearance < f32(.42)) {
             // Duration of a grind landing on each top at input 0.
             std::optional<std::int64_t> best;
             for (const auto& [name, u] : tops) {
@@ -858,12 +858,12 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
                 }
             for (std::int64_t xdir : {-1, 1})
                 for (std::int64_t zdir : {-1, 1}) {
-                    if (!convex_corner(context, block, xdir, zdir, top.value)) continue;
-                    for (double u : corner_ledges(context, solids.at(index), xdir, zdir, top.value, boxes)) {
+                    if (!convex_corner(context, block, xdir, zdir, top)) continue;
+                    for (double u : corner_ledges(context, solids.at(index), xdir, zdir, top, boxes)) {
                         VerticalContact cancel;
                         cancel.movement_case = MovementCase::corner_jump_cancel;
                         cancel.higher_height = block.top;
-                        const std::optional<std::int64_t> duration = case_airtime(cancel, flt(u));
+                        const std::optional<std::int64_t> duration = case_airtime(cancel, u);
                         if (duration && (!best || *duration < *best)) best = duration;
                     }
                 }
@@ -872,7 +872,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
     };
     if (enabled(MovementType::stepping))
         for (const auto& b : kinds.stepping)
-            if (f32(.42) < tops.at(b).value - top.value && tops.at(b).value - top.value <= f32(.6)) {
+            if (f32(.42) < tops.at(b) - top && tops.at(b) - top <= f32(.6)) {
                 add_jump(EntryKind::slab_boost, anchors.support_face(b), 2);
                 add_jump(EntryKind::corner_jump_cancel, anchors.support_face(b), corner_airtime(b));
             }
@@ -889,16 +889,16 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
     candidates.insert(kinds.stepping.begin(), kinds.stepping.end());
     for (const auto& b : candidates) {
         const std::string name = anchors.support_face(b);
-        const double u = tops.at(b).value;
+        const double u = tops.at(b);
         if (launch && name == *launch) continue;
         if (enabled(MovementType::normal) && kinds.landing.count(b) &&
-            (u < top.value || (u == top.value && name == next_owner))) {
+            (u < top || (u == top && name == next_owner))) {
             const auto t = first_descent(fall, u);
             const auto limit = landing(trace, heights_of(kinds.landing, [&](const std::string& c) { return anchors.support_face(c) == name; }));
             if (!t || !limit) continue;
             add(entry_key(EntryKind::landing, name), *t, {name}, *limit);
         } else if (enabled(MovementType::stepping) && kinds.stepping.count(b) &&
-                   0 < u - top.value && u - top.value <= f32(.6)) {
+                   0 < u - top && u - top <= f32(.6)) {
             add(entry_key(EntryKind::step, name), 0, {name}, std::nullopt);
         }
     }
@@ -1120,7 +1120,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
     };
     auto candidates = [&] {
         return advantageous_candidates(*search.gate, *search.anchors, terminal_face(search, program),
-                                       program.profile.position.back(), upcoming, f.types, Num{0.});
+                                       program.profile.position.back(), upcoming, f.types, 0.);
     };
     // A held search's next run count of `entry`, or its first count from `start`.
     auto next_search = [](const AdvantageousEntry& entry, std::int64_t start, std::int64_t N, std::int64_t number) {

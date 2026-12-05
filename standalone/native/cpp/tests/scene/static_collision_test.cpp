@@ -49,7 +49,7 @@ Value box_scene(const Value& solids) {
 // A shared-movement request over `ticks` airborne ticks, sprinting in, with sprint held and force45.
 CoefficientRequest airborne_request(std::size_t ticks) {
     CoefficientRequest request{std::vector<bool>(ticks, false), std::vector<bool>(ticks, false),
-                               InputPolicy{flt(.98), flt(0.), true, true, true}, true, {}, {}, false};
+                               InputPolicy{.98, 0., true, true, true}, true, {}, {}, false};
     return request;
 }
 
@@ -59,7 +59,7 @@ TEST(SharedContactTests, HitCancelsSprintWithCarriedAirFactor) {
     const Coefficients compiled = compile_coefficients(request);
     EXPECT_EQ((std::vector<bool>{true, false, true, true, true}), compiled.movement.value().sprinting);
     EXPECT_EQ((std::vector<bool>{true, true, false, true, true}), compiled.movement.value().air_sprinting);
-    EXPECT_LT(compiled.magnitude.at(2).value, compiled.magnitude.at(1).value);
+    EXPECT_LT(compiled.magnitude.at(2), compiled.magnitude.at(1));
     request.contacts.clear();
     const std::vector<bool> sprinting = compile_coefficients(request).movement.value().sprinting;
     EXPECT_TRUE(std::all_of(sprinting.begin(), sprinting.end(), [](bool s) { return s; }));
@@ -132,7 +132,7 @@ TEST(LadderBridgeTests, SharedCompilerRealizesSneakAndRepeatedWallSprintLoss) {
     for (int state : {1, 2, 3})
         request.contacts.push_back({state, 0});
     const CompiledMovement movement = compile_coefficients(request).movement.value();
-    EXPECT_TRUE(almost_equal(movement.move_forward.at(1).value, .3 * .98));
+    EXPECT_TRUE(almost_equal(movement.move_forward.at(1), .3 * .98));
     EXPECT_EQ((std::vector<bool>{true, false, false, false}), movement.sprinting);
     EXPECT_EQ((std::vector<bool>{true, true, false, false}), movement.air_sprinting);
 }

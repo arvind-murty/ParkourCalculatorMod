@@ -13,7 +13,7 @@ namespace pkc {
 struct VerticalCheck {
     bool feasible = false;
     VerticalSetup vertical;
-    std::vector<Num> y, vy;
+    std::vector<double> y, vy;
     std::vector<bool> on_ground;
 };
 

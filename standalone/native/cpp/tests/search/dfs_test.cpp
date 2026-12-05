@@ -513,7 +513,7 @@ testing::AssertionResult anchors_before_finishes(const std::vector<Leg>& legs) {
     return testing::AssertionSuccess();
 }
 
-double objective_of(const Value& best) { return num(key(key(best, "candidate"), "objective")).value; }
+double objective_of(const Value& best) { return num(key(key(best, "candidate"), "objective")); }
 
 // A node solve's best for `p`: a physical witness with `objective`.
 Value physical(const Value& p, double objective) {
@@ -588,7 +588,7 @@ Value setup_arrival(const Scene& prepared) {
         context.program = std::make_shared<Program>(parent);
         context.state = boundary_state(parent);
         context.max_inputs = 30;
-        context.threshold = Num{0.};
+        context.threshold = 0.;
         context.scene = scene;
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
             if (c.terminal_support && *c.terminal_support == support && !c.profile.jump.empty() &&
@@ -873,7 +873,7 @@ struct NodeCheck {
         h.assign = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
         h.settle = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
         h.observe = [](const std::string&, NodeStatus, double, const std::optional<WorkSummary>&) {};
-        h.replay = [](const std::vector<std::array<Num, 2>>&, const std::string&) {};
+        h.replay = [](const std::vector<std::array<double, 2>>&, const std::string&) {};
         h.store = [this](const std::string& identity, const NodeEntry& record, const NodeResult&,
                          const std::optional<pkc::Recovery>&) {
             nodes[identity] = record;
@@ -1035,7 +1035,7 @@ double top_face_far_edge(InteractionGate& gate, const std::string& name) {
         if (face_name(o, gate.owners()) == name) found.push_back(&o);
     if (found.size() != 1) throw std::runtime_error("" + std::to_string(found.size()) + " faces " + name);
     double edge = -std::numeric_limits<double>::infinity();
-    for (const Region& region : found[0]->regions) edge = std::max(edge, region.at(2).value);
+    for (const Region& region : found[0]->regions) edge = std::max(edge, region.at(2));
     return edge;
 }
 
@@ -1095,7 +1095,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     const std::vector<MovementType> types = s.movement_search.value().types.value();
     std::vector<EntryKey> candidate_keys;
     for (const AdvantageousEntry& e :
-         advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, Num{0.}))
+         advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, 0.))
         candidate_keys.push_back(e.key);
     EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), mid));
 
@@ -1106,7 +1106,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     context.program = std::make_shared<const Program>(rp);
     context.state = boundary_state(rp);
     context.max_inputs = 20;
-    context.threshold = Num{0.};
+    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> hop;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
@@ -1122,7 +1122,8 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     ASSERT_EQ(1u, held.size());
     EXPECT_EQ("held", as_text(key(held[0], "outcome")));
     EXPECT_TRUE(json_eq(get_or_null(fields(root), "decisionNode"), key(held[0], "node")));
-    EXPECT_EQ(top_face_far_edge(gate, "start") - num(items(key(root, "decisionPoint")).at(0)).value, num(key(held[0], "room")).value);
+    EXPECT_EQ(top_face_far_edge(gate, "start") - num(items(key(root, "decisionPoint")).at(0)),
+              num(key(held[0], "room")));
     EXPECT_EQ(hop->profile.duration, as_int(key(held[0], "total")));
     // back with no terminalSupport on either: the face comes from the visited owner.
     Program bare_root = rp, bare_hop = *hop;
@@ -1156,8 +1157,8 @@ TEST(AnchorDFSTests, AJumpOntoABlockMergedIntoTheLaunchFaceLandsBackOnThatFace) 
     ASSERT_EQ(1u, held.size());
     EXPECT_EQ("held", as_text(key(held[0], "outcome")));
     EXPECT_TRUE(json_eq(decision_node, key(held[0], "node")));
-    const double room = num(key(held[0], "room")).value;
-    ASSERT_LT(room, kSameFaceFitFactor * num(key(held[0], "jump")).value);
+    const double room = num(key(held[0], "room"));
+    ASSERT_LT(room, kSameFaceFitFactor * num(key(held[0], "jump")));
     InteractionGate gate(prepare_scene(t.request));
     EXPECT_EQ(top_face_far_edge(gate, "pad+rest") - 2.5, room);
 }
@@ -2028,12 +2029,13 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         object(with(with(fields(at(request, "initial")), "position", key(solved, "position")), "velocity", key(solved, "velocity"))));
     const Scene s = prepare_scene(object(std::move(request)));
     const auto generation_scene = std::make_shared<const GenerationScene>(s);
-    const auto context = [&generation_scene](const Program& p, const std::optional<std::vector<Num>>& decision_point) {
+    const auto context = [&generation_scene](const Program& p,
+                                             const std::optional<std::vector<double>>& decision_point) {
         GenerationContext c;
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.max_inputs = 40;
-        c.threshold = Num{0.};
+        c.threshold = 0.;
         c.scene = generation_scene;
         c.decision_point = decision_point;
         return c;

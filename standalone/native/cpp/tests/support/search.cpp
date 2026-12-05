@@ -83,7 +83,7 @@ NodeSearch FrontierRun::node_search() {
     f.transfers = {};
     f.guide_plan.anchors = {scene.start_block, f.goal_block};
     f.guide_plan.points = guide_points;
-    f.turnaround_margin = flt(.3);
+    f.turnaround_margin = .3;
     f.motion = MotionBound{};
     f.caps = caps;
     const MovementDomain domain = movement_settings(scene).domain;
@@ -156,7 +156,7 @@ Value flight(const Scene& base, std::int64_t runs) {
         context.program = std::make_shared<Program>(parent);
         context.state = boundary_state(parent);
         context.max_inputs = 20;
-        context.threshold = Num{0.};
+        context.threshold = 0.;
         context.scene = scene;
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
             if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support &&

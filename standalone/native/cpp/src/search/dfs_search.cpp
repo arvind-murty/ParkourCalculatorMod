@@ -55,10 +55,10 @@ std::optional<std::string> node_of(const Program& program) {
 }
 
 
-Num sum_values(const OrderedMap<Num>& timings) {
+double sum_values(const OrderedMap<double>& timings) {
     double sum = 0.;
-    for (const auto& [_, n] : timings.items) sum += n.value;
-    return flt(sum);
+    for (const auto& [_, n] : timings.items) sum += n;
+    return sum;
 }
 
 // A finish's witness rank (ticks, then objective), then its priority key.
@@ -228,7 +228,7 @@ void DfsSearch::transition(SearchEventKind kind, const Frame& f, Transition even
     event.frame = f.id;
     event.depth = f.index;
     event.session = state_.session;
-    event.elapsed_seconds = flt(hooks_.monotonic() - options_.started);
+    event.elapsed_seconds = hooks_.monotonic() - options_.started;
     if (options_.records && event.candidate) {
         FateEvent extra;
         static_cast<TransitionDetails&>(extra) = event;
@@ -585,9 +585,9 @@ void DfsSearch::generate(Frame& f) {
     for (Program& root : f.parents) {
         SearchNotes& notes = root.notes;
         // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
-        if (!notes.decision_point) notes.decision_point = std::vector<Num>{initial.position[0], initial.position[2]};
+        if (!notes.decision_point) notes.decision_point = std::vector<double>{initial.position[0], initial.position[2]};
         if (!notes.decision_velocity)
-            notes.decision_velocity = std::vector<Num>{initial.velocity[0], initial.velocity[2]};
+            notes.decision_velocity = std::vector<double>{initial.velocity[0], initial.velocity[2]};
         const std::int64_t n = root.profile.duration;
         if (!notes.decision_point_tick) notes.decision_point_tick = n;
         if (!notes.decision_point_source) notes.decision_point_source = n ? "validated_anchor" : "original_initial";
@@ -750,7 +750,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     eo.policy = args.policy;
     eo.adapter_identity = solve.adapter_identity;
     eo.climb_families = true;
-    eo.timings["programCompilation"] = flt(prepared_at - started);
+    eo.timings["programCompilation"] = prepared_at - started;
     return evaluate_prepared(with_goal(options_.scene, args.landing), program, route, prepared->profiles,
                              prepared->vertical, evaluate, eo);
 }
@@ -800,7 +800,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
             : NodeFeasibility{{}, node_status(result.status), model, {}, {}, {}};
     const std::optional<WorkSummary> work{result.work};
     pkc::observe(state_.observations, options_.guide_plan, *program, span, start, model, feasibility.status,
-            result.timings ? sum_values(*result.timings) : whole(0), ObservationKind::anchor, result.work,
+            result.timings ? sum_values(*result.timings) : 0., ObservationKind::anchor, result.work,
             node_service(*program, span, f));
     const std::optional<RouteBest>& best = result.best;
     if (best) replay_ancestors(*program, best->candidate.positions, model);
@@ -859,8 +859,8 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         child.notes.search_parent = identity;
         const Candidate& candidate = best->candidate;
         // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
-        child.notes.decision_point = std::vector<Num>{candidate.positions.back()[0], candidate.positions.back()[1]};
-        child.notes.decision_velocity = std::vector<Num>{candidate.velocity.back()[0], candidate.velocity.back()[1]};
+        child.notes.decision_point = std::vector<double>{candidate.positions.back()[0], candidate.positions.back()[1]};
+        child.notes.decision_velocity = std::vector<double>{candidate.velocity.back()[0], candidate.velocity.back()[1]};
         child.notes.decision_point_tick = program->profile.duration;
         child.notes.decision_point_source = "validated_anchor";
         child.notes.last_solved_depth = notes.decision_depth.value_or(0);
@@ -974,8 +974,8 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     const Candidate& candidate = best.candidate;
     const auto tick = static_cast<std::size_t>(at_tick);
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
-    child.notes.decision_point = std::vector<Num>{candidate.positions.at(tick)[0], candidate.positions.at(tick)[1]};
-    child.notes.decision_velocity = std::vector<Num>{candidate.velocity.at(tick)[0], candidate.velocity.at(tick)[1]};
+    child.notes.decision_point = std::vector<double>{candidate.positions.at(tick)[0], candidate.positions.at(tick)[1]};
+    child.notes.decision_velocity = std::vector<double>{candidate.velocity.at(tick)[0], candidate.velocity.at(tick)[1]};
     child.notes.decision_point_tick = at_tick;
     child.notes.decision_point_source = "validated_anchor";
     child.notes.last_solved_depth = source_program.notes.decision_depth.value_or(0);
@@ -1272,10 +1272,10 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     };
     h.observe = [&](const std::string& model, NodeStatus status, double elapsed,
                     const std::optional<WorkSummary>& metrics) {
-        pkc::observe(state_.observations, options_.guide_plan, program, span, start, model, status, Num{elapsed},
+        pkc::observe(state_.observations, options_.guide_plan, program, span, start, model, status, elapsed,
                      ObservationKind::node, metrics, node_service(program, span, f));
     };
-    h.replay = [&](const std::vector<std::array<Num, 2>>& positions, const std::string& model) {
+    h.replay = [&](const std::vector<std::array<double, 2>>& positions, const std::string& model) {
         replay_ancestors(program, positions, model);
     };
     h.store = [&](const std::string& key, const NodeEntry& record, const NodeResult& node,
@@ -1300,15 +1300,15 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     return evaluated;
 }
 
-void DfsSearch::replay_ancestors(const Program& program, const std::vector<std::array<Num, 2>>& positions,
+void DfsSearch::replay_ancestors(const Program& program, const std::vector<std::array<double, 2>>& positions,
                                  const std::string& model) {
     std::optional<std::string> ancestor = program.notes.decision_parent.value_or(std::optional<std::string>{});
     while (ancestor && !ancestor->empty()) {
         const ObservationDecision* event = state_.observations.decisions.find(*ancestor);
         if (!event) break;
         const std::int64_t span = event->span;
-        const std::array<Num, 2>& at_tick = positions.at(static_cast<std::size_t>(event->point_tick));
-        const std::vector<Num> point{at_tick[0], at_tick[1]};
+        const std::array<double, 2>& at_tick = positions.at(static_cast<std::size_t>(event->point_tick));
+        const std::vector<double> point{at_tick[0], at_tick[1]};
         const std::optional<std::string> parent = event->parent;
         pkc::replay(state_.observations, options_.guide_plan, *ancestor, span, point, model);
         ancestor = parent;
@@ -1346,7 +1346,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     check.ipopt_calls = launches ? *launches : 0;
     hooks_.count("frameEnds", 1);
     hooks_.count("frameEndIpoptCalls", check.ipopt_calls);
-    check.seconds = flt(hooks_.monotonic() - began);
+    check.seconds = hooks_.monotonic() - began;
     const std::optional<RouteBest>& best = result.best;
     if (!best || (final_frame(f) && !result.full_scene_validated.value_or(false))) {
         check.status = FrameEndStatus::failed;
@@ -1377,10 +1377,10 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     const std::int64_t tick = child.notes.decision_point_tick.value();
     const Candidate& candidate = best->candidate;
     const auto at_tick = static_cast<std::size_t>(tick);
-    const std::array<Num, 2>&point = candidate.positions.at(at_tick), &velocity = candidate.velocity.at(at_tick);
+    const std::array<double, 2>&point = candidate.positions.at(at_tick), &velocity = candidate.velocity.at(at_tick);
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
-    child.notes.decision_point = std::vector<Num>{point[0], point[1]};
-    child.notes.decision_velocity = std::vector<Num>{velocity[0], velocity[1]};
+    child.notes.decision_point = std::vector<double>{point[0], point[1]};
+    child.notes.decision_velocity = std::vector<double>{velocity[0], velocity[1]};
     chosen.witness = *best;
     chosen.child = std::make_shared<Program>(std::move(child));
     chosen.value = candidate.objective;
@@ -1423,7 +1423,7 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
         rank_less(candidate_rank(candidate.witness, sense), candidate_rank(state_.best->witness, sense))) {
         state_.best = candidate;
         if (!state_.first_full_solution_seconds)
-            state_.first_full_solution_seconds = flt(hooks_.monotonic() - options_.started);
+            state_.first_full_solution_seconds = hooks_.monotonic() - options_.started;
         hooks_.accepted();
         Transition improved;
         improved.candidate = chosen.id;

@@ -45,7 +45,7 @@ inline constexpr std::size_t kGateCacheSize = 512;  // the interaction gate's ow
 // The compiler's calls and their elapsed seconds, by call name.
 struct CompilerSummary {
     OrderedMap<std::int64_t> calls;
-    OrderedMap<Num> elapsed_seconds;
+    OrderedMap<double> elapsed_seconds;
 };
 
 class Compiler {
@@ -109,7 +109,7 @@ private:
     }
 
     void count(const std::string& name) { ++summary_.calls[name]; }
-    void add_seconds(const std::string& name, double elapsed) { summary_.elapsed_seconds[name].value += elapsed; }
+    void add_seconds(const std::string& name, double elapsed) { summary_.elapsed_seconds[name] += elapsed; }
 
     bool counted_;
     CompilerSummary summary_;
@@ -162,7 +162,7 @@ public:
     // The model analysis of an open-terminal preparation from `intervals`, without a prepared key, scope or parent
     // ticks: the transfer-time bound's analysis.
     std::shared_ptr<const GateAnalysis> analyze_open(const Preparation& prepared,
-                                                     const std::array<std::array<Num, 2>, 4>& intervals) {
+                                                     const std::array<std::array<double, 2>, 4>& intervals) {
         const CoefficientRequest request = coefficient_request(prepared.route, prepared.plan);
         const Coefficients coefficients =
             *cached<Coefficients>("coefficients\x1f" + digest(codec::encode(request)), "coefficient", [&] {
@@ -170,7 +170,7 @@ public:
             });
         Model model = analysis_model(prepared, coefficients, true);
         model.initial_intervals = intervals;
-        const std::vector<Num>& y = prepared.vertical.y;
+        const std::vector<double>& y = prepared.vertical.y;
         const std::string key = interaction_context_key(model, y, nullptr);
         return cached<GateAnalysis>("analysis\x1f" + key, "analysis", [&] {
             Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
@@ -308,12 +308,12 @@ Value to_value(const CaseSearchResult& result, const Settings& settings);
 // The empty program at a scene's vector initial state.
 Program empty_program(const SceneInitial& initial, double threshold);
 // The ordinary jump from `source_top` to `target_top`: (duration, positions), or nullopt when it never lands.
-std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(const Num& source_top,
-                                                                                  const Num& target_top,
-                                                                                  const Num& threshold);
+std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(double source_top,
+                                                                                  double target_top,
+                                                                                  double threshold);
 // The same flight as a program profile (a first-tick jump, no sneak or ladder ticks), or nullopt.
-std::optional<Profile> ordinary_jump_program_profile(const Num& source_top, const Num& target_top,
-                                                     const Num& threshold);
+std::optional<Profile> ordinary_jump_program_profile(double source_top, double target_top,
+                                                     double threshold);
 // The transfer-time bound from anchor `source` to `target` (threshold 0).
 TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source,
                              const std::string& target, const MotionBound& motion, Gate& gate,
@@ -322,8 +322,8 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
 struct SpanTurns {
     std::int64_t ordinary = 0, turnaround = 0;
     OrderedMap<std::int64_t> outcomes;  // query counts by status
-    Num solver_seconds;
-    std::vector<Num> raw_distances, shifted_distances;
+    double solver_seconds{};
+    std::vector<double> raw_distances, shifted_distances;
     std::int64_t replay_flips = 0, selected = 0, wrapper_calls = 0, worker_launches = 0, feasible_seed_returns = 0;
 };
 using TurnsSummary = OrderedMap<SpanTurns>;  // by span

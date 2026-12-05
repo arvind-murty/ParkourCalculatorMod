@@ -14,8 +14,8 @@
 
 namespace pkc {
 
-using NumBox = std::array<Num, 6>;  // minX, minY, minZ, maxX, maxY, maxZ
-using Rect = std::array<Num, 4>;    // (u_lo, v_lo, u_hi, v_hi) on one plane
+using NumBox = std::array<double, 6>;  // minX, minY, minZ, maxX, maxY, maxZ
+using Rect = std::array<double, 4>;    // (u_lo, v_lo, u_hi, v_hi) on one plane
 
 // Subtract open obstacle from box; optionally keep shared boundaries.
 std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, bool boundaries = false);
@@ -31,12 +31,12 @@ struct ContactPatch {
     std::string owner;  // the solid's block (its source block)
     int axis = 0, side = 0;
     ContactPatchKind kind = ContactPatchKind::support;
-    NumBox bounds;
+    NumBox bounds{};
 };
 
 struct Portal {  // the shared boundary of two cells
     std::array<std::int64_t, 2> cells;
-    NumBox bounds;
+    NumBox bounds{};
 };
 
 struct DecompositionStatistics {
@@ -47,7 +47,7 @@ struct DecompositionStatistics {
 
 // The scene's free space for the player's feet, cut into boxes (a cell's dimension is dimension(bounds)).
 struct Decomposition {
-    NumBox bounds;
+    NumBox bounds{};
     std::vector<NumBox> cells;
     std::vector<Portal> portals;
     std::vector<ContactPatch> contacts;

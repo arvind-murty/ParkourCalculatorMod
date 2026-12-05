@@ -21,8 +21,8 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
         conditioned.walls.insert(conditioned.walls.end(), rows.begin(), rows.end());
         const std::vector<SpaceBox>& states = envelopes.states;
         const bool known = std::all_of(states.begin(), states.end(),
-                                       [](const SpaceBox& s) { return s.y[0].value == s.y[1].value; });
-        std::optional<std::vector<Num>> y;
+                                       [](const SpaceBox& s) { return s.y[0] == s.y[1]; });
+        std::optional<std::vector<double>> y;
         if (known) {
             y.emplace();
             for (const auto& s : states) y->push_back(s.y[0]);
@@ -37,12 +37,12 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
             SpaceBox& state = tightened.states.at(static_cast<std::size_t>(row.t1.value()));
             Interval& range = mode == ConstraintMode::x ? state.x : state.z;
             const Comparison cmp = row.cmp;
-            const double rhs = row.rhs.value;
+            const double rhs = row.rhs;
             // max/min keep the first argument on ties.
             if (cmp == Comparison::greater_equal || cmp == Comparison::equal)
-                if (rhs - 1e-7 > range[0].value) range[0] = flt(rhs - 1e-7);
+                if (rhs - 1e-7 > range[0]) range[0] = rhs - 1e-7;
             if (cmp == Comparison::less_equal || cmp == Comparison::equal)
-                if (rhs + 1e-7 < range[1].value) range[1] = flt(rhs + 1e-7);
+                if (rhs + 1e-7 < range[1]) range[1] = rhs + 1e-7;
         }
     }
     ReachVerdict checked =

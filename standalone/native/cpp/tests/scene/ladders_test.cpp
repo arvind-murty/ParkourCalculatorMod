@@ -132,7 +132,7 @@ TEST(HangingVineTests, WallFreeGenerationKeepsAllSneakMasksWithoutPhantomClimbin
     const Value& still = first_where(schedules, [](const Value& s) { return !any_of(key(s, "sneak")); });
     const Array& position = items(key(key(still, "trace"), "position"));
     ASSERT_FALSE(position.empty());  // position[-1]
-    EXPECT_TRUE(almost_equal(num(position.back()).value, .9));
+    EXPECT_TRUE(almost_equal(num(position.back()), .9));
     EXPECT_THROW(test::generate_ladder_schedules(object(with(fields(request), "allowPrimaryClimb", integer_value(1)))),
                  std::invalid_argument);
 }
@@ -193,7 +193,7 @@ TEST(HangingVineTests, AppendCanAddAWallFreeFallingRegionToAnAirbornePrefix) {
     const Value contexts = test::movement_contexts(column, json("[]"), true);
     const Value fall = items(contexts).at(0);
     AppendOptions options;
-    options.toward = {flt(0.5), flt(2.5)};
+    options.toward = {0.5, 2.5};
     options.max_inputs = 48;
     options.max_entry = 6;
     options.max_programs = 16;

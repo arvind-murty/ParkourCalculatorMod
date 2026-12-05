@@ -28,7 +28,7 @@ struct GateAnalysis {
     // A prepared program's carry the model key; a route's (InteractionGate::analyze_model) the model.
     Envelopes envelopes;
     Coefficients coefficients;
-    std::vector<Num> y;
+    std::vector<double> y;
 };
 
 GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal,
@@ -44,7 +44,7 @@ enum class InteractionStatus { unknown, absent, not_ruled_out };
 
 // Whether the context's motion can touch `box` in the windows, asked in a role.
 struct InteractionQuery {
-    Box box;
+    Box box{};
     InteractionRole role = InteractionRole::required_contact;
     std::optional<bool> interior;  // default: true for an unwanted contact only
     std::optional<std::int64_t> owner;  // the solid's index

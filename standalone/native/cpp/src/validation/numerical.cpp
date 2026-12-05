@@ -17,13 +17,11 @@
 namespace pkc {
 namespace {
 
-using Pair = std::array<Num, 2>;
+using Pair = std::array<double, 2>;
 
-Num neg(const Num& a) { return {-a.value}; }
-Num num_abs(const Num& a) { return {std::fabs(a.value)}; }
 
-void finite(const Num& value, const std::string& name) {
-    if (!std::isfinite(value.value)) fail(name + " must be a finite number");
+void finite(double value, const std::string& name) {
+    if (!std::isfinite(value)) fail(name + " must be a finite number");
 }
 
 }  // namespace
@@ -40,13 +38,13 @@ namespace {
 std::int64_t cap_branch(double value) { return value < -kCap ? -1 : value > kCap ? 1 : 0; }  // the clamp branch: -1, 0 or 1
 
 // Single recurrence, contact, wall and vertical check; controls[t] is tick t's acceleration.
-Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std::vector<Pair>& controls) {
+Candidate replay(const Problem& problem, const std::vector<double>& yaw, const std::vector<Pair>& controls) {
     const std::int64_t n = problem.ticks;
     std::vector<Pair> positions{problem.position}, velocities{problem.velocity};
     std::map<std::pair<std::int64_t, std::int64_t>, const HorizontalContact*> contacts;
     for (const auto& c : problem.contacts) contacts[{c.state, c.axis}] = &c;
-    const Num threshold = problem.threshold;
-    const std::vector<Num>& friction = problem.friction;
+    const double threshold = problem.threshold;
+    const std::vector<double>& friction = problem.friction;
     std::vector<ContactMiss> missed;
     std::vector<WrongSideContact> wrong_side;
     std::vector<PatternMismatch> mismatches;
@@ -62,12 +60,12 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
     std::vector<bool> previous_hits{vertical   ? vertical->previous_horizontal_collision
                                     : movement ? movement->horizontal_collision[0]
                                                : false};
-    std::vector<Num> y, vy;
+    std::vector<double> y, vy;
     std::vector<bool> grounded;
     std::vector<VerticalContactRow> rows;
-    std::vector<std::optional<Num>> jumps;
+    std::vector<std::optional<double>> jumps;
     std::vector<bool> sneak;
-    Num vertical_threshold;
+    double vertical_threshold{};
     if (vertical) {
         y.push_back(vertical->position);
         vy.push_back(vertical->velocity);
@@ -78,44 +76,44 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
         vertical_threshold = vertical->threshold;
     }
     for (std::int64_t t = 0; t < n; ++t) {
-        Pair move, next_velocity;
+        Pair move{}, next_velocity{};
         Branches tick_caps{};
         bool hit = false;
         for (std::int64_t axis = 0; axis < 2; ++axis) {
-            const Num incoming = velocities[t][axis];
-            const bool zero = std::fabs(incoming.value) < threshold.value;
+            const double incoming = velocities[t][axis];
+            const bool zero = std::fabs(incoming) < threshold;
             if (inertia) {
                 const std::int64_t branch = (*inertia)[t][axis];
                 if ((branch == 0 && !zero) ||
-                    ((branch == -1 || branch == 1) && mul(whole(branch), incoming).value < threshold.value))
+                    ((branch == -1 || branch == 1) && (static_cast<double>(branch) * incoming) < threshold))
                     mismatches.push_back({t, axis, incoming, branch});
             }
-            Num displacement = add(zero ? whole(0) : incoming, controls[t][axis]);
-            tick_caps[axis] = ladder[t] ? cap_branch(displacement.value) : 0;
+            double displacement = (zero ? 0. : incoming) + controls[t][axis];
+            tick_caps[axis] = ladder[t] ? cap_branch(displacement) : 0;
             if (ladder_pattern && ladder[t]) {
                 const std::int64_t b = (*ladder_pattern)[t][axis];
-                const double d = displacement.value;
+                const double d = displacement;
                 const bool valid = b == -1  ? d <= -kCap + kReplayTolerance
                                    : b == 1 ? d >= kCap - kReplayTolerance
                                             : -kCap - kReplayTolerance <= d && d <= kCap + kReplayTolerance;
                 if (!valid)
                     cap_mismatches.push_back({t, axis, displacement, b});
             }
-            if (ladder[t]) displacement = num_max(flt(-kCap), num_min(flt(kCap), displacement));  // clamp
-            Num proposed = add(positions[t][axis], displacement);
-            Num carry = mul(friction[t], displacement);
+            if (ladder[t]) displacement = std::max(-kCap, std::min(kCap, displacement));  // clamp
+            double proposed = positions[t][axis] + displacement;
+            double carry = friction[t] * displacement;
             if (auto found = contacts.find({t + 1, axis}); found != contacts.end()) {
-                const Num direction = found->second->direction, plane = found->second->plane;
-                const Num approach = mul(direction, sub(positions[t][axis], plane));
-                const Num reach = mul(direction, sub(proposed, plane));
-                if (approach.value > kReplayTolerance)
+                const double direction = found->second->direction, plane = found->second->plane;
+                const double approach = direction * (positions[t][axis] - plane);
+                const double reach = direction * (proposed - plane);
+                if (approach > kReplayTolerance)
                     wrong_side.push_back({t + 1, axis, approach});
-                if (reach.value < 0)
-                    missed.push_back({t + 1, axis, neg(reach)});
-                if (approach.value <= kReplayTolerance && reach.value >= 0) {
-                    hit |= reach.value > 0;
+                if (reach < 0)
+                    missed.push_back({t + 1, axis, -reach});
+                if (approach <= kReplayTolerance && reach >= 0) {
+                    hit |= reach > 0;
                     proposed = plane;
-                    carry = flt(0.0);
+                    carry = 0.0;
                 }
             }
             finite(proposed, "replayed position");
@@ -139,15 +137,15 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
                 movement_mismatches.push_back({t, MovementMismatchReason::ground_schedule});
         }
     }
-    Num worst = flt(0.0);
+    double worst = 0.0;
     std::optional<std::string> worst_name;
     if (vertical) {
         for (const auto& [expected, values, label] : {std::tuple{&vertical->reference_position, &y, "Y"},
                                                        std::tuple{&vertical->reference_velocity, &vy, "VY"}}) {
             if (!*expected) continue;
             for (std::size_t state = 0; state < (*expected)->size(); ++state) {
-                Num violation = num_abs(sub((*values)[state], (**expected)[state]));
-                if (violation.value > worst.value) {
+                double violation = std::fabs((*values)[state] - (**expected)[state]);
+                if (violation > worst) {
                     worst = violation;
                     worst_name = std::string(label) + "@" + std::to_string(state);
                 }
@@ -158,45 +156,45 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
         const ConstraintMode mode = wall.mode;
         const std::int64_t t1 = *wall.t1;
         const std::optional<std::int64_t>& t2 = wall.t2;
-        auto sign = [&] { return whole(wall.op == RowOperation::plus ? 1 : -1); };
-        Num lhs;
+        auto sign = [&] { return static_cast<double>(wall.op == RowOperation::plus ? 1 : -1); };
+        double lhs{};
         if (mode == ConstraintMode::x || mode == ConstraintMode::z) {
             const int axis = mode == ConstraintMode::x ? 0 : 1;
             lhs = positions[t1][axis];
-            if (t2) lhs = add(lhs, mul(sign(), positions[*t2][axis]));
+            if (t2) lhs = lhs + sign() * positions[*t2][axis];
         } else if (mode == ConstraintMode::facing) {
             lhs = yaw[t1];
-            if (t2) lhs = add(lhs, mul(sign(), yaw[*t2]));
+            if (t2) lhs = lhs + sign() * yaw[*t2];
         } else {
             const Pair &a = positions[t1], &b = positions[t2.value()];
-            const Num dx = num_abs(sub(a[0], b[0])), dz = num_abs(sub(a[1], b[1]));
-            lhs = mode == ConstraintMode::dxz ? sub(dx, dz) : sub(dz, dx);
+            const double dx = std::fabs(a[0] - b[0]), dz = std::fabs(a[1] - b[1]);
+            lhs = mode == ConstraintMode::dxz ? dx - dz : dz - dx;
         }
-        Num residual = sub(lhs, wall.rhs);
-        if (mode == ConstraintMode::facing) residual = flt(wrap(residual.value));
+        double residual = lhs - wall.rhs;
+        if (mode == ConstraintMode::facing) residual = wrap(residual);
         finite(residual, "constraint residual");
         const Comparison cmp = wall.cmp;
-        const Num violation = cmp == Comparison::equal ? num_abs(residual)
-            : num_max(flt(0.0), cmp == Comparison::less_equal ? residual : neg(residual));
-        if (violation.value > worst.value) {
+        const double violation = cmp == Comparison::equal ? std::fabs(residual)
+            : std::max(0.0, cmp == Comparison::less_equal ? residual : -residual);
+        if (violation > worst) {
             worst = violation;
             worst_name = wall.name.value_or(as_text(codec::encode(mode)) + "@" + std::to_string(t1));
         }
     }
     const NumericalObjective& objective = problem.objective;
     const std::int64_t tick = objective.tick;
-    Num score;
+    double score{};
     if (!objective.custom_yaw) {
         score = positions[tick][objective.axis == Axis::x ? 0 : 1];
     } else {
-        const double angle = radians(objective.custom_yaw->value);
+        const double angle = radians(*objective.custom_yaw);
         Pair point = positions[tick];
         if (objective.type == NumericalObjectiveKind::motion && tick > 0)
-            point = {sub(point[0], positions[tick - 1][0]), sub(point[1], positions[tick - 1][1])};
-        score = flt(-std::sin(angle) * point[0].value + std::cos(angle) * point[1].value);
+            point = {point[0] - positions[tick - 1][0], point[1] - positions[tick - 1][1]};
+        score = -std::sin(angle) * point[0] + std::cos(angle) * point[1];
     }
     finite(score, "objective");
-    const bool feasible = worst.value <= kReplayTolerance && missed.empty() && wrong_side.empty() && mismatches.empty() &&
+    const bool feasible = worst <= kReplayTolerance && missed.empty() && wrong_side.empty() && mismatches.empty() &&
                           cap_mismatches.empty() && vertical_failures.empty() && movement_mismatches.empty();
     Candidate result;
     result.feasible = feasible;
@@ -231,14 +229,14 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
 
 }  // namespace
 
-Candidate validate(const Problem& problem, const std::vector<Num>& yaw) {
+Candidate validate(const Problem& problem, const std::vector<double>& yaw) {
     const std::int64_t n = problem.ticks;
     if (static_cast<std::int64_t>(yaw.size()) != n) fail("Wrong returned facing count");
-    const std::vector<Num> &base = problem.base, &magnitude = problem.magnitude;
+    const std::vector<double> &base = problem.base, &magnitude = problem.magnitude;
     std::vector<Pair> controls;
     for (std::int64_t t = 0; t < n; ++t) {
-        const double angle = base[t].value + radians(yaw[t].value);
-        controls.push_back({flt(magnitude[t].value * std::cos(angle)), flt(magnitude[t].value * std::sin(angle))});
+        const double angle = base[t] + radians(yaw[t]);
+        controls.push_back({magnitude[t] * std::cos(angle), magnitude[t] * std::sin(angle)});
     }
     return replay(problem, yaw, controls);
 }
@@ -246,22 +244,22 @@ Candidate validate(const Problem& problem, const std::vector<Num>& yaw) {
 Candidate validate_controls(const Problem& problem, const std::vector<Pair>& controls) {
     const auto ticks = static_cast<std::size_t>(problem.ticks);
     if (controls.size() != ticks) fail("Wrong returned control count");
-    const std::vector<Num> &base = problem.base, &magnitude = problem.magnitude;
-    std::vector<Num> yaw;
+    const std::vector<double> &base = problem.base, &magnitude = problem.magnitude;
+    std::vector<double> yaw;
     for (std::size_t t = 0; t < ticks; ++t)
-        yaw.push_back(flt(wrap(degrees(std::atan2(controls[t][1].value, controls[t][0].value) - base[t].value))));
+        yaw.push_back(wrap(degrees(std::atan2(controls[t][1], controls[t][0]) - base[t])));
     Candidate result = replay(problem, yaw, controls);
     // Full-magnitude controls exceed the disk by rounding; only a real excess fails.
     std::size_t worst = 0;
     std::vector<double> excess;
     for (std::size_t t = 0; t < ticks; ++t) {
-        excess.push_back(std::hypot(controls[t][0].value, controls[t][1].value) - magnitude[t].value);
+        excess.push_back(std::hypot(controls[t][0], controls[t][1]) - magnitude[t]);
         if (excess[t] > excess[worst]) worst = t;
     }
     if (excess[worst] > kReplayTolerance) {
         result.feasible = false;
-        if (excess[worst] > result.violation.value) {
-            result.violation = flt(excess[worst]);
+        if (excess[worst] > result.violation) {
+            result.violation = excess[worst];
             result.worst_constraint = "acceleration_disk@" + std::to_string(worst);
         }
     }
@@ -269,24 +267,24 @@ Candidate validate_controls(const Problem& problem, const std::vector<Pair>& con
     return result;
 }
 
-std::vector<std::array<Num, 2>> raw_movement(const Problem& problem, const Candidate& candidate) {
-    std::vector<std::array<Num, 2>> raw;
+std::vector<std::array<double, 2>> raw_movement(const Problem& problem, const Candidate& candidate) {
+    std::vector<std::array<double, 2>> raw;
     if (candidate.controls) {
         const auto& controls = *candidate.controls;
         for (std::size_t t = 0; t < std::min(candidate.velocity.size(), controls.size()); ++t)
             raw.push_back(
-                {add(candidate.velocity[t][0], controls[t][0]), add(candidate.velocity[t][1], controls[t][1])});
+                {candidate.velocity[t][0] + controls[t][0], candidate.velocity[t][1] + controls[t][1]});
         return raw;
     }
-    const double threshold = problem.threshold.value;
+    const double threshold = problem.threshold;
     for (std::size_t t = 0; t < candidate.yaw.size(); ++t) {
-        const double angle = problem.base[t].value + radians(candidate.yaw[t].value);
+        const double angle = problem.base[t] + radians(candidate.yaw[t]);
         const double q[2] = {std::cos(angle), std::sin(angle)};
-        std::array<Num, 2> row;
+        std::array<double, 2> row{};
         for (std::size_t a = 0; a < 2; ++a) {
-            const Num& v = candidate.velocity[t][a];
-            const Num kept = std::fabs(v.value) >= threshold ? v : whole(0);
-            row[a] = add(kept, mul(problem.magnitude[t], flt(q[a])));
+            double v = candidate.velocity[t][a];
+            const double kept = std::fabs(v) >= threshold ? v : 0.;
+            row[a] = kept + problem.magnitude[t] * q[a];
         }
         raw.push_back(row);
     }

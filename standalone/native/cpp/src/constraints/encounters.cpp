@@ -26,8 +26,8 @@ constexpr double kInf = std::numeric_limits<double>::infinity();
 using Region = std::array<double, 4>;
 
 Region region(const EncounterSide& side) {
-    Region out;
-    for (int i = 0; i < 4; ++i) out[i] = side.region[i] ? side.region[i]->value : (i < 2 ? -kInf : kInf);
+    Region out{};
+    for (int i = 0; i < 4; ++i) out[i] = side.region[i] ? *side.region[i] : (i < 2 ? -kInf : kInf);
     return out;
 }
 
@@ -56,13 +56,13 @@ bool same(const VariantItem& item, std::int64_t a, std::int64_t b) {
 // The axis bounds [lo, hi] of an envelope state or phase box.
 std::pair<double, double> range_of(const SpaceBox& bounds, ConstraintMode mode) {
     const Interval& r = mode == ConstraintMode::x ? bounds.x : mode == ConstraintMode::y ? bounds.y : bounds.z;
-    return {r[0].value, r[1].value};
+    return {r[0], r[1]};
 }
 
 bool satisfied(const EncounterSide& side, const SpaceBox& bounds) {
     for (const SideBound& bound : side.bounds) {
         const auto [lo, hi] = range_of(bounds, coordinate_mode(bound.axis));
-        const double plane = bound.plane.value;
+        const double plane = bound.plane;
         if (!(bound.direction > 0 ? lo >= plane : hi <= plane)) return false;
     }
     return true;
@@ -71,7 +71,7 @@ bool satisfied(const EncounterSide& side, const SpaceBox& bounds) {
 bool reaches(const EncounterSide& side, const SpaceBox& bounds) {
     for (const SideBound& bound : side.bounds) {
         const auto [lo, hi] = range_of(bounds, coordinate_mode(bound.axis));
-        const double plane = bound.plane.value;
+        const double plane = bound.plane;
         if (!(bound.direction > 0 ? hi >= plane : lo <= plane)) return false;
     }
     return true;
@@ -90,11 +90,11 @@ EncounterSide encounter_side(const ClusterSide& side) {
     out.bounds = side.bounds;
     out.owners.assign(all.begin(), all.end());
     for (int i = 0; i < 4; ++i)
-        if (!std::isinf(side.region[i].value)) out.region[i] = std::optional<Num>{side.region[i]};
+        if (!std::isinf(side.region[i])) out.region[i] = std::optional<double>{side.region[i]};
     out.axis = axes.size() == 1 ? encounter_axis(*axes.begin()) : EncounterAxis::xz;
     if (side.bounds.size() == 1) {
         out.direction = side.bounds[0].direction;
-        out.plane = std::optional<Num>{side.bounds[0].plane};
+        out.plane = std::optional<double>{side.bounds[0].plane};
     }
     return out;
 }
@@ -117,28 +117,28 @@ Cluster cluster_of(const SceneGeometry& geometry, std::int64_t id, const std::ve
 std::vector<std::int64_t> active(const Cluster& cluster, double y_lo, double y_hi) {
     std::vector<std::int64_t> out;
     for (std::size_t k = 0; k < cluster.boxes.size(); ++k)
-        if (cluster.boxes[k][1].value < y_hi && y_lo < cluster.boxes[k][4].value) out.push_back(k);
+        if (cluster.boxes[k][1] < y_hi && y_lo < cluster.boxes[k][4]) out.push_back(k);
     return out;
 }
 
 EncounterSide vertical_side(const Cluster& cluster, double y_lo) {
-    std::optional<Num> below;
+    std::optional<double> below;
     for (const auto& b : cluster.boxes)
-        if (b[4].value <= y_lo) below = below ? num_max(*below, b[4]) : b[4];
+        if (b[4] <= y_lo) below = below ? std::max(*below, b[4]) : b[4];
     std::int64_t direction = 1;
-    Num plane;
+    double plane{};
     if (below) {
         plane = *below;
     } else {
         direction = -1;
         plane = cluster.boxes.front()[1];
-        for (const auto& b : cluster.boxes) plane = num_min(plane, b[1]);
+        for (const auto& b : cluster.boxes) plane = std::min(plane, b[1]);
     }
     EncounterSide out;
     out.key = {{Axis::y, direction, plane}};
     out.axis = EncounterAxis::y;
     out.direction = direction;
-    out.plane = std::optional<Num>{plane};
+    out.plane = std::optional<double>{plane};
     return out;
 }
 
@@ -148,16 +148,16 @@ SpaceBox support_region(const VariantProfile& profile, const Envelopes& envelope
     for (const ContactEvent& e : profile.contact_events) {
         if (e.axis != Axis::y || e.direction != -1 || e.offset + 1 != tick || !e.regions) continue;
         const auto& regions = *e.regions;
-        Num x0 = regions[0][0], z0 = regions[0][1], x1 = regions[0][2], z1 = regions[0][3];
+        double x0 = regions[0][0], z0 = regions[0][1], x1 = regions[0][2], z1 = regions[0][3];
         for (const auto& rect : regions) {
-            x0 = num_min(x0, rect[0]);
-            z0 = num_min(z0, rect[1]);
-            x1 = num_max(x1, rect[2]);
-            z1 = num_max(z1, rect[3]);
+            x0 = std::min(x0, rect[0]);
+            z0 = std::min(z0, rect[1]);
+            x1 = std::max(x1, rect[2]);
+            z1 = std::max(z1, rect[3]);
         }
         const std::vector<Box>& boxes = e.boxes.value();
-        Num top = boxes.at(0)[4];
-        for (const Box& box : boxes) top = num_max(top, box[4]);
+        double top = boxes.at(0)[4];
+        for (const Box& box : boxes) top = std::max(top, box[4]);
         return {{x0, x1}, {top, top}, {z0, z1}};
     }
     return envelopes.states.at(tick);
@@ -223,9 +223,9 @@ std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows
         const std::int64_t t = row.t1 ? *row.t1 : row.offset.value();
         const Key key{row.leg.value_or(0), t, row.mode, row.cmp};
         auto found = std::find_if(bounds.begin(), bounds.end(), [&](const auto& b) { return b.first == key; });
-        const double rhs = row.rhs.value;
+        const double rhs = row.rhs;
         if (found == bounds.end() ||
-            (row.cmp == Comparison::greater_equal ? rhs > found->second.rhs.value : rhs < found->second.rhs.value)) {
+            (row.cmp == Comparison::greater_equal ? rhs > found->second.rhs : rhs < found->second.rhs)) {
             ConstraintRow entry = row;
             entry.leg = std::get<0>(key);
             entry.offset = entry.t1 = t;
@@ -255,12 +255,12 @@ bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>&
     auto tick = [](const ConstraintRow& row) { return row.t1 ? *row.t1 : row.offset.value(); };
     for (const ConstraintRow& row : selected) {
         auto& [lo, hi] = lookup(tick(row), row.mode);
-        if (row.cmp == Comparison::greater_equal) lo = std::max(lo, row.rhs.value);
-        if (row.cmp == Comparison::less_equal) hi = std::min(hi, row.rhs.value);
+        if (row.cmp == Comparison::greater_equal) lo = std::max(lo, row.rhs);
+        if (row.cmp == Comparison::less_equal) hi = std::min(hi, row.rhs);
     }
     for (const ConstraintRow& row : required) {
         const auto [lo, hi] = lookup(tick(row), row.mode);
-        const double rhs = row.rhs.value;
+        const double rhs = row.rhs;
         if ((row.cmp == Comparison::greater_equal && lo < rhs) ||
             (row.cmp == Comparison::less_equal && hi > rhs)) return false;
     }
@@ -283,7 +283,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
         if (a.key.size() != b.key.size()) return false;
         for (std::size_t k = 0; k < a.key.size(); ++k)
             if (std::get<0>(a.key[k]) != std::get<0>(b.key[k]) || std::get<1>(a.key[k]) != std::get<1>(b.key[k]) ||
-                std::get<2>(a.key[k]).value != std::get<2>(b.key[k]).value)
+                std::get<2>(a.key[k]) != std::get<2>(b.key[k]))
                 return false;
         return true;
     };
@@ -391,12 +391,12 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
                 std::vector<double> terms;
                 for (const ConstraintRow& row : rows) {
                     const double sign = row.cmp == Comparison::greater_equal ? 1 : -1;
-                    const double gap = sign * (row.rhs.value - owner.coordinate(row.mode, *row.t1, envelopes).value);
+                    const double gap = sign * (row.rhs - owner.coordinate(row.mode, *row.t1, envelopes));
                     const double positive = std::max(0., gap);
                     terms.push_back(positive * positive);
                 }
                 phase_options.costs.items.emplace_back(
-                    std::to_string(i), terms.empty() ? whole(0) : flt(std::accumulate(terms.begin(), terms.end(), 0.)));
+                    std::to_string(i), terms.empty() ? 0. : std::accumulate(terms.begin(), terms.end(), 0.));
             }
             required_x.insert(states_x.begin(), states_x.end());
             required_z.insert(states_z.begin(), states_z.end());
@@ -411,7 +411,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
         const auto& costs = phases[i].costs.items;
         double least = 0.;
         for (std::size_t c = 0; c < costs.size(); ++c)
-            least = c == 0 ? costs[c].second.value : std::min(least, costs[c].second.value);
+            least = c == 0 ? costs[c].second : std::min(least, costs[c].second);
         suffix[i] = suffix[i + 1] + least;
     }
     VariantItem result = item;
@@ -426,7 +426,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     result.required = RequiredStates{{required_x.begin(), required_x.end()}, {required_z.begin(), required_z.end()}};
     result.possible_phases = std::move(possible);
     result.suffix_cost.emplace();
-    for (double c : suffix) result.suffix_cost->push_back(flt(c));
+    for (double c : suffix) result.suffix_cost->push_back(c);
     auto& state = owner.mutable_state();
     const std::array<std::int64_t, 2> segment{*item.begin, *item.end};
     if (!result.uncertain->empty()) {
@@ -516,7 +516,7 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
     if (!cursor.completed) cursor.completed.emplace();
     std::set<std::string> seen(cursor.seen->begin(), cursor.seen->end());
     const std::vector<EncounterPhase>& phases = *item.phases;
-    const std::vector<Num>& suffix = *item.suffix_cost;
+    const std::vector<double>& suffix = *item.suffix_cost;
     const auto phase_count = static_cast<std::int64_t>(phases.size());
     auto& state = owner.mutable_state();
     auto dropped = [&](DropReason reason, const std::vector<ConstraintRow>& rows) {
@@ -610,14 +610,14 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
                 joined.insert(joined.end(), face_rows->begin(), face_rows->end());
                 rows = canonical_rows(joined);
                 if (interaction_reachability(envelopes, {rows, {}, {}}).ruled_out) break;
-                paid += phase.costs.find(face_string)->value;
+                paid += *phase.costs.find(face_string);
                 std::vector<std::array<std::int64_t, 3>> spans = node.spans;
                 spans.push_back({phase_at_value, phase.at, face});
                 EncounterWalk child{stop + 1, rows, *following, std::move(spans)};
                 const std::string key =
                     digest(array({integer_value(child.at), text(owner.effective_key(rows)), history_value(*following)}));
                 if (!seen.count(key)) {
-                    const double cost = paid + suffix.at(stop + 1).value + static_cast<double>(following->size()) * 1e-9;
+                    const double cost = paid + suffix.at(stop + 1) + static_cast<double>(following->size()) * 1e-9;
                     children.push_back({cost, key, std::move(child)});
                 }
             }

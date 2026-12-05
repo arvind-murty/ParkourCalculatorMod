@@ -28,15 +28,15 @@ ReducedWalls reduce_walls(const std::vector<ConstraintRow>& walls) {
         const bool relative = wall.t2 && wall.mode != ConstraintMode::dxz && wall.mode != ConstraintMode::dzx;
         Key key{wall.mode, wall.t1, wall.t2,
                 relative ? std::optional<RowOperation>(wall.op.value_or(RowOperation::plus)) : std::nullopt, cmp,
-                simple ? std::nullopt : std::optional<double>(wall.rhs.value)};
+                simple ? std::nullopt : std::optional<double>(wall.rhs)};
         Group* group = nullptr;
         for (auto& candidate : groups)
             if (candidate.key == key) group = &candidate;
         if (!group) group = &groups.emplace_back(Group{std::move(key), index, {}});
         group->sources.push_back(static_cast<std::int64_t>(index));
         if (simple) {
-            const double old = walls[group->representative].rhs.value;
-            if (cmp == Comparison::greater_equal ? wall.rhs.value > old : wall.rhs.value < old) group->representative = index;
+            const double old = walls[group->representative].rhs;
+            if (cmp == Comparison::greater_equal ? wall.rhs > old : wall.rhs < old) group->representative = index;
         }
     }
     ReducedWalls out;

@@ -18,7 +18,7 @@ namespace pkc {
 
 // The contact options of a geometry of `solids` alone on `axis` and `sign`, with `clearance`, among `members`.
 std::vector<FaceOption> solid_contact_options(const std::vector<Box>& solids, int axis, std::int64_t sign,
-                                              const Num& clearance, const std::vector<std::int64_t>& members);
+                                              double clearance, const std::vector<std::int64_t>& members);
 // The height span [lo, hi) of a wall's tangent rectangle on `axis` (X walls run along Y in the rectangle's first pair).
 std::pair<double, double> wall_heights(const Region& region, Axis axis);
 
@@ -34,13 +34,13 @@ std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trac
 struct ContactProfileOptions {
     std::int64_t max_inputs = 200;
     std::optional<std::vector<bool>> ladder, sneak;
-    std::optional<Num> initial_velocity;  // none: the rest carry
+    std::optional<double> initial_velocity;  // none: the rest carry
     bool initial_ground = true, jump_at_start = true;
     std::int64_t min_landing_state = 1;
 };
 // The profile's events keep only the wall regions a horizontal contact's height touches; it has no case events, rows
 // or units, and lands in its pre phase.
-std::optional<Profile> contact_profile(const Num& source_top, const std::optional<Num>& target_top,
+std::optional<Profile> contact_profile(double source_top, const std::optional<double>& target_top,
                                        const std::vector<ContactEvent>& events, const ContactProfileOptions& options);
 // Every contact opportunity within `horizon`, named by the block ids when given (else solid:<index>).
 std::vector<ContactEvent> contact_opportunities(const std::vector<Box>& solids, std::int64_t horizon,
@@ -72,7 +72,7 @@ struct ContactProfiles {
     std::vector<Profile> profiles;
     std::int64_t attempts = 0, work_limit = 0;
 };
-ContactProfiles generate_contact_profiles(const Num& source_top, const std::optional<Num>& target_top,
+ContactProfiles generate_contact_profiles(double source_top, const std::optional<double>& target_top,
                                           const std::vector<ContactEvent>& opportunities, std::int64_t max_inputs,
                                           std::int64_t max_events, std::int64_t limit,
                                           const std::optional<std::vector<bool>>& ladder,

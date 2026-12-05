@@ -48,7 +48,7 @@ struct GatePrepared {  // a preparation and the keys the gate derived from it
 // The gate's metrics: named counts and the seconds spent building block tables, once any were built.
 struct GateMetrics {
     OrderedMap<std::int64_t> counts;
-    std::optional<Num> block_table_seconds;
+    std::optional<double> block_table_seconds;
 };
 
 // A guide-leg proof on a side: the option enters against the decision's guide leg (entry_against_guide), or needs
@@ -63,7 +63,7 @@ GuideSide guide_side(Axis axis, std::int64_t sign);  // x or z
 struct GuideProof {
     GuideReason reason = GuideReason::entry_against_guide;
     GuideSide side = GuideSide::x_plus;
-    std::optional<Num> need, margin;
+    std::optional<double> need, margin;
 };
 
 // An option the gate excluded while generating movement: who asked and in what role, the frame, the excluded

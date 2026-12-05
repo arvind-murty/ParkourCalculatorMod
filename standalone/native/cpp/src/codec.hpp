@@ -130,7 +130,7 @@ inline void decode(const Value& value, std::int64_t& out, const Path& path) {
     out = as<std::int64_t>(value, path, "integer");
 }
 
-inline void decode(const Value& value, Num& out, const Path& path) {
+inline void decode(const Value& value, double& out, const Path& path) {
     if (auto* integer = std::get_if<std::int64_t>(&value.data)) {
         if (*integer > kExactInteger || *integer < -kExactInteger) fail(path, "integer outside the exact double range");
         out = {static_cast<double>(*integer)};
@@ -322,7 +322,7 @@ private:
 
 inline Value encode(bool value) { return {value}; }
 inline Value encode(std::int64_t value) { return {value}; }
-inline Value encode(const Num& value) { return {value.value}; }
+inline Value encode(double value) { return {value}; }
 inline Value encode(const std::string& value) { return {value}; }
 inline Value encode(const Value& value) { return value; }
 
@@ -502,10 +502,10 @@ public:
     std::enable_if_t<IsTextCoded<T>::value> add(const T& value) {
         add(TextCodec<T>::to_text(value));
     }
-    void add(const Num& value) {
+    void add(double value) {
         std::uint64_t bits;
-        static_assert(sizeof bits == sizeof value.value);
-        std::memcpy(&bits, &value.value, sizeof bits);
+        static_assert(sizeof bits == sizeof value);
+        std::memcpy(&bits, &value, sizeof bits);
         word(bits);
     }
     void add(const std::string& value) {
@@ -520,7 +520,7 @@ public:
         word(value.data.index());
         if (const auto* b = std::get_if<bool>(&value.data)) word(*b);
         if (const auto* i = std::get_if<std::int64_t>(&value.data)) word(static_cast<std::uint64_t>(*i));
-        if (const auto* d = std::get_if<double>(&value.data)) add(Num{*d});
+        if (const auto* d = std::get_if<double>(&value.data)) add(*d);
         if (const auto* s = std::get_if<std::string>(&value.data)) add(*s);
         if (const auto* o = std::get_if<std::shared_ptr<const Object>>(&value.data))
             word(reinterpret_cast<std::uintptr_t>(o->get()));

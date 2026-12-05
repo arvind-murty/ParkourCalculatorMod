@@ -22,7 +22,7 @@ std::vector<ContactEvent> climb_contacts(const std::vector<bool>& hit, const Tra
 // finishing in the air at its exit without one): none when nothing is added or the contacts do not compose.
 std::optional<LadderSchedule> with_contacts(const LadderSchedule& schedule, const std::vector<ContactEvent>& extra,
                                             const LadderRegion& column, const ClimbWall& wall,
-                                            const std::optional<Num>& target_top, std::int64_t max_inputs);
+                                            const std::optional<double>& target_top, std::int64_t max_inputs);
 // The movement choice of a ladder event from input `start`, or none for an invalid trace.
 std::optional<MovementChoice> ladder_event_choice(const LadderEvent& event, std::int64_t start = 0);
 

@@ -19,7 +19,7 @@ PassageKind passage_kind(const std::vector<EncounterSide>& chain);
 
 // face_clearance(route, leg, offset, face): no clearance against a face a contact event hits there, else the solver
 // margin.
-Num face_clearance(const Route& route, std::int64_t leg, std::int64_t offset, const SideBound& face);
+double face_clearance(const Route& route, std::int64_t leg, std::int64_t offset, const SideBound& face);
 // phase_states(tick, phase, axis): state coordinates of an ordinary Y/X/Z collision sweep.
 std::vector<std::int64_t> phase_states(std::int64_t tick, MovementPhase phase, Axis axis);
 // validate_passages(route): drops the legacy passageCaps and refuses authored route passages.

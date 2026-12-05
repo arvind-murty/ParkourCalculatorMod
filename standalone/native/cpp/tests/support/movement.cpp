@@ -40,7 +40,7 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = 40;
-    c.threshold = Num{0.};
+    c.threshold = 0.;
     c.gate = &gate;
     return c;
 }
@@ -65,7 +65,7 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
         c.program = std::make_shared<const Program>(program);
         c.state = boundary_state(program);
         c.max_inputs = 40;
-        c.threshold = Num{0.};
+        c.threshold = 0.;
         c.scene = generation_scene;
         return c;
     };
@@ -138,7 +138,7 @@ Value shifted_unit(const Value& unit, std::int64_t offset) {
 }
 bool exit_matches(const std::string& kind, double y, const Object& region) {
     return pkc::exit_matches(codec::from_value<LadderExitKind>(text(kind), "exitKind"), y,
-                             num(at(region, "minY")).value, num(at(region, "maxY")).value);
+                             num(at(region, "minY")), num(at(region, "maxY")));
 }
 
 }  // namespace pkc::test

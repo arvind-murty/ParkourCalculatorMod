@@ -19,7 +19,7 @@ namespace {
 
 std::vector<double> key_of(const Box& box) {
     std::vector<double> out;
-    for (const Num& n : box) out.push_back(n.value);
+    for (double n : box) out.push_back(n);
     return out;
 }
 
@@ -27,7 +27,7 @@ Value boxes_value(const std::vector<Box>& boxes) {
     Array out;
     for (const auto& box : boxes) {
         Array b;
-        for (const Num& n : box) b.push_back(value(n));
+        for (double n : box) b.push_back(value(n));
         out.push_back(array(std::move(b)));
     }
     return array(std::move(out));
@@ -108,8 +108,9 @@ std::vector<Visit> AnchorScene::visits(const Program& program) const {
             events.emplace_back(e.input, 1, digest(object({{"boxes", boxes_value(*e.lower_boxes)}})), &*e.lower_boxes);
         if (!e.boxes.empty() && profile.grounded.at(t)) {
             double top = -INFINITY;
-            for (const auto& b : e.boxes) top = std::max(top, b[4].value);
-            if (std::fabs(profile.position.at(t).value - top) <= 1e-7) events.emplace_back(e.input, 2, digest(to_value(e)), &e.boxes);
+            for (const auto& b : e.boxes) top = std::max(top, b[4]);
+            if (std::fabs(profile.position.at(t) - top) <= 1e-7)
+                events.emplace_back(e.input, 2, digest(to_value(e)), &e.boxes);
         }
     }
     std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) {
@@ -315,13 +316,13 @@ std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Progra
             ++runs;
         }
     }
-    if (caps.max_jumps && jumps > caps.max_jumps->value) return ExclusionReason::accepted_program;
-    if (caps.max_total_run_ticks && runs > caps.max_total_run_ticks->value) return ExclusionReason::accepted_program;
+    if (caps.max_jumps && jumps > *caps.max_jumps) return ExclusionReason::accepted_program;
+    if (caps.max_total_run_ticks && runs > *caps.max_total_run_ticks) return ExclusionReason::accepted_program;
     if (caps.max_run_ticks_per_jump) {
         std::int64_t run = 0;
         for (std::int64_t t = 0; t < p.duration; ++t) {
             run = p.grounded[t] && !p.jump[t] ? run + 1 : 0;
-            if (run > caps.max_run_ticks_per_jump->value) return ExclusionReason::accepted_program;
+            if (run > *caps.max_run_ticks_per_jump) return ExclusionReason::accepted_program;
         }
     }
     if (const std::optional<std::vector<std::int64_t>>& allowed = caps.initial_jump_inputs) {
@@ -350,18 +351,18 @@ GuidePoint AnchorScene::decision_point(const Program& program, const GuidePlan& 
     std::vector<const Box*> chosen;
     for (const Support& b : scene_.blocks)
         if (owners.count(owner(b.id))) chosen.push_back(&solids.at(*b.solid_index));
-    Num top = (*chosen.front())[4];
+    double top = (*chosen.front())[4];
     for (const Box* s : chosen)
-        if ((*s)[4].value > top.value) top = (*s)[4];
+        if ((*s)[4] > top) top = (*s)[4];
     double x0 = INFINITY, x1 = -INFINITY, z0 = INFINITY, z1 = -INFINITY;
     for (const Box* s : chosen)
-        if ((*s)[4].value == top.value) {
-            x0 = std::min(x0, (*s)[0].value);
-            x1 = std::max(x1, (*s)[3].value);
-            z0 = std::min(z0, (*s)[2].value);
-            z1 = std::max(z1, (*s)[5].value);
+        if ((*s)[4] == top) {
+            x0 = std::min(x0, (*s)[0]);
+            x1 = std::max(x1, (*s)[3]);
+            z0 = std::min(z0, (*s)[2]);
+            z1 = std::max(z1, (*s)[5]);
         }
-    return {flt((x0 + x1) / 2), top, flt((z0 + z1) / 2)};
+    return {(x0 + x1) / 2, top, (z0 + z1) / 2};
 }
 
 Objective AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
@@ -370,7 +371,7 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
                               scene_.objective);
 }
 
-GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<Num>& point) {
+GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point) {
     GuideClassification label;
     label.guide = guides.id;
     label.span = span;
@@ -378,16 +379,16 @@ GuideClassification classify(const GuidePlan& guides, std::int64_t span, const s
     for (const GuideTurn& turn : guides.turns) {
         if (turn.spans[0] != span && turn.spans[1] != span) continue;
         // normal . point - offset
-        const Num total = add(mul(turn.normal[0], point.at(0)), mul(turn.normal[1], point.at(1)));
-        const Num raw = sub(total, turn.offset), shifted = add(raw, turn.margin);
-        label.is_turnaround = label.is_turnaround || shifted.value >= 0;
-        label.distances.push_back({turn.id, raw, shifted, shifted.value >= 0});
+        const double total = turn.normal[0] * point.at(0) + turn.normal[1] * point.at(1);
+        const double raw = total - turn.offset, shifted = raw + turn.margin;
+        label.is_turnaround = label.is_turnaround || shifted >= 0;
+        label.distances.push_back({turn.id, raw, shifted, shifted >= 0});
     }
     return label;
 }
 
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, double x, double z) {
-    return classify(guides, span, std::vector<Num>{flt(x), flt(z)});
+    return classify(guides, span, std::vector<double>{x, z});
 }
 
 LegClass leg_class(double dx, double dz) {
@@ -401,7 +402,7 @@ LegClass leg_class(double dx, double dz) {
 
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
 Objective direction_objective(double x, double z) {
-    return {Axis::x, ObjectiveSense::maximize, flt(degrees(std::atan2(-x, z)))};
+    return {Axis::x, ObjectiveSense::maximize, degrees(std::atan2(-x, z))};
 }
 
 namespace {
@@ -418,7 +419,7 @@ Objective toward(double dx, double dz, const Objective& fallback) {
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
 Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
                              const Objective& fallback) {
-    const double px = point[0].value, pz = point[2].value;
+    const double px = point[0], pz = point[2];
     std::int64_t i = reached + 1;
     const GuideTurn* turn = nullptr;
     for (const GuideTurn& t : guides.turns)
@@ -434,7 +435,7 @@ Objective decision_objective(const GuidePlan& guides, std::int64_t reached, cons
             }
     if (i >= static_cast<std::int64_t>(guides.points.size())) return fallback;
     const GuidePoint& target = guides.points[static_cast<std::size_t>(i)];
-    return toward(target[0].value - px, target[2].value - pz, fallback);
+    return toward(target[0] - px, target[2] - pz, fallback);
 }
 
 Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback) {
@@ -443,7 +444,7 @@ Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Obj
     if (i + 1 >= static_cast<std::int64_t>(guides.points.size())) return fallback;
     const GuidePoint& e = guides.points[static_cast<std::size_t>(i)];
     const GuidePoint& n = guides.points[static_cast<std::size_t>(i + 1)];
-    return toward(n[0].value - e[0].value, n[2].value - e[2].value, fallback);
+    return toward(n[0] - e[0], n[2] - e[2], fallback);
 }
 
 }  // namespace pkc
@@ -452,12 +453,12 @@ namespace pkc {
 namespace {
 
 double dist(const GuidePoint& p, const GuidePoint& point) {  // Euclidean distance
-    return std::hypot(p[0].value - point[0].value, p[1].value - point[1].value, p[2].value - point[2].value);
+    return std::hypot(p[0] - point[0], p[1] - point[1], p[2] - point[2]);
 }
 
 bool point_less(const GuidePoint& a, const GuidePoint& b) {  // lexicographic by value
     for (std::size_t i = 0; i < 3; ++i)
-        if (a[i].value != b[i].value) return a[i].value < b[i].value;
+        if (a[i] != b[i]) return a[i] < b[i];
     return false;
 }
 
@@ -465,12 +466,12 @@ bool point_less(const GuidePoint& a, const GuidePoint& b) {  // lexicographic by
 
 GuidePoint nearest(const std::vector<NumBox>& cover, const GuidePoint& point) {
     if (cover.empty()) fail("Anchor has no exposed landing region");
-    GuidePoint best;
+    GuidePoint best{};
     double best_distance = 0.;
     bool found = false;
     for (const NumBox& b : cover) {
-        GuidePoint p;
-        for (std::size_t a = 0; a < 3; ++a) p[a] = num_min(num_max(point[a], b[a]), b[a + 3]);
+        GuidePoint p{};
+        for (std::size_t a = 0; a < 3; ++a) p[a] = std::min(std::max(point[a], b[a]), b[a + 3]);
         const double distance = dist(p, point);
         // min by (distance, p): a tie keeps the smaller point, then the first.
         if (!found || distance < best_distance || (distance == best_distance && point_less(p, best))) {
@@ -499,7 +500,7 @@ std::vector<NumBox> landing_cover(const RouteDomain& data, const std::string& bl
     std::vector<NumBox> out;
     for (const SupportComponent& s : data.geometry.supports)
         if (std::find(s.solids.begin(), s.solids.end(), b.solid_index.value()) != s.solids.end() &&
-            s.height.value == b.top.value)
+            s.height == b.top)
             out.insert(out.end(), s.cover.begin(), s.cover.end());
     return out;
 }
@@ -511,9 +512,9 @@ GuidePoint terminal_point(const RouteDomain& data) {
     const Box& box = solid_of(scene, b);
     const std::size_t axis = scene.objective.axis == Axis::x ? 0 : 2, other = 2 - axis;
     const bool high = scene.objective.sense == ObjectiveSense::maximize;
-    GuidePoint point{flt(0.), b.top, flt(0.)};
+    GuidePoint point{0., b.top, 0.};
     point[axis] = box[high ? axis + 3 : axis];
-    point[other] = flt((box[other].value + box[other + 3].value) / 2);
+    point[other] = (box[other] + box[other + 3]) / 2;
     return point;
 }
 
@@ -549,12 +550,12 @@ GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy) {
     }
     for (std::size_t i = 1; i + 1 < n; ++i) {
         const GuidePoint &s = points[i - 1], &e = points[i], &nx = points[i + 1];
-        const auto incoming = unit(e[0].value - s[0].value, e[2].value - s[2].value);
-        const auto away = unit(e[0].value - nx[0].value, e[2].value - nx[2].value);
+        const auto incoming = unit(e[0] - s[0], e[2] - s[2]);
+        const auto away = unit(e[0] - nx[0], e[2] - nx[2]);
         if (!incoming || !away) continue;
         const double dot = (*incoming)[0] * (*away)[0] + (*incoming)[1] * (*away)[1];
         const double angle = degrees(std::acos(std::max(-1., std::min(1., -dot))));
-        if (angle <= policy.turnaround.degrees.value) continue;
+        if (angle <= policy.turnaround.degrees) continue;
         const auto normal = unit((*incoming)[0] + (*away)[0], (*incoming)[1] + (*away)[1]);
         if (!normal) continue;
         const Box& box = solid_of(scene, block_named(scene, names[i]));
@@ -564,7 +565,7 @@ GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy) {
         for (std::size_t x : {0u, 3u})
             for (std::size_t z : {2u, 5u}) {
                 turn.footprint.push_back({box[x], box[z]});
-                const double c = (*normal)[0] * box[x].value + (*normal)[1] * box[z].value;
+                const double c = (*normal)[0] * box[x] + (*normal)[1] * box[z];
                 if (first || c < offset) offset = c;
                 first = false;
             }
@@ -573,9 +574,9 @@ GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy) {
         turn.s = s;
         turn.e = e;
         turn.n = nx;
-        turn.angle_degrees = flt(angle);
-        turn.normal = {flt((*normal)[0]), flt((*normal)[1])};
-        turn.offset = flt(offset);
+        turn.angle_degrees = angle;
+        turn.normal = {(*normal)[0], (*normal)[1]};
+        turn.offset = offset;
         turn.margin = policy.turnaround.spatial_margin;
         turn.spans = {static_cast<std::int64_t>(i - 1), static_cast<std::int64_t>(i)};
         turn.id = content_id("turn", codec::encode(turn));
@@ -658,8 +659,8 @@ AnchorPolicy anchor_settings(const Value& value, const Scene& scene) {
                             (std::holds_alternative<double>(v.data) && std::isfinite(std::get<double>(v.data)));
         if (!finite) fail("Turn settings must be finite numbers");
     }
-    const double degrees_value = num(at(merged, "degrees")).value;
-    if (!(0 < degrees_value && degrees_value < 180) || num(at(merged, "spatialMargin")).value < 0)
+    const double degrees_value = num(at(merged, "degrees"));
+    if (!(0 < degrees_value && degrees_value < 180) || num(at(merged, "spatialMargin")) < 0)
         fail("Invalid turn angle or margin");
     put(result, "turnaround", object(std::move(merged)));
     return codec::from_value<AnchorPolicy>(object(std::move(result)), "anchor policy");

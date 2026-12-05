@@ -82,9 +82,9 @@ struct Ceiling {
     GenerationContext context() const {
         GenerationContext c;
         c.program = std::make_shared<const Program>(empty_program(rest_state()));
-        c.state = ScalarState{true, Num{1.}, false, Num{kRestCarry}};
+        c.state = ScalarState{true, 1., false, kRestCarry};
         c.max_inputs = 20;
-        c.threshold = Num{0.};
+        c.threshold = 0.;
         c.scene = scene;
         return c;
     }
@@ -104,7 +104,7 @@ Scene ceiling_scene(const Value& bottom) {
     Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-5, -5, -5, 20, 10, 10],
         "initial": {"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0]}, "startBlock": "start",
         "goalBlock": "goal"})"));
-    const Value top = value(add(num(bottom), whole(1)));
+    const Value top = value(num(bottom) + 1.);
     put(request, "blocks",
         array({json(R"({"id": "start", "boxes": [[-2, 0, -2, 5, 1, 3]]})"),
                object({{"id", text("ceiling")},
@@ -132,20 +132,20 @@ TEST(CeilingProfileTests, ExistingYModelRegeneratesSingleHitAndShorterLanding) {
             }
         ASSERT_TRUE(found.has_value());
         const std::size_t hit = static_cast<std::size_t>(*found);
-        const auto ordinary = ordinary_jump_profile(whole(1), whole(1), flt(.005));
+        const auto ordinary = ordinary_jump_profile(1., 1., .005);
         ASSERT_TRUE(ordinary.has_value());
         EXPECT_LT(as_int(key(profile, "duration")), ordinary->first);
         const Array& velocity = items(key(profile, "velocity"));
         const Array& position = items(key(profile, "position"));
         EXPECT_TRUE(json_eq(real(kRestCarry), velocity.at(hit + 1)));
-        EXPECT_LT(num(position.at(hit + 2)).value, num(position.at(hit + 1)).value);
+        EXPECT_LT(num(position.at(hit + 2)), num(position.at(hit + 1)));
         std::int64_t upward = 0;
-        for (const Value& c : items(key(profile, "contacts"))) upward += num(key(c, "direction")).value > 0;
+        for (const Value& c : items(key(profile, "contacts"))) upward += num(key(c, "direction")) > 0;
         EXPECT_EQ(1, upward);
-        const double plane = num(bottom).value - f32(1.8);
+        const double plane = num(bottom) - f32(1.8);
         bool below = true, strictly = true;
-        for (std::size_t t = 0; t < std::min(hit + 1, position.size()); ++t) below = below && num(position[t]).value <= plane;
-        for (std::size_t t = hit + 2; t < position.size(); ++t) strictly = strictly && num(position[t]).value < plane;
+        for (std::size_t t = 0; t < std::min(hit + 1, position.size()); ++t) below = below && num(position[t]) <= plane;
+        for (std::size_t t = hit + 2; t < position.size(); ++t) strictly = strictly && num(position[t]) < plane;
         EXPECT_TRUE(below);
         EXPECT_TRUE(strictly);
     }
@@ -194,7 +194,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     const Value plan = to_value(schedule(route, {2}));
     std::optional<std::int64_t> first_up;
     for (const Value& c : items(key(plan, "sceneContacts")))
-        if (as_int(key(c, "axis")) == 1 && num(key(c, "direction")).value > 0) {
+        if (as_int(key(c, "axis")) == 1 && num(key(c, "direction")) > 0) {
             const std::int64_t state = as_int(key(c, "state"));
             first_up = first_up ? std::min(*first_up, state) : state;
         }
@@ -246,7 +246,7 @@ Value offered(const std::optional<Forward>& forward = std::nullopt) {
     return array(out);
 }
 
-Forward forward(double x, double z, const std::set<Move>& allowed) { return Forward{{x, z}, allowed, Num{.3}}; }
+Forward forward(double x, double z, const std::set<Move>& allowed) { return Forward{{x, z}, allowed, .3}; }
 
 TEST(OpenCeilingTests, AnOrdinaryDecisionOffersNothingBehindItAndNoGrindEnteredAgainstItsLeg) {
     EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z+", "grind Z-"])"), offered()));

@@ -23,8 +23,8 @@ std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene
                                                         std::int64_t group_end, const std::string& task_block,
                                                         const Program& program);
 // Whether a jump from `point` with `velocity` along the guide leg fits on the same face.
-SameFaceFit same_face_fit(const std::vector<Num>& point, const std::vector<Num>& velocity,
+SameFaceFit same_face_fit(const std::vector<double>& point, const std::vector<double>& velocity,
                           const std::array<double, 2>& leg, const std::vector<Region>& regions,
-                          const std::vector<Num>& magnitudes, const std::vector<Num>& frictions);
+                          const std::vector<double>& magnitudes, const std::vector<double>& frictions);
 
 }  // namespace pkc

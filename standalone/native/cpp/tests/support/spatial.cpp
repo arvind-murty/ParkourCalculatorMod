@@ -32,20 +32,20 @@ std::vector<NumBox> boxes_of(const Value& rows) {
 }
 
 NumBox box_of(const Value& row) {
-    NumBox out;
+    NumBox out{};
     for (std::size_t a = 0; a < 6; ++a) out[a] = num(items(row).at(a));
     return out;
 }
 
 Value value_of(const NumBox& box) {
     Array out;
-    for (const Num& v : box) out.push_back(value(v));
+    for (double v : box) out.push_back(value(v));
     return array(out);
 }
 
 bool contains_point(const NumBox& box, const std::array<double, 3>& point) {
     for (int a = 0; a < 3; ++a)
-        if (!(box[a].value <= point[a] && point[a] <= box[a + 3].value)) return false;
+        if (!(box[a] <= point[a] && point[a] <= box[a + 3])) return false;
     return true;
 }
 

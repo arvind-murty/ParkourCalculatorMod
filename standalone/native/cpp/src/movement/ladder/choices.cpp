@@ -37,7 +37,7 @@ std::int64_t true_count(const std::vector<bool>& flags) { return std::count(flag
 // An event's input slot (offset, axis, plane, direction), numbers by value.
 std::tuple<std::int64_t, Axis, double, std::int64_t> event_slot(const ContactEvent& event) {
     if (!event.plane) fail("A contact event needs its plane");
-    return {event.offset, event.axis, event.plane->value, event.direction};
+    return {event.offset, event.axis, *event.plane, event.direction};
 }
 
 std::vector<ContactEvent> without_state(std::vector<ContactEvent> events) {
@@ -70,9 +70,9 @@ std::vector<ContactEvent> climb_contacts(const std::vector<bool>& hit, const Tra
     std::vector<ContactEvent> contacts;
     for (std::size_t t = 0; t < hit.size(); ++t) {
         if (!hit[t]) continue;
-        const double y = trace.position.at(t + 1).value;
+        const double y = trace.position.at(t + 1);
         const auto part = std::find_if(wall.parts.begin(), wall.parts.end(), [&](const WallPart& p) {
-            return y < p.box[4].value && y + kBodyHeight > p.box[1].value;
+            return y < p.box[4] && y + kBodyHeight > p.box[1];
         });
         if (part == wall.parts.end()) fail("Climb hit has no finite face");
         ContactEvent contact;
@@ -83,7 +83,7 @@ std::vector<ContactEvent> climb_contacts(const std::vector<bool>& hit, const Tra
         contact.direction = wall.direction;
         contact.boxes = std::vector<Box>{part->box};
         contact.surface = std::optional<std::string>{};
-        contact.regions = std::vector<Region>{expanded_face(part->box, axis_index(wall.axis), flt(kSolverMargin))};
+        contact.regions = std::vector<Region>{expanded_face(part->box, axis_index(wall.axis), kSolverMargin)};
         contact.role = ContactRole::climb;
         contacts.push_back(std::move(contact));
     }
@@ -92,7 +92,7 @@ std::vector<ContactEvent> climb_contacts(const std::vector<bool>& hit, const Tra
 
 std::optional<LadderSchedule> with_contacts(const LadderSchedule& schedule, const std::vector<ContactEvent>& extra,
                                             const LadderRegion& column, const ClimbWall& wall,
-                                            const std::optional<Num>& target_top, std::int64_t max_inputs) {
+                                            const std::optional<double>& target_top, std::int64_t max_inputs) {
     LadderSchedule s = schedule;
     if (!target_top) max_inputs = s.exit_state;
     std::vector<ContactEvent> selected;
@@ -121,12 +121,12 @@ std::optional<LadderSchedule> with_contacts(const LadderSchedule& schedule, cons
     const std::optional<Profile> profile = contact_profile(trace.position.at(0), target_top, selected, options);
     if (!profile) return std::nullopt;
     const std::int64_t n = profile->duration;
-    const std::vector<Num>& ys = profile->position;
+    const std::vector<double>& ys = profile->position;
     const double min_y = static_cast<double>(column.min_y), max_y = static_cast<double>(column.max_y);
     for (std::size_t t = 0; t < std::min(ys.size(), profile->ladder_ticks.size()); ++t)
-        if (profile->ladder_ticks[t] && !(min_y <= ys[t].value && ys[t].value < max_y)) return std::nullopt;
+        if (profile->ladder_ticks[t] && !(min_y <= ys[t] && ys[t] < max_y)) return std::nullopt;
     if (s.exit_state > n ||
-        !exit_matches(s.exit_kind, ys.at(static_cast<std::size_t>(s.exit_state)).value, min_y, max_y))
+        !exit_matches(s.exit_kind, ys.at(static_cast<std::size_t>(s.exit_state)), min_y, max_y))
         return std::nullopt;
     std::vector<bool> actual;
     for (std::int64_t t = 0; t < n; ++t)
@@ -136,7 +136,7 @@ std::optional<LadderSchedule> with_contacts(const LadderSchedule& schedule, cons
     landing.stop_on_landing = true;
     Trace traced = trace_ladder_schedule(
         ScalarState{profile->grounded.at(0), ys.at(0), false, profile->velocity.at(0)}, profile->ladder_ticks,
-        profile->sneak, actual, jump_impulses(profile->jump), profile->contacts, flt(.005), landing);
+        profile->sneak, actual, jump_impulses(profile->jump), profile->contacts, .005, landing);
     if (traced.status != (target_top ? TraceStatus::landed : TraceStatus::simulated)) return std::nullopt;
     s.hit.resize(static_cast<std::size_t>(n), false);
     std::vector<ContactEvent> kept;
@@ -187,7 +187,7 @@ std::optional<MovementChoice> ladder_event_choice(const LadderEvent& event, std:
             contacts.push_back(std::move(c));
         }
     Trace trace = trace_ladder_schedule(initial, ladder, slice(schedule.sneak, start, stop), hits,
-                                        slice(vertical.jump_velocity, start, stop), contacts, flt(.005));
+                                        slice(vertical.jump_velocity, start, stop), contacts, .005);
     if (trace.status == TraceStatus::invalid) return std::nullopt;
     LadderEvent local = event;
     LadderSchedule& s = local.schedule;
@@ -245,8 +245,8 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, Movemen
                                    [&](const Support& b) { return b.id == scene.goal_block; });
     if (goal == scene.blocks.end()) fail("No goal block");
     const Region& bounds = goal->bounds;
-    const std::array<Num, 2> toward{flt((bounds[0].value + bounds[1].value) / 2),
-                                    flt((bounds[2].value + bounds[3].value) / 2)};
+    const std::array<double, 2> toward{(bounds[0] + bounds[1]) / 2,
+                                    (bounds[2] + bounds[3]) / 2};
     std::vector<MovementChoice> out;
     for (const LadderRegion& region : regions) {
         if (context.region_allowed && !context.region_allowed(region)) continue;
@@ -257,7 +257,7 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, Movemen
                 std::min(context.max_entry_inputs.value_or(limits.max_entry_inputs), horizon - 1);
             for (const bool inside : {false, true}) {
                 const ScalarState state = context.program ? boundary_state(*context.program, inside) : context.state;
-                const double y = state.position.value;
+                const double y = state.position;
                 if (inside && !(static_cast<double>(region.min_y) <= y && y < static_cast<double>(region.max_y)))
                     continue;
                 std::vector<LadderEntry> entries;

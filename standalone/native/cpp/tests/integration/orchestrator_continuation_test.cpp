@@ -129,7 +129,7 @@ TEST(InteractionReachabilityTests, RequiredAndUnwantedInteractionsUseTheSameQuer
     EXPECT_TRUE(ruled_out(
         interaction_reachability(envelope, {constraint_rows_from_value(array({wall("X", 1, "GE", 3.)})), {}, {}})));
     auto region = [](double x0, double z0, double x1, double z1) {
-        return Interaction{{}, {{0, MovementPhase::x, Box{flt(x0), flt(0.), flt(z0), flt(x1), flt(2.), flt(z1)}, true}}, {}};
+        return Interaction{{}, {{0, MovementPhase::x, Box{x0, 0., z0, x1, 2., z1}, true}}, {}};
     };
     const Interaction distant = region(3., -1., 4., 1.);
     EXPECT_TRUE(ruled_out(interaction_reachability(envelope, distant)));
@@ -209,7 +209,7 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = max_inputs - program.profile.duration;
-        context.threshold = Num{0.};
+        context.threshold = 0.;
         context.scene = generation_scene;
         std::vector<MovementChoice> choices;
         for (MovementType kind : domain.types)
@@ -233,8 +233,8 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
 
 // The program ending in the air: last position -3., velocity -.5, not grounded.
 Program falling(Program p) {
-    p.profile.position.back() = Num{-3.};
-    p.profile.velocity.back() = Num{-.5};
+    p.profile.position.back() = -3.;
+    p.profile.velocity.back() = -.5;
     p.profile.grounded.back() = false;
     return p;
 }
@@ -271,7 +271,7 @@ TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired
     const Program p = falling(found[0]);
     EXPECT_TRUE(prefix_viability(scene, p, {"goal"}, 20, std::nullopt).dead);
     EXPECT_FALSE(prefix_viability(scene, p, {}, 20, std::nullopt).dead);
-    scene.blocks.push_back({"lower", "lower", 2, {flt(-2.), flt(2.), flt(-2.), flt(2.)}, flt(-4.)});
+    scene.blocks.push_back({"lower", "lower", 2, {-2., 2., -2., 2.}, -4.});
     EXPECT_FALSE(prefix_viability(scene, p, {"goal"}, 20, std::nullopt).dead);
 }
 
@@ -380,7 +380,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
             MovementChoice c = *tick;
             c.terminal_support = std::optional<std::string>{std::string("goal")};
             c.profile.position_constraints = {
-                ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::nullopt, Num{double(i)}, 1}};
+                ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::nullopt, double(i), 1}};
             out.push_back(std::move(c));
         }
         return out;
@@ -408,7 +408,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
     Array markers{marker(*first)};
     for (const Program& p : rest) markers.push_back(marker(p));
     std::set<double> found;
-    for (const Value& m : markers) found.insert(num(m).value);
+    for (const Value& m : markers) found.insert(num(m));
     std::set<double> expected;
     for (int i = 0; i < 30; ++i) expected.insert(i);
     EXPECT_EQ(expected, found);
@@ -525,7 +525,7 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
     const Value saved = codec::encode(source.state());
     const std::vector<Value> expected = take(source, 6);
     VariantInputs restored_inputs = inputs;
-    restored_inputs.reference = {std::vector<std::array<Num, 2>>(5, {flt(99.), flt(99.)})};
+    restored_inputs.reference = {std::vector<std::array<double, 2>>(5, {99., 99.})};
     ConstraintVariants restored(restored_inputs, std::nullopt, variant_state_from_value(saved));
     const std::vector<Value> actual = take(restored, 6);
     EXPECT_TRUE(json_eq(array(Array(expected.begin(), expected.end())), array(Array(actual.begin(), actual.end()))));

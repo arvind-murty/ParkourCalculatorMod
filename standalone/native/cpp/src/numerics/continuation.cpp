@@ -12,9 +12,9 @@ namespace pkc {
 namespace {
 
 // The yaw list as a set key, its floats compared by value.
-std::vector<double> key(const std::vector<Num>& yaw) {
+std::vector<double> key(const std::vector<double>& yaw) {
     std::vector<double> out;
-    for (const auto& v : yaw) out.push_back(v.value);
+    for (const auto& v : yaw) out.push_back(v);
     return out;
 }
 
@@ -23,11 +23,11 @@ bool succeeded(const std::string& status) { return ipopt_outcome(status) == Ipop
 }  // namespace
 
 std::string run(const Problem& problem, const Phase& phase,
-                const std::function<std::vector<Branches>(const std::vector<Num>&)>& infer,
-                const std::function<void(const std::vector<Num>&)>& emit, const std::function<double()>& clock) {
-    const double end = clock() + (problem.seconds ? problem.seconds->value : INFINITY);
+                const std::function<std::vector<Branches>(const std::vector<double>&)>& infer,
+                const std::function<void(const std::vector<double>&)>& emit, const std::function<double()>& clock) {
+    const double end = clock() + (problem.seconds ? *problem.seconds : INFINITY);
     const bool stop = problem.stop_on_feasible;
-    const std::vector<Num>& initial = problem.yaw;
+    const std::vector<double>& initial = problem.yaw;
     ContinuationIncumbent incumbent(problem, emit);
     incumbent.consider(initial);
     const std::string stopped(kIpoptStopped);
@@ -35,10 +35,11 @@ std::string run(const Problem& problem, const Phase& phase,
     const std::vector<Branches> free(static_cast<std::size_t>(problem.ticks), {2, 2});
     std::string status(kIpoptNotStarted);
     std::set<std::vector<double>> polished;
-    auto on_candidate = [&](const std::vector<Num>& yaw) { return incumbent.consider(yaw); };
+    auto on_candidate = [&](const std::vector<double>& yaw) { return incumbent.consider(yaw); };
 
-    auto solve_phase = [&](const std::vector<Num>& yaw, const std::vector<Branches>& pattern, double deadline,
-                           double fraction, WorkerPhaseKind kind, WorkerSeed seed) -> std::pair<std::vector<Num>, bool> {
+    auto solve_phase = [&](const std::vector<double>& yaw, const std::vector<Branches>& pattern, double deadline,
+                           double fraction, WorkerPhaseKind kind,
+                           WorkerSeed seed) -> std::pair<std::vector<double>, bool> {
         const double remaining = deadline - clock();
         if (remaining <= 0.05) return {yaw, false};
         auto [result, phase_status] = phase(problem, yaw, pattern, remaining * fraction, stop, on_candidate,
@@ -53,12 +54,12 @@ std::string run(const Problem& problem, const Phase& phase,
         return status;
     }
 
-    std::vector<std::pair<WorkerSeed, std::vector<Num>>> seeds{{WorkerSeed::initial, initial}};
+    std::vector<std::pair<WorkerSeed, std::vector<double>>> seeds{{WorkerSeed::initial, initial}};
     if (problem.fallback_yaw) {
-        const std::vector<Num>& fallback = *problem.fallback_yaw;
+        const std::vector<double>& fallback = *problem.fallback_yaw;
         if (key(fallback) != key(initial)) seeds.emplace_back(WorkerSeed::fallback, fallback);
     }
-    if (problem.threshold.value == 0) {
+    if (problem.threshold == 0) {
         for (std::size_t index = 0; index < seeds.size(); ++index) {
             const auto& [name, seed] = seeds[index];
             incumbent.consider(seed);
@@ -74,7 +75,7 @@ std::string run(const Problem& problem, const Phase& phase,
         const double remaining = end - clock();
         const double deadline = index + 1 < seeds.size() ? clock() + remaining * 0.4 : end;
         incumbent.consider(seed);
-        std::vector<Num> yaw;
+        std::vector<double> yaw;
         if (!incumbent.best || index > 0) {
             auto [carried, ran] = solve_phase(seed, free, deadline, 0.3, WorkerPhaseKind::carry, name);
             yaw = carried;

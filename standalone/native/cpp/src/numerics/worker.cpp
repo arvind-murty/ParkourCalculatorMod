@@ -50,13 +50,13 @@ namespace {
 template <class Numbers>
 std::vector<double> doubles_of(const Numbers& values) {
     std::vector<double> out;
-    for (const Num& v : values) out.push_back(v.value);
+    for (double v : values) out.push_back(v);
     return out;
 }
 
-std::vector<Num> reals(const std::vector<double>& values) {
-    std::vector<Num> out;
-    for (double v : values) out.push_back(flt(v));
+std::vector<double> reals(const std::vector<double>& values) {
+    std::vector<double> out;
+    for (double v : values) out.push_back(v);
     return out;
 }
 
@@ -65,9 +65,9 @@ std::vector<Num> reals(const std::vector<double>& values) {
 CasadiInputs::CasadiInputs(const Problem& request)
     : request(request), n(request.ticks), position(doubles_of(request.position)),
       velocity(doubles_of(request.velocity)), magnitude(doubles_of(request.magnitude)),
-      friction(doubles_of(request.friction)), base(doubles_of(request.base)), threshold(request.threshold.value),
+      friction(doubles_of(request.friction)), base(doubles_of(request.base)), threshold(request.threshold),
       ladder(request.ladder_ticks.value_or(std::vector<bool>(n + 1, false))) {
-    for (const auto& c : request.contacts) contacts[{c.state, c.axis}] = Contact{c.plane.value, c.direction};
+    for (const auto& c : request.contacts) contacts[{c.state, c.axis}] = Contact{c.plane, c.direction};
     for (bool active : ladder) has_ladders |= active;
 }
 
@@ -127,8 +127,8 @@ std::vector<double> dense(const DM& value) { return casadi::DM::densify(value).n
 }  // namespace
 
 Monitor::Monitor(casadi_int nx, casadi::Function decode, casadi::Function constraints, std::vector<double> lower,
-                 std::vector<double> upper, bool stop, const std::function<bool(const std::vector<Num>&)>& on_candidate,
-                 bool iteration_candidates)
+                 std::vector<double> upper, bool stop,
+                 const std::function<bool(const std::vector<double>&)>& on_candidate, bool iteration_candidates)
     : nx_(nx), decode_(std::move(decode)), constraints_(std::move(constraints)), lower_(std::move(lower)),
       upper_(std::move(upper)), stop_(stop), on_candidate_(on_candidate), iteration_candidates_(iteration_candidates) {
     construct("monitor", casadi::Dict());
@@ -162,7 +162,7 @@ bool Monitor::record(const DM& x, double f) const {
         above = std::fmax(above, values[i] - upper_[i]);
     }
     if (std::fmax(below, above) <= 1e-8) {
-        std::vector<Num> yaw = reals(dense(decode_(std::vector<DM>{x}).at(0)));
+        std::vector<double> yaw = reals(dense(decode_(std::vector<DM>{x}).at(0)));
         const bool accepted = on_candidate_(yaw);
         if (f < best || (accepted && stop_)) {
             best = f;
@@ -181,8 +181,8 @@ std::vector<DM> Monitor::eval(const std::vector<DM>& arguments) const {
     return {DM(accepted && stop_ ? 1 : 0)};
 }
 
-PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& yaw_value, const Rows& pattern,
-                         double seconds, bool stop, const std::function<bool(const std::vector<Num>&)>& on_candidate,
+PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<double>& yaw_value, const Rows& pattern,
+                         double seconds, bool stop, const std::function<bool(const std::vector<double>&)>& on_candidate,
                          WorkerPhaseKind kind, WorkerSeed seed_name, const Rows& caps, std::int64_t attempt,
                          bool iteration_candidates) {
     const double started = monotonic();
@@ -239,7 +239,7 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& ya
         for (int a = 0; a < 2; ++a) {
             if (const Contact* contact = problem.contact(t + 1, a)) {
                 const double plane = contact->plane - problem.position[a];
-                const SX direction(contact->direction.value);
+                const SX direction(contact->direction);
                 row(pn(a) - plane, 0, 0);
                 row(vn(a), 0, 0);
                 row(direction * (proposed(a) - plane), kSolverMargin, kInf);
@@ -260,7 +260,7 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& ya
         const bool relative = wall.t2.has_value();
         const std::int64_t t2 = wall.t2.value_or(0);
         const double sign = relative && wall.op == RowOperation::plus ? 1 : -1;
-        const double rhs = wall.rhs.value;
+        const double rhs = wall.rhs;
         SX value;
         if (mode == ConstraintMode::dxz || mode == ConstraintMode::dzx) {
             SX dx = fabs(p[t1](0) - p[t2](0)), dz = fabs(p[t1](1) - p[t2](1));
@@ -294,7 +294,7 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& ya
     SX point = p[tick] + SX(DM(problem.position));
     SX cost;
     if (objective.custom_yaw) {
-        const double angle = radians(objective.custom_yaw->value);
+        const double angle = radians(*objective.custom_yaw);
         SX direction = SX(DM(std::vector<double>{-std::sin(angle), std::cos(angle)}));
         if (objective.type == NumericalObjectiveKind::motion && tick > 0) point = p[tick] - p[tick - 1];
         cost = dot(direction, point);
@@ -328,7 +328,7 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& ya
         }
     for (const auto& r : caps)
         for (auto b : r) saturated += b != 0;
-    WorkerPhase phase{"phase", status, stats.at("iter_count").to_int(), flt(monotonic() - started), zeros, survivors,
+    WorkerPhase phase{"phase", status, stats.at("iter_count").to_int(), monotonic() - started, zeros, survivors,
                       kind, seed_name, saturated, attempt, true, g.numel(), numerical.audit,
                       problem.request.objective_mode, stop};
     send(codec::encode(phase));
@@ -337,17 +337,17 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<Num>& ya
 
 namespace {
 
-std::pair<std::vector<Num>, std::string> phase(
-    const CasadiInputs& problem, const std::vector<Num>& yaw, const Rows& pattern, double seconds, bool stop,
-    const std::function<bool(const std::vector<Num>&)>& on_candidate, WorkerPhaseKind kind, WorkerSeed seed_name) {
+std::pair<std::vector<double>, std::string> phase(
+    const CasadiInputs& problem, const std::vector<double>& yaw, const Rows& pattern, double seconds, bool stop,
+    const std::function<bool(const std::vector<double>&)>& on_candidate, WorkerPhaseKind kind, WorkerSeed seed_name) {
     const double end = monotonic() + seconds;
     const std::optional<std::vector<Branches>>& explicit_caps = problem.request.ladder_pattern;
     const bool searching = problem.has_ladders && !explicit_caps;
     const Rows caps = explicit_caps ? *explicit_caps
                                     : forward(problem, doubles_of(yaw), problem.threshold, &pattern, nullptr).caps;
-    std::deque<std::pair<std::vector<Num>, Rows>> queue{{yaw, caps}};
+    std::deque<std::pair<std::vector<double>, Rows>> queue{{yaw, caps}};
     std::set<Rows> seen;
-    std::vector<Num> best = yaw;
+    std::vector<double> best = yaw;
     double best_cost = kInf;
     std::optional<std::string> best_status;  // none until an attempt ran
     std::int64_t attempt = 0;
@@ -406,15 +406,15 @@ int main_worker() {
     }
     const Problem request = prepare_problem(message);
     const CasadiInputs problem(request);
-    auto run_phase = [&](const Problem&, const std::vector<Num>& yaw, const Rows& pattern, double seconds, bool stop,
-                         const std::function<bool(const std::vector<Num>&)>& on_candidate, WorkerPhaseKind kind,
+    auto run_phase = [&](const Problem&, const std::vector<double>& yaw, const Rows& pattern, double seconds, bool stop,
+                         const std::function<bool(const std::vector<double>&)>& on_candidate, WorkerPhaseKind kind,
                          WorkerSeed seed) {
         return phase(problem, yaw, pattern, seconds, stop, on_candidate, kind, seed);
     };
-    auto infer = [&](const std::vector<Num>& yaw) {
+    auto infer = [&](const std::vector<double>& yaw) {
         return forward(problem, doubles_of(yaw), problem.threshold, nullptr, nullptr).chosen;
     };
-    auto emit = [&](const std::vector<Num>& yaw) {
+    auto emit = [&](const std::vector<double>& yaw) {
         send(object({{"type", text("candidate")}, {"yaw", codec::encode(yaw)}}));
     };
     const std::string status = run(request, run_phase, infer, emit, monotonic);

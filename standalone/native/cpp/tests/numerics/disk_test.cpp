@@ -48,15 +48,15 @@ double sense(const Problem& p) { return p.objective.sense == ObjectiveSense::max
 Value full_controls(const Problem& p, const Value& yaw) {
     Array out;
     for (std::size_t t = 0; t < static_cast<std::size_t>(p.ticks); ++t) {
-        const double m = p.magnitude[t].value, b = p.base[t].value;
+        const double m = p.magnitude[t], b = p.base[t];
         const double y = number(items(yaw)[t]);
         out.push_back(array({real(m * std::cos(b + radians(y))), real(m * std::sin(b + radians(y)))}));
     }
     return array(out);
 }
 
-std::vector<std::array<Num, 2>> control_pairs(const Value& controls) {
-    return codec::from_value<std::vector<std::array<Num, 2>>>(controls, "controls");
+std::vector<std::array<double, 2>> control_pairs(const Value& controls) {
+    return codec::from_value<std::vector<std::array<double, 2>>>(controls, "controls");
 }
 
 // The strict spec solved at the cap, and its controls' replay (null without controls).
@@ -267,7 +267,7 @@ Value compare(const Problem& p) {
     EXPECT_GE(s * number(key(candidate, "objective")), s * number(key(key(full, "candidate"), "objective")) - 1e-7);
     // Without iterative refinement Clarabel's own states carry residuals of a few 1e-9 (research/clarabel-refinement).
     EXPECT_NEAR(number(key(result, "objective")), number(key(candidate, "objective")), 1e-8);
-    const auto controls = codec::from_value<std::vector<std::array<Num, 2>>>(key(result, "controls"), "controls");
+    const auto controls = codec::from_value<std::vector<std::array<double, 2>>>(key(result, "controls"), "controls");
     if (disk_deficits(p, controls_of(controls)).peak <= kAlarmFraction)
         EXPECT_NEAR(number(key(candidate, "objective")), number(key(key(full, "candidate"), "objective")), 1e-6);
     return candidate;
@@ -323,7 +323,7 @@ TEST(StartAndStatusTests, IntervalStartIsFeasibleOnlyThroughItsInterval) {
         return as_text(key(cached_solve(disk_spec(model, {}, nullptr, true).value(), kDefaults.cap), "outcome"));
     };
     EXPECT_EQ("infeasible", outcome());
-    model.initial_intervals = {{{flt(.85), flt(-.1)}, {flt(.95), flt(.1)}, {flt(0.), flt(0.)}, {flt(0.), flt(0.)}}};
+    model.initial_intervals = {{{.85, -.1}, {.95, .1}, {0., 0.}, {0., 0.}}};
     EXPECT_EQ("feasible", outcome());
 }
 
@@ -641,7 +641,7 @@ TEST(ConfirmationTests, AMinimizedGapKeepsItsSign) {
     Problem p = analytic("true-gap");
     p.walls[1].cmp = Comparison::greater_equal;
     p.objective.sense = ObjectiveSense::minimize;
-    p.yaw = {flt(0.)};
+    p.yaw = {0.};
     Confirming c;
     const Value result = c.confirmed(p);
     const Value confirmation = key(result, "confirmation");
@@ -699,7 +699,7 @@ void assert_kept(const Problem& p, const Value& result) {
 TEST(FrameEndTests, AFullStrengthOptimumAnswersDirectlyAndIsPolishedFromItsExactFacings) {
     REQUIRE_WORKER();
     Problem p = analytic("no-alarm");
-    p.fallback_yaw = {flt(0.), flt(0.)};
+    p.fallback_yaw = {0., 0.};
     FrameEnd f;
     const Value result = f.full_strength(p);
     const Value& record = key(result, "frameEnd");
@@ -711,7 +711,7 @@ TEST(FrameEndTests, AFullStrengthOptimumAnswersDirectlyAndIsPolishedFromItsExact
     const Array& controls = items(key(point, "controls"));
     for (std::size_t t = 0; t < controls.size(); ++t)
         yaw.push_back(real(degrees(std::atan2(number(items(controls[t])[1]), number(items(controls[t])[0])) -
-                                   p.base[t].value)));
+                                   p.base[t])));
     const Value answer = to_value(validate(p, nums(array(yaw))));
     ASSERT_EQ(1u, f.requests.size());
     const Value& polish = f.requests[0];
@@ -740,7 +740,7 @@ TEST(FrameEndTests, AShortPointIsPushedToFullStrengthThenPolished) {
 TEST(FrameEndTests, WithoutAFullStrengthAnswerIpoptStartsFromTheTurnedDiskFacings) {
     REQUIRE_WORKER();
     Problem p = analytic("false-alarm");
-    p.fallback_yaw = {flt(0.), flt(0.)};
+    p.fallback_yaw = {0., 0.};
     FrameEnd f;
     const Value result = f.full_strength(p);
     const Value point = relaxed(p).second;

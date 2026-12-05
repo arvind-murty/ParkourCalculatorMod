@@ -75,7 +75,7 @@ std::vector<RegionChoice> region_choices_from_value(const Value& value) {
 
 namespace {
 
-const Num kDefaultThreshold{.005};
+const double kDefaultThreshold{.005};
 
 const Trace& trace_of(const Program& program) {
     if (!program.trace) pkc::fail("program trace is missing");
@@ -87,7 +87,7 @@ const Trace& trace_of(const Program& program) {
 // boundary_state(program, on_ladder)
 ScalarState boundary_state(const Program& program, bool on_ladder) {
     const Profile& p = program.profile;
-    Num vy = p.velocity.back();
+    double vy = p.velocity.back();
     if (p.duration && on_ladder != p.ladder_ticks.back())
         vy = vertical_carry(trace_of(program).movement.back(), on_ladder, trace_of(program).hit.back());
     return {p.grounded.back(), p.position.back(),
@@ -97,14 +97,14 @@ ScalarState boundary_state(const Program& program, bool on_ladder) {
 namespace {
 
 bool same_state(const ScalarState& a, const ScalarState& b) {
-    return a.on_ground == b.on_ground && a.position.value == b.position.value &&
-           a.previous_horizontal_collision == b.previous_horizontal_collision && a.velocity.value == b.velocity.value;
+    return a.on_ground == b.on_ground && a.position == b.position &&
+           a.previous_horizontal_collision == b.previous_horizontal_collision && a.velocity == b.velocity;
 }
 
-bool same_numbers(const std::vector<Num>& a, const std::vector<Num>& b) {
+bool same_numbers(const std::vector<double>& a, const std::vector<double>& b) {
     if (a.size() != b.size()) return false;
     for (std::size_t i = 0; i < a.size(); ++i)
-        if (a[i].value != b[i].value) return false;
+        if (a[i] != b[i]) return false;
     return true;
 }
 
@@ -190,7 +190,7 @@ struct LadderBuilt {
 // starts; returns false when an event leaves its region or exit, or its units do not hold.
 bool fit_events(std::vector<LadderEvent>& events, const Trace& trace) {
     const std::int64_t n = trace.ticks;
-    const std::vector<Num>& positions = trace.position;
+    const std::vector<double>& positions = trace.position;
     for (std::size_t index = 0; index < events.size(); ++index) {
         LadderEvent& event = events[index];
         LadderSchedule& s = event.schedule;
@@ -212,8 +212,10 @@ bool fit_events(std::vector<LadderEvent>& events, const Trace& trace) {
         s.post_exit_ticks = n - exit;
         const LadderRegion& region = event.column;
         for (std::size_t t = 0; t < std::min(ladder.size(), positions.size()); ++t)
-            if (ladder[t] && !region_contains(region, {whole(region.x), positions[t], whole(region.z)})) return false;
-        if (!exit_matches(s.exit_kind, positions.at(static_cast<std::size_t>(exit)).value,
+            if (ladder[t] && !region_contains(region, {static_cast<double>(region.x), positions[t],
+                                                       static_cast<double>(region.z)}))
+                return false;
+        if (!exit_matches(s.exit_kind, positions.at(static_cast<std::size_t>(exit)),
                           static_cast<double>(region.min_y), static_cast<double>(region.max_y)))
             return false;
         try {
@@ -623,7 +625,7 @@ Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts,
     p.landing_phase = landing_phase;
     p.generated_units = std::move(units);
     if (!region_choices.empty()) p.region_choices = std::move(region_choices);
-    if (trace.vertical.threshold.value != kDefaultThreshold.value) p.threshold = trace.vertical.threshold;
+    if (trace.vertical.threshold != kDefaultThreshold) p.threshold = trace.vertical.threshold;
     return p;
 }
 
@@ -673,8 +675,8 @@ std::string program_search_key(const Program& program) {
 }
 
 bool operator==(const ConstraintRow& a, const ConstraintRow& b) {
-    return std::tie(a.cmp, a.mode, a.name, a.rhs.value, a.t1, a.t2, a.op, a.leg, a.offset, a.phase) ==
-           std::tie(b.cmp, b.mode, b.name, b.rhs.value, b.t1, b.t2, b.op, b.leg, b.offset, b.phase);
+    return std::tie(a.cmp, a.mode, a.name, a.rhs, a.t1, a.t2, a.op, a.leg, a.offset, a.phase) ==
+           std::tie(b.cmp, b.mode, b.name, b.rhs, b.t1, b.t2, b.op, b.leg, b.offset, b.phase);
 }
 
 bool operator==(const EntryKey& a, const EntryKey& b) { return a.kind == b.kind && a.name == b.name; }
@@ -708,8 +710,9 @@ std::string move_key(const Program& parent, const Program& child) {
     }
     const std::vector<ConstraintRow>& rows = child.profile.position_constraints;
     for (std::size_t r = parent.profile.position_constraints.size(); r < rows.size(); ++r)
-        out += "|row:" + std::string(codec::enum_name(rows[r].mode)) + std::string(codec::enum_name(rows[r].cmp)) + float_text(rows[r].rhs.value) + "@" +
-               std::to_string(rows[r].t1.value()) + ":" + (rows[r].t2 ? std::to_string(*rows[r].t2) : "");
+        out += "|row:" + std::string(codec::enum_name(rows[r].mode)) + std::string(codec::enum_name(rows[r].cmp)) +
+               float_text(rows[r].rhs) + "@" + std::to_string(rows[r].t1.value()) + ":" +
+               (rows[r].t2 ? std::to_string(*rows[r].t2) : "");
     return out;
 }
 

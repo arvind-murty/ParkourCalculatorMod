@@ -71,7 +71,7 @@ using test::flags;
 
 // The ceiling options of `solids` among `members`, and a ceiling contact of an option at a tick.
 std::vector<FaceOption> ceiling_options(const Array& solids, const std::vector<std::int64_t>& members) {
-    return test::solid_contact_options(solids, 1, -1, flt(kSolverMargin), members);
+    return test::solid_contact_options(solids, 1, -1, kSolverMargin, members);
 }
 Value ceiling_contact(const FaceOption& option, std::int64_t tick) {
     return codec::encode(contact_event(option, Axis::y, 1, tick, ContactRole::ceiling));
@@ -136,7 +136,7 @@ Value current_events(const Value& node) {
         if (!get(o, "case")) {
             const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
             put(o, "surface", kNull);
-            put(o, "regions", array({test::face_region(items(box), axis, flt(kSolverMargin))}));
+            put(o, "regions", array({test::face_region(items(box), axis, kSolverMargin)}));
         }
     }
     if (const Value* rows = get(o, "positionConstraints"); rows && is_list(*rows)) {
@@ -423,7 +423,7 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
     const Value box = json("[1, 0, 0, 2, 3, 1]");
     const Value wall = object({{"leg", integer_value(0)}, {"offset", integer_value(0)}, {"axis", text("X")},
                                {"direction", integer_value(1)}, {"plane", real(.7)}, {"boxes", array({box})},
-                               {"surface", kNull}, {"regions", array({test::face_region(items(box), 0, flt(1e-6))})},
+                               {"surface", kNull}, {"regions", array({test::face_region(items(box), 0, 1e-6)})},
                                {"role", text("contact")}});
     const Value ceiling = ceiling_contact(test::ceiling_options(items(json("[[-1, 3, -1, 2, 4, 2]]"))).at(0), 0);
     ChoiceParts parts;
@@ -433,7 +433,7 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
     contact.plane = num(key(ceiling, "plane"));
     contact.direction = 1;
     parts.vertical = {contact};
-    const ScalarState start{true, whole(1), false, flt(kRestCarry)};
+    const ScalarState start{true, 1., false, kRestCarry};
     const auto approach = event_choice(GenerationContext{}, MovementType::ceiling, start, 1, true, parts);
     ASSERT_TRUE(approach.has_value());
     const std::optional<Program> program = append_choice(empty_program(initial), *approach);

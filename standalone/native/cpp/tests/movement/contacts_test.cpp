@@ -250,7 +250,7 @@ TEST(MovementContactTests, SameConsecutiveAndIndependentContactsPreserveAllAxisT
         events.push_back(object({{"leg", integer_value(0)}, {"offset", integer_value(t)}, {"axis", text(a)},
                                  {"plane", integer_value(0)}, {"direction", integer_value(1)}, {"boxes", array({box})},
                                  {"surface", kNull},
-                                 {"regions", array({test::face_region(items(box), index, flt(1e-6))})}}));
+                                 {"regions", array({test::face_region(items(box), index, 1e-6)})}}));
     }
     auto has_pair = [&](bool independent) {  // some combination of at most two events has two
         bool found = false;
@@ -305,7 +305,7 @@ TEST(MovementContactTests, ExistingContactsAreRetainedAndConflictingNormalsAreNo
     const Value box = json("[0, 0, 0, 1, 1, 1]");
     const Value event = object({{"leg", integer_value(0)}, {"offset", integer_value(0)}, {"axis", text("X")},
                                 {"plane", real(-.3)}, {"direction", integer_value(1)}, {"boxes", array({box})},
-                                {"surface", kNull}, {"regions", array({test::face_region(items(box), 0, flt(1e-6))})},
+                                {"surface", kNull}, {"regions", array({test::face_region(items(box), 0, 1e-6)})},
                                 {"role", text("contact")}});
     const Value result = variants({box}, 2, 64, 3, {event});
     const Value all = key(result, "variants");

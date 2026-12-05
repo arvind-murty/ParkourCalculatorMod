@@ -14,7 +14,7 @@
 namespace pkc {
 
 // The objective's seed for a numerical problem.
-std::vector<Num> objective_seed(const Problem& problem);
+std::vector<double> objective_seed(const Problem& problem);
 
 // One allocation's evaluation: a feasible one's candidate and plan, and its attempt log entry (the status and the
 // evaluation's details; the search sets the allocation, stage and leg).

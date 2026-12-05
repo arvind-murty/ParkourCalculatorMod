@@ -187,7 +187,7 @@ Value current_events(const Value& node) {
         if (!get(o, "case")) {
             const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
             put(o, "surface", kNull);
-            put(o, "regions", array({face_region(items(box), axis, flt(kSolverMargin))}));
+            put(o, "regions", array({face_region(items(box), axis, kSolverMargin)}));
         }
     }
     const Value* reason = get(o, "reason");
@@ -256,7 +256,7 @@ Value replaced(const Value& root, const std::vector<std::string>& path, const Va
     return replaced(root, path, 0, replacement);
 }
 
-Value face_region(const Array& box, int axis, const Num& clearance) {
+Value face_region(const Array& box, int axis, double clearance) {
     return codec::encode(expanded_face(codec::from_value<Box>(array(box), "box"), axis, clearance));
 }
 
@@ -297,7 +297,7 @@ void expect_invalid(const std::function<void()>& call, const std::string& patter
     }
 }
 
-double number(const Value& v) { return num(v).value; }
+double number(const Value& v) { return num(v); }
 
 Value with_field(const Value& row, std::string_view name, Value value) { return object(with(fields(row), name, std::move(value))); }
 

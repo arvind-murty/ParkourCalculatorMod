@@ -19,11 +19,11 @@ NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_
                                double seconds, const RelaxedServices& services);
 
 // The facings (degrees) of acceleration vectors.
-std::vector<Num> post_alarm_facings(const Model& model, const Controls& controls);
+std::vector<double> post_alarm_facings(const Model& model, const Controls& controls);
 
 // Each tick's sector (lo, hi), in insertion order.
 using Sectors = std::vector<std::pair<std::int64_t, std::pair<double, double>>>;
-std::vector<DiskCut> sector_cuts(const Sectors& sectors, const std::vector<Num>& magnitude);
+std::vector<DiskCut> sector_cuts(const Sectors& sectors, const std::vector<double>& magnitude);
 std::vector<Sectors> sector_children(const Sectors& sectors, std::int64_t tick, const std::array<double, 2>& controls);
 
 }  // namespace pkc

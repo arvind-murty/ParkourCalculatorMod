@@ -71,7 +71,7 @@ TEST(ObstacleGeometryTests, MultipartSupportsRemainSeparateWithTheirActualGap) {
     Array ids;
     for (const Value& b : parts) ids.push_back(key(b, "id"));
     EXPECT_TRUE(json_eq(json(R"(["wall#0", "wall#1"])"), array(ids)));
-    EXPECT_LT(num(items(key(parts.at(0), "bounds")).at(1)).value, num(items(key(parts.at(1), "bounds")).at(0)).value);
+    EXPECT_LT(num(items(key(parts.at(0), "bounds")).at(1)), num(items(key(parts.at(1), "bounds")).at(0)));
     EXPECT_EQ(4u, items(key(key(result, "collisionScene"), "solids")).size());
 }
 

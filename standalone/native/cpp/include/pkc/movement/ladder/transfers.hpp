@@ -21,14 +21,14 @@ LadderEpisode episode_from_event(const LadderEvent& event, std::int64_t offset =
 std::optional<LadderComposition> open_program(const LadderEvent& event);
 // The prefix's start composed again over `episodes`, with its own sneaks and contacts unless given.
 std::optional<LadderComposition> recompose(const LadderComposition& prefix, const std::vector<LadderEpisode>& episodes,
-                                           const std::optional<Num>& target_top, std::int64_t max_inputs,
+                                           const std::optional<double>& target_top, std::int64_t max_inputs,
                                            const std::optional<std::vector<bool>>& sneak,
                                            const std::optional<std::vector<ContactEvent>>& contacts);
 // The program's contact seed within `horizon` (movement/contacts.hpp).
 ContactSeed program_seed(const LadderComposition& program, std::int64_t horizon);
 
 struct AppendOptions {  // append_ladder_programs' keyword arguments
-    std::array<Num, 2> toward{};
+    std::array<double, 2> toward{};
     std::int64_t max_inputs = 200, max_entry = 14, max_programs = 16, max_contact_variants = 16, max_events = 3,
                  min_climb_inputs = 0;
     std::vector<Box> solids;
@@ -57,7 +57,7 @@ struct FinishedPrograms {
     std::vector<LadderComposition> programs;
     std::optional<ContactVariants> final_air;
 };
-FinishedPrograms finish_programs(const LadderComposition& prefix, const Num& target_top, const std::vector<Box>& solids,
+FinishedPrograms finish_programs(const LadderComposition& prefix, double target_top, const std::vector<Box>& solids,
                                  std::int64_t max_inputs, std::int64_t max_contact_variants, std::int64_t max_events,
                                  const ContactStops& stops);
 

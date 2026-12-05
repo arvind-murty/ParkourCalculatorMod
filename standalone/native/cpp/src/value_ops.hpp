@@ -1,5 +1,4 @@
-// Helpers on JSON values: lookups, copies with a key set, value equality and ordering, Num arithmetic, and
-// truthiness.
+// Helpers on JSON values: lookups, copies with a key set, value equality and ordering, and truthiness.
 #pragma once
 
 #include <algorithm>
@@ -159,24 +158,14 @@ inline int json_compare(const Value& a, const Value& b) {
 
 // ---- numbers.
 
-inline Value value(const Num& num) { return real(num.value); }
+inline Value value(double num) { return real(num); }
 
-inline Value numbers(const std::vector<Num>& values) {
+inline Value numbers(const std::vector<double>& values) {
     Array out;
     out.reserve(values.size());
-    for (const Num& v : values) out.push_back(value(v));
+    for (double v : values) out.push_back(value(v));
     return array(std::move(out));
 }
-
-inline Num add(const Num& a, const Num& b) { return {a.value + b.value}; }
-inline Num sub(const Num& a, const Num& b) { return {a.value - b.value}; }
-inline Num mul(const Num& a, const Num& b) { return {a.value * b.value}; }
-inline Num whole(std::int64_t v) { return {static_cast<double>(v)}; }
-inline Num flt(double v) { return {v}; }
-
-// max(a, b) keeps a unless b is strictly larger; min keeps a unless b is strictly smaller.
-inline Num num_max(const Num& a, const Num& b) { return b.value > a.value ? b : a; }
-inline Num num_min(const Num& a, const Num& b) { return b.value < a.value ? b : a; }
 
 // Truthiness: null, false, 0, 0.0 and empty strings, lists and objects are false.
 inline bool is_truthy(const Value& value) {

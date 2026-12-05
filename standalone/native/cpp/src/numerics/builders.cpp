@@ -21,7 +21,7 @@ Model plan_model(const Route& route, const Plan& plan, const Coefficients& coeff
     model.contacts = plan.contacts;
     model.position = {start.position[0], start.position[2]};
     model.velocity = {start.velocity[0], start.velocity[2]};
-    model.threshold = route.physics_threshold.value_or(flt(.005));
+    model.threshold = route.physics_threshold.value_or(.005);
     return model;
 }
 
@@ -47,7 +47,7 @@ Problem numerical_problem(const Route& route, const Plan& plan, const Coefficien
     problem.yaw = initial_guess(route, plan, parent);
     if (!parent && route.warm_yaw && !route.warm_yaw->empty()) {
         // The parent answer's facings, kept apart from `yaw`.
-        const std::vector<Num>& yaw = *route.warm_yaw;
+        const std::vector<double>& yaw = *route.warm_yaw;
         const auto ticks = static_cast<std::size_t>(std::min<std::int64_t>(plan.ticks, yaw.size()));
         problem.warm_yaw.emplace(yaw.begin(), yaw.begin() + static_cast<std::ptrdiff_t>(ticks));
     }

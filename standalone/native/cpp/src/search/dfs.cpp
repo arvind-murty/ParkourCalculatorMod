@@ -28,10 +28,10 @@ double monotonic() {
 // The (mode, t1, t2, op, cmp, rhs) commit_arrival compares rows by; numbers by value.
 using RowKey = std::tuple<ConstraintMode, std::optional<std::int64_t>, std::optional<std::int64_t>,
                           std::optional<RowOperation>, Comparison, double>;
-RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row.op, row.cmp, row.rhs.value}; }
+RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row.op, row.cmp, row.rhs}; }
 
 // The program's prefix retained up to a best candidate with these plan walls and facings, each wall kept once.
-Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& walls, const std::vector<Num>& yaw) {
+Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& walls, const std::vector<double>& yaw) {
     Program result = program;
     result.repair_state.reset();
     result.prefix_chain.reset();
@@ -47,9 +47,9 @@ Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& 
 }
 
 // The tick a row of `event` applies at.
-Num row_tick(const PlanEvent& event, const ConstraintRow& row) {
+double row_tick(const PlanEvent& event, const ConstraintRow& row) {
     const bool run = row.phase.value_or(RouteRowPhase::departure) == RouteRowPhase::run;
-    return add(whole(run ? event.landed : event.jump), whole(row.offset.value()));
+    return static_cast<double>(run ? event.landed : event.jump) + static_cast<double>(row.offset.value());
 }
 
 }  // namespace
@@ -83,7 +83,7 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
         program.profile.constraint_owners.value_or(std::vector<std::int64_t>(old_rows, 0));
     owners.insert(owners.end(), profile.position_constraints.size() - old_rows, 0);
     profile.constraint_owners = std::move(owners);
-    std::vector<Num>& yaw = *result.guide_seed_yaw;
+    std::vector<double>& yaw = *result.guide_seed_yaw;
     yaw.resize(std::min<std::size_t>(n, yaw.size()));
     if (!keep_region_choices) {
         // The solved rectangle's rows are in the plan's walls, now retained position constraints.
@@ -158,7 +158,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         eo.adapter_identity = solve.adapter_identity;
         eo.node_query = true;
         eo.climb_families = true;
-        eo.timings["programCompilation"] = flt(prepared_at - t);
+        eo.timings["programCompilation"] = prepared_at - t;
         result = evaluate_prepared(scene, program, route, prepared->profiles, prepared->vertical,
                                    evaluate, eo);
     }
@@ -192,8 +192,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             const ConstraintRow& row = side_variant->row;
             const auto& positions = best->candidate.positions;
             const double value =
-                positions.at(static_cast<std::size_t>(*row.t1)).at(row.mode == ConstraintMode::x ? 0 : 1).value;
-            const double rhs = row.rhs.value;
+                positions.at(static_cast<std::size_t>(*row.t1)).at(row.mode == ConstraintMode::x ? 0 : 1);
+            const double rhs = row.rhs;
             const double slack = row.cmp == Comparison::less_equal ? rhs - value : value - rhs;
             side_outcome = slack <= kSideSlack ? SideOutcome::tight : SideOutcome::slack;
         }
@@ -211,13 +211,13 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             for (const ConstraintRow& row : witness.alternative_rows.value_or(std::vector<ConstraintRow>{})) {
                 const std::int64_t leg = row.leg.value();
                 if (leg >= static_cast<std::int64_t>(events.size())) continue;
-                const Num tick = row_tick(events[leg], row);
-                if (tick.value >= settled) unsettled.emplace_back(row.mode, tick.value, row.cmp, row.rhs.value);
+                const double tick = row_tick(events[leg], row);
+                if (tick >= settled) unsettled.emplace_back(row.mode, tick, row.cmp, row.rhs);
             }
             std::vector<ConstraintRow> walls;
             for (const ConstraintRow& wall : witness.plan.walls) {
                 const std::tuple<ConstraintMode, double, Comparison, double> key{
-                    wall.mode, static_cast<double>(wall.t1.value()), wall.cmp, wall.rhs.value};
+                    wall.mode, static_cast<double>(wall.t1.value()), wall.cmp, wall.rhs};
                 if (std::find(unsettled.begin(), unsettled.end(), key) == unsettled.end()) walls.push_back(wall);
             }
             witness.plan.walls = std::move(walls);
@@ -236,15 +236,15 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             kept.notes.priority_turnaround = program.notes.priority_turnaround;
             kept.notes.restored_run = program.notes.restored_run;
             kept.notes.last_solved_depth = depth;
-            const std::array<Num, 2>& point = chosen.candidate.positions.back();
-            const std::array<Num, 2>& velocity = chosen.candidate.velocity.back();
+            const std::array<double, 2>& point = chosen.candidate.positions.back();
+            const std::array<double, 2>& velocity = chosen.candidate.velocity.back();
             // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
-            kept.notes.decision_point = std::vector<Num>{point[0], point[1]};
-            kept.notes.decision_velocity = std::vector<Num>{velocity[0], velocity[1]};
+            kept.notes.decision_point = std::vector<double>{point[0], point[1]};
+            kept.notes.decision_velocity = std::vector<double>{velocity[0], velocity[1]};
             kept.notes.decision_point_tick = duration;
             kept.notes.decision_point_source = "validated_node";
             kept.notes.decision_turnaround =
-                classify(options.guide_plan, options.span, point[0].value, point[1].value).is_turnaround;
+                classify(options.guide_plan, options.span, point[0], point[1]).is_turnaround;
             return kept;
         };
         const Program updated = branch_program(*best);

@@ -219,14 +219,14 @@ std::vector<Region> route_footprints(const std::vector<RouteBlock>& blocks, bool
         const std::optional<Region>& standing_bounds = standing ? block.standing_bounds : std::nullopt;
         if (!standing_bounds && block.center_bounds) {
             Region& center = footprints.emplace_back();
-            for (int i = 0; i < 4; ++i) center[i] = Num{(*block.center_bounds)[i].value};
+            for (int i = 0; i < 4; ++i) center[i] = (*block.center_bounds)[i];
             continue;
         }
         if (!standing_bounds && !block.bounds) fail("A support needs its bounds");
         const Region& b = standing_bounds ? *standing_bounds : *block.bounds;
-        auto x = support_center_interval(b[0].value, b[1].value);
-        auto z = support_center_interval(b[2].value, b[3].value);
-        footprints.push_back({Num{x.first}, Num{x.second}, Num{z.first}, Num{z.second}});
+        auto x = support_center_interval(b[0], b[1]);
+        auto z = support_center_interval(b[2], b[3]);
+        footprints.push_back({x.first, x.second, z.first, z.second});
     }
     return footprints;
 }
@@ -237,8 +237,8 @@ Value route_footprints(const Value& blocks_value, bool standing) {
         const Value* listed = get(block, key);
         if (!listed || is_null(*listed)) return std::nullopt;
         if (items(*listed).size() != 4) fail("Wrong number of support bounds");
-        Region out;
-        for (int i = 0; i < 4; ++i) out[i] = Num{as_float(items(*listed)[i])};
+        Region out{};
+        for (int i = 0; i < 4; ++i) out[i] = as_float(items(*listed)[i]);
         return out;
     };
     std::vector<RouteBlock> blocks;
@@ -252,15 +252,15 @@ Value route_footprints(const Value& blocks_value, bool standing) {
     return codec::encode(route_footprints(blocks, standing));
 }
 
-std::array<Num, 6> expanded_box(const Box& box) {
-    const Num half_width = flt(kHalfWidth), body_height = flt(f32(1.8));  // BODY_HEIGHT
-    return {sub(box[0], half_width), sub(box[1], body_height), sub(box[2], half_width),
-            add(box[3], half_width), box[4], add(box[5], half_width)};
+std::array<double, 6> expanded_box(const Box& box) {
+    const double half_width = kHalfWidth, body_height = f32(1.8);  // BODY_HEIGHT
+    return {box[0] - half_width, box[1] - body_height, box[2] - half_width,
+            box[3] + half_width, box[4], box[5] + half_width};
 }
 
 bool same_box(const Box& a, const Box& b) {
     for (std::size_t i = 0; i < a.size(); ++i)
-        if (a[i].value != b[i].value) return false;
+        if (a[i] != b[i]) return false;
     return true;
 }
 

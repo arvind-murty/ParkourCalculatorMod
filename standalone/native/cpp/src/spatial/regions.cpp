@@ -22,47 +22,47 @@ std::string geometry_key(const Value& value) { return sha256_hex(dumps(value, tr
 std::vector<NumBox> canonical_cover(const std::vector<NumBox>& input) {
     const std::vector<NumBox> boxes = sorted_set(input);
     if (boxes.empty()) return {};
-    const Num height = boxes[0][1];
+    const double height = boxes[0][1];
     for (const auto& b : boxes)
-        if (b[1].value != height.value || b[4].value != height.value)
+        if (b[1] != height || b[4] != height)
             fail("A support cover must lie on one horizontal plane");
     std::vector<NumBox> areas;
     for (const auto& b : boxes)
-        if (b[0].value < b[3].value && b[2].value < b[5].value) areas.push_back(b);
-    std::vector<Num> edge_values;
+        if (b[0] < b[3] && b[2] < b[5]) areas.push_back(b);
+    std::vector<double> edge_values;
     for (const auto& b : areas) {
         edge_values.push_back(b[0]);
         edge_values.push_back(b[3]);
     }
-    const std::vector<Num> edges = sorted_set(edge_values);
-    using Interval = std::array<Num, 2>;
+    const std::vector<double> edges = sorted_set(edge_values);
+    using Interval = std::array<double, 2>;
     struct Strip {
-        Num x, xx;
+        double x{}, xx{};
         std::vector<Interval> coverage;
     };
     auto same = [](const std::vector<Interval>& a, const std::vector<Interval>& b) {
         if (a.size() != b.size()) return false;
         for (std::size_t i = 0; i < a.size(); ++i)
-            if (a[i][0].value != b[i][0].value || a[i][1].value != b[i][1].value) return false;
+            if (a[i][0] != b[i][0] || a[i][1] != b[i][1]) return false;
         return true;
     };
     std::vector<Strip> strips;
     for (std::size_t k = 0; k + 1 < edges.size(); ++k) {
-        const Num x = edges[k], xx = edges[k + 1];
+        const double x = edges[k], xx = edges[k + 1];
         std::vector<Interval> intervals;
         for (const auto& b : areas)
-            if (b[0].value <= x.value && xx.value <= b[3].value) intervals.push_back({b[2], b[5]});
+            if (b[0] <= x && xx <= b[3]) intervals.push_back({b[2], b[5]});
         std::stable_sort(intervals.begin(), intervals.end(), value_less<2>);
         std::vector<Interval> merged;
         for (const auto& [lo, hi] : intervals) {
-            if (!merged.empty() && lo.value <= merged.back()[1].value) {
-                const Num prior = merged.back()[1];
-                merged.back()[1] = prior.value > hi.value ? prior : hi;
+            if (!merged.empty() && lo <= merged.back()[1]) {
+                const double prior = merged.back()[1];
+                merged.back()[1] = prior > hi ? prior : hi;
             } else {
                 merged.push_back({lo, hi});
             }
         }
-        if (!strips.empty() && strips.back().xx.value == x.value && same(strips.back().coverage, merged)) {
+        if (!strips.empty() && strips.back().xx == x && same(strips.back().coverage, merged)) {
             strips.back().xx = xx;
         } else if (!merged.empty()) {
             strips.push_back({x, xx, merged});
@@ -71,7 +71,7 @@ std::vector<NumBox> canonical_cover(const std::vector<NumBox>& input) {
     std::vector<NumBox> result;
     for (const auto& strip : strips)
         for (const auto& [z, zz] : strip.coverage)
-            if (!thin(strip.xx.value - strip.x.value) && !thin(zz.value - z.value))
+            if (!thin(strip.xx - strip.x) && !thin(zz - z))
                 result.push_back({strip.x, height, z, strip.xx, height, zz});
     return sorted_set(result);
 }
@@ -104,9 +104,9 @@ Value boxes_value(const std::vector<NumBox>& boxes) {
     return array(std::move(out));
 }
 
-bool contains(const NumBox& box, const std::array<Num, 3>& point) {  // tolerance 0
+bool contains(const NumBox& box, const std::array<double, 3>& point) {  // tolerance 0
     for (int a = 0; a < 3; ++a)
-        if (!(box[a].value <= point[a].value && point[a].value <= box[a + 3].value)) return false;
+        if (!(box[a] <= point[a] && point[a] <= box[a + 3])) return false;
     return true;
 }
 
@@ -121,7 +121,7 @@ std::vector<SupportComponent> support_components(const Decomposition& decomposit
     // grouped by (owner, height) in first-seen order, then sorted by key
     struct Group {
         std::string owner;
-        Num height;
+        double height{};
         std::vector<std::pair<std::int64_t, const ContactPatch*>> patches;
     };
     std::vector<Group> groups;
@@ -129,7 +129,7 @@ std::vector<SupportComponent> support_components(const Decomposition& decomposit
         const ContactPatch& p = patches[index];
         if (p.kind != ContactPatchKind::support) continue;
         auto found = std::find_if(groups.begin(), groups.end(), [&](const Group& g) {
-            return g.owner == p.owner && g.height.value == p.bounds[1].value;
+            return g.owner == p.owner && g.height == p.bounds[1];
         });
         if (found == groups.end()) {
             groups.push_back({p.owner, p.bounds[1], {}});
@@ -139,7 +139,7 @@ std::vector<SupportComponent> support_components(const Decomposition& decomposit
     }
     std::stable_sort(groups.begin(), groups.end(), [](const Group& a, const Group& b) {
         if (a.owner != b.owner) return a.owner < b.owner;
-        return a.height.value < b.height.value;
+        return a.height < b.height;
     });
     std::vector<SupportComponent> components;
     for (const auto& group : groups) {
@@ -244,10 +244,10 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
                 const auto overlap = intersection(cells[r], patch.bounds);
                 if (!overlap) continue;
                 const Box& solid = solids.at(patch.solid);
-                const double box[6] = {solid[0].value - half, 0, solid[2].value - half, solid[3].value + half, 0,
-                                       solid[5].value + half};
+                const double box[6] = {solid[0] - half, 0, solid[2] - half, solid[3] + half, 0,
+                                       solid[5] + half};
                 bool inside = true;
-                for (int a : {0, 2}) inside = inside && (*overlap)[a + 3].value > box[a] && (*overlap)[a].value < box[a + 3];
+                for (int a : {0, 2}) inside = inside && (*overlap)[a + 3] > box[a] && (*overlap)[a] < box[a + 3];
                 if (inside) {
                     incident_ids.push_back(id);
                     incident_boxes.push_back(*overlap);
@@ -259,7 +259,7 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
             link(s.key, air_keys[r], GeometryTransitionKind::support_departure, cover, {}, incident_ids);
         }
     }
-    const std::array<Num, 3>& start = scene.initial.position;
+    const std::array<double, 3>& start = scene.initial.position;
     std::optional<std::string> start_owner;
     for (const Support& b : scene.blocks)
         if (b.id == scene.start_block) {
@@ -287,7 +287,7 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
     if (!goal_block) fail("No goal block");
     const std::string goal_owner = goal_block->source_block.value_or(goal_id);
     for (const SupportComponent& s : supports)
-        if (s.owner == goal_owner && s.height.value == goal_block->top.value &&
+        if (s.owner == goal_owner && s.height == goal_block->top &&
             std::count(s.solids.begin(), s.solids.end(), goal_block->solid_index.value()))
             graph.goals.push_back(s.key);
     // the geometry key over schema, bounds, regions, transitions, starts, goals and taskGoal

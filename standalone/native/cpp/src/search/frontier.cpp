@@ -143,7 +143,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     if (!state_->succeeded_nodes) state_->succeeded_nodes.emplace();
     if (!state_->side_reserves) state_->side_reserves.emplace();
     seen_.insert(state_->seen.begin(), state_->seen.end());
-    const double x = options_.scene.initial.position[0].value, z = options_.scene.initial.position[2].value;
+    const double x = options_.scene.initial.position[0], z = options_.scene.initial.position[2];
     initial_bounds_ = {x, x, z, z};
     types_ = settings.domain.types;
     if (options_.stop_supports && !options_.stop_supports->empty()) {

@@ -51,7 +51,7 @@ struct EvaluateOptions {
     SolvePolicy policy;      // the validated policy (policy_spec)
     std::optional<EventCorridor> adapter_identity;  // the adapter's corridor
     bool node_query = false, climb_families = false;
-    OrderedMap<Num> timings;  // seconds by phase: the marks taken before the call; this call adds its own
+    OrderedMap<double> timings;  // seconds by phase: the marks taken before the call; this call adds its own
 };
 
 // evaluate_program's result for a preparation's route (with any guide objective applied), profiles and vertical

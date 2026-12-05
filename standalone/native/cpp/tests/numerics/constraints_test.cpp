@@ -25,7 +25,7 @@ using test::json_eq;
 using test::repeated;
 
 ConstraintRow wall(const std::string& mode, std::int64_t t1, Comparison cmp, double rhs) {
-    return ConstraintRow{cmp, codec::from_value<ConstraintMode>(text(mode), "mode"), std::nullopt, Num{rhs}, t1};
+    return ConstraintRow{cmp, codec::from_value<ConstraintMode>(text(mode), "mode"), std::nullopt, rhs, t1};
 }
 
 ConstraintRow relative(const std::string& mode, std::int64_t t1, std::int64_t t2, std::optional<RowOperation> op,
@@ -37,7 +37,7 @@ ConstraintRow relative(const std::string& mode, std::int64_t t1, std::int64_t t2
 }
 
 double position(const Value& validated, std::size_t t, std::size_t axis) {
-    return num(items(items(key(validated, "positions"))[t])[axis]).value;
+    return num(items(items(key(validated, "positions"))[t])[axis]);
 }
 
 TEST(NumericalConstraintTests, StrongestBoundsPreserveAllSourceIndicesWithoutMutation) {
@@ -90,7 +90,7 @@ TEST(NumericalConstraintTests, OperatorDefaultsAndFloatPrecision) {
     std::vector<ConstraintRow> walls(4, row);
     walls[1].op = RowOperation::plus;
     walls[2].op = RowOperation::minus;
-    walls[3].rhs = Num{std::nextafter(1., 2.)};
+    walls[3].rhs = std::nextafter(1., 2.);
     EXPECT_EQ(3u, reduce_walls(walls).walls.size());
 }
 

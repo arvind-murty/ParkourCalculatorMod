@@ -98,7 +98,7 @@ GenerationContext ungated_context(const Program& program, const Scene& scene) {
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = 40;
-    c.threshold = Num{0.};
+    c.threshold = 0.;
     c.scene = std::make_shared<const GenerationScene>(scene);
     return c;
 }
@@ -204,9 +204,9 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
     const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
-    c.state = ScalarState{true, Num{1.}, false, Num{kRestCarry}};
+    c.state = ScalarState{true, 1., false, kRestCarry};
     c.max_inputs = 10;
-    c.threshold = Num{0.};
+    c.threshold = 0.;
     c.cases = std::set<MovementCase>{kind};
     c.forward = forward;
     c.scene = std::make_shared<const GenerationScene>(scene);
@@ -220,7 +220,7 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
         for (const Value& r : items(key(profile, "positionConstraints"))) {
             const std::string& name = as_text(key(r, "name"));
             if (name == "case:outside" || name == "case:cross_x")
-                rows.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")), round6(num(key(r, "rhs")).value));
+                rows.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")), round6(num(key(r, "rhs"))));
         }
         std::sort(rows.begin(), rows.end());
         found.push_back(rows);
@@ -234,7 +234,7 @@ std::vector<Side> sorted(std::vector<Side> v) {
 }
 
 Forward forward_of(double x, double z, double dx, double dz) {
-    return Forward{{x, z}, leg_class(dx, dz).allowed, Num{.3}};
+    return Forward{{x, z}, leg_class(dx, dz).allowed, .3};
 }
 
 // The step-height rule is vertical_step's normal_step height check, asserted here directly.
@@ -258,20 +258,20 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
         const Array& c = items(row);
         const std::string kind = as_text(c[0]);
         const bool ground = is_truthy(c[3]);
-        const std::vector<std::optional<Num>> jump{is_truthy(c[4]) ? std::optional<Num>(Num{jump_rise})
+        const std::vector<std::optional<double>> jump{is_truthy(c[4]) ? std::optional<double>(jump_rise)
                                                                    : std::nullopt};
         auto step = [&](double plane_shift, std::vector<VerticalFailure>* failures) {
             Object contact{{"state", integer_value(1)}, {"direction", integer_value(-1)},
-                           {"plane", real(num(c[5]).value + plane_shift)}, {"case", text(kind)}};
+                           {"plane", real(num(c[5]) + plane_shift)}, {"case", text(kind)}};
             for (const auto& [k, v] : fields(c[6])) contact.emplace_back(k, v);
             return vertical_step(vertical_rows(vertical_contacts_from_value(array({object(contact)}))), jump, {false},
-                                 Num{.005}, 0, num(c[1]), num(c[2]), false, ground, 0, failures);
+                                 .005, 0, num(c[1]), num(c[2]), false, ground, 0, failures);
         };
         std::vector<VerticalFailure> failures;
         const StepResult result = step(0, &failures);
         EXPECT_TRUE(failures.empty()) << kind;
-        EXPECT_EQ(result.proposed.value, num(c[7]).value) << kind;
-        EXPECT_EQ(result.carry.value, 0.) << kind;
+        EXPECT_EQ(result.proposed, num(c[7])) << kind;
+        EXPECT_EQ(result.carry, 0.) << kind;
         EXPECT_EQ(result.ground, is_truthy(c[8])) << kind;
         std::vector<VerticalFailure> shifted;
         step(1, &shifted);
@@ -282,11 +282,11 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
                                       {"plane", real(1 + height)}, {"case", text("normal_step")}});
         std::vector<VerticalFailure> failures;
         const StepResult result = vertical_step(vertical_rows(vertical_contacts_from_value(array({contact}))),
-                                                {std::nullopt}, {false}, Num{.005}, 0, Num{1.}, Num{kRestCarry}, false,
+                                                {std::nullopt}, {false}, .005, 0, 1., kRestCarry, false,
                                                 true, 0, &failures);
         if (height <= f32(.6)) {
             EXPECT_TRUE(failures.empty()) << height;
-            EXPECT_EQ(result.proposed.value, 1 + height) << height;
+            EXPECT_EQ(result.proposed, 1 + height) << height;
             EXPECT_TRUE(result.ground) << height;
         } else {
             ASSERT_EQ(failures.size(), 1u) << height;
@@ -312,10 +312,10 @@ TEST(SteppingCaseTests, HeightWindowsAndFreeHitTickAreRequired) {
         const bool jumps = kind == "grind" || kind == "corner_jump_cancel";
         Object contact{{"state", integer_value(1)}, {"direction", integer_value(-1)}, {"plane", c[3]}, {"case", text(kind)}};
         for (const auto& [k, v] : fields(c[4])) contact.emplace_back(k, v);
-        const std::vector<std::optional<Num>> jump{jumps ? std::optional<Num>(Num{jump_rise}) : std::nullopt};
+        const std::vector<std::optional<double>> jump{jumps ? std::optional<double>(jump_rise) : std::nullopt};
         std::vector<VerticalFailure> failures;
         vertical_step(vertical_rows(vertical_contacts_from_value(array({object(contact)}))), jump, {false},
-                      Num{.005}, 0, num(c[1]), num(c[2]), false, jumps, 0, &failures);
+                      .005, 0, num(c[1]), num(c[2]), false, jumps, 0, &failures);
         EXPECT_FALSE(failures.empty()) << kind;
     }
 }
@@ -413,7 +413,7 @@ TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
         EXPECT_TRUE(json_eq(real(kRestCarry), value(p.velocity.at(hit))));
         EXPECT_TRUE(jumping ? p.jump.at(hit) : !p.jump.at(hit));
         EXPECT_FALSE(p.grounded.at(hit + 1));
-        EXPECT_TRUE(almost_equal(p.position.at(hit + 1).value - p.position.at(hit).value, jumping ? f32(.42) : kRestCarry));
+        EXPECT_TRUE(almost_equal(p.position.at(hit + 1) - p.position.at(hit), jumping ? f32(.42) : kRestCarry));
         ASSERT_FALSE(program.movement_units.empty());
         EXPECT_EQ(MovementType::normal, program.movement_units.back().type);
     }
@@ -687,9 +687,9 @@ std::vector<Side> clears(const Value& solids, MovementCase kind) {
     const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
-    c.state = ScalarState{true, Num{1.}, false, Num{kRestCarry}};
+    c.state = ScalarState{true, 1., false, kRestCarry};
     c.max_inputs = 10;
-    c.threshold = Num{0.};
+    c.threshold = 0.;
     c.cases = std::set<MovementCase>{kind};
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
@@ -698,7 +698,7 @@ std::vector<Side> clears(const Value& solids, MovementCase kind) {
         Side rows;
         for (const Value& r : items(key(profile, "positionConstraints")))
             if (as_text(key(r, "name")).rfind("ceiling_clear:", 0) == 0)
-                rows.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")), round6(num(key(r, "rhs")).value));
+                rows.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")), round6(num(key(r, "rhs"))));
         std::sort(rows.begin(), rows.end());
         found.push_back(rows);
     }
@@ -815,7 +815,7 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
         if (!solid) throw std::runtime_error("no block " + block);
         auto same = [&](const Box& box) {
             for (std::size_t i = 0; i < 6; ++i)
-                if (box[i].value != (*solid)[i].value) return false;
+                if (box[i] != (*solid)[i]) return false;
             return true;
         };
         std::set<MovementCase> touched;
@@ -876,7 +876,7 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
         std::vector<std::pair<std::string, double>> found;
         for (const ConstraintRow& r : rows) {
             if (r.name == std::string("case:finite") && r.mode == ConstraintMode::z)
-                found.emplace_back(as_text(codec::encode(r.cmp)), round6(r.rhs.value));
+                found.emplace_back(as_text(codec::encode(r.cmp)), round6(r.rhs));
         }
         std::sort(found.begin(), found.end());
         Array out;
@@ -904,14 +904,14 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     }
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
-    c.state = ScalarState{true, Num{1.}, false, Num{kRestCarry}};
+    c.state = ScalarState{true, 1., false, kRestCarry};
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Row> rows;
     for (const MovementChoice& choice : generate_choices(MovementType::ceiling, c)) {
         const Value profile = to_value(choice.profile);
         for (const Value& r : items(key(profile, "positionConstraints")))
             if (as_text(key(r, "name")) == "grind:outside")
-                rows.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")), round6(num(key(r, "rhs")).value));
+                rows.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")), round6(num(key(r, "rhs"))));
     }
     std::sort(rows.begin(), rows.end());
     EXPECT_EQ((std::vector<Row>{{"X", "GE", 4.3001}, {"X", "LE", -0.3001}, {"Z", "GE", 2.3001}, {"Z", "LE", -2.3001}}), rows);
@@ -929,8 +929,8 @@ std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& na
     GenerationContext c = ungated_context(program, scene);
     c.decision_point = nums(point);
     const Array& leg = items(key(meta, "leg"));
-    c.forward = Forward{{num(items(point).at(0)).value, num(items(point).at(1)).value},
-                        leg_class(num(leg.at(0)).value, num(leg.at(1)).value).allowed, Num{.3}};
+    c.forward = Forward{{num(items(point).at(0)), num(items(point).at(1))},
+                        leg_class(num(leg.at(0)), num(leg.at(1))).allowed, .3};
     return {meta, generate_choices(MovementType::stepping, c)};
 }
 
@@ -1027,7 +1027,7 @@ TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
         const SideVariant& tag = choice.side_variant.value();
         auto found = std::find_if(rows.begin(), rows.end(), [&](const auto& m) { return m.first == tag.key; });
         if (found == rows.end()) found = rows.insert(rows.end(), {tag.key, {}});
-        found->second.insert({side_of(choice), round6(tag.row.rhs.value), tag.forward});
+        found->second.insert({side_of(choice), round6(tag.row.rhs), tag.forward});
     }
     std::vector<std::set<Tagged>> row_values;
     for (const auto& r : rows) row_values.push_back(r.second);

@@ -243,14 +243,14 @@ TEST(RelaxedAutomaticSearchTests, ReplayPreservesEveryInitialComponentAndOptiona
     for (std::size_t axis = 0; axis < 3; ++axis) {
         SCOPED_TRACE(axis);
         Scene changed = scene;
-        changed.initial.position[axis].value += 1;
+        changed.initial.position[axis] += 1;
         rejects_initial_change(changed);
         changed = scene;
-        changed.initial.velocity[axis].value += 1;
+        changed.initial.velocity[axis] += 1;
         rejects_initial_change(changed);
     }
     Scene changed = scene;
-    changed.initial.yaw.value += 1;
+    changed.initial.yaw += 1;
     rejects_initial_change(changed);
     changed = scene;
     changed.initial.on_ground = false;
@@ -259,7 +259,7 @@ TEST(RelaxedAutomaticSearchTests, ReplayPreservesEveryInitialComponentAndOptiona
     changed.initial.previous_horizontal_collision = false;
     rejects_initial_change(changed);
     changed = scene;
-    changed.initial.yaw = Num{scene.initial.yaw.value};
+    changed.initial.yaw = scene.initial.yaw;
     EXPECT_TRUE(replay_witness(changed, best).passed);
 }
 
@@ -335,8 +335,8 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     EXPECT_TRUE(checked.passed);
     ASSERT_TRUE(checked.model.has_value());
     EXPECT_EQ(std::optional<CandidateModel>(CandidateModel::relaxed_disk), *checked.model);
-    Num& control = relaxed_witness.candidate.controls.value().at(3)[0];
-    control = flt(control.value * .9);
+    double& control = relaxed_witness.candidate.controls.value().at(3)[0];
+    control = control * .9;
     EXPECT_FALSE(replay_witness(scene, relaxed_witness).passed);
 }
 
@@ -496,7 +496,7 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
     std::vector<std::string> requests, frame_ends;
     std::vector<std::shared_ptr<bool>> cancel_next;
     const auto request_key = [](Problem problem, double seconds) {
-        problem.seconds = flt(seconds);
+        problem.seconds = seconds;
         return fingerprint(problem);
     };
     const auto frame_end_started = [&](const Problem& problem, double seconds) {

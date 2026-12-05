@@ -43,7 +43,7 @@ std::vector<std::int64_t> ints(const Value& list) {
     return out;
 }
 
-double number_at(const Value& list, std::size_t i) { return num(items(list).at(i)).value; }
+double number_at(const Value& list, std::size_t i) { return num(items(list).at(i)); }
 
 // Archived contact and case events get `boxes` (contacts also `surface`
 // and `regions`), profiles their `duration`, earlier floors their `region`, and landing rows leave positionConstraints.
@@ -68,7 +68,7 @@ Value current_events(const Value& input, const Value& clearance = kNull) {
             const std::string axis = as_text(at(v, "axis"));
             const int index = axis == "X" ? 0 : axis == "Y" ? 1 : axis == "Z" ? 2 : throw std::invalid_argument("axis");
             put(v, "surface", kNull);
-            const Num shrink = is_null(clearance) ? flt(kSolverMargin) : num(clearance);
+            const double shrink = is_null(clearance) ? kSolverMargin : num(clearance);
             put(v, "regions", array({test::face_region(items(box), index, shrink)}));
         }
     }
@@ -375,7 +375,7 @@ TEST(FullRouteWitnessTests, FullLinkcraft0To16SolutionIsIndependentlyValid) {
     const Value candidate = key(saved, "candidate");
     const Value result = to_value(validate(prepared, nums(key(candidate, "yaw"))));
     EXPECT_TRUE(is_truthy(key(result, "feasible"))) << canonical_json(result);
-    EXPECT_LE(num(key(result, "violation")).value, 1e-7);
+    EXPECT_LE(num(key(result, "violation")), 1e-7);
     EXPECT_TRUE(json_eq(json("130"), key(request, "ticks")));
     const Value walls = key(request, "walls");
     EXPECT_EQ(166u, items(walls).size());

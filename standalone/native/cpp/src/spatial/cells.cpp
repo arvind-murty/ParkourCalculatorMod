@@ -5,27 +5,27 @@ namespace pkc {
 
 std::vector<NumBox> subtract_open(const NumBox& box, const NumBox& obstacle, bool boundaries) {
     for (int a = 0; a < 3; ++a)
-        if (box[a].value == box[a + 3].value &&
-            !(obstacle[a].value < box[a].value && box[a].value < obstacle[a + 3].value))
+        if (box[a] == box[a + 3] &&
+            !(obstacle[a] < box[a] && box[a] < obstacle[a + 3]))
             return {box};
     for (int a = 0; a < 3; ++a)
-        if (box[a].value < box[a + 3].value &&
-            (box[a + 3].value <= obstacle[a].value || box[a].value >= obstacle[a + 3].value))
+        if (box[a] < box[a + 3] &&
+            (box[a + 3] <= obstacle[a] || box[a] >= obstacle[a + 3]))
             return {box};
     NumBox middle = box;
     std::vector<NumBox> pieces;
     for (int axis = 0; axis < 3; ++axis) {
-        if (middle[axis].value == middle[axis + 3].value) continue;
-        const Num lo = obstacle[axis].value > middle[axis].value ? obstacle[axis] : middle[axis];
-        const Num hi = obstacle[axis + 3].value < middle[axis + 3].value ? obstacle[axis + 3] : middle[axis + 3];
-        if (middle[axis].value < lo.value ||
-            (boundaries && middle[axis].value == lo.value && lo.value == obstacle[axis].value)) {
+        if (middle[axis] == middle[axis + 3]) continue;
+        const double lo = obstacle[axis] > middle[axis] ? obstacle[axis] : middle[axis];
+        const double hi = obstacle[axis + 3] < middle[axis + 3] ? obstacle[axis + 3] : middle[axis + 3];
+        if (middle[axis] < lo ||
+            (boundaries && middle[axis] == lo && lo == obstacle[axis])) {
             NumBox piece = middle;
             piece[axis + 3] = lo;
             pieces.push_back(piece);
         }
-        if (hi.value < middle[axis + 3].value ||
-            (boundaries && hi.value == middle[axis + 3].value && middle[axis + 3].value == obstacle[axis + 3].value)) {
+        if (hi < middle[axis + 3] ||
+            (boundaries && hi == middle[axis + 3] && middle[axis + 3] == obstacle[axis + 3])) {
             NumBox piece = middle;
             piece[axis] = hi;
             pieces.push_back(piece);
@@ -56,8 +56,8 @@ namespace {
 
 const double kMinFreeWidth = .012;  // the narrowest free gap kept
 bool thin(double width) { return width < kMinFreeWidth / 2; }
-Num max_of(const Num& a, const Num& b) { return b.value > a.value ? b : a; }
-Num min_of(const Num& a, const Num& b) { return b.value < a.value ? b : a; }
+double max_of(double a, double b) { return b > a ? b : a; }
+double min_of(double a, double b) { return b < a ? b : a; }
 
 class Deadline {
 public:
@@ -82,9 +82,9 @@ std::vector<NumBox> merge_boxes(const std::vector<NumBox>& boxes) {
         changed = false;
         for (int axis = 0; axis < 3; ++axis) {
             // groups keyed by the other four coordinates, in first-seen order
-            std::vector<std::pair<std::array<Num, 4>, std::vector<NumBox>>> groups;
+            std::vector<std::pair<std::array<double, 4>, std::vector<NumBox>>> groups;
             for (const auto& b : values) {
-                std::array<Num, 4> key;
+                std::array<double, 4> key{};
                 int k = 0;
                 for (int i = 0; i < 6; ++i)
                     if (i != axis && i != axis + 3) key[k++] = b[i];
@@ -98,13 +98,13 @@ std::vector<NumBox> merge_boxes(const std::vector<NumBox>& boxes) {
             std::vector<NumBox> merged;
             for (auto& [key, group] : groups) {
                 std::stable_sort(group.begin(), group.end(), [&](const NumBox& a, const NumBox& b) {
-                    if (a[axis].value != b[axis].value) return a[axis].value < b[axis].value;
-                    return a[axis + 3].value < b[axis + 3].value;
+                    if (a[axis] != b[axis]) return a[axis] < b[axis];
+                    return a[axis + 3] < b[axis + 3];
                 });
                 NumBox current = group[0];
                 for (std::size_t i = 1; i < group.size(); ++i) {
                     const NumBox& other = group[i];
-                    if (current[axis + 3].value >= other[axis].value) {
+                    if (current[axis + 3] >= other[axis]) {
                         current[axis + 3] = max_of(current[axis + 3], other[axis + 3]);
                         changed = true;
                     } else {
@@ -148,7 +148,7 @@ std::vector<ContactPatch> contact_patches(const std::vector<NumBox>& cells, cons
                     if (!overlap) continue;
                     bool slim = false;
                     for (int a = 0; a < 3; ++a)
-                        if (a != axis && thin((*overlap)[a + 3].value - (*overlap)[a].value)) slim = true;
+                        if (a != axis && thin((*overlap)[a + 3] - (*overlap)[a])) slim = true;
                     if (slim) continue;
                     auto owner = owners.find(static_cast<std::int64_t>(i));
                     if (owner == owners.end()) fail("Solid " + std::to_string(i) + " has no owner block");
@@ -167,13 +167,13 @@ std::optional<NumBox> intersection(const NumBox& a, const NumBox& b) {
     NumBox r{max_of(a[0], b[0]), max_of(a[1], b[1]), max_of(a[2], b[2]),
              min_of(a[3], b[3]), min_of(a[4], b[4]), min_of(a[5], b[5])};
     for (int i = 0; i < 3; ++i)
-        if (r[i].value > r[i + 3].value) return std::nullopt;
+        if (r[i] > r[i + 3]) return std::nullopt;
     return r;
 }
 
 int dimension(const NumBox& box) {
     int d = 0;
-    for (int a = 0; a < 3; ++a) d += box[a].value < box[a + 3].value;
+    for (int a = 0; a < 3; ++a) d += box[a] < box[a + 3];
     return d;
 }
 
@@ -182,17 +182,17 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
     const Deadline deadline(seconds);
     const CollisionScene& geometry = scene.collision_scene.value();
     const NumBox& source = geometry.bounds;
-    if (source[0].value >= source[3].value || source[1].value >= source[4].value || source[2].value >= source[5].value)
+    if (source[0] >= source[3] || source[1] >= source[4] || source[2] >= source[5])
         fail("decomposition bounds must have positive volume");
     const double half = f32(0.6) / 2, body = f32(1.8);
-    const NumBox bounds{add(source[0], flt(half)), source[1], add(source[2], flt(half)),
-                        sub(source[3], flt(half)), sub(source[4], flt(body)), sub(source[5], flt(half))};
+    const NumBox bounds{source[0] + half, source[1], source[2] + half,
+                        source[3] - half, source[4] - body, source[5] - half};
     for (int a = 0; a < 3; ++a)
-        if (bounds[a].value > bounds[a + 3].value) fail("Scene coverage is smaller than the player body");
+        if (bounds[a] > bounds[a + 3]) fail("Scene coverage is smaller than the player body");
     std::vector<NumBox> solids;
     for (const Box& s : geometry.solids)
-        solids.push_back({sub(s[0], flt(half)), sub(s[1], flt(body)), sub(s[2], flt(half)), add(s[3], flt(half)), s[4],
-                          add(s[5], flt(half))});
+        solids.push_back({s[0] - half, s[1] - body, s[2] - half, s[3] + half, s[4],
+                          s[5] + half});
     const std::vector<NumBox> raw = union_subtract({bounds}, merge_boxes(solids), max_cells, false, deadline);
     const std::vector<NumBox> volumes = merge_boxes(raw);
     std::vector<NumBox> faces;
@@ -210,7 +210,7 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
             auto o = intersection(b, v);
             return o && value_equal(*o, b);
         });
-        std::array<double, 3> extents{b[3].value - b[0].value, b[4].value - b[1].value, b[5].value - b[2].value};
+        std::array<double, 3> extents{b[3] - b[0], b[4] - b[1], b[5] - b[2]};
         std::sort(extents.begin(), extents.end());
         if (!inside && !thin(extents[1]) && !thin(extents[2])) kept.push_back(b);
     }
@@ -228,7 +228,7 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
         // by_owner: (cell, owner) -> support patch bounds at the cell's floor, first seen kept
         std::vector<std::pair<std::pair<std::int64_t, std::string>, std::vector<NumBox>>> by_owner;
         for (const auto& patch : contacts) {
-            if (patch.kind != ContactPatchKind::support || cells[patch.cell][1].value != patch.bounds[1].value)
+            if (patch.kind != ContactPatchKind::support || cells[patch.cell][1] != patch.bounds[1])
                 continue;
             const std::pair<std::int64_t, std::string> key{patch.cell, patch.owner};
             auto found = std::find_if(by_owner.begin(), by_owner.end(), [&](const auto& e) { return e.first == key; });
@@ -252,10 +252,10 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
             std::vector<NumBox> cuts = by_cell.count(c) ? sorted_set(by_cell[c]) : std::vector<NumBox>{};
             for (const auto& patch : cuts)
                 for (int axis : {0, 2})
-                    for (const Num& edge : {patch[axis], patch[axis + 3]}) {
+                    for (double edge : {patch[axis], patch[axis + 3]}) {
                         std::vector<NumBox> next;
                         for (const auto& box : pieces) {
-                            if (box[axis].value < edge.value && edge.value < box[axis + 3].value) {
+                            if (box[axis] < edge && edge < box[axis + 3]) {
                                 NumBox lo = box, hi = box;
                                 lo[axis + 3] = edge;
                                 hi[axis] = edge;
@@ -300,7 +300,9 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
         std::vector<BlockCell> memberships;
         if (geometry.ladders)
             for (const BlockCell& l : *geometry.ladders) {
-                const NumBox region{whole(l[0]), whole(l[1]), whole(l[2]), whole(l[0] + 1), whole(l[1] + 1), whole(l[2] + 1)};
+                const double x = static_cast<double>(l[0]), y = static_cast<double>(l[1]),
+                             z = static_cast<double>(l[2]);
+                const NumBox region{x, y, z, x + 1, y + 1, z + 1};
                 if (intersection(cells[c], region)) memberships.push_back(l);
             }
         if (!memberships.empty()) out.climbable.emplace_back(static_cast<std::int64_t>(c), std::move(memberships));

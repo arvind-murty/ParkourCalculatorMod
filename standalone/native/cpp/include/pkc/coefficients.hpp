@@ -36,11 +36,11 @@ struct CompiledMovement {
     std::string profile, compiler;
     std::vector<bool> horizontal_collision;  // one per state
     std::vector<bool> ground, sprinting, air_sprinting;
-    std::vector<Num> move_forward, move_strafe;
+    std::vector<double> move_forward, move_strafe;
 };
 
 struct Coefficients {
-    std::vector<Num> magnitude, friction, base;  // per tick
+    std::vector<double> magnitude, friction, base;  // per tick
     std::optional<CompiledMovement> movement;    // shared movement only
     std::string label;                           // key "model": the compiler's name
 };
