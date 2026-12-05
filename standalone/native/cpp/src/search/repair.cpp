@@ -57,15 +57,6 @@ std::vector<T> joined(std::vector<T> a, const std::vector<T>& b) {
     return a;
 }
 
-// Sorted distinct tuples: equal tuples (1 == 1.0) keep the first seen.
-Value sorted_set(std::vector<Value> tuples) {
-    std::vector<Value> unique;
-    for (auto& t : tuples)
-        if (!contains(unique, t)) unique.push_back(std::move(t));
-    std::stable_sort(unique.begin(), unique.end(), [](const Value& a, const Value& b) { return json_compare(a, b) < 0; });
-    return array(std::move(unique));
-}
-
 bool probe_row(const ConstraintRow& row) { return row.name && row.name->rfind("checkpoint_probe:", 0) == 0; }
 
 RepairContext repair_context(const Route& route, const std::vector<LegProfile>& profiles,
@@ -859,8 +850,8 @@ PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch) {
         o_.candidate_filter ? o_.candidate_filter(best.plan, best.candidate, vertical)
                             : accept_all(best.plan, best.candidate, vertical));
     if (!verdict.accepted) {
-        checked.reason = verdict.reason && *verdict.reason ? PointRejection{**verdict.reason}
-                                                           : PointRejection{RepairCheckReason::candidate_filter};
+        checked.reason = verdict.reason ? PointRejection{*verdict.reason}
+                                        : PointRejection{RepairCheckReason::candidate_filter};
         return checked;
     }
     if (!o_.geometry) {
@@ -1624,11 +1615,12 @@ SolveResult RepairLoop::run() {
 }  // namespace
 
 std::string branch_key(const std::vector<ConstraintRow>& rows) {
-    std::vector<Value> row_tuples;
+    std::vector<std::tuple<std::int64_t, std::int64_t, ConstraintMode, Comparison, double>> key;
     for (const ConstraintRow& row : rows)
-        row_tuples.push_back(array({integer_value(row.leg.value()), integer_value(row.offset.value()), codec::encode(row.mode),
-                                    codec::encode(row.cmp), value(row.rhs)}));
-    return dumps(sorted_set(std::move(row_tuples)), true, false);
+        key.emplace_back(row.leg.value(), row.offset.value(), row.mode, row.cmp, row.rhs);
+    std::sort(key.begin(), key.end());
+    key.erase(std::unique(key.begin(), key.end()), key.end());
+    return digest(codec::encode(key));
 }
 
 SolveResult solve_contact_branches(const Route& route, const std::vector<LegProfile>& profiles,

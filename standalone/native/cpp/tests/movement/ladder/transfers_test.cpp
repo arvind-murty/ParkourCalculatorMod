@@ -138,7 +138,7 @@ TEST(MovementCompositionTests, EndpointStopsKeepTheirUnitAndChangeActualYCarry) 
     const Value generated = test::generate_ladder_schedules(object(request));
     std::vector<std::pair<std::pair<bool, bool>, Value>> variants;  // first-insertion key order, last value wins
     for (const Value& s : items(key(generated, "schedules"))) {
-        if (!json_equal(key(s, "climbWindow"), json("[0, 6]"))) continue;
+        if (!json_equal(get_or_null(fields(s), "climbWindow"), json("[0, 6]"))) continue;
         bool sneaking = false;
         for (const Value& v : items(key(s, "sneak"))) sneaking = sneaking || is_truthy(v);
         if (sneaking) continue;

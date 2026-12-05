@@ -105,7 +105,7 @@ struct WitnessReplay {
     std::optional<std::int64_t> ticks;
     std::optional<double> threshold, objective;
     std::optional<bool> objective_has_y;
-    std::optional<std::optional<CandidateModel>> model;
+    std::optional<CandidateModel> model;
 };
 
 // The best candidate's witness replayed on the scene.

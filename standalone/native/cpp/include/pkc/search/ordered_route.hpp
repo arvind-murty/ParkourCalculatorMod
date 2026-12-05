@@ -77,7 +77,7 @@ using PointRejection = std::variant<RepairCheckReason, AnchorFilterReason>;
 
 struct FilterVerdict {
     bool accepted = false;
-    std::optional<std::optional<AnchorFilterReason>> reason;
+    std::optional<AnchorFilterReason> reason;
     std::optional<VerdictVisits> visits;
     std::optional<std::int64_t> reached;
     std::optional<std::vector<std::int64_t>> ticks;

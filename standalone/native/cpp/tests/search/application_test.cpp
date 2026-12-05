@@ -328,13 +328,11 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     const Scene scene = codec::from_value<SearchTask>(key(result, "task"), "task").scene;
     const WitnessReplay physical = replay_witness(scene, incumbent(result));
     EXPECT_TRUE(physical.passed);
-    ASSERT_TRUE(physical.model.has_value());
-    EXPECT_FALSE(physical.model->has_value());
+    EXPECT_FALSE(physical.model.has_value());
     RouteBest relaxed_witness = codec::from_value<RouteBest>(relaxed, "relaxed");
     const WitnessReplay checked = replay_witness(scene, relaxed_witness);
     EXPECT_TRUE(checked.passed);
-    ASSERT_TRUE(checked.model.has_value());
-    EXPECT_EQ(std::optional<CandidateModel>(CandidateModel::relaxed_disk), *checked.model);
+    EXPECT_EQ(std::optional<CandidateModel>(CandidateModel::relaxed_disk), checked.model);
     double& control = relaxed_witness.candidate.controls.value().at(3)[0];
     control = control * .9;
     EXPECT_FALSE(replay_witness(scene, relaxed_witness).passed);

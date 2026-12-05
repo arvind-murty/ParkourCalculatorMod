@@ -397,7 +397,8 @@ TEST(FrontierTests, EveryPrunedChildNamesTheNodeWhoseExpansionGeneratedIt) {
     EXPECT_FALSE(rejected.empty());
     for (const FrontierExclusion& x : state.exclusions) {
         const Value encoded = codec::encode(x);
-        EXPECT_TRUE(expanded.count(dumps(key(encoded, "node"), false, true))) << dumps(encoded, false, true);
+        EXPECT_TRUE(expanded.count(dumps(get_or_null(fields(encoded), "node"), false, true)))
+            << dumps(encoded, false, true);
     }
 }
 

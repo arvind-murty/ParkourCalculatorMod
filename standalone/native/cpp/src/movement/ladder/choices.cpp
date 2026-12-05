@@ -201,8 +201,8 @@ std::optional<MovementChoice> ladder_event_choice(const LadderEvent& event, std:
     s.post_exit_ticks = 0;
     s.generated_units.reset();
     s.movement_units.reset();
-    if (s.climb_window && *s.climb_window)
-        for (std::int64_t& t : **s.climb_window) t -= start;
+    if (s.climb_window)
+        for (std::int64_t& t : *s.climb_window) t -= start;
     if (s.stop_inputs)
         for (std::int64_t& t : *s.stop_inputs) t -= start;
     const Profile profile = assemble_profile(trace, finite, {}, {}, {}, LandingPhase::post, {});

@@ -116,7 +116,8 @@ TEST(LadderRegionTests, DISABLED_RepeatedLadderCeilingEventsRegenerateTheComplet
     const Value generated = test::generate_ladder_schedules(config);
     std::optional<Value> found;
     for (const Value& s : items(key(generated, "schedules"))) {
-        if (found || !json_equal(key(s, "climbWindow"), json("[0, 6]")) || is_truthy(key(s, "beginningStop")) ||
+        if (found || !json_equal(get_or_null(fields(s), "climbWindow"), json("[0, 6]")) ||
+            is_truthy(key(s, "beginningStop")) ||
             is_truthy(key(s, "endStop")))
             continue;
         bool sneaking = false;

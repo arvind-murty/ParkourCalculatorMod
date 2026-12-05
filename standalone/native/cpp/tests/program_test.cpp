@@ -161,7 +161,7 @@ TEST(ProgramModelTests, ScopePurposesRoundTripAndRejectUnknownNames) {
         EXPECT_TRUE(identical(text("preliminary"), key(key(before, "solveScope"), "purpose")));
         EXPECT_TRUE(identical(text("complete"), key(key(after, "solveScope"), "purpose")));
     }
-    for (const Value& bad : {text("unknown"), integer_value(1), kNull}) {
+    for (const Value& bad : {text("unknown"), integer_value(1)}) {
         const Value request = object(with(fields(base), "solveScope", object({{"purpose", bad}})));
         try {
             program_from_value(request);

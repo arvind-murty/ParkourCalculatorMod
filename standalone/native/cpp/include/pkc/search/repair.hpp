@@ -130,7 +130,7 @@ struct RepairBranch {
 Value to_value(const RepairBranch& branch);
 RepairBranch repair_branch_from_value(const Value& value);
 
-// The key of a contact branch.
+// The key of a contact branch: the digest of its rows' distinct (leg, offset, mode, cmp, rhs), sorted.
 std::string branch_key(const std::vector<ConstraintRow>& rows);
 
 // A branch whose solve the repair loop accepted: its witness, branch family (null outside one), the alarm ticks a

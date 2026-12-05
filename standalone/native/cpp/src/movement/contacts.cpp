@@ -83,7 +83,7 @@ ContactSignature contact_signature(const std::vector<ContactEvent>& events) {
     ContactSignature out;
     for (const ContactEvent& e : events)
         out.emplace_back(e.offset, e.axis, e.direction, e.plane.value(), e.boxes.value(),
-                         e.surface.value_or(std::optional<std::string>{}), e.regions.value(),
+                         e.surface, e.regions.value(),
                          e.role.value_or(ContactRole::contact));
     std::sort(out.begin(), out.end());
     return out;

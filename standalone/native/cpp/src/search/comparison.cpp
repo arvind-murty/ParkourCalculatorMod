@@ -14,7 +14,7 @@ bool known(const ComparisonLabel& label) {
 
 // The label's scope; a missing and a null scope compare equal.
 const ScopeRequest* scope_of(const ComparisonLabel& label) {
-    return label.scope && *label.scope ? &**label.scope : nullptr;
+    return label.scope ? &*label.scope : nullptr;
 }
 
 bool same_scope(const ScopeRequest* a, const ScopeRequest* b) {

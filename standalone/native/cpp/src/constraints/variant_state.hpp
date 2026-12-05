@@ -123,7 +123,7 @@ struct ScreenExclusion {
     ReachVerdict proof;
     std::optional<std::int64_t> item;
     std::optional<std::vector<ConstraintRow>> option_rows;
-    std::optional<std::optional<Passage>> passage;
+    std::optional<Passage> passage;
 };
 
 // An encounter whose preparation left phases uncertain: the cluster, its members, the stretch it sweeps and the phases.

@@ -454,13 +454,17 @@ std::optional<Variant> ConstraintVariants::next_variant() {
             std::vector<VariantChoice> ordered = done.choices;
             std::stable_sort(ordered.begin(), ordered.end(),
                              [](const VariantChoice& a, const VariantChoice& b) { return a.item < b.item; });
-            std::vector<std::pair<std::string, BranchChoice>> branches;
-            for (const VariantChoice& c : ordered)
-                if (c.branch) branches.emplace_back(dumps(codec::encode(*c.branch), true, false), *c.branch);
-            std::stable_sort(branches.begin(), branches.end(),
-                             [](const auto& a, const auto& b) { return a.first < b.first; });
             Variant variant;
-            for (auto& [_, branch] : branches) variant.branch_choices.push_back(std::move(branch));
+            for (const VariantChoice& c : ordered)
+                if (c.branch) variant.branch_choices.push_back(*c.branch);
+            // A canonical order, so equal decisions make one key.
+            std::stable_sort(variant.branch_choices.begin(), variant.branch_choices.end(),
+                             [](const BranchChoice& a, const BranchChoice& b) {
+                                 return std::tie(a.kind, a.cluster_id, a.begin, a.end, a.sides, a.surface, a.solids,
+                                                 a.solid, a.offset, a.rows) <
+                                        std::tie(b.kind, b.cluster_id, b.begin, b.end, b.sides, b.surface, b.solids,
+                                                 b.solid, b.offset, b.rows);
+                             });
             variant.branch_key = digest(codec::encode(variant.branch_choices));
             if (std::find(s.seen.begin(), s.seen.end(), key) != s.seen.end()) {
                 ++s.duplicate_variants;

@@ -233,8 +233,8 @@ LadderEvent shift_event(LadderEvent event, std::int64_t offset) {
     s.entry_state += offset;
     s.exit_state += offset;
     s.hit.insert(s.hit.begin(), static_cast<std::size_t>(offset), false);
-    if (s.climb_window && *s.climb_window)
-        for (std::int64_t& t : **s.climb_window) t += offset;
+    if (s.climb_window)
+        for (std::int64_t& t : *s.climb_window) t += offset;
     if (s.stop_inputs)
         for (std::int64_t& t : *s.stop_inputs) t += offset;
     for (ContactEvent& c : s.contact_events) c.offset += offset;
@@ -519,7 +519,7 @@ std::pair<std::string, std::string> chain(const Profile& profile, std::int64_t t
 
 // The program's own prefix chain anchor, if it has one.
 const ChainAnchor* anchor_of(const Program& program) {
-    return program.prefix_chain && *program.prefix_chain ? &**program.prefix_chain : nullptr;
+    return program.prefix_chain ? &*program.prefix_chain : nullptr;
 }
 
 // prefix_chain: the chain over a program's states before its last; null for an empty one.
@@ -708,7 +708,7 @@ std::string move_key(const Program& parent, const Program& child) {
     for (const CaseEvent& e : child.profile.case_events)
         out += "|case:" + std::string(codec::enum_name(e.movement_case)) + "@" + std::to_string(e.input);
     for (const ContactEvent& e : child.profile.contact_events) {
-        const std::string surface = e.surface && *e.surface ? **e.surface : "";
+        const std::string surface = e.surface.value_or("");
         const std::string role = e.role ? std::string(codec::enum_name(*e.role)) : "";
         out += "|contact:" + std::string(codec::enum_name(e.axis)) + std::to_string(e.direction) + ":" + role + ":" +
                surface;

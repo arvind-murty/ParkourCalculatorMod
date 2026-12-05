@@ -45,8 +45,8 @@ LadderEpisode episode_from_event(const LadderEvent& event, std::int64_t offset) 
     episode.entry_face = event.entry_face;
     episode.exit_face = event.exit_face;
     episode.exit_kind = s.exit_kind;
-    if (s.climb_window && *s.climb_window)
-        episode.climb_window = ClimbWindow{offset + (**s.climb_window)[0], offset + (**s.climb_window)[1]};
+    if (s.climb_window)
+        episode.climb_window = ClimbWindow{offset + (*s.climb_window)[0], offset + (*s.climb_window)[1]};
     if (const auto& units = s.generated_units ? s.generated_units : s.movement_units) {
         episode.generated_units.emplace();
         for (const MovementUnit& u : *units)

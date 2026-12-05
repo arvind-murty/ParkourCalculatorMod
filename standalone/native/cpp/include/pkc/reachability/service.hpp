@@ -147,7 +147,7 @@ private:
     const T& remember(const std::string& key, const std::function<T()>& build);
 
     Scene scene_;
-    std::string scene_json_;  // canonical JSON of the scene without movementSearch, for preparation keys
+    std::string scene_digest_;  // the scene's digest without movementSearch, for preparation keys
     SceneGeometry geometry_;
     std::vector<FaceOption> top_faces_;
     SolidOwners owners_;

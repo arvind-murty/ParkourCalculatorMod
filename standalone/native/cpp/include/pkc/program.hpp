@@ -130,7 +130,7 @@ struct ContactEvent {  // profile and route contactEvents
     std::optional<Box> box;  // an authored single box; validation turns it into boxes and regions
     std::optional<std::vector<Box>> boxes;
     std::optional<std::vector<Region>> regions;
-    std::optional<std::optional<std::string>> surface;
+    std::optional<std::string> surface;
     std::optional<ContactRole> role;
     std::optional<std::string> block_id;
     std::optional<ContactEffect> effect;
@@ -162,12 +162,12 @@ struct MovementUnit {
         occupied_states, stop_inputs, additional_occupied_states;
     std::optional<MovementCase> movement_case;  // key "case"
     std::optional<MovementType> successor_type;
-    std::optional<std::optional<std::string>> region;  // a ladder unit's region id, null for one generated without it
+    std::optional<std::string> region;  // a ladder unit's region id, null for one generated without it
     std::optional<Anchors> anchors;
     std::optional<double> plane;
     std::optional<std::vector<Box>> boxes;
     std::optional<std::vector<Region>> regions;
-    std::optional<std::optional<std::string>> surface;
+    std::optional<std::string> surface;
     std::optional<std::vector<MovementUnit>> effects;
 };
 
@@ -296,7 +296,7 @@ struct LadderSchedule {
     std::optional<std::int64_t> last_climb_eligible_input;
     std::optional<bool> allow_primary_climb;
     std::optional<std::int64_t> first_hit_lower_bound;
-    std::optional<std::optional<ClimbWindow>> climb_window;
+    std::optional<ClimbWindow> climb_window;
     std::optional<std::vector<std::int64_t>> stop_inputs;
     std::optional<bool> beginning_stop, end_stop;
     std::optional<std::vector<MovementUnit>> movement_units, generated_units;
@@ -366,7 +366,7 @@ struct LandedOwner {
 struct ExpansionLanding {
     std::int64_t ticks = 0;
     std::string owner;
-    std::optional<std::optional<std::string>> node;
+    std::optional<std::string> node;
 };
 
 // A dominated advantageous entry held for later, and the run count it resumes from.
@@ -445,7 +445,7 @@ struct Program {
     std::optional<ScopeRequest> solve_scope;
     // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).
     std::optional<std::int64_t> parent_ticks;
-    std::optional<std::optional<ChainAnchor>> prefix_chain;
+    std::optional<ChainAnchor> prefix_chain;
     SearchNotes notes;
 };
 

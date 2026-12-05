@@ -31,7 +31,7 @@ Region expanded_face(const Box& box, int axis, double clearance) {
 }
 
 std::vector<ContactEvent> merge_contact_events(std::vector<ContactEvent> events) {
-    const auto surface = [](const ContactEvent& e) { return e.surface ? *e.surface : std::nullopt; };
+    const auto surface = [](const ContactEvent& e) { return e.surface; };
     const auto plane = [](const ContactEvent& e) { return e.plane ? std::optional(*e.plane) : std::nullopt; };
     std::map<std::pair<std::int64_t, Axis>, std::size_t> merged;
     for (std::size_t i = 0; i < events.size(); ++i) {
@@ -103,7 +103,7 @@ void validate_contact_events(std::vector<ContactEvent>& events, const std::vecto
     }
     if (!events.empty() && !shared_movement) fail("Contact combinations require shared movement compilation");
     // Events on one input slot (leg, offset, axis) must agree, as merging them would require.
-    const auto surface = [](const ContactEvent& e) { return e.surface ? *e.surface : std::nullopt; };
+    const auto surface = [](const ContactEvent& e) { return e.surface; };
     for (std::size_t i = 0; i < events.size(); ++i)
         for (std::size_t j = 0; j < i; ++j) {
             const ContactEvent &a = events[j], &b = events[i];

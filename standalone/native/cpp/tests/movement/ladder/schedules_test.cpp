@@ -537,7 +537,8 @@ TEST(LadderGeneratorTests, GeneratedEndStopLowersExitHeightAndLandsOneInputEarli
     const Value result = test::generate_ladder_schedules(request());
     std::optional<Value> baseline, stopped;
     for (const Value& s : items(key(result, "schedules"))) {
-        if (!json_equal(key(s, "climbWindow"), json("[0, 6]")) || is_truthy(key(s, "beginningStop")) || any_of(key(s, "sneak")))
+        if (!json_equal(get_or_null(fields(s), "climbWindow"), json("[0, 6]")) || is_truthy(key(s, "beginningStop")) ||
+            any_of(key(s, "sneak")))
             continue;
         if (!baseline && !is_truthy(key(s, "endStop"))) baseline = s;
         if (!stopped && is_truthy(key(s, "endStop"))) stopped = s;

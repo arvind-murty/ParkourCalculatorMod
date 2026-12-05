@@ -76,6 +76,11 @@ template <class T>
 struct TextCodec;
 template <class T>
 struct IsTextCoded : std::false_type {};
+
+template <class T>
+struct IsOptional : std::false_type {};
+template <class T>
+struct IsOptional<std::optional<T>> : std::true_type {};
 #define PKC_TEXT_CODED(T) \
     template <>           \
     struct IsTextCoded<T> : std::true_type {}
@@ -273,10 +278,16 @@ public:
         decode(*value, out, child(path_, key));
     }
 
+    // An omitted key, or a null one, leaves the field empty (the Writer omits it). A field that is optional inside too
+    // (absent, null or a value) keeps a null as its inner empty value.
     template <class T>
     void opt(const char* key, std::optional<T>& out) {
         out.reset();
-        if (const Value* value = find(key)) decode(*value, out.emplace(), child(path_, key));
+        const Value* value = find(key);
+        if (!value) return;
+        if constexpr (!IsOptional<T>::value)
+            if (std::holds_alternative<std::nullptr_t>(value->data)) return;
+        decode(*value, out.emplace(), child(path_, key));
     }
 
     // A shared immutable record: absent when null.

@@ -45,9 +45,8 @@ GoalSpec goal_spec(const Scene& scene, const Value& spec_value) {
 }
 
 std::string goal_key(const Scene& scene, const GoalSpec& spec, const EventCorridor& corridor) {
-    const Value key = object(
-        {{"goal", codec::encode(spec)}, {"route", codec::encode(corridor)}, {"initial", to_value(scene.initial)}});
-    return dumps(key, true, false);
+    return digest(object(
+        {{"goal", codec::encode(spec)}, {"route", codec::encode(corridor)}, {"initial", to_value(scene.initial)}}));
 }
 
 bool landing_satisfied(const Scene& scene, const std::string& block_id, const VerticalCheck& vertical) {

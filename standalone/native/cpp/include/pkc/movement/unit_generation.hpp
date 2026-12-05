@@ -37,7 +37,7 @@ struct UnitOptions {
 struct UnitChoice {
     MovementUnit unit;
     std::vector<std::int64_t> primary_hit_inputs;
-    std::optional<std::optional<ClimbWindow>> climb_window;
+    std::optional<ClimbWindow> climb_window;
     std::optional<bool> beginning_stop, end_stop;
 };
 

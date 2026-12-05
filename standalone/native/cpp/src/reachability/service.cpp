@@ -74,7 +74,7 @@ const std::set<std::string>& FaceTable::of(FaceTableKind kind) const {
 
 InteractionGate::InteractionGate(Scene scene)
     : scene_(std::move(scene)),
-      scene_json_(canonical_json(scene_without_search(scene_))),
+      scene_digest_(digest(scene_without_search(scene_))),
       geometry_(scene_.collision_scene.value().solids),
       top_faces_(scene_contact_options(scene_, geometry_, 1, 1)),
       owners_(solid_owners(scene_)) {}
@@ -192,9 +192,8 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
 std::shared_ptr<const GatePrepared> InteractionGate::prepared(const std::shared_ptr<const Program>& program,
                                                               bool require_complete) {
     const std::string physics = program_physics_key(*program);
-    // The digest of {complete, program, scene}, with the scene's canonical JSON computed once.
-    const std::string key = sha256_hex(std::string("{\"complete\": ") + (require_complete ? "true" : "false") +
-                                       ", \"program\": \"" + physics + "\", \"scene\": " + scene_json_ + "}");
+    const std::string key =
+        digest(array({boolean(require_complete), text(physics), text(scene_digest_)}));  // complete, program, scene
     return cached<GatePrepared>("prepared:" + key, "preparation", [&]() -> std::shared_ptr<const GatePrepared> {
         auto result = gate_prepare(scene_, *program, require_complete);
         if (!result) return nullptr;
@@ -210,14 +209,9 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
     const std::shared_ptr<const Program>& program) {
     auto prepared = this->prepared(program);
     if (!prepared) return {nullptr, nullptr};
-    const Value parent = program->parent_ticks ? integer_value(*program->parent_ticks) : Value{nullptr};
-    // analysis_key: interaction_context_key over the preparation it models.
-    const std::string key = digest(object({{"policy", integer_value(kProofPolicy)},
-                                           {"context", object({{"prepared", text(prepared->key)},
-                                                               {"openTerminal", boolean(true)},
-                                                               {"scope", Value{nullptr}},
-                                                               {"initialIntervals", Value{nullptr}},
-                                                               {"parentTicks", parent}})}}));
+    // The proof policy, the preparation it models and the parent's ticks.
+    const std::string key = digest(array({integer_value(kProofPolicy), text(prepared->key),
+                                          codec::encode(program->parent_ticks)}));
     return {prepared, cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
         const CoefficientRequest request = coefficient_request(prepared->result.route, prepared->result.plan);
         auto coefficients = cached<Coefficients>("coefficients:" + digest(codec::encode(request)), "coefficient",
@@ -442,8 +436,8 @@ std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::
     }
     const Objective objective = given_objective.value_or(scene_.objective);
     const auto cut = walk_off_tick(*program);
-    const std::string key = "screen:" + analysis->key + ":" + digest(to_value(objective)) + ":" +
-                            (cut ? std::to_string(*cut) : std::string("null"));
+    const std::string key =
+        "screen:" + digest(array({text(analysis->key), to_value(objective), codec::encode(cut)}));
     const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
     // The disk relaxation's proof when the screen with `rows` is infeasible; `checked` tells whether it ran.
     auto relax = [&](const std::vector<ConstraintRow>& rows, bool* checked = nullptr) -> std::optional<ProgramProof> {

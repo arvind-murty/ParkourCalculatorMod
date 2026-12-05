@@ -79,7 +79,7 @@ struct FrontierExclusion {
     std::int64_t ticks = 0;
     std::optional<ExclusionScope> scope;
     ScreenProof proof;
-    std::optional<std::optional<std::string>> node;
+    std::optional<std::string> node;
 };
 
 // One checked proposal's frontier exclusions and screen and policy counts.

@@ -1494,7 +1494,7 @@ Ending DfsSearch::run() {
         return nullptr;
     };
     const auto refinement_session_differs = [&](const Record& r) {
-        return !r.refinement_session || !*r.refinement_session || **r.refinement_session != state_.session;
+        return r.refinement_session != state_.session;
     };
     try {
         while (!state_.stack.empty() || !resumable_ids.empty() || !state_.goal_queue.empty()) {

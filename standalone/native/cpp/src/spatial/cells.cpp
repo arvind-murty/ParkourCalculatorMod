@@ -270,7 +270,8 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
                             fail("Support refinement exceeded max_cells; geometry was not truncated");
                     }
             for (const auto& box : pieces) {
-                auto found = std::find_if(refined.begin(), refined.end(), [&](const auto& e) { return e.first == box; });
+                auto found =
+                    std::find_if(refined.begin(), refined.end(), [&](const auto& e) { return e.first == box; });
                 if (found == refined.end()) {
                     refined.push_back({box, {static_cast<std::int64_t>(c)}});
                 } else {
@@ -278,7 +279,8 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
                 }
             }
         }
-        std::stable_sort(refined.begin(), refined.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        std::stable_sort(refined.begin(), refined.end(),
+                         [](const auto& a, const auto& b) { return a.first < b.first; });
         cells.clear();
         parents.clear();
         for (auto& [box, owners_of] : refined) {

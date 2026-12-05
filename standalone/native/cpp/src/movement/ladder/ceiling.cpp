@@ -57,7 +57,7 @@ std::pair<std::vector<ContactEvent>, std::vector<MovementUnit>> own_ceiling_cont
         contact.effect = ContactEffect::ladder_ceiling;
         contact.owner_type = MovementType::ladder_climb;
         contact.successor_type = MovementType::ladder_climb;
-        const std::optional<std::string> region = unit.region ? *unit.region : std::nullopt;
+        const std::optional<std::string>& region = unit.region;
         contact.owner_region = region;
         MovementUnit effect;
         effect.type = MovementType::ladder_ceiling;
@@ -68,7 +68,7 @@ std::pair<std::vector<ContactEvent>, std::vector<MovementUnit>> own_ceiling_cont
         effect.anchors = Anchors{{"hit", tick + 1}, {"nextClimb", tick + 1}};
         effect.plane = required(contact.plane, "plane");
         effect.boxes = required(contact.boxes, "boxes");
-        effect.surface = contact.surface.value_or(std::optional<std::string>{});
+        effect.surface = contact.surface;
         effect.regions = required(contact.regions, "regions");
         if (region) effect.region = std::optional<std::string>{region};
         if (!unit.effects) unit.effects.emplace();

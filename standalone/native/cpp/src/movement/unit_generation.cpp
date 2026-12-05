@@ -271,7 +271,7 @@ std::optional<UnitVariant> UnitPrograms::next() {
         const std::set<std::int64_t> primary(choice->primary_hit_inputs.begin(), choice->primary_hit_inputs.end());
         std::vector<bool> hit;
         for (std::int64_t t = 0; t < s.n; ++t) hit.push_back(primary.count(t) > 0);
-        const std::optional<ClimbWindow> window = choice->climb_window.value_or(std::optional<ClimbWindow>{});
+        const std::optional<ClimbWindow> window = choice->climb_window;
         std::vector<std::int64_t> stops;
         if (window)
             for (std::int64_t t = (*window)[0]; t < (*window)[1]; ++t)

@@ -116,8 +116,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             if (forward) out.side_outcome = saved->side_outcome.value();
             return out;
         }
-        if (saved->repair_state && *saved->repair_state) {
-            program.repair_state = **saved->repair_state;
+        if (saved->repair_state) {
+            program.repair_state = *saved->repair_state;
             hooks.assign(program.repair_state);
         }
     }

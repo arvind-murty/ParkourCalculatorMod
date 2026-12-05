@@ -74,7 +74,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<RouteBest> guidance_witness;
     std::optional<TransferStructure> transfer_structure;
     std::optional<OrderedMap<TransferStructure>> earlier_transfers;  // the group's other pairs
-    std::optional<std::optional<std::int64_t>> refinement_session;
+    std::optional<std::int64_t> refinement_session;
     std::optional<ExclusionProof> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
     std::optional<std::string> variant_of;
     std::optional<std::int64_t> restored_fallbacks;

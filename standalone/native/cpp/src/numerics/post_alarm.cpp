@@ -353,7 +353,7 @@ private:
 
 // The best accepted candidate if any, and the termination.
 std::pair<std::optional<Candidate>, NumericalTermination> Pipeline::answer() {
-    const std::pair<double, Controls> alarmed_point{relaxed_.objective.value().value(),
+    const std::pair<double, Controls> alarmed_point{relaxed_.objective.value(),
                                                     controls_of(relaxed_candidate_.controls.value())};
     Node plain = node(exact_, {}, std::nullopt, alarmed_point);
     if (!plain.feasible) return {std::nullopt, NumericalTermination::post_alarm_none};

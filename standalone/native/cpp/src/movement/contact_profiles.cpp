@@ -242,7 +242,7 @@ ContactCombinations::ContactCombinations(const std::vector<ContactEvent>& opport
     std::set<OpportunityKey> seen;
     for (const ContactEvent& e : opportunities) {
         if (seen.emplace(e.leg.value(), e.offset, e.axis, e.plane.value(), e.direction,
-                         e.role.value_or(ContactRole::contact), e.surface.value_or(std::optional<std::string>{}),
+                         e.role.value_or(ContactRole::contact), e.surface,
                          e.regions.value(), e.boxes.value())
                 .second)
             s.pool.push_back(e);
@@ -331,7 +331,7 @@ ContactProfiles generate_contact_profiles(double source_top, const std::optional
         std::vector<ChosenKey> key;
         for (const ContactEvent& e : *chosen)
             key.emplace_back(e.offset, e.axis, e.direction, e.plane.value(),
-                             e.surface.value_or(std::optional<std::string>{}), e.regions.value());
+                             e.surface, e.regions.value());
         if (seen.insert(std::move(key)).second) out.profiles.push_back(std::move(*profile));
     }
     return out;

@@ -78,9 +78,9 @@ std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std
             if (hits[i] != hits[0] + static_cast<std::int64_t>(i))
                 fail("A ladder interaction cannot resume climbing after falling");
         std::int64_t first = hits.front(), end = hits.back() + 1;
-        if (schedule.climb_window && *schedule.climb_window) {
-            first = (**schedule.climb_window)[0];
-            end = (**schedule.climb_window)[1];
+        if (schedule.climb_window) {
+            first = (*schedule.climb_window)[0];
+            end = (*schedule.climb_window)[1];
         }
         first = std::min(first, hits.front());
         end = std::max(end, hits.back() + 1);

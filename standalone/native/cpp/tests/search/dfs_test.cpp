@@ -1859,7 +1859,7 @@ TEST(AnchorDFSTests, ARejectedFinishFallsBackToTheFramesNextOne) {
     EXPECT_EQ(1, r.counts("frameEndRejections"));
     Array restored;
     for (const Value& tr : r.transitions("restore_run")) restored.push_back(key(tr, "recovery"));
-    EXPECT_TRUE(json_eq(json(R"([{"reason": "frame_best_failed", "frameBestTick": null}])"), array(restored)));
+    EXPECT_TRUE(json_eq(json(R"([{"reason": "frame_best_failed"}])"), array(restored)));
 }
 
 // frameEndRejections == 2 becomes the number of finish frame ends (the scored finish and its reserve, at least two).

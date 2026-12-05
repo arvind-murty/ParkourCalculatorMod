@@ -57,9 +57,9 @@ struct DiskRecord {
     std::int64_t iterations = 0;
     bool cached = false;
     std::optional<double> peak_relative_deficit;
-    std::optional<std::optional<std::int64_t>> peak_tick;
+    std::optional<std::int64_t> peak_tick;
     std::optional<std::vector<std::int64_t>> alarm_ticks;
-    std::optional<std::optional<double>> objective;
+    std::optional<double> objective;
 };
 
 // An alarmed relaxed point's confirmation: the point's peak deficit and its tick, its disk objective against the
@@ -74,9 +74,9 @@ struct Confirmation {
     bool material = false;
     std::optional<PostAlarmMethod> method;
     std::optional<std::int64_t> push_steps, probes;
-    std::optional<std::optional<std::int64_t>> reversal_tick;
+    std::optional<std::int64_t> reversal_tick;
     std::optional<std::int64_t> raced;
-    std::optional<std::optional<QuadrantVerdict>> quadrant;
+    std::optional<QuadrantVerdict> quadrant;
     std::optional<std::int64_t> ipopt_calls, clarabel_solves;
 };
 
