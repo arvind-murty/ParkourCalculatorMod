@@ -121,7 +121,7 @@ enum class AttemptStatus { feasible, unknown, blocked, error, cancelled };
 // One numerical call of a route search probe: the request it sent and what the solve returned.
 struct NumericalDiagnostic {
     NumericalStatus status = NumericalStatus::unknown;
-    std::string termination;
+    NumericalTermination termination = NumericalTermination::worker_finished;
     Num elapsed_seconds;
     Nullable<std::string> error;
     std::string problem_hash;

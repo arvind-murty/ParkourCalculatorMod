@@ -172,7 +172,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
     Nullable<std::string> worker_status;
     std::optional<std::string> error;
     std::int64_t rejected = 0;
-    std::string termination = "worker_finished";
+    NumericalTermination termination = NumericalTermination::worker_finished;
     bool cancelled = false, launched = false;
 
     auto accept = [&](const Candidate& candidate) {
@@ -215,9 +215,9 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
     try {
         if (is_cancelled()) {
             cancelled = true;
-            termination = "cancelled";
+            termination = NumericalTermination::cancelled;
         } else if (best && stop) {
-            termination = "first_feasible";
+            termination = NumericalTermination::first_feasible;
         } else {
             worker = spawn(worker_path);
             launched = true;
@@ -309,19 +309,19 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
             while (worker.poll() || output_alive || !messages.empty()) {
                 if (is_cancelled()) {
                     cancelled = true;
-                    termination = "cancelled";
+                    termination = NumericalTermination::cancelled;
                     break;
                 }
                 const double remaining = deadline - seconds_now();
                 if (remaining <= 0) {
-                    termination = "time_limit";
+                    termination = NumericalTermination::time_limit;
                     break;
                 }
                 std::pair<std::string, std::string> received;
                 if (!messages.get(std::min(0.025, remaining), received)) continue;
                 if (received.first == "io_error") {
                     error = received.second;
-                    termination = "worker_error";
+                    termination = NumericalTermination::worker_error;
                     break;
                 }
                 std::string invalid;
@@ -350,7 +350,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                         }
                         accept(candidate);
                         if (stop) {
-                            termination = "first_feasible";
+                            termination = NumericalTermination::first_feasible;
                             break;
                         }
                     } else if (kind == "phase") {
@@ -368,7 +368,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                         error = std::holds_alternative<std::string>(text_value->data)
                                     ? as_text(*text_value)
                                     : dumps(*text_value, false, false);
-                        termination = "worker_error";
+                        termination = NumericalTermination::worker_error;
                         break;
                     } else {
                         throw std::invalid_argument("Unknown worker response type");
@@ -378,20 +378,20 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                 }
                 if (!invalid.empty()) {
                     error = "Invalid worker response: " + invalid;
-                    termination = "protocol_error";
+                    termination = NumericalTermination::protocol_error;
                     break;
                 }
             }
             const double until = seconds_now() + 0.1;  // wait up to 0.1 s for the stderr reader
             while (errors_alive && seconds_now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            if (!worker.poll() && worker.returncode != 0 && termination == "worker_finished") {
+            if (!worker.poll() && worker.returncode != 0 && termination == NumericalTermination::worker_finished) {
                 error = "Worker exited with code " + std::to_string(worker.returncode);
-                termination = "worker_error";
+                termination = NumericalTermination::worker_error;
             }
         }
     } catch (const std::runtime_error& failure) {  // the worker did not start
         error = failure.what();
-        termination = "runtime_error";
+        termination = NumericalTermination::runtime_error;
     } catch (...) {
         finish();
         throw;

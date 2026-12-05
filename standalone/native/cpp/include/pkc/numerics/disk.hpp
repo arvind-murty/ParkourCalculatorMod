@@ -208,7 +208,7 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
 
 // The numerical result of an answer Clarabel decided; `started` is seconds_now()'s clock.
 NumericalResult decided_result(const Problem& problem, double started, NumericalStatus status,
-                               const std::optional<Candidate>& candidate, const std::string& termination,
+                               const std::optional<Candidate>& candidate, NumericalTermination termination,
                                const std::optional<std::string>& solver_status,
                                const std::optional<DiskRecord>& relaxed);
 double seconds_now();  // a monotonic clock

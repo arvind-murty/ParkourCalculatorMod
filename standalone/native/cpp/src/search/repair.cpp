@@ -1490,18 +1490,18 @@ SolveResult RepairLoop::run() {
             bool oracle_completed = o_.oracle_rejection && !diagnostics.empty();
             for (const NumericalDiagnostic* g : diagnostics) {
                 if (!oracle_completed) break;
-                const std::string& t = g->termination;
+                const NumericalTermination t = g->termination;
                 const std::optional<std::string>& w = g->worker_status.value;
                 auto in = [&](std::initializer_list<const char*> names) {
                     return w && std::any_of(names.begin(), names.end(), [&](const char* n) { return *w == n; });
                 };
                 oracle_completed =
                     g->status == NumericalStatus::unknown &&
-                    ((t == "worker_finished" &&
+                    ((t == NumericalTermination::worker_finished &&
                       in({"Infeasible_Problem_Detected", "Search_Direction_Becomes_Too_Small", "Restoration_Failed",
                           "Solve_Succeeded", "Solved_To_Acceptable_Level"})) ||
                      // Every unsolved or validator-rejected disk result is an infeasible verdict (numerics/disk).
-                     t == "disk_finished" || t == "disk_rejected");
+                     t == NumericalTermination::disk_finished || t == NumericalTermination::disk_rejected);
             }
             completion.oracle_rejected = oracle_completed;
             completion.proven = proven;

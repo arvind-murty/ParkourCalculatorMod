@@ -105,7 +105,7 @@ NumericalResult ipopt(const Problem& p, double seconds, bool stop_on_feasible,
 NumericalResult unfinished(const char* worker_status) {
     NumericalResult result;
     result.status = NumericalStatus::unknown;
-    result.termination = "worker_finished";
+    result.termination = NumericalTermination::worker_finished;
     result.worker_launched = true;
     result.worker_status.value = worker_status;
     return result;

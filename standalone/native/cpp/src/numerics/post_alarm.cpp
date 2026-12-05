@@ -6,6 +6,7 @@
 #include <optional>
 #include <queue>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <tuple>
 
@@ -30,12 +31,19 @@ const int RACE_STEPS = 5, RACE_FINISH_CAP = 30;
 const double SHORT = 1e-3;  // a tick this short is a reversal candidate whatever its kind
 const int DECAY_CAP = 30;
 
-std::string termination_for(PostAlarmMethod method) {
-    return "post_alarm_" + std::string(codec::enum_name(method));  // TERMINATIONS
+// The termination of an answer found by `method`; only push, probe, race and decay answer.
+NumericalTermination termination_for(PostAlarmMethod method) {
+    switch (method) {
+    case PostAlarmMethod::push: return NumericalTermination::post_alarm_push;
+    case PostAlarmMethod::probe: return NumericalTermination::post_alarm_probe;
+    case PostAlarmMethod::race: return NumericalTermination::post_alarm_race;
+    case PostAlarmMethod::decay: return NumericalTermination::post_alarm_decay;
+    default: throw std::logic_error("A post-alarm answer without an answering method");
+    }
 }
 
 struct Stop {  // Deadline passed or caller cancelled
-    std::string reason;
+    NumericalTermination reason;  // time_limit or cancelled
 };
 
 DiskSpec without_objective(DiskSpec content) {
@@ -87,7 +95,7 @@ public:
         for (Num& m : exact_.magnitude) m = flt(m.value - kDiskAllowance);
     }
 
-    std::pair<std::optional<Candidate>, std::string> answer();
+    std::pair<std::optional<Candidate>, NumericalTermination> answer();
 
     double started;
     int sense;
@@ -103,13 +111,13 @@ private:
     bool step_deadline() const { return services_.deadline_at && services_.deadline_at(step_); }
 
     void check() const {
-        if (services_.cancelled && services_.cancelled()) throw Stop{"cancelled"};
-        if (seconds_now() >= deadline_ || step_deadline()) throw Stop{"time_limit"};
+        if (services_.cancelled && services_.cancelled()) throw Stop{NumericalTermination::cancelled};
+        if (seconds_now() >= deadline_ || step_deadline()) throw Stop{NumericalTermination::time_limit};
     }
 
     void enter(const char* step) {
         step_ = step;
-        if (step_deadline()) throw Stop{"time_limit"};
+        if (step_deadline()) throw Stop{NumericalTermination::time_limit};
     }
 
     std::pair<DiskDecision, std::shared_ptr<DiskProblem>> decide(const DiskSpec& content,
@@ -344,11 +352,11 @@ private:
 };
 
 // The best accepted candidate if any, and the termination.
-std::pair<std::optional<Candidate>, std::string> Pipeline::answer() {
+std::pair<std::optional<Candidate>, NumericalTermination> Pipeline::answer() {
     const std::pair<double, Controls> alarmed_point{relaxed_.objective.value().value.value().value,
                                                     controls_of(relaxed_candidate_.controls.value())};
     Node plain = node(exact_, {}, std::nullopt, alarmed_point);
-    if (!plain.feasible) return {std::nullopt, "post_alarm_none"};
+    if (!plain.feasible) return {std::nullopt, NumericalTermination::post_alarm_none};
     Controls start = plain.central;
     if (problem_.warm_yaw && !problem_.warm_yaw->empty()) {
         // A child starts its shared prefix from the parent's answer at full strength.
@@ -372,7 +380,7 @@ std::pair<std::optional<Candidate>, std::string> Pipeline::answer() {
     quadrant_verdict = quadrant();
     if (*quadrant_verdict == QuadrantVerdict::infeasible) {
         method = PostAlarmMethod::quadrant;
-        return {std::nullopt, "quadrant_infeasible"};
+        return {std::nullopt, NumericalTermination::quadrant_infeasible};
     }
     if (const std::optional<Candidate> raced_answer = race(plain)) {
         // The race answer is held below its cut node's bound; the probes are not.
@@ -386,7 +394,7 @@ std::pair<std::optional<Candidate>, std::string> Pipeline::answer() {
         method = PostAlarmMethod::decay;
         return {pushed.best, termination_for(PostAlarmMethod::decay)};
     }
-    return {std::nullopt, "post_alarm_none"};
+    return {std::nullopt, NumericalTermination::post_alarm_none};
 }
 
 }  // namespace
@@ -395,12 +403,12 @@ NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_
                                double seconds, const RelaxedServices& services) {
     Pipeline pipeline(problem, relaxed_candidate, relaxed, seconds, services);
     std::optional<Candidate> found;
-    std::string termination;
+    NumericalTermination termination = NumericalTermination::post_alarm_none;
     bool cancelled = false;
     try {
         std::tie(found, termination) = pipeline.answer();
     } catch (const Stop& stop) {
-        cancelled = stop.reason == "cancelled";
+        cancelled = stop.reason == NumericalTermination::cancelled;
         found = pipeline.best;
         termination = found ? termination_for(pipeline.method) : stop.reason;
     }

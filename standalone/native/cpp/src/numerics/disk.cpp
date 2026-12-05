@@ -519,7 +519,7 @@ std::optional<DiskScreen> disk_screen(const Problem& problem, const std::vector<
 }
 
 NumericalResult decided_result(const Problem& problem, double started, NumericalStatus status,
-                               const std::optional<Candidate>& candidate, const std::string& termination,
+                               const std::optional<Candidate>& candidate, NumericalTermination termination,
                                const std::optional<std::string>& solver_status,
                                const std::optional<DiskRecord>& relaxed) {
     NumericalResult result;
@@ -560,8 +560,8 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
         } else {
             result = post_alarm_run(problem, relaxed_candidate, relaxed, seconds, services);
             // Decided: an answer, a sector certificate, or no answer after every step; a deadline is not.
-            if (feasible(result) || result.termination == "quadrant_infeasible" ||
-                result.termination == "post_alarm_none")
+            if (feasible(result) || result.termination == NumericalTermination::quadrant_infeasible ||
+                result.termination == NumericalTermination::post_alarm_none)
                 services.remember("confirmation", key, result);
         }
         if (feasible(result) && on_incumbent) on_incumbent(*result.candidate.value);
@@ -578,7 +578,8 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
         seeded.yaw = ipopt_seed(relaxed_candidate.yaw);
         result = services.full(seeded, seconds, false, {});
         if (result.status == NumericalStatus::feasible ||
-            (result.status == NumericalStatus::unknown && result.termination == "worker_finished"))
+            (result.status == NumericalStatus::unknown &&
+             result.termination == NumericalTermination::worker_finished))
             services.remember("confirmation", key, result);
     }
     Confirmation confirmation;
@@ -609,7 +610,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
                               double started, double seconds, const RelaxedServices& services) {
     FrameEndRecord record;
     std::optional<Candidate> answer;
-    std::string termination = "disk_finished";
+    NumericalTermination termination = NumericalTermination::disk_finished;
     const Controls controls = controls_of(relaxed_point.controls.value());
     if (disk_deficits(problem, controls).peak < kPostAlarmFull) {
         Candidate checked = validate(problem, post_alarm_facings(problem, controls));
@@ -620,7 +621,8 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
                                                 std::max(.001, started + seconds - seconds_now()), services);
         record.method = pushed.confirmation->method.value();
         record.clarabel_solves = pushed.confirmation->clarabel_solves.value();
-        if (pushed.status == NumericalStatus::cancelled || pushed.termination == "quadrant_infeasible") {
+        if (pushed.status == NumericalStatus::cancelled ||
+            pushed.termination == NumericalTermination::quadrant_infeasible) {
             pushed.frame_end = std::move(record);
             return pushed;
         }
@@ -667,7 +669,8 @@ NumericalResult frame_end(const Problem& problem, const Candidate& relaxed_candi
         result.frame_end->clarabel_solves = 0;
     } else {
         result = full_strength(problem, relaxed_candidate, relaxed, started, seconds, services);
-        if (feasible(result) || result.termination == "quadrant_infeasible" || result.termination == "worker_finished")
+        if (feasible(result) || result.termination == NumericalTermination::quadrant_infeasible ||
+            result.termination == NumericalTermination::worker_finished)
             services.remember("frameEnd", key, result);
     }
     if (feasible(result) && on_incumbent) on_incumbent(*result.candidate.value);
@@ -689,8 +692,8 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     if (!content) return full("unsupported");
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())
-        return decided_result(problem, started, NumericalStatus::cancelled, std::nullopt, "cancelled", std::nullopt,
-                              std::nullopt);
+        return decided_result(problem, started, NumericalStatus::cancelled, std::nullopt,
+                              NumericalTermination::cancelled, std::nullopt, std::nullopt);
     const DiskDecision solved = services.candidate_solve
                                     ? services.candidate_solve(*content, seconds)
                                     : disk_cached_solve(*content, seconds, "candidate", services.limits);
@@ -701,13 +704,13 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     relaxed.cached = solved.cached.value();
     const std::string& solver_status = solved.status;
     if (solved.outcome == DiskOutcome::infeasible)
-        return decided_result(problem, started, NumericalStatus::unknown, std::nullopt, "disk_finished", solver_status,
-                              relaxed);
+        return decided_result(problem, started, NumericalStatus::unknown, std::nullopt,
+                              NumericalTermination::disk_finished, solver_status, relaxed);
     Candidate candidate = validate_controls(problem, solved.controls.value.value());
     // The replay only fails a solved point by numerical error; it is not worth an IPOPT call (user, 2026-11-23).
     if (!candidate.feasible)
-        return decided_result(problem, started, NumericalStatus::unknown, std::nullopt, "disk_rejected", solver_status,
-                              relaxed);
+        return decided_result(problem, started, NumericalStatus::unknown, std::nullopt,
+                              NumericalTermination::disk_rejected, solver_status, relaxed);
     const DiskDeficits deficits = disk_deficits(problem, controls_of(solved.controls.value.value()));
     relaxed.peak_relative_deficit = flt(deficits.peak);
     relaxed.peak_tick = {deficits.tick};
@@ -719,8 +722,8 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     if (mode == DispatchMode::confirmed && !relaxed.alarm_ticks->empty() && !stop_on_feasible)
         return confirm(problem, candidate, relaxed, seconds, on_incumbent, services);
     if (on_incumbent) on_incumbent(candidate);
-    return decided_result(problem, started, NumericalStatus::feasible, candidate, "disk_finished", solver_status,
-                          relaxed);
+    return decided_result(problem, started, NumericalStatus::feasible, candidate, NumericalTermination::disk_finished,
+                          solver_status, relaxed);
 }
 
 }  // namespace pkc

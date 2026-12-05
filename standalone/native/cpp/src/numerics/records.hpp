@@ -65,6 +65,26 @@ struct EnumNames<QuadrantVerdict> {
 };
 
 template <>
+struct EnumNames<NumericalTermination> {
+    inline static constexpr std::array<std::pair<NumericalTermination, std::string_view>, 15> values{{
+        {NumericalTermination::cancelled, "cancelled"},
+        {NumericalTermination::disk_finished, "disk_finished"},
+        {NumericalTermination::disk_rejected, "disk_rejected"},
+        {NumericalTermination::first_feasible, "first_feasible"},
+        {NumericalTermination::post_alarm_decay, "post_alarm_decay"},
+        {NumericalTermination::post_alarm_none, "post_alarm_none"},
+        {NumericalTermination::post_alarm_probe, "post_alarm_probe"},
+        {NumericalTermination::post_alarm_push, "post_alarm_push"},
+        {NumericalTermination::post_alarm_race, "post_alarm_race"},
+        {NumericalTermination::protocol_error, "protocol_error"},
+        {NumericalTermination::quadrant_infeasible, "quadrant_infeasible"},
+        {NumericalTermination::runtime_error, "runtime_error"},
+        {NumericalTermination::time_limit, "time_limit"},
+        {NumericalTermination::worker_error, "worker_error"},
+        {NumericalTermination::worker_finished, "worker_finished"}}};
+};
+
+template <>
 struct EnumNames<NumericalStatus> {
     inline static constexpr std::array<std::pair<NumericalStatus, std::string_view>, 4> values{{
         {NumericalStatus::feasible, "feasible"},

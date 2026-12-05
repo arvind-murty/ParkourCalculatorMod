@@ -18,6 +18,25 @@ enum class DiskOutcome { feasible, limit, infeasible };
 enum class PostAlarmMethod { none, direct, push, probe, quadrant, race, decay };
 enum class QuadrantVerdict { open, infeasible };
 enum class NumericalStatus { feasible, unknown, error, cancelled };
+// How a numerical solve ended: the IPOPT worker's run (worker_*, first_feasible, time_limit, the transport errors), the
+// relaxed disk's verdict (disk_*) or the post-alarm pipeline's answer (post_alarm_*, quadrant_infeasible).
+enum class NumericalTermination {
+    cancelled,
+    disk_finished,
+    disk_rejected,
+    first_feasible,
+    post_alarm_decay,
+    post_alarm_none,
+    post_alarm_probe,
+    post_alarm_push,
+    post_alarm_race,
+    protocol_error,
+    quadrant_infeasible,
+    runtime_error,
+    time_limit,
+    worker_error,
+    worker_finished
+};
 
 // The relaxed dispatch's disk record: the candidate solve's verdict and, for a replayed point, its peak relative
 // deficit, the tick at the peak, the alarmed ticks and the disk objective.
@@ -112,7 +131,7 @@ struct NumericalResult {
     Num elapsed_seconds;
     Nullable<Num> first_feasible_seconds;
     ProblemSummary problem;
-    std::string termination;
+    NumericalTermination termination = NumericalTermination::worker_finished;
     Nullable<std::string> worker_status;
     bool worker_launched = false;
     Nullable<std::string> error;
