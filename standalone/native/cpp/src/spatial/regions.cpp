@@ -52,7 +52,7 @@ std::vector<NumBox> canonical_cover(const std::vector<NumBox>& input) {
         std::vector<Interval> intervals;
         for (const auto& b : areas)
             if (b[0] <= x && xx <= b[3]) intervals.push_back({b[2], b[5]});
-        std::stable_sort(intervals.begin(), intervals.end(), value_less<2>);
+        std::stable_sort(intervals.begin(), intervals.end());
         std::vector<Interval> merged;
         for (const auto& [lo, hi] : intervals) {
             if (!merged.empty() && lo <= merged.back()[1]) {

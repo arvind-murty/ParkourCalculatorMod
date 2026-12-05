@@ -1,4 +1,4 @@
-// Equivalent numerical rows. Group keys compare numbers by value (1 == 1.0), in first-seen order.
+// Equivalent numerical rows, grouped in first-seen order.
 #include "pkc/numerics/constraints.hpp"
 
 #include <optional>

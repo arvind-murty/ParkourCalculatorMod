@@ -171,7 +171,7 @@ std::vector<Rect> free_rectangles(const std::vector<NumBox>& boxes) {
             std::vector<std::array<double, 2>> spans;
             for (const auto& b : boxes)
                 if (b[0] < xb && xa < b[3]) spans.push_back({b[2], b[5]});
-            std::stable_sort(spans.begin(), spans.end(), value_less<2>);
+            std::stable_sort(spans.begin(), spans.end());
             double start = -INFINITY;
             std::vector<std::array<double, 2>> free;
             for (const auto& [lo, hi] : spans) {

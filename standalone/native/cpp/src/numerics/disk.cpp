@@ -318,8 +318,7 @@ std::optional<DiskSpec> spec(const Model& model, const NumericalObjective* own,
     if (model.inertia_pattern) return std::nullopt;
     const std::int64_t n = model.ticks;
     auto in_range = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t <= n; };
-    // (mode, state, t2, op, cmp, rhs) to the first row's rhs: sorted, and a row equal to an earlier one (1 == 1.0) is
-    // dropped.
+    // (mode, state, t2, op, cmp, rhs) to the first row's rhs: sorted, and a row equal to an earlier one is dropped.
     using Key = std::tuple<ConstraintMode, std::int64_t, std::optional<std::int64_t>, RowOperation, Comparison, double>;
     std::map<Key, double> rows;
     auto collect = [&](const std::vector<ConstraintRow>& source) -> bool {
@@ -462,7 +461,7 @@ std::pair<DiskDecision, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec
 DiskDecision disk_cached_solve(const DiskSpec& content, double seconds, const std::string& kind,
                                const DiskLimits& limits) {
     DecidedCache& cache = decided();
-    const std::string encoded = dumps(codec::encode(content), true, false);
+    const std::string encoded = digest(codec::encode(content));
     OrderedMap<std::int64_t>& stats = cache.stats[kind];
     if (auto hit = cache.index.find(encoded); hit != cache.index.end()) {
         ++stats["cacheHits"];

@@ -86,12 +86,11 @@ RepairContext repair_context(const Route& route, const std::vector<LegProfile>& 
     return out;
 }
 
-// Resume equality treats numeric storage tags alike; row-subset keys below intentionally retain them.
+// Resume equality: the record's digest with -0.0 written as 0.0, so equal values match.
 template <class T>
 std::string comparison_key(const T& record) {
     const auto normalize = [](const auto& self, const Value& v) -> Value {
-        double number;
-        if (numeric(v, number)) return real(number == 0. ? 0. : number);
+        if (const auto* d = std::get_if<double>(&v.data)) return real(*d == 0. ? 0. : *d);
         if (is_list(v)) {
             Array out;
             for (const Value& item : items(v)) out.push_back(self(self, item));
@@ -107,17 +106,18 @@ std::string comparison_key(const T& record) {
     return digest(normalize(normalize, codec::encode(record)));
 }
 
-std::set<std::string> row_keys(const std::vector<ConstraintRow>& rows) {
-    std::set<std::string> out;
+// The rows without probes, names dropped.
+std::set<ConstraintRow> row_keys(const std::vector<ConstraintRow>& rows) {
+    std::set<ConstraintRow> out;
     for (ConstraintRow row : rows) {
         if (probe_row(row)) continue;
         row.name.reset();
-        out.insert(dumps(codec::encode(row), true, false));
+        out.insert(std::move(row));
     }
     return out;
 }
 
-bool subset(const std::set<std::string>& a, const std::set<std::string>& b) {
+bool subset(const std::set<ConstraintRow>& a, const std::set<ConstraintRow>& b) {
     return std::includes(b.begin(), b.end(), a.begin(), a.end());
 }
 

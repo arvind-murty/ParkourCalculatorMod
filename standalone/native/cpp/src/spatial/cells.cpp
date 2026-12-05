@@ -88,7 +88,7 @@ std::vector<NumBox> merge_boxes(const std::vector<NumBox>& boxes) {
                 int k = 0;
                 for (int i = 0; i < 6; ++i)
                     if (i != axis && i != axis + 3) key[k++] = b[i];
-                auto found = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return value_equal(g.first, key); });
+                auto found = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return g.first == key; });
                 if (found == groups.end()) {
                     groups.push_back({key, {b}});
                 } else {
@@ -208,7 +208,7 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
     for (const auto& b : strata) {
         const bool inside = std::any_of(volumes.begin(), volumes.end(), [&](const NumBox& v) {
             auto o = intersection(b, v);
-            return o && value_equal(*o, b);
+            return o && *o == b;
         });
         std::array<double, 3> extents{b[3] - b[0], b[4] - b[1], b[5] - b[2]};
         std::sort(extents.begin(), extents.end());
@@ -236,14 +236,14 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
                 by_owner.push_back({key, {}});
                 found = by_owner.end() - 1;
             }
-            if (std::none_of(found->second.begin(), found->second.end(), [&](const NumBox& b) { return value_equal(b, patch.bounds); }))
+            if (std::find(found->second.begin(), found->second.end(), patch.bounds) == found->second.end())
                 found->second.push_back(patch.bounds);
         }
         std::map<std::int64_t, std::vector<NumBox>> by_cell;
         for (const auto& [key, patches] : by_owner)
             for (const auto& b : canonical_cover(patches)) {
                 auto& set = by_cell[key.first];
-                if (std::none_of(set.begin(), set.end(), [&](const NumBox& x) { return value_equal(x, b); })) set.push_back(b);
+                if (std::find(set.begin(), set.end(), b) == set.end()) set.push_back(b);
             }
         std::vector<std::pair<NumBox, std::vector<std::int64_t>>> refined;
         for (std::size_t c = 0; c < cells.size(); ++c) {
@@ -270,7 +270,7 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
                             fail("Support refinement exceeded max_cells; geometry was not truncated");
                     }
             for (const auto& box : pieces) {
-                auto found = std::find_if(refined.begin(), refined.end(), [&](const auto& e) { return value_equal(e.first, box); });
+                auto found = std::find_if(refined.begin(), refined.end(), [&](const auto& e) { return e.first == box; });
                 if (found == refined.end()) {
                     refined.push_back({box, {static_cast<std::int64_t>(c)}});
                 } else {
@@ -278,7 +278,7 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
                 }
             }
         }
-        std::stable_sort(refined.begin(), refined.end(), [](const auto& a, const auto& b) { return value_less(a.first, b.first); });
+        std::stable_sort(refined.begin(), refined.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
         cells.clear();
         parents.clear();
         for (auto& [box, owners_of] : refined) {
