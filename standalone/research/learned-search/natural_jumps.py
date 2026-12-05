@@ -1,11 +1,12 @@
 """Natural jumps of the moves offered along the labelled runs' arrivals (`frame_facts natural`).
 
 python research/learned-search/natural_jumps.py collect LABEL_DIR OUT_DIR
-python research/learned-search/natural_jumps.py summarize LABEL_DIR OUT_DIR
+python research/learned-search/natural_jumps.py summarize LABEL_DIR OUT_DIR [contact]
 
 `collect` runs `frame_facts natural` on the report of every run unpacked in LABEL_DIR (`labels.py unpack`) and writes
 `OUT_DIR/<set>/<run>.jsonl`: per arrival and decision state, every move offered there with the search's screen
-reason and, for a jump, its natural jump toward the frame's anchor guide point.
+reason and, for a jump, its natural jump toward the frame's anchor guide point and (`contact`) toward the arrival's
+first contact guide point after the jump's landing. `summarize ... contact` scores the second.
 
 `summarize` reads the states of the arrivals on each run's route (`labels.used_records`). Offered jumps are the jump
 moves the search's screen passes. Where the arrival jumps, it ranks the taken jump against every other offered jump
@@ -49,7 +50,7 @@ def score(move, name):
     return -move['natural']['fit'] if name == 'fit' else move['natural'][name]
 
 
-def summarize(label_dir, out_dir):
+def summarize(label_dir, out_dir, target='natural'):
     totals = collections.Counter()
     for path in sorted((Path(label_dir) / 'runs').glob('*/*.json.gz')):
         facts = Path(out_dir) / path.parent.name / (path.name[:-len('.json.gz')] + '.jsonl')
@@ -63,6 +64,9 @@ def summarize(label_dir, out_dir):
         by_record = collections.defaultdict(list)
         for line in facts.read_text().splitlines():
             state = json.loads(line)
+            for move in state['moves']:
+                if move['natural'] is not None:
+                    move['natural'] = move[target]
             if state['record'] in route_ids and state['taken']:
                 by_record[state['record']].append(state)
         for states in by_record.values():

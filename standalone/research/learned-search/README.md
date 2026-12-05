@@ -151,7 +151,9 @@ airtime and, for a jump, its natural jump (`pkc/frame/natural_jump.hpp`): from t
 tick toward the frame's anchor guide point, under the move's own rows (its landing and contact regions, from the
 program's rows after the decision) and the per-tick coefficients of the gate's analysis of the move's program. The
 anchor guide point is what the search aims its node objective at before any move is chosen, so the target carries
-nothing of the choice. `natural_jumps.py collect LABEL_DIR OUT_DIR` runs it over every unpacked run; `summarize`
+nothing of the choice. Each jump also gets a second natural jump (`contact`) aimed at the arrival's first contact
+guide point (`pkc::frame::contact_guides` on the arrival's rebuilt route) after the jump's own landing, or the anchor
+guide point when the arrival has none after it. `natural_jumps.py collect LABEL_DIR OUT_DIR` runs it over every unpacked run; `summarize`
 ranks each route's taken jumps among the offered jumps the screen passes, by each score, and counts the run-tick
 states where an offered jump already fits ([results/natural-jumps.md](results/natural-jumps.md)).
 

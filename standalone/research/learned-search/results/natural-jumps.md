@@ -162,3 +162,29 @@ frame's anchor.
 - 73 are jumps onto a block the route leaves directly, on frames whose anchor is several blocks on, around a turn
   (p3a2 i36-oracle frame 0 heads for b7 around a U-turn; b3 -> b4 at tick 62 scores 0.38, then b4 -> b5, b5 -> b7
   score 1).
+
+## Rerun aimed at the route's contact guide points (2026-12-03)
+
+Source: `frame_facts natural` with a second natural jump per offered jump (`contact`), aimed at the arrival's first
+contact guide point after the jump's own landing (`contact_guides` on the arrival's rebuilt route; the anchor guide
+point when none follows), fit as in the section above. Outputs in `runs/learned-search/natural/contact/`
+(`summary-natural.txt`, `summary-contact.txt`, `low_fit.txt`); 467 runs, none unmatched, every arrival rebuilt.
+The guide points come from the route's own block sequence, so this tests the natural jump given the blocks, not the
+choice of blocks.
+
+| (4,008 taken jumps; 3,335 states with other offered jumps) | anchor guide point | contact guide point |
+| --- | --- | --- |
+| taken fit 1 | 2,604 | 2,697 |
+| taken fit 0.9 to 1 | 635 | 745 |
+| taken fit below 0.4 | 355 | 103 |
+| taken jump's fit best of the offered (ties count) | 3,208 | 3,287 |
+| other jumps whose fit beats the taken one | 135 | 49 |
+| taken jump lands nearest its target | 2,675 | 2,829 |
+| run ticks where the next route jump fits at least as well as every jump offered (of 4,102) | 3,695 | 4,023 |
+
+- 2,217 of the taken jumps are the last jump of their arrival, with no contact guide point after their landing in
+  that arrival, so they still aim at the anchor guide point; 1,767 aim at a landing edge, 24 at a ceiling.
+- Of the 103 below 0.4, 94 are hops back onto the launch block (turnarounds and run-ups, which need the momentum
+  point) and 9 jumps onto a block the route leaves next.
+- With the contact target, jumps at one state aim at different points (each at the point after its own landing), so
+  the distance row compares distances to different targets.

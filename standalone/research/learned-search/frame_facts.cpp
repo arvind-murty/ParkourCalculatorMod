@@ -405,8 +405,10 @@ int moves(const std::string& report_path, const std::string& out_path, const std
 // search's screen reason and, for a jump, its natural jump (frame/natural_jump.hpp) from the arrival's solved state at
 // that tick (the witness's position and velocity) toward the frame's anchor guide point, under the move's own rows
 // and per-tick coefficients from the gate's analysis of the move's program. The target is the anchor guide point,
-// which the search aims its node objective at before any move is chosen, so it carries nothing of the choice. One
-// JSON line per (arrival, state): frame, tick, record, target, start, taken (move indices) and moves.
+// which the search aims its node objective at before any move is chosen, so it carries nothing of the choice. Each
+// jump also has `contact`: the natural jump aimed at the arrival's first contact guide point after the jump's own
+// landing (the anchor guide point when none follows), with that target and its kind. One JSON line per (arrival,
+// state): frame, tick, record, target, start, taken (move indices) and moves.
 int natural(const std::string& report_path, const std::string& out_path) {
     const Value report = read_report(report_path);
     const Object& result = fields(at(fields(report), "result"));
@@ -424,7 +426,7 @@ int natural(const std::string& report_path, const std::string& out_path) {
                 record_programs.emplace(as_text(at(fields(record), "id")), program_from_value(*program));
     const Program initial = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
     std::ofstream out(out_path);
-    int states = 0, unmatched = 0, unanalyzed = 0;
+    int states = 0, unmatched = 0, unanalyzed = 0, unguided = 0;
     for (const Value& frame_value : frames) {
         const Object& frame = fields(frame_value);
         const Program* start = frame_start(frame, record_programs, initial);
@@ -439,6 +441,13 @@ int natural(const std::string& report_path, const std::string& out_path) {
             const std::set<std::string> arrival_rows = rows_of(arrival);
             const Object& witness = fields(at(fields(at(record, "witness")), "candidate"));
             const Array &positions = items(at(witness, "positions")), &velocities = items(at(witness, "velocity"));
+            // The arrival's own contact guide points (its block sequence), past the last one the anchor guide point.
+            const Value rebuilt_value = witness_problem(scene, at(record, "witness"));
+            const Object& rebuilt = fields(rebuilt_value);
+            const Value guides = is_null(at(rebuilt, "problem"))
+                                     ? kNull
+                                     : frame::contact_guides(scene, at(rebuilt, "route"), at(rebuilt, "plan"), target);
+            if (is_null(guides)) ++unguided;
             Program program = *start;
             while (program.profile.duration < arrival.profile.duration) {
                 const std::int64_t tick = program.profile.duration;
@@ -474,12 +483,33 @@ int natural(const std::string& report_path, const std::string& out_path) {
                                                        {"cmp", at(wall, "cmp")}, {"rhs", at(wall, "rhs")}}));
                                 names.push_back(get_or_null(wall, "name"));
                             }
-                            Object natural_jump = fields(frame::natural_jump(state_start, coefficients, target, array(std::move(rows))));
-                            natural_jump.erase(std::remove_if(natural_jump.begin(), natural_jump.end(),
-                                                              [](const auto& e) { return e.first == "positions"; }),
-                                               natural_jump.end());
+                            const Value jump_rows = array(std::move(rows));
+                            auto aimed = [&](const Value& at_point) {
+                                Object natural_jump = fields(frame::natural_jump(state_start, coefficients, at_point, jump_rows));
+                                natural_jump.erase(std::remove_if(natural_jump.begin(), natural_jump.end(),
+                                                                  [](const auto& e) { return e.first == "positions"; }),
+                                                   natural_jump.end());
+                                return natural_jump;
+                            };
+                            Object natural_jump = aimed(target);
                             natural_jump.emplace_back("rows", array(std::move(names)));
                             jump = object(std::move(natural_jump));
+                            // Toward the arrival's first contact guide point after this jump's own landing.
+                            if (!is_null(guides)) {
+                                const std::int64_t landing = child.profile.duration;
+                                const Value* point = &target;
+                                Value kind = text("beyond");
+                                for (const Value& g : items(guides))
+                                    if (as_int(at(fields(g), "tick")) > landing) {
+                                        point = &at(fields(g), "point");
+                                        kind = at(fields(g), "kind");
+                                        break;
+                                    }
+                                Object contact = aimed(*point);
+                                contact.emplace_back("target", *point);
+                                contact.emplace_back("targetKind", kind);
+                                move.emplace_back("contact", object(std::move(contact)));
+                            }
                         } else {
                             ++unanalyzed;
                         }
@@ -505,7 +535,8 @@ int natural(const std::string& report_path, const std::string& out_path) {
             }
         }
     }
-    std::cerr << states << " states, " << unmatched << " unmatched, " << unanalyzed << " jumps without an analysis\n";
+    std::cerr << states << " states, " << unmatched << " unmatched, " << unanalyzed << " jumps without an analysis, "
+              << unguided << " arrivals without contact guides\n";
     return 0;
 }
 
