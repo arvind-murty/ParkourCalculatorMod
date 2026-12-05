@@ -156,7 +156,11 @@ nothing of the choice. Each jump also gets a second natural jump (`contact`) aim
 stay (consecutive ticks on one surface) at or after the landing, so a jump never aims at the block it lands on, or
 the anchor guide point when none follows. The guides are the route's own on the chain of each FINAL record (the
 route's final arrivals, back frame by frame to the first), so a jump that ends its arrival still aims where the route
-goes next, and the arrival's own elsewhere. `natural_jumps.py collect LABEL_DIR OUT_DIR` runs it over every unpacked
+goes next, and the arrival's own elsewhere. On those chains `contact` also has `sweep` (`pkc::frame::sweep`, below),
+each turned heading checked as the search's repair checks a candidate (`check_geometry` on the record's witness up to
+the decision, then the turned jump): something it clips between the decision and its landing is in its way, with
+that solid's `cluster_corners` at the feet's height; a failure with nothing clipped (a landing off its block) or the
+landing move clipping a floor at the landing's height is only noted (`sceneReason`). `natural_jumps.py collect LABEL_DIR OUT_DIR` runs it over every unpacked
 run with its finals (`natural_jumps.py finals LABEL_FILE` prints them, `labels.final_records`); `summarize`
 ranks each route's taken jumps among the offered jumps the screen passes, by each score, and counts the run-tick
 states where an offered jump already fits ([results/natural-jumps.md](results/natural-jumps.md)).

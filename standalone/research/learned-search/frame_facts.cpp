@@ -27,6 +27,7 @@
 #include "pkc/frame/guide_points.hpp"
 #include "pkc/frame/moves.hpp"
 #include "pkc/frame/natural_jump.hpp"
+#include "pkc/frame/sweep.hpp"
 #include "pkc/io/store.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
@@ -37,6 +38,7 @@
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/application.hpp"
+#include "pkc/search/repair.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
@@ -427,8 +429,9 @@ const Object* next_contact(const Array& guides, std::int64_t landing) {
 // anchor guide point when none follows), with that target and its kind. The contact guide points are the arrival's
 // own, except on the chain of a final record (FINALS: the route's final arrivals, which the caller picks): the
 // records of that chain, frame by frame back to the first, all use the final's, so a jump that ends its arrival still
-// aims at where the route goes next. One JSON line per (arrival, state): frame, tick, record, target, start, taken
-// (move indices) and moves.
+// aims at where the route goes next. On those chains each `contact` also has `sweep`: its heading turned left and
+// right (frame/sweep.hpp), each heading checked against the scene. One JSON line per (arrival, state): frame, tick,
+// record, target, start, taken (move indices) and moves.
 int natural(const std::string& report_path, const std::string& out_path, const std::vector<std::string>& finals) {
     const Value report = read_report(report_path);
     const Object& result = fields(at(fields(report), "result"));
@@ -481,8 +484,11 @@ int natural(const std::string& report_path, const std::string& out_path, const s
             frame = frame_by_id.at(as_int(at(fields(parent), "frame")));
         }
     }
+    // The scene check of the search's repair (as replay_witness runs it), for the sweep.
+    Compiler compiler(false);
+    const SolveHooks hooks = compiler.hooks();
     std::ofstream out(out_path);
-    int states = 0, unmatched = 0, unanalyzed = 0, unguided = 0;
+    int states = 0, unmatched = 0, unanalyzed = 0, unguided = 0, swept = 0;
     for (const Value& frame_value : frames) {
         const Object& frame = fields(frame_value);
         const Program* start = frame_start(frame, record_programs, initial);
@@ -515,7 +521,7 @@ int natural(const std::string& report_path, const std::string& out_path, const s
                                 {"airtime", integer_value(child.profile.duration - tick)}};
                     Value jump = kNull;
                     if (child.profile.jump.at(static_cast<std::size_t>(tick))) {
-                        const auto analysis = gate.analysis(std::make_shared<const Program>(child));
+                        const auto [prepared, analysis] = gate.analyzed(std::make_shared<const Program>(child));
                         if (analysis) {
                             const Object& model = fields(analysis->model);
                             const Array &magnitude = items(at(model, "magnitude")), &friction = items(at(model, "friction"));
@@ -538,7 +544,9 @@ int natural(const std::string& report_path, const std::string& out_path, const s
                             auto aimed = [&](const Value& at_point) {
                                 Object natural_jump = fields(frame::natural_jump(state_start, coefficients, at_point, jump_rows));
                                 natural_jump.erase(std::remove_if(natural_jump.begin(), natural_jump.end(),
-                                                                  [](const auto& e) { return e.first == "positions"; }),
+                                                                  [](const auto& e) {
+                                                                      return e.first == "positions" || e.first == "velocities";
+                                                                  }),
                                                    natural_jump.end());
                                 return natural_jump;
                             };
@@ -553,6 +561,46 @@ int natural(const std::string& report_path, const std::string& out_path, const s
                                 Object contact = aimed(*point);
                                 contact.emplace_back("target", *point);
                                 contact.emplace_back("targetKind", kind);
+                                // On the route, its sweep (frame/sweep.hpp) against the scene: the record's witness
+                                // up to the decision, then the turned jump, checked as the search's repair checks a
+                                // candidate. Something the jump hits between the decision and its landing is in its
+                                // way; a failure without a hit (a landing off its block) is only noted.
+                                if (on_chain != chain_guides.end()) {
+                                    const Object& plan = fields(at(fields(prepared->result), "plan"));
+                                    const Object& vertical = fields(at(fields(prepared->result), "vertical"));
+                                    const Array& ys = items(at(vertical, "y"));
+                                    const std::int64_t landing = child.profile.duration;
+                                    auto hit = [&](const Value& turned) -> Value {
+                                        const Object& j = fields(turned);
+                                        const Array &jp = items(at(j, "positions")), &jv = items(at(j, "velocities"));
+                                        Array path(positions.begin(), positions.begin() + tick + 1),
+                                            speeds(velocities.begin(), velocities.begin() + tick + 1);
+                                        path.insert(path.end(), jp.begin() + 1, jp.end());
+                                        speeds.insert(speeds.end(), jv.begin() + 1, jv.end());
+                                        const Object candidate{{"positions", array(std::move(path))},
+                                                               {"velocity", array(std::move(speeds))},
+                                                               {"friction", at(model, "friction")}};
+                                        const Value checked_value = check_geometry(at(fields(scene), "collisionScene"), plan,
+                                                                                   candidate, vertical, hooks, INFINITY);
+                                        const Object& checked = fields(checked_value);
+                                        if (is_truthy(at(checked, "feasible"))) return kNull;
+                                        const Value& when = get_or_null(checked, "tick");
+                                        const std::int64_t t = is_null(when) ? -1 : as_int(when);
+                                        if (!get(checked, "solidIndex") || t < tick || t >= landing)
+                                            return object({{"reason", at(checked, "reason")}});
+                                        const std::int64_t solid = as_int(at(checked, "solidIndex"));
+                                        // The landing move clipping a floor at the landing's height is a landing off
+                                        // its edge (fit measures it), not something in the way.
+                                        if (t == landing - 1 &&
+                                            std::fabs(gate.geometry().boxes()[solid][4].value - num(ys.at(landing)).value) < 1e-6)
+                                            return object({{"reason", text("landing_floor_side")}});
+                                        return object({{"solid", integer_value(solid)}, {"tick", integer_value(t - tick)},
+                                                       {"axis", at(checked, "axis")}, {"reason", at(checked, "reason")},
+                                                       {"corners", frame::cluster_corners(scene, solid, num(ys.at(t + 1)).value)}});
+                                    };
+                                    contact.emplace_back("sweep", frame::sweep(state_start, coefficients, *point, jump_rows, hit));
+                                    ++swept;
+                                }
                                 move.emplace_back("contact", object(std::move(contact)));
                             }
                         } else {
@@ -581,7 +629,7 @@ int natural(const std::string& report_path, const std::string& out_path, const s
         }
     }
     std::cerr << states << " states, " << unmatched << " unmatched, " << unanalyzed << " jumps without an analysis, "
-              << unguided << " arrivals without contact guides\n";
+              << unguided << " arrivals without contact guides, " << swept << " jumps swept\n";
     return 0;
 }
 
