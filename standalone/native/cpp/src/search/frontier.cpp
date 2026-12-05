@@ -443,11 +443,11 @@ void Frontier::expand(ExpansionState& e) {
     }
 }
 
-void Frontier::update(const Ending& ending) {
+void Frontier::update(Termination termination, std::optional<std::string> message) {
     GenerationReport& r = *report_;
     const Continuation& s = *state_;
-    r.termination = ending.termination;
-    r.message = ending.message;
+    r.termination = termination;
+    r.message = std::move(message);
     r.expanded_prefixes = expanded_;
     r.total_expanded_prefixes = s.expanded;
     r.generated = s.generated;
@@ -474,7 +474,7 @@ std::optional<Program> Frontier::next() {
     } catch (...) {
         // The generator's finally.
         finished_ = true;
-        if (!state_->exhausted && report_->termination == Termination::running) update({Termination::consumer_closed});
+        if (!state_->exhausted && report_->termination == Termination::running) update(Termination::consumer_closed);
         throw;
     }
 }
@@ -482,7 +482,7 @@ std::optional<Program> Frontier::next() {
 void Frontier::close() {
     if (finished_) return;
     finished_ = true;
-    if (!state_->exhausted && report_->termination == Termination::running) update({Termination::consumer_closed});
+    if (!state_->exhausted && report_->termination == Termination::running) update(Termination::consumer_closed);
 }
 
 // The loop up to its next yield; nullopt where the generator returns.
@@ -508,7 +508,7 @@ std::optional<Program> Frontier::run() {
             }
             if (!s.expansion.value) {
                 if (expanded_ >= max_prefixes_) {
-                    update({Termination::prefix_limit});
+                    update(Termination::prefix_limit);
                     return std::nullopt;
                 }
                 if (!s.node_in_flight) restore();
@@ -562,7 +562,7 @@ std::optional<Program> Frontier::run() {
                         record(taken, SearchEventKind::node_solved, std::move(event));
                     }
                     if (status == NodeStatus::suspended || status == NodeStatus::error) {
-                        update({status == NodeStatus::suspended ? Termination::suspended : Termination::error});
+                        update(status == NodeStatus::suspended ? Termination::suspended : Termination::error);
                         return std::nullopt;
                     }
                     s.node_in_flight.reset();
@@ -608,11 +608,13 @@ std::optional<Program> Frontier::run() {
             update();
         }
         s.exhausted = true;
-        update({Termination::exhausted});
+        update(Termination::exhausted);
     } catch (const Timeout& error) {
         // The work budget's own termination names the budget; another budget's Timeout names itself.
-        const std::optional<Termination> termination = hooks_.termination();
-        update(termination ? Ending{*termination, std::nullopt} : Ending{error.termination, error.message});
+        if (const std::optional<Termination> termination = hooks_.termination())
+            update(*termination);
+        else
+            update(error.termination, error.message);
     }
     return std::nullopt;
 }

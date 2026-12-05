@@ -200,7 +200,7 @@ private:
     void hold_sides(ExpansionState& e);
     void settle_sides(const Nullable<std::string>& node, const NodeEvaluation* result = nullptr);
     void expand(ExpansionState& e);
-    void update(const Ending& ending = {Termination::running, std::nullopt});
+    void update(Termination termination = Termination::running, std::optional<std::string> message = std::nullopt);
     std::optional<Program> run();
     // A search-records fate event of `program` (keyed by its candidate id as it is now) when records are on.
     void record(const Program& program, SearchEventKind fate, FateEvent event = {}) const;

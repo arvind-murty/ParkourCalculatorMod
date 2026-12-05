@@ -156,7 +156,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/search/events.hpp](../native/cpp/include/pkc/search/events.hpp) | 4573 |
 | [native/cpp/include/pkc/search/exclusions.hpp](../native/cpp/include/pkc/search/exclusions.hpp) | 2585 |
 | [native/cpp/include/pkc/search/feasibility.hpp](../native/cpp/include/pkc/search/feasibility.hpp) | 941 |
-| [native/cpp/include/pkc/search/frontier.hpp](../native/cpp/include/pkc/search/frontier.hpp) | 10842 |
+| [native/cpp/include/pkc/search/frontier.hpp](../native/cpp/include/pkc/search/frontier.hpp) | 10880 |
 | [native/cpp/include/pkc/search/goals.hpp](../native/cpp/include/pkc/search/goals.hpp) | 1219 |
 | [native/cpp/include/pkc/search/identity.hpp](../native/cpp/include/pkc/search/identity.hpp) | 1047 |
 | [native/cpp/include/pkc/search/node.hpp](../native/cpp/include/pkc/search/node.hpp) | 11089 |
@@ -257,7 +257,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/anchors/guide_records.hpp](../native/cpp/src/search/anchors/guide_records.hpp) | 6193 |
 | [native/cpp/src/search/anchors/policy.cpp](../native/cpp/src/search/anchors/policy.cpp) | 35320 |
 | [native/cpp/src/search/anchors/policy_internal.hpp](../native/cpp/src/search/anchors/policy_internal.hpp) | 369 |
-| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 60877 |
+| [native/cpp/src/search/application.cpp](../native/cpp/src/search/application.cpp) | 60899 |
 | [native/cpp/src/search/application_internal.hpp](../native/cpp/src/search/application_internal.hpp) | 15678 |
 | [native/cpp/src/search/application_records.hpp](../native/cpp/src/search/application_records.hpp) | 3993 |
 | [native/cpp/src/search/bounds/remaining.cpp](../native/cpp/src/search/bounds/remaining.cpp) | 7210 |
@@ -273,7 +273,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/search/event_records.hpp](../native/cpp/src/search/event_records.hpp) | 3818 |
 | [native/cpp/src/search/exclusion_records.hpp](../native/cpp/src/search/exclusion_records.hpp) | 4010 |
 | [native/cpp/src/search/feasibility.cpp](../native/cpp/src/search/feasibility.cpp) | 4763 |
-| [native/cpp/src/search/frontier.cpp](../native/cpp/src/search/frontier.cpp) | 31184 |
+| [native/cpp/src/search/frontier.cpp](../native/cpp/src/search/frontier.cpp) | 31206 |
 | [native/cpp/src/search/goals.cpp](../native/cpp/src/search/goals.cpp) | 4512 |
 | [native/cpp/src/search/identity.cpp](../native/cpp/src/search/identity.cpp) | 6022 |
 | [native/cpp/src/search/node.cpp](../native/cpp/src/search/node.cpp) | 78406 |

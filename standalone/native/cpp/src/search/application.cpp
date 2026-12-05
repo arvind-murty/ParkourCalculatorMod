@@ -929,7 +929,8 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
         if (!made && !last->expanded && dfs.next_frame == before_frames && !active) break;
     }
     if (seconds_now() >= deadline) totals.ending = {Termination::deadline, std::nullopt};
-    else if (totals.calls >= settings.max_solver_calls) totals.ending = {Termination::numerical_call_limit};
+    else if (totals.calls >= settings.max_solver_calls)
+        totals.ending = {Termination::numerical_call_limit, std::nullopt};
     else if (totals.expanded >= max_prefixes) totals.ending = {Termination::prefix_limit, std::nullopt};
     totals.event_audits = s.event_audits;
     totals.required_event_rejections = s.required_event_rejections;
