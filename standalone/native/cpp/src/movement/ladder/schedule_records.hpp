@@ -8,6 +8,20 @@
 namespace pkc::codec {
 
 template <>
+struct EnumNames<ScheduleRejection> {
+    inline static constexpr std::array<std::pair<ScheduleRejection, std::string_view>, 9> values{{
+        {ScheduleRejection::airborne_terminal_required, "airborne_terminal_required"},
+        {ScheduleRejection::bottom_exit_y, "bottom_exit_y"},
+        {ScheduleRejection::early_landing, "early_landing"},
+        {ScheduleRejection::inside_y, "inside_y"},
+        {ScheduleRejection::ladder_ceiling_successor, "ladder_ceiling_successor"},
+        {ScheduleRejection::landing_horizon, "landing_horizon"},
+        {ScheduleRejection::side_exit_y, "side_exit_y"},
+        {ScheduleRejection::top_exit_y, "top_exit_y"},
+        {ScheduleRejection::vertical_model, "vertical_model"}}};
+};
+
+template <>
 struct EnumNames<GenerationTermination> {
     inline static constexpr std::array<std::pair<GenerationTermination, std::string_view>, 6> values{{
         {GenerationTermination::cancelled, "cancelled"},

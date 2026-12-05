@@ -411,16 +411,6 @@ Composed compose(const NodeSearch& search, const Program& parent, const Movement
 
 enum class CheckedOutcome { screened, rejected, seen, accepted };
 
-const char* checked_name(CheckedOutcome outcome) {
-    switch (outcome) {
-    case CheckedOutcome::screened: return "screened";
-    case CheckedOutcome::rejected: return "rejected";
-    case CheckedOutcome::seen: return "seen";
-    case CheckedOutcome::accepted: return "accepted";
-    }
-    return "accepted";
-}
-
 ProposalOutcome proposal_outcome(CheckedOutcome outcome, bool held = false) {
     switch (outcome) {
     case CheckedOutcome::screened: return ProposalOutcome::screened;
@@ -965,7 +955,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
         MovementChoice choice;
         Composed proposal;
         bool checked = false, has_child = false;
-        std::string reason;  // "": no reason
+        CheckedOutcome outcome = CheckedOutcome::accepted;  // once checked
         std::optional<std::set<std::string>> keys;
         std::optional<std::size_t> candidate;  // its event in out.candidates
     };
@@ -983,7 +973,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                 item.has_child = true;
                 link(search, *item.base, meaningful_choice(item.choice), *item.proposal.owned, complete(*item.proposal.owned));
             }
-            item.reason = c.outcome == CheckedOutcome::accepted ? "" : checked_name(c.outcome);
+            item.outcome = c.outcome;
             item.checked = true;
             if (search.records) {
                 // An accepted move's fate is set where it is queued (enqueue); a base stays a base.
@@ -1072,11 +1062,12 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
     auto enqueue = [&](Item& item, const Landed& landed) {
         const Program& child = *item.proposal.owned;
         const std::string key = program_search_key(child);
-        if (item.reason.empty() && !queued_ids.count(key)) {
+        const bool accepted = item.outcome == CheckedOutcome::accepted;
+        if (accepted && !queued_ids.count(key)) {
             out.queued.push_back({child, meaningful_choice(item.choice), key, item.base, item.choice.side_variant});
             queued_ids.insert(key);
             settle(item, held_side(item.choice) ? SearchEventKind::held_side : SearchEventKind::queued);
-        } else if (item.reason.empty()) {
+        } else if (accepted) {
             settle(item, SearchEventKind::duplicate);
         }
         if (child.profile.grounded.back() || lands_later(*item.base, child))

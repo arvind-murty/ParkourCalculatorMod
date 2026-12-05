@@ -63,8 +63,21 @@ struct EntryWindow {
     std::vector<std::int64_t> entry_states;
 };
 
+// Why a skeleton's vertical trace was rejected; an exit at the wrong height is named by its exit kind.
+enum class ScheduleRejection {
+    airborne_terminal_required,
+    bottom_exit_y,
+    early_landing,
+    inside_y,
+    ladder_ceiling_successor,
+    landing_horizon,
+    side_exit_y,
+    top_exit_y,
+    vertical_model
+};
+
 // What a generation run saw: the skeletons proposed, deduplicated and kept, the mask work and vertical traces, the
-// schedules generated, the rejections by reason (in first-seen order) and the entry states the horizon clipped.
+// schedules generated, the rejections by reason name (in first-seen order) and the entry states the horizon clipped.
 struct ScheduleStats {
     std::int64_t skeleton_origins = 0, duplicate_skeletons = 0, skeletons = 0, mask_work = 0, vertical_traces = 0,
                  generated = 0;

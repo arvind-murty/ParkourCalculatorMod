@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -91,8 +92,17 @@ private:
 
 struct MaskItem {
     std::optional<LadderSchedule> schedule;  // a candidate, else a trace with its rejection reason (if any)
-    std::optional<std::string> rejection;
+    std::optional<ScheduleRejection> rejection;
 };
+
+ScheduleRejection wrong_exit(LadderExitKind kind) {
+    switch (kind) {
+    case LadderExitKind::bottom: return ScheduleRejection::bottom_exit_y;
+    case LadderExitKind::side: return ScheduleRejection::side_exit_y;
+    case LadderExitKind::top: return ScheduleRejection::top_exit_y;
+    }
+    throw std::logic_error("Unknown ladder exit kind");
+}
 
 // Vertical traces of each sneak prefix, then the sneak tails of the accepted ones.
 class MaskWork {
@@ -179,7 +189,7 @@ private:
         auto trace = std::make_shared<const Trace>(trace_ladder_schedule(config_.initial, ladder_, sneak, actual_hits_,
                                                                          jump, vertical_, flt(.005), options));
         const LadderSchedule& skeleton = skeleton_.schedule;
-        std::optional<std::string> reason;
+        std::optional<ScheduleRejection> reason;
         const auto outside = [&] {
             for (std::size_t t = 0; t < trace->position.size(); ++t) {
                 const double y = trace->position[t].value;
@@ -191,20 +201,20 @@ private:
                         [](const VerticalFailure& f) {
                             return f.reason == VerticalFailureReason::occupied_y_outside_region;
                         })) {
-            reason = "inside_y";
+            reason = ScheduleRejection::inside_y;
         } else if (trace->status == TraceStatus::invalid) {
-            reason = "vertical_model";
+            reason = ScheduleRejection::vertical_model;
         } else if (trace->ticks < exit_) {
-            reason = "early_landing";
+            reason = ScheduleRejection::early_landing;
         } else if (finish_ && trace->status != TraceStatus::simulated) {
-            reason = "airborne_terminal_required";
+            reason = ScheduleRejection::airborne_terminal_required;
         } else if (outside()) {
-            reason = "inside_y";
+            reason = ScheduleRejection::inside_y;
         } else if (!exit_matches(skeleton.exit_kind, trace->position.at(static_cast<std::size_t>(exit_)).value,
                                  static_cast<double>(config_.min_y), static_cast<double>(config_.max_y))) {
-            reason = std::string(codec::enum_name(skeleton.exit_kind)) + "_exit_y";
+            reason = wrong_exit(skeleton.exit_kind);
         } else if (!finish_ && trace->status != TraceStatus::landed) {
-            reason = "landing_horizon";
+            reason = ScheduleRejection::landing_horizon;
         }
         if (!reason) {
             std::vector<std::int64_t> tail;
@@ -533,7 +543,7 @@ LadderSchedules generate_ladder_schedules(const LadderRequest& config, const Sch
         ++stats.mask_work;
         if (!item->schedule) {
             ++stats.vertical_traces;
-            if (item->rejection) stats.rejected[*item->rejection] += 1;
+            if (item->rejection) stats.rejected[std::string(codec::enum_name(*item->rejection))] += 1;
             continue;
         }
         if (schedules.size() >= max_schedules) {
@@ -544,7 +554,7 @@ LadderSchedules generate_ladder_schedules(const LadderRequest& config, const Sch
         try {
             schedules.push_back(own_schedule_ceilings(std::move(*item->schedule), std::nullopt));
         } catch (const std::invalid_argument&) {
-            stats.rejected["ladder_ceiling_successor"] += 1;
+            stats.rejected[std::string(codec::enum_name(ScheduleRejection::ladder_ceiling_successor))] += 1;
             continue;
         }
         groups[{schedules.back().ticks, schedules.back().post_exit_ticks}].push_back(
