@@ -3,6 +3,7 @@
 python research/learned-search/natural_jumps.py collect LABEL_DIR OUT_DIR
 python research/learned-search/natural_jumps.py finals LABEL_FILE
 python research/learned-search/natural_jumps.py summarize LABEL_DIR OUT_DIR [contact]
+python research/learned-search/natural_jumps.py sweep LABEL_DIR OUT_DIR TIGHT_DIR
 
 `collect` runs `frame_facts natural` on the report of every run unpacked in LABEL_DIR (`labels.py unpack`), with the
 run's final arrivals (`finals` prints them for one label file), and writes `OUT_DIR/<set>/<run>.jsonl`: per arrival
@@ -15,10 +16,19 @@ moves the search's screen passes. Where the arrival jumps, it ranks the taken ju
 by each score on its own (fit higher being better; distance and airtime lower), counting ties as the taken jump's own
 rank; the scores are weightings a model combines, so none is a gate for the others. Where the arrival runs a tick,
 it compares the best fit offered there with the fit of the jump the route takes next.
+
+`sweep` checks the route jumps' sweeps (`contact.sweep`) against the solves: (1) the tight obstacle corners of the
+record's solve (TIGHT_DIR, `frame_facts tight` per run) between the previous landing and the jump's, and whether an
+obstacle stop found the same corner (as its corner, or among the corners its path touches), on the side the solve
+turned to (the sign of the angle from the aimed heading
+to the solve's mean input over the jump); (2) clear aimed jumps that do not fit, whether a landing stop exists and
+how far it lands from the solve; (3) the taken jump ranked by its best option (highest fit, smallest turn on ties)
+against the other offered jumps' best options, by each score on its own, and the same with aimed options only.
 """
 import collections
 import gzip
 import json
+import math
 import subprocess
 import sys
 from pathlib import Path
@@ -120,5 +130,110 @@ def summarize(label_dir, out_dir, target='natural'):
         print(f'{key}: {totals[key]}')
 
 
+def options(contact):
+    """The sweep's options for a jump: the aimed one and every stop, each with its side ('aimed', 'left', 'right')."""
+    sweep = contact['sweep']
+    return [('aimed', sweep['aimed'])] + [(side, stop) for side in ('left', 'right') for stop in sweep[side]['stops']]
+
+
+def best(contact, aimed_only=False):
+    """The option of highest fit, the smallest turn on ties."""
+    return min((o for _, o in options(contact)[:1 if aimed_only else None]), key=lambda o: (-o['fit'], abs(o['turn'])))
+
+
+def deciles(values):
+    values = sorted(values)
+    return [round(values[min(len(values) - 1, len(values) * k // 10)], 3) for k in range(11)] if values else []
+
+
+def sweep(label_dir, out_dir, tight_dir):
+    """Checks the sweep on the route's jumps against the solves: obstacle corners, landings, and the ranking."""
+    totals = collections.Counter()
+    landing_distance, landing_turn = [], []
+    for path in sorted((Path(label_dir) / 'runs').glob('*/*.json.gz')):
+        facts = Path(out_dir) / path.parent.name / (path.name[:-len('.json.gz')] + '.jsonl')
+        if not facts.exists():
+            continue
+        with gzip.open(path, 'rt') as handle:
+            run = json.load(handle)
+        _, _, route = used_records(run)
+        route_ids = {record for records in route.values() for record in records}
+        witness = {r['id']: r['witness'] for frame in run['frames'] for r in frame['records'] if r.get('witness')}
+        tight = {}
+        with open(Path(tight_dir) / f'{path.parent.name}_{path.name[:-len(".json.gz")]}.jsonl') as handle:
+            for line in handle:
+                record = json.loads(line)
+                tight[record['record']] = [(p['tick'], c) for p in record['tightPoints'] if p['kind'] == 'obstacle'
+                                           for c in p.get('corners') or []]
+        totals['runs'] += 1
+        by_record = collections.defaultdict(list)
+        for line in facts.read_text().splitlines():
+            state = json.loads(line)
+            if state['record'] in route_ids and state['taken']:
+                by_record[state['record']].append(state)
+        for record, states in by_record.items():
+            states.sort(key=lambda state: state['tick'])
+            w = witness[record]
+            previous = states[0]['tick'] - 1
+            for state in states:
+                taken = state['moves'][state['taken'][0]]
+                if taken.get('contact') is None:
+                    continue
+                contact, tick, landing = taken['contact'], state['tick'], state['tick'] + taken['airtime']
+                window, previous = (previous, landing), landing
+                totals['route jumps'] += 1
+                aimed = contact['sweep']['aimed']
+                totals['aimed hits something'] += aimed['hit'] is not None
+                for side, stop in options(contact)[1:]:
+                    totals[f'stops: {stop["trigger"]}'] += 1
+                # The side the solve turned to: the signed angle from the aimed heading to its mean input m*u.
+                inputs = [(w['rawMovement'][t][0] - w['velocity'][t][0], w['rawMovement'][t][1] - w['velocity'][t][1])
+                          for t in range(tick, landing)]
+                mean = (sum(a[0] for a in inputs), sum(a[1] for a in inputs))
+                turn = (math.atan2(mean[1], mean[0]) - aimed['heading'] + math.pi) % (2 * math.pi) - math.pi
+                route_side = 'left' if turn > 0 else 'right'
+                # 1. Obstacle corners the solve passes tight between the previous landing and this one.
+                corners = [c for t, c in tight.get(record, []) if window[0] < t <= window[1]]
+                if corners:
+                    totals['1. jumps with a tight obstacle corner'] += 1
+                    def at_corner(points):
+                        return any(math.dist(p, c) <= 1e-6 for p in points for c in corners)
+                    obstacle_stops = [(side, stop) for side, stop in options(contact)[1:] if stop['trigger'] == 'obstacle']
+                    totals['1.  ...an obstacle stop whose corner is one of them'] += any(
+                        stop['corner'] is not None and at_corner([stop['corner']]) for _, stop in obstacle_stops)
+                    found = [(side, stop) for side, stop in obstacle_stops
+                             if at_corner(([stop['corner']] if stop['corner'] is not None else []) + stop['touched'])]
+                    totals['1.  ...an obstacle stop whose corner or touched corners include one'] += bool(found)
+                    totals['1.  ...on the side the solve turned to'] += any(side == route_side for side, _ in found)
+                    totals['1.  ...the aimed jump hits something'] += aimed['hit'] is not None
+                # 2. Landings the aimed jump misses.
+                if aimed['hit'] is None and aimed['fit'] < 1:
+                    totals['2. clear aimed jumps with fit below 1'] += 1
+                    stops = {side: stop for side, stop in options(contact)[1:] if stop['trigger'] == 'landing'}
+                    totals['2.  ...a landing stop on some side'] += bool(stops)
+                    stop = stops.get(route_side)
+                    totals['2.  ...a landing stop on the side the solve turned to'] += stop is not None
+                    if stop is not None:
+                        landing_distance.append(math.dist(stop['corner'], w['positions'][landing]))
+                        landing_turn.append(math.degrees(abs(stop['turn'])))
+                # 3. Ranking against the other offered jumps, each by its best option, and by its aimed option.
+                others = [m for i, m in enumerate(state['moves']) if i != state['taken'][0] and m['screen'] is None
+                          and m.get('contact') is not None]
+                if not others:
+                    continue
+                totals['3. route jumps with other offered jumps'] += 1
+                for label, aimed_only in (('best option', False), ('aimed only', True)):
+                    mine = best(contact, aimed_only)
+                    scores = {'fit': lambda m, o: -o['fit'], '|turn|': lambda m, o: abs(o['turn']),
+                              'distance': lambda m, o: o['distance'], 'airtime': lambda m, o: m['airtime']}
+                    for name, score in scores.items():
+                        better = sum(score(m, best(m['contact'], aimed_only)) < score(taken, mine) for m in others)
+                        totals[f'3. {label}: taken best by {name}'] += better == 0
+    for key in sorted(totals):
+        print(f'{key}: {totals[key]}')
+    print('2. landing stop to solved landing, deciles:', deciles(landing_distance))
+    print('2. landing stop |turn| (degrees), deciles:', deciles(landing_turn))
+
+
 if __name__ == '__main__':
-    {'collect': collect, 'finals': finals, 'summarize': summarize}[sys.argv[1]](*sys.argv[2:])
+    {'collect': collect, 'finals': finals, 'summarize': summarize, 'sweep': sweep}[sys.argv[1]](*sys.argv[2:])

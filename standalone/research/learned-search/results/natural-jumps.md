@@ -225,3 +225,37 @@ fallback); 467 runs, none unmatched, every arrival rebuilt. The anchor-aimed num
   in -x, fit 0.964 -> 0). Turning toward the landing block is what the sweep offers.
 - On i11 (p3a1 i11-oracle) the tick-53 jump onto b5 now aims at b7's landing point (-4.6875, -9.7374), b5 -> b7 at
   b8's, b7 -> b8 at b9's, and only the last jump past them.
+
+## The sweep on the route's offered jumps (2026-12-05)
+
+Source: `frame_facts natural REPORT OUT FINAL...` at `5006a892` (the sweep, `pkc::frame::sweep`, on every offered
+jump of the route's records, each heading checked by `check_geometry`), and `natural_jumps.py sweep` of the commit
+adding this section against the step-1 tight points (`runs/learned-search/step1/rerun-tight/`). Outputs in
+`runs/learned-search/natural/sweep/` (gitignored, 3.8 GB; `summary-sweep.txt`; `misses.py`/`misses.txt` and
+`low_fit.py`/`low_fit.txt` read the cases below; `first/` is the run before `touched`, at `426f9b37`). 467 runs, none
+unmatched; 29 minutes at 3 in parallel, 0.8 to 31.6 MB per run. Every number below is over the 4,008 taken route
+jumps.
+
+The aimed jump hits something at 575 of them. Their sweeps hold 890 obstacle stops, 651 landing stops and 2,100
+best-fit stops (sides that never land fully).
+
+1. **Obstacle corners.** 280 route jumps pass an obstacle corner the solve holds tight between the previous landing
+   and their own. At 243 the aimed jump hits something; at 229 an obstacle stop names that exact corner (186 as its
+   corner, 43 more among the corners its path touches), and all 229 on the side the solve turned to. The 14 others
+   name the other end of the same face: 13 tight a tick before the jump (the run-up rounds the corner on the ground,
+   so at take-off it is behind the player; 9 are one layout, the jump at tick 40 with the corner at tick 39), and p3a2
+   i224 at the far end during the jump. At the 37 where the aimed jump hits nothing, the solve passes a corner the
+   straight natural jump does not need (p2a seed2 tick 127 lands clear at fit 1).
+2. **Landings.** 1,120 aimed jumps are clear but do not fit. 638 have a landing stop, 571 on the side the solve
+   turned to. The stop lands at the region's edge, a median 0.30 from the solve's landing (deciles 0.03, 0.24, 0.27,
+   0.28, 0.29, 0.30, 0.32, 0.36, 0.44, 1.01, 3.08), after a median turn of 9.4 degrees (deciles 0.6, 1.3, 1.9, 4.4,
+   6.9, 9.4, 13.8, 23.8, 31.3, 48.1, 86.9). Of the 482 without one, no heading within 90 degrees lands: 260 still
+   reach fit 0.9 (the jump carries too far whichever way it turns, a braking jump; ip seed34 tick 14: aimed 0.985,
+   best 0.991), 221 stay below (turnaround and run-up hops, which need the momentum point), 1 is a slab boost.
+3. **Fit.** Of the 143 taken jumps whose aimed fit is below 0.4, 53 have an option with fit 1 (43 a landing stop:
+   p2a seed25 tick 74, fit 0 aimed, lands turned 73.8 degrees right) and 7 one of 0.9 to 1.
+4. **Ranking** (3,335 states with other offered jumps; each jump by its best option, highest fit then smallest turn,
+   against the same with aimed options only): the taken jump is best by fit at 3,266 (aimed only 3,269), by distance
+   at 2,410 (2,416), by airtime at 2,710 (2,710), and by turn at 2,894 (every aimed option has turn 0). Options raise
+   the other jumps' fit as much as the taken one's, so fit alone ranks the same; the turn each needs is the new fact
+   that separates them, which is the model's to weigh.

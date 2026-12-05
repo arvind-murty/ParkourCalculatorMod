@@ -163,7 +163,10 @@ that solid's `cluster_corners` at the feet's height; a failure with nothing clip
 landing move clipping a floor at the landing's height is only noted (`sceneReason`). `natural_jumps.py collect LABEL_DIR OUT_DIR` runs it over every unpacked
 run with its finals (`natural_jumps.py finals LABEL_FILE` prints them, `labels.final_records`); `summarize`
 ranks each route's taken jumps among the offered jumps the screen passes, by each score, and counts the run-tick
-states where an offered jump already fits ([results/natural-jumps.md](results/natural-jumps.md)).
+states where an offered jump already fits ([results/natural-jumps.md](results/natural-jumps.md)). `natural_jumps.py
+sweep LABEL_DIR OUT_DIR TIGHT_DIR` checks the route jumps' sweeps against the solves: the obstacle corners the solve
+holds tight (TIGHT_DIR: `frame_facts tight` per run) against the obstacle stops' corners, the landing stops against
+the solved landings, and the taken jump's rank by its best option.
 
 ## Guide points from a solve
 
