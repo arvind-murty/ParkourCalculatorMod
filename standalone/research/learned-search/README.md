@@ -172,14 +172,25 @@ past or reaching. Rows of the named movement cases stay unmapped. `tight_points.
 `pkc::frame::contact_guides` turns the route's contact events (the take-off floor, landings and steps, ceilings,
 walls) into distinct guide points in tick order: each region's point nearest the next one's, the last one's nearest
 a point past the sequence, so a landing's point is the edge of its region toward where the route goes next.
+`pkc::frame::cluster_corners` gives the corners a player at a given height can pass around a solid's cluster: the
+outer corners of its members' expanded boxes beside those feet (real box corners, so they equal the tight corners of
+a row on the same faces).
 
 `pkc::frame::natural_jump` (`pkc/frame/natural_jump.hpp`) is the natural jump: one heading held at full
 acceleration through a jump's ticks (the relaxed model's magnitudes and frictions), aimed from the coast point at the
 next guide point. The jump's own rows (landing region, ceiling region) never turn it: the guide point decides which
 side of each region is tight. Fit is a weighting that falls off with how far the aimed jump misses: per constrained
 state, 1 less its distance from that tick's region over its distance from the start (1 when every row is met, floored
-at 0), whether it overshoots, falls short or passes beside the region; miss is the worst row violation. Its positions equal the core's replay of
-the heading exactly.
+at 0), whether it overshoots, falls short or passes beside the region; miss is the worst row violation; `fitTick` is
+the state whose region sets fit (which constraint binds). Its positions and velocities equal the core's replay of the
+heading exactly. `natural_jump_at` is the same jump held at a given heading.
+
+`pkc::frame::sweep` (`pkc/frame/sweep.hpp`) turns the natural jump's heading off its aim, 5 to 90 degrees left and
+right in 5 degree steps, each heading checked by a caller's scene check. Per side it walks from the aimed heading
+until a heading is clear with fit 1 and keeps its stops: an obstacle cleared (with the obstacle's corner the path
+passes), the first full landing (with the region edge it lands against), or, when the side never lands, its best
+fit. Stops are refined by 3 bisection steps. It presents every sample and stop with its fit, turn and distance and
+picks none: weighing fit against aim is the model's.
 
 `frame_facts sequence CASE MOVES OUT SECONDS` builds one program from the case's initial state by the moves named in
 MOVES (`|`-separated, as `frame::describe` names them, such as `grind z+ 1t onto air`) and solves it once with
