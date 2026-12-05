@@ -1,4 +1,4 @@
-// The decision check, arrival commits, candidate keys and prefix retention.
+// The decision check, arrival commits and prefix retention.
 #include "pkc/search/dfs.hpp"
 
 #include <algorithm>
@@ -53,12 +53,6 @@ double row_tick(const PlanEvent& event, const ConstraintRow& row) {
 }
 
 }  // namespace
-
-std::string candidate_key(const Program& program) {
-    Program physical = program;
-    physical.repair_state.reset();
-    return digest(text(program_search_key(physical)));
-}
 
 Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program,
                        bool keep_region_choices) {

@@ -500,7 +500,8 @@ std::optional<Program> append_choice(const Program& program, const MovementChoic
 // The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);
 
-// The program's search identity, and its prefix ending at state `ticks`.
+// The program's search identity (a digest of its physics key, constraint owners, commitment, scope and repair state),
+// and its prefix ending at state `ticks`.
 std::string program_search_key(const Program& program);
 Program truncate_program(const Program& program, std::int64_t ticks);
 

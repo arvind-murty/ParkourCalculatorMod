@@ -32,8 +32,8 @@ nullable fields preserve explicit nulls, including candidate ids for proposals t
 One canonical JSON object per line (`canonical_json`), streamed as the search runs, no timestamps. The first line is
 `{"event": "header", "version": 1, "implementation": "native", "case": <digest of the case>, "workOnly": ...}`; a
 `--resume` run appends `{"event": "resume"}` and continues (work an interruption undid may repeat, so compare
-uninterrupted runs). Every other event has `event`, `frame` and `candidate`, the candidate id: the search key digest
-without `repairState` (`candidate_key`), the id the search's reserves and time-bound exclusions use. A candidate's
+uninterrupted runs). Every other event has `event`, `frame` and `candidate`, the candidate id: the search key
+without `repairState` (`candidate_key`, a digest), the id the search's reserves and time-bound exclusions use. A candidate's
 final fate is its last event.
 
 ### `candidate`: one per checked proposal, in check order

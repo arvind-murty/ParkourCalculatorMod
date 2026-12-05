@@ -667,16 +667,12 @@ std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarSta
 }
 
 std::string program_search_key(const Program& program) {
-    Array owners;
-    for (auto o : program.profile.constraint_owners.value_or(std::vector<std::int64_t>{})) owners.push_back(integer_value(o));
-    std::string key = program_physics_key(program);
-    const Value scope = program.solve_scope ? codec::encode(*program.solve_scope) : kNull;
-    key += "|owners=" + dumps(array({array(std::move(owners)), integer_value(program.committed_through.value_or(0)),
-                                     integer_value(program.interactions), scope,
-                                     integer_value(program.settled_through.value_or(0))}),
-                              false, false);
-    if (program.repair_state) key += "|repair=" + sha256_hex(dumps(to_value(*program.repair_state), true, false));
-    return key;
+    return digest(array({text(program_physics_key(program)),
+                         encode(program.profile.constraint_owners.value_or(std::vector<std::int64_t>{})),
+                         integer_value(program.committed_through.value_or(0)), integer_value(program.interactions),
+                         program.solve_scope ? encode(*program.solve_scope) : kNull,
+                         integer_value(program.settled_through.value_or(0)),
+                         program.repair_state ? to_value(*program.repair_state) : kNull}));
 }
 
 bool operator==(const ConstraintRow& a, const ConstraintRow& b) {

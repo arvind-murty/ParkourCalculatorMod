@@ -1,4 +1,4 @@
-// The anchor DFS's decision check, with arrival commits and candidate keys. The search state it records into (the node
+// The anchor DFS's decision check, with arrival commits. The search state it records into (the node
 // table, checkpoint progress, observations) is reached through NodeHooks.
 #pragma once
 
@@ -13,12 +13,11 @@
 #include "pkc/gate.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/engine.hpp"
+#include "pkc/search/feasibility.hpp"
 #include "pkc/search/frontier.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
-
-std::string candidate_key(const Program& program);
 
 // The program with `best` committed as its arrival; `source_program` may be null (the program itself).
 Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program,

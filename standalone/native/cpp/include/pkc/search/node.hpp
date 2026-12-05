@@ -102,7 +102,6 @@ struct NodeSearch {
     // MinimumRuns::candidates); the search itself is the same either way.
     bool records = false;
 
-    std::string candidate_key(const Program& program) const;
     std::optional<ExclusionProof> time_bound(const Program& program) const;
     std::optional<ExclusionProof> hard_bound(const Program& program) const;
     std::optional<ExclusionProof> run_bound(Program& program, NodeEffects& effects) const;

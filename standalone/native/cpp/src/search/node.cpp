@@ -83,12 +83,6 @@ bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds)
 
 }  // namespace
 
-std::string NodeSearch::candidate_key(const Program& program) const {
-    Program physical = program;
-    physical.repair_state.reset();
-    return digest(text(program_search_key(physical)));
-}
-
 std::optional<ExclusionProof> NodeSearch::time_bound(const Program& program) const {
     const NodeFrame& f = frame;
     if (!f.incumbent) return std::nullopt;
@@ -504,7 +498,7 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
     event.movement.support = parent.terminal_support;
     if (choice.side_variant) event.movement.side = choice.side_variant->side;
     if (program) {
-        event.candidate = search.candidate_key(*program);
+        event.candidate = candidate_key(*program);
         event.physics_id = digest(text(program_physics_key(*program)));
         event.node = node(*program);
         event.movement.target = program->terminal_support;
