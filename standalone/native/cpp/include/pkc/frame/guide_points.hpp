@@ -48,4 +48,9 @@ Value tight_guide_points(const Value& scene, const Value& route, const Value& pl
 // face there at the obstacle's height. Null when `rhs` is not on that face.
 Value side_corners(const Value& scene, std::int64_t solid, const std::string& axis, bool lo, double rhs);
 
+// The corners [[x, z], ...] a player at height `feet` can pass around `solid`'s cluster: the outer corners of the
+// union of its members' expanded boxes beside those feet (the solid's own always), in x then z order. Real box
+// corners, never the cluster's bounding box, so they equal the tight corners of a row on the same faces.
+Value cluster_corners(const Value& scene, std::int64_t solid, double feet);
+
 }  // namespace pkc::frame

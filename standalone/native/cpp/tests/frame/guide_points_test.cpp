@@ -163,5 +163,46 @@ TEST(SideCornerTests, ASideEndsAtThePillarsExpandedCorners) {
     EXPECT_TRUE(is_null(frame::side_corners(scene, solid, "X", false, box[0].value - 0.5)));
 }
 
+// The corners of a box b, in x then z order.
+std::set<std::pair<double, double>> box_corners(const NumBox& b) {
+    return {{b[0].value, b[2].value}, {b[0].value, b[5].value}, {b[3].value, b[2].value}, {b[3].value, b[5].value}};
+}
+
+std::set<std::pair<double, double>> corner_set(const Value& corners) {
+    std::set<std::pair<double, double>> out;
+    for (const Value& c : items(corners)) out.emplace(number(items(c)[0]), number(items(c)[1]));
+    return out;
+}
+
+TEST(ClusterCornerTests, ALoneSolidsCornersAreItsExpandedBoxsAndEndEverySide) {
+    const Value scene = pillar_scene();
+    const NumBox box = expanded(scene, text("pillar"));
+    const Value corners = frame::cluster_corners(scene, 1, 2.);
+    EXPECT_EQ(box_corners(box), corner_set(corners));
+    for (const auto& [axis, lo, plane] : {std::tuple{"X", false, box[0].value}, std::tuple{"X", true, box[3].value},
+                                          std::tuple{"Z", false, box[2].value}, std::tuple{"Z", true, box[5].value}})
+        for (const Value& end : items(frame::side_corners(scene, 1, axis, lo, plane)))
+            EXPECT_EQ(1u, corner_set(corners).count({number(items(end)[0]), number(items(end)[1])}));
+}
+
+// Touching blocks are one cluster: an L of two blocks has the L's five outer corners, not the boxes' eight or the
+// bounding box's four.
+TEST(ClusterCornerTests, AnLShapedClusterHasItsOuterCornersOnly) {
+    Object request = test::flat_request();
+    put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]},
+                                    {"id": "goal", "boxes": [[12, 0, -1, 13, 1, 1]]},
+                                    {"id": "long", "boxes": [[6, 1, 0, 8, 2, 1]]},
+                                    {"id": "arm", "boxes": [[6, 1, 1, 7, 2, 2]]}])"));
+    const Value scene = prepare_scene(object(request));
+    const NumBox a = expanded(scene, text("long")), b = expanded(scene, text("arm"));
+    std::int64_t solid = -1;
+    for (const Value& block : items(key(scene, "blocks")))
+        if (json_equal(key(block, "id"), text("long"))) solid = as_int(key(block, "solidIndex"));
+    const std::set<std::pair<double, double>> expected{
+        {a[0].value, a[2].value}, {a[3].value, a[2].value}, {a[3].value, a[5].value}, {b[3].value, b[5].value},
+        {b[0].value, b[5].value}};
+    EXPECT_EQ(expected, corner_set(frame::cluster_corners(scene, solid, 1.5)));
+}
+
 }  // namespace
 }  // namespace pkc

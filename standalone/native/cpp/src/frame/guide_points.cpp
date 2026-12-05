@@ -385,6 +385,38 @@ Value tight_guide_points(const Value& scene_value, const Value& route_value, con
     return array(std::move(out));
 }
 
+Value cluster_corners(const Value& scene_value, std::int64_t solid, double feet) {
+    const SceneGeometry geometry(at(fields(at(fields(scene_value), "collisionScene")), "solids"));
+    // The members beside feet at `feet` (as tight_guide_points filters them), the solid itself always.
+    const auto cluster_of = clusters(geometry);
+    std::vector<std::int64_t> beside;
+    for (auto m : cluster_of.at(solid))
+        if (m == solid || (feet > geometry.boxes()[m][1].value && feet < geometry.boxes()[m][4].value)) beside.push_back(m);
+    auto covered = [&](double x, double z) {
+        return std::any_of(beside.begin(), beside.end(), [&](std::int64_t m) {
+            const NumBox& b = geometry.boxes()[m];
+            return b[0].value < x && x < b[3].value && b[2].value < z && z < b[5].value;
+        });
+    };
+    // A box corner is an outer corner of the union when exactly one of the four quadrants around it is covered
+    // (two: along an edge, three: an inner corner, four: inside), whether boxes share it or repeat it.
+    constexpr double kNudge = 1e-9;
+    std::set<std::pair<double, double>> corners;
+    for (auto m : beside) {
+        const NumBox& b = geometry.boxes()[m];
+        for (const double x : {b[0].value, b[3].value})
+            for (const double z : {b[2].value, b[5].value}) {
+                int quadrants = 0;
+                for (const double dx : {-kNudge, kNudge})
+                    for (const double dz : {-kNudge, kNudge}) quadrants += covered(x + dx, z + dz);
+                if (quadrants == 1) corners.emplace(x, z);
+            }
+    }
+    Array out;
+    for (const auto& [x, z] : corners) out.push_back(array({real(x), real(z)}));
+    return array(std::move(out));
+}
+
 Value side_corners(const Value& scene_value, std::int64_t solid, const std::string& axis_name, bool lo, double rhs) {
     const SceneGeometry geometry(at(fields(at(fields(scene_value), "collisionScene")), "solids"));
     const int axis = axis_name == "X" ? 0 : 1, a = axis == 0 ? 0 : 2;
