@@ -174,7 +174,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/work.hpp](../native/cpp/include/pkc/work.hpp) | 3916 |
 | [native/cpp/src/angles.hpp](../native/cpp/src/angles.hpp) | 254 |
 | [native/cpp/src/canonical.cpp](../native/cpp/src/canonical.cpp) | 15068 |
-| [native/cpp/src/codec.hpp](../native/cpp/src/codec.hpp) | 24757 |
+| [native/cpp/src/codec.hpp](../native/cpp/src/codec.hpp) | 25040 |
 | [native/cpp/src/coefficient_records.hpp](../native/cpp/src/coefficient_records.hpp) | 1491 |
 | [native/cpp/src/coefficient_tables.inc](../native/cpp/src/coefficient_tables.inc) | 25831 |
 | [native/cpp/src/coefficients.cpp](../native/cpp/src/coefficients.cpp) | 5775 |
@@ -337,7 +337,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/tests/numerics/post_alarm_test.cpp](../native/cpp/tests/numerics/post_alarm_test.cpp) | 9370 |
 | [native/cpp/tests/numerics/solver_test.cpp](../native/cpp/tests/numerics/solver_test.cpp) | 20395 |
 | [native/cpp/tests/numerics/worker_test.cpp](../native/cpp/tests/numerics/worker_test.cpp) | 6487 |
-| [native/cpp/tests/program_test.cpp](../native/cpp/tests/program_test.cpp) | 13321 |
+| [native/cpp/tests/program_test.cpp](../native/cpp/tests/program_test.cpp) | 14252 |
 | [native/cpp/tests/reachability/screen_test.cpp](../native/cpp/tests/reachability/screen_test.cpp) | 18463 |
 | [native/cpp/tests/reachability/service_test.cpp](../native/cpp/tests/reachability/service_test.cpp) | 20865 |
 | [native/cpp/tests/scene/ladders_test.cpp](../native/cpp/tests/scene/ladders_test.cpp) | 10999 |

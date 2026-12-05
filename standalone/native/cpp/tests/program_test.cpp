@@ -170,6 +170,22 @@ TEST(ProgramModelTests, ScopePurposesRoundTripAndRejectUnknownNames) {
             EXPECT_NE(std::string::npos, std::string(error.what()).find("program.solveScope.purpose"));
         }
     }
+    // A null optional field reads as empty, and is omitted again on the way out.
+    const Program unset = program_from_value(object(with(fields(base), "solveScope", json(R"({"purpose": null})"))));
+    EXPECT_FALSE(unset.solve_scope->purpose.has_value());
+    EXPECT_EQ(nullptr, get(fields(key(to_value(unset), "solveScope")), "purpose"));
+}
+
+// A variant's value must decode as exactly one alternative: an integer is also a valid real.
+TEST(ProgramModelTests, AnAmbiguousVariantValueIsRejected) {
+    using Number = std::variant<std::int64_t, double>;
+    EXPECT_EQ(Number{2.5}, codec::from_value<Number>(real(2.5), "number"));
+    try {
+        codec::from_value<Number>(integer_value(2), "number");
+        ADD_FAILURE() << "decoded an ambiguous variant value";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string::npos, std::string(error.what()).find("matches more than one alternative"));
+    }
 }
 
 // ---- parent extension

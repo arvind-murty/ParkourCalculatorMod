@@ -213,22 +213,21 @@ void decode(const Value& value, std::tuple<T...>& out, const Path& path) {
     std::apply([&](auto&... item) { ((decode(items[i], item, element(path, i)), ++i), ...); }, out);
 }
 
-// A variant is the first alternative, in declaration order, that decodes the value.
+// A variant's value decodes as exactly one of its alternatives.
 template <class... T>
 void decode(const Value& value, std::variant<T...>& out, const Path& path) {
-    bool decoded = false;
+    int matches = 0;
     const auto attempt = [&](auto alternative) {
-        if (decoded) return;
         try {
             decode(value, alternative, path);
         } catch (const std::invalid_argument&) {
             return;
         }
-        out = std::move(alternative);
-        decoded = true;
+        if (++matches == 1) out = std::move(alternative);
     };
     (attempt(T{}), ...);
-    if (!decoded) fail(path, "matches no alternative");
+    if (matches == 0) fail(path, "matches no alternative");
+    if (matches > 1) fail(path, "matches more than one alternative");
 }
 
 // A shared object decodes fresh: decoded objects are never shared, as after a JSON round trip.
@@ -402,8 +401,10 @@ Value encode(const std::variant<T...>& value) {
     return std::visit([](const auto& alternative) { return encode(alternative); }, value);
 }
 
+// A required shared record (an optional one is a field's opt, which omits it when null).
 template <class T>
 Value encode(const std::shared_ptr<T>& value) {
+    if (!value) throw std::logic_error("encode: a required shared record is null");
     return encode(*value);
 }
 
@@ -574,6 +575,7 @@ public:
     }
     template <class T>
     void add(const std::shared_ptr<T>& value) {
+        if (!value) throw std::logic_error("fingerprint: a required shared record is null");
         add(*value);
     }
     // A shared immutable record counts by its identity, like a JSON container; the fingerprint keeps it alive.
