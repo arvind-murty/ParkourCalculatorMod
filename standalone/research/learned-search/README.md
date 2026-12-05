@@ -177,9 +177,17 @@ solve, which keeps the search's own objective), and elsewhere a `solve_program` 
 state for SECONDS with objective type COAST: the coast point (position + A * velocity) along the direction from the
 centre of the face the program ends on (`AnchorScene::decision_point`) to the route's next contact guide point (the
 frame's anchor guide point when none follows), A the travel share of the start velocity up to that guide's tick at the
-route's frictions (`travel_radii` from speed 1, as `natural_jump` takes its coast point). One line per route state:
-frame, tick, record and `loop` {source (`initial`, `parent_witness` or `solve`), status, seconds, objective, value,
-start}.
+route's frictions (`travel_radii` from speed 1, as `natural_jump` takes its coast point). Once a chain is solved,
+every state with a start gets its moves exactly as `natural` writes a route state (one shared function), from its own
+start, its sweeps checked on its own start's path; each jump also gets `momentum`: the natural jump and sweep toward
+the momentum point of the held strat the route enters next (the first starting after the state). Held strats are
+found backward from each leaving jump (a jump that is not a join and lands elsewhere; joins are `stepping` moves and
+jumps of 3 ticks or fewer): the moves before it are held while each is a join with the take-off support at one end
+(its other end joins the held set, which grows no further) or has both ends in the held set. The momentum point is
+the position at the strat's start in the start source of the leaving jump's landing state (the final record's witness
+when that jump ends the route), with {target, heldStart, leavingTick, heldMoves}. One line per route state: frame,
+tick, record, target, start, taken, moves and `loop` {source (`initial`, `parent_witness` or `solve`), status,
+seconds, objective, value, shift (from this start to the record witness's state, in position and velocity)}.
 
 ## Guide points from a solve
 
