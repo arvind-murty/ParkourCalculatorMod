@@ -50,6 +50,8 @@ struct InteractionQuery {
     std::optional<std::int64_t> owner;  // the solid's index
     std::vector<InteractionWindow> windows;
 };
+enum class InteractionReason { all_scoped_phases_excluded, interaction_retained, unknown_motion_family };
+
 // The query's verdict: absent when every window's phase is ruled out, valid only in its exact context.
 struct InteractionProof {
     std::int64_t policy = 0;
@@ -57,7 +59,7 @@ struct InteractionProof {
     InteractionRole role = InteractionRole::required_contact;
     bool ruled_out = false;
     InteractionStatus status = InteractionStatus::unknown;
-    std::string reason;
+    InteractionReason reason = InteractionReason::unknown_motion_family;
     std::vector<ReachVerdict> phases;  // each window's, at its tick and phase
     Nullable<std::int64_t> owner;
     bool interior = false;
@@ -74,7 +76,7 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
 // does not compose (composition_rejected), or the disk relaxation is infeasible (disk_control_relaxation_infeasible,
 // with the relaxation and the solve status).
 struct ProgramProof {
-    std::string reason;
+    ProofReason reason = ProofReason::required_interaction_unreachable;
     std::optional<std::int64_t> input;
     std::optional<std::vector<Box>> boxes;
     std::optional<std::variant<ReachVerdict, InteractionProof>> proof;

@@ -96,7 +96,7 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
         const Num threshold = profile.threshold.value_or(Num{.005, false});
         std::vector<std::optional<Num>> jumps;
         for (bool j : profile.jump) jumps.push_back(j ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt);
-        auto emit = [&](std::int64_t offset, const Support& block, const char* reason) {
+        auto emit = [&](std::int64_t offset, const Support& block, ContactCheckReason reason) {
             for (const Region& region : tops(block))
                 checks.push_back({static_cast<std::int64_t>(leg), offset, block, region, reason});
         };
@@ -117,7 +117,7 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
                         (event.role == ContactRole::landing || event.role == ContactRole::step) &&
                         event.plane.value().value == top && has_solid(event.boxes.value(), solid_of(block));
                 if (planned_floor || (envelopes && ruled_out(*envelopes, solid_of(block), offset, {MovementPhase::y}))) continue;
-                emit(offset, block, "earlier_floor");
+                emit(offset, block, ContactCheckReason::earlier_floor);
             }
         }
         const std::string kind = leg_profile.profile_kind.value_or("");
@@ -135,7 +135,7 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
                                          .failed;
             if (stair_fails || (envelopes && ruled_out(*envelopes, solid_of(block), 0,
                                                      {MovementPhase::y, MovementPhase::x, MovementPhase::z}))) continue;
-            emit(1, block, "unplanned_stair");
+            emit(1, block, ContactCheckReason::unplanned_stair);
         }
     }
     return checks;

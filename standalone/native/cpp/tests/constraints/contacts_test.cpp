@@ -27,6 +27,7 @@
 #include "pkc/scene/route.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/vertical.hpp"
+#include "constraints/contact_records.hpp"
 #include "gate_internal.hpp"
 #include "program_records.hpp"
 #include "search/application_internal.hpp"
@@ -148,7 +149,7 @@ TEST(FloorContactTests, RunoffChecksTheDepartureFloorOnItsFirstInput) {
     const Scene scene = descending_collision_scene();
     bool found = false;
     for (const ContactCheck& c : floor_checks(scene, {"start", "goal"}, profiles_of(run_off(scene)), nullptr))
-        if (c.reason == "earlier_floor" && c.block.id == "start" && c.offset == 0) found = true;
+        if (c.reason == ContactCheckReason::earlier_floor && c.block.id == "start" && c.offset == 0) found = true;
     EXPECT_TRUE(found);
 }
 
@@ -156,7 +157,7 @@ TEST(FloorContactTests, NoJumpFirstMovementUsesItsOwnStepEligibility) {
     const Scene scene = descending_collision_scene(1, {json(R"({"id": "low_step", "boxes": [[3, 1.25, 0, 4, 2.25, 1]]})")});
     const auto stair = [](const std::vector<ContactCheck>& checks) {
         return std::any_of(checks.begin(), checks.end(), [](const ContactCheck& c) {
-            return c.block.id == "low_step" && c.reason == "unplanned_stair";
+            return c.block.id == "low_step" && c.reason == ContactCheckReason::unplanned_stair;
         });
     };
     EXPECT_TRUE(stair(floor_checks(scene, {"start", "goal"}, profiles_of(run_off(scene)), nullptr)));
@@ -167,9 +168,10 @@ TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCan
     Scene scene = descending_collision_scene(2.5);
     const std::vector<LegProfile> ordinary = profiles_of(ordinary_jump(scene));
     const std::vector<ContactCheck> checks = floor_checks(scene, {"start", "goal"}, ordinary, nullptr);
-    std::vector<std::pair<std::string, std::int64_t>> described;
+    std::vector<std::pair<ContactCheckReason, std::int64_t>> described;
     for (const ContactCheck& c : checks) described.emplace_back(c.reason, c.offset);
-    EXPECT_EQ((std::vector<std::pair<std::string, std::int64_t>>{{"unplanned_stair", 1}}), described);
+    EXPECT_EQ((std::vector<std::pair<ContactCheckReason, std::int64_t>>{{ContactCheckReason::unplanned_stair, 1}}),
+              described);
     scene.stair_boost = false;
     const std::vector<ContactCheck> without_stairs = floor_checks(scene, {"start", "goal"}, ordinary, nullptr);
     EXPECT_TRUE(json_eq(codec::encode(checks), codec::encode(without_stairs)));
@@ -198,8 +200,8 @@ TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLower
     const ContactConflict& conflict = conflicts[0];
     EXPECT_EQ(13, conflict.state);
     const ContactCheck& c = conflict.check;
-    const auto rows = avoid_contact_rows(c.leg, c.offset, c.reason, c.block.id, c.region, conflict.position[0].value,
-                                         conflict.position[1].value);
+    const auto rows = avoid_contact_rows(c.leg, c.offset, std::string(codec::enum_name(c.reason)), c.block.id, c.region,
+                                         conflict.position[0].value, conflict.position[1].value);
     std::set<std::pair<std::string, std::string>> kinds;
     bool placed = true;
     for (const ConstraintRow& r : rows) {
@@ -461,7 +463,7 @@ TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
     with_start.blocks.push_back({"start", std::nullopt, std::nullopt, {}, whole(5)});
     std::vector<ContactCheck> checks;
     for (const ContactCheck& c : floor_checks(with_start, {"start", "start"}, {profile}, nullptr))
-        if (c.block.id == "floor" && c.reason == "earlier_floor") checks.push_back(c);
+        if (c.block.id == "floor" && c.reason == ContactCheckReason::earlier_floor) checks.push_back(c);
     EXPECT_EQ(2u, checks.size());
     Plan plan;
     plan.events.emplace_back().jump = 0;
@@ -473,8 +475,9 @@ TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
     ASSERT_EQ(1u, conflicts.size());
     const ContactCheck& conflict = conflicts[0].check;
     const Region& region = conflict.region;
-    const auto rows = avoid_contact_rows(conflict.leg, conflict.offset, conflict.reason, conflict.block.id, region,
-                                         conflicts[0].position[0].value, conflicts[0].position[1].value);
+    const auto rows = avoid_contact_rows(conflict.leg, conflict.offset, std::string(codec::enum_name(conflict.reason)),
+                                         conflict.block.id, region, conflicts[0].position[0].value,
+                                         conflicts[0].position[1].value);
     std::set<std::tuple<std::string, std::string, double>> found;
     for (const ConstraintRow& r : rows) found.insert({as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), r.rhs.value});
     const auto edge = [&](std::size_t i) { return region.at(i).value; };
@@ -592,7 +595,7 @@ std::vector<std::int64_t> excluded_inputs(const InteractionGate& gate, const std
     std::vector<std::int64_t> out;
     for (const GateExclusion& e : gate.exclusions) {
         const auto* proof = std::get_if<ReachVerdict>(&e.proof);
-        if (proof && proof->reason == "launch_support_not_left" && (!owner || e.owner == *owner))
+        if (proof && proof->reason == ProofReason::launch_support_not_left && (!owner || e.owner == *owner))
             out.push_back(e.input);
     }
     return out;

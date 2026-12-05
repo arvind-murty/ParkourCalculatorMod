@@ -158,7 +158,7 @@ struct RouteAttempt {
 struct ContactConflictLog {
     std::string block;
     std::int64_t state = 0;
-    std::string reason;
+    ContactCheckReason reason = ContactCheckReason::earlier_floor;
 };
 
 // One contact branch the repair loop solved: its size, how its solve and audit ended, and the checks that ran on it.

@@ -299,7 +299,8 @@ Continuation without(const Continuation& state, const std::function<bool(const P
 // A screen that rules out goal arrivals with fewer than `minimum` run ticks.
 Screen late(std::int64_t minimum) {
     return [minimum](const Program& p) {
-        return support(p) == "goal" && local_counts(p).R < minimum ? json(R"({"reason": "late"})") : Value{nullptr};
+        return support(p) == "goal" && local_counts(p).R < minimum ? json(R"({"reason": "no_program"})")
+                                                                   : Value{nullptr};
     };
 }
 
@@ -397,7 +398,7 @@ TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     ASSERT_TRUE(decision.has_value());
     EXPECT_TRUE(landings(s, *decision).count("pad+rest"));
     Options o = screened([](const Program& p) {
-        return support(p) == "start" || support(p) == "goal" ? json(R"({"reason": "off"})") : Value{nullptr};
+        return support(p) == "start" || support(p) == "goal" ? json(R"({"reason": "no_program"})") : Value{nullptr};
     });
     o.initial = std::vector<Program>{*decision};
     const Outcome r = frontier(s, o);
@@ -489,7 +490,9 @@ TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBr
         scans.push_back(array({key(search_of(p), "kind"), key(search_of(p), "start")}));
     EXPECT_TRUE(json_eq(json(R"([["scan", 4]])"), array(scans)));
     // With nothing else below its decision it is held all the same and comes back at the next restore.
-    o.screen = [](const Program& p) { return support(p) == "start" ? Value{nullptr} : json(R"({"reason": "elsewhere"})"); };
+    o.screen = [](const Program& p) {
+        return support(p) == "start" ? Value{nullptr} : json(R"({"reason": "no_program"})");
+    };
     r = frontier(s, o);
     EXPECT_TRUE(json_eq(array({json("[]"), key(entry, "nodes")}), array({array(to_values(r.emitted)), hops(r.state.pending)})));
     Array outcomes;
@@ -529,7 +532,9 @@ TEST(MinimumRunTickTests, ScanCountsAWalkOffInputAsARunTick) {
     const Scene s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
                                           {block("start", box({-2, 0, -2, 1, 1, 2})), block("goal", box({1, -1, -2, 4, 0, 2}))},
                                           R"({"types": ["normal"], "maxInputs": 30})"));
-    const Outcome r = frontier(s, screened([](const Program& p) { return any_jump(p) ? json(R"({"reason": "jump"})") : Value{nullptr}; }));
+    const Outcome r = frontier(s, screened([](const Program& p) {
+                                   return any_jump(p) ? json(R"({"reason": "no_program"})") : Value{nullptr};
+                               }));
     const Value scan = only(with_key(r.state, R"(["scan", "next"])"));
     std::vector<Program> all = r.emitted;
     all.insert(all.end(), r.state.pending.begin(), r.state.pending.end());
@@ -627,7 +632,7 @@ TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
     EXPECT_TRUE(json_eq(json("[]"), reserves(r.state)));
     // When no run-off lands on low before a jump would, none is queued and nothing is held.
     r = frontier(s, screened([](const Program& p) {
-        return support(p) == "low" && !local_counts(p).J ? json(R"({"reason": "late"})") : Value{nullptr};
+        return support(p) == "low" && !local_counts(p).J ? json(R"({"reason": "no_program"})") : Value{nullptr};
     }));
     EXPECT_TRUE(json_eq(array({json("[]"), array({array({search_key, kNull, text("unreached")})}), json("[]")}),
                       array({lands(r.state, false), candidates(r.state, kNull, search_key), reserves(r.state)})));
@@ -657,8 +662,9 @@ TEST(MinimumRunTickTests, RunStepIsOneBranchOfOneOrTwoRunTicks) {
     };
     const auto early = [](std::int64_t minimum) -> Screen {
         return [minimum](const Program& p) {
-            return support(p) == "slab" && !local_counts(p).J && local_counts(p).R < minimum ? json(R"({"reason": "early"})")
-                                                                                              : Value{nullptr};
+            return support(p) == "slab" && !local_counts(p).J && local_counts(p).R < minimum
+                       ? json(R"({"reason": "no_program"})")
+                       : Value{nullptr};
         };
     };
     // The first-tick step (R 1) is taken; the step after one run tick (R 2) only when it fails; never later.
@@ -755,7 +761,7 @@ TEST(MinimumRunTickTests, ACeilingJumpBeatsWithItsBuiltLandingNotTheTable) {
     const Value table = only(with_key(r.state, lid));
     EXPECT_TRUE(json_eq(json(R"([1, "dominated"])"), array({key(table, "k"), key(table, "outcome")})));
     const Screen unledged = [](const Program& p) {
-        return grounded_end(p) && support(p) == "ledge" ? json(R"({"reason": "ledge"})") : Value{nullptr};
+        return grounded_end(p) && support(p) == "ledge" ? json(R"({"reason": "no_program"})") : Value{nullptr};
     };
     r = frontier(s, screened(unledged));
     const Value kept = only(with_key(r.state, lid));
@@ -773,8 +779,9 @@ TEST(MinimumRunTickTests, WithoutNAScanCountsACeilingJumpByItsLanding) {
     // child lands elsewhere, and only a hit after a run tick reaches low.
     const Scene s = prepare_scene(covered_request(4.3));
     const Screen screen = [](const Program& p) {
-        return grounded_end(p) && support(p) != "start" && (!hits(p) || local_counts(p).R < 1) ? json(R"({"reason": "late"})")
-                                                                                               : Value{nullptr};
+        return grounded_end(p) && support(p) != "start" && (!hits(p) || local_counts(p).R < 1)
+                   ? json(R"({"reason": "no_program"})")
+                   : Value{nullptr};
     };
     const Outcome r = frontier(s, screened(screen));
     const Value scan = only(with_key(r.state, R"(["scan", "block"])"));
@@ -806,7 +813,7 @@ TEST(MinimumRunTickTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
     const auto runoffs = [](std::int64_t minimum) -> Screen {
         return [minimum](const Program& p) {
             return grounded_end(p) && support(p) == "low" && !local_counts(p).J && local_counts(p).R < minimum
-                       ? json(R"({"reason": "early"})")
+                       ? json(R"({"reason": "no_program"})")
                        : Value{nullptr};
         };
     };

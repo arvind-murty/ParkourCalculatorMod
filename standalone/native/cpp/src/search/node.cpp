@@ -470,12 +470,12 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
     if (!proposal.owned || !entry_possible(proposal.owned->profile, initial_bounds)) {
         out.outcome = CheckedOutcome::rejected;
         ProgramProof proof;
-        proof.reason = proposal.owned ? "entry_impossible" : "no_program";
+        proof.reason = proposal.owned ? ProofReason::entry_impossible : ProofReason::no_program;
         out.proof = std::move(proof);
     } else if (std::optional<ExclusionProof> refused = search.ineligibility(*proposal.owned, effects)) {
         out.policy_rejections = 1;
         ProgramProof refused_proof;
-        refused_proof.reason = "search_policy";
+        refused_proof.reason = ProofReason::search_policy;
         out.exclusions.push_back({digest(text(program_search_key(*proposal.owned))), proposal.owned->profile.duration,
                                   std::nullopt, std::move(refused_proof), {}});
         out.outcome = CheckedOutcome::rejected;

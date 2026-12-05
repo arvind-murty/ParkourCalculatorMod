@@ -13,6 +13,7 @@
 #include <utility>
 #include <vector>
 
+#include "pkc/envelopes.hpp"
 #include "pkc/numerics/result.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/ordered_map.hpp"
@@ -145,7 +146,7 @@ void disk_clear_decided();  // empties the decided cache (a change of work-only 
 
 // The proof that no control inside the acceleration disks meets the rows.
 struct DiskRelaxationProof {
-    std::string reason = "disk_control_relaxation_infeasible";
+    ProofReason reason = ProofReason::disk_control_relaxation_infeasible;
     std::string relaxation = "acceleration_disk";
     std::string status;  // the screen solve's
 };

@@ -7,6 +7,13 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<ContactCheckReason> {
+    inline static constexpr std::array<std::pair<ContactCheckReason, std::string_view>, 2> values{{
+        {ContactCheckReason::earlier_floor, "earlier_floor"},
+        {ContactCheckReason::unplanned_stair, "unplanned_stair"}}};
+};
+
 PKC_RECORD(ContactCheck);
 
 template <class R, class V>

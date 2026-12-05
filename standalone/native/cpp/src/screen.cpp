@@ -58,13 +58,13 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
     proof.interior = query.interior.value_or(query.role == InteractionRole::unwanted_contact);
     proof.owner = {query.owner};
     InteractionStatus status = InteractionStatus::unknown;
-    std::string reason = "unknown_motion_family";
+    InteractionReason reason = InteractionReason::unknown_motion_family;
     if (!query.windows.empty()) {
         const Box expanded = expanded_box(query.box);
         bool all = true;
         for (const InteractionWindow& w : query.windows) {
             ReachVerdict checked;
-            checked.reason = "window_outside_context";
+            checked.reason = ProofReason::window_outside_context;
             if (w.tick < static_cast<std::int64_t>(envelopes.phases.size()))
                 checked = interaction_reachability(envelopes,
                                                    phase_alternatives(w.tick, expanded, {w.phase}, proof.interior));
@@ -74,7 +74,7 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
             proof.phases.push_back(std::move(checked));
         }
         status = all ? InteractionStatus::absent : InteractionStatus::not_ruled_out;
-        reason = all ? "all_scoped_phases_excluded" : "interaction_retained";
+        reason = all ? InteractionReason::all_scoped_phases_excluded : InteractionReason::interaction_retained;
     }
     proof.ruled_out = status == InteractionStatus::absent;
     proof.status = status;
@@ -85,14 +85,14 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
 std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program) {
     if (const std::optional<ReachContradiction>& contradiction = analysis.envelopes.contradiction.value) {
         ProgramProof out;
-        out.reason = "required_interaction_unreachable";
+        out.reason = ProofReason::required_interaction_unreachable;
         out.input = contradiction->state;
         out.proof = contradiction_verdict(*contradiction);
         return out;
     }
     auto check = [&](const std::vector<Box>& boxes, std::int64_t tick) -> std::optional<ProgramProof> {
         ProgramProof out;
-        out.reason = "required_interaction_unreachable";
+        out.reason = ProofReason::required_interaction_unreachable;
         out.input = tick;
         out.boxes = boxes;
         for (const Box& box : boxes) {

@@ -17,13 +17,15 @@ namespace pkc {
 // The exposed top regions [x0, z0, x1, z1] of a block in a scene with a collision scene.
 std::vector<Region> exposed_tops(const SceneGeometry& geometry, const Support& block);
 
+enum class ContactCheckReason { earlier_floor, unplanned_stair };
+
 // A floor a profile could meet before its planned landing: its leg and offset, the block and one exposed top region
 // of it, and why it is checked.
 struct ContactCheck {
     std::int64_t leg = 0, offset = 0;
     Support block;
     Region region;
-    std::string reason;
+    ContactCheckReason reason = ContactCheckReason::earlier_floor;
 };
 
 // The floor checks of `block_ids` for `profiles`; `envelopes` may be null.

@@ -53,8 +53,12 @@ struct GateMetrics {
 
 // A guide-leg proof on a side: the option enters against the decision's guide leg (entry_against_guide), or needs
 // more travel than the margin behind the decision point (behind_decision_point, the travel it needs).
+enum class GuideReason { behind_decision_point, entry_against_guide };
+enum class GateExclusionReason { joint_prerequisites_unreachable };
+
 struct GuideProof {
-    std::string reason, side;
+    GuideReason reason = GuideReason::entry_against_guide;
+    std::string side;
     std::optional<Num> need, margin;
 };
 
@@ -62,7 +66,8 @@ struct GuideProof {
 // rectangle at an input and the proof. A sequence exclusion (joint_prerequisites_unreachable) instead carries the
 // composed program's proof and the choice's cases.
 struct GateExclusion {
-    std::optional<std::string> owner, role, reason;
+    std::optional<std::string> owner, role;
+    std::optional<GateExclusionReason> reason;
     Nullable<std::int64_t> frame;
     std::optional<Region> horizontal;
     std::int64_t input = 0;

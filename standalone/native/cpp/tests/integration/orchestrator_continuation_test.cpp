@@ -64,7 +64,7 @@ TEST(InteractionReachabilityTests, DiagonalDistanceBoundRejectsBoxRelaxationFals
                                              {"friction", json("[0.9]")},
                                              {"walls", array({wall("X", 1, "GE", .9), wall("Z", 1, "GE", .9)})}}));
     ASSERT_TRUE(envelope.contradiction.value);
-    EXPECT_EQ("norm_reach_contradiction", envelope.contradiction.value->reason);
+    EXPECT_EQ(ProofReason::norm_reach_contradiction, envelope.contradiction.value->reason);
 }
 
 TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemainInTheEnvelope) {
@@ -144,7 +144,8 @@ TEST(InteractionReachabilityTests, DiskRelaxationRulesOutVelocityPositionCouplin
                  {"walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", 1.5)})}};
     const Envelopes envelope = envelopes(object(model));
     EXPECT_FALSE(ruled_out(interaction_reachability(envelope, Interaction{})));
-    EXPECT_EQ("disk_control_relaxation_infeasible", interaction_reachability(envelope, Interaction{}, true).reason);
+    EXPECT_EQ(ProofReason::disk_control_relaxation_infeasible,
+              interaction_reachability(envelope, Interaction{}, true).reason);
     put(model, "walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", 2.1)}));
     EXPECT_FALSE(ruled_out(interaction_reachability(envelopes(object(model)), Interaction{}, true)));
 }

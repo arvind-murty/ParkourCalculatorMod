@@ -328,7 +328,8 @@ VariantItem ConstraintVariants::prepare_item(VariantItem item) {
                 x = (region[0].value + region[2].value) / 2;
                 z = (region[1].value + region[3].value) / 2;
             }
-            for (const auto& row : avoid_contact_rows(c.leg, t, c.reason, c.block.id, region, x, z))
+            for (const auto& row : avoid_contact_rows(c.leg, t, std::string(codec::enum_name(c.reason)), c.block.id,
+                                                      region, x, z))
                 if (!interaction_reachability(envelopes, {{row}, {}, {}}).ruled_out) rows.push_back({row});
         }
         item.rows = std::move(rows);

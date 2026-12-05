@@ -310,7 +310,8 @@ TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
     const std::optional<DiskScreen> limit = disk_screen(model_of(disk_model(1.25)), {}, nullptr, limited);
     ASSERT_TRUE(limit && limit->proof);
     const std::vector<std::string> limit_verdict{
-        std::string(codec::enum_name(limit->outcome)), limit->status, limit->proof->reason};
+        std::string(codec::enum_name(limit->outcome)), limit->status,
+        std::string(codec::enum_name(limit->proof->reason))};
     const std::vector<std::string> expected_limit{"infeasible", "MaxIterations", "disk_control_relaxation_infeasible"};
     EXPECT_EQ(expected_limit, limit_verdict);
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
@@ -318,7 +319,7 @@ TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
     for (int i = 0; i < 2; ++i) {
         const ReachVerdict checked = interaction_reachability(envelopes(disk_model(1.25)), empty, true);
         EXPECT_TRUE(checked.ruled_out);
-        EXPECT_EQ("disk_control_relaxation_infeasible", checked.reason);
+        EXPECT_EQ(ProofReason::disk_control_relaxation_infeasible, checked.reason);
     }
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
     EXPECT_EQ(hits + 2, disk_count("screen", "cacheHits"));

@@ -387,7 +387,7 @@ TEST(FrontierTests, EveryPrunedChildNamesTheNodeWhoseExpansionGeneratedIt) {
     std::vector<Value> rejected;
     for (const FrontierExclusion& x : state.exclusions) {
         const auto* proof = std::get_if<ProgramProof>(&x.proof);
-        if (proof && proof->reason == "search_policy") rejected.push_back(codec::encode(x));
+        if (proof && proof->reason == ProofReason::search_policy) rejected.push_back(codec::encode(x));
     }
     // A fixed filter (at most two run ticks) rejects children only as they are generated; the root has no decision node.
     EXPECT_EQ(static_cast<std::int64_t>(rejected.size()), state.policy_rejections);
@@ -855,7 +855,9 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     // A screened forward leaves its sides queued.
     o = corridor_long();
     o.live = Live::forwards;
-    o.screen = [](const Program& p) { return side(p) == std::optional<std::string>("Z-") ? json(R"({"reason": "off"})") : Value{nullptr}; };
+    o.screen = [](const Program& p) {
+        return side(p) == std::optional<std::string>("Z-") ? json(R"({"reason": "no_program"})") : Value{nullptr};
+    };
     EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(o).log)));
     // forward-goal: a normal step onto the goal is complete, has no node solve, and is emitted with its sides.
     o = SideOptions();

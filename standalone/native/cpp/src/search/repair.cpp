@@ -1595,7 +1595,8 @@ SolveResult RepairLoop::run() {
         const ContactCheck& c = conflict.check;
         const std::array<Num, 2>& position = conflict.position;
         const double x = position[0].value, z = position[1].value;
-        for (const auto& row : avoid_contact_rows(c.leg, c.offset, c.reason, c.block.id, c.region, x, z)) {
+        for (const auto& row : avoid_contact_rows(c.leg, c.offset, std::string(codec::enum_name(c.reason)), c.block.id,
+                                                  c.region, x, z)) {
             const double delta = std::fabs(position[row.mode == ConstraintMode::x ? 0 : 1].value - row.rhs.value);
             offer(RepairBranch{add(score, flt(delta)), joined_rows(rows, {row}), proposal_yaw, meta, {}, {}},
                   nullptr);

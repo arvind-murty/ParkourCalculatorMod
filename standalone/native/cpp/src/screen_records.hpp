@@ -23,6 +23,14 @@ struct EnumNames<InteractionStatus> {
         {InteractionStatus::not_ruled_out, "not_ruled_out"}}};
 };
 
+template <>
+struct EnumNames<InteractionReason> {
+    inline static constexpr std::array<std::pair<InteractionReason, std::string_view>, 3> values{{
+        {InteractionReason::all_scoped_phases_excluded, "all_scoped_phases_excluded"},
+        {InteractionReason::interaction_retained, "interaction_retained"},
+        {InteractionReason::unknown_motion_family, "unknown_motion_family"}}};
+};
+
 PKC_RECORD(InteractionWindow);
 PKC_RECORD(InteractionQuery);
 PKC_RECORD(InteractionProof);

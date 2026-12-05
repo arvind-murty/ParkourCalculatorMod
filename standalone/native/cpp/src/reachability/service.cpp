@@ -254,7 +254,7 @@ std::optional<ProgramProof> InteractionGate::required(const std::shared_ptr<cons
     auto analysis = this->analysis(program);
     if (!analysis) {
         ProgramProof out;
-        out.reason = "vertical_schedule";
+        out.reason = ProofReason::vertical_schedule;
         return out;
     }
     return required_proof(*analysis, *program);
@@ -344,7 +344,7 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
         std::vector<ReachVerdict> checked;
         if (!envelope) {
             ReachVerdict v;
-            v.reason = "unknown_approach";
+            v.reason = ProofReason::unknown_approach;
             checked.assign(end - index, v);
         } else {
             checked = interaction_reachability_many(
@@ -377,7 +377,7 @@ bool InteractionGate::walk_off(const GenerationContext& context, const std::vect
     if (!faces || !faces->options.empty()) return true;
     ReachVerdict proof;
     proof.ruled_out = true;
-    proof.reason = "launch_support_not_left";
+    proof.reason = ProofReason::launch_support_not_left;
     proof.tick = cut;
     proof.solids = faces->solids;
     exclusions.push_back(
@@ -395,12 +395,13 @@ std::optional<ProgramProof> InteractionGate::sequence(const GenerationContext& c
         proof = required(std::make_shared<const Program>(std::move(*program)));
     } else {
         ProgramProof rejected;
-        rejected.reason = "composition_rejected";
+        rejected.reason = ProofReason::composition_rejected;
         proof = std::move(rejected);
     }
     if (proof) {
         count("sequenceExclusions");
-        exclusions.push_back({std::nullopt, std::nullopt, "joint_prerequisites_unreachable", {context.frame_id},
+        exclusions.push_back({std::nullopt, std::nullopt, GateExclusionReason::joint_prerequisites_unreachable,
+                              {context.frame_id},
                               std::nullopt, context.program->profile.duration, *proof, choice.profile.case_events});
     }
     return proof;
@@ -436,7 +437,7 @@ std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::
     auto analysis = this->analysis(program);
     if (!analysis) {
         ProgramProof out;
-        out.reason = "vertical_schedule";
+        out.reason = ProofReason::vertical_schedule;
         return {out, std::nullopt};
     }
     const Objective objective = given_objective.value_or(scene_.objective);
@@ -470,7 +471,7 @@ std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::
         const WalkOffFaces& f = *faces;
         if (f.options.empty()) {
             ProgramProof proof;
-            proof.reason = "launch_support_not_left";
+            proof.reason = ProofReason::launch_support_not_left;
             proof.input = *cut;
             proof.solids = f.solids;
             return made(std::move(proof));
@@ -567,7 +568,7 @@ bool behind_decision(const GenerationContext& context, const Region& region, std
         }
     if (worst->first <= forward.margin.value) return false;
     if (!gate) return true;
-    const GuideProof proof{"behind_decision_point", worst->second, flt(worst->first), forward.margin};
+    const GuideProof proof{GuideReason::behind_decision_point, worst->second, flt(worst->first), forward.margin};
     gate->exclusions.push_back(
         {label.owner, label.role, std::nullopt, {context.frame_id}, region, at_tick, proof, std::nullopt});
     return true;
@@ -578,7 +579,8 @@ bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t si
     if (!context.forward || context.forward->allowed.count({axis, -sign})) return false;
     InteractionGate* gate = context.gate;
     if (!gate) return true;
-    const GuideProof proof{"entry_against_guide", std::string(codec::enum_name(axis)) + (sign > 0 ? "+" : "-"),
+    const GuideProof proof{GuideReason::entry_against_guide,
+                           std::string(codec::enum_name(axis)) + (sign > 0 ? "+" : "-"),
                            std::nullopt, std::nullopt};
     gate->exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id}, region,
                                 context.program->profile.duration, proof, std::nullopt});

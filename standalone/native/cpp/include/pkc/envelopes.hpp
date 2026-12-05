@@ -26,13 +26,36 @@ struct PhaseBoxes {
     SpaceBox y, x, z;
 };
 
+// Why a reach analysis or a screen ruled something out (or not): shared by the reach contradiction and verdict, the
+// disk relaxation's proof and the program proof, which copy one another's reasons.
+enum class ProofReason {
+    all_interaction_alternatives_excluded,
+    composition_rejected,
+    contact_reach_contradiction,
+    disk_control_relaxation_infeasible,
+    entry_impossible,
+    interaction_distance_unreachable,
+    interaction_region_unreachable,
+    interaction_row_unreachable,
+    interval_reach_contradiction,
+    launch_support_not_left,
+    no_program,
+    norm_reach_contradiction,
+    not_ruled_out,
+    required_interaction_unreachable,
+    search_policy,
+    unknown_approach,
+    vertical_schedule,
+    window_outside_context
+};
+
 // Why no path reaches a state: its interval empties on an axis (interval_reach_contradiction), a contact plane is out
 // of reach on an axis (contact_reach_contradiction), or its gap from an earlier state exceeds the travel bound between
 // them (norm_reach_contradiction).
 struct ReachContradiction {
     std::int64_t state = 0;
     std::optional<std::int64_t> axis, previous_state;
-    std::string reason;
+    ProofReason reason = ProofReason::interval_reach_contradiction;
     std::optional<Num> gap, travel_upper_bound;
 };
 
@@ -90,7 +113,7 @@ struct RowRequirement {
 // adds a run-off's launch support it cannot leave (launch_support_not_left, with the support's solids).
 struct ReachVerdict {
     bool ruled_out = false;
-    std::string reason;
+    ProofReason reason = ProofReason::not_ruled_out;
     std::optional<std::int64_t> state, previous_state, tick;
     std::optional<MovementPhase> phase;
     std::optional<std::variant<std::int64_t, Axis>> axis;  // a contradiction's index, a reach's name

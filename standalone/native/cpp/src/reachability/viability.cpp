@@ -15,19 +15,19 @@ namespace pkc {
 Viability prefix_viability(const Scene& scene, const Program& program,
                            const std::vector<std::string>& required_contacts,
                            std::int64_t terminal_tick, const std::optional<std::vector<MovementType>>& enabled_types) {
-    const auto live = [](const char* reason) {
+    const auto live = [](ViabilityReason reason) {
         Viability out;
         out.dead = false;
         out.reason = reason;
         return out;
     };
-    if (required_contacts.empty()) return live("no_outstanding_contact_requirement");
+    if (required_contacts.empty()) return live(ViabilityReason::no_outstanding_contact_requirement);
     const ScalarState state = boundary_state(program);
     const std::int64_t remaining = terminal_tick - program.profile.duration;
     if (remaining <= 0) {
         Viability out;
         out.dead = true;
-        out.reason = "mandatory_contacts_after_horizon";
+        out.reason = ViabilityReason::mandatory_contacts_after_horizon;
         out.remaining = required_contacts;
         return out;
     }
@@ -42,10 +42,10 @@ Viability prefix_viability(const Scene& scene, const Program& program,
                                               k != MovementType::ceiling;
                                    });
     if (other || (scene.climbable_cells && !scene.climbable_cells->empty()) || scene.max_wall_hits.value_or(0) != 0)
-        return live("unsupported_first_event_scope");
-    if (state.on_ground || state.velocity.value >= 0) return live("grounded_or_rising_continuation");
+        return live(ViabilityReason::unsupported_first_event_scope);
+    if (state.on_ground || state.velocity.value >= 0) return live(ViabilityReason::grounded_or_rising_continuation);
     const Trace trace = replay(state, remaining, false, {}, {}, program.threshold.value_or(Num{.005, false}));
-    if (trace.status == TraceStatus::invalid) return live("unknown_scalar_continuation");
+    if (trace.status == TraceStatus::invalid) return live(ViabilityReason::unknown_scalar_continuation);
     const double inf = std::numeric_limits<double>::infinity();
     const Interval open{flt(-inf), flt(inf)};
     const SpaceBox unknown{open, open, open};
@@ -66,7 +66,7 @@ Viability prefix_viability(const Scene& scene, const Program& program,
             ReachVerdict checked =
                 interaction_reachability(envelopes, Interaction{{}, {{t, MovementPhase::y, top_face, false}}, {}});
             if (!checked.ruled_out) {
-                Viability out = live("possible_first_floor_contact");
+                Viability out = live(ViabilityReason::possible_first_floor_contact);
                 out.block = block.id;
                 out.input = t;
                 return out;
@@ -77,7 +77,7 @@ Viability prefix_viability(const Scene& scene, const Program& program,
     }
     Viability out;
     out.dead = true;
-    out.reason = "descending_without_any_first_floor_contact";
+    out.reason = ViabilityReason::descending_without_any_first_floor_contact;
     out.remaining = required_contacts;
     out.through = terminal_tick;
     out.enabled_types = std::vector<MovementType>(kinds.begin(), kinds.end());

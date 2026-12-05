@@ -10,6 +10,31 @@
 
 namespace pkc::codec {
 
+template <>
+struct EnumNames<ViabilityReason> {
+    inline static constexpr std::array<std::pair<ViabilityReason, std::string_view>, 7> values{{
+        {ViabilityReason::descending_without_any_first_floor_contact, "descending_without_any_first_floor_contact"},
+        {ViabilityReason::grounded_or_rising_continuation, "grounded_or_rising_continuation"},
+        {ViabilityReason::mandatory_contacts_after_horizon, "mandatory_contacts_after_horizon"},
+        {ViabilityReason::no_outstanding_contact_requirement, "no_outstanding_contact_requirement"},
+        {ViabilityReason::possible_first_floor_contact, "possible_first_floor_contact"},
+        {ViabilityReason::unknown_scalar_continuation, "unknown_scalar_continuation"},
+        {ViabilityReason::unsupported_first_event_scope, "unsupported_first_event_scope"}}};
+};
+
+template <>
+struct EnumNames<GuideReason> {
+    inline static constexpr std::array<std::pair<GuideReason, std::string_view>, 2> values{{
+        {GuideReason::behind_decision_point, "behind_decision_point"},
+        {GuideReason::entry_against_guide, "entry_against_guide"}}};
+};
+
+template <>
+struct EnumNames<GateExclusionReason> {
+    inline static constexpr std::array<std::pair<GateExclusionReason, std::string_view>, 1> values{{
+        {GateExclusionReason::joint_prerequisites_unreachable, "joint_prerequisites_unreachable"}}};
+};
+
 PKC_RECORD(GateMetrics);
 PKC_RECORD(GuideProof);
 PKC_RECORD(GateExclusion);

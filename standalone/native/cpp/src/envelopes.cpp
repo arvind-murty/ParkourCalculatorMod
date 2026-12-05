@@ -51,7 +51,7 @@ const SpaceBox& phase_of(const PhaseBoxes& boxes, MovementPhase phase) {
     return phase == MovementPhase::y ? boxes.y : phase == MovementPhase::x ? boxes.x : boxes.z;
 }
 
-ReachContradiction reason(std::int64_t state, int axis, const char* why) {
+ReachContradiction reason(std::int64_t state, int axis, ProofReason why) {
     return {state, axis, std::nullopt, why, {}, {}};
 }
 
@@ -106,7 +106,7 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
             p_lo[axis] = num_max(p_lo[axis], range[0]);
             p_hi[axis] = num_min(p_hi[axis], range[1]);
             if (p_lo[axis].value > p_hi[axis].value + 1e-9 * (1 + std::fabs(p_lo[axis].value) + std::fabs(p_hi[axis].value)))
-                contradiction = reason(tick, axis, "interval_reach_contradiction");
+                contradiction = reason(tick, axis, ProofReason::interval_reach_contradiction);
         }
         Interval height = {flt(-kInf), flt(kInf)};
         if (y) height = {y->at(tick), y->at(tick)};
@@ -130,7 +130,7 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
                 double lo = p_lo[axis].value, hi = p_hi[axis].value;
                 if ((direction > 0 && (lo > plane.value + 1e-7 || hi + movement_hi.value < plane.value - 1e-7)) ||
                     (direction < 0 && (hi < plane.value - 1e-7 || lo + movement_lo.value > plane.value + 1e-7)))
-                    contradiction = reason(tick + 1, axis, "contact_reach_contradiction");
+                    contradiction = reason(tick + 1, axis, ProofReason::contact_reach_contradiction);
                 p_lo[axis] = p_hi[axis] = plane;
                 v_lo[axis] = v_hi[axis] = flt(0.);
                 continue;
@@ -162,7 +162,8 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
             for (std::size_t t = 0; t < count; ++t)
                 for (int i = 0; i < 2; ++i)
                     if (states[t][i][0].value > states[t][i][1].value + 1e-7)
-                        contradiction = reason(static_cast<std::int64_t>(t), i, "interval_reach_contradiction");
+                        contradiction =
+                            reason(static_cast<std::int64_t>(t), i, ProofReason::interval_reach_contradiction);
         }
     }
     // phases[t] = {Y, X, Z} boxes, each {X, Z, Y} intervals.
@@ -216,8 +217,8 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
                                            states[i][axis][0].value - states[j][axis][1].value});
                 double gap = std::hypot(gaps[0], gaps[1]);
                 if (gap > radii[j] - radii[i] + 1e-7) {
-                    contradiction = ReachContradiction{j, std::nullopt, i, "norm_reach_contradiction", flt(gap),
-                                                       flt(radii[j] - radii[i])};
+                    contradiction = ReachContradiction{j, std::nullopt, i, ProofReason::norm_reach_contradiction,
+                                                       flt(gap), flt(radii[j] - radii[i])};
                     break;
                 }
             }
@@ -235,21 +236,21 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
 
 ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine,
                                       const Objective* objective) {
-    const auto ruled_out = [](std::string reason) {
+    const auto ruled_out = [](ProofReason reason) {
         ReachVerdict out;
         out.ruled_out = true;
-        out.reason = std::move(reason);
+        out.reason = reason;
         return out;
     };
     ReachVerdict not_ruled_out;
-    not_ruled_out.reason = "not_ruled_out";
+    not_ruled_out.reason = ProofReason::not_ruled_out;
     if (envelopes.contradiction.value) return contradiction_verdict(*envelopes.contradiction.value);
     if (!interaction.alternatives.empty()) {
         std::vector<ReachVerdict> results;
         for (const Interaction& item : interaction.alternatives)
             results.push_back(interaction_reachability(envelopes, item, refine, objective));
         if (std::all_of(results.begin(), results.end(), [](const ReachVerdict& r) { return r.ruled_out; })) {
-            ReachVerdict out = ruled_out("all_interaction_alternatives_excluded");
+            ReachVerdict out = ruled_out(ProofReason::all_interaction_alternatives_excluded);
             out.alternatives = std::move(results);
             return out;
         }
@@ -286,7 +287,7 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
         const bool lower = cmp == Comparison::greater_equal || cmp == Comparison::equal,
                    upper = cmp == Comparison::less_equal || cmp == Comparison::equal;
         if ((lower && hi.value < rhs.value - 1e-7) || (upper && lo.value > rhs.value + 1e-7)) {
-            ReachVerdict out = ruled_out("interaction_row_unreachable");
+            ReachVerdict out = ruled_out(ProofReason::interaction_row_unreachable);
             out.tick = t;
             out.phase = MovementPhase::state;
             out.axis = axis;
@@ -316,7 +317,7 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
             }
             const double gap = std::hypot(gaps[0], gaps[1]);
             if (gap > radius.value + 1e-7) {
-                ReachVerdict out = ruled_out("interaction_distance_unreachable");
+                ReachVerdict out = ruled_out(ProofReason::interaction_distance_unreachable);
                 out.tick = t;
                 out.phase = phase;
                 out.gap = flt(gap);
@@ -332,7 +333,7 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
             const double low = box[i].value, high = box[i + 3].value;
             const bool excluded = inside ? (hi <= low || lo >= high) : (hi < low - 1e-7 || lo > high + 1e-7);
             if (excluded) {
-                ReachVerdict out = ruled_out("interaction_region_unreachable");
+                ReachVerdict out = ruled_out(ProofReason::interaction_region_unreachable);
                 out.tick = t;
                 out.phase = phase;
                 out.axis = axis;
