@@ -168,6 +168,19 @@ sweep LABEL_DIR OUT_DIR TIGHT_DIR` checks the route jumps' sweeps against the so
 holds tight (TIGHT_DIR: `frame_facts tight` per run) against the obstacle stops' corners, the landing stops against
 the solved landings, and the taken jump's rank by its best option.
 
+## The route solved one jump at a time
+
+`frame_facts loop REPORT OUT SECONDS FINAL...` walks the chain of each FINAL record as `natural` does (a record on two
+chains belongs to the first) and gives every decision state a start of its own instead of the search's finished
+witness: the initial state at tick 0, the parent record's witness at a later frame's first state (the search's arrival
+solve, which keeps the search's own objective), and elsewhere a `solve_program` of the route's program up to that
+state for SECONDS with objective type COAST: the coast point (position + A * velocity) along the direction from the
+centre of the face the program ends on (`AnchorScene::decision_point`) to the route's next contact guide point (the
+frame's anchor guide point when none follows), A the travel share of the start velocity up to that guide's tick at the
+route's frictions (`travel_radii` from speed 1, as `natural_jump` takes its coast point). One line per route state:
+frame, tick, record and `loop` {source (`initial`, `parent_witness` or `solve`), status, seconds, objective, value,
+start}.
+
 ## Guide points from a solve
 
 `frame_facts tight REPORT OUT` writes one JSON line per feasible record: its numerical problem rebuilt from the

@@ -7,6 +7,8 @@
 // frame_facts moves and natural: the moves offered at each decision state along each arrival, with what the search did
 // with them (moves) or their natural jumps (natural); see each below.
 //
+// frame_facts loop: the route's decision states solved one jump at a time (see loop below).
+//
 // frame_facts sequence: one named move sequence built and solved once (see sequence below).
 #include <algorithm>
 #include <array>
@@ -40,7 +42,9 @@
 #include "pkc/search/application.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/validation/numerical.hpp"
+#include "envelopes_internal.hpp"
 #include "schema.hpp"
+#include "search/anchors/policy_internal.hpp"
 #include "search/application_internal.hpp"
 #include "value_ops.hpp"
 
@@ -253,24 +257,109 @@ std::set<std::string> rows_of(const Program& program) {
     return out;
 }
 
+// A saved search read from its report: its scene, the generation context at its initial state, its gate, its DFS
+// frames and records by id, and each record's recorded program. Holds references into `report`, so it never moves.
+struct SavedSearch {
+    const Value report;
+    const Value scene;
+    GenerationContext base;
+    InteractionGate gate;
+    const Array& frames;
+    const Program initial;
+    std::map<std::string, Program> programs;
+    std::map<std::int64_t, const Object*> frame_by_id;
+    std::map<std::string, std::pair<const Object*, const Object*>> record_by_id;  // id -> (frame, record)
+
+    explicit SavedSearch(const std::string& report_path)
+        : report(read_report(report_path)),
+          scene(prepare_scene(at(result(), "effectiveRequest"))),
+          gate(scene),
+          frames(items(at(fields(at(fields(at(result(), "searchState")), "dfs")), "frames"))),
+          initial(program_from_value(empty_program(at(fields(scene), "initial"), 0.))) {
+        base.scene = std::make_shared<const GenerationScene>(scene);
+        base.threshold = Num{0., false};
+        base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
+        for (const Value& frame : frames) {
+            frame_by_id.emplace(as_int(at(fields(frame), "id")), &fields(frame));
+            for (const Value& record : items(at(fields(frame), "records"))) {
+                const std::string& id = as_text(at(fields(record), "id"));
+                record_by_id.emplace(id, std::make_pair(&fields(frame), &fields(record)));
+                if (const Value* program = get(fields(record), "program"); program && !is_null(*program))
+                    programs.emplace(id, program_from_value(*program));
+            }
+        }
+    }
+    SavedSearch(const SavedSearch&) = delete;
+    SavedSearch& operator=(const SavedSearch&) = delete;
+
+    const Object& result() const { return fields(at(fields(report), "result")); }
+
+    // A frame's anchor guide point [x, z], null when it has none.
+    static Value anchor_point(const Object& frame) {
+        const Value& guide = get_or_null(frame, "guide");
+        if (is_null(guide) || is_null(get_or_null(fields(guide), "target"))) return kNull;
+        const Array& anchor = items(at(fields(guide), "target"));
+        return array({anchor[0], anchor[2]});
+    }
+
+    // A record's contact guide points: those of its witness's block sequence, past the last one `beyond`; null when
+    // the witness's vertical schedule does not rebuild.
+    Value contact_guides_of(const Object& record, const Value& beyond) const {
+        const Value rebuilt_value = witness_problem(scene, at(record, "witness"));
+        const Object& rebuilt = fields(rebuilt_value);
+        return is_null(at(rebuilt, "problem")) ? kNull
+                                               : frame::contact_guides(scene, at(rebuilt, "route"), at(rebuilt, "plan"), beyond);
+    }
+
+    // The route chain of each final record: its records from the first frame's to the final, following each frame's
+    // parent {frame, candidate}.
+    std::vector<std::vector<std::string>> chains(const std::vector<std::string>& finals) const {
+        std::vector<std::vector<std::string>> out;
+        for (const std::string& final_id : finals) {
+            std::vector<std::string> chain;
+            const Object* frame = record_by_id.at(final_id).first;
+            for (std::string id = final_id;;) {
+                chain.push_back(id);
+                const Value& parent = get_or_null(*frame, "parent");
+                if (is_null(parent)) break;
+                id = as_text(at(fields(parent), "candidate"));
+                frame = frame_by_id.at(as_int(at(fields(parent), "frame")));
+            }
+            std::reverse(chain.begin(), chain.end());
+            out.push_back(std::move(chain));
+        }
+        return out;
+    }
+};
+
+// Walks `arrival` from `start` as the search built it: at each decision state, visit(program, offers, taken) with
+// every move offered there and the indices of those the arrival takes; the walk follows the first taken one. False
+// when a state has none (the walk stops there).
+bool walk_arrival(const GenerationContext& base, const Program& start, const Program& arrival,
+                  const std::function<void(const Program&, const std::vector<Offered>&, const std::vector<std::size_t>&)>& visit) {
+    const std::set<std::string> arrival_rows = rows_of(arrival);
+    Program program = start;
+    while (program.profile.duration < arrival.profile.duration) {
+        std::vector<Offered> offers = offered_moves(base, program);
+        std::vector<std::size_t> taken;
+        for (std::size_t i = 0; i < offers.size(); ++i)
+            if (takes(program, offers[i].child, arrival, arrival_rows)) taken.push_back(i);
+        visit(program, offers, taken);
+        if (taken.empty()) return false;
+        program = std::move(offers[taken.front()].child);
+    }
+    return true;
+}
+
 int moves(const std::string& report_path, const std::string& out_path, const std::string& records_path = "") {
     const std::optional<RecordedFates> recorded =
         records_path.empty() ? std::nullopt : std::optional<RecordedFates>(RecordedFates(records_path));
-    const Value report = read_report(report_path);
-    const Object& result = fields(at(fields(report), "result"));
-    const Value scene = prepare_scene(at(result, "effectiveRequest"));
-    GenerationContext base;
-    base.scene = std::make_shared<const GenerationScene>(scene);
-    base.threshold = Num{0., false};
-    base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
-    InteractionGate gate(scene);
-    const Array& frames = items(at(fields(at(fields(at(result, "searchState")), "dfs")), "frames"));
-    std::map<std::string, Program> record_programs;
-    for (const Value& frame : frames)
-        for (const Value& record : items(at(fields(frame), "records")))
-            if (const Value* program = get(fields(record), "program"); program && !is_null(*program))
-                record_programs.emplace(as_text(at(fields(record), "id")), program_from_value(*program));
-    const Program initial = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
+    SavedSearch search(report_path);
+    const GenerationContext& base = search.base;
+    InteractionGate& gate = search.gate;
+    const Array& frames = search.frames;
+    const std::map<std::string, Program>& record_programs = search.programs;
+    const Program& initial = search.initial;
     struct State {
         std::int64_t frame = 0, tick = 0;
         Array moves;
@@ -433,85 +522,43 @@ const Object* next_contact(const Array& guides, std::int64_t landing) {
 // right (frame/sweep.hpp), each heading checked against the scene. One JSON line per (arrival, state): frame, tick,
 // record, target, start, taken (move indices) and moves.
 int natural(const std::string& report_path, const std::string& out_path, const std::vector<std::string>& finals) {
-    const Value report = read_report(report_path);
-    const Object& result = fields(at(fields(report), "result"));
-    const Value scene = prepare_scene(at(result, "effectiveRequest"));
-    GenerationContext base;
-    base.scene = std::make_shared<const GenerationScene>(scene);
-    base.threshold = Num{0., false};
-    base.max_inputs = as_int(at(fields(movement_settings(scene)), "maxInputs"));
-    InteractionGate gate(scene);
-    const Array& frames = items(at(fields(at(fields(at(result, "searchState")), "dfs")), "frames"));
-    std::map<std::string, Program> record_programs;
-    for (const Value& frame : frames)
-        for (const Value& record : items(at(fields(frame), "records")))
-            if (const Value* program = get(fields(record), "program"); program && !is_null(*program))
-                record_programs.emplace(as_text(at(fields(record), "id")), program_from_value(*program));
-    const Program initial = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
-    // A frame's anchor guide point [x, z], null when it has none.
-    auto anchor_point = [](const Object& frame) {
-        const Value& guide = get_or_null(frame, "guide");
-        if (is_null(guide) || is_null(get_or_null(fields(guide), "target"))) return kNull;
-        const Array& anchor = items(at(fields(guide), "target"));
-        return array({anchor[0], anchor[2]});
-    };
-    // A record's contact guide points: those of its witness's block sequence, past the last one `beyond`; null when
-    // the witness's vertical schedule does not rebuild.
-    auto contact_guides_of = [&](const Object& record, const Value& beyond) {
-        const Value rebuilt_value = witness_problem(scene, at(record, "witness"));
-        const Object& rebuilt = fields(rebuilt_value);
-        return is_null(at(rebuilt, "problem")) ? kNull
-                                               : frame::contact_guides(scene, at(rebuilt, "route"), at(rebuilt, "plan"), beyond);
-    };
+    SavedSearch search(report_path);
+    const Value& scene = search.scene;
+    InteractionGate& gate = search.gate;
     // The final records' chains: each record on one takes its final's guides (the first final's when on two).
-    std::map<std::int64_t, const Object*> frame_by_id;
-    std::map<std::string, std::pair<const Object*, const Object*>> record_by_id;  // id -> (frame, record)
-    for (const Value& frame : frames) {
-        frame_by_id.emplace(as_int(at(fields(frame), "id")), &fields(frame));
-        for (const Value& record : items(at(fields(frame), "records")))
-            record_by_id.emplace(as_text(at(fields(record), "id")), std::make_pair(&fields(frame), &fields(record)));
-    }
     std::map<std::string, Value> chain_guides;
-    for (const std::string& final_id : finals) {
-        const auto [final_frame, final_record] = record_by_id.at(final_id);
-        const Value guides = contact_guides_of(*final_record, anchor_point(*final_frame));
-        const Object* frame = final_frame;
-        for (std::string id = final_id;;) {
-            chain_guides.emplace(id, guides);
-            const Value& parent = get_or_null(*frame, "parent");
-            if (is_null(parent)) break;
-            id = as_text(at(fields(parent), "candidate"));
-            frame = frame_by_id.at(as_int(at(fields(parent), "frame")));
-        }
+    const std::vector<std::vector<std::string>> chains = search.chains(finals);
+    for (std::size_t c = 0; c < chains.size(); ++c) {
+        const auto [final_frame, final_record] = search.record_by_id.at(finals[c]);
+        const Value guides = search.contact_guides_of(*final_record, SavedSearch::anchor_point(*final_frame));
+        for (const std::string& id : chains[c]) chain_guides.emplace(id, guides);
     }
     // The scene check of the search's repair (as replay_witness runs it), for the sweep.
     Compiler compiler(false);
     const SolveHooks hooks = compiler.hooks();
     std::ofstream out(out_path);
     int states = 0, unmatched = 0, unanalyzed = 0, unguided = 0, swept = 0;
-    for (const Value& frame_value : frames) {
+    for (const Value& frame_value : search.frames) {
         const Object& frame = fields(frame_value);
-        const Program* start = frame_start(frame, record_programs, initial);
-        const Value target = anchor_point(frame);
+        const Program* start = frame_start(frame, search.programs, search.initial);
+        const Value target = SavedSearch::anchor_point(frame);
         if (!start || is_null(target)) continue;
         for (const Value& record_value : items(at(frame, "records"))) {
             const Object& record = fields(record_value);
             if (as_text(at(record, "status")) != "feasible" || is_null(get_or_null(record, "witness"))) continue;
             const std::string& record_id = as_text(at(record, "id"));
-            const Program& arrival = record_programs.at(record_id);
-            const std::set<std::string> arrival_rows = rows_of(arrival);
             const Object& witness = fields(at(fields(at(record, "witness")), "candidate"));
             const Array &positions = items(at(witness, "positions")), &velocities = items(at(witness, "velocity"));
             const auto on_chain = chain_guides.find(record_id);
-            const Value guides = on_chain != chain_guides.end() ? on_chain->second : contact_guides_of(record, target);
+            const Value guides =
+                on_chain != chain_guides.end() ? on_chain->second : search.contact_guides_of(record, target);
             if (is_null(guides)) ++unguided;
-            Program program = *start;
-            while (program.profile.duration < arrival.profile.duration) {
+            const bool walked = walk_arrival(search.base, *start, search.programs.at(record_id), [&](const Program& program,
+                                                                                               const std::vector<Offered>& offers,
+                                                                                               const std::vector<std::size_t>& taken) {
                 const std::int64_t tick = program.profile.duration;
                 const Value state_start = object({{"position", positions.at(tick)}, {"velocity", velocities.at(tick)}});
-                std::vector<Offered> offers = offered_moves(base, program);
-                Array moves, taken;
-                std::optional<std::size_t> next;
+                Array moves;
                 for (std::size_t i = 0; i < offers.size(); ++i) {
                     const Program& child = offers[i].child;
                     const Value proof = gate.check_program(std::make_shared<const Program>(child), kNull).first;
@@ -609,27 +656,142 @@ int natural(const std::string& report_path, const std::string& out_path, const s
                     }
                     move.emplace_back("natural", jump);
                     moves.push_back(object(std::move(move)));
-                    if (takes(program, child, arrival, arrival_rows)) {
-                        taken.push_back(integer_value(static_cast<std::int64_t>(i)));
-                        if (!next) next = i;
-                    }
                 }
+                Array taken_moves;
+                for (std::size_t i : taken) taken_moves.push_back(integer_value(static_cast<std::int64_t>(i)));
                 out << dumps(object({{"frame", at(frame, "id")}, {"tick", integer_value(tick)}, {"record", at(record, "id")},
-                                     {"target", target}, {"start", state_start}, {"taken", array(std::move(taken))},
+                                     {"target", target}, {"start", state_start}, {"taken", array(std::move(taken_moves))},
                                      {"moves", array(std::move(moves))}}),
                              false, true)
                     << '\n';
                 ++states;
-                if (!next) {
-                    ++unmatched;
-                    break;
-                }
-                program = std::move(offers[*next].child);
-            }
+            });
+            if (!walked) ++unmatched;
         }
     }
     std::cerr << states << " states, " << unmatched << " unmatched, " << unanalyzed << " jumps without an analysis, "
               << unguided << " arrivals without contact guides, " << swept << " jumps swept\n";
+    return 0;
+}
+
+// A witness's state at `tick`: {position, velocity}, each [x, z].
+Value state_at(const Object& candidate, std::int64_t tick) {
+    return object({{"position", items(at(candidate, "positions")).at(tick)},
+                   {"velocity", items(at(candidate, "velocity")).at(tick)}});
+}
+
+// frame_facts loop REPORT OUT SECONDS FINAL...: the route solved one jump at a time. Along the chain of each final
+// record (FINALS, as `natural` takes them; a record on two chains belongs to the first), each decision state's start:
+// the initial state at tick 0, the parent record's witness at a later frame's first state (the search's arrival solve,
+// which keeps the search's own objective), and elsewhere a solve of the route's program up to that state
+// (solve_program, SECONDS) that maximizes the coast point toward the route's next contact guide point: objective type
+// COAST, position + A * velocity along the direction from the decision point to the guide point, A the travel share
+// of the start velocity up to the guide's tick at the route's frictions. One JSON line per route state: frame, tick,
+// record and loop {source, status, seconds, objective, value, start}.
+int loop(const std::string& report_path, const std::string& out_path, double seconds, const std::vector<std::string>& finals) {
+    SavedSearch search(report_path);
+    const AnchorScene anchors(search.scene);
+    const Value no_guides = object({{"anchors", array({})}, {"points", array({})}});
+    SolveCaseOptions options;
+    options.worker = PKC_NUMERICS_WORKER;
+    const auto clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
+    std::ofstream out(out_path);
+    std::set<std::string> done;
+    int states = 0, solves = 0, feasible = 0, unmatched = 0, skipped = 0, unguided = 0;
+    const std::vector<std::vector<std::string>> chains = search.chains(finals);
+    for (std::size_t c = 0; c < chains.size(); ++c) {
+        const auto [final_frame, final_record] = search.record_by_id.at(finals[c]);
+        const Value guides = search.contact_guides_of(*final_record, SavedSearch::anchor_point(*final_frame));
+        const Program& route = search.programs.at(finals[c]);
+        const auto [prepared, analysis] = search.gate.analyzed(std::make_shared<const Program>(route));
+        if (is_null(guides) || !analysis) {
+            ++unguided;
+            continue;
+        }
+        // The route's frictions per tick, for the coast share.
+        const Array& friction = items(at(fields(analysis->model), "friction"));
+        for (const std::string& record_id : chains[c]) {
+            if (!done.insert(record_id).second) continue;
+            const Object& frame = *search.record_by_id.at(record_id).first;
+            const Object& record = *search.record_by_id.at(record_id).second;
+            const Program* start = frame_start(frame, search.programs, search.initial);
+            const Value target = SavedSearch::anchor_point(frame);
+            if (!start || is_null(target)) {
+                ++skipped;
+                continue;
+            }
+            const Value& parent = get_or_null(frame, "parent");
+            const Object& witness = fields(at(fields(at(record, "witness")), "candidate"));
+            const bool walked = walk_arrival(search.base, *start, search.programs.at(record_id), [&](const Program& program,
+                                                                                               const std::vector<Offered>&,
+                                                                                               const std::vector<std::size_t>&) {
+                const std::int64_t tick = program.profile.duration;
+                Object facts;
+                if (tick == start->profile.duration) {
+                    // A frame's first state: the initial state (the witness's tick 0), or where the parent arrived.
+                    const Object& source =
+                        is_null(parent)
+                            ? witness
+                            : fields(at(fields(at(*search.record_by_id.at(as_text(at(fields(parent), "candidate"))).second,
+                                                  "witness")),
+                                        "candidate"));
+                    facts = {{"source", text(is_null(parent) ? "initial" : "parent_witness")},
+                             {"start", state_at(source, tick)}};
+                } else {
+                    // Toward the route's next stay after this state, from the centre of the face the prefix ends on.
+                    const Object* next = next_contact(items(guides), tick + 1);
+                    const Array& point = items(next ? at(*next, "point") : target);
+                    const std::int64_t until = next ? as_int(at(*next, "tick")) : route.profile.duration;
+                    const Value decision_point = anchors.decision_point(program, no_guides);
+                    const Array& from = items(decision_point);
+                    const double dx = num(point[0]).value - num(from[0]).value, dz = num(point[1]).value - num(from[2]).value;
+                    const double length = std::hypot(dx, dz);
+                    Value objective = kNull;
+                    if (length > 1e-12) {
+                        Array coast_friction;
+                        for (std::int64_t k = tick; k < until; ++k) coast_friction.push_back(friction.at(k));
+                        const std::size_t n = coast_friction.size();
+                        const double coast = travel_radii(1., Array(n, real(0.)), coast_friction, 0.)[n];
+                        objective = object(with(with(fields(direction_objective(dx / length, dz / length)), "type",
+                                                     text("COAST")),
+                                                "coast", real(coast)));
+                    }
+                    Value status, start_state = kNull, value = kNull;
+                    const double began = clock();
+                    try {
+                        const Value solved = object(with(with(fields(to_value(program)), "decisionNode", text("loop")),
+                                                         "decisionDepth", integer_value(1)));
+                        const Value result = solve_program(search.scene, solved, options, seconds, objective);
+                        const Object& r = fields(result);
+                        status = at(r, "status");
+                        const Value& repair = get_or_null(r, "repairState");
+                        const Value accepted = is_truthy(repair) ? get_or_null(fields(repair), "acceptedResult") : kNull;
+                        const Value best = is_truthy(accepted) ? get_or_null(fields(accepted), "best") : kNull;
+                        if (as_text(status) == "feasible" && is_truthy(best)) {
+                            const Object& candidate = fields(at(fields(best), "candidate"));
+                            start_state = state_at(candidate, tick);
+                            value = get_or_null(candidate, "objective");
+                            ++feasible;
+                        }
+                    } catch (const std::exception& error) {
+                        status = text(std::string("error: ") + error.what());
+                    }
+                    ++solves;
+                    facts = {{"source", text("solve")}, {"status", status}, {"seconds", real(clock() - began)},
+                             {"objective", objective}, {"value", value}, {"start", start_state}};
+                }
+                out << dumps(object({{"frame", at(frame, "id")}, {"tick", integer_value(tick)},
+                                     {"record", text(record_id)}, {"loop", object(std::move(facts))}}),
+                             false, true)
+                    << '\n'
+                    << std::flush;
+                ++states;
+            });
+            if (!walked) ++unmatched;
+        }
+    }
+    std::cerr << states << " states, " << solves << " solves, " << feasible << " feasible, " << unmatched << " unmatched, "
+              << skipped << " records skipped, " << unguided << " chains without guides\n";
     return 0;
 }
 
@@ -785,8 +947,10 @@ int main(int argc, char** argv) {
     if (command == "tight" && argc == 4) return tight(argv[2], argv[3]);
     if (command == "moves" && (argc == 4 || argc == 5)) return moves(argv[2], argv[3], argc == 5 ? argv[4] : "");
     if (command == "natural" && argc >= 4) return natural(argv[2], argv[3], std::vector<std::string>(argv + 4, argv + argc));
+    if (command == "loop" && argc >= 6)
+        return loop(argv[2], argv[3], std::stod(argv[4]), std::vector<std::string>(argv + 5, argv + argc));
     if (command == "sequence" && argc == 6) return sequence(argv[2], argv[3], argv[4], std::stod(argv[5]));
     std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | natural REPORT OUT [FINAL...] | "
-                 "sequence CASE MOVES OUT SECONDS\n";
+                 "loop REPORT OUT SECONDS FINAL... | sequence CASE MOVES OUT SECONDS\n";
     return 2;
 }
