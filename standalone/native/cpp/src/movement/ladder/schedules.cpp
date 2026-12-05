@@ -26,10 +26,6 @@
 namespace pkc {
 namespace {
 
-bool is_text(const Value& value, const char* expected) {
-    return std::holds_alternative<std::string>(value.data) && as_text(value) == expected;
-}
-
 bool unique(const Array& values) {
     for (std::size_t i = 0; i < values.size(); ++i)
         for (std::size_t j = i + 1; j < values.size(); ++j)
@@ -394,7 +390,6 @@ LadderRequest prepare_ladder_request(const Value& request) {
             fail("Invalid entry window");
         const Object& given = fields(entry_value);
         const Value& family = get_or_null(given, "family");
-        if (!is_text(family, "front") && !is_text(family, "side")) fail("Entry family must be front or side");
         const Value* channel = get(given, "channel");
         if (channel && !std::holds_alternative<std::string>(channel->data))
             fail("Entry channels must be unique and nonempty");
@@ -426,15 +421,9 @@ LadderRequest prepare_ladder_request(const Value& request) {
         for (const Value& selected : items(*variants))
             out.contact_variants.push_back(checked_events(contact_events_from_value(selected), n));
     }
-    if (const Value* kinds = get(config, "exitKinds")) {
-        if (!is_list(*kinds)) fail("Exit kinds must be unique side/top/bottom choices");
-        out.exit_kinds.clear();
-        for (const Value& k : items(*kinds)) {
-            if (!is_text(k, "side") && !is_text(k, "top") && !is_text(k, "bottom"))
-                fail("Exit kinds must be unique side/top/bottom choices");
-            out.exit_kinds.push_back(codec::from_value<LadderExitKind>(k, "exitKind"));
-        }
-    }
+    // checked_ladder_request rejects duplicates.
+    if (const Value* kinds = get(config, "exitKinds"))
+        out.exit_kinds = codec::from_value<std::vector<LadderExitKind>>(*kinds, "exitKinds");
     if (const Value* states = get(config, "exitStates")) {
         if (!is_list(*states)) fail("Supply unique exit states");
         out.exit_states.emplace();
