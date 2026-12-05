@@ -43,9 +43,7 @@ CaseEvent case_event(MovementCase movement_case, std::int64_t input, double plan
     return event;
 }
 
-bool fresh(std::set<std::string>& made, const Array& key) {
-    return made.insert(dumps(array(key), true, false)).second;
-}
+using Rows = std::vector<ConstraintRow>;
 
 template <class T>
 std::vector<T> concat(std::vector<T> a, const std::vector<T>& b) {
@@ -106,12 +104,13 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
         const std::vector<const Support*>& members = entry.members;
         if (higher.plane <= lower.face.plane || !context.feet_allowed(name)) continue;
         const std::vector<Box>& boxes = higher.boxes;
-        std::set<std::string> made;
-        std::map<std::string, bool> sequenced;
+        std::set<std::pair<Rows, Rows>> blips;  // (rows, top)
+        std::set<std::pair<MovementCase, Rows>> made;
+        std::map<std::pair<MovementCase, Rows>, bool> sequenced;
         auto sequence_allowed = [&](const CaseEvent& event, const std::vector<ConstraintRow>& rows,
                                     std::optional<std::string> support) {
             // The common outcome is the same for every member of the face.
-            const std::string key = dumps(array({codec::encode(event.movement_case), to_value(rows)}), true, false);
+            const std::pair<MovementCase, Rows> key{event.movement_case, rows};
             auto found = sequenced.find(key);
             if (found == sequenced.end()) {
                 // the stepping sequence check: no gate, no screen.
@@ -148,7 +147,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                                 if (exposed_side(context, *block, axis, sign, y))
                                     options.push_back({outside_row(box, axis, sign, landing, "blip:wall_avoid")});
                     for (const auto& rows : options) {
-                        if (!fresh(made, {text("blip"), to_value(rows), to_value(top)})) continue;
+                        if (!blips.insert({rows, top}).second) continue;
                         if (auto choice = named(context, MovementType::stepping,
                                                 event_of(MovementCase::blip, higher.plane), jumping,
                                                 concat(concat(lower_rows, rows), top), name,
@@ -195,7 +194,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                             }
                 }
                 for (const auto& [constraint, regions] : options) {
-                    if (!fresh(made, {codec::encode(c), to_value(constraint)})) continue;
+                    if (!made.insert({c, constraint}).second) continue;
                     if (auto choice = named(context, MovementType::stepping, event_of(c, y_value), jumping,
                                             concat(lower_rows, constraint), std::nullopt,
                                             concat(lower_regions, regions)))
@@ -208,9 +207,11 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
 
 // A choice onto a face with its side_variants move key (the case and its rows beyond the side; none for other
 // cases) and its keep-outside row.
+// A stepping choice; a side of a move entered from several sides also has its case, the rows its sides share and
+// the side's own entry row.
 struct Found {
     MovementChoice choice;
-    std::optional<std::string> key;
+    std::optional<Rows> shared;
     std::optional<MovementCase> move_case;
     std::optional<ConstraintRow> row;
 };
@@ -225,18 +226,19 @@ bool satisfies(const ConstraintRow& row, const std::vector<double>& point) {
 // until a forward is tight or fails. A move without a forward side is not tagged.
 void side_variants(const GenerationContext& context, std::vector<Found>& found, const std::string& face,
                    std::vector<MovementChoice>& out) {
-    std::map<std::string, std::vector<const ConstraintRow*>> moves;
+    std::map<std::pair<MovementCase, Rows>, std::vector<const ConstraintRow*>> moves;
     for (const auto& f : found)
-        if (f.key) moves[*f.key].push_back(&*f.row);
+        if (f.shared) moves[{*f.move_case, *f.shared}].push_back(&*f.row);
     for (auto& f : found) {
-        if (context.decision_point && f.key) {
+        if (context.decision_point && f.shared) {
             const std::vector<double>& point = *context.decision_point;
-            const auto& rows = moves.at(*f.key);
+            const auto& rows = moves.at({*f.move_case, *f.shared});
             const bool forward_exists =
                 std::any_of(rows.begin(), rows.end(), [&](const ConstraintRow* r) { return satisfies(*r, point); });
             if (rows.size() > 1 && forward_exists) {
                 const ConstraintRow& row = *f.row;
-                f.choice.side_variant = SideVariant{sha256_hex(*f.key).substr(0, 16), satisfies(row, point), row,
+                const std::string move = digest(array({codec::encode(*f.move_case), to_value(*f.shared)}));
+                f.choice.side_variant = SideVariant{move.substr(0, 16), satisfies(row, point), row,
                                                     *f.move_case, face, std::string(codec::enum_name(row.mode)) + (row.cmp == Comparison::less_equal ? "-" : "+")};
             }
         }
@@ -261,7 +263,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
             if (!context.feet_allowed(name)) continue;
             const double rise = face.plane - y0;
             const Region bounding = bounding_region(face.regions);
-            std::set<std::string> made;
+            std::set<std::pair<MovementCase, Rows>> made;
             std::vector<Found> found;
             for (const Support* block : members) {
                 const Box& box = solids.at(*block->solid_index);
@@ -282,7 +284,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                 for (const auto& clear : clearances) {
                                     const auto rows =
                                         concat(concat({outside_row(box, axis, -direction, 0)}, clear), top);
-                                    if (!fresh(made, {codec::encode(c), to_value(rows)})) continue;
+                                    if (!made.insert({c, rows}).second) continue;
                                     CaseEvent event = case_event(c, 0, face.plane, face.boxes,
                                                                  {{jumping ? "beforeJump" : "beforeStep", 0},
                                                                   {jumping ? "jump" : "hit", 1}});
@@ -290,10 +292,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                                             jumping, rows,
                                                             jumping ? std::nullopt : std::optional<std::string>(name),
                                                             regions))
-                                        found.push_back({std::move(*choice),
-                                                         dumps(array({codec::encode(c), to_value(concat(clear, top))}),
-                                                               true, false),
-                                                         c, rows[0]});
+                                        found.push_back({std::move(*choice), concat(clear, top), c, rows[0]});
                                 }
                         }
                 }
@@ -312,7 +311,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                             for (const auto& clear : clearances) {
                                 if (context.observe_corner_rows) context.observe_corner_rows();
                                 const auto rows = concat(corner_rows(box, 0, 1, xdir, zdir, face.boxes), clear);
-                                if (!fresh(made, {text("corner_jump_cancel"), to_value(rows)})) continue;
+                                if (!made.insert({MovementCase::corner_jump_cancel, rows}).second) continue;
                                 CaseEvent event = case_event(MovementCase::corner_jump_cancel, 0,
                                                              context.state.position, face.boxes,
                                                              {{"beforeJump", 0}, {"jump", 1}});

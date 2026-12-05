@@ -323,10 +323,7 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, Movemen
                     for (const auto& [k, s] : ranked) sorted.push_back(s);
                     const std::vector<const LadderSchedule*> schedules = interleave_families<const LadderSchedule*>(
                         sorted,
-                        [](const LadderSchedule* const& s) {
-                            return std::to_string(s->entry_state) + "|" +
-                                   std::string(codec::enum_name(s->exit_kind));
-                        },
+                        [](const LadderSchedule* const& s) { return std::pair{s->entry_state, s->exit_kind}; },
                         [](const LadderSchedule* const& s) { return s->entry_channel; });
                     for (const LadderSchedule* s : schedules) {
                         if (true_count(s->hit) < limits.min_climb_inputs) continue;

@@ -8,6 +8,7 @@
 #include "../../program_records.hpp"
 #include "../../schema.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/movement/contacts.hpp"
 #include "pkc/movement/ladder/schedules.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/scene/ladders.hpp"
@@ -25,18 +26,6 @@ std::vector<T> padded(const std::vector<T>& values, std::size_t size, T fill) { 
 
 std::int64_t true_count(const std::vector<bool>& flags) { return std::count(flags.begin(), flags.end(), true); }
 
-// The contact signature of `events` as a sortable JSON list of per-event lists.
-Value signature_value(const std::vector<ContactEvent>& events) {
-    Array parts;
-    for (const ContactEvent& e : events)
-        parts.push_back(array({integer_value(e.offset), codec::encode(e.axis), integer_value(e.direction),
-                               codec::encode(e.plane.value()), codec::encode(e.boxes.value()),
-                               codec::encode(e.surface.value_or(std::optional<std::string>{})),
-                               codec::encode(e.regions.value()), codec::encode(e.role.value_or(ContactRole::contact)),
-                               boolean(false)}));
-    std::stable_sort(parts.begin(), parts.end(), [](const Value& a, const Value& b) { return json_compare(a, b) < 0; });
-    return array(parts);
-}
 
 bool stopped(const ContactStops& stops) {
     return (stops.deadline_passed && stops.deadline_passed()) || (stops.cancelled && stops.cancelled());
@@ -208,16 +197,16 @@ LadderExtensions append_ladder_programs(const LadderComposition& prefix, const L
         std::int64_t entry_state;
         LadderExitKind exit_kind;
         bool any_hit;
-        Value signature;
+        ContactSignature signature;
         std::vector<const LadderSchedule*> members;
         bool same(const Group& o) const {
             return entry_state == o.entry_state && exit_kind == o.exit_kind && any_hit == o.any_hit &&
-                   json_equal(signature, o.signature);
+                   signature == o.signature;
         }
     };
     std::vector<Group> groups;
     for (const auto& [rank, s] : ranked) {
-        Group key{s->entry_state, s->exit_kind, true_count(s->hit) > 0, signature_value(s->contact_events), {s}};
+        Group key{s->entry_state, s->exit_kind, true_count(s->hit) > 0, contact_signature(s->contact_events), {s}};
         auto found = std::find_if(groups.begin(), groups.end(), [&](const Group& g) { return g.same(key); });
         if (found == groups.end()) {
             groups.push_back(std::move(key));
@@ -238,15 +227,15 @@ LadderExtensions append_ladder_programs(const LadderComposition& prefix, const L
         if (std::tie(a->entry_state, a->exit_kind, a->any_hit) != std::tie(b->entry_state, b->exit_kind, b->any_hit))
             return std::tie(a->entry_state, a->exit_kind, a->any_hit) <
                    std::tie(b->entry_state, b->exit_kind, b->any_hit);
-        return json_compare(a->signature, b->signature) < 0;
+        return a->signature < b->signature;
     });
     std::vector<const LadderSchedule*> ordered;
     for (const Group* g : by_rank) ordered.push_back(g->members.at(0));
     for (const Group* g : by_key) ordered.insert(ordered.end(), g->members.begin() + 1, g->members.end());
     ordered = interleave_families<const LadderSchedule*>(
         ordered,
-        [](const LadderSchedule* const& s) { return canonical_json(signature_value(s->contact_events)); },
-        [](const LadderSchedule* const& s) { return std::to_string(s->entry_state); });
+        [](const LadderSchedule* const& s) { return contact_signature(s->contact_events); },
+        [](const LadderSchedule* const& s) { return s->entry_state; });
     const LadderFace exit_face = exit_faces(column, options.toward).at(0);
     for (const LadderSchedule* s : ordered) {
         if (static_cast<std::int64_t>(out.programs.size()) >= options.max_programs || stopped(stops)) break;

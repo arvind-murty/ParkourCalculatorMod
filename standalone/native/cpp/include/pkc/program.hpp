@@ -110,7 +110,9 @@ struct ConstraintRow {
     std::optional<std::int64_t> leg{}, offset{};
     std::optional<RouteRowPhase> phase{};
 };
-bool operator==(const ConstraintRow& a, const ConstraintRow& b);  // every field; rhs by value (0.0 == -0.0)
+// Every field; rhs by value (0.0 == -0.0). The order is any fixed one, for sets and maps of rows.
+bool operator==(const ConstraintRow& a, const ConstraintRow& b);
+bool operator<(const ConstraintRow& a, const ConstraintRow& b);
 
 struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     std::int64_t state = 0, direction = 0;

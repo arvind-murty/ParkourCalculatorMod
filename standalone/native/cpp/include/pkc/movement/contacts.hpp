@@ -7,6 +7,8 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <type_traits>
 #include <vector>
 
 #include "pkc/movement/contact_combinations.hpp"
@@ -15,26 +17,41 @@
 
 namespace pkc {
 
-// The contact signature of `events` as a canonical text: equal exactly when the signatures are equal (numbers by
-// value).
-std::string contact_signature(const std::vector<ContactEvent>& events);
+// One contact event's part of a contact signature: offset, axis, direction, plane, boxes, surface, regions, role.
+using ContactKey = std::tuple<std::int64_t, Axis, std::int64_t, double, std::vector<Box>, std::optional<std::string>,
+                              std::vector<Region>, ContactRole>;
+// The contact signature of `events`: their keys, sorted. Two event sets with equal signatures make the same contacts.
+using ContactSignature = std::vector<ContactKey>;
+ContactSignature contact_signature(const std::vector<ContactEvent>& events);
 
-// Every value, round robin over the families `key` names (in first-seen order); `within`, when given, interleaves each
-// family by its own key first.
-template <class T>
-std::vector<T> interleave_families(const std::vector<T>& values, const std::function<std::string(const T&)>& key,
-                                   const std::function<std::string(const T&)>& within = {}) {
-    std::vector<std::string> order;
-    std::map<std::string, std::vector<T>> families;
+template <class T, class Key, class Within>
+std::vector<T> interleave_families(const std::vector<T>& values, const Key& key, const Within& within);
+
+// Every value, round robin over the families `key` names (in first-seen order).
+template <class T, class Key>
+std::vector<T> interleave_families(const std::vector<T>& values, const Key& key) {
+    return interleave_families(values, key, nullptr);
+}
+
+// As above; `within` interleaves each family by its own key first (nullptr: no inner interleaving).
+template <class T, class Key, class Within>
+std::vector<T> interleave_families(const std::vector<T>& values, const Key& key, const Within& within) {
+    using K = std::decay_t<std::invoke_result_t<const Key&, const T&>>;
+    std::vector<K> order;
+    std::map<K, std::vector<T>> families;
     for (const T& v : values) {
-        const std::string k = key(v);
+        K k = key(v);
         auto [found, inserted] = families.try_emplace(k);
-        if (inserted) order.push_back(k);
+        if (inserted) order.push_back(std::move(k));
         found->second.push_back(v);
     }
     std::vector<std::vector<T>> active;
-    for (const std::string& k : order)
-        active.push_back(within ? interleave_families(families[k], within) : families[k]);
+    for (const K& k : order) {
+        if constexpr (std::is_same_v<Within, std::nullptr_t>)
+            active.push_back(families[k]);
+        else
+            active.push_back(interleave_families(families[k], within));
+    }
     std::vector<T> out;
     std::vector<std::size_t> next(active.size(), 0);
     for (bool any = true; any;) {

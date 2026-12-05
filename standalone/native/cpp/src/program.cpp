@@ -679,6 +679,11 @@ bool operator==(const ConstraintRow& a, const ConstraintRow& b) {
            std::tie(b.cmp, b.mode, b.name, b.rhs, b.t1, b.t2, b.op, b.leg, b.offset, b.phase);
 }
 
+bool operator<(const ConstraintRow& a, const ConstraintRow& b) {
+    return std::tie(a.cmp, a.mode, a.name, a.rhs, a.t1, a.t2, a.op, a.leg, a.offset, a.phase) <
+           std::tie(b.cmp, b.mode, b.name, b.rhs, b.t1, b.t2, b.op, b.leg, b.offset, b.phase);
+}
+
 bool operator==(const EntryKey& a, const EntryKey& b) { return a.kind == b.kind && a.name == b.name; }
 bool operator!=(const EntryKey& a, const EntryKey& b) { return !(a == b); }
 

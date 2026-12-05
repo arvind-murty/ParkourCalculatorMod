@@ -352,9 +352,9 @@ TEST(LadderCeilingTests, RepeatedPredictionIncludesPrefixesAndRejectsLastClimbIn
         for (const Value& c : items(s)) before_last = before_last && !json_equal(key(c, "offset"), integer_value(3));
     EXPECT_TRUE(before_last);
     const Value generated = test::contact_variants({box}, 4, {schedule, schedule}, 0, std::nullopt, {}, 32, 1, {});
-    std::vector<std::string> signatures;
+    std::vector<ContactSignature> signatures;
     for (const Value& s : items(key(generated, "variants"))) signatures.push_back(test::contact_signature(items(s)));
-    EXPECT_EQ(signatures.size(), std::set<std::string>(signatures.begin(), signatures.end()).size());
+    EXPECT_EQ(signatures.size(), std::set<ContactSignature>(signatures.begin(), signatures.end()).size());
     bool three_ceilings = false;
     for (const Value& s : items(key(generated, "variants"))) {
         bool all_y = true;

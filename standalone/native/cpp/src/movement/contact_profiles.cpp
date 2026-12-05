@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <map>
 #include <set>
+#include <tuple>
 
 #include "../schema.hpp"
 #include "../codec.hpp"
@@ -33,29 +34,12 @@ std::string solid_names(const FaceOption& option, const std::optional<std::vecto
     return joined;
 }
 
-// A canonical text of a tuple key, numbers compared by value (1 == 1.0).
-void key_text(std::string& out, const Value& value) {
-    if (const auto* integer = std::get_if<std::int64_t>(&value.data)) {
-        out += float_text(static_cast<double>(*integer));
-    } else if (const auto* real_value = std::get_if<double>(&value.data)) {
-        out += float_text(*real_value);
-    } else if (is_list(value)) {
-        out += '[';
-        for (const Value& v : items(value)) {
-            key_text(out, v);
-            out += ',';
-        }
-        out += ']';
-    } else {
-        out += dumps(value, true, true);
-    }
-}
-
-std::string key_of(const Array& parts) {
-    std::string out;
-    key_text(out, array(parts));
-    return out;
-}
+// What makes two contact opportunities the same: leg, offset, axis, plane, direction, role, surface, regions, boxes.
+using OpportunityKey = std::tuple<std::int64_t, std::int64_t, Axis, double, std::int64_t, ContactRole,
+                                  std::optional<std::string>, std::vector<Region>, std::vector<Box>>;
+// What makes two chosen contacts give the same profile: offset, axis, direction, plane, surface, regions.
+using ChosenKey = std::tuple<std::int64_t, Axis, std::int64_t, double, std::optional<std::string>,
+                             std::vector<Region>>;
 
 }  // namespace
 
@@ -255,15 +239,13 @@ ContactCombinations::ContactCombinations(const std::vector<ContactEvent>& opport
     check_range(max_events, "maximum combined contacts", 1, 200);
     check_range(limit, "combination work limit", 1, 2000000);
     State& s = *state_;
-    std::set<std::string> seen;
-    for (const ContactEvent& event : opportunities) {
-        const std::string key = key_of({codec::encode(event.leg.value()), integer_value(event.offset),
-                                        codec::encode(event.axis), codec::encode(event.plane.value()),
-                                        integer_value(event.direction),
-                                        codec::encode(event.role.value_or(ContactRole::contact)),
-                                        codec::encode(event.surface.value_or(std::optional<std::string>{})),
-                                        codec::encode(event.regions.value()), codec::encode(event.boxes.value())});
-        if (seen.insert(key).second) s.pool.push_back(event);
+    std::set<OpportunityKey> seen;
+    for (const ContactEvent& e : opportunities) {
+        if (seen.emplace(e.leg.value(), e.offset, e.axis, e.plane.value(), e.direction,
+                         e.role.value_or(ContactRole::contact), e.surface.value_or(std::optional<std::string>{}),
+                         e.regions.value(), e.boxes.value())
+                .second)
+            s.pool.push_back(e);
     }
     s.max_events = max_events;
     s.limit = limit;
@@ -333,7 +315,7 @@ ContactProfiles generate_contact_profiles(double source_top, const std::optional
     ContactCombinations combinations(opportunities, max_events, limit, ladder_windows, std::move(cancelled), false);
     ContactProfiles out;
     out.work_limit = limit;
-    std::set<std::string> seen;
+    std::set<std::vector<ChosenKey>> seen;
     ContactProfileOptions options;
     options.max_inputs = max_inputs;
     options.ladder = ladder;
@@ -346,13 +328,11 @@ ContactProfiles generate_contact_profiles(double source_top, const std::optional
             continue;
         std::optional<Profile> profile = contact_profile(source_top, target_top, *chosen, options);
         if (!profile) continue;
-        Array key;
-        for (const ContactEvent& event : *chosen)
-            key.push_back(array({integer_value(event.offset), codec::encode(event.axis), integer_value(event.direction),
-                                 codec::encode(event.plane.value()),
-                                 codec::encode(event.surface.value_or(std::optional<std::string>{})),
-                                 codec::encode(event.regions.value())}));
-        if (seen.insert(key_of(key)).second) out.profiles.push_back(std::move(*profile));
+        std::vector<ChosenKey> key;
+        for (const ContactEvent& e : *chosen)
+            key.emplace_back(e.offset, e.axis, e.direction, e.plane.value(),
+                             e.surface.value_or(std::optional<std::string>{}), e.regions.value());
+        if (seen.insert(std::move(key)).second) out.profiles.push_back(std::move(*profile));
     }
     return out;
 }

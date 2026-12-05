@@ -224,7 +224,7 @@ std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std
                                               const std::vector<std::int64_t>& members) {
     return pkc::solid_contact_options(boxes_of(solids), axis, sign, clearance, members);
 }
-std::string contact_signature(const Array& events) {
+ContactSignature contact_signature(const Array& events) {
     return pkc::contact_signature(contact_events_from_value(array(events)));
 }
 Value ladder_event_choice(const Value& event, std::int64_t start) {

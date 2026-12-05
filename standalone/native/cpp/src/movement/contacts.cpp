@@ -19,24 +19,6 @@
 namespace pkc {
 namespace {
 
-// A canonical text of a value inside a tuple key: numbers by value (1 == 1.0).
-void key_text(std::string& out, const Value& value) {
-    if (const auto* integer = std::get_if<std::int64_t>(&value.data)) {
-        out += float_text(static_cast<double>(*integer));
-    } else if (const auto* real_value = std::get_if<double>(&value.data)) {
-        out += float_text(*real_value);
-    } else if (is_list(value)) {
-        out += '[';
-        for (const Value& v : items(value)) {
-            key_text(out, v);
-            out += ',';
-        }
-        out += ']';
-    } else {
-        out += dumps(value, true, true);
-    }
-}
-
 std::vector<ContactEvent> joined(const std::vector<ContactEvent>& a, const std::vector<ContactEvent>& b) {
     std::vector<ContactEvent> out = a;
     out.insert(out.end(), b.begin(), b.end());
@@ -52,7 +34,7 @@ std::vector<ContactEvent> merged_without_state(std::vector<ContactEvent> events)
 
 // The event sets by contact signature: each kept at its first position with the last value.
 std::vector<std::vector<ContactEvent>> unique_by_signature(const std::vector<std::vector<ContactEvent>>& values) {
-    std::map<std::string, std::size_t> index;
+    std::map<ContactSignature, std::size_t> index;
     std::vector<std::vector<ContactEvent>> out;
     for (const std::vector<ContactEvent>& v : values) {
         auto [found, inserted] = index.try_emplace(contact_signature(v), out.size());
@@ -97,20 +79,13 @@ double miss(const ContactEvent& event, const ContactSeed& seed) {
 
 }  // namespace
 
-std::string contact_signature(const std::vector<ContactEvent>& events) {
-    std::vector<std::string> parts;
-    for (const ContactEvent& event : events) {
-        std::string part;
-        key_text(part, array({integer_value(event.offset), codec::encode(event.axis), integer_value(event.direction),
-                              codec::encode(event.plane.value()), codec::encode(event.boxes.value()),
-                              codec::encode(event.surface.value_or(std::optional<std::string>{})),
-                              codec::encode(event.regions.value()),
-                              codec::encode(event.role.value_or(ContactRole::contact)), boolean(false)}));
-        parts.push_back(std::move(part));
-    }
-    std::sort(parts.begin(), parts.end());
-    std::string out;
-    for (const std::string& part : parts) out += part + ';';
+ContactSignature contact_signature(const std::vector<ContactEvent>& events) {
+    ContactSignature out;
+    for (const ContactEvent& e : events)
+        out.emplace_back(e.offset, e.axis, e.direction, e.plane.value(), e.boxes.value(),
+                         e.surface.value_or(std::optional<std::string>{}), e.regions.value(),
+                         e.role.value_or(ContactRole::contact));
+    std::sort(out.begin(), out.end());
     return out;
 }
 
@@ -170,7 +145,7 @@ ContactVariants contact_variants(const std::vector<Box>& solids, std::int64_t ho
     opportunities.clear();
     for (auto& [score, e] : ranked) opportunities.push_back(std::move(e));
     opportunities = interleave_families<ContactEvent>(
-        opportunities, [](const ContactEvent& e) { return std::string(codec::enum_name(e.axis)); });
+        opportunities, [](const ContactEvent& e) { return e.axis; });
     const std::int64_t work = max_variants * 100;
     predictions = unique_by_signature(predictions);
     std::vector<std::vector<ContactEvent>> firsts;
@@ -183,9 +158,9 @@ ContactVariants contact_variants(const std::vector<Box>& solids, std::int64_t ho
         ContactCombinations* lazy = nullptr;
     };
     std::deque<Stream> streams{{&singles, 0, nullptr}, {&predictions, 0, nullptr}, {nullptr, 0, &combinations}};
-    std::set<std::string> seen;
+    std::set<ContactSignature> seen;
     out.termination = ContactTermination::exhausted;
-    const std::string old = contact_signature(existing);
+    const ContactSignature old = contact_signature(existing);
     while (!streams.empty()) {
         if (stops.deadline_passed && stops.deadline_passed()) {
             out.termination = ContactTermination::deadline;
@@ -219,7 +194,7 @@ ContactVariants contact_variants(const std::vector<Box>& solids, std::int64_t ho
         } catch (const std::invalid_argument&) {
             continue;
         }
-        const std::string signature = contact_signature(selected);
+        ContactSignature signature = contact_signature(selected);
         if (signature == old || !seen.insert(signature).second) continue;
         out.variants.push_back(std::move(selected));
     }
@@ -241,7 +216,7 @@ MixedSchedulePool mixed_schedule_pool(const LadderRequest& request, const std::v
     std::vector<const LadderSchedule*> sorted;
     for (const auto& [key, s] : ordered) sorted.push_back(s);
     sorted = interleave_families<const LadderSchedule*>(
-        sorted, [](const LadderSchedule* const& s) { return std::to_string(s->entry_state); });
+        sorted, [](const LadderSchedule* const& s) { return s->entry_state; });
     sorted.resize(
         std::min<std::size_t>(sorted.size(), static_cast<std::size_t>(std::max<std::int64_t>(1, max_variants))));
     std::vector<ContactSeed> seeds;
