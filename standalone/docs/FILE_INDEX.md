@@ -60,7 +60,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 35020 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 33138 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 321407 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 321676 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5584 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -1342,7 +1342,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/layout-validation/layout-stage2/report.json](../research/layout-validation/layout-stage2/report.json) | 16841 |
 | [research/layout-validation/layout-stage2/tests.log](../research/layout-validation/layout-stage2/tests.log) | 114520 |
 | [research/learned-search/CMakeLists.txt](../research/learned-search/CMakeLists.txt) | 2766 |
-| [research/learned-search/README.md](../research/learned-search/README.md) | 17832 |
+| [research/learned-search/README.md](../research/learned-search/README.md) | 18273 |
 | [research/learned-search/archive_compare.py](../research/learned-search/archive_compare.py) | 2628 |
 | [research/learned-search/archive_run.cpp](../research/learned-search/archive_run.cpp) | 12433 |
 | [research/learned-search/auto_anchors.cpp](../research/learned-search/auto_anchors.cpp) | 12889 |
@@ -1358,7 +1358,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/calibration/straight8-anchored.json](../research/learned-search/calibration/straight8-anchored.json) | 3410 |
 | [research/learned-search/calibration/straight8-open.json](../research/learned-search/calibration/straight8-open.json) | 3335 |
 | [research/learned-search/features.py](../research/learned-search/features.py) | 9996 |
-| [research/learned-search/frame_facts.cpp](../research/learned-search/frame_facts.cpp) | 49390 |
+| [research/learned-search/frame_facts.cpp](../research/learned-search/frame_facts.cpp) | 45394 |
 | [research/learned-search/genome.cpp](../research/learned-search/genome.cpp) | 6424 |
 | [research/learned-search/genome.hpp](../research/learned-search/genome.hpp) | 1821 |
 | [research/learned-search/genome_test.cpp](../research/learned-search/genome_test.cpp) | 3703 |
@@ -1380,7 +1380,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/make_case.hpp](../research/learned-search/make_case.hpp) | 1257 |
 | [research/learned-search/make_case_test.cpp](../research/learned-search/make_case_test.cpp) | 4129 |
 | [research/learned-search/moves_dataset.py](../research/learned-search/moves_dataset.py) | 4492 |
-| [research/learned-search/natural_jumps.py](../research/learned-search/natural_jumps.py) | 6055 |
+| [research/learned-search/natural_jumps.py](../research/learned-search/natural_jumps.py) | 6405 |
 | [research/learned-search/oracle_rerun.py](../research/learned-search/oracle_rerun.py) | 3506 |
 | [research/learned-search/reach_check.py](../research/learned-search/reach_check.py) | 3811 |
 | [research/learned-search/results/hold-model-baseline.md](../research/learned-search/results/hold-model-baseline.md) | 5605 |
@@ -1390,7 +1390,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/learned-search/results/launchpad-archive-400.md](../research/learned-search/results/launchpad-archive-400.md) | 3308 |
 | [research/learned-search/results/launchpad-seeds-1-50.md](../research/learned-search/results/launchpad-seeds-1-50.md) | 7143 |
 | [research/learned-search/results/launchpad-seeds-51-100.md](../research/learned-search/results/launchpad-seeds-51-100.md) | 6761 |
-| [research/learned-search/results/natural-jumps.md](../research/learned-search/results/natural-jumps.md) | 14001 |
+| [research/learned-search/results/natural-jumps.md](../research/learned-search/results/natural-jumps.md) | 16866 |
 | [research/learned-search/results/p2-seed10-backward-rule.md](../research/learned-search/results/p2-seed10-backward-rule.md) | 5345 |
 | [research/learned-search/results/tight-points.md](../research/learned-search/results/tight-points.md) | 4959 |
 | [research/learned-search/results/time-profile.md](../research/learned-search/results/time-profile.md) | 6314 |

@@ -1,12 +1,14 @@
 """Natural jumps of the moves offered along the labelled runs' arrivals (`frame_facts natural`).
 
 python research/learned-search/natural_jumps.py collect LABEL_DIR OUT_DIR
+python research/learned-search/natural_jumps.py finals LABEL_FILE
 python research/learned-search/natural_jumps.py summarize LABEL_DIR OUT_DIR [contact]
 
-`collect` runs `frame_facts natural` on the report of every run unpacked in LABEL_DIR (`labels.py unpack`) and writes
-`OUT_DIR/<set>/<run>.jsonl`: per arrival and decision state, every move offered there with the search's screen
-reason and, for a jump, its natural jump toward the frame's anchor guide point and (`contact`) toward the arrival's
-first contact guide point after the jump's landing. `summarize ... contact` scores the second.
+`collect` runs `frame_facts natural` on the report of every run unpacked in LABEL_DIR (`labels.py unpack`), with the
+run's final arrivals (`finals` prints them for one label file), and writes `OUT_DIR/<set>/<run>.jsonl`: per arrival
+and decision state, every move offered there with the search's screen reason and, for a jump, its natural jump toward
+the frame's anchor guide point and (`contact`) toward the route's first contact guide point after the jump's landing
+(for arrivals off the route, the arrival's own). `summarize ... contact` scores the second.
 
 `summarize` reads the states of the arrivals on each run's route (`labels.used_records`). Offered jumps are the jump
 moves the search's screen passes. Where the arrival jumps, it ranks the taken jump against every other offered jump
@@ -21,11 +23,20 @@ import subprocess
 import sys
 from pathlib import Path
 
-from labels import used_records
+from labels import final_records, used_records
 
 STANDALONE = Path(__file__).resolve().parents[2]
 FRAME_FACTS = STANDALONE / 'build/learned-search/frame_facts'
 SCORES = ('fit', 'distance', 'airtime')
+
+
+def final_ids(run):
+    return [record['id'] for _, record in final_records(run)]
+
+
+def finals(label_file):
+    with gzip.open(label_file, 'rt') as handle:
+        print(' '.join(final_ids(json.load(handle))))
 
 
 def collect(label_dir, out_dir):
@@ -35,9 +46,9 @@ def collect(label_dir, out_dir):
             continue
         out.parent.mkdir(parents=True, exist_ok=True)
         with gzip.open(path, 'rt') as handle:
-            source = STANDALONE / json.load(handle)['source']
-        done = subprocess.run([str(FRAME_FACTS), 'natural', str(source / 'report.json.gz'), str(out) + '.part'],
-                              capture_output=True, text=True)
+            run = json.load(handle)
+        done = subprocess.run([str(FRAME_FACTS), 'natural', str(STANDALONE / run['source'] / 'report.json.gz'),
+                               str(out) + '.part', *final_ids(run)], capture_output=True, text=True)
         print(path.parent.name, path.name, done.returncode, (done.stderr.strip().splitlines() or [''])[-1], flush=True)
         if done.returncode == 0:
             Path(str(out) + '.part').rename(out)
@@ -86,6 +97,11 @@ def summarize(label_dir, out_dir, target='natural'):
                             later['natural']['fit'] >= max(m['natural']['fit'] for m in offered))
                     continue
                 totals['jump states'] += 1
+                if 'targetKind' in taken['natural']:
+                    kind = taken['natural']['targetKind']
+                    totals[f'taken target: {kind}'] += 1
+                    if kind == 'beyond' and state['tick'] + taken['airtime'] != run['ticks']:
+                        totals['taken target: beyond, not the route\'s last jump'] += 1
                 fit = taken['natural']['fit']
                 totals['taken fit: 1' if fit == 1 else 'taken fit: 0.9 to 1' if fit >= .9 else
                        'taken fit: 0.7 to 0.9' if fit >= .7 else 'taken fit: 0.4 to 0.7' if fit >= .4 else
@@ -105,4 +121,4 @@ def summarize(label_dir, out_dir, target='natural'):
 
 
 if __name__ == '__main__':
-    {'collect': collect, 'summarize': summarize}[sys.argv[1]](*sys.argv[2:])
+    {'collect': collect, 'finals': finals, 'summarize': summarize}[sys.argv[1]](*sys.argv[2:])

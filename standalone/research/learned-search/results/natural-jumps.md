@@ -188,3 +188,40 @@ choice of blocks.
   point) and 9 jumps onto a block the route leaves next.
 - With the contact target, jumps at one state aim at different points (each at the point after its own landing), so
   the distance row compares distances to different targets.
+- This run's target pick was wrong for jumps followed by run ticks: the route has one contact guide point per tick on
+  a block, starting the state before the landing, so "the first guide point after the landing tick" was the landing
+  block's own next tick. The next section fixes it and supersedes these numbers.
+
+## Rerun aimed at the route's own contact guide points (2026-12-05)
+
+Source: `frame_facts natural REPORT OUT FINAL...` after `c1740078` plus the S0 change of the commit adding this
+section. The contact guide points are the route's own on the chain of each final arrival (back frame by frame to the
+first frame), so a jump that ends its arrival aims where the route goes next; the target is the first guide point
+that starts a new stay (consecutive ticks on one surface) at or after the landing, so a jump never aims at the block
+it lands on. Outputs in `runs/learned-search/natural/route-guides/` (`summary-contact.txt`, `summary-natural.txt`;
+`changed.py`/`changed.txt` compare the taken jumps with the previous section's, `beyond.py`/`beyond.txt` check the
+fallback); 467 runs, none unmatched, every arrival rebuilt. The anchor-aimed numbers are identical to before.
+
+| (4,008 taken jumps; 3,335 states with other offered jumps) | arrival's guide points (previous section) | route's guide points |
+| --- | --- | --- |
+| taken fit 1 | 2,697 | 2,746 |
+| taken fit 0.9 to 1 | 745 | 568 |
+| taken fit 0.7 to 0.9 | 272 | 300 |
+| taken fit 0.4 to 0.7 | 191 | 251 |
+| taken fit below 0.4 | 103 | 143 |
+| taken jump's fit best of the offered (ties count) | 3,287 | 3,269 |
+| other jumps whose fit beats the taken one | 49 | 67 |
+| taken jump lands nearest its target | 2,829 | 2,416 |
+| run ticks where the next route jump fits at least as well as every jump offered (of 4,102) | 4,023 | 3,962 |
+
+- Targets: 3,448 taken jumps aim at a landing (support) point, 135 at a ceiling, 425 past the last guide point; every
+  one of the 425 is its route's last jump (`beyond.txt`: 0 runs with another). In 45 runs the last jump still has a
+  later target, the landing of a run off its block (ip seed1: a 7-tick run off b6 onto b7).
+- 1,994 taken jumps changed target: 1,762 had aimed past their arrival (the anchor guide point) and now aim at the
+  route's next landing (1,651) or ceiling (111); 232 had aimed at their own landing block. Fit rose for 374, fell
+  for 288.
+- 40 taken jumps fell below 0.4, all jumps onto an intermediate block where the route turns: aimed straight at the
+  next block, the jump misses the block it must land on (p2a seed25 tick 74: onto b5 in +z while the next block lies
+  in -x, fit 0.964 -> 0). Turning toward the landing block is what the sweep offers.
+- On i11 (p3a1 i11-oracle) the tick-53 jump onto b5 now aims at b7's landing point (-4.6875, -9.7374), b5 -> b7 at
+  b8's, b7 -> b8 at b9's, and only the last jump past them.

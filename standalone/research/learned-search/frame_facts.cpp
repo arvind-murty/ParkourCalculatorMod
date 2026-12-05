@@ -400,16 +400,36 @@ int moves(const std::string& report_path, const std::string& out_path, const std
     return 0;
 }
 
-// frame_facts natural REPORT OUT: the natural jump of every jump move offered along each feasible anchor arrival. At
+// The first contact after a jump landing at state `landing`: the first guide (contact_guides, one per tick in contact)
+// that starts a stay, consecutive ticks on the same kind and surface, at or after `landing`. A floor's region rows
+// start the state before the landing (contact_region_rows), so the jump's own stay starts before `landing` and is
+// skipped whole. Null when none follows.
+const Object* next_contact(const Array& guides, std::int64_t landing) {
+    const Object* previous = nullptr;
+    for (const Value& g : guides) {
+        const Object& guide = fields(g);
+        const bool continues = previous && as_int(at(guide, "tick")) == as_int(at(*previous, "tick")) + 1 &&
+                               json_equal(at(guide, "kind"), at(*previous, "kind")) &&
+                               json_equal(at(guide, "surface"), at(*previous, "surface"));
+        if (!continues && as_int(at(guide, "tick")) >= landing) return &guide;
+        previous = &guide;
+    }
+    return nullptr;
+}
+
+// frame_facts natural REPORT OUT [FINAL...]: the natural jump of every jump move offered along each feasible anchor arrival. At
 // each decision state of the arrival (as `moves` walks it), every move the generators build from there, with the
 // search's screen reason and, for a jump, its natural jump (frame/natural_jump.hpp) from the arrival's solved state at
 // that tick (the witness's position and velocity) toward the frame's anchor guide point, under the move's own rows
 // and per-tick coefficients from the gate's analysis of the move's program. The target is the anchor guide point,
 // which the search aims its node objective at before any move is chosen, so it carries nothing of the choice. Each
-// jump also has `contact`: the natural jump aimed at the arrival's first contact guide point after the jump's own
-// landing (the anchor guide point when none follows), with that target and its kind. One JSON line per (arrival,
-// state): frame, tick, record, target, start, taken (move indices) and moves.
-int natural(const std::string& report_path, const std::string& out_path) {
+// jump also has `contact`: the natural jump aimed at the first contact guide point after the jump's own landing (the
+// anchor guide point when none follows), with that target and its kind. The contact guide points are the arrival's
+// own, except on the chain of a final record (FINALS: the route's final arrivals, which the caller picks): the
+// records of that chain, frame by frame back to the first, all use the final's, so a jump that ends its arrival still
+// aims at where the route goes next. One JSON line per (arrival, state): frame, tick, record, target, start, taken
+// (move indices) and moves.
+int natural(const std::string& report_path, const std::string& out_path, const std::vector<std::string>& finals) {
     const Value report = read_report(report_path);
     const Object& result = fields(at(fields(report), "result"));
     const Value scene = prepare_scene(at(result, "effectiveRequest"));
@@ -425,28 +445,59 @@ int natural(const std::string& report_path, const std::string& out_path) {
             if (const Value* program = get(fields(record), "program"); program && !is_null(*program))
                 record_programs.emplace(as_text(at(fields(record), "id")), program_from_value(*program));
     const Program initial = program_from_value(empty_program(at(fields(scene), "initial"), 0.));
+    // A frame's anchor guide point [x, z], null when it has none.
+    auto anchor_point = [](const Object& frame) {
+        const Value& guide = get_or_null(frame, "guide");
+        if (is_null(guide) || is_null(get_or_null(fields(guide), "target"))) return kNull;
+        const Array& anchor = items(at(fields(guide), "target"));
+        return array({anchor[0], anchor[2]});
+    };
+    // A record's contact guide points: those of its witness's block sequence, past the last one `beyond`; null when
+    // the witness's vertical schedule does not rebuild.
+    auto contact_guides_of = [&](const Object& record, const Value& beyond) {
+        const Value rebuilt_value = witness_problem(scene, at(record, "witness"));
+        const Object& rebuilt = fields(rebuilt_value);
+        return is_null(at(rebuilt, "problem")) ? kNull
+                                               : frame::contact_guides(scene, at(rebuilt, "route"), at(rebuilt, "plan"), beyond);
+    };
+    // The final records' chains: each record on one takes its final's guides (the first final's when on two).
+    std::map<std::int64_t, const Object*> frame_by_id;
+    std::map<std::string, std::pair<const Object*, const Object*>> record_by_id;  // id -> (frame, record)
+    for (const Value& frame : frames) {
+        frame_by_id.emplace(as_int(at(fields(frame), "id")), &fields(frame));
+        for (const Value& record : items(at(fields(frame), "records")))
+            record_by_id.emplace(as_text(at(fields(record), "id")), std::make_pair(&fields(frame), &fields(record)));
+    }
+    std::map<std::string, Value> chain_guides;
+    for (const std::string& final_id : finals) {
+        const auto [final_frame, final_record] = record_by_id.at(final_id);
+        const Value guides = contact_guides_of(*final_record, anchor_point(*final_frame));
+        const Object* frame = final_frame;
+        for (std::string id = final_id;;) {
+            chain_guides.emplace(id, guides);
+            const Value& parent = get_or_null(*frame, "parent");
+            if (is_null(parent)) break;
+            id = as_text(at(fields(parent), "candidate"));
+            frame = frame_by_id.at(as_int(at(fields(parent), "frame")));
+        }
+    }
     std::ofstream out(out_path);
     int states = 0, unmatched = 0, unanalyzed = 0, unguided = 0;
     for (const Value& frame_value : frames) {
         const Object& frame = fields(frame_value);
         const Program* start = frame_start(frame, record_programs, initial);
-        const Value& guide = get_or_null(frame, "guide");
-        if (!start || is_null(guide) || is_null(get_or_null(fields(guide), "target"))) continue;
-        const Array& anchor = items(at(fields(guide), "target"));
-        const Value target = array({anchor[0], anchor[2]});
+        const Value target = anchor_point(frame);
+        if (!start || is_null(target)) continue;
         for (const Value& record_value : items(at(frame, "records"))) {
             const Object& record = fields(record_value);
             if (as_text(at(record, "status")) != "feasible" || is_null(get_or_null(record, "witness"))) continue;
-            const Program& arrival = record_programs.at(as_text(at(record, "id")));
+            const std::string& record_id = as_text(at(record, "id"));
+            const Program& arrival = record_programs.at(record_id);
             const std::set<std::string> arrival_rows = rows_of(arrival);
             const Object& witness = fields(at(fields(at(record, "witness")), "candidate"));
             const Array &positions = items(at(witness, "positions")), &velocities = items(at(witness, "velocity"));
-            // The arrival's own contact guide points (its block sequence), past the last one the anchor guide point.
-            const Value rebuilt_value = witness_problem(scene, at(record, "witness"));
-            const Object& rebuilt = fields(rebuilt_value);
-            const Value guides = is_null(at(rebuilt, "problem"))
-                                     ? kNull
-                                     : frame::contact_guides(scene, at(rebuilt, "route"), at(rebuilt, "plan"), target);
+            const auto on_chain = chain_guides.find(record_id);
+            const Value guides = on_chain != chain_guides.end() ? on_chain->second : contact_guides_of(record, target);
             if (is_null(guides)) ++unguided;
             Program program = *start;
             while (program.profile.duration < arrival.profile.duration) {
@@ -494,17 +545,11 @@ int natural(const std::string& report_path, const std::string& out_path) {
                             Object natural_jump = aimed(target);
                             natural_jump.emplace_back("rows", array(std::move(names)));
                             jump = object(std::move(natural_jump));
-                            // Toward the arrival's first contact guide point after this jump's own landing.
+                            // Toward the first contact guide point after this jump's own landing.
                             if (!is_null(guides)) {
-                                const std::int64_t landing = child.profile.duration;
-                                const Value* point = &target;
-                                Value kind = text("beyond");
-                                for (const Value& g : items(guides))
-                                    if (as_int(at(fields(g), "tick")) > landing) {
-                                        point = &at(fields(g), "point");
-                                        kind = at(fields(g), "kind");
-                                        break;
-                                    }
+                                const Object* next = next_contact(items(guides), child.profile.duration);
+                                const Value* point = next ? &at(*next, "point") : &target;
+                                const Value kind = next ? at(*next, "kind") : text("beyond");
                                 Object contact = aimed(*point);
                                 contact.emplace_back("target", *point);
                                 contact.emplace_back("targetKind", kind);
@@ -691,9 +736,9 @@ int main(int argc, char** argv) {
     const std::string command = argc > 1 ? argv[1] : "";
     if (command == "tight" && argc == 4) return tight(argv[2], argv[3]);
     if (command == "moves" && (argc == 4 || argc == 5)) return moves(argv[2], argv[3], argc == 5 ? argv[4] : "");
-    if (command == "natural" && argc == 4) return natural(argv[2], argv[3]);
+    if (command == "natural" && argc >= 4) return natural(argv[2], argv[3], std::vector<std::string>(argv + 4, argv + argc));
     if (command == "sequence" && argc == 6) return sequence(argv[2], argv[3], argv[4], std::stod(argv[5]));
-    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | natural REPORT OUT | "
+    std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | natural REPORT OUT [FINAL...] | "
                  "sequence CASE MOVES OUT SECONDS\n";
     return 2;
 }

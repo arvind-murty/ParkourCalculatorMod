@@ -145,15 +145,19 @@ exist); `summarize` counts the states that give a real choice.
 
 ## Natural jumps of the offered moves
 
-`frame_facts natural REPORT OUT` walks each feasible anchor arrival as `moves` does (the same offered moves and the
+`frame_facts natural REPORT OUT [FINAL...]` walks each feasible anchor arrival as `moves` does (the same offered moves and the
 same taken test). At every decision state it writes every move offered there, with the search's screen reason, its
 airtime and, for a jump, its natural jump (`pkc/frame/natural_jump.hpp`): from the arrival's solved state at that
 tick toward the frame's anchor guide point, under the move's own rows (its landing and contact regions, from the
 program's rows after the decision) and the per-tick coefficients of the gate's analysis of the move's program. The
 anchor guide point is what the search aims its node objective at before any move is chosen, so the target carries
-nothing of the choice. Each jump also gets a second natural jump (`contact`) aimed at the arrival's first contact
-guide point (`pkc::frame::contact_guides` on the arrival's rebuilt route) after the jump's own landing, or the anchor
-guide point when the arrival has none after it. `natural_jumps.py collect LABEL_DIR OUT_DIR` runs it over every unpacked run; `summarize`
+nothing of the choice. Each jump also gets a second natural jump (`contact`) aimed at the first contact guide point
+(`pkc::frame::contact_guides` on a rebuilt route) after the jump's own landing: the first guide that starts a new
+stay (consecutive ticks on one surface) at or after the landing, so a jump never aims at the block it lands on, or
+the anchor guide point when none follows. The guides are the route's own on the chain of each FINAL record (the
+route's final arrivals, back frame by frame to the first), so a jump that ends its arrival still aims where the route
+goes next, and the arrival's own elsewhere. `natural_jumps.py collect LABEL_DIR OUT_DIR` runs it over every unpacked
+run with its finals (`natural_jumps.py finals LABEL_FILE` prints them, `labels.final_records`); `summarize`
 ranks each route's taken jumps among the offered jumps the screen passes, by each score, and counts the run-tick
 states where an offered jump already fits ([results/natural-jumps.md](results/natural-jumps.md)).
 

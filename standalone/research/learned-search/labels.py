@@ -99,6 +99,18 @@ def run_key(run_dir):
     return parts[-2] if parts[-1] in ('oracle', 'run') else parts[-1]
 
 
+def final_records(run):
+    """The route's final arrivals as (frame, record) pairs: the last frame index's feasible records
+    with the route's ticks and objective (equally good routes found in different frames are all final)."""
+    last = max(frame['index'] for frame in run['frames'])
+    finals = [(frame, record) for frame in run['frames'] if frame['index'] == last for record in frame['records']
+              if record['status'] == 'feasible' and (record['arrival'], record['value']) == (run['ticks'],
+                                                                                            run['objective'])]
+    if not finals:
+        raise ValueError(f'no final arrival with the route ticks {run["ticks"]} and objective {run["objective"]}')
+    return finals
+
+
 def used_records(run):
     """Per frame id: the used record ids, the chosen record id (the one the earliest frame opened from it continues,
     or the route's final arrival), and the route's record ids. Equally good routes (same ticks and objective, found
@@ -110,12 +122,7 @@ def used_records(run):
         if frame['parent'] is not None:
             used[frame['parent']['frame']].add(frame['parent']['candidate'])
             chosen.setdefault(frame['parent']['frame'], frame['parent']['candidate'])
-    last = max(frame['index'] for frame in run['frames'])
-    finals = [(frame, record) for frame in run['frames'] if frame['index'] == last for record in frame['records']
-              if record['status'] == 'feasible' and (record['arrival'], record['value']) == (run['ticks'],
-                                                                                            run['objective'])]
-    if not finals:
-        raise ValueError(f'no final arrival with the route ticks {run["ticks"]} and objective {run["objective"]}')
+    finals = final_records(run)
     route = {}
     for frame, record in finals:
         if frame['id'] in chosen:
