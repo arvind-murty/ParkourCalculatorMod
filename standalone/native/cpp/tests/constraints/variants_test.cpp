@@ -248,7 +248,8 @@ TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingN
 
 TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenceProof) {
     const Value context = object({{"envelopes", context_envelopes()}});
-    const Value request = json(R"({"box": [-0.5, 0.0, -0.5, 0.5, 1.0, 0.5], "role": "unwanted_contact",
+    // A block [-0.5, 0, -0.5, 0.5, 1, 0.5] in player space.
+    const Value request = json(R"({"bounds": [-0.8, -1.8, -0.8, 0.8, 1.0, 0.8], "role": "unwanted_contact",
                                    "windows": [{"tick": 0, "phase": "Y"}]})");
     EXPECT_TRUE(json_eq(json(R"("absent")"), key(query_interaction(request, context), "status")));
     const Value contact = query_interaction(object(with(fields(request), "role", text("required_contact"))), context);
@@ -291,7 +292,7 @@ Value widened(const Value& envelope) {
 }
 
 TEST(InteractionNormalizationTests, ContextAndProbeUncertaintyInvalidateProofs) {
-    const Value request = json(R"({"box": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0], "role": "approach_prerequisite",
+    const Value request = json(R"({"bounds": [0.7, 48.2, -0.3, 2.3, 51.0, 1.3], "role": "approach_prerequisite",
                                    "windows": [{"tick": 0, "phase": "X"}]})");
     const Value a = query_interaction(request, object({{"envelopes", context_envelopes()}}));
     const Value b = query_interaction(request, object({{"envelopes", widened(context_envelopes())}}));

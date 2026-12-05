@@ -417,11 +417,21 @@ TEST(SteppingCaseTests, LadderOwnershipSurvivesTypedAirOverlay) {
     EXPECT_THROW(overlay_program(units, doubled), std::invalid_argument);
 }
 
+// The corner of a top face entered across its X edge facing -x_direction and passed at its Z edge facing z_escape.
+Corner corner_of(const Face& face, std::int64_t x_direction, std::int64_t z_escape) {
+    Corner corner;
+    for (const Edge& e : edges(face)) {
+        if (e.axis == 0 && e.sign == -x_direction) corner.x = e;
+        if (e.axis == 2 && e.sign == z_escape) corner.z = e;
+    }
+    return corner;
+}
+
 TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
-    const Array box = items(json("[0.85, 1, 0, 1.15, 1.5, 0.55]"));
+    const SceneGeometry geometry(json("[[0.85, 1, 0, 1.15, 1.5, 0.55]]"), {"b"});
     for (std::int64_t direction : {-1, 1})
         for (std::int64_t escape : {-1, 1}) {
-            const Array rows = corner_rows(box, 4, 5, direction, escape, {});
+            const Array rows = corner_rows(corner_of(geometry.face("b"), direction, escape), 4, 5, direction);
             ASSERT_GE(rows.size(), 2u);
             EXPECT_EQ("X", as_text(key(rows[0], "mode")));
             EXPECT_TRUE(json_eq(json("4"), key(rows[0], "t1")));
@@ -838,11 +848,11 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
         for (const auto& [cmp, rhs] : found) out.push_back(array({text(cmp), real(rhs)}));
         return array(out);
     };
-    EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 2.2999]])"), tangent(corner_rows(items(target), 0, 1, 1, -1, {}))));
+    const SceneGeometry alone(array({target}), {"target"}), merged(array({target, wall}), {"target", "wall"});
+    EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 2.2999]])"),
+                        tangent(corner_rows(corner_of(alone.face("target"), 1, -1), 0, 1, 1))));
     EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 3.2999]])"),
-                      tangent(corner_rows(items(target), 0, 1, 1, -1, {target, wall}))));
-    EXPECT_TRUE(json_eq(array(corner_rows(items(target), 0, 1, 1, -1, {})),
-                      array(corner_rows(items(target), 0, 1, 1, -1, {target}))));
+                        tangent(corner_rows(corner_of(merged.face("target+wall"), 1, -1), 0, 1, 1))));
 }
 
 

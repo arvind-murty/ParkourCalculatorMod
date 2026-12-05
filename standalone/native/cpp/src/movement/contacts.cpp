@@ -96,7 +96,7 @@ std::string contact_signature(const Array& events) {
         const Value* step = get(event, "step");
         std::string part;
         key_text(part, array({at(event, "offset"), at(event, "axis"), at(event, "direction"), at(event, "plane"),
-                              at(event, "boxes"), get_or_null(event, "surface"), at(event, "regions"),
+                              at(event, "boxes"), get_or_null(event, "face"), at(event, "regions"),
                               role ? *role : text("contact"), step ? *step : boolean(false)}));
         parts.push_back(std::move(part));
     }

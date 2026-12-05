@@ -42,7 +42,7 @@ Value signature_value(const Array& events) {
         const Value* role = get(event, "role");
         const Value* step = get(event, "step");
         parts.push_back(array({at(event, "offset"), at(event, "axis"), at(event, "direction"), at(event, "plane"),
-                               at(event, "boxes"), get_or_null(event, "surface"), at(event, "regions"),
+                               at(event, "boxes"), get_or_null(event, "face"), at(event, "regions"),
                                role ? *role : text("contact"), step ? *step : boolean(false)}));
     }
     std::stable_sort(parts.begin(), parts.end(), [](const Value& a, const Value& b) { return json_compare(a, b) < 0; });

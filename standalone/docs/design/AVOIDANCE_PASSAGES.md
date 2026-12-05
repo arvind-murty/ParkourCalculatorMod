@@ -202,13 +202,19 @@ rebuilds the bounds before downstream batches.
 
 ## Run-off walk-off items
 
-A run-off's creation screen chooses which face of its launch block it leaves by and
-carries that choice on the program (`walkOffs`, [obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)).
-The node solve does not treat leaving the launch block as a generic floor check:
-`search/engine` drops the floor checks on the selection's solids at its tick, and
-`ConstraintVariants` adds one `walk_off` item per selection between `settled` and
-`through`, with one option per carried face. One face is a fixed row in effect; a
-diagonal tie's two faces branch. These items never join the hit faces or the switch
+A run-off's creation screen chooses which side of its launch face it leaves by and
+carries that choice on the program (`walkOffs` `{offset, face, options}`, [obstacle
+relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). The node solve does not treat
+leaving the launch face as a generic floor check: `search/engine` drops the floor checks
+on the selection's face at its tick, and `ConstraintVariants` adds one `walk_off` item
+per selection between `settled` and `through`, with one option per carried side. One
+side is a fixed row in effect; a diagonal tie's two sides branch.
+
+Floor checks (`constraints/contacts` `floor_checks`) are per top face: an
+`earlier_floor` check when a descending move crosses the face's plane unplanned, an
+`unplanned_stair` check when input 0 could step onto it, one `{offset, face, region,
+reason}` per cover rectangle. The root keeps a check when its face is modeled by the
+solve scope; its rows (`avoid_contact_rows`) are named `<reason>:<face>`. These items never join the hit faces or the switch
 climb, and choose their exact rows (`kind='walk_off'`).
 
 ## The repair tree
@@ -346,9 +352,9 @@ holds the other choices.
   at a grounded `through`) chooses its side family `{kind: face, faces, begin, end,
   sides}` (the same side keys the climb's `family` uses); a repair node's variant
   carries its path's choices before its own;
-- a `contact_region` item chooses its exact rows (`kind='region'`, `surface`,
-  `offset`); a contact check chooses its exact rows (`kind='contact'`), and so does
-  a walk-off item (`kind='walk_off'`, `solids`, `offset`).
+- a `contact_region` item chooses its exact rows (`kind='region'`, `face`,
+  `offset`); a contact check chooses its exact rows (`kind='contact'`, identified by
+  `face` and `offset`), and so does a walk-off item (`kind='walk_off'`, `face`, `offset`).
 
 Each variant carries `branchChoices` (those choices, canonically sorted) and
 `branchKey`. The decision check (`search/dfs` node evaluation) computes the

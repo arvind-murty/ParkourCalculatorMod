@@ -130,7 +130,6 @@ Value current_events(const Value& node) {
         put(o, "boxes", array({box}));
         if (!get(o, "case")) {
             const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
-            put(o, "surface", kNull);
             put(o, "regions", array({expanded_face(items(box), axis, flt(kSolverMargin))}));
         }
     }
@@ -410,7 +409,7 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
     const Value box = json("[1, 0, 0, 2, 3, 1]");
     const Value wall = object({{"offset", integer_value(0)}, {"axis", text("X")},
                                {"direction", integer_value(1)}, {"plane", real(.7)}, {"boxes", array({box})},
-                               {"surface", kNull}, {"regions", array({expanded_face(items(box), 0, flt(1e-6))})},
+                               {"regions", array({expanded_face(items(box), 0, flt(1e-6))})},
                                {"role", text("contact")}});
     const Value ceiling = ceiling_contact(pkc::ceiling_options(items(json("[[-1, 3, -1, 2, 4, 2]]"))).at(0), 0);
     ChoiceParts parts;

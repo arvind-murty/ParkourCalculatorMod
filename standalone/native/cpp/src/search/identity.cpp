@@ -10,6 +10,7 @@
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/program.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
@@ -32,7 +33,7 @@ Value solve_scope(const Value& scene_value, const Value& program_value, const Va
     const Value source = !is_null(supplied) ? supplied : saved ? *saved : object({});
     const Object& value = fields(source);
     for (const auto& [key, unused] : value)
-        if (key != "purpose" && key != "modeledBlocks" && key != "through") fail("Unknown solve scope field");
+        if (key != "purpose" && key != "modeledFaces" && key != "through") fail("Unknown solve scope field");
     const Value* purpose_value = get(value, "purpose");
     const Value purpose = purpose_value ? *purpose_value : text("complete");
     if (!json_equal(purpose, text("preliminary")) && !json_equal(purpose, text("complete")))
@@ -43,42 +44,43 @@ Value solve_scope(const Value& scene_value, const Value& program_value, const Va
     const Value through = through_value ? *through_value : n;
     if (!std::holds_alternative<std::int64_t>(through.data) || !(0 < as_int(through) && as_int(through) <= as_int(n)))
         fail("Solve scope must cover a nonempty prefix of the program");
-    const Array& blocks = items(at(scene, "blocks"));
-    std::set<std::string> names;
-    for (const auto& b : blocks) names.insert(as_text(at(fields(b), "id")));
-    Array defaults;
-    for (const auto& name : names) defaults.push_back(text(name));
-    const Value* requested_value = get(value, "modeledBlocks");
-    const Value requested = requested_value ? *requested_value : array(defaults);
-    auto named = [&](const Value& name) {
-        const auto* s = std::get_if<std::string>(&name.data);
-        return s && names.count(*s);
-    };
-    if (!is_list(requested) || !std::all_of(items(requested).begin(), items(requested).end(), named))
-        fail("Unknown modeled block");
-    const Array& solids_list = items(at(fields(at(scene, "collisionScene")), "solids"));
-    Array solids;
-    for (const auto& b : blocks) {
-        const Object& block = fields(b);
-        if (contains(items(requested), at(block, "id")))
-            solids.push_back(at(block, "solidIndex"));
+    const SceneGeometry geometry = scene_geometry(scene_value);
+    std::set<std::string> names;  // every face of the scene
+    for (int axis = 0; axis < 3; ++axis)
+        for (std::int64_t sign : {-1, 1})
+            for (const Face& f : geometry.faces(axis, sign)) names.insert(f.name);
+    const std::size_t solid_count = items(at(fields(at(scene, "collisionScene")), "solids")).size();
+    // Omitted, the scope models every solid (an enclosed one has no face); given, the named faces' members.
+    std::set<std::string> modeled = names;
+    std::set<std::int64_t> solids;
+    for (std::size_t i = 0; i < solid_count; ++i) solids.insert(static_cast<std::int64_t>(i));
+    if (const Value* requested = get(value, "modeledFaces")) {
+        auto named = [&](const Value& name) {
+            const auto* s = std::get_if<std::string>(&name.data);
+            return s && names.count(*s);
+        };
+        if (!is_list(*requested) || !std::all_of(items(*requested).begin(), items(*requested).end(), named))
+            fail("Unknown modeled face");
+        modeled.clear();
+        solids.clear();
+        for (const auto& name : items(*requested)) {
+            modeled.insert(as_text(name));
+            for (std::int64_t m : geometry.face(as_text(name)).members) solids.insert(m);
+        }
+        for (const auto& e : listed(profile, "contactEvents")) {
+            const Object& event = fields(e);
+            if (as_int(at(event, "offset")) >= as_int(through)) continue;
+            const Value& face = get_or_null(event, "face");
+            if (is_null(face) || !modeled.count(as_text(face))) fail("Selected contacts must belong to the modeled scene");
+        }
     }
-    if (as_text(purpose) == "complete" && (as_int(through) != as_int(n) || solids.size() != solids_list.size()))
+    if (as_text(purpose) == "complete" && (as_int(through) != as_int(n) || solids.size() != solid_count))
         fail("Complete solves must model the full declared scene and horizon");
-    Array active;
-    for (const auto& i : solids) active.push_back(solids_list.at(as_int(i)));
-    for (const auto& e : listed(profile, "contactEvents")) {
-        const Object& event = fields(e);
-        if (as_int(at(event, "offset")) >= as_int(through)) continue;
-        for (const auto& box : items(at(event, "boxes")))
-            if (!contains(active, box)) fail("Selected contacts must belong to the modeled scene");
-    }
-    std::set<std::string> modeled;
-    for (const auto& name : items(requested)) modeled.insert(as_text(name));
-    Array modeled_blocks;
-    for (const auto& name : modeled) modeled_blocks.push_back(text(name));
+    Array solid_indices, modeled_faces;
+    for (auto i : solids) solid_indices.push_back(integer_value(i));
+    for (const auto& name : modeled) modeled_faces.push_back(text(name));
     return object({{"version", integer_value(1)}, {"purpose", purpose}, {"through", through},
-                   {"solidIndices", array(std::move(solids))}, {"modeledBlocks", array(std::move(modeled_blocks))}});
+                   {"solidIndices", array(std::move(solid_indices))}, {"modeledFaces", array(std::move(modeled_faces))}});
 }
 
 std::string solve_identity(const Value& scene_value, const Value& program, const Value& objective, const Value& scope,

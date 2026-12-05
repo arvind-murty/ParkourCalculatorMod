@@ -1764,7 +1764,7 @@ Value RepairLoop::run() {
             if (k == key) chosen = &v;
         for (const auto& p : chosen ? items(*chosen) : passages) kinds.push_back(at(fields(p), "kind"));
         for (const auto& c : conflicts)
-            conflict_rows.push_back(object({{"block", at(fields(at(fields(c), "block")), "id")}, {"state", at(fields(c), "state")},
+            conflict_rows.push_back(object({{"face", at(fields(c), "face")}, {"state", at(fields(c), "state")},
                                             {"reason", at(fields(c), "reason")}}));
         attempts_.push_back(object({{"branch", text(key)},
                                     {"status", at(result, "status")},
@@ -1936,7 +1936,7 @@ Value RepairLoop::run() {
         const Object& conflict = fields(conflicts[0]);
         const Array& position = items(at(conflict, "position"));
         for (const auto& row : avoid_contact_rows(as_int(at(conflict, "offset")),
-                                                  as_text(at(conflict, "reason")), as_text(at(fields(at(conflict, "block")), "id")),
+                                                  as_text(at(conflict, "reason")), as_text(at(conflict, "face")),
                                                   items(at(conflict, "region")), d(position[0]), d(position[1]))) {
             const Object& r = fields(row);
             const double delta = std::fabs(d(position[as_text(at(r, "mode")) == "X" ? 0 : 1]) - d(at(r, "rhs")));

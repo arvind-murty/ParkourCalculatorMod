@@ -214,7 +214,6 @@ Value current_events(const Value& node) {
         put(o, "boxes", array({box}));
         if (!get(o, "case")) {
             const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
-            put(o, "surface", kNull);
             put(o, "regions", array({expanded_face(items(box), axis, flt(kSolverMargin))}));
         }
     }

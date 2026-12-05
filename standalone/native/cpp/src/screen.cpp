@@ -33,18 +33,27 @@ Value region_check(const Value& envelopes, const std::array<Num, 6>& box, std::i
     return interaction_reachability(envelopes, object({{"alternatives", array({object({{"regions", array({region})}})})}}));
 }
 
-// query_interaction for a required_contact request on one box at one tick.
-Value required_contact(const Value& envelopes_value, const std::string& context_key, const Box& box, std::int64_t tick) {
+// The contact a required check asks for: what it names (digested into the proof's id) and its player-space region.
+struct Target {
+    Object named;
+    std::array<Num, 6> region;
+};
+
+// query_interaction for a required_contact request on one target at one tick.
+Value required_contact(const Value& envelopes_value, const std::string& context_key, const Target& target,
+                       std::int64_t tick) {
     const Object& envelopes = fields(envelopes_value);
     const char* phases[3] = {"Y", "X", "Z"};
     Array windows;
     for (const char* p : phases) windows.push_back(object({{"tick", integer_value(tick)}, {"phase", text(p)}}));
-    Value request = object({{"box", box_value(box)}, {"role", text("required_contact")},
-                            {"windows", array(windows)}, {"interior", boolean(false)}});
+    Object named = target.named;
+    named.emplace_back("role", text("required_contact"));
+    named.emplace_back("windows", array(windows));
+    named.emplace_back("interior", boolean(false));
     std::string id = digest(object({{"policy", integer_value(kProofPolicy)}, {"context", text(context_key)},
-                                    {"request", request}}));
+                                    {"request", object(std::move(named))}}));
     std::size_t count = items(at(envelopes, "phases")).size();
-    auto expanded = expanded_box(box);
+    const auto& expanded = target.region;
     Array checked_phases;
     bool absent = true;
     for (int k = 0; k < 3; ++k) {
@@ -125,7 +134,7 @@ GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient,
     return analysis;
 }
 
-Value required_proof(const GateAnalysis& analysis, const Program& program) {
+Value required_proof(const GateAnalysis& analysis, const Program& program, const SceneGeometry& geometry) {
     const Object& envelopes = fields(analysis.envelopes);
     const Value& contradiction = get_or_null(envelopes, "contradiction");
     if (is_truthy(contradiction)) {
@@ -135,25 +144,40 @@ Value required_proof(const GateAnalysis& analysis, const Program& program) {
                        {"input", get_or_null(fields(contradiction), "state")},
                        {"proof", object(std::move(proof))}});
     }
-    auto check = [&](const std::vector<Box>& boxes, std::int64_t tick) -> Value {
+    // An event's face by its cover rectangles, or, without one of the table (ladder geometry), its boxes.
+    auto check = [&](const std::optional<std::string>& name, const std::vector<Box>& boxes, std::int64_t tick) -> Value {
+        std::vector<Target> targets;
+        Object named;  // the proof's statement of what was unreachable
+        if (const Face* face = name ? geometry.find_face(*name) : nullptr) {
+            for (std::size_t k = 0; k < face->cover.size(); ++k)
+                targets.push_back({{{"face", text(face->name)}, {"rectangle", face->cover[k]}}, contact_region(*face, k)});
+            named.emplace_back("face", text(face->name));
+        } else {
+            Array listed;
+            for (const Box& box : boxes) {
+                targets.push_back({{{"box", box_value(box)}}, expanded_box(box)});
+                listed.push_back(box_value(box));
+            }
+            named.emplace_back("boxes", array(std::move(listed)));
+        }
         Value first = kNull;
-        for (const Box& box : boxes) {
-            Value proof = required_contact(analysis.envelopes, analysis.key, box, tick);
+        for (const Target& target : targets) {
+            Value proof = required_contact(analysis.envelopes, analysis.key, target, tick);
             if (is_null(first)) first = proof;
             if (std::get<std::string>(at(fields(proof), "status").data) != "absent") return kNull;
         }
-        Array listed;
-        for (const Box& box : boxes) listed.push_back(box_value(box));
-        return object({{"reason", text("required_interaction_unreachable")}, {"input", integer_value(tick)},
-                       {"boxes", array(std::move(listed))}, {"proof", first}});
+        Object out{{"reason", text("required_interaction_unreachable")}, {"input", integer_value(tick)}};
+        for (auto& field : named) out.push_back(std::move(field));
+        out.emplace_back("proof", first);
+        return object(std::move(out));
     };
     for (const auto& event : program.profile.contact_events) {
         if (!event.boxes) continue;
-        Value proof = check(*event.boxes, event.offset);
+        Value proof = check(event.face, *event.boxes, event.offset);
         if (!is_null(proof)) return proof;
     }
     for (const auto& event : program.profile.case_events) {
-        Value proof = check(event.boxes, event.input);
+        Value proof = check(event.face, event.boxes, event.input);
         if (!is_null(proof)) return proof;
     }
     return kNull;

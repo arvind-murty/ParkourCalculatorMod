@@ -328,7 +328,7 @@ std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profil
 // The same flight as a profile {duration, landingPhase, position, velocity, grounded,
 // contacts, jump}, or null.
 Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, const Num& threshold);
-// One interaction query without a session or budget.
+// One interaction query without a session or budget: {bounds (player space), role, interior, owner, windows}.
 Value query_interaction(const Value& request_value, const Value& context);
 // The transfer-time bound from anchor `source` to `target` (threshold 0).
 Value transfer_bound(const Value& scene_value, const Object& guides, const std::string& source, const std::string& target,

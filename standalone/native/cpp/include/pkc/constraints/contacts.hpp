@@ -14,15 +14,13 @@
 
 namespace pkc {
 
-// exposed_tops(scene, block) for a scene with a collisionScene: [[x0, z0, x1, z1], ...].
-Array exposed_tops(const SceneGeometry& geometry, const Object& block);
-
-// The floor checks of the program `profile`, landing on the scene's goal face; `envelopes` may be null.
+// The floor checks of the program `profile`, landing on the scene's goal face; `envelopes` may be null. One check
+// {offset, face, region, reason} per cover rectangle of a top face the program could touch unplanned.
 Array floor_checks(const Value& scene, const Object& profile, const Value* envelopes);
 
-// The rows that avoid a contact conflict, given its tick, reason, block id, region and position.
-Array avoid_contact_rows(std::int64_t tick, const std::string& reason, const std::string& block_id,
-                         const Array& region, double x, double z);
+// The rows that avoid a contact conflict, given its tick, reason, face name, region and position.
+Array avoid_contact_rows(std::int64_t tick, const std::string& reason, const std::string& face, const Array& region,
+                         double x, double z);
 
 // One way to leave a footprint: an axis ("X" or "Z") and a direction (-1 or 1) along it.
 using LeaveFace = std::pair<std::string, int>;
@@ -38,9 +36,9 @@ struct LeaveSets {
 LeaveSets leave_sets(const std::array<double, 4>& footprint, const std::optional<std::array<double, 4>>& landing,
                      const std::vector<LeaveFace>& overlap);
 
-// The faces the program can walk off at `cut`: nullopt when there are none, else {solids, region, diagonal, options}.
-// `landing_boxes` may be null.
+// The ways the program can walk off its launch face at `cut`: nullopt when there are none, else {face, region,
+// diagonal, options}. `landing_regions` (player space) may be null.
 std::optional<Value> walk_off_faces(const Value& scene, const SceneGeometry& geometry, const Program& program,
-                                    std::int64_t cut, const Value& envelopes, const Value& landing_boxes);
+                                    std::int64_t cut, const Value& envelopes, const Value& landing_regions);
 
 }  // namespace pkc

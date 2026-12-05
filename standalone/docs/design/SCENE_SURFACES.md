@@ -39,20 +39,37 @@ Lookups: `faces(axis, sign)` (every face), `contact_faces(axis, sign)` (those wi
 offer), `face(name)`, `find_face(name)`, `face_by_id(id)`, `faces_of(solid, axis, sign)` and `block_id(solid)`.
 `faces_value()` serializes the table (members as block ids) for reports.
 
-## Contact options on member subsets
+## Edges, sides and walls
 
-`contact_options(axis, sign, clearance, members)` is the same algorithm over chosen member solids, as rows
-`[surface, plane, members, regions]`, dropping components whose regions erode away. Only `members` contribute; every
-solid still clips. A clearance of 0 returns the cover as regions; unwanted-floor checks use it for one check per
-exact exposed rectangle. Stepping cases still test sides and corners per member block with it (a seam against a flush
-member is neither) and drop a member's choice that repeats another's; corner tangent rows span the members' shared
-side.
+The solver reads a face's geometry from the table only (blocks are read in the scene input and while building it):
+- `edges(face)`: a top's or underside's cover boundary as maximal straight edges facing ±x/±z. A seam between flush
+  members is no edge; a neighbour's cut is one.
+- `SceneGeometry::sides(face, edge)`: the side faces facing the edge's way on its line whose cover overlaps it. Steps,
+  blips, grinds and take-off ceilings test a side exposed at the feet (a cover rectangle spanning that height, just
+  inside the face's plane); a convex corner is an X edge and a Z edge meeting at a cover vertex, each with a side there
+  at that height. A side's run (corner tangent rows, corner ledges) is its edge.
+- `SceneGeometry::blocked(edge, y)`: the parts of an edge walled off for feet at `y`, by side faces facing back across it
+  whose cover rectangle is at that height (`at_height`: a closed height edge counts, so a block resting on a top walls
+  its edge). Walk-offs use it for open sides and for whether a cover fills its bounding box.
+- `SceneGeometry::touching_faces(face)`: faces whose covers touch in player space (encounter groups grow through them).
+- `contact_region(face, rectangle)`: a cover rectangle as the feet positions whose body reaches the plane.
+Lines and lengths closer than `kEdgeTolerance` (0.006, the table's touching gap) are one: player-space coordinates of
+different blocks differ by float noise.
+
+`contact_options(axis, sign, clearance, members)` is the table's algorithm over chosen member solids, kept for ladder
+geometry, which has no face table.
+
+## Solve scope
+
+A solve scope's `modeledFaces` names faces; omitted, it models every solid. Given, its `solidIndices` (read only by
+exact collision) are the named faces' members, contact checks keep only checks on named faces, and every selected
+contact before `through` must name one.
 
 ## Members, not a merged box
 
 Movement events name their face from the table (`face`; a flight case also its lower landing's `lowerFace`) and,
 with full-scene checks, carry the member `boxes` of a contact for exact collision; a merged face is never passed as a
 fictitious AABB or through an arbitrary first member. Plane-only dedup does not preserve coverage, so combination keys
-include the surface and regions. A point-player physical face and its player-expanded contact domain are not
+include the face and regions. A point-player physical face and its player-expanded contact domain are not
 interchangeable: body expansion can bridge a physical gap between two faces, and nearby solids can clip the
 player-valid region further.

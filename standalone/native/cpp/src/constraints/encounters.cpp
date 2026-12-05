@@ -149,22 +149,15 @@ std::vector<Piece> pieces_of(const Face& face) {
     return out;
 }
 
-// Whether feet in [y_lo, y_hi] are at a side piece's height: a closed edge counts (where another block hides the face,
-// feet exactly at the edge are at its height: a player on b5 moving into b6 above it), an open one does not (feet on
-// a block's top are not at its sides' height).
-bool at_height(const Piece& p, double y_lo, double y_hi) {
-    return (p.closed[0] ? p.y0.value <= y_hi : p.y0.value < y_hi) && (p.closed[1] ? y_lo <= p.y1.value : y_lo < p.y1.value);
-}
-
-// The pieces at the player's height during a move with feet in [y_lo, y_hi]: a side face's pieces whose height overlaps
-// it (at_height); a top or underside's only during a Y move that crosses its plane (no other move crosses a horizontal
+// The pieces at the player's height during a move with feet in [y_lo, y_hi] (`pieces` is pieces_of(face)): a side
+// face's pieces whose height overlaps it (at_height); a top or underside's only during a Y move that crosses its plane (no other move crosses a horizontal
 // face).
 std::vector<std::size_t> active(const Face& face, const std::vector<Piece>& pieces, const char* phase, double y_lo,
                                 double y_hi) {
     std::vector<std::size_t> out;
     for (std::size_t k = 0; k < pieces.size(); ++k)
         if (face.axis == 1 ? std::string(phase) == "Y" && y_lo < pieces[k].y0.value && pieces[k].y0.value < y_hi
-                           : at_height(pieces[k], y_lo, y_hi))
+                           : at_height(face, k, y_lo, y_hi))
             out.push_back(k);
     return out;
 }

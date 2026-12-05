@@ -202,8 +202,11 @@ Value member_blocks(const Value& request, const Value& group) {
     const Value s = prepare_scene(request);
     const SceneGeometry geometry = scene_geometry(s);
     std::set<std::string> blocks;
+    const Value faces = geometry.faces_value();  // members as block ids
     for (const Value& name : items(key(group, "members")))
-        for (std::int64_t m : geometry.face(as_text(name)).members) blocks.insert(geometry.block_id(m));
+        for (const Value& f : items(faces))
+            if (json_equal(key(f, "name"), name))
+                for (const Value& b : items(key(f, "members"))) blocks.insert(as_text(b));
     Array out;
     for (const auto& b : blocks) out.push_back(text(b));
     return array(std::move(out));
@@ -815,21 +818,20 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
     EXPECT_EQ((Targets{{"anchor", "mid"}}), targets(child("mid", false)));
     EXPECT_EQ(Targets{}, targets(child("optional")));
     EXPECT_EQ(Targets{}, targets(child("start")));
-    auto ceiling = [&](std::vector<std::string> names, std::int64_t offset = 1) {
+    auto ceiling = [&](const std::string& face, std::int64_t offset = 1) {  // a ceiling hit on an underside face
         ContactEvent e;
         e.offset = offset;
         e.axis = "Y";
         e.direction = 1;
         e.role = "ceiling";
-        std::vector<Box> boxes;
-        for (const auto& n : names) boxes.push_back(solid(s, n));
-        e.boxes = boxes;
+        e.face = face;
         return std::vector<ContactEvent>{e};
     };
-    EXPECT_EQ((Targets{{"ceiling", "optional"}}), targets(child(std::nullopt, true, ceiling({"optional"}))));
-    EXPECT_EQ((Targets{{"ceiling", "goal+optional"}}), targets(child(std::nullopt, true, ceiling({"optional", "goal"}))));
-    EXPECT_EQ(Targets{}, targets(child(std::nullopt, false, ceiling({"optional"}))));
-    EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, ceiling({"optional"}, 0))));
+    EXPECT_EQ((Targets{{"ceiling", "optional under"}}), targets(child(std::nullopt, true, ceiling("optional under"))));
+    EXPECT_EQ((Targets{{"ceiling", "goal+optional under"}}),
+              targets(child(std::nullopt, true, ceiling("goal+optional under"))));
+    EXPECT_EQ(Targets{}, targets(child(std::nullopt, false, ceiling("optional under"))));
+    EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, ceiling("optional under", 0))));
     for (const char* c : {"grind", "slab_boost", "corner_jump_cancel"})
         EXPECT_EQ((Targets{{c, "optional"}}),
                   targets(child(std::nullopt, true, {}, {case_event(1, "", c, {solid(s, "optional")}, top_face(s, "optional"))})));
@@ -929,7 +931,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     }
     std::set<std::string> keys;
     for (const auto& [k, e] : entries) keys.insert(k);
-    EXPECT_EQ((std::set<std::string>{R"(["anchor", "goal"])", R"(["ceiling", "lid"])", R"(["grind", "lid"])",
+    EXPECT_EQ((std::set<std::string>{R"(["anchor", "goal"])", R"(["ceiling", "lid under"])", R"(["grind", "lid under"])",
                                      R"(["slab_boost", "slab"])", R"(["corner_jump_cancel", "slab"])", R"(["landing", "low"])",
                                      R"(["step", "slab"])"}),
               keys);

@@ -249,7 +249,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
         const Object& c = fields(c_value);
         if (repair_node ||i64(at(c, "offset")) > through_) continue;
         items_out.push_back(object({{"rows", at(c, "options")}, {"role", text("contact_region")},
-                                    {"surface", at(c, "surface")}, {"owner", at(c, "owner")}, {"offset", at(c, "offset")}}));
+                                    {"face", at(c, "face")}, {"offset", at(c, "offset")}}));
     }
     // One option is a fixed row in effect; two (a diagonal tie) branch, without family climbs or conflict joins.
     for (const auto& w_value : inputs_.walk_offs) {
@@ -259,7 +259,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
         Array rows;
         for (const auto& row : items(at(w, "options"))) rows.push_back(array({row}));
         items_out.push_back(object({{"rows", array(std::move(rows))}, {"role", text("walk_off")},
-                                    {"solids", at(w, "solids")}, {"offset", at(w, "offset")}}));
+                                    {"face", at(w, "face")}, {"offset", at(w, "offset")}}));
     }
     // Temporal order is a traversal preference: all items share the original model.
     // Each hit face is one item over its stretch (a settled stretch keeps its rows, but a re-solve can still hit a
@@ -273,16 +273,15 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                      {"owner", text(o.face)}, {"hitTick", integer_value(o.tick)},
                      {"hitPosition", array({real(o.position[0]), real(o.position[1]), real(o.position[2])})}}));
     }
-    const auto scope_indices = int_list(at(scope, "solidIndices"));
     for (const auto& check_value : inputs_.checks) {
         const Object& check = fields(check_value);
-        const std::int64_t solid = i64(at(fields(at(check, "block")), "solidIndex"));
+        const Value& face = at(check, "face");
         const std::int64_t offset = i64(at(check, "offset"));
-        if (repair_node || std::find(scope_indices.begin(), scope_indices.end(), solid) == scope_indices.end() ||
+        if (repair_node || !contains(items(at(scope, "modeledFaces")), face) ||
             !(inputs_.settled <= offset && offset <= through_))
             continue;
         items_out.push_back(object({{"contactCheck", check_value},
-                                    {"identity", object({{"solid", integer_value(solid)}, {"offset", integer_value(offset)}})}}));
+                                    {"identity", object({{"face", face}, {"offset", integer_value(offset)}})}}));
     }
     s.context = context_;
     s.items = std::move(items_out);
@@ -453,8 +452,7 @@ Value ConstraintVariants::prepare_item(Value item_value) {
                 x = (d(r[0]) + d(r[2])) / 2;
                 z = (d(r[1]) + d(r[3])) / 2;
             }
-            for (const auto& row : avoid_contact_rows(t, as_text(at(c, "reason")),
-                                                      as_text(at(fields(at(c, "block")), "id")), r, x, z))
+            for (const auto& row : avoid_contact_rows(t, as_text(at(c, "reason")), as_text(at(c, "face")), r, x, z))
                 if (!ruled_out(interaction_reachability(envelopes, array({row})))) rows.push_back(array({row}));
         }
         Object item = fields(item_value);
@@ -530,10 +528,10 @@ Value ConstraintVariants::branch_choice(const Object& item, const Object& option
     const Value rows = text(digest(array(canonical_rows(items(at(option, "rows"))))));
     const Value& role = get_or_null(item, "role");
     if (json_equal(role, text("contact_region")))
-        return object({{"kind", text("region")}, {"surface", at(item, "surface")}, {"offset", at(item, "offset")},
+        return object({{"kind", text("region")}, {"face", at(item, "face")}, {"offset", at(item, "offset")},
                        {"rows", rows}});
     if (json_equal(role, text("walk_off")))
-        return object({{"kind", text("walk_off")}, {"solids", at(item, "solids")}, {"offset", at(item, "offset")},
+        return object({{"kind", text("walk_off")}, {"face", at(item, "face")}, {"offset", at(item, "offset")},
                        {"rows", rows}});
     if (const Value* identity = get(item, "identity")) {
         Object out{{"kind", text("contact")}};

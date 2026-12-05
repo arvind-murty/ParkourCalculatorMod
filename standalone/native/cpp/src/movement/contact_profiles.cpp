@@ -290,7 +290,7 @@ ContactCombinations::ContactCombinations(const Array& opportunities, std::int64_
         const Value* role = get(event, "role");
         const std::string key = key_of({at(event, "offset"), at(event, "axis"), at(event, "plane"),
                                         at(event, "direction"), role ? *role : text("contact"),
-                                        get_or_null(event, "surface"), at(event, "regions"), at(event, "boxes")});
+                                        get_or_null(event, "face"), at(event, "regions"), at(event, "boxes")});
         if (seen.insert(key).second) s.pool.push_back(e);
     }
     s.max_events = max_events;
@@ -378,7 +378,7 @@ Value generate_contact_profiles(const Value& source_top, const Value& target_top
         for (const Value& e : *chosen) {
             const Object& event = fields(e);
             key.push_back(array({at(event, "offset"), at(event, "axis"), at(event, "direction"), at(event, "plane"),
-                                 get_or_null(event, "surface"), at(event, "regions")}));
+                                 get_or_null(event, "face"), at(event, "regions")}));
         }
         if (seen.insert(key_of(key)).second) profiles.push_back(profile);
     }

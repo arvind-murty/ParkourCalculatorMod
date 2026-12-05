@@ -257,10 +257,10 @@ class TraceTests(unittest.TestCase):
         options = [[dict(t1=6, mode=m, cmp=c, rhs=v, name='contact:region') for m, c, v in rows]
                    for rows in ([('X', 'GE', 728.7), ('X', 'LE', 729.7), ('Z', 'GE', -1095.3), ('Z', 'LE', -1092.7)],
                                 [('X', 'GE', 729.7), ('X', 'LE', 730.3), ('Z', 'GE', -1093.7), ('Z', 'LE', -1092.7)])]
-        item = dict(rows=options, role='contact_region', surface='surface:b7', owner='b7')
+        item = dict(rows=options, role='contact_region', face='b7')
         self.assertEqual(item_label(item), ('b7 region', [6, 6]))
         trace = repair_trace(dict(constraintGeneration=dict(items=[item])))
-        self.assertEqual(trace['contactRegions'], [dict(ticks=[6], owner='b7', surface='surface:b7', options=options)])
+        self.assertEqual(trace['contactRegions'], [dict(ticks=[6], face='b7', options=options)])
         from tools.profiling.trace import branch_key
         family = dict(order=[0], points=[dict(keys=[branch_key(options[1], [], [])])])
         self.assertEqual(family_sides({}, family, [item]), 'B7: X [729.700, 730.300] × Z [-1093.700, -1092.700]')

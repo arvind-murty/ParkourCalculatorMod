@@ -215,7 +215,7 @@ TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
         Args a;
         a.obstacles = Obstacles{};
         a.settled = settled;
-        a.walk_offs = {object({{"offset", integer_value(1)}, {"solids", json("[0]")}, {"options", array(options)}})};
+        a.walk_offs = {object({{"offset", integer_value(1)}, {"face", text("start")}, {"options", array(options)}})};
         Source s = source(a);
         Array out;
         for (const Value& v : drain(*s.owner)) {
@@ -413,14 +413,14 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     const Array rows{ge_row(1, "X", .8, "contact:region"), ge_row(2, "Z", 1.6, "contact:region"),
                      ge_row(3, "X", 2.15, "contact:region")};
     const Value near = object(with(fields(rows[0]), "cmp", text("LE")));
-    const Value region = object({{"offset", integer_value(1)}, {"surface", text("surface:test")}, {"owner", text("c")},
+    const Value region = object({{"offset", integer_value(1)}, {"face", text("c")},
                                  {"options", array({array({rows[0]}), array({near})})}});
     Args a;
     a.friction = 0.;
     a.position = {0., 0.};
     a.obstacles = Obstacles{};  // the root holds the region item
     a.profile = {{"regionChoices", array({region})}};
-    a.walk_offs = {object({{"offset", integer_value(1)}, {"solids", json("[0]")},
+    a.walk_offs = {object({{"offset", integer_value(1)}, {"face", text("start")},
                             {"options", array({ge_row(1, "Z", -5., "walk_off:start")})}})};
     Source s = source(a);
     const Array all = s.owner->mutable_state().items;
@@ -452,8 +452,8 @@ TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
                                          {"cmp", text("LE")}, {"rhs", real(v)}, {"name", text("contact:region")}})}));
     Args a;
     a.obstacles = Obstacles{};  // the root holds the region item
-    a.profile = {{"regionChoices", array({object({{"offset", integer_value(2)}, {"surface", text("surface:test")},
-                                                  {"owner", text("c")}, {"options", array(options)}})})}};
+    a.profile = {{"regionChoices", array({object({{"offset", integer_value(2)}, {"face", text("c")},
+                                                  {"options", array(options)}})})}};
     const std::vector<Value> expected = drain(*source(a).owner);
     EXPECT_FALSE(expected.empty());
     for (int stop = 1; stop < 60; ++stop) {
@@ -478,7 +478,7 @@ TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
 TEST(EncounterTests, RegionItemBeyondTheScopeIsLeftForALaterLeg) {
     Args a;
     a.obstacles = Obstacles{};  // the root holds the region item
-    a.profile = {{"regionChoices", json(R"([{"offset": 4, "surface": "surface:test", "owner": "c", "options": [[], []]}])")}};
+    a.profile = {{"regionChoices", json(R"([{"offset": 4, "face": "c", "options": [[], []]}])")}};
     bool found = false;
     for (const Value& i : owner_items(*source(a).owner))
         found = found || json_equal(get_or_null(fields(i), "role"), text("contact_region"));
@@ -697,9 +697,9 @@ TEST(EncounterTests, AChildOffersOnlyItsHitFace) {
     for (const Array& options : {nested, touching, disjoint}) {
         Args a;
         a.obstacles = Obstacles{};
-        a.profile = {{"regionChoices", array({object({{"offset", integer_value(2)}, {"surface", text("surface:test")},
-                                                      {"owner", text("c")}, {"options", array(options)}})})}};
-        a.walk_offs = {object({{"offset", integer_value(1)}, {"solids", json("[0]")}, {"options", array(walk_off)}})};
+        a.profile = {{"regionChoices", array({object({{"offset", integer_value(2)}, {"face", text("c")},
+                                                      {"options", array(options)}})})}};
+        a.walk_offs = {object({{"offset", integer_value(1)}, {"face", text("start")}, {"options", array(walk_off)}})};
         Source s = source(a);
         const std::vector<Value> root = drain(*s.owner);
         ASSERT_GE(root.size(), 2u);  // the region and walk-off choices branch
@@ -1120,7 +1120,7 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
     const Array rectangles{rect("LE"), rect("GE")};
     Array& all = s.owner->mutable_state().items;
     all.insert(all.begin(), object({{"rows", array(rectangles)}, {"role", text("contact_region")},
-                                    {"surface", text("surface:test")}, {"owner", text("goal")}, {"offset", integer_value(4)}}));
+                                    {"face", text("goal")}, {"offset", integer_value(4)}}));
     const std::vector<Value> variants = drain(*s.owner);
     auto implies = [](const Value& rows, const Value& r) {
         const std::string cmp = as_text(key(r, "cmp"));

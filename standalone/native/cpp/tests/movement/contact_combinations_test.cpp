@@ -49,7 +49,7 @@ Object event(const std::string& axis, std::int64_t tick = 0, std::int64_t direct
                                     : add(num(b[a + 3]), axis == "Y" ? whole(0) : flt(width));
     return {{"offset", integer_value(tick)}, {"axis", text(axis)},
             {"direction", integer_value(direction)}, {"plane", value(plane)}, {"boxes", array({box})},
-            {"surface", kNull}, {"regions", array({expanded_face(b, a, flt(1e-6))})}, {"role", text(role)}};
+            {"regions", array({expanded_face(b, a, flt(1e-6))})}, {"role", text(role)}};
 }
 
 Value ev(const std::string& axis, std::int64_t tick = 0, std::int64_t direction = 1, Value box = kNull,

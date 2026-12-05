@@ -283,8 +283,8 @@ all bounds/domain limits still enforced.
 Consecutive anchor pairs whose encounters are
 near each other form one group. `encounter_groups(scene, names)`
 (`search/anchors/policy`, stored in the guide plan's `groups`) starts at a pair's
-end face and grows over faces of any direction holding a solid that touches a member
-face's solid (the obstacle-cluster test, `SceneGeometry::touching`). A face joins
+end face and grows over faces of any direction whose cover touches a member face's
+in player space (`SceneGeometry::touching_faces`). A face joins
 when some landing face of the chain can hit it (`reach` in its
 [face table](OBSTACLE_RELEVANCE.md)), and every member extends the chain; the kinds
 only label members: top faces a landing face can land on (`landing`) become
@@ -340,9 +340,10 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `minimum_
   ticks we tolerate": it bounds run ticks only, and a built move that lands past it
   is kept.
 - **Candidates** come from `advantageous_candidates` (`search/node`)
-  without building anything: the launch tables (`face_table`, measured from every block of P's face) give the blocks and
-  undersides, vertical replays give each move's airtime A (A = 2 for slab boosts;
-  a corner jump cancel's is its fastest landing on a ledge past one of the block's
+  without building anything: the launch tables (`face_table`, measured from P's face) give the top faces and
+  undersides (candidate keys name them: a ceiling or grind by its underside, `lid under`), vertical replays give each
+  move's airtime A (A = 2 for slab boosts;
+  a corner jump cancel's is its fastest landing on a ledge past one of the face's
   convex corners; a ceiling or grind A is the earliest descent through any
   landing top of the launch table, a lower bound since it ignores where the player
   can be after the hit). There are three kinds:

@@ -379,7 +379,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     Array start_checks;
     for (const Array* checks : solves)
         for (const Value& c : *checks)
-            if (json_equal(key(c, "offset"), integer_value(walk)) && json_equal(key(key(c, "block"), "id"), text("start")))
+            if (json_equal(key(c, "offset"), integer_value(walk)) && json_equal(key(c, "face"), text("start")))
                 start_checks.push_back(c);
     EXPECT_TRUE(json_eq(json("[]"), array(start_checks)));
 }

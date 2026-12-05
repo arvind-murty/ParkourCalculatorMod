@@ -37,6 +37,32 @@ struct Face {
     std::vector<std::array<bool, 2>> closed;
 };
 
+// Lines and lengths closer than this are one: the face table's touching gap (half the narrowest free gap it keeps).
+// Player-space coordinates of different blocks differ by float noise (4 - 0.3f against 3.4 + 0.3f).
+inline constexpr double kEdgeTolerance = .006;
+
+// One straight piece of the boundary of a top or underside's cover, facing ±x or ±z: the line `coordinate` on `axis`
+// (0 X, 2 Z), from `lo` to `hi` along the other horizontal axis.
+struct Edge {
+    int axis = 0;
+    std::int64_t sign = 0;
+    Num coordinate, lo, hi;
+};
+
+// The boundary of a top or underside's cover as maximal edges, ordered by axis, sign, coordinate, then lo.
+std::vector<Edge> edges(const Face& face);
+
+// Whether feet in [y_lo, y_hi] are at the height of a side face's cover rectangle: a closed edge counts (where another
+// block hides the face, feet exactly at the edge are at its height: a player on b5 moving into b6 above it), an open
+// one does not (feet on a block's top are not at its sides' height).
+bool at_height(const Face& side, std::size_t rectangle, double y_lo, double y_hi);
+// A side face's cover rectangle as {height lo, height hi, lo, hi along its horizontal tangent}.
+std::array<double, 4> side_extent(const Face& side, std::size_t rectangle);
+
+// A top or underside's cover rectangle as the box of feet positions whose body reaches its plane: from a player's
+// height below a top's plane up to it, from an underside's plane up a player's height.
+NumBox contact_region(const Face& face, std::size_t rectangle);
+
 // face_sides(face, cover): the free sides around `cover` (some of the face's cover rectangles) as
 // [[bounds [[axis, direction, plane], ...], region], ...], each region [x0, z0, x1, z1] (infinite where unbounded). A
 // side face has its own side (beyond its plane), a side past each end of the cover along its horizontal tangent and one
@@ -49,13 +75,6 @@ public:
     // The same, with the face table named by each solid's block id.
     SceneGeometry(const Value& solids, std::vector<std::string> block_ids);
 
-    // The clusters of `indices` as sorted member lists, in the order of their minimum members.
-    std::vector<std::vector<std::int64_t>> cluster_groups(std::vector<std::int64_t> indices) const;
-
-    // sides(cluster, active) for the cluster with these member solids, as
-    // [[bounds [[axis, direction, plane], ...], owners [[solid, ...], ...], region], ...].
-    Value sides(const std::vector<std::int64_t>& members, const std::vector<std::int64_t>& active) const;
-
     // The face table (requires block ids): every face of a direction, and those with regions to stand or press on.
     const std::vector<Face>& faces(int axis, std::int64_t sign) const;
     const std::vector<Face>& contact_faces(int axis, std::int64_t sign) const;
@@ -63,7 +82,6 @@ public:
     const Face* find_face(const std::string& name) const;  // nullptr for an unknown name
     const Face* face_by_id(const std::string& id) const;
     std::vector<const Face*> faces_of(std::int64_t solid, int axis, std::int64_t sign) const;
-    const std::string& block_id(std::int64_t solid) const { return block_ids_.at(static_cast<std::size_t>(solid)); }
     // The top face holding a block's top. Anchors, the start and the goal are declared as blocks and are assumed to
     // sit on different faces, each face possibly merged but never split; same-face anchors may be supported later.
     const Face& block_top(const std::string& block) const;
@@ -72,15 +90,17 @@ public:
     const Face& start_face(const Value& scene) const;
     const Face& goal_face(const Value& scene) const;
     Value faces_value() const;  // every face as {name, id, axis, sign, plane, members (block ids), cover, regions}
+    // The side faces along an edge of a top or underside `face`: facing the edge's sign on its line, with a cover
+    // rectangle overlapping the edge (at any height: a block above can hide a side's top, as a roof over a step).
+    std::vector<const Face*> sides(const Face& face, const Edge& edge) const;
+    // The parts of an edge walled off for feet at `y`: side faces facing back across it on its line with a cover
+    // rectangle at that height (at_height), as sorted disjoint [lo, hi] intervals along the edge.
+    std::vector<std::array<double, 2>> blocked(const Edge& edge, double y) const;
+    // The faces, of any direction, whose cover touches `face`'s in player space (within the narrowest free gap).
+    std::vector<const Face*> touching_faces(const Face& face) const;
 
     // contact_options(axis, sign, clearance=..., members=...) as [[surface, plane, members, regions], ...].
     Value contact_options(int axis, std::int64_t sign, const Value& clearance, std::vector<std::int64_t> members) const;
-
-    // near(rectangle): the sorted indices of the expanded boxes meeting the closed X/Z rectangle.
-    std::vector<std::int64_t> near(double x0, double z0, double x1, double z1) const;
-    const std::vector<NumBox>& boxes() const { return boxes_; }
-    // touching(index, indices): the solids in the sorted `indices` whose expanded box touches solid `index`'s.
-    std::vector<std::int64_t> touching(std::int64_t index, const std::vector<std::int64_t>& indices) const;
 
 private:
     void build_faces();

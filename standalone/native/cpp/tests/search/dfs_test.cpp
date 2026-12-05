@@ -1446,7 +1446,7 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
     put(profile, "grounded", array(std::move(grounded)));
     Array region_choices;
     for (int t : {3, 7})
-        region_choices.push_back(object({{"surface", text("s")}, {"owner", text("mid")}, {"offset", integer_value(t)},
+        region_choices.push_back(object({{"face", text("mid")}, {"offset", integer_value(t)},
                                          {"options", json("[[]]")}}));
     put(profile, "regionChoices", array(std::move(region_choices)));
     put(p, "profile", object(std::move(profile)));

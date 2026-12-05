@@ -102,14 +102,14 @@ def item_label(item):
     ticks = [r['t1'] for r in rows]
     name = rows[0].get('name','') if rows else ''
     if item.get('role') == 'contact_region':
-        name = item['owner']+' region'
+        name = item['face']+' region'
     return (name.split(':')[1] if name.startswith('event:') else name or 'route guard'), [min(ticks),max(ticks)] if ticks else None
 
 
 def family_sides(choices, family, regions=()):
     first = family['points'][family['order'][0]]['keys'][0]
     chosen = {tuple(r) for r in json.loads(first)[0]}
-    rectangles = [f'{item["owner"].upper()}: '+region_text(option) for item in regions for option in item['rows']
+    rectangles = [f'{item["face"].upper()}: '+region_text(option) for item in regions for option in item['rows']
                   if all((r['t1'],r['mode'],r['cmp'],r['rhs']) in chosen for r in option)]
     return '; '.join([f'{p["owner"].upper()}: '+' then '.join(side(f) for f in p['faces'])
                       for p in choices.get(first,[])]+rectangles) or 'no obstacle sides'
@@ -132,8 +132,8 @@ def repair_trace(repair, final=False):
         encounters=[dict(owner=i['owner'],faces=i['faces'],begin=i['begin'],end=i['end'])
                     for i in items if 'faces' in i],
         contactChecks=sum('contactCheck' in i for i in items),
-        contactRegions=[dict(ticks=sorted({r['t1'] for option in i['rows'] for r in option}),owner=i['owner'],
-                             surface=i['surface'],options=i['rows']) for i in items if i.get('role') == 'contact_region'],
+        contactRegions=[dict(ticks=sorted({r['t1'] for option in i['rows'] for r in option}),face=i['face'],
+                             options=i['rows']) for i in items if i.get('role') == 'contact_region'],
         generatorMetrics=generation.get('metrics',{}),
         preparedEncounters=[encounter_trace(e) for e in generation.get('encounterLog',[])],
         faceOwners=sorted({(e['owner'],e['owner'],b['axis'],'GE' if b['direction'] > 0 else 'LE',b['plane'])
@@ -599,7 +599,7 @@ def row_owners(repair, goal, passages=None):
     used = {(p['block'],side[i:i+2]) for p in passages or () for side in p['sides'] for i in range(0,len(side),2)}
     faces = [(name.upper(),a,c,plane) for cluster,name,a,c,plane in repair['faceOwners']
              if passages is None or (cluster,a+('+' if c == 'GE' else '-')) in used]
-    regions = [(f'{region["owner"].upper()} region',r['mode'],r['cmp'],r['rhs']) for region in repair.get('contactRegions',[])
+    regions = [(f'{region["face"].upper()} region',r['mode'],r['cmp'],r['rhs']) for region in repair.get('contactRegions',[])
                for option in region['options'] for r in option]
     return faces+regions
 
@@ -632,7 +632,7 @@ def repair_lines(repair, goal, request_index):
     contact_regions = repair.get('contactRegions',[])
     if decisions or contact_regions:
         lines += ['Decisions:','']+[f'- which sides of {o.upper()} to keep (segment t{a}-{b})' for o,a,b in decisions]+[
-            f'- which of {r["owner"].upper()}\'s {len(r["options"])} face rectangles to touch at '
+            f'- which of {r["face"].upper()}\'s {len(r["options"])} face rectangles to touch at '
             f't{", t".join(map(str,r["ticks"]))}: '+' or '.join(region_text(o) for o in r['options'])
             for r in contact_regions]+['']
     rejected = repair['screenRejections']

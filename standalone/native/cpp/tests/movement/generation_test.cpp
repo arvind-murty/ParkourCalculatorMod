@@ -268,7 +268,7 @@ TEST(OpenCeilingTests, TouchingCoplanarCeilingsAreOneChoiceWithBothMembers) {
     EXPECT_TRUE(json_eq(array({boxes, integer_value(1)}),
                       array({key(events[0], "boxes"),
                              integer_value(static_cast<std::int64_t>(items(key(events[0], "regions")).size()))})));
-    EXPECT_TRUE(json_eq(text("c0+c1"), key(events[0], "blockId")));
+    EXPECT_TRUE(json_eq(text("c0+c1 under"), key(events[0], "face")));
 }
 
 TEST(OpenCeilingTests, LShapedCeilingIsARegionItemOnlyInsideTheWalk) {
@@ -285,8 +285,7 @@ TEST(OpenCeilingTests, LShapedCeilingIsARegionItemOnlyInsideTheWalk) {
     const Array& entries = items(key(walk, "regionChoices"));
     ASSERT_EQ(1u, entries.size());
     const Value& entry = entries[0];
-    EXPECT_TRUE(json_eq(array({key(event, "offset"), text("c0"), key(event, "surface")}),
-                      array({key(entry, "offset"), key(entry, "owner"), key(entry, "surface")})));
+    EXPECT_TRUE(json_eq(array({key(event, "offset"), text("c0 under")}), array({key(entry, "offset"), key(entry, "face")})));
     EXPECT_EQ(2u, items(key(entry, "options")).size());
     bool all = true;
     for (const Value& rows : items(key(entry, "options")))

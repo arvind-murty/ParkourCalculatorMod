@@ -169,7 +169,6 @@ Array climb_contacts(const Object& schedule, const Object& wall) {
                                    {"plane", at(wall, "plane")},
                                    {"direction", at(wall, "direction")},
                                    {"boxes", array({box})},
-                                   {"surface", kNull},
                                    {"regions", array({expanded_face(items(box), axis_index(axis), flt(kSolverMargin))})},
                                    {"role", text("climb")}}));
     }

@@ -188,6 +188,7 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
     }
 }
 
+using test::flat_request;
 using test::flat_scene;
 
 // Up to `limit` distinct programs (no gate) of the scene's movement types that end exactly at `tick`, shortest first.
@@ -242,24 +243,48 @@ TEST(ScopeAndViabilityTests, CompleteScopeCannotSilentlyOmitABlock) {
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Value p = to_value(found[0]);
-    const Value start = key(scene, "startBlock");
-    EXPECT_THROW(solve_scope(scene, p, object({{"purpose", text("complete")}, {"modeledBlocks", array({start})}})),
+    const Value start = text("start");  // the start block's top face
+    EXPECT_THROW(solve_scope(scene, p, object({{"purpose", text("complete")}, {"modeledFaces", array({start})}})),
                  std::invalid_argument);
-    const Value value = solve_scope(scene, p, object({{"purpose", text("preliminary")}, {"modeledBlocks", array({start})}}));
+    const Value value = solve_scope(scene, p, object({{"purpose", text("preliminary")}, {"modeledFaces", array({start})}}));
     EXPECT_TRUE(json_eq(json("[0]"), key(value, "solidIndices")));
+    EXPECT_TRUE(json_eq(json(R"(["start"])"), key(value, "modeledFaces")));
+    EXPECT_THROW(solve_scope(scene, p, object({{"purpose", text("preliminary")}, {"modeledFaces", array({text("nowhere")})}})),
+                 std::invalid_argument);
+}
+
+TEST(ScopeAndViabilityTests, AMergedFaceScopesEveryMemberAndAnOmittedScopeModelsEverySolid) {
+    // `next` sits flush against the start block at its height: their tops merge into one face; `buried` lies under it.
+    Object request = flat_request();
+    Array blocks = items(at(request, "blocks"));
+    blocks.push_back(json(R"({"id": "next", "boxes": [[3, 0, -2, 4, 1, 2]]})"));
+    blocks.push_back(json(R"({"id": "buried", "boxes": [[0, -0.5, 0, 0.25, -0.25, 0.25]]})"));
+    put(request, "blocks", array(blocks));
+    const Value scene = prepare_scene(object(request));
+    const std::vector<Program> found = programs(scene, 2);
+    ASSERT_FALSE(found.empty());
+    const Value p = to_value(found[0]);
+    const Value merged = solve_scope(scene, p, object({{"purpose", text("preliminary")},
+                                                       {"modeledFaces", array({text("next+start")})}}));
+    EXPECT_TRUE(json_eq(json("[0, 2]"), key(merged, "solidIndices")));
+    const Value all = solve_scope(scene, p, object({{"purpose", text("complete")}}));
+    EXPECT_TRUE(json_eq(json("[0, 1, 2, 3]"), key(all, "solidIndices")));
 }
 
 TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired) {
-    Value scene = flat_scene();
+    const Value scene = flat_scene();
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
-    EXPECT_TRUE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
-    EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {}, 20, std::nullopt), "dead")));
-    Array blocks = items(key(scene, "blocks"));
-    blocks.push_back(json(R"({"id": "lower", "solidIndex": 2, "top": -4.0, "bounds": [-2.0, 2.0, -2.0, 2.0]})"));
-    scene = object(with(fields(scene), "blocks", array(blocks)));
-    EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::nullopt), "dead")));
+    const SceneGeometry geometry = scene_geometry(scene);
+    EXPECT_TRUE(is_truthy(key(prefix_viability(geometry, scene, p, {"goal"}, 20, std::nullopt), "dead")));
+    EXPECT_FALSE(is_truthy(key(prefix_viability(geometry, scene, p, {}, 20, std::nullopt), "dead")));
+    Object request = flat_request();
+    Array blocks = items(at(request, "blocks"));
+    blocks.push_back(json(R"({"id": "lower", "boxes": [[-2, -5, -2, 2, -4, 2]]})"));
+    put(request, "blocks", array(blocks));
+    const Value lower = prepare_scene(object(request));
+    EXPECT_FALSE(is_truthy(key(prefix_viability(scene_geometry(lower), lower, p, {"goal"}, 20, std::nullopt), "dead")));
 }
 
 TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
@@ -267,7 +292,9 @@ TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
-    EXPECT_FALSE(is_truthy(key(prefix_viability(scene, p, {"goal"}, 20, std::vector<std::string>{"ladder_climb"}), "dead")));
+    EXPECT_FALSE(is_truthy(key(prefix_viability(scene_geometry(scene), scene, p, {"goal"}, 20,
+                                                std::vector<std::string>{"ladder_climb"}),
+                               "dead")));
 }
 
 using test::saved_and_resumed;

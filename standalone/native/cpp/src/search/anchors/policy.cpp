@@ -14,24 +14,6 @@
 namespace pkc {
 namespace {
 
-std::vector<double> key_of(const Box& box) {
-    std::vector<double> out;
-    for (const Num& n : box) out.push_back(n.value);
-    return out;
-}
-
-std::vector<double> key_of(const Value& box) {
-    std::vector<double> out;
-    for (const auto& n : items(box)) out.push_back(num(n).value);
-    return out;
-}
-
-std::string joined(const std::set<std::string>& names) {
-    std::string out;
-    for (const auto& n : names) out += (out.empty() ? "" : "+") + n;
-    return out;
-}
-
 const std::set<std::string> kFeetCases{"normal_step", "slab_boost", "blip", "blip_up", "corner_jump_cancel",
                                        "corner_blip", "corner_blip_up"};
 const std::set<std::string> kAdvantageCases{"grind", "slab_boost", "corner_jump_cancel"};
@@ -62,13 +44,7 @@ Value cover_bounds(const Face& top) {
 
 AnchorScene::AnchorScene(Value scene)
     : scene_(std::move(scene)),
-      geometry_(scene_geometry(scene_)) {
-    const Array& solids = items(at(fields(at(fields(scene_), "collisionScene")), "solids"));
-    for (const auto& b : items(at(fields(scene_), "blocks"))) {
-        const Object& block = fields(b);
-        box_owner_[key_of(solids.at(as_int(at(block, "solidIndex"))))] = as_text(at(block, "id"));
-    }
-}
+      geometry_(scene_geometry(scene_)) {}
 
 std::vector<Visit> AnchorScene::visits(const Program& program) const {
     const Profile& profile = program.profile;
@@ -178,21 +154,14 @@ std::set<std::pair<std::string, std::optional<std::string>>> AnchorScene::advant
     const Program& base, const Program& child, const std::string& next_owner) const {
     const Profile& p = child.profile;
     const std::int64_t start = base.profile.duration;
-    auto owners = [&](const std::vector<Box>& boxes) {
-        std::set<std::string> names;
-        for (const auto& b : boxes)
-            if (auto o = box_owner_.find(key_of(b)); o != box_owner_.end()) names.insert(o->second);
-        return joined(names);
-    };
     std::set<std::pair<std::string, std::optional<std::string>>> keys;
     if (p.grounded.back() && child.terminal_support.value && *child.terminal_support.value == next_owner)
         keys.emplace("anchor", next_owner);
     if (!p.jump.at(start)) return keys;
     for (const auto& e : p.contact_events)
-        if (e.role == "ceiling" && e.offset >= start) keys.emplace("ceiling", owners(e.boxes.value()));
+        if (e.role == "ceiling" && e.offset >= start) keys.emplace("ceiling", e.face);
     for (const auto& e : p.case_events)
-        if (kAdvantageCases.count(e.movement_case) && e.input >= start)
-            keys.emplace(e.movement_case, e.movement_case == "grind" ? std::optional<std::string>(owners(e.boxes)) : e.face);
+        if (kAdvantageCases.count(e.movement_case) && e.input >= start) keys.emplace(e.movement_case, e.face);
     return keys;
 }
 
@@ -598,23 +567,12 @@ Value semantic_settings(const Value& policy) {
 
 Value encounter_groups(const std::vector<std::string>& names, InteractionGate& gate) {
     const SceneGeometry& geometry = gate.geometry();
-    std::vector<const Face*> all;  // every face of the scene, in all six directions
-    for (int axis = 0; axis < 3; ++axis)
-        for (std::int64_t sign : {-1, 1})
-            for (const Face& f : geometry.faces(axis, sign)) all.push_back(&f);
-    std::vector<std::int64_t> indices(geometry.boxes().size());
-    for (std::size_t i = 0; i < indices.size(); ++i) indices[i] = static_cast<std::int64_t>(i);
     const auto table = [&](const std::string& face) -> const FaceTable& { return gate.reachable_faces(face); };
     const auto face_of = [&](const std::string& name) -> const Face& { return geometry.face(name); };
-    // The faces, of any direction, holding a solid that touches one of `name`'s member solids.
+    // The faces, of any direction, whose cover touches `name`'s.
     const auto neighbours = [&](const std::string& name) {
-        std::set<std::int64_t> touched;
-        for (std::int64_t m : face_of(name).members)
-            for (std::int64_t i : geometry.touching(m, indices)) touched.insert(i);
         std::set<std::string> out;
-        for (const Face* f : all)
-            if (std::any_of(f->members.begin(), f->members.end(), [&](std::int64_t m) { return touched.count(m) > 0; }))
-                out.insert(f->name);
+        for (const Face* f : geometry.touching_faces(face_of(name))) out.insert(f->name);
         return out;
     };
     Array groups;

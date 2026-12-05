@@ -79,7 +79,7 @@ std::pair<Array, Array> own_ceiling_contacts(const Array& contacts_value, const 
                       {"anchors", object({{"hit", integer_value(tick + 1)}, {"nextClimb", integer_value(tick + 1)}})},
                       {"plane", at(contact, "plane")},
                       {"boxes", at(contact, "boxes")},
-                      {"surface", get_or_null(contact, "surface")},
+                      {"surface", get_or_null(contact, "face")},
                       {"regions", at(contact, "regions")}};
         if (!is_null(region)) effect.emplace_back("region", region);
         const Value existing = get(unit, "effects") ? at(unit, "effects") : array({});

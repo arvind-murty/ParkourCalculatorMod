@@ -282,114 +282,6 @@ SceneGeometry::SceneGeometry(const Value& solids) : solids_(items(solids)) {
     }
 }
 
-std::vector<std::int64_t> SceneGeometry::touching(std::int64_t index, const std::vector<std::int64_t>& indices) const {
-    // near(): every box overlapping the reach rectangle.
-    const NumBox& box = boxes_[index];
-    const double reach = kMinFreeWidth / 2;
-    const double x0 = box[0].value - reach, z0 = box[2].value - reach, x1 = box[3].value + reach,
-                 z1 = box[5].value + reach;
-    std::vector<std::int64_t> result;
-    for (std::int64_t b = 0; b < static_cast<std::int64_t>(boxes_.size()); ++b) {
-        const NumBox& other = boxes_[b];
-        if (!(other[0].value <= x1 && x0 <= other[3].value && other[2].value <= z1 && z0 <= other[5].value)) continue;
-        if (b == index || !std::binary_search(indices.begin(), indices.end(), b)) continue;
-        bool touches = true;
-        for (int k = 0; k < 3; ++k)
-            touches = touches && thin(std::max(box[k].value, other[k].value) - std::min(box[k + 3].value, other[k + 3].value));
-        if (touches) result.push_back(b);
-    }
-    return result;
-}
-
-std::vector<std::vector<std::int64_t>> SceneGeometry::cluster_groups(std::vector<std::int64_t> indices) const {
-    std::sort(indices.begin(), indices.end());  // repeats stay
-    std::map<std::int64_t, std::int64_t> parent;
-    for (auto i : indices) parent[i] = i;
-    auto root = [&](std::int64_t i) {
-        while (parent[i] != i) {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        return i;
-    };
-    for (auto a : indices)
-        for (auto b : touching(a, indices))
-            if (b > a) parent[root(b)] = root(a);
-    std::map<std::int64_t, std::vector<std::int64_t>> groups;
-    std::vector<std::int64_t> order;
-    for (auto i : indices) {
-        const auto r = root(i);
-        if (!groups.count(r)) order.push_back(r);
-        groups[r].push_back(i);
-    }
-    std::vector<std::vector<std::int64_t>> result;
-    for (auto r : order) result.push_back(groups[r]);
-    std::sort(result.begin(), result.end());
-    return result;
-}
-
-Value SceneGeometry::sides(const std::vector<std::int64_t>& members, const std::vector<std::int64_t>& active) const {
-    std::vector<NumBox> boxes;
-    for (auto k : active) boxes.push_back(boxes_[members[k]]);
-    struct Bound {
-        std::string axis;
-        std::int64_t direction;
-        Num plane;
-        std::vector<std::int64_t> owners;
-    };
-    auto bound_less = [](const Bound& a, const Bound& b) {
-        if (a.axis != b.axis) return a.axis < b.axis;
-        if (a.direction != b.direction) return a.direction < b.direction;
-        if (a.plane.value != b.plane.value) return a.plane.value < b.plane.value;
-        return a.owners < b.owners;
-    };
-    struct SideRow {
-        std::vector<Bound> bounds;
-        Rect region;
-    };
-    std::vector<SideRow> sides;
-    for (const Rect& region : free_rectangles(boxes)) {
-        std::vector<Bound> bounds;
-        const std::tuple<const char*, int, std::int64_t, Num> edges[4] = {
-            {"X", 3, 1, region[0]}, {"X", 0, -1, region[2]}, {"Z", 5, 1, region[1]}, {"Z", 2, -1, region[3]}};
-        for (const auto& [axis, edge, direction, plane] : edges) {
-            if (std::isinf(plane.value)) continue;
-            const bool x = std::string(axis) == "X";
-            const int other[4] = {x ? 2 : 0, x ? 5 : 3, x ? 1 : 0, x ? 3 : 2};
-            std::vector<std::int64_t> owners;
-            for (std::size_t n = 0; n < active.size(); ++n) {
-                const NumBox& b = boxes[n];
-                if (b[edge].value == plane.value && b[other[0]].value <= region[other[3]].value &&
-                    region[other[2]].value <= b[other[1]].value)
-                    owners.push_back(members[active[n]]);
-            }
-            bounds.push_back({axis, direction, plane, owners});
-        }
-        std::stable_sort(bounds.begin(), bounds.end(), bound_less);
-        sides.push_back({bounds, region});
-    }
-    std::stable_sort(sides.begin(), sides.end(), [](const SideRow& a, const SideRow& b) {
-        // sides sorted by bounds: (axis, direction, plane) tuples compared in order
-        for (std::size_t i = 0; i < std::min(a.bounds.size(), b.bounds.size()); ++i) {
-            const Bound &x = a.bounds[i], &y = b.bounds[i];
-            if (x.axis != y.axis) return x.axis < y.axis;
-            if (x.direction != y.direction) return x.direction < y.direction;
-            if (x.plane.value != y.plane.value) return x.plane.value < y.plane.value;
-        }
-        return a.bounds.size() < b.bounds.size();
-    });
-    Array out;
-    for (const auto& side : sides) {
-        Array bounds, owners;
-        for (const auto& b : side.bounds) {
-            bounds.push_back(array({text(b.axis), integer_value(b.direction), value(b.plane)}));
-            owners.push_back(ints(b.owners));
-        }
-        out.push_back(array({array(std::move(bounds)), array(std::move(owners)), rect_value(side.region)}));
-    }
-    return array(std::move(out));
-}
-
 namespace {
 
 // One connected component of the faces of `members` on one plane, clipped by every box.
@@ -579,6 +471,155 @@ std::vector<const Face*> SceneGeometry::faces_of(std::int64_t solid, int axis, s
     return out;
 }
 
+namespace {
+
+Rect rect_at(const Face& face, std::size_t k) {
+    const Array& r = items(face.cover.at(k));
+    return {number_of(r[0]), number_of(r[1]), number_of(r[2]), number_of(r[3])};
+}
+
+}  // namespace
+
+std::array<double, 4> side_extent(const Face& side, std::size_t rectangle) {
+    const Rect r = rect_at(side, rectangle);  // tangents Y, Z for an X face, X, Y for a Z face
+    return side.axis == 0 ? std::array<double, 4>{r[0].value, r[2].value, r[1].value, r[3].value}
+                          : std::array<double, 4>{r[1].value, r[3].value, r[0].value, r[2].value};
+}
+
+std::vector<Edge> edges(const Face& face) {
+    if (face.axis != 1) fail("Only a top or underside has edges");
+    std::vector<Rect> rects;
+    for (std::size_t k = 0; k < face.cover.size(); ++k) rects.push_back(rect_at(face, k));
+    std::vector<Edge> pieces;
+    for (int axis : {0, 2})
+        for (std::int64_t sign : {-1, 1}) {
+            const std::size_t at = axis == 0 ? (sign > 0 ? 2 : 0) : (sign > 0 ? 3 : 1);  // the edge's coordinate
+            const std::size_t lo = axis == 0 ? 1 : 0;                                 // its extent along the other axis
+            for (const Rect& r : rects) {
+                const double c = r[at].value;
+                // The parts of the edge no other rectangle continues past.
+                std::vector<std::array<Num, 2>> free{{r[lo], r[lo + 2]}};
+                for (const Rect& o : rects) {
+                    const double near = o[at == 0 || at == 1 ? at + 2 : at - 2].value, far = o[at].value;
+                    const bool beyond = sign > 0 ? near <= c + kEdgeTolerance && far > c + kEdgeTolerance
+                                                 : near >= c - kEdgeTolerance && far < c - kEdgeTolerance;
+                    if (!beyond) continue;
+                    std::vector<std::array<Num, 2>> next;
+                    for (const auto& [a, b] : free) {
+                        if (o[lo].value > a.value) next.push_back({a, min_of(b, o[lo])});
+                        if (o[lo + 2].value < b.value) next.push_back({max_of(a, o[lo + 2]), b});
+                    }
+                    free.clear();
+                    for (const auto& s : next)
+                        if (s[1].value - s[0].value > kEdgeTolerance) free.push_back(s);
+                }
+                for (const auto& [a, b] : free) pieces.push_back({axis, sign, r[at], a, b});
+            }
+        }
+    std::stable_sort(pieces.begin(), pieces.end(), [](const Edge& a, const Edge& b) {
+        return std::make_tuple(a.axis, a.sign, a.coordinate.value, a.lo.value) <
+               std::make_tuple(b.axis, b.sign, b.coordinate.value, b.lo.value);
+    });
+    std::vector<Edge> out;
+    for (const Edge& e : pieces) {
+        if (!out.empty()) {
+            Edge& last = out.back();
+            if (last.axis == e.axis && last.sign == e.sign &&
+                std::fabs(last.coordinate.value - e.coordinate.value) <= kEdgeTolerance &&
+                e.lo.value <= last.hi.value + kEdgeTolerance) {
+                last.hi = max_of(last.hi, e.hi);
+                continue;
+            }
+        }
+        out.push_back(e);
+    }
+    return out;
+}
+
+bool at_height(const Face& side, std::size_t rectangle, double y_lo, double y_hi) {
+    const auto [y0, y1, h0, h1] = side_extent(side, rectangle);
+    const std::array<bool, 2>& closed = side.closed.at(rectangle);
+    return (closed[0] ? y0 <= y_hi : y0 < y_hi) && (closed[1] ? y_lo <= y1 : y_lo < y1);
+}
+
+NumBox contact_region(const Face& face, std::size_t rectangle) {
+    if (face.axis != 1) fail("Only a top or underside has a contact region");
+    const Rect r = rect_at(face, rectangle);
+    const Num plane = number_of(face.plane);
+    return face.sign > 0 ? NumBox{r[0], sub(plane, flt(kBodyHeight)), r[1], r[2], plane, r[3]}
+                         : NumBox{r[0], plane, r[1], r[2], add(plane, flt(kBodyHeight)), r[3]};
+}
+
+std::vector<const Face*> SceneGeometry::sides(const Face& face, const Edge& edge) const {
+    if (face.axis != 1) fail("Only a top or underside has sides");
+    std::vector<const Face*> out;
+    for (const Face& side : faces(edge.axis, edge.sign)) {
+        if (std::fabs(number_of(side.plane).value - edge.coordinate.value) > kEdgeTolerance) continue;
+        for (std::size_t k = 0; k < side.cover.size(); ++k) {
+            const auto [y0, y1, h0, h1] = side_extent(side, k);
+            if (std::min(h1, edge.hi.value) - std::max(h0, edge.lo.value) > kEdgeTolerance) {
+                out.push_back(&side);
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<std::array<double, 2>> SceneGeometry::blocked(const Edge& edge, double y) const {
+    std::vector<std::array<double, 2>> parts;
+    for (const Face& wall : faces(edge.axis, -edge.sign)) {
+        if (std::fabs(number_of(wall.plane).value - edge.coordinate.value) > kEdgeTolerance) continue;
+        for (std::size_t k = 0; k < wall.cover.size(); ++k) {
+            const auto [y0, y1, h0, h1] = side_extent(wall, k);
+            const double lo = std::max(h0, edge.lo.value), hi = std::min(h1, edge.hi.value);
+            if (hi - lo > kEdgeTolerance && at_height(wall, k, y, y)) parts.push_back({lo, hi});
+        }
+    }
+    std::sort(parts.begin(), parts.end());
+    std::vector<std::array<double, 2>> out;
+    for (const auto& p : parts)
+        if (!out.empty() && p[0] <= out.back()[1] + kEdgeTolerance)
+            out.back()[1] = std::max(out.back()[1], p[1]);
+        else
+            out.push_back(p);
+    return out;
+}
+
+std::vector<const Face*> SceneGeometry::touching_faces(const Face& face) const {
+    // Each cover rectangle as a flat box at the face's plane.
+    auto sheets = [](const Face& f) {
+        std::vector<std::array<double, 6>> out;
+        const double plane = number_of(f.plane).value;
+        for (std::size_t k = 0; k < f.cover.size(); ++k) {
+            const Rect r = rect_at(f, k);
+            std::array<double, 6> s{};
+            s[f.axis] = s[f.axis + 3] = plane;
+            s[kTangentAxes[f.axis][0]] = r[0].value;
+            s[kTangentAxes[f.axis][1]] = r[1].value;
+            s[kTangentAxes[f.axis][0] + 3] = r[2].value;
+            s[kTangentAxes[f.axis][1] + 3] = r[3].value;
+            out.push_back(s);
+        }
+        return out;
+    };
+    const auto own = sheets(face);
+    std::vector<const Face*> out;
+    for (const auto& direction_faces : faces_)
+        for (const Face& other : direction_faces) {
+            if (&other == &face) continue;
+            bool touches = false;
+            for (const auto& a : own)
+                for (const auto& b : sheets(other)) {
+                    bool near = true;
+                    for (int k = 0; k < 3; ++k) near = near && thin(std::max(a[k], b[k]) - std::min(a[k + 3], b[k + 3]));
+                    touches = touches || near;
+                }
+            if (touches) out.push_back(&other);
+        }
+    return out;
+}
+
 SceneGeometry scene_geometry(const Value& scene) {
     const Value& solids = at(fields(at(fields(scene), "collisionScene")), "solids");
     std::vector<std::string> ids(items(solids).size());
@@ -623,16 +664,6 @@ Value SceneGeometry::faces_value() const {
                                   {"regions", array(f.regions)}}));
         }
     return array(std::move(out));
-}
-
-std::vector<std::int64_t> SceneGeometry::near(double x0, double z0, double x1, double z1) const {
-    std::vector<std::int64_t> found;
-    for (std::size_t i = 0; i < boxes_.size(); ++i) {
-        const NumBox& b = boxes_[i];
-        if (b[0].value <= x1 && x0 <= b[3].value && b[2].value <= z1 && z0 <= b[5].value)
-            found.push_back(static_cast<std::int64_t>(i));
-    }
-    return found;
 }
 
 }  // namespace pkc

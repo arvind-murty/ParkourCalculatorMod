@@ -8,6 +8,7 @@
 #include <string>
 
 #include "pkc/program.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -29,8 +30,9 @@ struct GateAnalysis {
 GateAnalysis analyze_prepared(const Value& prepared, const Value& coefficient,
                               std::optional<std::int64_t> parent_ticks, std::string key);
 
-// InteractionGate.required for the program the analysis was prepared from: a
-// rejection proof, or null.
-Value required_proof(const GateAnalysis& analysis, const Program& program);
+// InteractionGate.required for the program the analysis was prepared from: a rejection proof, or null. Each event's
+// face is checked by its cover rectangles' contact regions; an event without a face of the table (ladder geometry)
+// by its boxes.
+Value required_proof(const GateAnalysis& analysis, const Program& program, const SceneGeometry& geometry);
 
 }  // namespace pkc

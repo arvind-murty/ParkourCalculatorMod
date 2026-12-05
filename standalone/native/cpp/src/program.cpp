@@ -79,7 +79,6 @@ void describe(R& e, V& v, ContactEvent*) {
     v.opt("box", e.box);
     v.opt("boxes", e.boxes);
     v.opt("regions", e.regions);
-    v.opt("surface", e.surface);
     v.opt("role", e.role);
     v.opt("blockId", e.block_id);
     v.opt("effect", e.effect);
@@ -132,8 +131,7 @@ void describe(R& u, V& v, MovementUnit*) {
 template <class R, class V>
 void describe(R& c, V& v, RegionChoice*) {
     v.req("offset", c.offset);
-    v.req("owner", c.owner);
-    v.req("surface", c.surface);
+    v.req("face", c.face);
     v.req("options", c.options);
 }
 
@@ -141,7 +139,7 @@ template <class R, class V>
 void describe(R& w, V& v, WalkOff*) {
     v.req("offset", w.offset);
     v.req("options", w.options);
-    v.req("solids", w.solids);
+    v.req("face", w.face);
 }
 
 template <class R, class V>
@@ -315,10 +313,6 @@ bool same_numbers(const std::vector<Num>& a, const std::vector<Num>& b) {
     return true;
 }
 
-std::optional<std::string> surface_of(const ContactEvent& event) {  // the event's surface, if any
-    return event.surface ? event.surface->value : std::nullopt;
-}
-
 bool same_plane(const std::optional<Num>& a, const std::optional<Num>& b) {
     return a.has_value() == b.has_value() && (!a || a->value == b->value);
 }
@@ -331,7 +325,7 @@ std::vector<ContactEvent> merge_events(std::vector<ContactEvent> events) {
         if (inserted) continue;
         const ContactEvent& previous = events[found->second];
         if (!same_plane(previous.plane, events[i].plane) || previous.direction != events[i].direction ||
-            surface_of(previous) != surface_of(events[i]))
+            previous.face != events[i].face)
             pkc::fail("Conflicting contacts on one input axis");
     }
     std::vector<ContactEvent> result;
@@ -1080,8 +1074,7 @@ std::string move_key(const Program& parent, const Program& child) {
     for (bool g : child.profile.grounded) out += g ? 'G' : '-';
     for (const CaseEvent& e : child.profile.case_events) out += "|case:" + e.movement_case + "@" + std::to_string(e.input);
     for (const ContactEvent& e : child.profile.contact_events) {
-        const std::string surface = e.surface && e.surface->value ? *e.surface->value : "";
-        out += "|contact:" + e.axis + std::to_string(e.direction) + ":" + e.role.value_or("") + ":" + surface;
+        out += "|contact:" + e.axis + std::to_string(e.direction) + ":" + e.role.value_or("") + ":" + e.face.value_or("");
     }
     const std::vector<PositionConstraint>& rows = child.profile.position_constraints;
     for (std::size_t r = parent.profile.position_constraints.size(); r < rows.size(); ++r)

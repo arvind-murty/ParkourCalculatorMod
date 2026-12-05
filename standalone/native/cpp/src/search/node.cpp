@@ -300,7 +300,7 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
     if (!is_null(bound)) return bound;
     std::vector<std::string> required;
     if (f.goal_kind == "landing" && !supported_by(bounded, {f.goal_face})) required.push_back(f.goal_face);
-    const Value viability = prefix_viability(f.scene, bounded, required, f.max_inputs, f.types);
+    const Value viability = prefix_viability(gate->geometry(), f.scene, bounded, required, f.max_inputs, f.types);
     ++effects.viability_checked;
     if (is_truthy(at(fields(viability), "dead"))) {
         ++effects.viability_excluded;
@@ -314,7 +314,7 @@ Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
         const Object& s = fields(selection);
         WalkOff w;
         w.offset = as_int(at(s, "offset"));
-        for (const auto& i : items(at(s, "solids"))) w.solids.push_back(as_int(i));
+        w.face = as_text(at(s, "face"));
         for (const auto& row : items(at(s, "options"))) {
             const Object& r = fields(row);
             PositionConstraint option{as_text(at(r, "cmp")), as_text(at(r, "mode")), as_text(at(r, "name")),
@@ -738,13 +738,6 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
     auto enabled = [&](const char* type) { return std::find(types.begin(), types.end(), type) != types.end(); };
     std::map<std::string, Num> tops;  // every top face's plane
     for (const Face& f : gate.geometry().faces(1, 1)) tops.emplace(f.name, num(f.plane));
-    std::map<std::vector<double>, std::string> by_box;  // box_owners: the last block on a box names it
-    const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
-    for (const auto& b : items(at(scene, "blocks"))) {
-        std::vector<double> key;
-        for (const auto& v : items(solids.at(as_int(at(fields(b), "solidIndex"))))) key.push_back(num(v).value);
-        by_box[key] = as_text(at(fields(b), "id"));
-    }
     const Value* hits = get(scene, "ceilingHits");
     const std::vector<Face> undersides = enabled("ceiling") && !(hits && !is_truthy(*hits))
                                                    ? gate.geometry().contact_faces(1, -1)
@@ -781,14 +774,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
                  landing(trace, heights_of(kinds.landing, [&](const std::string& b) { return b == next_owner; })));
     for (const auto& option : undersides) {
         if (!kinds.ceiling.count(option.name)) continue;
-        std::set<std::string> owners;
-        for (const auto& b : option.boxes) {
-            std::vector<double> key;
-            for (const auto& v : items(b)) key.push_back(num(v).value);
-            if (auto o = by_box.find(key); o != by_box.end()) owners.insert(o->second);
-        }
-        std::string names;
-        for (const auto& o : owners) names += (names.empty() ? "" : "+") + o;
+        const std::string& names = option.name;
         const double plane = num(option.plane).value;
         std::optional<std::int64_t> hit;
         for (std::size_t h = 0; h < trace.movement.size(); ++h)
@@ -827,26 +813,21 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
             add_jump("grind", text(names), best);
         }
     }
-    // corner_airtime(name, t): the fastest corner jump cancel past a convex corner of a member block of top face `name`
-    // onto a ledge at or below the feet: case_profile(top, ledge, the cancel at input 0)'s duration.
+    // corner_airtime(name, t): the fastest corner jump cancel past a convex corner of top face `name` onto a ledge at
+    // or below the feet: case_profile(top, ledge, the cancel at input 0)'s duration.
     auto corner_airtime = [&](const std::string& name) {
         GenerationContext context;
         context.gate = &gate;
         std::optional<std::int64_t> best;
         const Face& face = gate.geometry().face(name);
-        for (const auto& b : items(at(scene, "blocks"))) {
-            const Object& block = fields(b);
-            const std::int64_t index = as_int(at(block, "solidIndex"));
-            if (!std::count(face.members.begin(), face.members.end(), index)) continue;
-            const Array& boxes = face.boxes;
-            for (std::int64_t xdir : {-1, 1})
-                for (std::int64_t zdir : {-1, 1}) {
-                    if (!convex_corner(context, block, xdir, zdir, top.value)) continue;
-                    for (double u : corner_ledges(context, items(solids.at(index)), xdir, zdir, top.value, boxes)) {
+        for (std::int64_t xdir : {-1, 1})
+            for (std::int64_t zdir : {-1, 1})
+                for (const Corner& corner : convex_corners(context, face, xdir, zdir, top.value))
+                    for (double u : corner_ledges(context, corner, xdir, top.value)) {
                         Array jump(200, Value{nullptr});
                         jump[0] = real(kJumpVelocity);
                         const Value contact = object({{"case", text("corner_jump_cancel")}, {"plane", value(top)},
-                                                      {"higherHeight", at(block, "top")}, {"state", integer_value(1)},
+                                                      {"higherHeight", face.plane}, {"state", integer_value(1)},
                                                       {"direction", integer_value(-1)}});
                         const Value t = trace_ladder_schedule(
                             object({{"position", value(top)}, {"velocity", real(-kGravity * kYDrag)}, {"onGround", boolean(true)}}),
@@ -860,8 +841,6 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
                         const std::int64_t duration = as_int(at(tr, "ticks"));
                         if (!best || duration < *best) best = duration;
                     }
-                }
-        }
         return best;
     };
     if (enabled("stepping"))

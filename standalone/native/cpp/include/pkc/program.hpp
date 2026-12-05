@@ -63,9 +63,10 @@ struct ContactEvent {  // profile.contactEvents
     std::optional<Box> box;
     std::optional<std::vector<Box>> boxes;
     std::optional<std::vector<Region>> regions;
-    std::optional<Nullable<std::string>> surface;
+    // block_id, solid_index: ladder and wall-hit events only
     std::optional<std::string> role, block_id, effect, owner_region, owner_type, successor_type;
-    std::optional<std::string> face;  // the face table's name of the contacted face (none on a ladder event)
+    // The face table's name of the contacted face; a ladder geometry face's surface id (it has no face table).
+    std::optional<std::string> face;
 };
 
 struct CaseEvent {  // profile.caseEvents
@@ -98,14 +99,14 @@ struct MovementUnit {
 
 struct RegionChoice {
     std::int64_t offset = 0;
-    std::string owner, surface;
+    std::string face;
     std::vector<std::vector<PositionConstraint>> options;
 };
 
 struct WalkOff {
     std::int64_t offset = 0;
     std::vector<PositionConstraint> options;
-    std::vector<std::int64_t> solids;
+    std::string face;  // the launch face
 };
 
 struct Profile {

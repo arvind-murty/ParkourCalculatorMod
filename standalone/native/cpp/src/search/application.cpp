@@ -235,11 +235,7 @@ Value query_interaction(const Value& request_value, const Value& context) {
     Array phases;
     std::string status = "unknown", reason = "unknown_motion_family";
     if (!is_null(envelope) && !windows.empty()) {
-        Box box;
-        const Array& raw = items(at(request, "box"));
-        for (std::size_t i = 0; i < 6; ++i) box[i] = num(raw.at(i));
-        Array bounds;
-        for (const Num& n : expanded_box(box)) bounds.push_back(value(n));
+        const Array& bounds = items(at(request, "bounds"));
         bool all = true;
         for (const Value& w : windows) {
             const Object& window = fields(w);
@@ -404,14 +400,16 @@ Value transfer_bound(const Value& scene_value, const Object& guides, const std::
         const Value analysis = gate.analyze_open(at(p, "route"), at(p, "plan"), at(p, "vertical"), intervals);
         const Value context_value = object({{"envelopes", at(fields(analysis), "envelopes")}});
         for (const Possible& c : possible) {
-            // The underside is out of reach only when every member solid's box is.
-            for (std::size_t k = 0; k < c.face->members.size(); ++k) {
+            // The underside is out of reach only when every cover rectangle is.
+            for (std::size_t k = 0; k < c.face->cover.size(); ++k) {
                 if (check) check();
+                Array bounds;
+                for (const Num& n : contact_region(*c.face, k)) bounds.push_back(value(n));
                 const Value request = object(
-                    {{"box", c.face->boxes.at(k)},
+                    {{"bounds", array(std::move(bounds))},
                      {"role", text("approach_prerequisite")},
                      {"interior", boolean(false)},
-                     {"owner", integer_value(c.face->members[k])},
+                     {"owner", text(c.face->name)},
                      {"windows", array({object({{"tick", integer_value(c.tick)}, {"phase", text("Y")}})})}});
                 const Value proof = query_interaction(request, context_value);
                 const Object& q = fields(proof);

@@ -72,8 +72,8 @@ public:
     Value relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
                      const Value& objective, const Array& rows);
 
-    // Whether a no-jump run-off can leave its launch support.
-    bool walk_off(const GenerationContext& context, const Value& landing_boxes, const Object& label);
+    // Whether a no-jump run-off can leave its launch face toward a landing (its regions, player space).
+    bool walk_off(const GenerationContext& context, const Value& landing_regions, const Object& label);
 
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.
@@ -121,7 +121,8 @@ bool candidate_option(const GenerationContext& context, const Face& option, cons
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Array>& bounds,
                                       std::int64_t tick, const Object& label, bool jumping,
                                       const std::vector<std::string>& phases);
-bool interaction_allowed(const GenerationContext& context, const Value& box, std::int64_t tick, const Object& label,
+// Whether the player can reach a top or underside face (any cover rectangle) at `tick`, in any move phase.
+bool interaction_allowed(const GenerationContext& context, const Face& face, std::int64_t tick, const Object& label,
                          bool jumping);
 // behind_decision(context, region, tick, ...): whether reaching the reachable part of this player-centre region
 // needs more than the margin of travel in a move the decision's guide leg disallows (O10).
@@ -129,6 +130,6 @@ bool behind_decision(const GenerationContext& context, const Array& region, std:
                      const Object& label);
 bool entry_backward(const GenerationContext& context, const std::string& axis, std::int64_t sign, const Array& region,
                     const Object& label);
-bool walk_off_allowed(const GenerationContext& context, const Value& landing_boxes, const Object& label);
+bool walk_off_allowed(const GenerationContext& context, const Value& landing_regions, const Object& label);
 
 }  // namespace pkc

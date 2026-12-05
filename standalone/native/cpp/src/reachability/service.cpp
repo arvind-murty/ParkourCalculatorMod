@@ -20,7 +20,6 @@
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/vertical.hpp"
-
 namespace pkc {
 namespace {
 
@@ -72,25 +71,16 @@ std::optional<std::int64_t> walk_off_tick(const Program& program) {
     return cut;
 }
 
-Value boxes_value(const std::vector<Box>& boxes) {
-    Array out;
-    for (const auto& box : boxes) {
-        Array b;
-        for (const Num& n : box) b.push_back(value(n));
-        out.push_back(array(std::move(b)));
-    }
-    return array(std::move(out));
-}
-
-// landing_boxes(program, cut): the boxes a run-off from `cut` first lands on, or null.
-Value landing_boxes(const Program& program, std::int64_t cut) {
+// landing_regions(program, cut): the regions (player space) a run-off from `cut` first lands on: a landing or step
+// contact's, or a case's lower face's; null when it lands on none.
+Value landing_regions(const SceneGeometry& geometry, const Program& program, std::int64_t cut) {
     std::optional<std::pair<std::int64_t, Value>> first;  // the earliest tick, the first of equal ticks
     for (const auto& e : program.profile.contact_events)
-        if (e.offset >= cut && (e.role == "landing" || e.role == "step") && e.boxes && (!first || e.offset < first->first))
-            first = {e.offset, boxes_value(*e.boxes)};
+        if (e.offset >= cut && (e.role == "landing" || e.role == "step") && e.regions && (!first || e.offset < first->first))
+            first = {e.offset, at(fields(to_value(e)), "regions")};
     for (const auto& e : program.profile.case_events)
-        if (e.input >= cut && e.lower_boxes && (!first || e.input < first->first))
-            first = {e.input, boxes_value(*e.lower_boxes)};
+        if (e.input >= cut && e.lower_face && (!first || e.input < first->first))
+            first = {e.input, array(geometry.face(*e.lower_face).regions)};
     return first ? first->second : Value{nullptr};
 }
 
@@ -287,7 +277,7 @@ Value InteractionGate::analyze_model(const Value& route, const Value& plan, cons
 Value InteractionGate::required(const std::shared_ptr<const Program>& program) {
     auto analysis = this->analysis(program);
     if (!analysis) return object({{"reason", text("vertical_schedule")}});
-    return required_proof(*analysis, *program);
+    return required_proof(*analysis, *program, geometry_);
 }
 
 const Value& InteractionGate::remember(const std::string& key, const std::function<Value()>& build) {
@@ -322,7 +312,7 @@ Value InteractionGate::approach(const GenerationContext& context, std::int64_t t
     };
     const std::int64_t horizon = as_int(remember(prefix + "horizon/" + std::to_string(context.max_inputs), [&] {
         double lowest = std::numeric_limits<double>::infinity();
-        for (const auto& b : items(at(fields(scene_), "blocks"))) lowest = std::min(lowest, num(at(fields(b), "top")).value);
+        for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, num(f.plane).value);
         std::optional<std::int64_t> landing;
         for (const auto& a : approaches(context))
             if (a.jumping == jumping) {
@@ -405,13 +395,13 @@ Array InteractionGate::query_many(const GenerationContext& context, const std::v
     return proofs;
 }
 
-bool InteractionGate::walk_off(const GenerationContext& context, const Value& landing_boxes, const Object& label) {
+bool InteractionGate::walk_off(const GenerationContext& context, const Value& landing_regions, const Object& label) {
     if (answer_query)
         if (std::optional<Value> proof = answer_query(label, false)) return !is_truthy(at(fields(*proof), "ruledOut"));
     const Value envelope = approach(context, 0, false);
     if (is_null(envelope)) return true;
     const std::int64_t cut = context.program->profile.duration;
-    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, envelope, landing_boxes);
+    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, envelope, landing_regions);
     ++checked;
     if (!faces || !items(at(fields(*faces), "options")).empty()) return true;
     Object exclusion = label;
@@ -419,7 +409,7 @@ bool InteractionGate::walk_off(const GenerationContext& context, const Value& la
     exclusion.emplace_back("horizontal", at(fields(*faces), "region"));
     exclusion.emplace_back("input", integer_value(cut));
     exclusion.emplace_back("proof", object({{"ruledOut", boolean(true)}, {"reason", text("launch_support_not_left")},
-                                            {"tick", integer_value(cut)}, {"solids", at(fields(*faces), "solids")}}));
+                                            {"tick", integer_value(cut)}, {"face", at(fields(*faces), "face")}}));
     exclusions.push_back(object(std::move(exclusion)));
     return false;
 }
@@ -488,8 +478,9 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
         Value proof = required(program);
         if (is_truthy(proof)) return made(proof, Value{nullptr});
         std::optional<Value> faces;
-        if (cut) faces = walk_off_faces(scene_, geometry_, *program, *cut, analysis->envelopes, landing_boxes(*program, *cut));
-        if (!faces) {
+        if (cut)
+            faces = walk_off_faces(scene_, geometry_, *program, *cut, analysis->envelopes,
+                                   landing_regions(geometry_, *program, *cut));        if (!faces) {
             if (wall_hits) return made(Value{nullptr}, Value{nullptr});
             const Value checked = relax({});
             return made(infeasible(checked) ? at(fields(checked), "proof") : Value{nullptr}, Value{nullptr});
@@ -497,7 +488,7 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
         const Object& f = fields(*faces);
         if (items(at(f, "options")).empty())
             return made(object({{"reason", text("launch_support_not_left")}, {"input", integer_value(*cut)},
-                                {"solids", at(f, "solids")}}),
+                                {"face", at(f, "face")}}),
                         Value{nullptr});
         Array kept;
         proof = Value{nullptr};
@@ -513,7 +504,7 @@ std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<con
             if (!is_null(checked) && !is_truthy(at(f, "diagonal"))) break;
         }
         if (kept.empty()) return made(proof, Value{nullptr});
-        return made(Value{nullptr}, object({{"offset", integer_value(*cut)}, {"solids", at(f, "solids")},
+        return made(Value{nullptr}, object({{"offset", integer_value(*cut)}, {"face", at(f, "face")},
                                             {"options", array(std::move(kept))}}));
     });
     return *verdict;
@@ -549,14 +540,16 @@ std::vector<bool> bounds_allowed_many(const GenerationContext& context, const st
     return out;
 }
 
-bool interaction_allowed(const GenerationContext& context, const Value& box, std::int64_t tick, const Object& label,
+bool interaction_allowed(const GenerationContext& context, const Face& face, std::int64_t tick, const Object& label,
                          bool jumping) {
-    const Array& raw = items(box);
-    Box typed;
-    for (std::size_t i = 0; i < 6; ++i) typed[i] = num(raw.at(i));
-    Array expanded;
-    for (const Num& n : expanded_box(typed)) expanded.push_back(value(n));
-    return bounds_allowed_many(context, {expanded}, tick, label, jumping, {"Y", "X", "Z"})[0];
+    std::vector<Array> bounds;
+    for (std::size_t k = 0; k < face.cover.size(); ++k) {
+        Array b;
+        for (const Num& n : contact_region(face, k)) b.push_back(value(n));
+        bounds.push_back(std::move(b));
+    }
+    const std::vector<bool> allowed = bounds_allowed_many(context, bounds, tick, label, jumping, {"Y", "X", "Z"});
+    return std::find(allowed.begin(), allowed.end(), true) != allowed.end();
 }
 
 bool behind_decision(const GenerationContext& context, const Array& region, std::int64_t tick, bool jumping,
@@ -617,9 +610,9 @@ bool entry_backward(const GenerationContext& context, const std::string& axis, s
     return true;
 }
 
-bool walk_off_allowed(const GenerationContext& context, const Value& landing_boxes, const Object& label) {
+bool walk_off_allowed(const GenerationContext& context, const Value& landing_regions, const Object& label) {
     InteractionGate* gate = context.gate;
-    return !gate || gate->walk_off(context, landing_boxes, label);
+    return !gate || gate->walk_off(context, landing_regions, label);
 }
 
 }  // namespace pkc

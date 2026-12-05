@@ -69,7 +69,6 @@ public:
 private:
     Value scene_;
     SceneGeometry geometry_;  // with its face table
-    std::map<std::vector<double>, std::string> box_owner_;     // box_owners: the last block on a box names it
 };
 
 // The anchor guides' point classification and decision and onward objectives.

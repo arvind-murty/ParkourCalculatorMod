@@ -62,7 +62,7 @@ Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64
         const Object& previous = entry.merged ? *entry.merged : fields(entry.first);
         bool conflict = false;
         for (const char* k : kKeys) conflict |= !json_equal(get_or_null(previous, k), get_or_null(contact, k));
-        if (!scene) conflict |= !json_equal(get_or_null(previous, "surface"), get_or_null(contact, "surface"));
+        if (!scene) conflict |= !json_equal(get_or_null(previous, "face"), get_or_null(contact, "face"));
         if (conflict) fail("Conflicting contacts on one input axis");
         if (scene) {
             if (!entry.merged) entry.merged = fields(entry.first);
@@ -104,7 +104,6 @@ void validate_contact_events(Object& route) {
             Value held = *box;
             erase(event, "box");
             put(event, "boxes", array({held}));
-            put(event, "surface", kNull);
             put(event, "regions", array({expanded_face(items(held), axis, flt(kSolverMargin))}));
         }
         const Value* boxes = get(event, "boxes");
@@ -157,7 +156,7 @@ void validate_contact_events(Object& route) {
         fail("Contact combinations require shared movement compilation");
     // merge_contacts with axis=axis: only its conflict check matters.
     static const char* kKeys[] = {"plane", "direction", "step", "case", "lowerHeight",
-                                  "higherHeight", "clearance", "movementCase", "surface"};
+                                  "higherHeight", "clearance", "movementCase", "face"};
     for (std::size_t i = 0; i < keys.size(); ++i)
         for (std::size_t j = 0; j < i; ++j)
             if (keys[i] == keys[j]) {

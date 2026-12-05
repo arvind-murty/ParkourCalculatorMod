@@ -465,7 +465,6 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     finite.axis = "Y";
     finite.direction = -1;
     finite.boxes = std::vector<Box>{typed};
-    finite.surface = Nullable<std::string>{};
     finite.regions = std::vector<Region>{region};
     finite.face = "goal";
     parts.finite = {finite};

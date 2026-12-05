@@ -12,7 +12,8 @@
 
 namespace pkc {
 
-Value prefix_viability(const Value& scene_value, const Program& program, const std::vector<std::string>& required_contacts,
+Value prefix_viability(const SceneGeometry& geometry, const Value& scene_value, const Program& program,
+                       const std::vector<std::string>& required_contacts,
                        std::int64_t terminal_tick, const std::optional<std::vector<std::string>>& enabled_types) {
     auto names = [](const std::vector<std::string>& v) {
         Array out;
@@ -55,21 +56,24 @@ Value prefix_viability(const Value& scene_value, const Program& program, const s
     Num highest = trace.position.front();
     for (const auto& y : trace.position) highest = num_max(highest, y);
     Array excluded;
-    for (const auto& bv : items(at(scene, "blocks"))) {
-        const Object& block = fields(bv);
-        const Array& bounds = items(at(block, "bounds"));
-        const Value& top = at(block, "top");
+    for (const Face& face : geometry.faces(1, 1)) {
+        const Value& top = face.plane;
         Value first{nullptr};
         for (std::int64_t t = 0; t < remaining; ++t) {
-            const Value checked = interaction_reachability(
-                envelopes, object({{"regions", array({object({{"tick", integer_value(t)}, {"phase", text("Y")},
-                                                              {"bounds", array({bounds[0], top, bounds[2], bounds[1], top, bounds[3]})}})})}}));
+            Array alternatives;  // one per cover rectangle at the plane
+            for (const auto& r_value : face.cover) {
+                const Array& r = items(r_value);
+                alternatives.push_back(object({{"regions", array({object({{"tick", integer_value(t)}, {"phase", text("Y")},
+                                                                          {"bounds", array({r[0], top, r[1], r[2], top, r[3]})}})})}}));
+            }
+            const Value checked =
+                interaction_reachability(envelopes, object({{"alternatives", array(std::move(alternatives))}}));
             if (!is_truthy(at(fields(checked), "ruledOut")))
                 return object({{"dead", boolean(false)}, {"reason", text("possible_first_floor_contact")},
-                               {"block", at(block, "id")}, {"input", integer_value(t)}});
+                               {"face", text(face.name)}, {"input", integer_value(t)}});
             if (t == 0) first = checked;
         }
-        excluded.push_back(object({{"block", at(block, "id")}, {"top", top}, {"checkedInputs", integer_value(remaining)},
+        excluded.push_back(object({{"face", text(face.name)}, {"top", top}, {"checkedInputs", integer_value(remaining)},
                                    {"maxFeetY", value(highest)}, {"firstExclusion", first}}));
     }
     Array types;

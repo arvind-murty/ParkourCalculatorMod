@@ -19,7 +19,6 @@
 #include "pkc/search/identity.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/validation/numerical.hpp"
-
 namespace pkc {
 namespace {
 
@@ -126,17 +125,16 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     const Array& walk_offs = items(walk_offs_value);
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     Array checks;
-    const Array& solid_indices = items(at(scope, "solidIndices"));
+    const Array& modeled = items(at(scope, "modeledFaces"));
     for (const auto& c_value : floor_checks(scene_value, fields(profile), &envelopes)) {
         const Object& c = fields(c_value);
-        const Value& solid = at(fields(at(c, "block")), "solidIndex");
-        if (!contains(solid_indices, solid) || as_int(at(c, "offset")) >= through) continue;
+        const Value& face = at(c, "face");
+        if (!contains(modeled, face) || as_int(at(c, "offset")) >= through) continue;
         const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(), [&](const Value& w) {
-            return json_equal(at(c, "offset"), at(fields(w), "offset")) && contains(items(at(fields(w), "solids")), solid);
+            return json_equal(at(c, "offset"), at(fields(w), "offset")) && json_equal(at(fields(w), "face"), face);
         });
         if (!replaced) checks.push_back(c_value);
-    }
-    const std::string identity = solve_identity(
+    }    const std::string identity = solve_identity(
         scene_value, program_value, objective, scope_value,
         object({{"adapter", options.adapter_identity}, {"policy", policy}, {"nodeQuery", boolean(options.node_query)}}),
         coefficients);
