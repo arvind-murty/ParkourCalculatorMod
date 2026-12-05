@@ -89,7 +89,7 @@ struct ComparisonDecision {
 };
 
 // The peer index: the best label per comparison context, mode, landing phase, J and tick cost.
-using TickPeers = OrderedMap<ComparisonLabel>;
+using TickPeers = std::vector<ComparisonLabel>;
 
 // `through` defaults to the program's duration.
 ComparisonLabel comparison_label(const Program& program, std::int64_t start, std::optional<std::int64_t> through,

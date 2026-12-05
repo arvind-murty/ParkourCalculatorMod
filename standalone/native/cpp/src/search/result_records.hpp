@@ -374,7 +374,6 @@ void describe(R& m, V& v, RepairMember*) {
 template <class R, class V>
 void describe(R& f, V& v, RepairFamily*) {
     v.req("points", f.points);
-    v.req("order", f.order);
     v.req("source", f.source);
     v.req("done", f.done);
 }

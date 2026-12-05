@@ -1,9 +1,11 @@
 // Intermediate movement comparison and deferral assessment.
 #include "pkc/search/comparison.hpp"
 
+#include <algorithm>
+#include <tuple>
+
 #include "../schema.hpp"
 #include "comparison_records.hpp"
-#include "pkc/canonical.hpp"
 
 namespace pkc {
 namespace {
@@ -119,7 +121,7 @@ ComparisonDecision assess(const ComparisonLabel& label, const TickPeers& peers, 
     if (!decision.peer_lookup_allowed) return decision;
     std::optional<ComparisonDecision> protected_decision;
     std::int64_t checks = 0;
-    for (const auto& [_, peer] : peers.items) {
+    for (const ComparisonLabel& peer : peers) {
         ++checks;
         ComparisonDecision checked = compare_candidates(label, &peer, context, std::nullopt);
         if (checked.action == ComparisonAction::defer_preparation) {
@@ -134,16 +136,17 @@ ComparisonDecision assess(const ComparisonLabel& label, const TickPeers& peers, 
 }
 
 bool remember_peer(TickPeers& peers, const ComparisonLabel& label) {
-    const auto peer_key = std::make_tuple(std::optional<std::string>{label.comparison_context}, label.mode,
-                                          std::optional<LandingPhase>{label.landing_phase}, label.J, label.tick_cost);
-    const std::string key = dumps(codec::encode(peer_key), false, false);
-    ComparisonLabel* old = peers.find(key);
+    const auto peer_key = [](const ComparisonLabel& l) {
+        return std::tie(l.comparison_context, l.mode, l.landing_phase, l.J, l.tick_cost);
+    };
+    const auto old = std::find_if(peers.begin(), peers.end(),
+                                  [&](const ComparisonLabel& peer) { return peer_key(peer) == peer_key(label); });
     // Keeps old unless the label's priority key orders strictly first.
-    if (old && !(priority_key(label) < priority_key(*old))) return false;
-    if (old) {
+    if (old != peers.end() && !(priority_key(label) < priority_key(*old))) return false;
+    if (old != peers.end()) {
         *old = label;
     } else {
-        peers.items.emplace_back(key, label);
+        peers.push_back(label);
     }
     return true;
 }

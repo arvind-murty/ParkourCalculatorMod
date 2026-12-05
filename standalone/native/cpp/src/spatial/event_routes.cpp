@@ -197,23 +197,20 @@ std::vector<SupportEpisode> support_episodes(const RouteDomain& data, const Prof
                     current.insert(s.id);
                     break;
                 }
-    // A landing contact or a named case, with its boxes; its compact sorted-key JSON orders ties.
+    // A landing contact or a named case, with its boxes; ties keep the profile's order.
     struct Event {
         std::int64_t tick;
         int named;
-        std::string json;
         const std::vector<Box>* boxes;
         const CaseEvent* named_case;
     };
     std::vector<Event> events;
     for (const ContactEvent& e : profile.contact_events)
         if (e.axis == Axis::y && e.direction == -1)
-            events.push_back(
-                {e.offset, 0, dumps(codec::encode(e), true, true), e.boxes ? &*e.boxes : nullptr, nullptr});
-    for (const CaseEvent& e : profile.case_events)
-        events.push_back({e.input, 1, dumps(codec::encode(e), true, true), &e.boxes, &e});
+            events.push_back({e.offset, 0, e.boxes ? &*e.boxes : nullptr, nullptr});
+    for (const CaseEvent& e : profile.case_events) events.push_back({e.input, 1, &e.boxes, &e});
     std::stable_sort(events.begin(), events.end(), [](const Event& a, const Event& b) {
-        return std::tie(a.tick, a.named, a.json) < std::tie(b.tick, b.named, b.json);
+        return std::tie(a.tick, a.named) < std::tie(b.tick, b.named);
     });
     const std::set<std::string> required(required_owners.begin(), required_owners.end());
     const std::int64_t duration = profile.duration;

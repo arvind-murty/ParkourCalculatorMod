@@ -35,6 +35,7 @@ struct NodeEvaluation {
 using SideForward = std::tuple<std::optional<std::string>, AxisSide>;  // [decision node, side]
 
 struct SideMove {  // one step's or slab boost's sides queued by this expansion (queue_child)
+    std::string parent, move;  // the parent's search key and the side variants' move key
     std::vector<SideForward> forwards;  // each forward side that waits for a node solve
     std::vector<Program> held;    // the other sides' children
     bool complete = false;        // a forward side is a complete program, which no node solve settles
@@ -54,7 +55,7 @@ struct ExpansionState {  // one decision's expansion, a movement type at a time
     std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>> reached;
     std::optional<std::vector<ExpansionLanding>> landings;
     std::optional<std::vector<HeldSameFace>> held;
-    std::optional<OrderedMap<SideMove>> sides;  // hold_sides reserves them at the expansion's end
+    std::optional<std::vector<SideMove>> sides;  // hold_sides reserves them at the expansion's end
 };
 
 struct HeldAlternative {  // a node's held alternative

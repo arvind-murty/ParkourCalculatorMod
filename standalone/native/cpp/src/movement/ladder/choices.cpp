@@ -277,10 +277,7 @@ std::vector<MovementChoice> ladder_choices(const LadderContext& context, Movemen
                 }
                 if (entries.empty()) continue;
                 for (const bool jumping : state.on_ground ? std::vector<bool>{true, false} : std::vector<bool>{false}) {
-                    const std::string key =
-                        dumps(array({text(region.id), codec::encode(wall.axis), integer_value(wall.direction),
-                                     codec::encode(wall.plane), boolean(inside), boolean(jumping)}),
-                              false, true);
+                    const LadderPools::Key key{region.id, wall.axis, wall.direction, wall.plane, inside, jumping};
                     if (!pools.by_key.count(key)) {
                         LadderRequest request;
                         request.initial = state;

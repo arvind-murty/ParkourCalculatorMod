@@ -374,10 +374,6 @@ namespace {
 using Member = RepairMember;
 using Family = RepairFamily;
 
-std::string switches_name(const std::vector<std::int64_t>& switches) {
-    return dumps(codec::encode(switches), false, false);
-}
-
 // The accepted results a repair can use.
 std::vector<AcceptedVariant> usable(const std::vector<AcceptedVariant>& accepted) {
     std::vector<AcceptedVariant> out;
@@ -540,7 +536,7 @@ private:
 Member* RepairLoop::point(const std::optional<BranchMeta>& meta) {
     if (!climbing_ || !meta) return nullptr;
     Family* f = family(meta->family);
-    return f ? f->point(switches_name(meta->switches)) : nullptr;
+    return f ? f->point(meta->switches) : nullptr;
 }
 
 void RepairLoop::offer(RepairBranch branch, const std::vector<Passage>* selected) {
@@ -595,16 +591,16 @@ void RepairLoop::advance(const std::string& name) {
     Family& f = *family(name);
     while (true) {
         f.done = false;
-        const auto& points = f.points.items;
-        if (std::any_of(points.begin(), points.end(), [](const auto& p) { return p.second->pending != 0; })) return;
+        const auto& points = f.points;
+        if (std::any_of(points.begin(), points.end(), [](const auto& p) { return p->pending != 0; })) return;
         Member* best = nullptr;
-        for (auto& [_, m] : f.points.items)
+        for (auto& m : f.points)
             if (m->rank && (!best || rank_less(*m->rank, *best->rank))) best = m.get();
         if (!best) {
             Member* target = nullptr;
-            for (const auto& k : f.order)
-                if (Member* m = f.point(k); m && m->status == MemberStatus::held) {
-                    target = m;
+            for (const auto& m : f.points)
+                if (m->status == MemberStatus::held) {
+                    target = m.get();
                     break;
                 }
             if (!target) {
@@ -614,19 +610,20 @@ void RepairLoop::advance(const std::string& name) {
             visit(*target);
             continue;
         }
-        std::vector<std::string> neighbours;
+        std::vector<std::vector<std::int64_t>> neighbours;
         const std::vector<std::int64_t>& switches = best->switches;
         for (std::size_t i = 0; i < switches.size(); ++i)
             for (std::int64_t step : {-1, 1}) {
                 std::vector<std::int64_t> moved = switches;
                 moved[i] += step;
-                neighbours.push_back(switches_name(moved));
+                neighbours.push_back(std::move(moved));
             }
         std::vector<Member*> held;
         for (const auto& k : neighbours)
             if (Member* m = f.point(k); m && m->status == MemberStatus::held) held.push_back(m);
         if (held.empty()) {
-            f.done = std::all_of(neighbours.begin(), neighbours.end(), [&](const std::string& k) { return f.point(k) != nullptr; }) ||
+            f.done = std::all_of(neighbours.begin(), neighbours.end(),
+                                 [&](const auto& k) { return f.point(k) != nullptr; }) ||
                      exhausted(f);
             return;
         }
@@ -654,17 +651,15 @@ void RepairLoop::arrive(RepairBranch branch, const std::vector<Passage>& selecte
         f = families_.back().second.get();
         f->source = source;
     }
-    const std::string name = switches_name(meta.switches);
-    Member* member = f->point(name);
+    Member* member = f->point(meta.switches);
     if (!member) {
         auto created = std::make_shared<Member>();
         created->switches = meta.switches;
         member = created.get();
-        f->points.items.emplace_back(name, std::move(created));
-        f->order.push_back(name);
+        f->points.push_back(std::move(created));
     }
     member->keys.push_back(branch_key(branch.rows));
-    const bool first = f->points.items.size() == 1 && member->held.empty();
+    const bool first = f->points.size() == 1 && member->held.empty();
     if (first || member->status != MemberStatus::held) {
         offer(std::move(branch), &selected);
         return;
@@ -763,7 +758,7 @@ std::shared_ptr<const RepairState> RepairLoop::snapshot() {
     out.accepted_variants = accepted_variants_;
     for (const auto& [k, f] : families_) {
         RepairFamily& family = out.families.items.emplace_back(k, *f).second;
-        for (auto& [_, member] : family.points.items) member = std::make_shared<RepairMember>(*member);  // a copy
+        for (auto& member : family.points) member = std::make_shared<RepairMember>(*member);  // a copy
     }
     if (o_.rank_equal_cost) out.fallback_variants = fallbacks();
     ConstraintVariants* generator = source();
@@ -801,7 +796,7 @@ SolveResult RepairLoop::finish(SolveResult result) {
     }
     std::int64_t held = 0;
     for (const auto& [_, f] : families_)
-        for (const auto& [__, m] : f->points.items) held += static_cast<std::int64_t>(m->held.size());
+        for (const auto& m : f->points) held += static_cast<std::int64_t>(m->held.size());
     AvoidanceMetrics& avoidance = result.avoidance_metrics.emplace();
     avoidance.generation_incomplete = !repair_sources_.empty() || !source_exhausted_;
     avoidance.held_unsolved = held;
@@ -1137,7 +1132,7 @@ SolveResult RepairLoop::run() {
         if (climbing_)
             for (const auto& [k, saved] : resume->families.items) {
                 auto f = std::make_unique<Family>(saved);
-                for (auto& [_, m] : f->points.items) {
+                for (auto& m : f->points) {
                     m = std::make_shared<Member>(*m);  // the saved state stays unchanged
                     m->pending = 0;
                 }
@@ -1348,20 +1343,17 @@ SolveResult RepairLoop::run() {
         Route branch = build_branch(popped, reference_yaw_ ? reference_yaw_ : proposal_yaw);
         if (best_result_)
             branch.max_total_run_ticks = std::min(branch.max_total_run_ticks, best_result_->best->cost);
-        std::vector<std::pair<std::string, std::shared_ptr<PointAudit>>> audit_cache;
+        // Equal facings with different relaxed accelerations are different trajectories.
+        using AuditKey = std::tuple<std::vector<std::int64_t>, std::int64_t, std::vector<double>,
+                                    std::optional<std::vector<std::array<double, 2>>>>;
+        std::vector<std::pair<AuditKey, std::shared_ptr<PointAudit>>> audit_cache;
         std::vector<std::string> audit_errors;
         auto audit = [&](const RouteBest& best) -> std::shared_ptr<PointAudit> {
-            // Equal facings with different relaxed accelerations are different trajectories.
-            const auto& controls = best.candidate.controls;
-            const std::string k =
-                dumps(array({codec::encode(best.allocation), integer_value(best.plan.ticks),
-                             numbers(best.candidate.yaw),
-                             controls ? text(digest(codec::encode(*controls))) : Value{nullptr}}),
-                      false, true);
+            AuditKey k{best.allocation, best.plan.ticks, best.candidate.yaw, best.candidate.controls};
             for (const auto& [cached_key, cached] : audit_cache)
                 if (cached_key == k) return cached;
             auto checked = std::make_shared<PointAudit>(audit_point(best, branch));
-            audit_cache.emplace_back(k, checked);
+            audit_cache.emplace_back(std::move(k), checked);
             return checked;
         };
         auto retain = [&](const RouteBest& best) {

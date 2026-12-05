@@ -161,16 +161,16 @@ struct RepairMember {
     std::vector<std::string> keys;
 };
 
-// A branch family climbed one switch tick at a time from its best point.
+// A branch family climbed one switch tick at a time from its best point; its points in creation order.
 struct RepairFamily {
-    OrderedMap<std::shared_ptr<RepairMember>> points;
-    std::vector<std::string> order;
+    std::vector<std::shared_ptr<RepairMember>> points;
     std::optional<std::string> source;  // the branch key of the repair source that generated it; null for the main one
     bool done = false;
 
-    RepairMember* point(const std::string& name) {
-        auto* found = points.find(name);
-        return found ? found->get() : nullptr;
+    RepairMember* point(const std::vector<std::int64_t>& switches) {
+        for (const auto& member : points)
+            if (member->switches == switches) return member.get();
+        return nullptr;
     }
 };
 

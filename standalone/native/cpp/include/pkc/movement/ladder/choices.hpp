@@ -6,6 +6,7 @@
 #include <map>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "pkc/movement/contacts.hpp"
@@ -33,9 +34,10 @@ struct LadderPool {
     GenerationRun run;
     std::optional<MixedSchedulePool> mixed;
 };
-// A ladder generator context's pool cache, by region, wall, inside and jump.
+// A ladder generator context's pool cache, by region, wall (axis, direction, plane), inside and jump.
 struct LadderPools {
-    std::map<std::string, LadderPool> by_key;
+    using Key = std::tuple<std::string, Axis, std::int64_t, double, bool, bool>;
+    std::map<Key, LadderPool> by_key;
 };
 // The generation record of a new pool: its region, run and mixed contact pool.
 struct LadderPoolRecord {

@@ -291,7 +291,15 @@ void Frontier::queue_child(ExpansionState& e, const Program& parent, const std::
         *placed.row.t1 += parent.profile.duration;
         child.notes.side_variant = std::move(placed);
         if (!e.sides) e.sides.emplace();
-        SideMove& move = (*e.sides)[dumps(array({text(program_search_key(parent)), text(tag->key)}), false, false)];
+        const std::string parent_key = program_search_key(parent);
+        auto found = std::find_if(e.sides->begin(), e.sides->end(),
+                                  [&](const SideMove& m) { return m.parent == parent_key && m.move == tag->key; });
+        if (found == e.sides->end()) {
+            found = e.sides->insert(e.sides->end(), SideMove{});
+            found->parent = parent_key;
+            found->move = tag->key;
+        }
+        SideMove& move = *found;
         forward = tag->forward;
         if (!forward) {
             move.held.push_back(child);
@@ -308,9 +316,9 @@ void Frontier::hold_sides(ExpansionState& e) {
     // Reserve each move's held sides behind its forward nodes until those are solved (settle_sides). Without a forward
     // queued here (screened, already seen) or with a complete one (no node solve), queue them now.
     if (!e.sides) return;
-    const OrderedMap<SideMove> sides = std::move(*e.sides);
+    const std::vector<SideMove> sides = std::move(*e.sides);
     e.sides.reset();
-    for (const auto& [_, move] : sides.items) {
+    for (const SideMove& move : sides) {
         if (!move.forwards.empty() && !move.complete) {
             if (!move.held.empty()) {
                 state_->side_reserves->push_back(SideReserve{move.held, move.forwards, {}});

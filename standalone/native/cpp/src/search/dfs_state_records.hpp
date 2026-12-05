@@ -87,6 +87,8 @@ PKC_RECORD(SideVariantRecord);
 
 template <class R, class V>
 void describe(R& m, V& v, SideMove*) {
+    v.req("parent", m.parent);
+    v.req("move", m.move);
     v.req("forwards", m.forwards);
     v.req("held", m.held);
     v.req("complete", m.complete);
