@@ -256,14 +256,14 @@ TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
     context.max_inputs = 20;
-    context.threshold = Num{0., false};
+    context.threshold = Num{0.};
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<MovementChoice> good;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
         if (good.size() < 2 && append_choice(root, c)) good.push_back(c);
     ASSERT_EQ(2u, good.size());
     MovementChoice wrong = good[0];
-    wrong.initial.position = Num{wrong.initial.position.value + 1, false};
+    wrong.initial.position = Num{wrong.initial.position.value + 1};
     EXPECT_THROW(append_choice(root, wrong), std::invalid_argument);
     const std::vector<MovementChoice> choices{wrong, wrong, wrong, good[0], good[1]};
     NodeSearch search = run.node_search();
@@ -303,7 +303,7 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     const auto prepared = gate.prepared(p);
     ASSERT_TRUE(prepared);
     Plan plan = prepared->result.plan;
-    plan.walls.push_back(ConstraintRow{Comparison::less_equal, ConstraintMode::x, std::nullopt, Num{10000., false}, 1});
+    plan.walls.push_back(ConstraintRow{Comparison::less_equal, ConstraintMode::x, std::nullopt, Num{10000.}, 1});
     const auto other = gate.analyze_model(prepared->result.route, plan, prepared->result.vertical, nullptr);
     EXPECT_TRUE(json_eq(codec::encode(first->coefficients), codec::encode(other->coefficients)));
     EXPECT_NE(first->key, other->key);
@@ -319,7 +319,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     context.program = std::make_shared<const Program>(arrival);
     context.state = boundary_state(arrival);
     context.max_inputs = 1;
-    context.threshold = Num{0., false};
+    context.threshold = Num{0.};
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::optional<MovementChoice> hold;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
@@ -384,7 +384,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     context.program = std::make_shared<const Program>(p);
     context.state = boundary_state(p);
     context.max_inputs = 200 - p.profile.duration;
-    context.threshold = Num{0., false};
+    context.threshold = Num{0.};
     // The recorded cursor predates encounter groups; b3->b4 is a one-pair group.
     const std::int64_t anchor_index = as_int(key(key(saved, "cursor"), "anchorIndex"));
     const std::int64_t group_end = adapter.group_end(anchor_index);

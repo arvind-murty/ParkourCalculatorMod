@@ -1,7 +1,6 @@
 #include "pkc/search/dfs_search.hpp"
 
 #include <algorithm>
-#include <numeric>
 #include <stdexcept>
 #include <tuple>
 
@@ -56,22 +55,10 @@ Nullable<std::string> node_of(const Program& program) {
 }
 
 
-// The sum of the timings, an integer while every term is one.
 Num sum_values(const OrderedMap<Num>& timings) {
-    std::vector<double> reals;
-    std::int64_t whole_sum = 0;
-    bool integral = true;
-    for (const auto& [_, n] : timings.items) {
-        if (integral && n.integral) {
-            whole_sum += static_cast<std::int64_t>(n.value);
-            continue;
-        }
-        if (integral) reals.push_back(static_cast<double>(whole_sum));
-        integral = false;
-        reals.push_back(n.value);
-    }
-    if (integral) return whole(whole_sum);
-    return flt(std::accumulate(reals.begin(), reals.end(), 0.));
+    double sum = 0.;
+    for (const auto& [_, n] : timings.items) sum += n.value;
+    return flt(sum);
 }
 
 // A finish's witness rank (ticks, then objective), then its priority key.
@@ -1283,7 +1270,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     };
     h.observe = [&](const std::string& model, NodeStatus status, double elapsed,
                     const std::optional<WorkSummary>& metrics) {
-        pkc::observe(state_.observations, options_.guide_plan, program, span, start, model, status, Num{elapsed, false},
+        pkc::observe(state_.observations, options_.guide_plan, program, span, start, model, status, Num{elapsed},
                      ObservationKind::node, metrics, node_service(program, span, f));
     };
     h.replay = [&](const std::vector<std::array<Num, 2>>& positions, const std::string& model) {

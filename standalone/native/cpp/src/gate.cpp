@@ -1,5 +1,4 @@
-// The interaction gate's preparation build. Values that reach the output keep integer and real kinds (canonical digests tell 1 from 1.0),
-// so arithmetic on them uses Num.
+// The interaction gate's preparation build.
 #include "pkc/gate.hpp"
 #include "gate_internal.hpp"
 

@@ -37,7 +37,7 @@ const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 Value negated(const Value& v) {
     const Num n = num(v);
-    return value(Num{-n.value, n.integral});
+    return value(Num{-n.value});
 }
 
 Object event(const std::string& axis, std::int64_t tick = 0, std::int64_t direction = 1, Value box = kNull,

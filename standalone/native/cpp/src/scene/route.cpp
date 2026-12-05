@@ -1,5 +1,4 @@
-// Routes and their schedules. Integer and real kinds reach plans (canonical digests tell 1 from 1.0), so arithmetic on
-// values that reach a plan uses Num.
+// Routes and their schedules.
 #include "pkc/validation/numerical.hpp"
 #include "pkc/scene/route.hpp"
 
@@ -514,7 +513,7 @@ std::vector<Num> initial_guess(const Route& route, const Plan& plan, const Candi
         auto source = center_bounds(blocks.at(leg));
         double dx = sub(sub(add(target[0], target[1]), source[0]), source[1]).value / 2;
         double dz = sub(sub(add(target[2], target[3]), source[2]), source[3]).value / 2;
-        Num facing = dx != 0 || dz != 0 ? Num{kRadToDeg * std::atan2(-dx, dz), false} : yaw;
+        Num facing = dx != 0 || dz != 0 ? Num{kRadToDeg * std::atan2(-dx, dz)} : yaw;
         std::int64_t start = event.landed;
         std::int64_t end = event.landing.value.value_or(event.jump);
         if (prior) start = std::max<std::int64_t>(start, prior->size());

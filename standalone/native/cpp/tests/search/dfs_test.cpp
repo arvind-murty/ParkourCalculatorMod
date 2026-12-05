@@ -588,7 +588,7 @@ Value setup_arrival(const Scene& prepared) {
         context.program = std::make_shared<Program>(parent);
         context.state = boundary_state(parent);
         context.max_inputs = 30;
-        context.threshold = Num{0., false};
+        context.threshold = Num{0.};
         context.scene = scene;
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
             if (c.terminal_support.value && *c.terminal_support.value == support && !c.profile.jump.empty() &&
@@ -1095,7 +1095,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     const std::vector<MovementType> types = s.movement_search.value().types.value();
     std::vector<EntryKey> candidate_keys;
     for (const AdvantageousEntry& e :
-         advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, Num{0., false}))
+         advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, Num{0.}))
         candidate_keys.push_back(e.key);
     EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), mid));
 
@@ -1106,7 +1106,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     context.program = std::make_shared<const Program>(rp);
     context.state = boundary_state(rp);
     context.max_inputs = 20;
-    context.threshold = Num{0., false};
+    context.threshold = Num{0.};
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> hop;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
@@ -2033,7 +2033,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.max_inputs = 40;
-        c.threshold = Num{0., false};
+        c.threshold = Num{0.};
         c.scene = generation_scene;
         c.decision_point = decision_point;
         return c;

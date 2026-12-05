@@ -329,7 +329,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.program = program;
     context.state = boundary_state(*program);
     context.max_inputs = settings_max_inputs - program->profile.duration;
-    context.threshold = Num{0., false};
+    context.threshold = Num{0.};
     context.run_tick_choices = run_ticks;
     context.gate = search.gate;
     context.check_budget = budget;
@@ -752,7 +752,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, co
     const std::vector<FaceOption> undersides = enabled(MovementType::ceiling) && scene.ceiling_hits.value_or(true)
                                                    ? scene_contact_options(gate.scene(), gate.geometry(), 1, -1)
                                                    : std::vector<FaceOption>{};
-    auto rest = [](const Num& y) { return ScalarState{true, y, false, Num{-kGravity * kYDrag, false}}; };
+    auto rest = [](const Num& y) { return ScalarState{true, y, false, Num{-kGravity * kYDrag}}; };
     auto landing = [](const Trace& trace, const std::vector<double>& heights) {
         std::optional<std::int64_t> best;
         for (double u : heights)
@@ -1119,7 +1119,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
     };
     auto candidates = [&] {
         return advantageous_candidates(*search.gate, *search.anchors, terminal_face(search, program),
-                                       program.profile.position.back(), upcoming, f.types, Num{0., false});
+                                       program.profile.position.back(), upcoming, f.types, Num{0.});
     };
     // A held search's next run count of `entry`, or its first count from `start`.
     auto next_search = [](const AdvantageousEntry& entry, std::int64_t start, std::int64_t N, std::int64_t number) {

@@ -259,7 +259,7 @@ TEST(RelaxedAutomaticSearchTests, ReplayPreservesEveryInitialComponentAndOptiona
     changed.initial.previous_horizontal_collision = false;
     rejects_initial_change(changed);
     changed = scene;
-    changed.initial.yaw = Num{scene.initial.yaw.value, false};
+    changed.initial.yaw = Num{scene.initial.yaw.value};
     EXPECT_TRUE(replay_witness(changed, best).passed);
 }
 

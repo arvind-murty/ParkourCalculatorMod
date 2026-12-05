@@ -93,7 +93,7 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
         const std::string& target_id = block_ids.at(leg + 1);
         const double target_top = support_named(scene, target_id).top.value;
         const std::int64_t duration = profile.duration;
-        const Num threshold = profile.threshold.value_or(Num{.005, false});
+        const Num threshold = profile.threshold.value_or(Num{.005});
         std::vector<std::optional<Num>> jumps;
         for (bool j : profile.jump) jumps.push_back(j ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt);
         auto emit = [&](std::int64_t offset, const Support& block, ContactCheckReason reason) {

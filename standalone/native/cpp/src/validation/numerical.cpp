@@ -1,5 +1,4 @@
-// Scalar replay of a fixed continuous request. Positions, velocities and residuals are Num, so a request's integer
-// start or contact plane stays an integer.
+// Scalar replay of a fixed continuous request.
 #include "pkc/validation/numerical.hpp"
 #include "numerical_internal.hpp"
 
@@ -20,8 +19,8 @@ namespace {
 
 using Pair = std::array<Num, 2>;
 
-Num neg(const Num& a) { return {-a.value, a.integral}; }
-Num num_abs(const Num& a) { return {std::fabs(a.value), a.integral}; }
+Num neg(const Num& a) { return {-a.value}; }
+Num num_abs(const Num& a) { return {std::fabs(a.value)}; }
 
 void finite(const Num& value, const std::string& name) {
     if (!std::isfinite(value.value)) fail(name + " must be a finite number");

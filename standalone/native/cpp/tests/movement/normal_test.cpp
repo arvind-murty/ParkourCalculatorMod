@@ -410,9 +410,9 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
         for (std::int64_t duration : {2, 1}) {
             std::vector<VerticalContact> contacts;
             for (std::int64_t t = 0; t < duration; ++t)
-                contacts.push_back(VerticalContact{t + 1, -1, Num{1., false}, std::nullopt, std::nullopt, std::nullopt,
+                contacts.push_back(VerticalContact{t + 1, -1, Num{1.}, std::nullopt, std::nullopt, std::nullopt,
                                                    std::nullopt});
-            const Trace trace = replay(context.state, duration, false, contacts, {}, Num{.005, false});
+            const Trace trace = replay(context.state, duration, false, contacts, {}, Num{.005});
             const std::optional<MovementChoice> choice = movement_choice(kind, context.state, trace, {}, {}, {}, goal,
                                                                          LandingPhase::post, {});
             if (choice) out.push_back(*choice);

@@ -80,10 +80,9 @@ TEST(ProgramModelTests, Real11AppendsBuildAsRecorded) {
     EXPECT_GT(built, 0);
 }
 
-TEST(ProgramModelTests, NumberKindsAbsentKeysAndAnnotationsSurvive) {
+TEST(ProgramModelTests, AbsentKeysAndAnnotationsSurvive) {
     const Value g = expected("programs");
-    const Value& program = key(g, "numberKinds");
-    EXPECT_TRUE(std::holds_alternative<std::int64_t>(key(program, "threshold").data));
+    const Value& program = key(g, "annotated");
     EXPECT_TRUE(identical(program, to_value(program_from_value(program))));
 }
 
@@ -194,7 +193,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = 30;
-        context.threshold = Num{0., false};
+        context.threshold = Num{0.};
         context.scene = generation_scene;
         const std::vector<MovementChoice> normal = generate_choices(MovementType::normal, context);
         const std::vector<MovementChoice> stepping = generate_choices(MovementType::stepping, context);
@@ -256,7 +255,7 @@ TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.max_inputs = 30;
-    context.threshold = Num{0., false};
+    context.threshold = Num{0.};
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::map<std::string, std::set<std::string>> variants;  // the key without its rows -> the full keys
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, context)) {

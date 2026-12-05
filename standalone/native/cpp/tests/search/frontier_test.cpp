@@ -333,7 +333,8 @@ TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejec
                 Program held = p;
                 held.notes.needs_node_solve.reset();
                 // A held alternative differs from the winner in its retained rows.
-                held.profile.position_constraints.push_back(ConstraintRow{Comparison::greater_equal, ConstraintMode::x, "held", Num{-1e6, false}, 1});
+                held.profile.position_constraints.push_back(
+                    ConstraintRow{Comparison::greater_equal, ConstraintMode::x, "held", Num{-1e6}, 1});
                 if (held.profile.constraint_owners) held.profile.constraint_owners->push_back(0);
                 held.notes.decision_node = Nullable<std::string>{"held:0"};
                 held.notes.alternative_of = *p.notes.decision_node->value;
@@ -474,11 +475,11 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     Object root = fields(to_value(empty_program(s.initial, 0.)));
     put(root, "terminalSupport", text("start"));
     const Box& typed = s.collision_scene.value().solids.at(support_named(s, "goal").solid_index.value());
-    const Region region = expanded_face(typed, 1, Num{1e-6, false});
+    const Region region = expanded_face(typed, 1, Num{1e-6});
     GenerationContext threshold;
-    threshold.threshold = Num{0., false};
+    threshold.threshold = Num{0.};
     ChoiceParts parts;
-    parts.vertical = {VerticalContact{12, -1, Num{1., false}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
+    parts.vertical = {VerticalContact{12, -1, Num{1.}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
     ContactEvent finite;
     finite.offset = 11;
     finite.axis = Axis::y;
@@ -487,7 +488,8 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     finite.surface = Nullable<std::string>{};
     finite.regions = std::vector<Region>{region};
     parts.finite = {finite};
-    parts.constraints = {ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::string("future-owned"), Num{100., false}, 13}};
+    parts.constraints = {
+        ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::string("future-owned"), Num{100.}, 13}};
     std::optional<MovementChoice> choice =
         event_choice(threshold, MovementType::normal, boundary_state(program_from_value(object(root))),
                      13, true, parts);
@@ -597,7 +599,7 @@ SideRun side_frontier(const SideOptions& o) {
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.max_inputs = 40;
-    context.threshold = Num{0., false};
+    context.threshold = Num{0.};
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> root;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {

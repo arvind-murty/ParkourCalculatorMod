@@ -133,9 +133,9 @@ inline void decode(const Value& value, std::int64_t& out, const Path& path) {
 inline void decode(const Value& value, Num& out, const Path& path) {
     if (auto* integer = std::get_if<std::int64_t>(&value.data)) {
         if (*integer > kExactInteger || *integer < -kExactInteger) fail(path, "integer outside the exact double range");
-        out = {static_cast<double>(*integer), true};
+        out = {static_cast<double>(*integer)};
     } else {
-        out = {as<double>(value, path, "number"), false};
+        out = {as<double>(value, path, "number")};
     }
 }
 
@@ -321,10 +321,7 @@ private:
 
 inline Value encode(bool value) { return {value}; }
 inline Value encode(std::int64_t value) { return {value}; }
-inline Value encode(const Num& value) {
-    if (value.integral) return {static_cast<std::int64_t>(value.value)};
-    return {value.value};
-}
+inline Value encode(const Num& value) { return {value.value}; }
 inline Value encode(const std::string& value) { return {value}; }
 inline Value encode(const Value& value) { return value; }
 
@@ -505,7 +502,6 @@ public:
         add(TextCodec<T>::to_text(value));
     }
     void add(const Num& value) {
-        word(value.integral);
         std::uint64_t bits;
         static_assert(sizeof bits == sizeof value.value);
         std::memcpy(&bits, &value.value, sizeof bits);
@@ -523,7 +519,7 @@ public:
         word(value.data.index());
         if (const auto* b = std::get_if<bool>(&value.data)) word(*b);
         if (const auto* i = std::get_if<std::int64_t>(&value.data)) word(static_cast<std::uint64_t>(*i));
-        if (const auto* d = std::get_if<double>(&value.data)) add(Num{*d, false});
+        if (const auto* d = std::get_if<double>(&value.data)) add(Num{*d});
         if (const auto* s = std::get_if<std::string>(&value.data)) add(*s);
         if (const auto* o = std::get_if<std::shared_ptr<const Object>>(&value.data))
             word(reinterpret_cast<std::uintptr_t>(o->get()));

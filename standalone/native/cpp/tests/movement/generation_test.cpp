@@ -82,9 +82,9 @@ struct Ceiling {
     GenerationContext context() const {
         GenerationContext c;
         c.program = std::make_shared<const Program>(empty_program(rest_state()));
-        c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
+        c.state = ScalarState{true, Num{1.}, false, Num{kRestCarry}};
         c.max_inputs = 20;
-        c.threshold = Num{0., false};
+        c.threshold = Num{0.};
         c.scene = scene;
         return c;
     }
@@ -246,7 +246,7 @@ Value offered(const std::optional<Forward>& forward = std::nullopt) {
     return array(out);
 }
 
-Forward forward(double x, double z, const std::set<Move>& allowed) { return Forward{{x, z}, allowed, Num{.3, false}}; }
+Forward forward(double x, double z, const std::set<Move>& allowed) { return Forward{{x, z}, allowed, Num{.3}}; }
 
 TEST(OpenCeilingTests, AnOrdinaryDecisionOffersNothingBehindItAndNoGrindEnteredAgainstItsLeg) {
     EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z+", "grind Z-"])"), offered()));

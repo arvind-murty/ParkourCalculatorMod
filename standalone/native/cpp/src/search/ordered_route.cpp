@@ -223,7 +223,7 @@ SolveResult solve_result_from_value(const Value& value) { return codec::from_val
 CandidateRank candidate_rank(const RouteBest& best, ObjectiveSense sense) {
     const std::int64_t ticks = check_range(best.plan.ticks, "plan ticks", 1, 100000);
     const Num& v = best.candidate.objective;
-    return {ticks, sense == ObjectiveSense::maximize ? Num{-v.value, v.integral} : v};
+    return {ticks, sense == ObjectiveSense::maximize ? Num{-v.value} : v};
 }
 
 bool rank_less(const CandidateRank& a, const CandidateRank& b) {

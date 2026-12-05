@@ -153,8 +153,8 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
         const double feet = block.top.value;
         auto trace = jump_traces_.find(feet);
         if (trace == jump_traces_.end()) {
-            const ScalarState state{true, block.top, false, Num{-kGravity * kYDrag, false}};
-            trace = jump_traces_.emplace(feet, replay(state, 200, true, {}, {}, Num{0., false})).first;
+            const ScalarState state{true, block.top, false, Num{-kGravity * kYDrag}};
+            trace = jump_traces_.emplace(feet, replay(state, 200, true, {}, {}, Num{0.})).first;
         }
         const auto descent = first_descent(trace->second, lowest);
         const std::int64_t flight = descent ? *descent + 1 : 200;

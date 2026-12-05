@@ -1,5 +1,5 @@
-// Helpers on JSON values: lookups, copies with a key set, value equality and ordering, numbers that keep their
-// integer or real kind, and truthiness.
+// Helpers on JSON values: lookups, copies with a key set, value equality and ordering, Num arithmetic, and
+// truthiness.
 #pragma once
 
 #include <algorithm>
@@ -157,12 +157,9 @@ inline int json_compare(const Value& a, const Value& b) {
     fail("Values of different kinds have no order");
 }
 
-// ---- numbers with integer or real kinds: integer op integer stays an integer, anything else is real.
+// ---- numbers.
 
-inline Value value(const Num& num) {
-    if (num.integral) return integer_value(static_cast<std::int64_t>(num.value));
-    return real(num.value);
-}
+inline Value value(const Num& num) { return real(num.value); }
 
 inline Value numbers(const std::vector<Num>& values) {
     Array out;
@@ -171,11 +168,11 @@ inline Value numbers(const std::vector<Num>& values) {
     return array(std::move(out));
 }
 
-inline Num add(const Num& a, const Num& b) { return {a.value + b.value, a.integral && b.integral}; }
-inline Num sub(const Num& a, const Num& b) { return {a.value - b.value, a.integral && b.integral}; }
-inline Num mul(const Num& a, const Num& b) { return {a.value * b.value, a.integral && b.integral}; }
-inline Num whole(std::int64_t v) { return {static_cast<double>(v), true}; }
-inline Num flt(double v) { return {v, false}; }
+inline Num add(const Num& a, const Num& b) { return {a.value + b.value}; }
+inline Num sub(const Num& a, const Num& b) { return {a.value - b.value}; }
+inline Num mul(const Num& a, const Num& b) { return {a.value * b.value}; }
+inline Num whole(std::int64_t v) { return {static_cast<double>(v)}; }
+inline Num flt(double v) { return {v}; }
 
 // max(a, b) keeps a unless b is strictly larger; min keeps a unless b is strictly smaller.
 inline Num num_max(const Num& a, const Num& b) { return b.value > a.value ? b : a; }

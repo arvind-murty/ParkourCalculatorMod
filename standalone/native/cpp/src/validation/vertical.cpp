@@ -50,7 +50,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
     vertical.profile = "minecraft-1.8.9";
     vertical.position = route.initial.position[1];
     vertical.velocity = route.initial.velocity[1];
-    vertical.threshold = route.physics_threshold.value_or(Num{.005, false});
+    vertical.threshold = route.physics_threshold.value_or(Num{.005});
     for (bool j : plan.jump) vertical.jump_velocity.push_back({j ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt});
     vertical.sneak = plan.sneak.value_or(std::vector<bool>(n, false));
     vertical.contacts = std::move(merged);

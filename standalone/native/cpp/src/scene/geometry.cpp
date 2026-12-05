@@ -219,14 +219,14 @@ std::vector<Region> route_footprints(const std::vector<RouteBlock>& blocks, bool
         const std::optional<Region>& standing_bounds = standing ? block.standing_bounds : std::nullopt;
         if (!standing_bounds && block.center_bounds) {
             Region& center = footprints.emplace_back();
-            for (int i = 0; i < 4; ++i) center[i] = Num{(*block.center_bounds)[i].value, false};
+            for (int i = 0; i < 4; ++i) center[i] = Num{(*block.center_bounds)[i].value};
             continue;
         }
         if (!standing_bounds && !block.bounds) fail("A support needs its bounds");
         const Region& b = standing_bounds ? *standing_bounds : *block.bounds;
         auto x = support_center_interval(b[0].value, b[1].value);
         auto z = support_center_interval(b[2].value, b[3].value);
-        footprints.push_back({Num{x.first, false}, Num{x.second, false}, Num{z.first, false}, Num{z.second, false}});
+        footprints.push_back({Num{x.first}, Num{x.second}, Num{z.first}, Num{z.second}});
     }
     return footprints;
 }
@@ -238,7 +238,7 @@ Value route_footprints(const Value& blocks_value, bool standing) {
         if (!listed || is_null(*listed)) return std::nullopt;
         if (items(*listed).size() != 4) fail("Wrong number of support bounds");
         Region out;
-        for (int i = 0; i < 4; ++i) out[i] = Num{as_float(items(*listed)[i]), false};
+        for (int i = 0; i < 4; ++i) out[i] = Num{as_float(items(*listed)[i])};
         return out;
     };
     std::vector<RouteBlock> blocks;

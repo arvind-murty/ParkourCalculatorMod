@@ -1,5 +1,4 @@
-// Reachable interval envelopes. Bounds keep integer and real kinds (canonical digests tell 1 from 1.0), and
-// max/min keep the first operand on ties.
+// Reachable interval envelopes. max/min keep the first operand on ties.
 #include "pkc/envelopes.hpp"
 #include "envelopes_internal.hpp"
 

@@ -40,7 +40,7 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = 40;
-    c.threshold = Num{0., false};
+    c.threshold = Num{0.};
     c.gate = &gate;
     return c;
 }
@@ -65,7 +65,7 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
         c.program = std::make_shared<const Program>(program);
         c.state = boundary_state(program);
         c.max_inputs = 40;
-        c.threshold = Num{0., false};
+        c.threshold = Num{0.};
         c.scene = generation_scene;
         return c;
     };

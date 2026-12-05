@@ -144,7 +144,6 @@ TEST(BlockRouteWitnessTests, SavedInterleavingReplaysWithSharedCollisionChecks) 
     const Problem prepared = prepare_problem(read_json(folder + "request.json"));
     const Value request = to_value(prepared);
     EXPECT_EQ(as_text(key(summary, "fixtureSha256")), sha256_hex(read_bytes(movement_fixture(as_text(key(summary, "fixture"))))));
-    EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(prepared));
     const Value best = key(result, "best");
     // schedule refuses the saved route's authored passages (deprecated); they only added walls, not events.
     const Value plan = to_value(schedule(prepare_route(object(with(fields(key(best, "route")), "passages", array({})))), ints(key(best, "allocation"))));
@@ -188,7 +187,6 @@ TEST(BlockRouteWitnessTests, SavedObstacleRoutesPassNumericalAndSharedSweptColli
         }
         const Problem prepared = prepare_problem(read_json(artifacts + label + "-request.json"));
         const Value request = to_value(prepared);
-        EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(prepared));
         const Value best = key(result, "best");
         const Value yaw = key(key(best, "candidate"), "yaw");
         const Value checked = to_value(validate(prepared, nums(yaw)));
@@ -247,7 +245,6 @@ TEST(BlockRouteWitnessTests, SavedRunoffsValidateNoJumpPhysicsAndActualSourceExi
         const Value result = current_events(read_json(artifacts + label + "-result.json"));
         const std::string fixture = movement_fixture(as_text(key(summary, "fixture")));
         EXPECT_EQ(as_text(key(summary, "fixtureSha256")), sha256_hex(read_bytes(fixture)));
-        EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(prepared));
         const Value best = key(result, "best");
         const Value candidate = key(best, "candidate");
         const Value checked = to_value(validate(prepared, nums(key(candidate, "yaw"))));
@@ -304,7 +301,6 @@ TEST(BlockRouteWitnessTests, SavedHeightAndStairRoutesIncludeValidRetimedYContac
         const Value result = current_events(read_json(artifacts + label + "-result.json"));
         const std::string fixture = movement_fixture(as_text(key(summary, "fixture")));
         EXPECT_EQ(as_text(key(summary, "fixtureSha256")), sha256_hex(read_bytes(fixture)));
-        EXPECT_EQ(as_text(key(summary, "fullProblemHash")), fingerprint(prepared));
         const Value best = key(result, "best");
         const Value candidate = key(best, "candidate");
         const Value checked = to_value(validate(prepared, nums(key(candidate, "yaw"))));
@@ -341,9 +337,7 @@ TEST(BlockRouteWitnessTests, SavedRoutesValidateHorizontallyVerticallyAndOnActua
         const std::string fixture = movement_fixture(as_text(key(summary, "fixture")));
         EXPECT_EQ(as_text(key(summary, "fixtureSha256")), sha256_hex(read_bytes(fixture)));
         const Value best = key(result, "best");
-        EXPECT_EQ(as_text(key(best, "problemHash")), fingerprint(prepared));
         const Problem full = prepare_problem(object(with(fields(request), "vertical", vertical)));
-        EXPECT_EQ(as_text(key(summary, "withVerticalHash")), fingerprint(full));
         const Value candidate = key(best, "candidate");
         const Value checked = to_value(validate(full, nums(key(candidate, "yaw"))));
         EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);

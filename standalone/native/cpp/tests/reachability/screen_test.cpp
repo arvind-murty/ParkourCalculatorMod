@@ -351,7 +351,7 @@ TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElse
 
 TEST(DiskScreenTests, ScreensDropRowsTheRelaxationCannotExpress) {
     Model model = model_of(disk_model(1.75));
-    model.walls.push_back(ConstraintRow{Comparison::equal, ConstraintMode::facing, std::nullopt, Num{90., false}, 0});
+    model.walls.push_back(ConstraintRow{Comparison::equal, ConstraintMode::facing, std::nullopt, Num{90.}, 0});
     const std::vector<ConstraintRow> none;
     EXPECT_FALSE(disk_spec(model, none, nullptr, true).has_value());
     EXPECT_EQ(DiskOutcome::infeasible, disk_screen(model, none, nullptr, DiskLimits{}).value().outcome);

@@ -1,4 +1,4 @@
-// Validators on JSON values, keeping integer and real kinds (canonical digests tell 1 from 1.0).
+// Validators on JSON values.
 #pragma once
 
 #include <cmath>
@@ -21,8 +21,8 @@ inline Num check_finite(const std::optional<Num>& value, const std::string& name
 }
 
 inline Num number(const Value& value, const std::string& name) {  // a finite number, checked
-    if (auto* integer = std::get_if<std::int64_t>(&value.data)) return {static_cast<double>(*integer), true};
-    if (auto* real_value = std::get_if<double>(&value.data)) return check_finite(Num{*real_value, false}, name);
+    if (auto* integer = std::get_if<std::int64_t>(&value.data)) return {static_cast<double>(*integer)};
+    if (auto* real_value = std::get_if<double>(&value.data)) return check_finite(Num{*real_value}, name);
     fail(name + " must be a finite number");
 }
 

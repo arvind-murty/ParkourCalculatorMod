@@ -66,11 +66,9 @@ struct SolveScope {
     std::vector<std::string> modeled_blocks;
 };
 
-// A JSON number that remembers whether it is an integer or a real, because
-// canonical identity encodes 1 and 1.0 differently. Index fields use int64.
+// A real number; it is always written as a JSON real. Index and count fields use int64.
 struct Num {
     double value = 0.;
-    bool integral = false;
 };
 
 // A key that is present but may be JSON null; std::optional fields mark keys
@@ -123,6 +121,7 @@ struct ConstraintRow {
     std::optional<std::int64_t> leg{}, offset{};
     std::optional<RouteRowPhase> phase{};
 };
+bool operator==(const ConstraintRow& a, const ConstraintRow& b);  // every field; rhs by value (0.0 == -0.0)
 
 struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     std::int64_t state = 0, direction = 0;

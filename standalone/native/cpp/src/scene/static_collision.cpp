@@ -343,7 +343,7 @@ bool contact_mismatch(const StaticScene& scene, const std::vector<const SceneCon
 
 Box box_value(const Aabb& box) {
     Box out;
-    for (int i = 0; i < 6; ++i) out[i] = Num{box[i], false};
+    for (int i = 0; i < 6; ++i) out[i] = Num{box[i]};
     return out;
 }
 
@@ -415,11 +415,11 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
                 if (axis == 1 && std::abs(position[1] - expected[1]) <= kReplayTolerance && !ground_differs) continue;
                 clips.push_back({box_value(diagnostics[i].obstacle), axis});
             }
-            out.position_error = Num{error, false};
+            out.position_error = Num{error};
             out.contact_mismatch = mismatch;
             out.occupancy_mismatch = occupancy;
-            out.velocity_error = Num{velocity_error, false};
-            out.actual_position = {Num{position[0], false}, Num{position[1], false}, Num{position[2], false}};
+            out.velocity_error = Num{velocity_error};
+            out.actual_position = {Num{position[0]}, Num{position[1]}, Num{position[2]}};
             return out;
         }
         body = hit.box;

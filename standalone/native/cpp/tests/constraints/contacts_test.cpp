@@ -83,7 +83,7 @@ Value descending_scene() {
 // The ordinary jump profile between the two tops with the default threshold.
 std::optional<LegProfile> ordinary_jump_profile(std::int64_t source_top, std::int64_t target_top) {
     const std::optional<Profile> profile = ordinary_jump_program_profile(
-        Num{static_cast<double>(source_top), true}, Num{static_cast<double>(target_top), true}, Num{.005, false});
+        Num{static_cast<double>(source_top)}, Num{static_cast<double>(target_top)}, Num{.005});
     if (!profile) return std::nullopt;
     return LegProfile{*profile, {}, {}, {}};
 }
@@ -229,9 +229,9 @@ using test::scalar_program;
 GenerationContext landing_context(const Scene& scene) {
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(landing_state()));
-    c.state = ScalarState{true, Num{1.2, false}, false, Num{kRestCarry, false}};
+    c.state = ScalarState{true, Num{1.2}, false, Num{kRestCarry}};
     c.max_inputs = 30;
-    c.threshold = Num{0., false};
+    c.threshold = Num{0.};
     c.scene = std::make_shared<const GenerationScene>(scene);
     return c;
 }
@@ -303,7 +303,7 @@ TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGo
     for (const Value& r : regions) pairs = pairs && items(r).size() == 2;
     EXPECT_TRUE(pairs);
     // The leg runs +Z; the L's short rectangle ends at z 0.7, 0.8 behind a decision point at z 1.5.
-    const Forward forward{{1., 1.5}, leg_class(0., 1.).allowed, Num{.3, false}};
+    const Forward forward{{1., 1.5}, leg_class(0., 1.).allowed, Num{.3}};
     GenerationContext c = landing_context(scene);
     c.forward = forward;
     c.region_items = true;
@@ -341,7 +341,7 @@ GenerationContext program_context(const Program& program, InteractionGate* gate,
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = max_inputs;
-    c.threshold = Num{0., false};
+    c.threshold = Num{0.};
     c.gate = gate;
     if (!gate) c.scene = std::make_shared<const GenerationScene>(scene);
     return c;

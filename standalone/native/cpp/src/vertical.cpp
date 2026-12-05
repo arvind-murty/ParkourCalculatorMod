@@ -1,4 +1,4 @@
-// Vertical physics and vertical profiles. Arithmetic that reaches a trace uses Num, keeping integer and real kinds (canonical digests tell 1 from 1.0).
+// Vertical physics and vertical profiles.
 #include "pkc/vertical.hpp"
 
 #include <algorithm>
@@ -131,7 +131,7 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const 
             Num reach = mul(direction, sub(proposed, plane));
             if (approach.value > tolerance || reach.value < 0) {
                 failed = true;
-                Num short_by = num_max(num_max(approach, {-reach.value, reach.integral}), flt(0.0));
+                Num short_by = num_max(num_max(approach, {-reach.value}), flt(0.0));
                 failure(tick + 1, VerticalFailureReason::missed_vertical_contact, std::nullopt, short_by);
             } else {
                 proposed = plane;

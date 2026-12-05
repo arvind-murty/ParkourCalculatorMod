@@ -1,4 +1,4 @@
-// Box helpers on boxes whose coordinates keep their integer or real kinds.
+// Box helpers.
 #pragma once
 
 #include <array>

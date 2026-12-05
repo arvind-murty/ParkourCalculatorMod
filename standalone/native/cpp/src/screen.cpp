@@ -1,5 +1,5 @@
 // The gate's model analysis and required-contact proof, with the interaction queries for the single-region
-// alternatives it asks. Proofs keep integer and real kinds (canonical digests tell 1 from 1.0), which reach their digests.
+// alternatives it asks.
 #include "pkc/screen.hpp"
 
 #include <algorithm>

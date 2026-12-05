@@ -222,13 +222,13 @@ TEST(EventDomainTests, ObservedPassagesNameTheirMembersDomainFaces) {
     second.faces = {west};
     second.blockage_counts = {0, 0, 0};
     const ObservedRoute observed = observed_route(domain, profile, {{first, second}, {second}}, 1);
-    // The feature ids the retired Python observed_route returned for these inputs.
-    const std::string west_1 = "face:2c203b65b2873b98e905085af31b7abbdaa6feb30cb6fcdb662a808427ded417";
-    const std::string west_2 = "face:c8c6b603174e3812d8beb670e0794d521ee04df3847d57b6f6951f7e324e1406";
+    // The feature ids for these inputs (the retired Python observed_route's, with every number a JSON real).
+    const std::string west_1 = "face:78f10fdddfda451fb28a7b498b20f2a50c680f075e5d4f5e80f86eb048d51edc";
+    const std::string west_2 = "face:97f491afa6e6a973f76dfbc9a856ffe0270f089f8b147d25210755d216e8f670";
     const std::vector<std::string> corner_faces = {
-        "face:0c03aed3791eac7987b85bba4903122122fea940a45d10c9268f7afabdcd5864",
-        "face:d526bef129764f7a940409a004f5c7b4c97ed3d4d807121f1bf3eddc9743a7c0",
-        "face:487a47f20af0fd2b1784536e8a2cf4a6001772fd323c57672035132ddaf32f21"};
+        "face:71eebccb164e257db91c14590563d198349413c3a176e5a3ad6fe4cebe2c912a",
+        "face:fa6b5bbb333d8845ab4d166a240572a536574813740610b13a3cd1a1efe15918",
+        "face:a90e9dfedcd7d942127ebb7f5805cfa6d76233da8494e56717f1fa9fd85300fc"};
     using Features = std::vector<std::vector<std::string>>;
     ASSERT_EQ(2u, observed.passage_alternatives.size());
     const std::vector<ObservedPassage>& both = observed.passage_alternatives[0];

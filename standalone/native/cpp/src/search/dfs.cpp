@@ -30,24 +30,17 @@ using RowKey = std::tuple<ConstraintMode, std::optional<std::int64_t>, std::opti
                           std::optional<RowOperation>, Comparison, double>;
 RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row.op, row.cmp, row.rhs.value}; }
 
-// The program's prefix retained up to a best candidate with these plan walls and facings. Rows are identified by their
-// canonical JSON, which tells integers from reals and keeps -0.0.
+// The program's prefix retained up to a best candidate with these plan walls and facings, each wall kept once.
 Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& walls, const std::vector<Num>& yaw) {
     Program result = program;
     result.repair_state.reset();
     result.prefix_chain.reset();
     std::vector<ConstraintRow>& retained = result.profile.position_constraints;
-    std::vector<std::string> identities;
-    for (const auto& r : retained) identities.push_back(canonical_json(to_value(r)));
     for (const ConstraintRow& row : walls) {
         if (row.mode == ConstraintMode::facing) fail("Checkpoint retention must not fix a facing");
         if (row.name.value_or("").rfind("checkpoint_probe:", 0) == 0) continue;
         const ConstraintRow chosen{row.cmp, row.mode, row.name, row.rhs, row.t1, row.t2, row.op};
-        std::string identity = canonical_json(to_value(chosen));
-        if (std::find(identities.begin(), identities.end(), identity) == identities.end()) {
-            retained.push_back(chosen);
-            identities.push_back(std::move(identity));
-        }
+        if (std::find(retained.begin(), retained.end(), chosen) == retained.end()) retained.push_back(chosen);
     }
     result.guide_seed_yaw = yaw;
     return result;

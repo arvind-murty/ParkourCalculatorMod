@@ -44,7 +44,7 @@ Viability prefix_viability(const Scene& scene, const Program& program,
     if (other || (scene.climbable_cells && !scene.climbable_cells->empty()) || scene.max_wall_hits.value_or(0) != 0)
         return live(ViabilityReason::unsupported_first_event_scope);
     if (state.on_ground || state.velocity.value >= 0) return live(ViabilityReason::grounded_or_rising_continuation);
-    const Trace trace = replay(state, remaining, false, {}, {}, program.threshold.value_or(Num{.005, false}));
+    const Trace trace = replay(state, remaining, false, {}, {}, program.threshold.value_or(Num{.005}));
     if (trace.status == TraceStatus::invalid) return live(ViabilityReason::unknown_scalar_continuation);
     const double inf = std::numeric_limits<double>::infinity();
     const Interval open{flt(-inf), flt(inf)};

@@ -156,7 +156,7 @@ Value flight(const Scene& base, std::int64_t runs) {
         context.program = std::make_shared<Program>(parent);
         context.state = boundary_state(parent);
         context.max_inputs = 20;
-        context.threshold = Num{0., false};
+        context.threshold = Num{0.};
         context.scene = scene;
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
             if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support.value &&

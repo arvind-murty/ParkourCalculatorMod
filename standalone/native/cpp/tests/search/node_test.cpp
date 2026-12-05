@@ -312,7 +312,7 @@ std::map<std::string, std::int64_t> landings(const Scene& s, const Program& prog
     GenerationContext context;
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
-    context.threshold = Num{0., false};
+    context.threshold = Num{0.};
     context.max_inputs = max_inputs - program.profile.duration;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::map<std::string, std::int64_t> found;
@@ -384,7 +384,7 @@ TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     GenerationContext context;
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
-    context.threshold = Num{0., false};
+    context.threshold = Num{0.};
     context.max_inputs = 40;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> decision;

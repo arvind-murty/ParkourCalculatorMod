@@ -36,9 +36,6 @@ const double kTol = 1e-9;
 const double kInfeasibilityTol = 1e-8;
 const double kSeedTilt = 1e-4;
 
-// -x keeping its kind: -0 of an integer is 0, of a real -0.0.
-double negated(const Num& x) { return x.integral ? static_cast<double>(-static_cast<std::int64_t>(x.value)) : -x.value; }
-
 struct Block {  // rows, columns, values, rhs
     std::vector<std::size_t> rows, columns;
     std::vector<double> values, rhs;
@@ -134,7 +131,7 @@ DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned ma
             const Num origin = position[axis];
             inequalities.row({{pos(axis, 0), -1.}}, sub(origin, bound(0)).value);
             inequalities.row({{pos(axis, 0), 1.}}, sub(bound(1), origin).value);
-            inequalities.row({{vel(axis, 0), -1.}}, negated(bound(2)));
+            inequalities.row({{vel(axis, 0), -1.}}, -bound(2).value);
             inequalities.row({{vel(axis, 0), 1.}}, bound(3).value);
         }
         for (std::int64_t t = 0; t < n; ++t) {
@@ -143,7 +140,7 @@ DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned ma
                 equalities.row({{pos(axis, t + 1), 1.}, {pos(axis, t), -1.}, {vel(axis, t), -1.}, {control(axis, t), -1.}},
                                0.);
                 const Num f = content.friction[t];
-                equalities.row({{vel(axis, t + 1), 1.}, {vel(axis, t), negated(f)}, {control(axis, t), negated(f)}}, 0.);
+                equalities.row({{vel(axis, t + 1), 1.}, {vel(axis, t), -f.value}, {control(axis, t), -f.value}}, 0.);
             } else {
                 const HorizontalContact& contact = *found->second;
                 const double plane = sub(contact.plane, position[axis]).value;

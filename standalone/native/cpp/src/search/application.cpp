@@ -83,7 +83,7 @@ Program empty_program(const SceneInitial& initial, double threshold) {
     program.profile.landing_phase = LandingPhase::post;
     program.terminal = ProgramTerminal::open;
     // Omitting the default preserves the root's saved form.
-    if (threshold != .005) program.threshold = Num{threshold, false};
+    if (threshold != .005) program.threshold = Num{threshold};
     return program;
 }
 

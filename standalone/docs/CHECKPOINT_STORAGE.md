@@ -29,7 +29,7 @@ New stable route fields must also enter the repair context so resume cannot igno
 The solve entry loads an owning `EventSearchState` through `SolveCaseOptions::load_resume_state`. The CLI decodes
 the checkpoint at that boundary for each invocation; the search takes the loaded state by move. Reusing a loader
 therefore does not share mutable DFS frames between runs. The spatial domain owner checks its typed schema and
-recomputes its content digest with the original number kinds.
+recomputes its content digest.
 
 State schema 3 stores a typed `SearchTask`: the prepared `Scene`, `GoalSpec` and optional `SearchCaps`. The input
 boundary prepares these once, preserving explicitly supplied caps before scene defaults are applied. Resume loads

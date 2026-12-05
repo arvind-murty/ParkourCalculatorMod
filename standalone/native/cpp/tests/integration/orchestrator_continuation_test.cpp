@@ -209,7 +209,7 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = max_inputs - program.profile.duration;
-        context.threshold = Num{0., false};
+        context.threshold = Num{0.};
         context.scene = generation_scene;
         std::vector<MovementChoice> choices;
         for (MovementType kind : domain.types)
@@ -233,8 +233,8 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
 
 // The program ending in the air: last position -3., velocity -.5, not grounded.
 Program falling(Program p) {
-    p.profile.position.back() = Num{-3., false};
-    p.profile.velocity.back() = Num{-.5, false};
+    p.profile.position.back() = Num{-3.};
+    p.profile.velocity.back() = Num{-.5};
     p.profile.grounded.back() = false;
     return p;
 }
@@ -258,7 +258,6 @@ TEST(ScopeAndViabilityTests, SelectedContactMustBelongToTheModeledScope) {
     p.solve_scope = ScopeRequest{SolvePurpose::preliminary, std::vector<std::string>{scene.start_block}, std::nullopt};
     ContactEvent contact;
     contact.boxes = std::vector<Box>{scene.collision_scene->solids.at(0)};
-    for (Num& coordinate : contact.boxes->at(0)) coordinate.integral = false;
     p.profile.contact_events.push_back(contact);
     EXPECT_NO_THROW(solve_scope(scene, p));
     p.profile.contact_events.back().boxes = std::vector<Box>{scene.collision_scene->solids.back()};
@@ -380,7 +379,8 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
         for (int i = 0; i < 30; ++i) {
             MovementChoice c = *tick;
             c.terminal_support = Nullable<std::string>{std::string("goal")};
-            c.profile.position_constraints = {ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::nullopt, Num{double(i), false}, 1}};
+            c.profile.position_constraints = {
+                ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::nullopt, Num{double(i)}, 1}};
             out.push_back(std::move(c));
         }
         return out;

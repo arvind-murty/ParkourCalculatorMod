@@ -1,5 +1,4 @@
-// Free rectangles and the scene geometry's contact faces and clusters. Coordinates keep their
-// integer and real kinds (canonical digests tell 1 from 1.0), since contact options are named by a key over them.
+// Free rectangles and the scene geometry's contact faces and clusters.
 #include "pkc/spatial/surfaces.hpp"
 
 #include <algorithm>

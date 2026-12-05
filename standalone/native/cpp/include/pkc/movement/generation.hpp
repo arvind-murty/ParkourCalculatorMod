@@ -45,7 +45,7 @@ struct GenerationContext {
     std::shared_ptr<const Program> program;
     ScalarState state;                  // boundary_state(program)
     std::int64_t max_inputs = 200;
-    Num threshold{.005, false};
+    Num threshold{.005};
     bool run_tick_choices = true;
     std::optional<std::string> launch_face;
     std::function<bool(const std::string&)> feet_allowed_fn;  // feetAllowed (unset: every face)

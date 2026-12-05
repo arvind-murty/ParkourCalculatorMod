@@ -68,7 +68,7 @@ struct TransferStructure {
 
 // The turn a guide must make at an anchor to be a turnaround, and the margin a route takes inside it.
 struct TurnaroundSettings {
-    Num degrees{110., false}, spatial_margin{.3, false};
+    Num degrees{110.}, spatial_margin{.3};
 };
 
 // The anchor search's policy (anchor_settings): the anchors it must visit in order, its turnaround settings and how

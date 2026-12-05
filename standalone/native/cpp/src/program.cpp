@@ -6,6 +6,7 @@
 #include <map>
 #include <stdexcept>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 
@@ -74,7 +75,7 @@ std::vector<RegionChoice> region_choices_from_value(const Value& value) {
 
 namespace {
 
-const Num kDefaultThreshold{.005, false};
+const Num kDefaultThreshold{.005};
 
 const Trace& trace_of(const Program& program) {
     if (!program.trace.value) pkc::fail("program trace is missing");
@@ -669,6 +670,11 @@ std::string program_search_key(const Program& program) {
                               false, false);
     if (program.repair_state) key += "|repair=" + sha256_hex(dumps(to_value(*program.repair_state), true, false));
     return key;
+}
+
+bool operator==(const ConstraintRow& a, const ConstraintRow& b) {
+    return std::tie(a.cmp, a.mode, a.name, a.rhs.value, a.t1, a.t2, a.op, a.leg, a.offset, a.phase) ==
+           std::tie(b.cmp, b.mode, b.name, b.rhs.value, b.t1, b.t2, b.op, b.leg, b.offset, b.phase);
 }
 
 bool operator==(const EntryKey& a, const EntryKey& b) { return a.kind == b.kind && a.name == b.name; }

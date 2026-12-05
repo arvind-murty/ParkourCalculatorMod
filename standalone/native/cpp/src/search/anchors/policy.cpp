@@ -377,9 +377,8 @@ GuideClassification classify(const GuidePlan& guides, std::int64_t span, const s
     label.point = point;
     for (const GuideTurn& turn : guides.turns) {
         if (turn.spans[0] != span && turn.spans[1] != span) continue;
-        // normal . point - offset, keeping integer and real kinds.
-        const Num a = mul(turn.normal[0], point.at(0)), b = mul(turn.normal[1], point.at(1));
-        const Num total = a.integral && b.integral ? add(a, b) : flt(a.value + b.value);
+        // normal . point - offset
+        const Num total = add(mul(turn.normal[0], point.at(0)), mul(turn.normal[1], point.at(1)));
         const Num raw = sub(total, turn.offset), shifted = add(raw, turn.margin);
         label.is_turnaround = label.is_turnaround || shifted.value >= 0;
         label.distances.push_back({turn.id, raw, shifted, shifted.value >= 0});

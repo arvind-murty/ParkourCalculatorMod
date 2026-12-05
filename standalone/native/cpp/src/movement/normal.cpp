@@ -27,14 +27,14 @@ std::optional<std::int64_t> first_descent(const Trace& trace, double top) {
 namespace {
 
 ScalarState rest(double position) {  // on the ground at `position` with the rest carry velocity
-    return {true, Num{position, false}, false, Num{-kGravity * kYDrag, false}};
+    return {true, Num{position}, false, Num{-kGravity * kYDrag}};
 }
 
 }  // namespace
 
 double jump_rise() {
     static const double rise = [] {
-        Trace trace = replay(rest(0.), 20, true, {}, {}, Num{.005, false});
+        Trace trace = replay(rest(0.), 20, true, {}, {}, Num{.005});
         double best = trace.position.front().value;
         for (const auto& p : trace.position) best = std::max(best, p.value);
         return best;
@@ -43,7 +43,7 @@ double jump_rise() {
 }
 
 std::int64_t flat_jump_ticks() {
-    static const std::int64_t ticks = *first_descent(replay(rest(0.), 30, true, {}, {}, Num{.005, false}), 0.) + 1;
+    static const std::int64_t ticks = *first_descent(replay(rest(0.), 30, true, {}, {}, Num{.005}), 0.) + 1;
     return ticks;
 }
 

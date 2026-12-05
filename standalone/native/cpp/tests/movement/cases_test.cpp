@@ -98,7 +98,7 @@ GenerationContext ungated_context(const Program& program, const Scene& scene) {
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = 40;
-    c.threshold = Num{0., false};
+    c.threshold = Num{0.};
     c.scene = std::make_shared<const GenerationScene>(scene);
     return c;
 }
@@ -204,9 +204,9 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
     const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
-    c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
+    c.state = ScalarState{true, Num{1.}, false, Num{kRestCarry}};
     c.max_inputs = 10;
-    c.threshold = Num{0., false};
+    c.threshold = Num{0.};
     c.cases = std::set<MovementCase>{kind};
     c.forward = forward;
     c.scene = std::make_shared<const GenerationScene>(scene);
@@ -233,7 +233,9 @@ std::vector<Side> sorted(std::vector<Side> v) {
     return v;
 }
 
-Forward forward_of(double x, double z, double dx, double dz) { return Forward{{x, z}, leg_class(dx, dz).allowed, Num{.3, false}}; }
+Forward forward_of(double x, double z, double dx, double dz) {
+    return Forward{{x, z}, leg_class(dx, dz).allowed, Num{.3}};
+}
 
 // The step-height rule is vertical_step's normal_step height check, asserted here directly.
 TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
@@ -256,14 +258,14 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
         const Array& c = items(row);
         const std::string kind = as_text(c[0]);
         const bool ground = is_truthy(c[3]);
-        const std::vector<std::optional<Num>> jump{is_truthy(c[4]) ? std::optional<Num>(Num{jump_rise, false})
+        const std::vector<std::optional<Num>> jump{is_truthy(c[4]) ? std::optional<Num>(Num{jump_rise})
                                                                    : std::nullopt};
         auto step = [&](double plane_shift, std::vector<VerticalFailure>* failures) {
             Object contact{{"state", integer_value(1)}, {"direction", integer_value(-1)},
                            {"plane", real(num(c[5]).value + plane_shift)}, {"case", text(kind)}};
             for (const auto& [k, v] : fields(c[6])) contact.emplace_back(k, v);
             return vertical_step(vertical_rows(vertical_contacts_from_value(array({object(contact)}))), jump, {false},
-                                 Num{.005, false}, 0, num(c[1]), num(c[2]), false, ground, 0, failures);
+                                 Num{.005}, 0, num(c[1]), num(c[2]), false, ground, 0, failures);
         };
         std::vector<VerticalFailure> failures;
         const StepResult result = step(0, &failures);
@@ -279,8 +281,9 @@ TEST(SteppingCaseTests, ScalarNamedOutcomesAndRejectedControls) {
         const Value contact = object({{"state", integer_value(1)}, {"direction", integer_value(-1)},
                                       {"plane", real(1 + height)}, {"case", text("normal_step")}});
         std::vector<VerticalFailure> failures;
-        const StepResult result = vertical_step(vertical_rows(vertical_contacts_from_value(array({contact}))), {std::nullopt}, {false}, Num{.005, false}, 0,
-                                                Num{1., false}, Num{kRestCarry, false}, false, true, 0, &failures);
+        const StepResult result = vertical_step(vertical_rows(vertical_contacts_from_value(array({contact}))),
+                                                {std::nullopt}, {false}, Num{.005}, 0, Num{1.}, Num{kRestCarry}, false,
+                                                true, 0, &failures);
         if (height <= f32(.6)) {
             EXPECT_TRUE(failures.empty()) << height;
             EXPECT_EQ(result.proposed.value, 1 + height) << height;
@@ -309,10 +312,10 @@ TEST(SteppingCaseTests, HeightWindowsAndFreeHitTickAreRequired) {
         const bool jumps = kind == "grind" || kind == "corner_jump_cancel";
         Object contact{{"state", integer_value(1)}, {"direction", integer_value(-1)}, {"plane", c[3]}, {"case", text(kind)}};
         for (const auto& [k, v] : fields(c[4])) contact.emplace_back(k, v);
-        const std::vector<std::optional<Num>> jump{jumps ? std::optional<Num>(Num{jump_rise, false}) : std::nullopt};
+        const std::vector<std::optional<Num>> jump{jumps ? std::optional<Num>(Num{jump_rise}) : std::nullopt};
         std::vector<VerticalFailure> failures;
         vertical_step(vertical_rows(vertical_contacts_from_value(array({object(contact)}))), jump, {false},
-                      Num{.005, false}, 0, num(c[1]), num(c[2]), false, jumps, 0, &failures);
+                      Num{.005}, 0, num(c[1]), num(c[2]), false, jumps, 0, &failures);
         EXPECT_FALSE(failures.empty()) << kind;
     }
 }
@@ -684,9 +687,9 @@ std::vector<Side> clears(const Value& solids, MovementCase kind) {
     const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
-    c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
+    c.state = ScalarState{true, Num{1.}, false, Num{kRestCarry}};
     c.max_inputs = 10;
-    c.threshold = Num{0., false};
+    c.threshold = Num{0.};
     c.cases = std::set<MovementCase>{kind};
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
@@ -901,7 +904,7 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     }
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
-    c.state = ScalarState{true, Num{1., false}, false, Num{kRestCarry, false}};
+    c.state = ScalarState{true, Num{1.}, false, Num{kRestCarry}};
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Row> rows;
     for (const MovementChoice& choice : generate_choices(MovementType::ceiling, c)) {
@@ -927,7 +930,7 @@ std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& na
     c.decision_point = nums(point);
     const Array& leg = items(key(meta, "leg"));
     c.forward = Forward{{num(items(point).at(0)).value, num(items(point).at(1)).value},
-                        leg_class(num(leg.at(0)).value, num(leg.at(1)).value).allowed, Num{.3, false}};
+                        leg_class(num(leg.at(0)).value, num(leg.at(1)).value).allowed, Num{.3}};
     return {meta, generate_choices(MovementType::stepping, c)};
 }
 
