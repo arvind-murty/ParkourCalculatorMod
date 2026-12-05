@@ -89,8 +89,7 @@ GoalBatch AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector
     for (const RouteEvent& event : graph_.events) {
         if (event.terminal != terminal) continue;
         const std::vector<std::string> blocks = event.goal.landing_blocks();
-        if (event.goal.kind != GoalKind::landing || std::find(blocks.begin(), blocks.end(), target) == blocks.end())
-            continue;
+        if (std::find(blocks.begin(), blocks.end(), target) == blocks.end()) continue;
         GoalRequest request;
         request.id = "anchor-request:" + digest(array({cursor_value, text(event.id), text(target)}));
         request.event = event.id;

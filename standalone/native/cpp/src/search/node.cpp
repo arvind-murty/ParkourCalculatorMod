@@ -307,7 +307,7 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
     if (!bound) bound = run_bound(bounded, effects);
     if (bound) return *bound;
     std::vector<std::string> required;
-    if (f.goal_kind == GoalKind::landing && !supported_by(bounded, f.goal_blocks)) required.push_back(f.goal_block);
+    if (!supported_by(bounded, f.goal_blocks)) required.push_back(f.goal_block);
     Viability viability = prefix_viability(f.scene, bounded, required, f.max_inputs, f.types);
     ++effects.viability_checked;
     if (viability.dead) {

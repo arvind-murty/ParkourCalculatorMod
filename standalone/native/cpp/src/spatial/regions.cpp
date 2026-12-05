@@ -276,8 +276,6 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
             if (contains(cells[c], start)) graph.starts.push_back(air_keys[c]);
         std::sort(graph.starts.begin(), graph.starts.end());
     }
-    if (task_goal.value && task_goal.value->kind != GoalKind::landing)
-        fail("Route graph requires a physical landing task goal");
     const std::string goal_id = task_goal.value ? task_goal.value->block : scene.goal_block;
     const Support* goal_block = nullptr;
     for (const Support& b : scene.blocks)

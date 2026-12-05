@@ -21,7 +21,6 @@
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/exclusions.hpp"
 #include "pkc/search/events.hpp"
-#include "pkc/spatial/regions.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -32,7 +31,6 @@ inline constexpr double kSameFaceFitFactor = .7;  // a same-face jump fits when 
 struct NodeFrame {
     Scene scene;  // the frame's target scene
     std::int64_t frame_id = 0;
-    GoalKind goal_kind = GoalKind::landing;
     std::string goal_block;
     std::vector<std::string> goal_blocks;  // the goal's blocks, else its one block
     std::int64_t anchor_index = 0, group_end = 0, span_start = 0;

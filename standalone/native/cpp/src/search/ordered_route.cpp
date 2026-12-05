@@ -109,11 +109,6 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     auto probe = [&](const std::vector<std::int64_t>& allocation, ScheduleStage stage, const Candidate* parent) {
         RouteProbe result = evaluate(allocation, stage, parent, std::max(0.001, deadline - monotonic()));
         RouteAttempt& logged = result.attempt;
-        try {
-            (void)codec::enum_name(logged.status);
-        } catch (const std::invalid_argument&) {
-            fail("Invalid candidate evaluator result");
-        }
         logged.allocation = allocation;
         logged.stage = stage;
         logged.leg = static_cast<std::int64_t>(allocation.size()) - 1;

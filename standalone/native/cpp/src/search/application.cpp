@@ -536,11 +536,10 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     DfsState state;
     if (resume.value) {
         state = *resume.value;
-        if (state.version != 8 || state.kind != DfsStateKind::ordered_goal_dfs || state.context != context)
+        if (state.version != 8 || state.context != context)
             throw std::invalid_argument("Incompatible DFS continuation; old checkpoint queues require explicit reconstruction");
     } else {
         state.version = 8;
-        state.kind = DfsStateKind::ordered_goal_dfs;
         state.context = context;
         state.initial_roots = roots;
     }
@@ -797,8 +796,6 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     const DiscoveryLimits& limits = settings.discovery;
     Scene scene = input.scene;
     const GoalSpec& task = input.goal;
-    if (task.kind != GoalKind::landing)
-        throw std::invalid_argument("Anchor search requires a finite physical landing task");
     const AnchorPolicy& anchor_policy = settings.anchor_policy;
     const MovementSettings cfg = event_movement_settings(scene);
     // The resolved settings replace the declared ones, so every later reader sees them whole.

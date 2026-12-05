@@ -417,7 +417,6 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id,
     NodeFrame& n = search.frame;
     n.scene = with_goal(options_.scene, f.goal.block);
     n.frame_id = f.id;
-    n.goal_kind = f.goal.kind;
     n.goal_block = f.goal.block;
     n.goal_blocks = f.goal.landing_blocks();
     n.anchor_index = f.semantic_cursor.anchor_index.value();

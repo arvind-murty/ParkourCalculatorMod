@@ -161,7 +161,7 @@ EventGraph build_event_graph(const RouteDomain& data) {
         for (const Support& b : scene.blocks)
             if (b.solid_index && has(surface.solids, *b.solid_index)) names.push_back(b.id);
         std::sort(names.begin(), names.end());
-        if (task.kind == GoalKind::landing && names.size() == 1 && names[0] == task.block)
+        if (names.size() == 1 && names[0] == task.block)
             // This exact contact already is the task; do not score it twice under a generic visit and an identical
             // terminal request.
             continue;
