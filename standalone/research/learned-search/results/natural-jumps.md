@@ -231,7 +231,8 @@ fallback); 467 runs, none unmatched, every arrival rebuilt. The anchor-aimed num
 Source: `frame_facts natural REPORT OUT FINAL...` at `5006a892` (the sweep, `pkc::frame::sweep`, on every offered
 jump of the route's records, each heading checked by `check_geometry`), and `natural_jumps.py sweep` of the commit
 adding this section against the step-1 tight points (`runs/learned-search/step1/rerun-tight/`). Outputs in
-`runs/learned-search/natural/sweep/` (gitignored, 3.8 GB; `summary-sweep.txt`; `misses.py`/`misses.txt` and
+`runs/learned-search/natural/sweep/` (gitignored; the 3.8 GB of per-run outputs were deleted, rerun `run_one.sh` to
+regenerate them; kept: `summary-sweep.txt`; `misses.py`/`misses.txt` and
 `low_fit.py`/`low_fit.txt` read the cases below; `first/` is the run before `touched`, at `426f9b37`). 467 runs, none
 unmatched; 29 minutes at 3 in parallel, 0.8 to 31.6 MB per run. Every number below is over the 4,008 taken route
 jumps.
@@ -265,7 +266,8 @@ best-fit stops (sides that never land fully).
 Source: `frame_facts loop REPORT OUT 60 FINAL...` at `325b8e91` (each route state's start from its own solve of the
 route's program up to it, COAST objective toward the next contact guide point; moves scored as above from that start;
 each jump also aimed at the momentum point of the held strat the route enters next), and `natural_jumps.py loop` at
-`41c33f4a` against the sweep above (`runs/learned-search/natural/sweep/`, witness starts). Outputs in
+`41c33f4a` against the sweep above (`runs/learned-search/natural/sweep/`, witness starts; rerunning it needs the sweep's per-run
+outputs regenerated first). Outputs in
 `runs/learned-search/natural/loop/` (gitignored, 187 MB gzipped; `summary-loop.txt`, `in_strat.py`/`in_strat.txt`;
 smoke checks in `smoke/`). 467 runs, none unmatched, no chain without guides; 24 minutes at 3 in parallel.
 
