@@ -56,13 +56,9 @@ struct GateMetrics {
 enum class GuideReason { behind_decision_point, entry_against_guide };
 enum class GateExclusionReason { joint_prerequisites_unreachable };
 
-// Names x+, x-, z+, z-, declared in their order: a guide check ties on the side.
-enum class GuideSide { x_plus, x_minus, z_plus, z_minus };
-GuideSide guide_side(Axis axis, std::int64_t sign);  // x or z
-
 struct GuideProof {
     GuideReason reason = GuideReason::entry_against_guide;
-    GuideSide side = GuideSide::x_plus;
+    AxisSide side = AxisSide::x_plus;  // a guide check ties on the side
     std::optional<double> need, margin;
 };
 

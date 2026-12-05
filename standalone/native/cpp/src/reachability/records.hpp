@@ -30,12 +30,6 @@ struct EnumNames<GuideReason> {
 };
 
 template <>
-struct EnumNames<GuideSide> {
-    inline static constexpr std::array<std::pair<GuideSide, std::string_view>, 4> values{{
-        {GuideSide::x_plus, "x+"}, {GuideSide::x_minus, "x-"}, {GuideSide::z_plus, "z+"}, {GuideSide::z_minus, "z-"}}};
-};
-
-template <>
 struct EnumNames<GateExclusionReason> {
     inline static constexpr std::array<std::pair<GateExclusionReason, std::string_view>, 1> values{{
         {GateExclusionReason::joint_prerequisites_unreachable, "joint_prerequisites_unreachable"}}};

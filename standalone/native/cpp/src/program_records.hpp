@@ -49,6 +49,12 @@ struct EnumNames<Axis> {
 };
 
 template <>
+struct EnumNames<AxisSide> {
+    inline static constexpr std::array<std::pair<AxisSide, std::string_view>, 4> values{{
+        {AxisSide::x_plus, "X+"}, {AxisSide::x_minus, "X-"}, {AxisSide::z_plus, "Z+"}, {AxisSide::z_minus, "Z-"}}};
+};
+
+template <>
 struct EnumNames<ConstraintMode> {
     inline static constexpr std::array<std::pair<ConstraintMode, std::string_view>, 6> values{{
         {ConstraintMode::dxz, "DXZ"}, {ConstraintMode::dzx, "DZX"}, {ConstraintMode::facing, "F"},

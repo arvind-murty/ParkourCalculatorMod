@@ -533,7 +533,8 @@ std::optional<std::string> side(const Program& p) {
 Value held_sides(const Continuation& state) {
     std::vector<std::string> out;
     for (const auto& [node, h] : state.alternatives.value().items)
-        if (h.side && !h.next) out.push_back(h.programs.at(0).notes.side_variant.value().side);
+        if (h.side && !h.next)
+            out.emplace_back(codec::enum_name(h.programs.at(0).notes.side_variant.value().side));
     std::sort(out.begin(), out.end());
     Array list;
     for (const std::string& s : out) list.push_back(text(s));
@@ -643,7 +644,7 @@ SideRun side_frontier(const SideOptions& o) {
     run.eligible = [&keep](Program& p) { return keep(p); };
     run.evaluate = [&](Program& p, OrderedMap<NodeEntry>&) {
         const bool alternative = p.notes.alternative_of && !p.notes.alternative_of->empty();
-        const Value tag_side = p.notes.side_variant ? text(p.notes.side_variant->side) : kNull;
+        const Value tag_side = p.notes.side_variant ? codec::encode(p.notes.side_variant->side) : kNull;
         out.log.push_back(alternative ? text("alternative") : tag_side);
         // The evaluated program comes back without its tag, as branch_program returns it.
         Program program = p;
@@ -719,7 +720,8 @@ TEST(SideVariantFrontierTests, ASlackForwardHoldsItsSidesUntilItsBranchDies) {
     EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
     ASSERT_TRUE(r.state.side_variants.has_value());
     std::map<std::string, Value> record;
-    for (const SideVariantRecord& v : *r.state.side_variants) record[v.side] = codec::encode(v);
+    for (const SideVariantRecord& v : *r.state.side_variants)
+        record[std::string(codec::enum_name(v.side))] = codec::encode(v);
     Array names;
     for (const auto& [name, v] : record) names.push_back(text(name));
     EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), array(names)));
@@ -913,7 +915,7 @@ TEST(SideVariantFrontierTests, AHeldSideKeepsARunTickReserveWatchingItWaiting) {
     s = side_state();
     SideReserve reserve;
     reserve.programs = {decision("side", "P")};
-    reserve.forwards = {SideForward{std::optional<std::string>{"forward"}, "Z-"}};
+    reserve.forwards = {SideForward{std::optional<std::string>{"forward"}, AxisSide::z_minus}};
     s.side_reserves = std::vector<SideReserve>{reserve};
     std::vector<std::pair<std::string, HeldAlternative>>& entries = s.alternatives->items;
     entries.erase(std::remove_if(entries.begin(), entries.end(), [](const auto& e) { return e.first == "held"; }), entries.end());

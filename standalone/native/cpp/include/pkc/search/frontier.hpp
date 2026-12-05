@@ -32,7 +32,7 @@ struct NodeEvaluation {
     bool input_program = true;                // `program` is the checked program, with every assign applied
 };
 
-using SideForward = std::tuple<std::optional<std::string>, std::string>;  // [decision node, side]
+using SideForward = std::tuple<std::optional<std::string>, AxisSide>;  // [decision node, side]
 
 struct SideMove {  // one step's or slab boost's sides queued by this expansion (queue_child)
     std::vector<SideForward> forwards;  // each forward side that waits for a node solve
@@ -77,7 +77,8 @@ struct SideReserve {  // held sides waiting for their forwards' node solves
 struct SideVariantRecord {
     std::optional<std::string> node, child;
     MovementCase movement_case = MovementCase::normal_step;  // key "case"
-    std::string face, side;
+    std::string face;
+    AxisSide side = AxisSide::x_plus;
     std::vector<SideForward> forwards;
     std::optional<OrderedMap<SideOutcome>> outcomes;
     std::optional<std::string> alternative;

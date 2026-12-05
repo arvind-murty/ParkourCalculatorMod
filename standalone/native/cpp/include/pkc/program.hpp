@@ -84,6 +84,9 @@ enum class RowOperation { minus, plus };
 enum class RouteRowPhase { departure, run };
 enum class Axis { x, y, z };
 using Move = std::pair<Axis, std::int64_t>;
+// A horizontal axis and sign, named X+, X-, Z+, Z- and declared in their order: sorts and ties follow the names.
+enum class AxisSide { x_plus, x_minus, z_plus, z_minus };
+AxisSide axis_side(Axis axis, std::int64_t sign);  // x or z
 enum class ConstraintMode { dxz, dzx, facing, x, y, z };
 enum class MovementPhase { x, y, z, state };
 enum class LandingPhase { post, pre };
@@ -403,7 +406,8 @@ struct SideVariant {
     bool forward = false;
     ConstraintRow row;
     MovementCase movement_case = MovementCase::normal_step;  // key "case"
-    std::string face, side;
+    std::string face;
+    AxisSide side = AxisSide::x_plus;
 };
 
 // The search's bookkeeping on a program (search/node.cpp, search/dfs*.cpp): the decision node it belongs to and what

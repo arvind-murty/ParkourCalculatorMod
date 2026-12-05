@@ -238,8 +238,10 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
             if (rows.size() > 1 && forward_exists) {
                 const ConstraintRow& row = *f.row;
                 const std::string move = digest(array({codec::encode(*f.move_case), to_value(*f.shared)}));
+                const AxisSide side = axis_side(row.mode == ConstraintMode::x ? Axis::x : Axis::z,
+                                                row.cmp == Comparison::less_equal ? -1 : 1);
                 f.choice.side_variant = SideVariant{move.substr(0, 16), satisfies(row, point), row,
-                                                    *f.move_case, face, std::string(codec::enum_name(row.mode)) + (row.cmp == Comparison::less_equal ? "-" : "+")};
+                                                    *f.move_case, face, side};
             }
         }
         out.push_back(std::move(f.choice));

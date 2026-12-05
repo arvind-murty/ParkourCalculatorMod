@@ -54,7 +54,8 @@ struct RecordedMovement {
     std::vector<MovementCase> cases;
     std::int64_t ticks = 0, run_ticks = 0;
     bool jump = false;
-    std::optional<std::string> support, target, side;
+    std::optional<std::string> support, target;
+    std::optional<AxisSide> side;
 };
 
 struct CandidateEvent {

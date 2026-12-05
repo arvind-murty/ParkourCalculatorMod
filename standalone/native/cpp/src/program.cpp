@@ -71,6 +71,11 @@ std::vector<RegionChoice> region_choices_from_value(const Value& value) {
     return records<RegionChoice>(value, "regionChoices");
 }
 
+AxisSide axis_side(Axis axis, std::int64_t sign) {
+    if (axis == Axis::x) return sign > 0 ? AxisSide::x_plus : AxisSide::x_minus;
+    return sign > 0 ? AxisSide::z_plus : AxisSide::z_minus;
+}
+
 // ---- append_choice and the physics key ---------------
 
 namespace {
