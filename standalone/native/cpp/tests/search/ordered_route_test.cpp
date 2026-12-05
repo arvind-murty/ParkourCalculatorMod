@@ -494,7 +494,7 @@ TEST(OrderedRouteTests, ErrorStopsInsteadOfBecomingAnImpossibleSchedule) {
 // ---- find_route publishes only complete plans
 
 TEST(OrderedRouteTests, OnlyCompletePlansPublishOuterIncumbents) {
-    // route(2): three equal blocks, runBounds [[1, 1], [1, 1]] and maxTotalRunTicks 2.
+    // Three equal blocks, runBounds [[1, 1], [1, 1]] and maxTotalRunTicks 2.
     const Value request = json(R"({"version": 1, "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0], "yaw": -90},
                                    "blocks": [{"bounds": [0, 1, 0, 1], "top": 1}, {"bounds": [0, 1, 0, 1], "top": 1},
                                               {"bounds": [0, 1, 0, 1], "top": 1}],

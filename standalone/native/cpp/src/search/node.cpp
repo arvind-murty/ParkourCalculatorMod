@@ -33,6 +33,7 @@ bool restored_here(const Program& p, std::int64_t frame_id) {
     return p.notes.restored_run && p.notes.restored_run->frame == frame_id;
 }
 
+// A decision link's node: none when the link is not set (absent) or set to no node (null).
 std::optional<std::string> present(const std::optional<std::optional<std::string>>& v) {
     return v.value_or(std::optional<std::string>{});
 }
@@ -593,7 +594,7 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
 void link(const NodeSearch& search, const Program& parent, bool meaningful, Program& child, bool complete) {
     const SearchNotes& from = parent.notes;
     SearchNotes& notes = child.notes;
-    // An absent parent note reads as null, as get_or_null does.
+    // A parent note not yet set counts as none.
     if (!notes.decision_depth) notes.decision_depth = from.decision_depth.value_or(0) + (meaningful ? 1 : 0);
     if (!notes.last_solved_depth) notes.last_solved_depth = from.last_solved_depth.value_or(0);
     if (!notes.decision_parent) notes.decision_parent = present(meaningful ? from.decision_node : from.decision_parent);

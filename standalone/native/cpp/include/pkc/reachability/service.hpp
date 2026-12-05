@@ -172,7 +172,7 @@ std::vector<bool> bounds_allowed_many(const GenerationContext& context, const st
                                       const std::vector<MovementPhase>& phases);
 bool interaction_allowed(const GenerationContext& context, const Box& box, std::int64_t tick, const GateLabel& label,
                          bool jumping);
-// behind_decision(context, region, tick, ...): whether reaching the reachable part of this player-centre region
+// Whether reaching the reachable part of this player-centre region
 // needs more than the margin of travel in a move the decision's guide leg disallows (O10).
 bool behind_decision(const GenerationContext& context, const Region& region, std::int64_t tick, bool jumping,
                      const GateLabel& label);

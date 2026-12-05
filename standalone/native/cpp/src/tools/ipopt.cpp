@@ -30,7 +30,7 @@ int usage(const std::string& message) {
     return 2;
 }
 
-// write_json(path, result): indented JSON and a newline, through a temporary file in the same directory.
+// Indented JSON and a newline, through a temporary file in the same directory.
 void write_json(const std::filesystem::path& path, const pkc::Value& result) {
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
     const std::filesystem::path temporary = path.string() + ".tmp";

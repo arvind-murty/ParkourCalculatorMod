@@ -186,7 +186,7 @@ SceneCheck scene_hit(bool feasible, std::int64_t solid) {
     return check;
 }
 
-// find(request, confirmation): the patched find_route, told whether it is the confirmation walk's call.
+// The patched find_route, told whether it is the confirmation walk's call.
 using Answer = std::function<Value(const Value& request, bool confirmation)>;
 
 Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer& find) {

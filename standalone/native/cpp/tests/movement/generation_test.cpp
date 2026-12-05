@@ -99,7 +99,7 @@ bool has_ceiling_event(const Program& p) {  // a contact event with role ceiling
     return false;
 }
 
-// ceiling_scene(bottom): a wide start block under a ceiling box with the given bottom, the goal out of one jump's reach.
+// A wide start block under a ceiling box with the given bottom, the goal out of one jump's reach.
 Scene ceiling_scene(const Value& bottom) {
     Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-5, -5, -5, 20, 10, 10],
         "initial": {"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0]}, "startBlock": "start",

@@ -1058,7 +1058,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     const TreeRun a = run_tree(t);
     const Value root = frame_root(a, 0);
     EXPECT_TRUE(json_eq(boolean(false), key(root, "decisionTurnaround")));
-    // ordinary(root): the minimum-run search ran for the root's decision.
+    // The minimum-run search ran for the root's decision.
     const std::vector<Value> frame0 = minimum_run_entries(a, 0);
     EXPECT_TRUE(has_entry_for_node(entries_keyed(frame0, R"(["anchor", "mid"])"), get_or_null(fields(root), "decisionNode")));
     // A root with decisionTurnaround is not ordinary: an anchor child frame whose root lies in mid's turnaround

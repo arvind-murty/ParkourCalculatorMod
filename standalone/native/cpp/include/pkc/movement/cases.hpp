@@ -30,7 +30,7 @@ std::vector<std::pair<std::vector<ConstraintRow>, std::vector<RegionChoice>>> to
 // ceiling below `top` (one outside row per exposed side per ceiling).
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
                                                            bool jumping);
-// corner_ledges(scene, box, x_direction, z_escape, feet, boxes): the planes, ascending, of the top faces at or below
+// The planes, ascending, of the top faces at or below
 // `feet` under a corner jump cancel's jump tick.
 std::vector<double> corner_ledges(const GenerationContext& context, const Box& box, std::int64_t x_direction,
                                   std::int64_t z_escape, double feet, const std::vector<Box>& boxes);

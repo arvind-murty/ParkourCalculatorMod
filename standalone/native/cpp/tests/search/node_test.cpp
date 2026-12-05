@@ -57,7 +57,7 @@ Value request(const char* bounds, const char* initial, const Array& blocks, cons
 
 const char* const kRunning = R"({"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90})";
 
-// step_scene(): the goal is one block higher than the start: only a jump reaches it.
+// The goal is one block higher than the start: only a jump reaches it.
 Value step_request() {
     return request("[-10, -5, -10, 20, 12, 10]", kRunning,
                    {block("start", box({-2, 0, -2, 3, 1, 2})), block("goal", box({5, 1, -1, 6, 2, 1}))},
@@ -75,7 +75,7 @@ Value with_block(const Value& raw, const char* id, const Value& b) {  // the req
 // six run ticks).
 Scene step35() { return prepare_scene(with_block(step_request(), "goal", box({3.5, 1, -1, 4.5, 2, 1}))); }
 
-// ceiling_scene(low, lid, ledge): from start (top 2) low is a run-off whose roof underside is 2 above it (a grind
+// From start (top 2) low is a run-off whose roof underside is 2 above it (a grind
 // from low); goal is a jump.
 Value ceiling_request(double low, std::optional<double> lid = std::nullopt, std::optional<double> ledge = std::nullopt) {
     Array blocks{block("start", box({0, 1, 0, 2, 2, 2})), block("low", box({2, low - 1, 0, 3, low, 4})),
@@ -93,7 +93,7 @@ Scene ceil35(std::optional<double> lid = std::nullopt, std::optional<double> led
     return prepare_scene(test::replaced(raw, {"initial", "velocity", "0"}, real(.25)));
 }
 
-// covered_scene(lid): lid covers all of start (top 2), so start's jumps hit it; low is flush with start and half a
+// Lid covers all of start (top 2), so start's jumps hit it; low is flush with start and half a
 // block lower.
 Value covered_request(double lid) {
     return request("[-10, -8, -10, 20, 12, 10]", R"({"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})",
@@ -102,7 +102,7 @@ Value covered_request(double lid) {
                    R"({"types": ["normal", "ceiling"], "maxInputs": 40})");
 }
 
-// step_up_scene(goal): slab is half a block above start and flush with it: a walking step-up, or a slab boost.
+// Slab is half a block above start and flush with it: a walking step-up, or a slab boost.
 // Moved two blocks toward the start (start ends at x 1, slab 1..2, goal at x 4): with the real gate the first-tick
 // step onto the slab only exists there.
 Scene stepup2(double goal = 2) {

@@ -93,7 +93,7 @@ TEST_F(SearchCheckpointTests, RepairPatchIsFullStateEquivalentIncludingAliases) 
     const Value metadata = json(R"({"source": "test", "fixture": {}})");
     auto store = std::make_shared<CheckpointStore>(path.string());
     SearchSaver writer(store, metadata, EventSearchSnapshot{}, {});
-    // writer(state): the active anchor-leg program, at every path where it occurs.
+    // The active anchor-leg program, at every path where it occurs.
     RepairTargets repair;
     repair.token = 1;
     repair.program = {path_of(R"(["stack", 0, "inFlight", "program"])"), path_of(R"(["stack", 0, "records", 0, "program"])"),

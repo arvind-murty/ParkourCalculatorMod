@@ -144,7 +144,7 @@ inline constexpr const char* kFrameStart = "frameStart";
 // A program's queue key; `identity` names it when the caller already keyed it, else empty.
 using PriorityHook = std::function<PriorityKey(const Program& program, const std::string& identity)>;
 
-// restore_alternatives(state, extra_live, priority): queues each held decision-node alternative whose branch died;
+// Queues each held decision-node alternative whose branch died;
 // whether anything was queued. `extra_live` adds the search's own pending work, its unreleased reserves and fallbacks
 // included; every live program also keeps kFrameStart alive. Entries are released in the queue's priority order.
 bool restore_alternatives(Continuation& state, const std::vector<Program>& extra_live,

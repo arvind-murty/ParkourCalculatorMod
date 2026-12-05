@@ -12,7 +12,7 @@
 
 namespace pkc {
 
-// sneak_patterns(ticks, eligible, first_clamped): seeds first, then every subset by size, as a lazy stream.
+// Seeds first, then every subset by size, as a lazy stream.
 class SneakPatterns {
 public:
     SneakPatterns(std::int64_t ticks, std::vector<std::int64_t> eligible, std::optional<std::int64_t> first_clamped)
