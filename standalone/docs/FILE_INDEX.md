@@ -131,7 +131,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/include/pkc/numerics/result.hpp](../native/cpp/include/pkc/numerics/result.hpp) | 6696 |
 | [native/cpp/include/pkc/numerics/solver.hpp](../native/cpp/include/pkc/numerics/solver.hpp) | 964 |
 | [native/cpp/include/pkc/observability/turns.hpp](../native/cpp/include/pkc/observability/turns.hpp) | 907 |
-| [native/cpp/include/pkc/ordered_map.hpp](../native/cpp/include/pkc/ordered_map.hpp) | 1096 |
+| [native/cpp/include/pkc/ordered_map.hpp](../native/cpp/include/pkc/ordered_map.hpp) | 1291 |
 | [native/cpp/include/pkc/program.hpp](../native/cpp/include/pkc/program.hpp) | 23181 |
 | [native/cpp/include/pkc/reachability/screen.hpp](../native/cpp/include/pkc/reachability/screen.hpp) | 650 |
 | [native/cpp/include/pkc/reachability/service.hpp](../native/cpp/include/pkc/reachability/service.hpp) | 10037 |
@@ -232,7 +232,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [native/cpp/src/numerics/worker.cpp](../native/cpp/src/numerics/worker.cpp) | 19802 |
 | [native/cpp/src/numerics/worker_internal.hpp](../native/cpp/src/numerics/worker_internal.hpp) | 2913 |
 | [native/cpp/src/numerics/worker_main.cpp](../native/cpp/src/numerics/worker_main.cpp) | 492 |
-| [native/cpp/src/observability/turns.cpp](../native/cpp/src/observability/turns.cpp) | 3799 |
+| [native/cpp/src/observability/turns.cpp](../native/cpp/src/observability/turns.cpp) | 5352 |
 | [native/cpp/src/program.cpp](../native/cpp/src/program.cpp) | 39462 |
 | [native/cpp/src/program_internal.hpp](../native/cpp/src/program_internal.hpp) | 542 |
 | [native/cpp/src/program_records.hpp](../native/cpp/src/program_records.hpp) | 20701 |

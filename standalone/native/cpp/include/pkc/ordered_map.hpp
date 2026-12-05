@@ -35,6 +35,9 @@ struct OrderedMap {
         items.emplace_back(K(key), T{});
         return items.back().second;
     }
+
+    bool operator==(const OrderedMap& other) const { return items == other.items; }  // same entries, same order
+    bool operator!=(const OrderedMap& other) const { return !(*this == other); }
 };
 
 }  // namespace pkc

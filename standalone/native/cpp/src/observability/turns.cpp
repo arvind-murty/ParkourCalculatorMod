@@ -1,5 +1,8 @@
 #include "pkc/observability/turns.hpp"
 
+#include <algorithm>
+#include <tuple>
+
 #include "../codec.hpp"
 #include "../schema.hpp"
 #include "../search/dfs_state_records.hpp"
@@ -11,13 +14,35 @@ namespace pkc {
 
 namespace {
 
+bool same(const WorkSummary& a, const WorkSummary& b) {
+    return std::tie(a.unique_complete_programs, a.units_by_type, a.first_proposal_seconds, a.first_accepted_seconds,
+                    a.max_solver_calls, a.termination, a.counts) ==
+           std::tie(b.unique_complete_programs, b.units_by_type, b.first_proposal_seconds, b.first_accepted_seconds,
+                    b.max_solver_calls, b.termination, b.counts);
+}
+
+bool same(const ObservationQuery& a, const ObservationQuery& b) {
+    const QueryService &s = a.service, &t = b.service;
+    return a.model == b.model && a.status == b.status && a.elapsed_seconds == b.elapsed_seconds &&
+           same(a.metrics, b.metrics) &&
+           std::tie(s.latch_revision, s.hard_latched, s.run_deferral_enabled, s.tick_deferral_enabled,
+                    s.comparison_policy) == std::tie(t.latch_revision, t.hard_latched, t.run_deferral_enabled,
+                                                     t.tick_deferral_enabled, t.comparison_policy);
+}
+
+bool same(const ObservationReplay& a, const ObservationReplay& b) {
+    return a.model == b.model && a.point == b.point && a.would_flip == b.would_flip &&
+           std::equal(a.distances.begin(), a.distances.end(), b.distances.begin(), b.distances.end(),
+                      [](const TurnDistance& x, const TurnDistance& y) {
+                          return std::tie(x.boundary, x.raw_distance, x.shifted_distance, x.inside) ==
+                                 std::tie(y.boundary, y.raw_distance, y.shifted_distance, y.inside);
+                      });
+}
+
 // Whether `item` is in `rows`.
 template <class T>
 bool listed(const std::vector<T>& rows, const T& item) {
-    const Value encoded = to_value(item);
-    for (const T& row : rows)
-        if (json_equal(to_value(row), encoded)) return true;
-    return false;
+    return std::any_of(rows.begin(), rows.end(), [&](const T& row) { return same(row, item); });
 }
 
 }  // namespace
