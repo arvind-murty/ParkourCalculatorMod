@@ -84,7 +84,11 @@ double clip(const std::vector<Aabb>& obstacles, const Aabb& body, double value, 
             double gap = obstacle[axis + 3] - body[axis];
             if (gap > value) value = gap;
         }
-        if (clips && value != requested) clips->push_back({obstacle, axis, requested, value});
+        if (clips && value != requested) {
+            Vector at = center(body);
+            at[axis] += value;
+            clips->push_back({obstacle, axis, requested, value, at});
+        }
     }
     return value;
 }
@@ -426,7 +430,9 @@ Value check_scene(const Value& request_value, std::optional<double> seconds) {
                 int axis = diagnostics[i].axis;
                 if (i != last[axis] || (hit.stepped && axis == 1)) continue;
                 if (axis == 1 && std::abs(position[1] - expected[1]) <= kReplayTolerance && !ground_differs) continue;
-                clips.push_back(object({{"box", box_value(diagnostics[i].obstacle)}, {"axis", integer_value(axis)}}));
+                clips.push_back(object({{"box", box_value(diagnostics[i].obstacle)}, {"axis", integer_value(axis)},
+                                        {"direction", integer_value(diagnostics[i].requested > 0 ? 1 : -1)},
+                                        {"position", vector_value(diagnostics[i].at)}}));
             }
             return object({{"feasible", boolean(false)},
                            {"tick", tick},

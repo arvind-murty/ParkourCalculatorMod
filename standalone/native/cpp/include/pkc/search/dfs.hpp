@@ -22,6 +22,7 @@ struct NodeSolve {
     EvaluateHooks hooks;  // without on_progress, which the check sets
     double seconds = 0;
     Value objective;         // the node view's objective, or null
+    Value guide_point;       // the anchor guide point the objective aims at, or null
     Value adapter_identity;  // the node view's corridor JSON, or null
 };
 

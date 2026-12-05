@@ -736,8 +736,8 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
                               const Num& threshold) {
     const Object& scene = fields(gate.scene());
     auto enabled = [&](const char* type) { return std::find(types.begin(), types.end(), type) != types.end(); };
-    std::map<std::string, Num> tops;
-    for (const auto& b : items(at(scene, "blocks"))) tops.emplace(as_text(at(fields(b), "id")), num(at(fields(b), "top")));
+    std::map<std::string, Num> tops;  // every top face's plane
+    for (const Face& f : gate.geometry().faces(1, 1)) tops.emplace(f.name, num(f.plane));
     std::map<std::vector<double>, std::string> by_box;  // box_owners: the last block on a box names it
     const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
     for (const auto& b : items(at(scene, "blocks"))) {
@@ -745,15 +745,6 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
         for (const auto& v : items(solids.at(as_int(at(fields(b), "solidIndex"))))) key.push_back(num(v).value);
         by_box[key] = as_text(at(fields(b), "id"));
     }
-    // The reachability table lists blocks: each names its top face (a block with no single top keeps its id).
-    auto top_name = [&](const std::string& block) {
-        for (const Value& b : items(at(scene, "blocks")))
-            if (as_text(at(fields(b), "id")) == block) {
-                const auto faces = gate.geometry().faces_of(as_int(at(fields(b), "solidIndex")), 1, 1);
-                return faces.size() == 1 ? faces.front()->name : block;
-            }
-        return block;
-    };
     const Value* hits = get(scene, "ceilingHits");
     const std::vector<Face> undersides = enabled("ceiling") && !(hits && !is_truthy(*hits))
                                                    ? gate.geometry().contact_faces(1, -1)
@@ -789,8 +780,7 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
         add_jump("anchor", text(next_owner),
                  landing(trace, heights_of(kinds.landing, [&](const std::string& b) { return b == next_owner; })));
     for (const auto& option : undersides) {
-        if (std::none_of(option.members.begin(), option.members.end(), [&](std::int64_t i) { return kinds.ceiling_solids.count(i); }))
-            continue;
+        if (!kinds.ceiling.count(option.name)) continue;
         std::set<std::string> owners;
         for (const auto& b : option.boxes) {
             std::vector<double> key;
@@ -837,22 +827,18 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
             add_jump("grind", text(names), best);
         }
     }
-    // corner_airtime(name, t): the fastest corner jump cancel past a convex corner of block `name` onto a ledge at or
-    // below the feet: case_profile(top, ledge, the cancel at input 0)'s duration.
+    // corner_airtime(name, t): the fastest corner jump cancel past a convex corner of a member block of top face `name`
+    // onto a ledge at or below the feet: case_profile(top, ledge, the cancel at input 0)'s duration.
     auto corner_airtime = [&](const std::string& name) {
         GenerationContext context;
         context.gate = &gate;
         std::optional<std::int64_t> best;
+        const Face& face = gate.geometry().face(name);
         for (const auto& b : items(at(scene, "blocks"))) {
             const Object& block = fields(b);
-            if (as_text(at(block, "id")) != name) continue;
             const std::int64_t index = as_int(at(block, "solidIndex"));
-            Array boxes;
-            for (const auto& option : gate.top_faces())
-                if (std::count(option.members.begin(), option.members.end(), index)) {
-                    boxes = option.boxes;
-                    break;
-                }
+            if (!std::count(face.members.begin(), face.members.end(), index)) continue;
+            const Array& boxes = face.boxes;
             for (std::int64_t xdir : {-1, 1})
                 for (std::int64_t zdir : {-1, 1}) {
                     if (!convex_corner(context, block, xdir, zdir, top.value)) continue;
@@ -881,8 +867,8 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
     if (enabled("stepping"))
         for (const auto& b : kinds.stepping)
             if (f32(.42) < tops.at(b).value - top.value && tops.at(b).value - top.value <= f32(.6)) {
-                add_jump("slab_boost", text(top_name(b)), 2);
-                add_jump("corner_jump_cancel", text(top_name(b)), corner_airtime(b));
+                add_jump("slab_boost", text(b), 2);
+                add_jump("corner_jump_cancel", text(b), corner_airtime(b));
             }
     std::map<std::string, Object> entries;  // sorted by key
     auto add = [&](const Value& key_list, std::int64_t airtime, Value via, Object bound) {
@@ -897,16 +883,15 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
     const Trace fall = replay(rest(top), 200, false, {}, {}, threshold);
     std::set<std::string> candidates(kinds.landing.begin(), kinds.landing.end());
     candidates.insert(kinds.stepping.begin(), kinds.stepping.end());
-    for (const auto& b : candidates) {
-        const std::string name = top_name(b);
-        const double u = tops.at(b).value;
+    for (const auto& name : candidates) {
+        const double u = tops.at(name).value;
         if (launch && name == *launch) continue;
-        if (enabled("normal") && kinds.landing.count(b) && (u < top.value || (u == top.value && name == next_owner))) {
+        if (enabled("normal") && kinds.landing.count(name) && (u < top.value || (u == top.value && name == next_owner))) {
             const auto t = first_descent(fall, u);
-            const auto limit = landing(trace, heights_of(kinds.landing, [&](const std::string& c) { return top_name(c) == name; }));
+            const auto limit = landing(trace, heights_of(kinds.landing, [&](const std::string& c) { return c == name; }));
             if (!t || !limit) continue;
             add(array({text("landing"), text(name)}), *t, text(name), {{"limit", integer_value(*limit)}});
-        } else if (enabled("stepping") && kinds.stepping.count(b) && 0 < u - top.value && u - top.value <= f32(.6)) {
+        } else if (enabled("stepping") && kinds.stepping.count(name) && 0 < u - top.value && u - top.value <= f32(.6)) {
             add(array({text("step"), text(name)}), 0, text(name), {});
         }
     }

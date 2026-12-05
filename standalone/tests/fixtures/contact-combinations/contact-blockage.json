@@ -546,7 +546,7 @@
     },
     "passages": [
       {
-        "blockId": "wall",
+        "owner": "wall",
         "solidIndex": 1,
         "kind": "wide_neo",
         "faces": [

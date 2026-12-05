@@ -60,6 +60,8 @@ public:
     Value decision_point(const Program& program, const Value& guides) const;
     // AnchorAdapter.program_objective: decision_objective toward the next required anchor.
     Value program_objective(const Program& program, const Value& guides, const std::vector<std::string>& anchors) const;
+    // The anchor guide point program_objective aims at, or null when it falls back to the scene objective.
+    Value program_target(const Program& program, const Value& guides, const std::vector<std::string>& anchors) const;
     // advantageous_targets: (kind, name) keys; a slab boost or corner cancel on no face has no name.
     std::set<std::pair<std::string, std::optional<std::string>>> advantageous_targets(
         const Program& base, const Program& child, const std::string& next_owner) const;
@@ -74,6 +76,8 @@ private:
 // `point` keeps its numbers' kinds in the label.
 Value classify(const Value& guides, std::int64_t span, const Value& point);
 Value classify(const Value& guides, std::int64_t span, double x, double z);
+// The guide point a decision at `point` aims at (the next unreached one, past a turn it is inside), or null.
+Value decision_target(const Value& guides, std::int64_t reached, const Value& point);
 Value decision_objective(const Value& guides, std::int64_t reached, const Value& point, const Value& fallback);
 Value onward_objective(const Value& guides, std::int64_t span, const Value& fallback);
 

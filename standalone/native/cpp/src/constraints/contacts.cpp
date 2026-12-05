@@ -296,47 +296,33 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
         const Object& r = fields(row);
         face[{as_text(at(r, "mode")), as_text(at(r, "cmp")) == "GE" ? 1 : -1}] = row;
     }
-    double low[2] = {INFINITY, INFINITY}, high[2] = {-INFINITY, -INFINITY};
+    std::array<double, 4> footprint{INFINITY, INFINITY, -INFINITY, -INFINITY};
     for (auto i : members) {
         const Array& box = items(solids.at(i));
-        low[0] = std::min(low[0], n(box[0]));
-        low[1] = std::min(low[1], n(box[2]));
-        high[0] = std::max(high[0], n(box[3]));
-        high[1] = std::max(high[1], n(box[5]));
+        footprint[0] = std::min(footprint[0], n(box[0]));
+        footprint[1] = std::min(footprint[1], n(box[2]));
+        footprint[2] = std::max(footprint[2], n(box[3]));
+        footprint[3] = std::max(footprint[3], n(box[5]));
     }
-    int beyond[2] = {0, 0};
-    double displacement[2] = {0., 0.};
-    if (!is_null(landing_boxes) && !items(landing_boxes).empty())
-        for (int k = 0; k < 2; ++k) {
-            double lo = INFINITY, hi = -INFINITY;
-            for (const auto& b : items(landing_boxes)) {
-                lo = std::min(lo, n(items(b)[2 * k]));
-                hi = std::max(hi, n(items(b)[2 * k + 3]));
-            }
-            beyond[k] = lo >= high[k] ? 1 : hi <= low[k] ? -1 : 0;
-            displacement[k] = (lo + hi) / 2 - (low[k] + high[k]) / 2;
+    std::optional<std::array<double, 4>> landing;
+    if (!is_null(landing_boxes) && !items(landing_boxes).empty()) {
+        landing = std::array<double, 4>{INFINITY, INFINITY, -INFINITY, -INFINITY};
+        for (const auto& b : items(landing_boxes)) {
+            (*landing)[0] = std::min((*landing)[0], n(items(b)[0]));
+            (*landing)[1] = std::min((*landing)[1], n(items(b)[2]));
+            (*landing)[2] = std::max((*landing)[2], n(items(b)[3]));
+            (*landing)[3] = std::max((*landing)[3], n(items(b)[5]));
         }
-    using Face = std::pair<std::string, int>;
-    const char* xz[2] = {"X", "Z"};
-    std::vector<std::vector<Face>> sets;
-    if (beyond[0] == 0 && beyond[1] == 0) {
-        std::vector<Face> all;
-        for (const auto& row : rows) {  // in the face's row order
-            const Object& r = fields(row);
-            Face f{as_text(at(r, "mode")), as_text(at(r, "cmp")) == "GE" ? 1 : -1};
-            if (std::find(all.begin(), all.end(), f) == all.end()) all.push_back(f);
-        }
-        sets = {all};
-    } else if (beyond[0] == 0 || beyond[1] == 0) {
-        const int k = beyond[0] ? 0 : 1;
-        const int toward = displacement[1 - k] > 0 ? 1 : -1;
-        sets = {{{xz[k], beyond[k]}, {xz[1 - k], toward}, {xz[1 - k], -toward}}, {{xz[k], -beyond[k]}}};
-    } else {
-        const int order[2] = {std::fabs(displacement[0]) >= std::fabs(displacement[1]) ? 0 : 1,
-                              std::fabs(displacement[0]) >= std::fabs(displacement[1]) ? 1 : 0};
-        sets = {{{xz[order[0]], beyond[order[0]]}, {xz[order[1]], beyond[order[1]]}},
-                {{xz[order[0]], -beyond[order[0]]}, {xz[order[1]], -beyond[order[1]]}}};
     }
+    using Face = LeaveFace;
+    std::vector<Face> all;
+    for (const auto& row : rows) {  // in the face's row order
+        const Object& r = fields(row);
+        Face f{as_text(at(r, "mode")), as_text(at(r, "cmp")) == "GE" ? 1 : -1};
+        if (std::find(all.begin(), all.end(), f) == all.end()) all.push_back(f);
+    }
+    const LeaveSets leave = leave_sets(footprint, landing, all);
+    const std::vector<std::vector<Face>>& sets = leave.sets;
     std::vector<std::int64_t> all_solids(solids.size());
     for (std::size_t i = 0; i < solids.size(); ++i) all_solids[i] = static_cast<std::int64_t>(i);
     std::vector<std::int64_t> cluster;
@@ -383,7 +369,35 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
     Array sorted;
     for (auto s : members) sorted.push_back(integer_value(s));
     return object({{"solids", array(sorted)}, {"region", array(region)},
-                   {"diagonal", boolean(beyond[0] != 0 && beyond[1] != 0)}, {"options", array(options)}});
+                   {"diagonal", boolean(leave.diagonal)}, {"options", array(options)}});
+}
+
+LeaveSets leave_sets(const std::array<double, 4>& footprint, const std::optional<std::array<double, 4>>& landing,
+                     const std::vector<LeaveFace>& overlap) {
+    int beyond[2] = {0, 0};
+    double displacement[2] = {0., 0.};
+    if (landing)
+        for (int k = 0; k < 2; ++k) {
+            const double lo = (*landing)[k], hi = (*landing)[k + 2], low = footprint[k], high = footprint[k + 2];
+            beyond[k] = lo >= high ? 1 : hi <= low ? -1 : 0;
+            displacement[k] = (lo + hi) / 2 - (low + high) / 2;
+        }
+    const char* xz[2] = {"X", "Z"};
+    LeaveSets out;
+    out.diagonal = beyond[0] != 0 && beyond[1] != 0;
+    if (beyond[0] == 0 && beyond[1] == 0) {
+        out.sets = {overlap};
+    } else if (beyond[0] == 0 || beyond[1] == 0) {
+        const int k = beyond[0] ? 0 : 1;
+        const int toward = displacement[1 - k] > 0 ? 1 : -1;
+        out.sets = {{{xz[k], beyond[k]}, {xz[1 - k], toward}, {xz[1 - k], -toward}}, {{xz[k], -beyond[k]}}};
+    } else {
+        const int order[2] = {std::fabs(displacement[0]) >= std::fabs(displacement[1]) ? 0 : 1,
+                              std::fabs(displacement[0]) >= std::fabs(displacement[1]) ? 1 : 0};
+        out.sets = {{{xz[order[0]], beyond[order[0]]}, {xz[order[1]], beyond[order[1]]}},
+                    {{xz[order[0]], -beyond[order[0]]}, {xz[order[1]], -beyond[order[1]]}}};
+    }
+    return out;
 }
 
 }  // namespace pkc

@@ -101,8 +101,23 @@ TEST(JavaBridgeTests, CoefficientsReplyLikeJava) {
 }
 
 TEST(JavaBridgeTests, SceneChecksReplyLikeJava) {
-    EXPECT_GT(replies_like_java("sceneCheck", [](const Value& request) { return check_scene(request, std::nullopt); }),
-              0);
+    // A native clip also names its move's direction and where the move stopped (the solver keys hits by face), which
+    // Java's reply lacks.
+    const auto java_fields = [](const Value& request) {
+        Object reply = fields(check_scene(request, std::nullopt));
+        if (const Value* clips = get(reply, "clips")) {
+            Array kept;
+            for (const Value& clip : items(*clips)) {
+                Object c;
+                for (const auto& [k, v] : fields(clip))
+                    if (k != "direction" && k != "position") c.emplace_back(k, v);
+                kept.push_back(object(std::move(c)));
+            }
+            put(reply, "clips", array(std::move(kept)));
+        }
+        return object(std::move(reply));
+    };
+    EXPECT_GT(replies_like_java("sceneCheck", java_fields), 0);
 }
 
 TEST(JavaBridgeTests, FootprintsReplyLikeJava) {

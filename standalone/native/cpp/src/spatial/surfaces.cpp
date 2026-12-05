@@ -203,6 +203,64 @@ std::vector<Rect> free_rectangles(const std::vector<NumBox>& boxes) {
     return result;
 }
 
+Value face_sides(const Face& face, const Array& cover) {
+    const Num low = flt(-INFINITY), high = flt(INFINITY);
+    auto bound = [](int axis, std::int64_t direction, const Num& plane) {
+        return array({text(std::string(1, "XYZ"[axis])), integer_value(direction), value(plane)});
+    };
+    Array out;
+    auto side = [&](Array bounds, const Rect& region) { out.push_back(array({array(std::move(bounds)), rect_value(region)})); };
+    auto rect_of = [](const Value& r) {
+        const Array& v = items(r);
+        return Rect{number_of(v[0]), number_of(v[1]), number_of(v[2]), number_of(v[3])};
+    };
+    if (face.axis == 1) {  // tangents X, Z
+        std::vector<NumBox> boxes;
+        for (const auto& r : cover) boxes.push_back(embed(rect_of(r)));
+        for (const Rect& region : free_rectangles(boxes)) {
+            Array bounds;
+            if (!std::isinf(region[0].value)) bounds.push_back(bound(0, 1, region[0]));
+            if (!std::isinf(region[2].value)) bounds.push_back(bound(0, -1, region[2]));
+            if (!std::isinf(region[1].value)) bounds.push_back(bound(2, 1, region[1]));
+            if (!std::isinf(region[3].value)) bounds.push_back(bound(2, -1, region[3]));
+            side(std::move(bounds), region);
+        }
+        return array(std::move(out));
+    }
+    const Num plane = number_of(face.plane);
+    Rect own{low, low, high, high};
+    own[static_cast<std::size_t>(face.axis / 2 + (face.sign < 0 ? 2 : 0))] = plane;
+    side({bound(face.axis, face.sign, plane)}, own);
+    // The horizontal tangent: Z for an X face (tangents Y, Z), X for a Z face (tangents X, Y).
+    const int along = face.axis == 0 ? 2 : 0;
+    const std::size_t at = face.axis == 0 ? 1 : 0;
+    std::vector<std::array<Num, 2>> spans;
+    for (const auto& r : cover) {
+        const Rect rect = rect_of(r);
+        spans.push_back({rect[at], rect[at + 2]});
+    }
+    if (spans.empty()) return array(std::move(out));
+    std::stable_sort(spans.begin(), spans.end(), value_less<2>);
+    std::vector<std::array<Num, 2>> merged{spans.front()};
+    for (const auto& s : spans)
+        if (s[0].value <= merged.back()[1].value)
+            merged.back()[1] = max_of(merged.back()[1], s[1]);
+        else
+            merged.push_back(s);
+    auto between = [&](const Num& lo, const Num& hi) {
+        Rect r{low, low, high, high};
+        r[static_cast<std::size_t>(along / 2)] = lo;
+        r[static_cast<std::size_t>(along / 2 + 2)] = hi;
+        return r;
+    };
+    side({bound(along, -1, merged.front()[0])}, between(low, merged.front()[0]));
+    for (std::size_t i = 0; i + 1 < merged.size(); ++i)
+        if (!thin(merged[i + 1][0].value - merged[i][1].value))
+            side({bound(along, -1, merged[i + 1][0]), bound(along, 1, merged[i][1])}, between(merged[i][1], merged[i + 1][0]));
+    side({bound(along, 1, merged.back()[1])}, between(merged.back()[1], high));
+    return array(std::move(out));
+}
+
 Value free_rectangles(const Value& boxes_value) {
     std::vector<NumBox> boxes;
     for (const auto& b : items(boxes_value)) {
@@ -340,6 +398,7 @@ struct Component {
     Num plane;
     std::vector<std::int64_t> members;  // sorted
     std::vector<Rect> cover, regions;   // regions may be empty
+    std::vector<std::array<bool, 2>> closed;  // a side face's cover rectangles: whether each height edge is closed
 };
 
 std::vector<Component> components_of(const std::vector<NumBox>& boxes, int axis, std::int64_t sign, const Num& clearance,
@@ -349,13 +408,11 @@ std::vector<Component> components_of(const std::vector<NumBox>& boxes, int axis,
     // dicts keyed by plane value, keeping the first key object seen
     std::vector<Num> planes;
     std::vector<std::vector<Fragment>> buckets;
-    std::vector<std::vector<Rect>> faces;
     auto slot = [&](const Num& plane) {
         for (std::size_t k = 0; k < planes.size(); ++k)
             if (planes[k].value == plane.value) return k;
         planes.push_back(plane);
         buckets.emplace_back();
-        faces.emplace_back();
         return planes.size() - 1;
     };
     for (auto i : members) {
@@ -363,7 +420,6 @@ std::vector<Component> components_of(const std::vector<NumBox>& boxes, int axis,
         const Rect rect{box[u], box[v], box[u + 3], box[v + 3]};
         const Num plane = box[sign < 0 ? axis : axis + 3];
         const std::size_t k = slot(plane);
-        faces[k].push_back(rect);
         std::vector<NumBox> pieces{embed(rect)};
         for (const NumBox& other : boxes) {
             const Rect cut{other[u], other[v], other[u + 3], other[v + 3]};
@@ -388,19 +444,34 @@ std::vector<Component> components_of(const std::vector<NumBox>& boxes, int axis,
     std::vector<Component> result;
     for (std::size_t k : order) {
         const Num& plane = planes[k];
-        const std::vector<Rect> inner = erode(cover(faces[k]), shrink);
         for (const auto& [component_cover, contributors] : components(buckets[k])) {
-            std::vector<Rect> overlaps;
-            for (const auto& a : inner)
-                for (const auto& b : component_cover)
-                    if (auto o = overlap(a, b)) overlaps.push_back(*o);
             std::vector<std::int64_t> owners = contributors;
             std::sort(owners.begin(), owners.end());
             Array cover_values;
             for (const auto& r : component_cover) cover_values.push_back(rect_value(r));
             const std::string key = geometry_key(array({integer_value(axis), integer_value(sign), value(plane),
                                                         array(cover_values)}));
-            result.push_back({"surface:" + key, plane, owners, component_cover, cover(overlaps)});
+            // A height edge is open where it is a member's own bottom or top (the player standing on it, or with its
+            // head against it, is not at the face's height) and closed where another block hides the face beyond it.
+            std::vector<std::array<bool, 2>> closed;
+            if (axis != 1) {
+                const std::size_t y = u == 1 ? 0 : 1, h = 1 - y;  // the rectangle's height and horizontal tangents
+                const int along = u == 1 ? v : u;
+                for (const auto& r : component_cover) {
+                    std::array<bool, 2> edge{true, true};
+                    for (auto i : owners) {
+                        const NumBox& b = boxes[i];
+                        if (!(std::max(b[along].value, r[h].value) < std::min(b[along + 3].value, r[h + 2].value)))
+                            continue;
+                        edge[0] = edge[0] && b[1].value != r[y].value;
+                        edge[1] = edge[1] && b[4].value != r[y + 2].value;
+                    }
+                    closed.push_back(edge);
+                }
+            }
+            // Every edge keeps the margin, a neighbour's cut included: a region is where the solver may place the player.
+            result.push_back({"surface:" + key, plane, owners, component_cover, erode(component_cover, shrink),
+                              std::move(closed)});
         }
     }
     return result;
@@ -449,7 +520,7 @@ void SceneGeometry::build_faces() {
                 std::string name;
                 for (const auto& id : ids) name += (name.empty() ? "" : "+") + id;
                 Face face{name + kSides[axis][sign > 0], c.id, axis, sign, value(c.plane), c.members, {},
-                          rect_values(c.cover), rect_values(c.regions)};
+                          rect_values(c.cover), rect_values(c.regions), c.closed};
                 for (auto m : c.members) face.boxes.push_back(solids_.at(static_cast<std::size_t>(m)));
                 std::array<double, 3> low{INFINITY, INFINITY, INFINITY};
                 low[static_cast<std::size_t>(axis)] = c.plane.value;

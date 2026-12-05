@@ -527,6 +527,23 @@ Value rows_value(const Rows& rows) {
     return array(out);
 }
 
+TEST(WalkOffFaceTests, LeaveSetsFollowTheLandingDirection) {
+    // A footprint x 0..1, z 0..1. Beyond +z (overlapping in x, its centre at +x): +z, then toward the landing (+x)
+    // and away (-x); else -z. Diagonal, farther in x: +x and +z, else -x and -z. Overlapping or no landing: the
+    // caller's order.
+    const std::array<double, 4> footprint{0., 0., 1., 1.};
+    const std::vector<LeaveFace> mine{{"Z", -1}, {"X", 1}, {"X", -1}, {"Z", 1}};
+    const LeaveSets ahead = leave_sets(footprint, std::array<double, 4>{.5, 2., 1.5, 3.}, mine);
+    EXPECT_FALSE(ahead.diagonal);
+    EXPECT_EQ((std::vector<std::vector<LeaveFace>>{{{"Z", 1}, {"X", 1}, {"X", -1}}, {{"Z", -1}}}), ahead.sets);
+    const LeaveSets diagonal = leave_sets(footprint, std::array<double, 4>{4., 1.5, 5., 2.5}, mine);
+    EXPECT_TRUE(diagonal.diagonal);
+    EXPECT_EQ((std::vector<std::vector<LeaveFace>>{{{"X", 1}, {"Z", 1}}, {{"X", -1}, {"Z", -1}}}), diagonal.sets);
+    EXPECT_EQ((std::vector<std::vector<LeaveFace>>{mine}), leave_sets(footprint, std::nullopt, mine).sets);
+    EXPECT_EQ((std::vector<std::vector<LeaveFace>>{mine}),
+              leave_sets(footprint, std::array<double, 4>{.2, .2, .8, .8}, mine).sets);
+}
+
 TEST(WalkOffFaceTests, FacesFollowTheLandingDirectionAndSkipBlockedOnes) {
     const Named beyond{{"low", json("[4, -1, 1, 6, 0, 3]")}};
     auto with_blocks = [](Named first, const Named& rest) {
@@ -729,40 +746,92 @@ TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
     }
 }
 
-TEST(BlockTableTests, FarBlockIsExcludedAndAnAdjacentOneKept) {
+// The names of the faces of the given blocks in one direction, or in all six without `axis`.
+std::set<std::string> faces_of_blocks(const SceneGeometry& geometry, const Value& scene, const std::set<std::string>& blocks,
+                                      std::optional<std::pair<int, std::int64_t>> direction = std::nullopt) {
+    std::set<std::string> out;
+    for (const Value& b : items(key(scene, "blocks")))
+        if (blocks.count(as_text(key(b, "id"))))
+            for (int axis = 0; axis < 3; ++axis)
+                for (std::int64_t sign : {-1, 1})
+                    if (!direction || *direction == std::pair<int, std::int64_t>{axis, sign})
+                        for (const Face* f : geometry.faces_of(as_int(key(b, "solidIndex")), axis, sign)) out.insert(f->name);
+    return out;
+}
+
+TEST(FaceTableTests, FarBlockIsExcludedAndAnAdjacentOneKept) {
     const Value scene = box_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 3, 2, 1, 4], [100, 0, 0, 101, 1, 1], [0, 30, 0, 1, 31, 1]]"),
                                   {{"start", integer_value(1)}, {"near", integer_value(1)}, {"far", integer_value(1)},
                                    {"high", integer_value(31)}});
     InteractionGate gate(scene);
     const FaceTable& table = gate.reachable_faces(std::string("start"));
-    EXPECT_EQ((std::set<std::string>{"start", "near"}), table.blocks);
-    EXPECT_EQ((std::set<std::int64_t>{0, 1}), table.solids);
+    EXPECT_EQ(faces_of_blocks(gate.geometry(), scene, {"start", "near"}), table.reach);
+    EXPECT_EQ((std::set<std::string>{"start", "near"}), table.landing);
+    EXPECT_EQ(table.landing, table.stepping);
+    EXPECT_TRUE(table.ceiling.empty());
 }
 
-TEST(BlockTableTests, AFaceTableMeasuresFromEveryBlockOfTheFace) {
+TEST(FaceTableTests, AMergedLaunchFaceMeasuresFromItsWholeRegions) {
+    // A's top merges with B's; `far` is 8.4 from A's box but 1.4 from the merged face.
     const Value scene = box_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 8, 1, 1], [10, 0, 0, 11, 1, 1]]"),
                                   {{"A", integer_value(1)}, {"B", integer_value(1)}, {"far", integer_value(1)}});
-    EXPECT_TRUE(InteractionGate(scene).reachable_faces(std::string("A+B")).blocks.count("far"));
-    EXPECT_EQ((std::set<std::string>{"A", "B"}), InteractionGate(scene).reachable_faces(std::string("A")).blocks);
+    InteractionGate gate(scene);
+    const FaceTable& table = gate.reachable_faces(std::string("A+B"));
+    EXPECT_EQ((std::set<std::string>{"A+B", "far"}), table.landing);
+    EXPECT_EQ(faces_of_blocks(gate.geometry(), scene, {"A", "B", "far"}), table.reach);
 }
 
-TEST(BlockTableTests, Real11ExtendedTableKindsForB5) {
+TEST(FaceTableTests, Real11ExtendedTableKindsForB5) {
+    // Each kind holds the faces of the blocks the block table held: landing, stepping and ceiling their tops and
+    // undersides, reach every face of theirs but the two far Z+ sides, whose covers lie beyond the radius, and the
+    // faces lying wholly above the jump's peak.
     const Value scene = prepare_scene(key(standalone_json("cases/real11/extended-anchors.json"), "request"));
     InteractionGate gate(scene);
+    const SceneGeometry& geometry = gate.geometry();
     const FaceTable& table = gate.reachable_faces(std::string("b5"));
-    std::map<std::string, std::int64_t> solid;
-    for (const Value& b : items(key(scene, "blocks"))) solid[as_text(key(b, "id"))] = as_int(key(b, "solidIndex"));
-    EXPECT_EQ((std::set<std::string>{"b5", "b7", "b11", "b12", "b13a", "b13b", "b18"}), table.landing);
-    std::set<std::string> stepping_only;
-    for (const std::string& n : table.stepping)
-        if (!table.landing.count(n)) stepping_only.insert(n);
-    EXPECT_EQ((std::set<std::string>{"b19"}), stepping_only);
-    std::set<std::int64_t> ceiling;
-    for (const char* n : {"b8", "b9a", "b9b", "b10", "b22"}) ceiling.insert(solid.at(n));
-    EXPECT_EQ(ceiling, table.ceiling_solids);
-    EXPECT_EQ((std::set<std::string>{"b4", "b5", "b6", "b7", "b8", "b9a", "b9b", "b10", "b11", "b12", "b13a", "b13b", "b14",
-                                     "b18", "b19", "b20", "b22"}),
-              table.blocks);
+    const std::pair<int, std::int64_t> top{1, 1}, under{1, -1};
+    EXPECT_EQ(faces_of_blocks(geometry, scene, {"b5", "b7", "b11", "b12", "b13a", "b13b", "b18"}, top), table.landing);
+    EXPECT_EQ(faces_of_blocks(geometry, scene, {"b5", "b7", "b11", "b12", "b13a", "b13b", "b18", "b19"}, top),
+              table.stepping);
+    EXPECT_EQ(faces_of_blocks(geometry, scene, {"b8", "b9a", "b9b", "b10", "b22"}, under), table.ceiling);
+    std::set<std::string> reach = faces_of_blocks(geometry, scene, {"b4", "b5", "b6", "b7", "b8", "b9a", "b9b", "b10", "b11",
+                                                                    "b12", "b13a", "b13b", "b14", "b18", "b19", "b20", "b22"});
+    for (const char* far : {"b14+b15+b17+b18+b19 Z+", "b20 Z+"}) EXPECT_EQ(1u, reach.erase(far)) << far;
+    // A face is in reach by its own lowest point, not its blocks': out of reach above the jump's peak (b5's top 6 plus
+    // the rise, about 7.25) are the tops at 7.5 and higher and the side faces whose lower part other blocks cover
+    // (lowest exposed point 8.2 to 11).
+    for (const char* high : {"b4", "b6", "b8", "b9a", "b9b", "b10", "b14", "b19", "b20", "b22", "b6 Z+", "b8 Z+#2",
+                             "b9a Z+", "b10 Z-", "b14 X+", "b14+b15+b17 Z-"})
+        EXPECT_EQ(1u, reach.erase(high)) << high;
+    EXPECT_EQ(reach, table.reach);
+}
+
+TEST(FaceTableTests, Real11HeightEdgesAndRegionMarginsFollowTheCut) {
+    const Value scene = prepare_scene(key(standalone_json("cases/real11/extended-anchors.json"), "request"));
+    InteractionGate gate(scene);
+    const SceneGeometry& geometry = gate.geometry();
+    auto at = [](const Value& rect, std::size_t i) { return num(items(rect).at(i)).value; };
+    // b22+b6+b7 Z-: b7's strip runs from its own bottom to its own top (open), b6's from b5's top, which hides the face
+    // below it (closed), to its own top, and b22's from its own bottom to its own top.
+    const Face& merged = geometry.face("b22+b6+b7 Z-");
+    ASSERT_EQ(3u, merged.cover.size());
+    EXPECT_EQ((std::vector<std::array<bool, 2>>{{false, false}, {true, false}, {false, false}}), merged.closed);
+    // b14's Z- strip between b13b's top (feet 7) and b10's underside (feet 7.2): both edges hidden by another block.
+    const Face& strip = geometry.face("b14 Z-#2");
+    ASSERT_EQ(1u, strip.cover.size());
+    EXPECT_EQ(7., at(strip.cover[0], 1));
+    EXPECT_EQ((std::vector<std::array<bool, 2>>{{true, true}}), strip.closed);
+    // b18's landing strip between b14 (-x) and b19 (+x): both clipped edges keep the margin inside the cover.
+    const Face& b18 = geometry.block_top("b18");
+    bool found = false;
+    for (const Value& c : b18.cover)
+        for (const Value& r : b18.regions)
+            if (at(c, 0) > 731. && at(c, 2) < 732. && at(r, 0) > 731. && at(r, 2) < 732.) {
+                found = true;
+                EXPECT_EQ(at(c, 0) + kSolverMargin, at(r, 0));
+                EXPECT_EQ(at(c, 2) - kSolverMargin, at(r, 2));
+            }
+    EXPECT_TRUE(found);
 }
 
 using test::context;
@@ -781,7 +850,7 @@ Value described(const std::vector<std::vector<MovementChoice>>& kinds) {  // [[(
     return array(out);
 }
 
-// BlockTableTests.assert_table_keeps_every_choice.
+// Every choice generated without a launch face is also generated with its table; returns the faces outside the tables.
 std::int64_t assert_table_keeps_every_choice(const Value& scene, const std::vector<Program>& roots) {
     std::int64_t removed = 0;
     InteractionGate gate(scene);
@@ -793,8 +862,10 @@ std::int64_t assert_table_keeps_every_choice(const Value& scene, const std::vect
         const Value plain = described(generated(node, gate, std::nullopt));
         const Value tabled = described(generated(node, gate, owner));
         EXPECT_TRUE(json_eq(plain, tabled)) << owner << " " << node.profile.duration;
-        removed += static_cast<std::int64_t>(items(key(scene, "blocks")).size()) -
-                   static_cast<std::int64_t>(gate.reachable_faces(owner).blocks.size());
+        std::int64_t faces = 0;
+        for (int axis = 0; axis < 3; ++axis)
+            for (std::int64_t sign : {-1, 1}) faces += static_cast<std::int64_t>(gate.geometry().faces(axis, sign).size());
+        removed += faces - static_cast<std::int64_t>(gate.reachable_faces(owner).reach.size());
     }
     return removed;
 }
@@ -811,11 +882,11 @@ std::vector<std::string> stepping_fixture_names() {
     return out;
 }
 
-TEST(BlockTableTests, TableKeepsEveryReal11Choice) {
+TEST(FaceTableTests, TableKeepsEveryReal11Choice) {
     for (const auto& [scene, roots] : real11_inputs()) EXPECT_GT(assert_table_keeps_every_choice(scene, roots), 0);
 }
 
-TEST(BlockTableTests, TableKeepsEverySteppingFixtureChoice) {
+TEST(FaceTableTests, TableKeepsEverySteppingFixtureChoice) {
     for (const std::string& name : stepping_fixture_names()) {
         SCOPED_TRACE(name);
         const Value scene = prepare_scene(key(stepping_fixture(name), "request"));
@@ -823,7 +894,7 @@ TEST(BlockTableTests, TableKeepsEverySteppingFixtureChoice) {
     }
 }
 
-TEST(BlockTableTests, TableKeepsEveryChoiceInRandomBoxScenes) {
+TEST(FaceTableTests, TableKeepsEveryChoiceInRandomBoxScenes) {
     test::Random rng(20261118);
     std::int64_t removed = 0;
     for (int index = 0; index < 20; ++index) {

@@ -1,5 +1,5 @@
-// The contact-branch repair loop of one node solve, with its resume context and branch keys, the scene geometry
-// check and the contact conflicts.
+// The contact-branch repair loop of one node solve: a depth-first tree over the faces its branches hit.
+// With its resume context, reserves and branch keys, the scene geometry check and the contact conflicts.
 #pragma once
 
 #include <cstdint>
@@ -34,12 +34,19 @@ struct RepairOptions {
 };
 
 // solve_contact_branches(route, profile, checks, compiler, ...). `initial_variants` (may be null) is the caller's
-// generator; the loop may replace it with conflict-driven successors, which it owns.
+// root generator; each hit point the loop expands runs a child of it (or, without one, a generator rebuilt from the
+// clipped plan).
 Value solve_contact_branches(const Value& route, const Value& profile, const Value& checks, const SolveHooks& hooks,
                              const RepairOptions& options, ConstraintVariants* initial_variants);
 
 // A decision check's held alternatives, best first. `incumbent` may be null.
 Array node_alternatives(const Array& accepted, const Value& incumbent, const Value& objective);
+
+// Whether a finished repair state reserved hit points: branches that hit a face and were never expanded.
+bool holds_reserves(const Value& repair_state);
+// The repair state with its reserves released, for a holder once everything they wait on died: its clean points
+// are cleared, so resuming it expands the best reserves.
+Value released_reserves(const Value& repair_state);
 
 // The key of a contact branch.
 std::string branch_key(const Array& rows, const Array& passages, const Array& hits);

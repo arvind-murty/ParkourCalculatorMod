@@ -446,6 +446,7 @@ Value solve(const Value& scene, const Program& program, const SolveHooks& compil
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = key(scene, "collisionScene");
+    options.solid_blocks = test::solid_blocks(scene);
     const Array checks = floor_checks(scene, fields(profile), nullptr);
     return solve_contact_branches(key(compiled, "route"), profile, array(checks), compiler, options, nullptr);
 }

@@ -297,6 +297,10 @@ Value AnchorScene::program_objective(const Program& program, const Value& guides
                               at(fields(scene_), "objective"));
 }
 
+Value AnchorScene::program_target(const Program& program, const Value& guides, const std::vector<std::string>& anchors) const {
+    return decision_target(guides, audit(program, anchors).reached, decision_point(program, guides));
+}
+
 Value classify(const Value& guides_value, std::int64_t span, const Value& point_value) {
     const Object& guides = fields(guides_value);
     const Array& point = items(point_value);
@@ -351,8 +355,7 @@ Value toward(double dx, double dz, const Value& fallback) {
 
 }  // namespace
 
-// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
-Value decision_objective(const Value& guides_value, std::int64_t reached, const Value& point_value, const Value& fallback) {
+Value decision_target(const Value& guides_value, std::int64_t reached, const Value& point_value) {
     const Object& guides = fields(guides_value);
     const Array& point = items(point_value);
     const double px = num(point[0]).value, pz = num(point[2]).value;
@@ -372,9 +375,15 @@ Value decision_objective(const Value& guides_value, std::int64_t reached, const 
             }
     }
     const Array& points = items(at(guides, "points"));
-    if (i >= static_cast<std::int64_t>(points.size())) return fallback;
-    const Array& target = items(points[i]);
-    return toward(num(target[0]).value - px, num(target[2]).value - pz, fallback);
+    return i < static_cast<std::int64_t>(points.size()) ? points[static_cast<std::size_t>(i)] : Value{nullptr};
+}
+
+// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
+Value decision_objective(const Value& guides, std::int64_t reached, const Value& point_value, const Value& fallback) {
+    const Value target_value = decision_target(guides, reached, point_value);
+    if (is_null(target_value)) return fallback;
+    const Array &point = items(point_value), &target = items(target_value);
+    return toward(num(target[0]).value - num(point[0]).value, num(target[2]).value - num(point[2]).value, fallback);
 }
 
 Value onward_objective(const Value& guides, std::int64_t span, const Value& fallback) {
@@ -596,11 +605,6 @@ Value encounter_groups(const std::vector<std::string>& names, InteractionGate& g
     std::vector<std::int64_t> indices(geometry.boxes().size());
     for (std::size_t i = 0; i < indices.size(); ++i) indices[i] = static_cast<std::int64_t>(i);
     const auto table = [&](const std::string& face) -> const FaceTable& { return gate.reachable_faces(face); };
-    // A face is in a table's kind when one of its member blocks is (the tables list blocks).
-    const auto listed = [&](const std::set<std::string>& kind, const Face& f) {
-        return std::any_of(f.members.begin(), f.members.end(),
-                           [&](std::int64_t m) { return kind.count(geometry.block_id(m)) > 0; });
-    };
     const auto face_of = [&](const std::string& name) -> const Face& { return geometry.face(name); };
     // The faces, of any direction, holding a solid that touches one of `name`'s member solids.
     const auto neighbours = [&](const std::string& name) {
@@ -622,7 +626,7 @@ Value encounter_groups(const std::vector<std::string>& names, InteractionGate& g
             for (const auto& m : members)
                 for (const auto& c : neighbours(m))
                     if (!members.count(c) && std::any_of(landings.begin(), landings.end(), [&](const std::string& l) {
-                            return listed(table(l).blocks, face_of(c));
+                            return table(l).reach.count(c) > 0;
                         }))
                         frontier.insert(c);
             if (frontier.empty()) break;
@@ -632,7 +636,7 @@ Value encounter_groups(const std::vector<std::string>& names, InteractionGate& g
                 for (const auto& c : members)
                     if (!landings.count(c) && face_of(c).axis == 1 && face_of(c).sign > 0 &&
                         std::any_of(landings.begin(), landings.end(),
-                                    [&](const std::string& l) { return listed(table(l).landing, face_of(c)); }))
+                                    [&](const std::string& l) { return table(l).landing.count(c) > 0; }))
                         added.insert(c);
                 landings.insert(added.begin(), added.end());
                 grown = !added.empty();

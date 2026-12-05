@@ -9,6 +9,8 @@
 
 namespace pkc {
 
+inline constexpr double kRowWidening = 1e-7;  // how far a state box tightened by a row sits outside that row
+
 // The envelopes of `problem`, without a `model` entry (callers that need it attach the problem themselves).
 Value reachable_envelopes(const Value& problem, const Value& y, std::optional<std::int64_t> parent_ticks);
 

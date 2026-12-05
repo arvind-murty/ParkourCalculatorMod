@@ -488,19 +488,23 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
     inputs.route = json(R"({"passageCaps": {"horizontal": 2, "vertical": 2, "total": 3}})");
     inputs.profile = json(R"({"duration": 4, "position": [1.0, 1.0, 1.0, 1.0, 1.0]})");
     inputs.geometry = json(R"({"solids": [[0.0, 0.0, -0.2, 1.0, 5.0, 0.2]]})");
+    inputs.owners = json(R"(["w0"])");
     inputs.envelopes = envelopes(json(R"({"ticks": 4, "position": [-2.0, 0.0], "velocity": [1.0, 0.0],
                                           "magnitude": [0.3, 0.3, 0.3, 0.3], "friction": [0.9, 0.9, 0.9, 0.9],
                                           "walls": []})"),
                                  json("[1.0, 1.0, 1.0, 1.0, 1.0]"));
     inputs.scope = json(R"({"through": 4, "solidIndices": [0]})");
-    ConstraintVariants source(inputs, std::nullopt, kNull);
+    inputs.refine = true;
+    // The player runs from x = -2 into the wall's X- face.
+    const Obstacles hit{{0, "w0 X-"}};
+    ConstraintVariants source(inputs, hit, kNull);
     const std::optional<Value> first = source.next();
     ASSERT_TRUE(first.has_value());
     const Value saved = loads(dumps(source.state(), false, false));
     const std::vector<Value> expected = take(source, 6);
     VariantInputs restored_inputs = inputs;
     restored_inputs.reference = array(Array(5, json("[99.0, 99.0]")));
-    ConstraintVariants restored(restored_inputs, std::nullopt, saved);
+    ConstraintVariants restored(restored_inputs, hit, saved);
     const std::vector<Value> actual = take(restored, 6);
     EXPECT_TRUE(json_eq(array(Array(expected.begin(), expected.end())), array(Array(actual.begin(), actual.end()))));
     EXPECT_FALSE(actual.empty());

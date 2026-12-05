@@ -20,7 +20,7 @@ whenever it has casadi; without it they fail rather than skip.
 | Cells and route regions | `spatial/cells_test.cpp`, `spatial/regions_test.cpp` |
 | Schedule composition/full original state | `movement/ladder/transfers_test.cpp`, `movement/units_test.cpp`, `movement/unit_generation_test.cpp` and `movement/normal_test.cpp`, `scene/static_collision_test.cpp` |
 | Reachability/scope/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` |
-| Inner/terminal repair continuation | `search/repair_test.cpp` |
+| Inner/terminal repair continuation, the repair tree (`RepairTreeTests`) | `search/repair_test.cpp`; its reserve holders in `search/dfs_test.cpp` |
 | Landings/run-off/normal obstacles | `constraints/contacts_test.cpp`, `scene/route_test.cpp`, `scene/normalize_test.cpp` |
 | Stepping, ceilings, combinations | `movement/cases_test.cpp`, `movement/generation_test.cpp`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` |
 | Full acceptance | `search/ordered_route_test.cpp` |

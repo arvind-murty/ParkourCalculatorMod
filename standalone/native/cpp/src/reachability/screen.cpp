@@ -64,9 +64,9 @@ Value condition_envelopes(const Value& envelopes_value, const Array& extra_rows,
             const double rhs = bound(at(row, "rhs"));
             // max/min keep the first argument on ties.
             if (cmp == "GE" || cmp == "EQ")
-                if (rhs - 1e-7 > bound(lo)) lo = real(rhs - 1e-7);
+                if (rhs - kRowWidening > bound(lo)) lo = real(rhs - kRowWidening);
             if (cmp == "LE" || cmp == "EQ")
-                if (rhs + 1e-7 < bound(hi)) hi = real(rhs + 1e-7);
+                if (rhs + kRowWidening < bound(hi)) hi = real(rhs + kRowWidening);
             put(state, mode, array({lo, hi}));
             states[t] = object(std::move(state));
         }

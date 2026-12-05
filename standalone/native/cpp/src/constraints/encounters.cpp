@@ -1,9 +1,9 @@
-// Lazy phase covers for one obstacle-cluster encounter in a selected landing segment.
+// The avoidance options for one face a solve hit, in a selected landing segment: stay back (the face's side on every
+// tick phase) or go past one edge (the face's side up to a switch, the edge's side on one tick phase, then free).
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
-#include <numeric>
 #include <set>
 #include <string>
 #include <tuple>
@@ -12,6 +12,7 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/avoidance.hpp"
+#include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
 #include "../value_ops.hpp"
 #include "variant_state.hpp"
@@ -46,12 +47,6 @@ Value ints(const std::vector<std::int64_t>& values) {
     return array(std::move(out));
 }
 
-std::vector<std::int64_t> int_list(const Value& v) {
-    std::vector<std::int64_t> out;
-    for (const auto& x : items(v)) out.push_back(i64(x));
-    return out;
-}
-
 using Region = std::array<double, 4>;
 
 Region region(const Object& side) {
@@ -61,12 +56,11 @@ Region region(const Object& side) {
     return out;
 }
 
-bool nested(const Region& a, const Region& b) {
-    auto contains = [](const Region& outer, const Region& inner) {
-        return outer[0] <= inner[0] && outer[1] <= inner[1] && inner[2] <= outer[2] && inner[3] <= outer[3];
-    };
-    return contains(a, b) || contains(b, a);
+bool region_within(const Region& outer, const Region& inner) {
+    return outer[0] <= inner[0] && outer[1] <= inner[1] && inner[2] <= outer[2] && inner[3] <= outer[3];
 }
+
+bool nested(const Region& a, const Region& b) { return region_within(a, b) || region_within(b, a); }
 
 bool intersects(const Region& a, const Region& b) {
     for (int i : {0, 1})
@@ -109,74 +103,170 @@ bool reaches(const Object& side, const Object& bounds) {
     return true;
 }
 
-// side_object for a native SceneGeometry.sides row [bounds, owners, region].
+// side_object for a face_sides row [bounds, region].
 Object side_object(const Value& side) {
     const Array& row = items(side);
-    const Array &bounds = items(row[0]), &owners = items(row[1]), &region_values = items(row[2]);
+    const Array &bounds = items(row[0]), &region_values = items(row[1]);
     Array key, bound_values;
     std::set<std::string> axes;
-    std::set<std::int64_t> all;
-    for (std::size_t i = 0; i < bounds.size(); ++i) {
-        const Array& b = items(bounds[i]);
+    for (const auto& b_value : bounds) {
+        const Array& b = items(b_value);
         key.push_back(array({b[0], b[1], b[2]}));
-        bound_values.push_back(object({{"axis", b[0]}, {"direction", b[1]}, {"plane", b[2]}, {"owners", owners[i]}}));
+        bound_values.push_back(object({{"axis", b[0]}, {"direction", b[1]}, {"plane", b[2]}}));
         axes.insert(as_text(b[0]));
-        for (const auto& o : items(owners[i])) all.insert(i64(o));
     }
     Array region_out;
     for (const auto& v : region_values) region_out.push_back(std::isinf(d(v)) ? Value{nullptr} : v);
     const bool single = bounds.size() == 1;
     return {{"key", array(std::move(key))},
             {"bounds", array(bound_values)},
-            {"owners", ints(std::vector<std::int64_t>(all.begin(), all.end()))},
             {"region", array(std::move(region_out))},
             {"axis", text(axes.size() == 1 ? *axes.begin() : "XZ")},
             {"direction", single ? at(fields(bound_values[0]), "direction") : integer_value(0)},
             {"plane", single ? at(fields(bound_values[0]), "plane") : Value{nullptr}}};
 }
 
-struct Cluster {
-    std::vector<std::int64_t> members;
-    std::vector<NumBox> boxes;
+// One cover rectangle of the hit face in world axes: its player-space height [y0, y1] and its horizontal extent
+// [x0, z0, x1, z1] (a side face's is the line along its plane).
+struct Piece {
+    Value rect;  // the cover rectangle as the face table holds it
+    Num y0, y1;
+    NumBox box;                         // the piece as a flat player-space box at the face's plane
+    std::array<bool, 2> closed{};       // a side face's: whether its lower and upper height edges are closed
 };
 
-Cluster cluster_of(const SceneGeometry& geometry, std::int64_t id, const Value& basis) {
-    for (auto& members : geometry.cluster_groups(int_list(basis))) {
-        if (members.front() != id) continue;
-        Cluster cluster{members, {}};
-        for (auto m : members) cluster.boxes.push_back(geometry.boxes().at(m));
-        return cluster;
+std::vector<Piece> pieces_of(const Face& face) {
+    const Num plane = any_num(face.plane);
+    std::vector<Piece> out;
+    for (std::size_t k = 0; k < face.cover.size(); ++k) {
+        const Value& r_value = face.cover[k];
+        const Array& r = items(r_value);
+        const Num u0 = any_num(r[0]), v0 = any_num(r[1]), u1 = any_num(r[2]), v1 = any_num(r[3]);
+        if (face.axis == 0) out.push_back({r_value, u0, u1, {plane, u0, v0, plane, u1, v1}, face.closed.at(k)});  // Y, Z
+        else if (face.axis == 1) out.push_back({r_value, plane, plane, {u0, plane, v0, u1, plane, v1}});  // X, Z
+        else out.push_back({r_value, v0, v1, {u0, v0, plane, u1, v1, plane}, face.closed.at(k)});  // tangents X, Y
     }
-    fail("Unknown cluster " + std::to_string(id));
-}
-
-std::vector<std::int64_t> active(const Cluster& cluster, double y_lo, double y_hi) {
-    std::vector<std::int64_t> out;
-    for (std::size_t k = 0; k < cluster.boxes.size(); ++k)
-        if (cluster.boxes[k][1].value < y_hi && y_lo < cluster.boxes[k][4].value) out.push_back(k);
     return out;
 }
 
-Object vertical_side(const Cluster& cluster, double y_lo) {
-    std::optional<Num> below;
-    for (const auto& b : cluster.boxes)
-        if (b[4].value <= y_lo) below = below ? num_max(*below, b[4]) : b[4];
-    std::int64_t direction = 1;
-    Num plane;
-    if (below) {
-        plane = *below;
-    } else {
-        direction = -1;
-        plane = cluster.boxes.front()[1];
-        for (const auto& b : cluster.boxes) plane = num_min(plane, b[1]);
+// Whether feet in [y_lo, y_hi] are at a side piece's height: a closed edge counts (where another block hides the face,
+// feet exactly at the edge are at its height: a player on b5 moving into b6 above it), an open one does not (feet on
+// a block's top are not at its sides' height).
+bool at_height(const Piece& p, double y_lo, double y_hi) {
+    return (p.closed[0] ? p.y0.value <= y_hi : p.y0.value < y_hi) && (p.closed[1] ? y_lo <= p.y1.value : y_lo < p.y1.value);
+}
+
+// The pieces at the player's height during a move with feet in [y_lo, y_hi]: a side face's pieces whose height overlaps
+// it (at_height); a top or underside's only during a Y move that crosses its plane (no other move crosses a horizontal
+// face).
+std::vector<std::size_t> active(const Face& face, const std::vector<Piece>& pieces, const char* phase, double y_lo,
+                                double y_hi) {
+    std::vector<std::size_t> out;
+    for (std::size_t k = 0; k < pieces.size(); ++k)
+        if (face.axis == 1 ? std::string(phase) == "Y" && y_lo < pieces[k].y0.value && pieces[k].y0.value < y_hi
+                           : at_height(pieces[k], y_lo, y_hi))
+            out.push_back(k);
+    return out;
+}
+
+// The horizontal direction [x, z] an objective maximizes, as the disk relaxation's cost reads it.
+std::array<double, 2> objective_direction(const Object& objective) {
+    const double sense = as_text(at(objective, "sense")) == "MAX" ? 1. : -1.;
+    const Value& custom = get_or_null(objective, "customYaw");
+    if (!is_null(custom)) {
+        const double angle = d(custom) * M_PI / 180.;
+        return {-std::sin(angle) * sense, std::cos(angle) * sense};
     }
+    return as_text(at(objective, "axis")) == "X" ? std::array<double, 2>{sense, 0.} : std::array<double, 2>{0., sense};
+}
+
+// The item's stay-back region, the outward half-plane of its face as a side region [x0, z0, x1, z1] (null
+// unbounded), and the favoured half: stay back only when the guide point (else the objective direction) lies on the
+// face's outward side, else go past. A face across Y (a top or underside) has no stay back.
+std::pair<Value, std::string> stay_back(const Face& face, const VariantInputs& inputs) {
+    if (face.axis == 1) return {Value{nullptr}, "go_past"};
+    const double plane = d(face.plane);
+    bool back = false;
+    if (!is_null(inputs.guide_point))
+        back = face.sign * (d(items(inputs.guide_point).at(static_cast<std::size_t>(face.axis))) - plane) >= 0;
+    else if (!is_null(inputs.objective))
+        back = face.sign * objective_direction(fields(inputs.objective))[face.axis / 2] >= 0;
+    const bool past = !back;
+    Array region{kNull, kNull, kNull, kNull};
+    region[static_cast<std::size_t>(face.axis / 2 + (face.sign < 0 ? 2 : 0))] = face.plane;
+    return {array(std::move(region)), past ? "go_past" : "stay_back"};
+}
+
+// The side above (direction 1) or below (-1) a feet height: it constrains nothing horizontally.
+Object y_side(const Num& plane, std::int64_t direction) {
     return {{"key", array({array({text("Y"), integer_value(direction), value(plane)})})},
             {"bounds", array({})},
-            {"owners", array({})},
             {"region", array({kNull, kNull, kNull, kNull})},
             {"axis", text("Y")},
             {"direction", integer_value(direction)},
             {"plane", value(plane)}};
+}
+
+// Above the face's highest piece the player is below its feet, else below its lowest.
+Object vertical_side(const std::vector<Piece>& pieces, double y_lo) {
+    std::optional<Num> below;
+    for (const auto& p : pieces)
+        if (p.y1.value <= y_lo) below = below ? num_max(*below, p.y1) : p.y1;
+    if (below) return y_side(*below, 1);
+    Num plane = pieces.front().y0;
+    for (const auto& p : pieces) plane = num_min(plane, p.y0);
+    return y_side(plane, -1);
+}
+
+// The hit part of a side face: the pieces holding the hit's horizontal coordinate, joined along y into the run that
+// holds the hit height, as one piece spanning that run (its edges' flags are the run's ends'). Null when no piece
+// holds the hit (a hit position outside the cover).
+std::optional<Piece> hit_part(const Face& face, const std::vector<Piece>& pieces, const std::array<double, 3>& hit) {
+    const std::size_t h0 = face.axis == 0 ? 2 : 0;  // the piece box's horizontal tangent: Z for an X face, X for a Z face
+    const double u = hit[h0], y = hit[1];
+    std::vector<const Piece*> column;
+    for (const auto& p : pieces)
+        if (p.box[h0].value <= u && u <= p.box[h0 + 3].value) column.push_back(&p);
+    std::optional<Piece> run;
+    for (bool grew = true; grew;) {
+        grew = false;
+        for (const Piece* p : column) {
+            const bool joins = run ? p->y0.value <= run->y1.value && run->y0.value <= p->y1.value
+                                   : p->y0.value <= y && y <= p->y1.value;
+            if (!joins || (run && run->y0.value <= p->y0.value && p->y1.value <= run->y1.value)) continue;
+            if (!run) {
+                run = *p;
+            } else {
+                if (p->y0.value < run->y0.value) run->y0 = p->y0, run->closed[0] = p->closed[0];
+                if (p->y1.value > run->y1.value) run->y1 = p->y1, run->closed[1] = p->closed[1];
+            }
+            grew = true;
+        }
+    }
+    return run;
+}
+
+// The landing ending a stretch against a side face's plane: "before" when all its regions lie in front of the face,
+// "beyond" when all lie behind it, else (straddling, or no landing ends the stretch) "ambiguous".
+std::string landing_side(const Object& profile, const Face& face, std::int64_t landing) {
+    const Value* events = get(profile, "contactEvents");
+    if (!events) return "ambiguous";
+    const double plane = d(face.plane);
+    const std::size_t lo = face.axis == 0 ? 0 : 1;  // a region [x0, z0, x1, z1]'s bounds on the face's axis
+    for (const auto& e_value : items(*events)) {
+        const Object& e = fields(e_value);
+        if (!json_equal(get_or_null(e, "role"), text("landing")) || i64(at(e, "offset")) != landing || !get(e, "regions"))
+            continue;
+        bool before = true, beyond = true;
+        for (const auto& r_value : items(at(e, "regions"))) {
+            const Array& r = items(r_value);
+            const double r0 = d(r[lo]), r1 = d(r[lo + 2]);
+            before = before && (face.sign < 0 ? r1 <= plane : r0 >= plane);
+            beyond = beyond && (face.sign < 0 ? r0 >= plane : r1 <= plane);
+        }
+        return before ? "before" : beyond ? "beyond" : "ambiguous";
+    }
+    return "ambiguous";
 }
 
 // The finite contact region precedes that input's horizontal movement: entry/exit geometry, never a new position
@@ -209,35 +299,29 @@ Value support_region(const Object& profile, const Value& envelopes, std::int64_t
     return items(at(fields(envelopes), "states")).at(tick);
 }
 
+// Whether the player can reach a piece of the face during a move: its plane inside the piece (closed bounds).
 Value region_query(std::int64_t tick, const char* phase, const NumBox& box) {
     Array bounds;
     for (const auto& v : box) bounds.push_back(value(v));
     return object({{"alternatives", array({object({{"regions", array({object({{"tick", integer_value(tick)},
                                                                                {"phase", text(phase)},
                                                                                {"bounds", array(std::move(bounds))},
-                                                                               {"interior", boolean(true)}})})}})})}});
+                                                                               {"interior", boolean(false)}})})}})})}});
 }
 
 bool ruled_out(const Value& proof) { return is_truthy(at(fields(proof), "ruledOut")); }
 
-Value describe(const Object& item, const Array& spans);
-
-// One encounter follows a simple side walk, with its entry allowed as exit.
-std::optional<std::vector<std::int64_t>> continuation(const Object& item, const std::vector<std::int64_t>& history,
-                                                      std::int64_t face) {
-    if (history.empty()) return std::vector<std::int64_t>{face};
-    if (same(item, history.back(), face)) {
-        auto out = history;
-        out.back() = face;
-        return out;
+// The existing priority of a row set: the hitting solve's squared violation of each row, summed.
+double violation(const ConstraintVariants& owner, const Array& rows, const Value& envelopes) {
+    double total = 0.;
+    for (const auto& r : rows) {
+        const Object& row = fields(r);
+        const double sign = as_text(at(row, "cmp")) == "GE" ? 1 : -1;
+        const double gap =
+            sign * (d(at(row, "rhs")) - owner.coordinate(as_text(at(row, "mode")), i64(at(row, "t1")), envelopes).value);
+        total += std::max(0., gap) * std::max(0., gap);
     }
-    if (history.size() > 1 && same(item, history.back(), history.front())) return std::nullopt;
-    if (std::any_of(history.begin(), history.end(), [&](std::int64_t f) { return same(item, f, face); })) {
-        if (!same(item, face, history.front())) return std::nullopt;
-    }
-    auto out = history;
-    out.push_back(face);
-    return out;
+    return total;
 }
 
 }  // namespace
@@ -321,7 +405,8 @@ bool rows_entailed(const Value& envelopes, const Array& selected, const Array& r
         const auto [lo, hi] = lookup(i64(at(row, "t1")), as_text(at(row, "mode")));
         const double rhs = d(at(row, "rhs"));
         const std::string& cmp = as_text(at(row, "cmp"));
-        if ((cmp == "GE" && lo < rhs) || (cmp == "LE" && hi > rhs)) return false;
+        // A range bound taken from a row sits kRowWidening outside it: within twice that, the row is implied.
+        if ((cmp == "GE" && lo < rhs - 2 * kRowWidening) || (cmp == "LE" && hi > rhs + 2 * kRowWidening)) return false;
     }
     return true;
 }
@@ -330,38 +415,27 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
     // Prepared atomically: a raised check leaves the unprocessed item resumable.
     const Object& item = fields(item_value);
     if (get(item, "phases")) return item_value;
-    const SceneGeometry& geometry = owner.geometry();
-    const Cluster cluster = cluster_of(geometry, i64(at(item, "clusterId")), at(item, "basis"));
+    const std::string& name = as_text(items(at(item, "faces")).at(0));
+    const Face& face = owner.geometry().face(name);
+    const std::vector<Piece> pieces = pieces_of(face);
     const Object& profile = owner.profile();
     std::vector<Object> sides;
     Array phases, vertical_clear, covered, uncertain_at, excluded_faces;
 
     auto index = [&](Object side) -> std::int64_t {
-        const Value& key = at(side, "key");
-        for (std::size_t i = 0; i < sides.size(); ++i) {
-            if (!json_equal(at(sides[i], "key"), key)) continue;
-            Object& known = sides[i];
-            auto merged = [](const Value& a, const Value& b) {
-                std::set<std::int64_t> all;
-                for (const auto& v : items(a)) all.insert(i64(v));
-                for (const auto& v : items(b)) all.insert(i64(v));
-                return ints(std::vector<std::int64_t>(all.begin(), all.end()));
-            };
-            put(known, "owners", merged(at(known, "owners"), at(side, "owners")));
-            Array bounds = items(at(known, "bounds"));
-            const Array& other = items(at(side, "bounds"));
-            for (std::size_t b = 0; b < std::min(bounds.size(), other.size()); ++b)
-                bounds[b] = object(with(fields(bounds[b]), "owners",
-                                        merged(at(fields(bounds[b]), "owners"), at(fields(other[b]), "owners"))));
-            put(known, "bounds", array(std::move(bounds)));
-            return static_cast<std::int64_t>(i);
-        }
+        for (std::size_t i = 0; i < sides.size(); ++i)
+            if (json_equal(at(sides[i], "key"), at(side, "key"))) return static_cast<std::int64_t>(i);
         sides.push_back(std::move(side));
         return static_cast<std::int64_t>(sides.size()) - 1;
     };
-    auto sides_of = [&](const std::vector<std::int64_t>& subset) {
+    auto cover_of = [&](const std::vector<std::size_t>& subset) {
+        Array cover;
+        for (auto k : subset) cover.push_back(pieces[k].rect);
+        return cover;
+    };
+    auto sides_of = [&](const Array& cover) {
         std::vector<std::int64_t> out;
-        const Value found = geometry.sides(cluster.members, subset);
+        const Value found = face_sides(face, cover);
         for (const auto& s : items(found)) out.push_back(index(side_object(s)));
         return out;
     };
@@ -369,10 +443,10 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
         const Value bounds_value = support_region(profile, envelopes, tick);
         const Object& bounds = fields(bounds_value);
         const auto [y_lo, y_hi] = range_of(bounds, "Y");
-        const auto members = active(cluster, y_lo, y_hi);
-        if (members.empty()) return std::vector<std::int64_t>{index(vertical_side(cluster, y_lo))};
+        const auto at_height = active(face, pieces, "Y", y_lo, y_hi);
+        if (at_height.empty()) return std::vector<std::int64_t>{index(vertical_side(pieces, y_lo))};
         std::vector<std::int64_t> out;
-        for (auto i : sides_of(members))
+        for (auto i : sides_of(cover_of(at_height)))
             if (reaches(sides[i], bounds)) out.push_back(i);
         return out;
     };
@@ -389,34 +463,79 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
             if (const Value* contacts = get(fields(*vertical), "contacts"))
                 for (const auto& c : items(*contacts))
                     if (is_truthy(get_or_null(fields(c), "case"))) uncertain.insert(i64(at(fields(c), "state")) - 1);
+    // The switch window, where corners and over/under may sit (a side face): the hit's stretch when the landing ending
+    // it lies beyond the face; the next stretch, from the first position after the landing, when it lies before the
+    // face; else the generator's whole horizon. Corners start at `start` and climb both ways, or forward only.
+    const std::int64_t begin = i64(at(item, "begin")), end = i64(at(item, "end")), hit = i64(at(item, "hitTick"));
+    std::int64_t lo = begin, hi = end - 1, start = hit;
+    bool forward = false;
+    const int along = face.axis == 0 ? 1 : 2;  // the move crossing a side face, as a phase index
+    if (face.axis != 1) {
+        const std::string side = landing_side(profile, face, end - 1);
+        if (side == "before") {
+            start = face.axis == 2 ? end - 1 : end;  // x(L + 1) for a z-facing face; x and z at L + 1 for an x-facing
+            forward = true;
+            lo = start;
+            hi = start - 1;  // empty unless the next stretch is within the horizon
+            for (const auto& [b, e] : landing_segments(profile, owner.through()))
+                if (b == end) hi = e - 1;
+        } else if (side == "ambiguous") {
+            lo = owner.inputs().settled;
+            hi = owner.through() - 1;
+        }
+    }
+    const Array& hit_value = items(at(item, "hitPosition"));
+    const std::optional<Piece> part =
+        face.axis == 1 ? std::nullopt : hit_part(face, pieces, {d(hit_value[0]), d(hit_value[1]), d(hit_value[2])});
     std::set<std::int64_t> required_x, required_z;
     const Array& envelope_phases = items(at(fields(envelopes), "phases"));
-    for (std::int64_t tick = i64(at(item, "begin")); tick < i64(at(item, "end")); ++tick) {
+    for (std::int64_t tick = std::min(begin, lo); tick <= std::max(end - 1, hi); ++tick) {
+        const bool extra = tick < begin || tick >= end;  // a window move outside the stretch: for corners only
         for (int p = 0; p < 3; ++p) {
             const std::string phase = kPhases[p];
+            if (face.axis == 1 && p != 0) continue;  // only a Y move crosses a top or underside
+            if (extra && (p != along || tick < lo || tick > hi)) continue;
             owner.check();
             owner.metric("phaseChecks");
             const std::int64_t at_phase = 3 * tick + p;
             const Object& bounds = fields(at(fields(envelope_phases.at(tick)), phase));
             const auto [y_lo, y_hi] = range_of(bounds, "Y");
-            const auto members = active(cluster, y_lo, y_hi);
-            if (members.empty()) {
-                const std::int64_t vertical = index(vertical_side(cluster, y_lo));
+            const auto at_height = active(face, pieces, kPhases[p], y_lo, y_hi);
+            if (at_height.empty() && extra) continue;
+            if (at_height.empty()) {
+                const std::int64_t vertical = index(vertical_side(pieces, y_lo));
                 vertical_clear.push_back(array({integer_value(at_phase), integer_value(vertical)}));
                 covered.push_back(array({integer_value(at_phase), ints({vertical})}));
                 owner.metric("excludedPhases");
                 continue;
             }
-            // Members the envelope rules out at this phase cannot be touched then; the sides are built around the rest.
+            // The part of each piece the player can reach during this move: the piece clipped to the move's horizontal
+            // reach, then proved reachable by the envelope. The sides are built around those parts only.
+            std::vector<Piece> reachable;
             Array queries;
-            for (auto k : members) queries.push_back(region_query(tick, kPhases[p], cluster.boxes[k]));
+            for (auto k : at_height) {
+                Piece part = pieces[k];
+                const auto [x_lo, x_hi] = range_of(bounds, "X");
+                const auto [z_lo, z_hi] = range_of(bounds, "Z");
+                part.box[0] = num_max(part.box[0], flt(x_lo));
+                part.box[3] = num_min(part.box[3], flt(x_hi));
+                part.box[2] = num_max(part.box[2], flt(z_lo));
+                part.box[5] = num_min(part.box[5], flt(z_hi));
+                if (part.box[0].value > part.box[3].value || part.box[2].value > part.box[5].value) continue;
+                const NumBox& b = part.box;
+                part.rect = face.axis == 0   ? array({value(b[1]), value(b[2]), value(b[4]), value(b[5])})
+                            : face.axis == 1 ? array({value(b[0]), value(b[2]), value(b[3]), value(b[5])})
+                                             : array({value(b[0]), value(b[1]), value(b[3]), value(b[4])});
+                queries.push_back(region_query(tick, kPhases[p], part.box));
+                reachable.push_back(std::move(part));
+            }
             const Value checks = interaction_reachability_many(envelopes, array(std::move(queries)));
-            std::vector<std::int64_t> reachable;
-            for (std::size_t n = 0; n < members.size(); ++n)
-                if (!ruled_out(items(checks)[n])) reachable.push_back(members[n]);
+            for (std::size_t n = reachable.size(); n-- > 0;)
+                if (ruled_out(items(checks)[n])) reachable.erase(reachable.begin() + static_cast<std::ptrdiff_t>(n));
+            if (reachable.empty() && extra) continue;
             if (reachable.empty()) {
                 std::vector<std::int64_t> certain;
-                for (auto i : sides_of(members))
+                for (auto i : sides_of(cover_of(at_height)))
                     if (satisfied(sides[i], bounds)) certain.push_back(i);
                 covered.push_back(array({integer_value(at_phase), ints(certain)}));
                 owner.metric("excludedPhases");
@@ -425,18 +544,21 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
             if (uncertain.count(tick)) {
                 // Named cases have extra internal probes that neither realized endpoints nor sweep rows specify:
                 // keep the unknown for the named-case scene replay to judge.
+                if (extra) continue;
                 uncertain_at.push_back(integer_value(at_phase));
                 owner.metric("uncertainPhases");
                 continue;
             }
             const auto states_x = phase_states(tick, phase, "X"), states_z = phase_states(tick, phase, "Z");
             std::vector<std::pair<std::int64_t, Array>> faces;
-            for (auto i : sides_of(reachable)) {
+            Array reachable_cover;
+            for (const auto& part : reachable) reachable_cover.push_back(part.rect);
+            for (auto i : sides_of(reachable_cover)) {
                 Array rows;
                 for (const auto& b : items(at(sides[i], "bounds"))) {
                     const Object& bound = fields(b);
                     for (auto t : as_text(at(bound, "axis")) == "X" ? states_x : states_z)
-                        rows.push_back(owner.face_row(bound, t));
+                        rows.push_back(owner.face_row(bound, t, name));
                 }
                 faces.emplace_back(i, std::move(rows));
             }
@@ -444,46 +566,59 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
             for (const auto& [_, rows] : faces) face_queries.push_back(array(rows));
             const Value face_checks = interaction_reachability_many(envelopes, array(std::move(face_queries)));
             Object options, costs;
+            Array all;  // every side of the move, offered or not: a corner's own rows decide its availability
             for (std::size_t n = 0; n < faces.size(); ++n) {
                 const auto& [i, rows] = faces[n];
+                all.push_back(integer_value(i));
                 if (ruled_out(items(face_checks)[n])) {
                     owner.metric("excludedFaces");
                     excluded_faces.push_back(array({integer_value(at_phase), integer_value(i)}));
                     continue;
                 }
                 options.emplace_back(std::to_string(i), array(rows));
-                std::vector<double> terms;
-                for (const auto& r : rows) {
-                    const Object& row = fields(r);
-                    const double sign = as_text(at(row, "cmp")) == "GE" ? 1 : -1;
-                    const double gap = sign * (d(at(row, "rhs")) -
-                                               owner.coordinate(as_text(at(row, "mode")), i64(at(row, "t1")), envelopes).value);
-                    const double positive = std::max(0., gap);
-                    terms.push_back(positive * positive);
-                }
-                costs.emplace_back(std::to_string(i), terms.empty() ? integer_value(0) : real(std::accumulate(terms.begin(), terms.end(), 0.)));
+                costs.emplace_back(std::to_string(i), rows.empty() ? integer_value(0) : real(violation(owner, rows, envelopes)));
             }
-            required_x.insert(states_x.begin(), states_x.end());
-            required_z.insert(states_z.begin(), states_z.end());
+            if (!extra) {
+                required_x.insert(states_x.begin(), states_x.end());
+                required_z.insert(states_z.begin(), states_z.end());
+            }
             phases.push_back(object({{"at", integer_value(at_phase)}, {"options", object(std::move(options))},
-                                     {"costs", object(std::move(costs))}}));
+                                     {"costs", object(std::move(costs))}, {"sides", array(std::move(all))},
+                                     {"extra", boolean(extra)}}));
         }
     }
     Array possible;
     for (const auto& p : phases) {
+        if (is_truthy(at(fields(p), "extra"))) continue;
         const std::int64_t a = i64(at(fields(p), "at"));
         possible.push_back(array({integer_value(a / 3), text(kPhases[a % 3])}));
     }
-    // A ranking lower bound only: it cannot exclude a side or timing.
-    std::vector<double> suffix(phases.size() + 1, 0.);
-    for (auto i = static_cast<std::int64_t>(phases.size()) - 1; i >= 0; --i) {
-        const Object& costs = fields(at(fields(phases[i]), "costs"));
-        double least = 0.;
-        for (std::size_t c = 0; c < costs.size(); ++c) least = c == 0 ? d(costs[c].second) : std::min(least, d(costs[c].second));
-        suffix[i] = suffix[i + 1] + least;
+    // Over or under the hit part: the sides above its top and below its bottom.
+    Value over{nullptr}, under{nullptr};
+    if (part) {
+        over = integer_value(index(y_side(part->y1, 1)));
+        under = integer_value(index(y_side(part->y0, -1)));
     }
-    Array suffix_values, side_values;
-    for (double s : suffix) suffix_values.push_back(real(s));
+    // A top or underside's ways off it, as the walk-off leaves a footprint: past each edge of its cover's bounding box.
+    Object leave;
+    Array footprint;
+    if (face.axis == 1) {
+        Value edge[4] = {Value{nullptr}, Value{nullptr}, Value{nullptr}, Value{nullptr}};  // x0, z0, x1, z1, kinds kept
+        for (const auto& r_value : face.cover)
+            for (std::size_t k = 0; k < 4; ++k) {
+                const Value& v = items(r_value)[k];
+                if (is_null(edge[k]) || (k < 2 ? d(v) < d(edge[k]) : d(v) > d(edge[k]))) edge[k] = v;
+            }
+        for (const auto& [axis, direction, k] : {std::tuple<const char*, int, std::size_t>{"X", -1, 0}, {"X", 1, 2},
+                                                 {"Z", -1, 1}, {"Z", 1, 3}}) {
+            Array region{real(-kInf), real(-kInf), real(kInf), real(kInf)};
+            region[axis[0] == 'X' ? (direction < 0 ? 2 : 0) : (direction < 0 ? 3 : 1)] = edge[k];
+            const Value row = array({array({array({text(axis), integer_value(direction), edge[k]})}), array(region)});
+            leave.emplace_back(std::string(axis) + (direction < 0 ? "-" : "+"), integer_value(index(side_object(row))));
+        }
+        footprint = Array(edge, edge + 4);
+    }
+    Array side_values;
     for (auto& s : sides) side_values.push_back(object(std::move(s)));
     const Value side_list = array(std::move(side_values));
     Object result = item;
@@ -498,16 +633,30 @@ Value prepare_encounter(ConstraintVariants& owner, const Value& item_value, cons
     put(result, "required", object({{"X", ints({required_x.begin(), required_x.end()})},
                                     {"Z", ints({required_z.begin(), required_z.end()})}}));
     put(result, "possiblePhases", array(possible));
-    put(result, "suffixCost", array(std::move(suffix_values)));
+    if (face.axis == 1) {
+        put(result, "leaveSides", object(std::move(leave)));
+        put(result, "footprint", array(std::move(footprint)));
+    }
+    put(result, "window", array({integer_value(lo), integer_value(hi)}));
+    put(result, "start", integer_value(start));
+    put(result, "forward", boolean(forward));
+    if (part)
+        put(result, "hitPart", object({{"bottom", value(part->y0)}, {"top", value(part->y1)},
+                                       {"closed", array({boolean(part->closed[0]), boolean(part->closed[1])})},
+                                       {"over", over}, {"under", under}}));
+    const auto [stay, favoured] = stay_back(face, owner.inputs());
+    put(result, "stayBack", stay);
+    put(result, "favoured", text(favoured));
     auto& state = owner.mutable_state();
     const Value segment = array({at(item, "begin"), at(item, "end")});
     if (!uncertain_at.empty()) {
-        const Value record = object({{"clusterId", at(item, "clusterId")}, {"members", at(item, "members")},
-                                     {"segment", segment}, {"phases", array(uncertain_at)}});
+        const Value record = object({{"faces", at(item, "faces")}, {"segment", segment}, {"phases", array(uncertain_at)}});
         if (!contains(state.uncertain_interactions, record)) state.uncertain_interactions.push_back(record);
     }
-    state.encounter_log.push_back(object({{"clusterId", at(item, "clusterId")}, {"members", at(item, "members")},
-                                          {"names", at(item, "names")}, {"owner", at(item, "owner")},
+    state.encounter_log.push_back(object({{"faces", at(item, "faces")}, {"owner", at(item, "owner")},
+                                          {"favoured", text(favoured)}, {"hitTick", at(item, "hitTick")},
+                                          {"window", array({integer_value(lo), integer_value(hi)})},
+                                          {"start", integer_value(start)}, {"forward", boolean(forward)},
                                           {"segment", segment}, {"sides", side_list},
                                           {"possiblePhases", array(possible)}, {"coveredPhases", array(covered)},
                                           {"excludedFaces", array(excluded_faces)},
@@ -526,10 +675,13 @@ Value describe(const Object& item, const Array& spans) {
     for (const auto& s : spans) {
         const Array& span = items(s);
         const std::int64_t a = i64(span[0]), b = i64(span[1]), f = i64(span[2]);
+        bool first = false;
         for (const auto& p : phases) {
             const std::int64_t at_phase = i64(at(fields(p), "at"));
             if (a <= at_phase && at_phase <= b) timeline.emplace_back(at_phase, f);
+            first = first || at_phase == a;
         }
+        if (!first) timeline.emplace_back(a, f);  // an over/under corner sits on a clear phase
     }
     const Array& entry = items(at(item, "entryFaces"));
     if (!spans.empty() && entry.size() == 1 && !same(item, i64(entry[0]), i64(items(spans[0])[2])))
@@ -554,7 +706,8 @@ Value describe(const Object& item, const Array& spans) {
             break;
         }
     }
-    std::sort(timeline.begin(), timeline.end());
+    // By phase only: a corner's two sides share one phase and keep their spans' order (the face's side first).
+    std::stable_sort(timeline.begin(), timeline.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     std::vector<std::int64_t> chosen, switches;
     for (const auto& [a, face] : timeline) {
         if (chosen.empty() || !same(item, chosen.back(), face)) {
@@ -576,9 +729,7 @@ Value describe(const Object& item, const Array& spans) {
     for (const auto& i : entry) entry_faces.push_back(sides.at(i64(i)));
     for (const auto& i : items(at(item, "exitFaces"))) exit_faces.push_back(sides.at(i64(i)));
     const auto count = static_cast<std::int64_t>(fs.size());
-    return object({{"clusterId", at(item, "clusterId")},
-                   {"members", at(item, "members")},
-                   {"blockId", at(item, "owner")},
+    return object({{"owner", at(item, "owner")},
                    {"segment", array({at(item, "begin"), at(item, "end")})},
                    {"faces", array(fs)},
                    {"gates", array(std::move(gates))},
@@ -591,7 +742,300 @@ Value describe(const Object& item, const Array& spans) {
                    {"blockageCount", integer_value(std::max<std::int64_t>(0, count - 1))}});
 }
 
-Value history_value(const std::vector<std::int64_t>& history) { return ints(history); }
+// Stay back: every chosen side lies within the face's outward half-plane, and the face is still at the player's height
+// after the last row (a face clear to the end of the stretch is gone past, over or under it).
+bool stays_back(const Object& item, const Array& spans) {
+    const Value& stay = at(item, "stayBack");
+    if (is_null(stay)) return false;
+    const std::int64_t last = i64(items(spans.back())[1]);
+    for (const auto& v : items(at(item, "verticalClear")))
+        if (i64(items(v)[0]) > last) return false;
+    const Region outer = region(Object{{"region", stay}});
+    return std::all_of(spans.begin(), spans.end(),
+                       [&](const Value& s) { return region_within(outer, region(side_at(item, i64(items(s)[2])))); });
+}
+
+// The item's options, next one last (encounter_option pops from the back). H is the face's own side (the side within
+// its outward half-plane) and A the axis it faces along: only a move along A crosses the face.
+// - Go away (side faces): H's existing rows on every move where the face is at the player's height (both ends of each
+//   move); a move whose side the rows so far already prove needs none.
+// - Go past one corner at tick k: where tick k's A move starts, the player both in front of the face (H) and past one
+//   of its ends or in a gap (an edge side E). The two sides' bounds on that one position, nothing before or after.
+// - Over or under, per run of moves clear of the face: in front of it where the run's first A move starts.
+// - A top or underside (no H): beside it, one option per side, at its first Y move that crosses it and that the
+//   envelope does not already settle.
+// Corners and over/under are climbed families on the item's switch window (prepare_encounter). A corner family is one
+// direction along the face and one opening in it (the nearest to the hit, the next, ...): at each tick it sits past
+// that opening at that tick's height, built where its own rows are reachable. It starts at the window's start, or,
+// when it has no corner there, at its first later one, climbing forward only. Over/under holds the in-front row from
+// the first tick after the hit where the hit part is below or above the player, climbing forward.
+// Order: each family's start first; then the existing priority (the hitting solve's squared violation of the rows),
+// fewer sides, a later corner.
+std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Object& item, const Value& envelopes) {
+    const Array& phases = items(at(item, "phases"));
+    const std::size_t n = phases.size();
+    struct Built {
+        bool start;
+        double cost;
+        int sides;
+        std::int64_t switch_at;
+        std::string key;
+        EncounterOption option;
+    };
+    std::vector<Built> built;
+    auto add = [&](const Array& rows, Array spans, double cost, int sides, std::int64_t switch_at,
+                   const Value& family = Value{nullptr}, bool start = true, bool forward = false) {
+        Array canonical = canonical_rows(rows);
+        if (canonical.empty()) spans = Array{};  // no rows, no passage
+        std::string key = owner.effective_key(canonical);
+        built.push_back({start, cost, sides, switch_at, std::move(key),
+                         {std::move(canonical), std::move(spans), family, switch_at / 3, forward}});
+        owner.metric("optionsBuilt");
+    };
+    auto at_of = [&](std::size_t i) { return i64(at(fields(phases[i]), "at")); };
+    auto offered = [&](std::size_t i) -> const Object& { return fields(at(fields(phases[i]), "options")); };
+    auto cost_of = [&](std::size_t i, const std::string& side) { return d(at(fields(at(fields(phases[i]), "costs")), side)); };
+    auto proved = [&](const Array& rows, std::size_t i) {
+        const Object& sides = offered(i);
+        return std::any_of(sides.begin(), sides.end(),
+                           [&](const auto& s) { return rows_entailed(envelopes, rows, items(s.second)); });
+    };
+    auto span = [](std::int64_t a, std::int64_t b, std::int64_t side) {
+        return array({integer_value(a), integer_value(b), integer_value(side)});
+    };
+    auto joined = [](const Array& rows, const Array& more) {
+        Array out = rows;
+        for (const auto& r : more) out.push_back(r);
+        return canonical_rows(out);
+    };
+    const std::string& face = as_text(items(at(item, "faces")).at(0));
+    // A side's bounds on the one position where tick k's move along `axis` starts.
+    auto corner_rows = [&](std::int64_t side, std::int64_t tick, const std::string& axis) {
+        Array rows;
+        for (const auto& b : items(at(side_at(item, side), "bounds"))) {
+            const Object& bound = fields(b);
+            const auto states = phase_states(tick, axis, as_text(at(bound, "axis")));
+            rows.push_back(owner.face_row(bound, *std::min_element(states.begin(), states.end()), face));
+        }
+        return canonical_rows(rows);
+    };
+    const Value& stay = at(item, "stayBack");
+    if (is_null(stay)) {
+        // A top or underside: beside it at the Y move that hit it (else the first one the envelope does not settle),
+        // leaving by the walk-off's faces toward the landing ending the hit's jump; a face whose row is unreachable is
+        // blocked.
+        const std::int64_t hit = i64(at(item, "hitTick"));
+        std::optional<std::size_t> target;
+        for (std::size_t i = 0; i < n && !target; ++i)
+            if (at_of(i) == 3 * hit && !proved({}, i)) target = i;
+        for (std::size_t i = 0; i < n && !target; ++i) {
+            owner.check();
+            if (!proved({}, i)) target = i;
+        }
+        if (!target) {
+            add({}, {}, 0., 0, 0);
+        } else {
+            const std::int64_t a = at_of(*target);
+            const Array& f = items(at(item, "footprint"));
+            const std::array<double, 4> footprint{d(f[0]), d(f[1]), d(f[2]), d(f[3])};
+            std::optional<std::array<double, 4>> landing;
+            if (const Value* events = get(owner.profile(), "contactEvents"))
+                for (const auto& e_value : items(*events)) {
+                    const Object& e = fields(e_value);
+                    if (landing || !json_equal(get_or_null(e, "role"), text("landing")) || i64(at(e, "offset")) < hit ||
+                        !get(e, "regions"))
+                        continue;
+                    landing = std::array<double, 4>{kInf, kInf, -kInf, -kInf};
+                    for (const auto& r_value : items(at(e, "regions"))) {
+                        const Array& r = items(r_value);
+                        for (std::size_t k = 0; k < 2; ++k) {
+                            (*landing)[k] = std::min((*landing)[k], d(r[k]));
+                            (*landing)[k + 2] = std::max((*landing)[k + 2], d(r[k + 2]));
+                        }
+                    }
+                }
+            // Overlapping: every face, nearest the move's start first (as the walk-off orders its rows).
+            const Object& state = fields(items(at(fields(envelopes), "states")).at(a / 3));
+            const auto [x_lo, x_hi] = range_of(state, "X");
+            const auto [z_lo, z_hi] = range_of(state, "Z");
+            const double centre[2] = {(x_lo + x_hi) / 2, (z_lo + z_hi) / 2};
+            std::vector<std::pair<double, LeaveFace>> near;
+            for (std::size_t k = 0; k < 4; ++k)
+                near.push_back({std::fabs(centre[k % 2] - footprint[k]), {k % 2 ? "Z" : "X", k < 2 ? -1 : 1}});
+            std::stable_sort(near.begin(), near.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
+            std::vector<LeaveFace> overlap;
+            for (const auto& [_, face_dir] : near) overlap.push_back(face_dir);
+            const Object& leave = fields(at(item, "leaveSides"));
+            for (const auto& set : leave_sets(footprint, landing, overlap).sets) {
+                bool open = false;
+                for (const auto& [axis, direction] : set) {
+                    const std::int64_t side = i64(at(leave, axis + (direction < 0 ? "-" : "+")));
+                    const Array rows = corner_rows(side, a / 3, "Y");
+                    if (ruled_out(interaction_reachability(envelopes, array(rows)))) continue;
+                    open = true;
+                    add(rows, {span(a, a, side)}, violation(owner, rows, envelopes), 1, a);
+                }
+                if (open) break;
+            }
+        }
+    } else {
+        const Region half = region(Object{{"region", stay}});
+        const bool x_face = !is_null(items(stay)[0]) || !is_null(items(stay)[2]);
+        const std::string axis = x_face ? "X" : "Z";
+        const std::int64_t along = x_face ? 1 : 2;  // the face's axis as a phase index
+        auto own = [&](const Object& sides) -> std::optional<std::string> {
+            for (const auto& [side, _] : sides)
+                if (region_within(half, region(side_at(item, std::stoll(side))))) return side;
+            return std::nullopt;
+        };
+        // Go away.
+        Array rows, spans;
+        std::optional<std::pair<std::int64_t, std::string>> open;  // the current H span's first phase and side
+        std::int64_t open_to = 0;
+        double paid = 0.;
+        bool reached_end = true;
+        auto spans_now = [&] {
+            Array out = spans;
+            if (open) out.push_back(span(open->first, open_to, std::stoll(open->second)));
+            return out;
+        };
+        for (std::size_t i = 0; i < n; ++i) {
+            owner.check();
+            if (is_truthy(at(fields(phases[i]), "extra"))) continue;  // stay back holds the hit's stretch only
+            const Object& sides = offered(i);
+            const std::optional<std::string> h = own(sides);
+            bool h_phase = h && rows_entailed(envelopes, rows, items(at(sides, *h)));
+            if (!h_phase && !proved(rows, i)) {
+                if (!h) {
+                    reached_end = false;
+                    break;
+                }
+                Array with_h = joined(rows, items(at(sides, *h)));
+                if (ruled_out(interaction_reachability(envelopes, array(with_h)))) {
+                    reached_end = false;
+                    break;
+                }
+                rows = std::move(with_h);
+                paid += cost_of(i, *h);
+                h_phase = true;
+            }
+            if (h_phase) {
+                if (open && open->second != *h) {
+                    spans.push_back(span(open->first, open_to, std::stoll(open->second)));
+                    open.reset();
+                }
+                if (!open) open.emplace(at_of(i), *h);
+                open_to = at_of(i);
+            } else if (open) {
+                spans.push_back(span(open->first, open_to, std::stoll(open->second)));
+                open.reset();
+            }
+        }
+        if (reached_end) add(rows, spans_now(), paid, 1, std::numeric_limits<std::int64_t>::max());
+        std::optional<std::int64_t> h_side;
+        for (std::size_t s = 0; s < items(at(item, "sides")).size(); ++s)
+            if (region_within(half, region(side_at(item, static_cast<std::int64_t>(s))))) h_side = static_cast<std::int64_t>(s);
+        const Array& window = items(at(item, "window"));
+        const std::int64_t lo = i64(window[0]), hi = i64(window[1]), start = i64(at(item, "start"));
+        const std::int64_t hit = i64(at(item, "hitTick"));
+        const bool forward = is_truthy(at(item, "forward"));
+        // Go past one corner. Each candidate: a window tick's move along the face's axis and an opening of it on one
+        // side of the hit along the face (a side touching the face's half-plane without lying in it).
+        const std::size_t t0 = x_face ? 1 : 0;  // a region [x0, z0, x1, z1]'s bounds along the face
+        const double u = d(items(at(item, "hitPosition")).at(x_face ? 2 : 0));
+        struct Corner {
+            std::int64_t direction, ordinal, at, side;
+            Array rows;
+        };
+        std::vector<Corner> corners;
+        Array queries;
+        for (std::size_t i = 0; i < n && h_side; ++i) {
+            owner.check();
+            const std::int64_t a = at_of(i);
+            if (a % 3 != along || a / 3 < lo || a / 3 > hi) continue;
+            std::vector<std::pair<double, std::int64_t>> openings[2];  // -/+ along the face: (distance from the hit, side)
+            for (const auto& s_value : items(at(fields(phases[i]), "sides"))) {
+                const std::int64_t s = i64(s_value);
+                const Region r = region(side_at(item, s));
+                if (region_within(half, r) || !intersects(half, r)) continue;
+                if (r[t0] >= u) openings[1].emplace_back(r[t0] - u, s);
+                else if (r[t0 + 2] <= u) openings[0].emplace_back(u - r[t0 + 2], s);
+            }
+            for (int k = 0; k < 2; ++k) {
+                std::stable_sort(openings[k].begin(), openings[k].end());
+                for (std::size_t o = 0; o < openings[k].size(); ++o) {
+                    const std::int64_t s = openings[k][o].second;
+                    Array rows = joined(corner_rows(*h_side, a / 3, axis), corner_rows(s, a / 3, axis));
+                    queries.push_back(array(rows));
+                    corners.push_back({k ? 1 : -1, static_cast<std::int64_t>(o), a, s, std::move(rows)});
+                }
+            }
+        }
+        const Value checks = queries.empty() ? array({}) : interaction_reachability_many(envelopes, array(std::move(queries)));
+        std::vector<std::pair<std::int64_t, std::int64_t>> families;  // (direction, ordinal), first seen
+        for (std::size_t c = 0; c < corners.size(); ++c) {
+            if (ruled_out(items(checks)[c])) {
+                owner.metric("optionsRuledOut");
+                continue;
+            }
+            const std::pair<std::int64_t, std::int64_t> f{corners[c].direction, corners[c].ordinal};
+            if (std::find(families.begin(), families.end(), f) == families.end()) families.push_back(f);
+        }
+        for (const auto& [direction, ordinal] : families) {
+            std::vector<const Corner*> ticks;
+            for (std::size_t c = 0; c < corners.size(); ++c)
+                if (!ruled_out(items(checks)[c]) && corners[c].direction == direction && corners[c].ordinal == ordinal)
+                    ticks.push_back(&corners[c]);
+            // No corner at the start: the first later one starts, climbing forward (rule 3b).
+            const Corner* first = nullptr;
+            for (const Corner* c : ticks)
+                if (c->at / 3 >= start && (!first || c->at < first->at)) first = c;
+            if (!first) continue;
+            const bool ahead = forward || first->at / 3 != start;
+            const Value family = array({text("corner"), at(side_at(item, *h_side), "key"), integer_value(direction),
+                                        integer_value(ordinal)});
+            for (const Corner* c : ticks) {
+                if (ahead && c->at < first->at) continue;
+                add(c->rows, {span(c->at, c->at, *h_side), span(c->at, c->at, c->side)},
+                    violation(owner, c->rows, envelopes), 2, c->at, family, c == first, ahead);
+            }
+        }
+        // Over or under the hit part: the in-front row from the first tick after the hit (from the start, for a window
+        // after the landing) whose move along the face has the hit part below or above the player, on while it stays so.
+        if (const Value* part_value = get(item, "hitPart"); part_value && h_side) {
+            const Object& part = fields(*part_value);
+            const double bottom = d(at(part, "bottom")), top = d(at(part, "top"));
+            const bool closed_bottom = is_truthy(items(at(part, "closed"))[0]), closed_top = is_truthy(items(at(part, "closed"))[1]);
+            const Array& envelope_phases = items(at(fields(envelopes), "phases"));
+            std::int64_t kind = 0, first = 0;
+            for (std::int64_t k = std::max(lo, forward ? start : hit + 1); k <= hi; ++k) {
+                owner.check();
+                const auto [y_lo, y_hi] = range_of(fields(at(fields(envelope_phases.at(k)), kPhases[along])), "Y");
+                const std::int64_t now = (closed_top ? y_lo > top : y_lo >= top)            ? 1
+                                         : (closed_bottom ? y_hi < bottom : y_hi <= bottom) ? -1
+                                                                                            : 0;
+                if (!kind) {
+                    if (!now) continue;
+                    kind = now;
+                    first = k;
+                } else if (now != kind) {
+                    break;
+                }
+                const std::int64_t a = 3 * k + along;
+                const Array rows = corner_rows(*h_side, k, axis);
+                const Value family = array({text(kind > 0 ? "over" : "under"), at(side_at(item, *h_side), "key")});
+                add(rows, {span(a, a, *h_side), span(a, a, i64(at(part, kind > 0 ? "over" : "under")))},
+                    violation(owner, rows, envelopes), 1, a, family, k == first, true);
+            }
+        }
+    }
+    std::stable_sort(built.begin(), built.end(), [](const Built& a, const Built& b) {
+        return std::tie(a.start, b.cost, b.sides, a.switch_at, b.key) < std::tie(b.start, a.cost, a.sides, b.switch_at, a.key);
+    });
+    std::vector<EncounterOption> out;
+    for (auto& b : built) out.push_back(std::move(b.option));
+    return out;
+}
 
 }  // namespace
 
@@ -599,142 +1043,46 @@ std::optional<Value> encounter_option(ConstraintVariants& owner, const Value& it
                                       const Value& envelopes) {
     const Value prepared = prepare_encounter(owner, item_value, envelopes);
     const Object& item = fields(prepared);
-    const Array& entry = items(at(item, "entryFaces"));
-    std::vector<std::int64_t> history;
-    if (entry.size() == 1 && as_text(at(side_at(item, i64(entry[0])), "axis")) != "Y") history = {i64(entry[0])};
-    if (!cursor.pending) cursor.pending = std::vector<EncounterWalk>{EncounterWalk{0, {}, history, {}}};
-    if (!cursor.seen) cursor.seen.emplace();
+    // Built whole, then published: an interrupted build leaves the cursor unbuilt.
+    if (!cursor.pending) cursor.pending = build_options(owner, item, envelopes);
     if (!cursor.completed) cursor.completed.emplace();
-    std::set<std::string> seen(cursor.seen->begin(), cursor.seen->end());
-    const Array& phases = items(at(item, "phases"));
-    const Array& suffix = items(at(item, "suffixCost"));
-    const auto phase_count = static_cast<std::int64_t>(phases.size());
     auto& state = owner.mutable_state();
     auto dropped = [&](const char* reason, const Array& rows) {
-        state.dropped_options.push_back(object({{"clusterId", at(item, "clusterId")}, {"members", at(item, "members")},
+        state.dropped_options.push_back(object({{"faces", at(item, "faces")},
                                                 {"segment", array({at(item, "begin"), at(item, "end")})},
                                                 {"reason", text(reason)}, {"rows", array(rows)}}));
     };
     while (!cursor.pending->empty()) {
         owner.check();
-        const EncounterWalk node = cursor.pending->back();
-        std::int64_t at_index = node.at;
-        // Existing rows can already cover later sweeps, including the terminal one: no optional third face for them.
-        while (at_index < phase_count) {
-            bool covered = false;
-            for (const auto& [_, rows] : fields(at(fields(phases[at_index]), "options")))
-                if (rows_entailed(envelopes, node.rows, items(rows))) {
-                    covered = true;
-                    break;
-                }
-            if (!covered) break;
-            ++at_index;
-        }
-        if (at_index == phase_count) {
-            const Array rows = canonical_rows(node.rows);
-            const std::string key = owner.effective_key(rows);
-            cursor.pending->pop_back();
-            owner.metric("optionLeaves");
-            if (std::find(cursor.completed->begin(), cursor.completed->end(), key) != cursor.completed->end()) {
-                owner.metric("duplicateOptions");
-                dropped("duplicate", rows);
-                continue;
-            }
-            // Same remaining capabilities: a completed weaker cover subsumes a stricter description. Never used on
-            // unfinished walks.
-            bool dominated = false;
-            if (cursor.covers)
-                for (const auto& weaker : *cursor.covers)
-                    if (rows_entailed(envelopes, rows, items(weaker))) {
-                        dominated = true;
-                        break;
-                    }
-            if (dominated) {
-                owner.metric("dominatedOptions");
-                dropped("dominated", rows);
-                continue;
-            }
-            cursor.completed->push_back(key);
-            if (!cursor.covers) cursor.covers.emplace();
-            cursor.covers->push_back(array(rows));
-            Object option{{"rows", array(rows)}};
-            if (!node.spans.empty()) option.emplace_back("passage", describe(item, node.spans));
-            return object(std::move(option));
-        }
-        struct Child {
-            double cost;
-            std::string key;
-            EncounterWalk walk;
-        };
-        std::vector<Child> children;
-        const Object& phase_at = fields(phases[at_index]);
-        const std::int64_t phase_at_value = i64(at(phase_at, "at"));
-        for (const auto& [face_string, _] : fields(at(phase_at, "options"))) {
-            const std::int64_t face = std::stoll(face_string);
-            std::vector<std::int64_t> walk_history = node.history;
-            const std::int64_t previous_at = node.spans.empty() ? 3 * i64(at(item, "begin")) - 1 : i64(items(node.spans.back())[1]);
-            bool gap_unknown = false;
-            for (const auto& u : items(at(item, "uncertain")))
-                if (previous_at < i64(u) && i64(u) < phase_at_value) gap_unknown = true;
-            for (const auto& c : items(at(item, "coveredPhases"))) {
-                const Array& entry_c = items(c);
-                const std::int64_t p = i64(entry_c[0]);
-                if (!(previous_at < p && p < phase_at_value)) continue;
-                const Array& certain = items(entry_c[1]);
-                if (certain.empty()) gap_unknown = true;
-                for (const auto& f : certain)
-                    if (walk_history.empty() || !same(item, i64(f), walk_history.back())) gap_unknown = true;
-            }
-            // A proved-clear gap may contain the intervening side (or unknown named probes), whose rows this branch
-            // already owns: do not reject the next face because that implicit bridge is not in the catalogue.
-            if (gap_unknown) walk_history.clear();
-            if (!walk_history.empty() && !same(item, walk_history.back(), face)) {
-                bool gap = false;
-                for (const auto& v : items(at(item, "verticalClear"))) {
-                    const std::int64_t a = i64(items(v)[0]);
-                    if (previous_at < a && a < phase_at_value) gap = true;
-                }
-                if (!intersects(region(side_at(item, walk_history.back())), region(side_at(item, face))) && !gap) continue;
-            }
-            const auto following = continuation(item, walk_history, face);
-            if (!following) continue;
-            Array rows = node.rows;
-            double paid = 0.;
-            for (std::int64_t stop = at_index; stop < phase_count; ++stop) {
-                owner.check();
-                const Object& phase = fields(phases[stop]);
-                const Value* face_rows = get(fields(at(phase, "options")), face_string);
-                if (!face_rows) break;
-                Array joined = rows;
-                for (const auto& r : items(*face_rows)) joined.push_back(r);
-                rows = canonical_rows(joined);
-                if (ruled_out(interaction_reachability(envelopes, array(rows)))) break;
-                paid += d(at(fields(at(phase, "costs")), face_string));
-                Array spans = node.spans;
-                spans.push_back(array({integer_value(phase_at_value), at(phase, "at"), integer_value(face)}));
-                EncounterWalk child{stop + 1, rows, *following, std::move(spans)};
-                const std::string key =
-                    digest(array({integer_value(child.at), text(owner.effective_key(rows)), history_value(*following)}));
-                if (!seen.count(key))
-                    children.push_back({paid + d(suffix.at(stop + 1)) + static_cast<double>(following->size()) * 1e-9,
-                                        key, std::move(child)});
-            }
-        }
-        std::stable_sort(children.begin(), children.end(), [](const Child& a, const Child& b) {
-            if (a.cost != b.cost) return a.cost < b.cost;
-            if (a.walk.at != b.walk.at) return a.walk.at > b.walk.at;
-            return a.key < b.key;
-        });
-        // Publish the whole expansion atomically: an interrupted build leaves its parent pending.
+        const EncounterOption next = std::move(cursor.pending->back());
         cursor.pending->pop_back();
-        owner.metric("optionNodes");
-        for (auto c = children.rbegin(); c != children.rend(); ++c) {
-            if (seen.count(c->key)) continue;
-            seen.insert(c->key);
-            cursor.seen->push_back(c->key);
-            cursor.pending->push_back(c->walk);
-            owner.metric("generatedChildren");
+        owner.metric("optionLeaves");
+        const std::string key = owner.effective_key(next.rows);
+        if (std::find(cursor.completed->begin(), cursor.completed->end(), key) != cursor.completed->end()) {
+            owner.metric("duplicateOptions");
+            dropped("duplicate", next.rows);
+            continue;
         }
+        if (ruled_out(interaction_reachability(envelopes, array(next.rows)))) {
+            owner.metric("optionsRuledOut");
+            continue;
+        }
+        cursor.completed->push_back(key);
+        Object option{{"rows", array(next.rows)}};
+        if (!is_null(next.family)) {  // a climbed way past
+            option.emplace_back("passage", describe(item, next.spans));
+            option.emplace_back("family", next.family);
+            option.emplace_back("switches", array({integer_value(next.switch_tick)}));
+            option.emplace_back("forward", boolean(next.forward));
+            owner.metric("waysPast");
+            option.emplace_back("half", text("go_past"));
+        } else if (!next.spans.empty()) {
+            option.emplace_back("passage", describe(item, next.spans));
+            const bool back = stays_back(item, next.spans);
+            owner.metric(back ? "stayBack" : "waysPast");
+            option.emplace_back("half", text(back ? "stay_back" : "go_past"));
+        }
+        return object(std::move(option));
     }
     return std::nullopt;
 }

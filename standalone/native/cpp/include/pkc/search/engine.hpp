@@ -19,8 +19,6 @@ struct EvaluateHooks {
     NumericalSolve numerical, confirm;  // RelaxedDispatch.solve and .confirmed; empty for IPOPT
     // InteractionGate.analyze_model(route, plan, vertical, scope=scope)
     std::function<Value(const Value& route, const Value& plan, const Value& vertical, const Value& scope)> analyze_model;
-    // the gate's reachable faces of `face` as {ticks, solids (sorted)}
-    std::function<Value(const std::string& face)> reachable_faces;
     // The adapter's partial candidate check, scoped to `scope` and bound to the program
     std::function<Value(const Value& plan, const Value& candidate, const Value& vertical, const Value& scope)> candidate;
     std::function<void()> check_generation;  // the variants' cancellation, work and deadline check

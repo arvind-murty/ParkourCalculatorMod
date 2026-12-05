@@ -163,7 +163,7 @@ std::vector<Array> ceiling_clearances(const GenerationContext& context, double f
     const Array& solids = items(at(fields(at(fields(scene), "collisionScene")), "solids"));
     std::vector<Array> choices;
     for (const auto& option : context_geometry(context).contact_faces(1, -1)) {
-        if (!(feet <= n(option.plane) && n(option.plane) < top) || !candidate_option(context, option, "ceilingSolids"))
+        if (!(feet <= n(option.plane) && n(option.plane) < top) || !candidate_option(context, option, "ceiling"))
             continue;
         std::vector<std::string> ids;
         for (std::int64_t i : option.members) ids.push_back(as_text(at(*blocks.at(i), "id")));

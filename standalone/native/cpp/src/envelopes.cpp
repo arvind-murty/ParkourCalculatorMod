@@ -73,8 +73,8 @@ Value reachable_envelopes(const Value& problem_value, const Value& y_value, std:
                               .first->second;
             const std::string& cmp = as_text(at(row, "cmp"));
             Num rhs = num(at(row, "rhs"));
-            if (cmp == "GE" || cmp == "EQ") range[0] = num_max(range[0], sub(rhs, flt(1e-7)));
-            if (cmp == "LE" || cmp == "EQ") range[1] = num_min(range[1], add(rhs, flt(1e-7)));
+            if (cmp == "GE" || cmp == "EQ") range[0] = num_max(range[0], sub(rhs, flt(kRowWidening)));
+            if (cmp == "LE" || cmp == "EQ") range[1] = num_min(range[1], add(rhs, flt(kRowWidening)));
         }
     }
     const Array& position = items(at(problem, "position"));
@@ -325,14 +325,14 @@ Value interaction_reachability(const Value& envelopes_value, const Value& intera
             const Num rhs = num(at(row, "rhs"));
             const std::string& cmp = as_text(at(row, "cmp"));
             const bool lower = cmp == "GE" || cmp == "EQ", upper = cmp == "LE" || cmp == "EQ";
-            if ((lower && hi.value < rhs.value - 1e-7) || (upper && lo.value > rhs.value + 1e-7))
+            if ((lower && hi.value < rhs.value - kRowWidening) || (upper && lo.value > rhs.value + kRowWidening))
                 return ruled_out({{"reason", text("interaction_row_unreachable")}, {"tick", t_value},
                                   {"phase", text("state")}, {"axis", axis_value},
                                   {"reachable", array({value(lo), value(hi)})},
                                   {"required", object({{"cmp", at(row, "cmp")}, {"rhs", at(row, "rhs")}})}});
             if (is_null(t2))
-                tightened[{t, axis}] = {lower ? num_max(lo, flt(rhs.value - 1e-7)) : lo,
-                                        upper ? num_min(hi, flt(rhs.value + 1e-7)) : hi};
+                tightened[{t, axis}] = {lower ? num_max(lo, flt(rhs.value - kRowWidening)) : lo,
+                                        upper ? num_min(hi, flt(rhs.value + kRowWidening)) : hi};
         }
     }
     if (const Value* regions = get(interaction, "regions")) {

@@ -68,8 +68,8 @@ Value outcome(const Value& result_value, const std::string& model, const Value& 
             const Object& branch = fields(b);
             unresolved.insert(branch_key(items(at(branch, "rows")), items(at(branch, "passages")), items(at(branch, "hits"))));
         }
-    const bool settled = !is_truthy(get_or_null(repair, "pending")) && !is_truthy(get_or_null(repair, "repairSources")) &&
-                         !is_truthy(get_or_null(repair, "inFlight"));
+    const bool settled = !is_truthy(get_or_null(repair, "pending")) && !is_truthy(get_or_null(repair, "node")) &&
+                         !is_truthy(get_or_null(repair, "expansionDue")) && !is_truthy(get_or_null(repair, "inFlight"));
     const bool generated = is_null(generation) || is_truthy(get_or_null(fields(generation), "exhausted"));
     auto rejected = [](const Value& c) {
         return is_truthy(get_or_null(fields(c), "oracleRejected")) || is_truthy(get_or_null(fields(c), "proven"));

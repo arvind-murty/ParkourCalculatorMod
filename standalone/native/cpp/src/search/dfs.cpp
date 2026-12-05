@@ -198,6 +198,7 @@ NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const 
             put(route, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}}));
             put(route, "guideObjective", solve.objective);
         }
+        if (!is_null(solve.guide_point)) put(route, "guidePoint", solve.guide_point);
         EvaluateHooks evaluate = solve.hooks;
         evaluate.on_progress = on_progress;
         EvaluateOptions eo;
@@ -228,7 +229,7 @@ NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const 
     const Value* exhausted = is_truthy(generation) ? get(fields(generation), "exhausted") : nullptr;
     if (json_equal(at(query, "status"), text("feasible")) &&
         (is_truthy(get_or_null(repair, "pending")) || is_truthy(get_or_null(repair, "inFlight")) ||
-         is_truthy(get_or_null(repair, "repairSources")) ||
+         is_truthy(get_or_null(repair, "node")) || is_truthy(get_or_null(repair, "expansionDue")) ||
          (exhausted && std::holds_alternative<bool>(exhausted->data) && !std::get<bool>(exhausted->data))))
         // An interrupted climb has a best but has not decided the node: resume it exactly first.
         put(query, "status", text("suspended"));
@@ -315,6 +316,15 @@ NodeEvaluation evaluate_node(const Value& scene, const Value& program_in, const 
                                                          integer_value(static_cast<std::int64_t>(alternatives.size()))}))));
             put(held, "alternativeOf", text(identity));
             alternatives.push_back(object(std::move(held)));
+        }
+        // The repair's reserved hit points wait last, until this branch and every alternative died: this node's
+        // solve resumes with the clean points cleared and expands them.
+        if (holds_reserves(record_repair)) {
+            Object reserve = fields(program_in);
+            put(reserve, "repairState", released_reserves(record_repair));
+            put(reserve, "decisionNode", text(digest(array({text(identity), text("repairReserve")}))));
+            put(reserve, "alternativeOf", text(identity));
+            alternatives.push_back(object(std::move(reserve)));
         }
         hooks.replay(at(fields(at(fields(best), "candidate")), "positions"), get_or_null(query, "model"));
         program = fields(updated);

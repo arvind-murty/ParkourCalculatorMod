@@ -2,6 +2,7 @@
 #include "pkc/reachability/service.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <ctime>
 #include <limits>
@@ -23,7 +24,31 @@
 namespace pkc {
 namespace {
 
-const double kBodyHeight = f32(1.8);  // the player's height
+using Rect4 = std::array<double, 4>;  // a horizontal rectangle [x0, z0, x1, z1]
+
+// The horizontal rectangles a face's tangent rectangles [u0, v0, u1, v1] project to: a side's are segments.
+std::vector<Rect4> horizontal(const Face& face, const Array& rects) {
+    const double plane = num(face.plane).value;
+    std::vector<Rect4> out;
+    for (const auto& r_value : rects) {
+        const Array& r = items(r_value);
+        const double u0 = num(r[0]).value, v0 = num(r[1]).value, u1 = num(r[2]).value, v1 = num(r[3]).value;
+        if (face.axis == 0) out.push_back({plane, v0, plane, v1});  // tangents Y, Z
+        else if (face.axis == 1) out.push_back({u0, v0, u1, v1});    // tangents X, Z
+        else out.push_back({u0, plane, u1, plane});                  // tangents X, Y
+    }
+    return out;
+}
+
+// The least horizontal distance between two sets of rectangles (infinite when either is empty).
+double gap(const std::vector<Rect4>& a, const std::vector<Rect4>& b) {
+    double least = std::numeric_limits<double>::infinity();
+    for (const auto& p : a)
+        for (const auto& q : b)
+            least = std::min(least, std::hypot(std::max({0., q[0] - p[2], p[0] - q[2]}),
+                                               std::max({0., q[1] - p[3], p[1] - q[3]})));
+    return least;
+}
 
 Value scene_without_search(const Value& scene) {
     Object kept;
@@ -81,7 +106,7 @@ Value compiled(const std::function<Value(const Value&, const Value&)>& compiler,
 }  // namespace
 
 const std::set<std::string>& FaceTable::of(const std::string& kind) const {
-    if (kind == "blocks") return blocks;
+    if (kind == "reach") return reach;
     if (kind == "landing") return landing;
     if (kind == "stepping") return stepping;
     if (kind == "ceiling") return ceiling;
@@ -138,77 +163,51 @@ void InteractionGate::remember_answer(const std::string& kind, const std::string
 const FaceTable& InteractionGate::reachable_faces(const std::optional<std::string>& name) {
     if (auto found = face_tables_.find(name); found != face_tables_.end()) return found->second;
     const std::clock_t started = std::clock();
-    const Array& blocks = items(at(fields(scene_), "blocks"));
-    double lowest = std::numeric_limits<double>::infinity();
-    std::map<std::int64_t, std::vector<std::string>> by_solid;
-    std::map<std::string, double> tops;
-    std::map<std::string, std::int64_t> solid_of;
-    for (const auto& b : blocks) {
-        const Object& block = fields(b);
-        const std::string& id = as_text(at(block, "id"));
-        const double top = num(at(block, "top")).value;
-        lowest = std::min(lowest, top);
-        by_solid[as_int(at(block, "solidIndex"))].push_back(id);
-        tops[id] = top;
-        solid_of[id] = as_int(at(block, "solidIndex"));
-    }
     FaceTable table;
-    std::vector<std::pair<std::string, double>> primaries;
-    // The launch face's member blocks; a name that is no top face is a block id (a terminalSupport block).
-    std::set<std::string> owners;
     if (name) {
-        if (const Face* launch = geometry_.find_face(*name); launch && launch->axis == 1 && launch->sign > 0)
-            for (auto m : launch->members) owners.insert(geometry_.block_id(m));
-        else
-            owners.insert(*name);
-    }
-    auto near = [&](const NumBox& box, double radius) {
-        const double foot[4] = {box[0].value, box[2].value, box[3].value, box[5].value};
-        std::vector<std::int64_t> found;
-        for (auto i : geometry_.near(foot[0] - radius, foot[1] - radius, foot[2] + radius, foot[3] + radius)) {
-            const NumBox& other = geometry_.boxes()[i];
-            const double dx = std::max({0., other[0].value - foot[2], foot[0] - other[3].value});
-            const double dz = std::max({0., other[2].value - foot[3], foot[1] - other[5].value});
-            if (std::hypot(dx, dz) <= radius) found.push_back(i);
-        }
-        return found;
-    };
-    for (const auto& b : blocks) {
-        const Object& block = fields(b);
-        const std::string& id = as_text(at(block, "id"));
-        if (!owners.count(id)) continue;
-        table.blocks.insert(id);
-        const double feet = num(at(block, "top")).value;
+        const Face& launch = geometry_.face(*name);
+        if (launch.axis != 1 || launch.sign < 0) fail("A launch face must be a top face: " + *name);
+        const double feet = num(launch.plane).value, peak = feet + jump_rise();
+        double lowest = std::numeric_limits<double>::infinity();
+        for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, num(f.plane).value);
         auto trace = jump_traces_.find(feet);
         if (trace == jump_traces_.end()) {
-            const ScalarState state{true, num(at(block, "top")), false, Num{-kGravity * kYDrag, false}};
+            const ScalarState state{true, num(launch.plane), false, Num{-kGravity * kYDrag, false}};
             trace = jump_traces_.emplace(feet, replay(state, 200, true, {}, {}, Num{0., false})).first;
         }
         const auto descent = first_descent(trace->second, lowest);
         const std::int64_t flight = descent ? *descent + 1 : 200;
-        table.ticks = table.ticks ? std::min(*table.ticks, flight) : flight;
-        for (auto i : near(geometry_.boxes()[as_int(at(block, "solidIndex"))], .4 + .7 + .4 * (flight - 1))) {
-            const double bottom = geometry_.boxes()[i][1].value + kBodyHeight;
-            if (bottom > feet + kBodyHeight + jump_rise()) continue;
-            auto names = by_solid.find(i);
-            if (names == by_solid.end()) continue;
-            table.blocks.insert(names->second.begin(), names->second.end());
-            if (feet + kBodyHeight <= bottom) table.ceiling.insert(names->second.begin(), names->second.end());
-            for (const auto& n : names->second)
-                if (tops[n] <= feet + jump_rise()) {
-                    table.landing.insert(n);
-                    primaries.emplace_back(n, feet + jump_rise());
-                }
+        // The faces of any direction whose covers lie within `radius` of the rectangles `from`, horizontally.
+        auto near = [&](const std::vector<Rect4>& from, double radius) {
+            std::vector<const Face*> found;
+            if (from.empty()) return found;
+            for (int axis = 0; axis < 3; ++axis)
+                for (std::int64_t sign : {-1, 1})
+                    for (const Face& f : geometry_.faces(axis, sign))
+                        if (gap(from, horizontal(f, f.cover)) <= radius) found.push_back(&f);
+            return found;
+        };
+        // A face's lowest player-space point: a top or underside's plane, a side face's lowest cover height.
+        auto bottom = [](const Face& f) {
+            if (f.axis == 1) return num(f.plane).value;
+            double low = std::numeric_limits<double>::infinity();
+            for (const auto& r : f.cover) low = std::min(low, num(items(r)[f.axis == 0 ? 0 : 1]).value);
+            return low;
+        };
+        table.reach.insert(launch.name);
+        for (const Face* f : near(horizontal(launch, launch.regions), .4 + .7 + .4 * (flight - 1))) {
+            if (bottom(*f) > peak) continue;
+            table.reach.insert(f->name);
+            const double plane = num(f->plane).value;
+            if (f->axis == 1 && f->sign > 0 && plane <= peak) table.landing.insert(f->name);
+            if (f->axis == 1 && f->sign < 0 && feet <= plane) table.ceiling.insert(f->name);
         }
+        table.stepping = table.landing;
+        for (const auto& n : table.landing)
+            for (const Face* f : near(horizontal(geometry_.face(n), geometry_.face(n).cover), .4))
+                if (f->axis == 1 && f->sign > 0 && num(f->plane).value <= peak + kStepHeight)
+                    table.stepping.insert(f->name);
     }
-    table.stepping = table.landing;
-    for (const auto& [n, peak] : primaries)
-        for (auto i : near(geometry_.boxes()[solid_of[n]], .4))
-            if (auto names = by_solid.find(i); names != by_solid.end())
-                for (const auto& other : names->second)
-                    if (tops[other] <= peak + kStepHeight) table.stepping.insert(other);
-    for (const auto& n : table.blocks) table.solids.insert(solid_of[n]);
-    for (const auto& n : table.ceiling) table.ceiling_solids.insert(solid_of[n]);
     count("blockTableBuilds");  // reports and profiling read these metric names
     double seconds = static_cast<double>(std::clock() - started) / CLOCKS_PER_SEC;
     bool found = false;
@@ -525,13 +524,9 @@ std::vector<Face> candidate_faces(const GenerationContext& context, const std::s
     InteractionGate* gate = context.gate;
     if (!gate) return context_top_faces(context);
     const std::set<std::string>& kept = gate->reachable_faces(*context.launch_face).of(kind);
-    std::set<std::int64_t> solids;
-    for (const auto& b : items(at(fields(gate->scene()), "blocks")))
-        if (kept.count(as_text(at(fields(b), "id")))) solids.insert(as_int(at(fields(b), "solidIndex")));
     std::vector<Face> out;
     for (const auto& f : gate->top_faces())
-        if (std::any_of(f.members.begin(), f.members.end(), [&](std::int64_t m) { return solids.count(m); }))
-            out.push_back(f);
+        if (kept.count(f.name)) out.push_back(f);
     return out;
 }
 
@@ -539,9 +534,7 @@ bool candidate_option(const GenerationContext& context, const Face& option, cons
     if (!context.launch_face) return true;
     InteractionGate* gate = context.gate;
     if (!gate) return true;
-    const FaceTable& table = gate->reachable_faces(*context.launch_face);
-    const std::set<std::int64_t>& solids = kind == "ceilingSolids" ? table.ceiling_solids : table.solids;
-    return std::any_of(option.members.begin(), option.members.end(), [&](std::int64_t m) { return solids.count(m); });
+    return gate->reachable_faces(*context.launch_face).of(kind).count(option.name) > 0;
 }
 
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Array>& bounds,

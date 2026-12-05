@@ -72,8 +72,8 @@ class TraceTests(unittest.TestCase):
         import json
         from tools.profiling.trace import route_trace, side as label
         def side(axis, direction, plane):
-            bound = dict(axis=axis, direction=direction, plane=plane, owners=[0])
-            return dict(key=[[axis, direction, plane]], bounds=[bound], owners=[0], region=[None]*4,
+            bound = dict(axis=axis, direction=direction, plane=plane)
+            return dict(key=[[axis, direction, plane]], bounds=[bound], region=[None]*4,
                         axis=axis, direction=direction, plane=plane)
         corner = dict(side('X', 1, 1.), axis='XZ', bounds=[side('X', 1, 1.)['bounds'][0], side('Z', 1, 2.)['bounds'][0]])
         self.assertEqual(label(corner), 'X+Z+')
@@ -94,16 +94,16 @@ class TraceTests(unittest.TestCase):
                           '[2]': dict(point, switches=[2], rank=[4, 2.], objective=-2., keys=[branch]),
                           '[3]': dict(point, switches=[3], rank=[4, 2.1], objective=-2.1, keys=[later]),
                           '[4]': dict(point, switches=[4], status='held', rank=None, objective=None, held=[{}], keys=['k4'])})),
-                      interactionChoices={branch: [dict(blockId='b6', faces=[side('Z', -1, -2.), side('X', -1, 0.)])]},
+                      interactionChoices={branch: [dict(owner='b6', faces=[side('Z', -1, -2.), side('X', -1, 0.)])]},
                       fallbackVariants=[dict(branch=later, best={})],
                       incumbent=dict(rows=[dict(t1=2, mode='Z', cmp='LE', rhs=-2.)], passages=[], hits=[]),
                       attemptLog=[dict(status='feasible', problemHash='h1')],
-                      constraintGeneration=dict(items=[dict(owner='b6', clusterId=0, members=[0], names=['b6'], begin=0, end=2),
+                      constraintGeneration=dict(items=[dict(owner='b6', faces=['b6'], begin=0, end=2),
                                                        dict(contactCheck={})],
-                          metrics=dict(excludedFaces=2), encounterLog=[dict(clusterId=0, members=[0], names=['b6'], owner='b6',
+                          metrics=dict(excludedFaces=2), encounterLog=[dict(faces=['b6'], owner='b6',
                               segment=[0, 2], possiblePhases=[[1, 'X']], sides=[side('X', -1, 0.), side('X', 1, 1.)],
                               coveredPhases=[[3, [0]]], excludedFaces=[[4, 1]], verticalClear=[], uncertain=[])],
-                          droppedOptions=[dict(clusterId=0, members=[0], segment=[0, 2], reason='dominated', rows=[avoid])],
+                          droppedOptions=[dict(faces=['b6'], segment=[0, 2], reason='duplicate', rows=[avoid])],
                           screenExclusions=[dict(rowsHash='r', proof=dict(ruledOut=True, state=2, axis=1,
                               reason='interval_reach_contradiction'), item=0, optionRows=[avoid], passage=None)]))
         parent = record('p', 'k0', [landing], repair, dict(problemHash='h1', candidate=dict(objective=-2.), plan=dict(ticks=4, walls=[
@@ -120,7 +120,7 @@ class TraceTests(unittest.TestCase):
                          dict(reason='interval_reach_contradiction', encounter='b6', segment=[0, 2], optionRows=[avoid]))
         encounter = trace['preparedEncounters'][0]
         self.assertEqual((encounter['coveredPhases'], encounter['excludedFaces'], trace['droppedOptions'][0]['reason']),
-                         ([dict(phase=[1, 'Y'], certainFaces=['X-'])], [dict(phase=[1, 'X'], face='X+')], 'dominated'))
+                         ([dict(phase=[1, 'Y'], certainFaces=['X-'])], [dict(phase=[1, 'X'], face='X+')], 'duplicate'))
         self.assertEqual(trace['alternatives'][0]['solves'], [dict(problemHash='h1', status='feasible', reason=None)])
         self.assertEqual((routes['s']['repairOwner'], routes['s']['repair']), ('p', None))
         self.assertEqual(routes['s']['acceptedAlternative'], [[2, 'Z', 'LE', -2.]])
@@ -208,16 +208,16 @@ class TraceTests(unittest.TestCase):
                       "side row was slack); restored: node 3.2's branch died.\n- normal step onto B2 from its X+ side: promoted: "
                       "node 3.2's Z- side row was tight, an unsolved node failed.\n\n", markdown)
 
-    def test_a_kept_over_or_under_side_is_named_by_its_passage_block(self):
-        # The under side of an obstacle (vertical_side) names no solids; its X side names the encountered one.
+    def test_a_kept_over_or_under_side_is_named_by_its_passage_face(self):
+        # Every side of a passage avoids its one hit face, which names it: the under side and the X side alike.
         from tools.profiling.trace import branch_key
         from tools.profiling.trace import node_trace
         lid = [0, 3, 0, 1, 4, 1]
-        under = dict(axis='Y', direction=-1, plane=1.2, owners=[], bounds=[])
-        beside = dict(axis='X', direction=-1, plane=-.3, owners=[0], bounds=[])
+        under = dict(axis='Y', direction=-1, plane=1.2, bounds=[])
+        beside = dict(axis='X', direction=-1, plane=-.3, bounds=[])
         repair = dict(incumbent=dict(rows=[], passages=[], hits=[]),
-                      interactionChoices={branch_key([], [], []): [dict(blockId='b3', segment=[0, 4], faces=[under, beside])]},
-                      constraintGeneration=dict(encounterLog=[dict(owner='b3', members=[0], names=['b3'], segment=[0, 4],
+                      interactionChoices={branch_key([], [], []): [dict(owner='b3', segment=[0, 4], faces=[under, beside])]},
+                      constraintGeneration=dict(encounterLog=[dict(owner='b3', faces=['b3'], segment=[0, 4],
                           possiblePhases=[], sides=[], coveredPhases=[], excludedFaces=[], verticalClear=[], uncertain=[])]))
         node = dict(status='feasible', parent='root', depth=1, repairState=repair,
                     program=dict(movementUnits=[dict(end=5)], profile=dict(jump=[True]+[False]*4, contactEvents=[],

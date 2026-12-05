@@ -97,38 +97,43 @@ Value finite(const Value& value) {
 
 Value obstacles_value(const Obstacles& obstacles) {
     Array out;
-    for (const auto& [begin, solid] : obstacles) out.push_back(array({integer_value(begin), integer_value(solid)}));
+    for (const auto& o : obstacles)
+        out.push_back(array({integer_value(o.begin), text(o.face), integer_value(o.tick),
+                             array({real(o.position[0]), real(o.position[1]), real(o.position[2])})}));
     return array(std::move(out));
 }
 
 Obstacles obstacles_of(const Value& value) {
     Obstacles out;
-    for (const auto& pair : items(value)) out.push_back({i64(items(pair).at(0)), i64(items(pair).at(1))});
+    for (const auto& o_value : items(value)) {
+        const Array& o = items(o_value);
+        const Array& p = items(o.at(3));
+        out.push_back({i64(o.at(0)), as_text(o.at(1)), i64(o.at(2)), {d(p.at(0)), d(p.at(1)), d(p.at(2))}});
+    }
     return out;
 }
 
 // ---- state <-> its JSON form
 
-Value walk_value(const EncounterWalk& walk) {
-    return object({{"at", integer_value(walk.at)}, {"rows", array(walk.rows)}, {"history", ints(walk.history)},
-                   {"spans", array(walk.spans)}});
+Value option_value(const EncounterOption& option) {
+    return object({{"rows", array(option.rows)}, {"spans", array(option.spans)}, {"family", option.family},
+                   {"switch", integer_value(option.switch_tick)}, {"forward", boolean(option.forward)}});
 }
 
-EncounterWalk walk_of(const Value& value) {
-    const Object& w = fields(value);
-    return {i64(at(w, "at")), items(at(w, "rows")), int_list(at(w, "history")), items(at(w, "spans"))};
+EncounterOption option_of(const Value& value) {
+    const Object& o = fields(value);
+    return {items(at(o, "rows")), items(at(o, "spans")), at(o, "family"), i64(at(o, "switch")),
+            is_truthy(at(o, "forward"))};
 }
 
 Value cursor_value(const VariantCursor& cursor) {
     Object out;
     if (cursor.pending) {
-        Array walks;
-        for (const auto& w : *cursor.pending) walks.push_back(walk_value(w));
-        out.emplace_back("pending", array(std::move(walks)));
+        Array options;
+        for (const auto& o : *cursor.pending) options.push_back(option_value(o));
+        out.emplace_back("pending", array(std::move(options)));
     }
-    if (cursor.seen) out.emplace_back("seen", strings(*cursor.seen));
     if (cursor.completed) out.emplace_back("completed", strings(*cursor.completed));
-    if (cursor.covers) out.emplace_back("covers", array(*cursor.covers));
     if (cursor.index) out.emplace_back("index", integer_value(*cursor.index));
     return object(std::move(out));
 }
@@ -139,11 +144,9 @@ VariantCursor cursor_of(const Value& value) {
     if (const Value* index = get(c, "index")) out.index = i64(*index);
     if (const Value* pending = get(c, "pending")) {
         out.pending.emplace();
-        for (const auto& w : items(*pending)) out.pending->push_back(walk_of(w));
+        for (const auto& o : items(*pending)) out.pending->push_back(option_of(o));
     }
-    if (const Value* seen = get(c, "seen")) out.seen = string_list(*seen);
     if (const Value* completed = get(c, "completed")) out.completed = string_list(*completed);
-    if (const Value* covers = get(c, "covers")) out.covers = items(*covers);
     return out;
 }
 
@@ -181,12 +184,10 @@ std::string interaction_context_key(const Value& context) {
     return digest(object({{"policy", integer_value(kProofPolicy)}, {"context", finite(context)}}));
 }
 
-ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obstacles> obstacles, const Value& state)
+ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles, const Value& state)
     : inputs_(std::move(inputs)) {
-    if (!is_null(state))
-        if (const Value* saved = get(fields(state), "obstacles")) obstacles = obstacles_of(*saved);
-    if (obstacles) std::sort(obstacles->begin(), obstacles->end());
-    obstacles_ = obstacles;
+    if (!is_null(state)) obstacles = obstacles_of(at(fields(state), "obstacles"));
+    obstacles_ = std::move(obstacles);
     const Object& route = fields(inputs_.route);
     const Object& profile = fields(inputs_.profile);
     const Object& scope = fields(inputs_.scope);
@@ -194,20 +195,15 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
     Object routed;
     for (const auto& [k, v] : route)
         if (k != "warmYaw") routed.emplace_back(k, v);
-    Value segment_solids{nullptr};
-    if (inputs_.segment_solids) {
-        Array pairs;
-        for (const auto& [begin, solids] : *inputs_.segment_solids) pairs.push_back(array({integer_value(begin), ints(solids)}));
-        segment_solids = array(std::move(pairs));
-    }
     // gates, signature and routeGuards no longer have producers; their constant entries keep saved states resumable.
     Object context{{"version", integer_value(kGenerationPolicy)}, {"route", object(std::move(routed))},
                    {"profile", inputs_.profile}, {"scope", inputs_.scope}, {"gates", array({})},
                    {"signature", array({})}, {"checks", array(inputs_.checks)}, {"geometry", inputs_.geometry},
                    {"envelope", text(interaction_context_key(inputs_.envelopes))}, {"owners", inputs_.owners},
-                   {"segmentSolids", segment_solids}, {"routeGuards", Value{nullptr}},
-                   {"settled", integer_value(inputs_.settled)}, {"walkOffs", array(inputs_.walk_offs)}};
-    if (obstacles_) context.emplace_back("obstacles", obstacles_value(*obstacles_));
+                   {"routeGuards", Value{nullptr}},
+                   {"settled", integer_value(inputs_.settled)}, {"walkOffs", array(inputs_.walk_offs)},
+                   {"guidePoint", inputs_.guide_point}, {"refine", boolean(inputs_.refine)},
+                   {"fixed", array(inputs_.fixed)}, {"obstacles", obstacles_value(obstacles_)}};
     context_ = digest(object(std::move(context)));
     if (!is_null(state)) {
         const Object& saved = fields(state);
@@ -216,7 +212,9 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
             fail("Incompatible constraint-generation continuation (policy" + std::to_string(kGenerationPolicy) + "/state" +
                  std::to_string(kVariantStateVersion) + ")");
     }
-    geometry_ = std::make_shared<const SceneGeometry>(at(fields(inputs_.geometry), "solids"));
+    std::vector<std::string> block_ids;
+    for (const auto& id : items(inputs_.owners)) block_ids.push_back(as_text(id));
+    geometry_ = std::make_shared<const SceneGeometry>(at(fields(inputs_.geometry), "solids"), std::move(block_ids));
     state_ = std::make_unique<State>();
     State& s = *state_;
     if (!is_null(state)) {
@@ -233,7 +231,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
         s.reference = at(saved, "reference");
         s.preparation_steps = i64(at(saved, "preparationSteps"));
         s.duplicate_variants = i64(at(saved, "duplicateVariants"));
-        s.obstacles = obstacles_;
         for (const auto& [k, v] : fields(at(saved, "metrics"))) s.metrics.emplace_back(k, i64(v));
         s.uncertain_interactions = items(at(saved, "uncertainInteractions"));
         const Object& timings = fields(at(saved, "timings"));
@@ -245,9 +242,12 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
         return;
     }
     Array items_out;
+    // A repair node (a hit face) builds only that face: its path's rows already hold every rectangle, walk-off and
+    // contact check the root chose.
+    const bool repair_node = !obstacles_.empty();
     for (const auto& c_value : listed(profile, "regionChoices")) {
         const Object& c = fields(c_value);
-        if (i64(at(c, "offset")) > through_) continue;
+        if (repair_node ||i64(at(c, "offset")) > through_) continue;
         items_out.push_back(object({{"rows", at(c, "options")}, {"role", text("contact_region")},
                                     {"surface", at(c, "surface")}, {"owner", at(c, "owner")}, {"offset", at(c, "offset")}}));
     }
@@ -255,64 +255,30 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
     for (const auto& w_value : inputs_.walk_offs) {
         const Object& w = fields(w_value);
         const std::int64_t offset = i64(at(w, "offset"));
-        if (!(inputs_.settled <= offset && offset < through_)) continue;
+        if (repair_node || !(inputs_.settled <= offset && offset < through_)) continue;
         Array rows;
         for (const auto& row : items(at(w, "options"))) rows.push_back(array({row}));
         items_out.push_back(object({{"rows", array(std::move(rows))}, {"role", text("walk_off")},
                                     {"solids", at(w, "solids")}, {"offset", at(w, "offset")}}));
     }
     // Temporal order is a traversal preference: all items share the original model.
-    const auto scope_indices = int_list(at(scope, "solidIndices"));
-    auto name = [&](std::int64_t i) {
-        return is_null(inputs_.owners) ? "solid:" + std::to_string(i) : as_text(items(inputs_.owners).at(i));
-    };
+    // Each hit face is one item over its stretch (a settled stretch keeps its rows, but a re-solve can still hit a
+    // face they never covered).
     for (const auto& segment : landing_segments(profile, through_)) {
         const std::int64_t begin = segment.first, end = segment.second;
-        // A settled stretch keeps its rows, but a re-solve can still hit an obstacle they never covered.
-        if (end <= inputs_.settled && !obstacles_) continue;
-        // The obstacle is built from the solids this stretch can reach: an unreachable member's space is free for the
-        // stretch, and dropping it can split a touching cluster.
-        std::vector<std::int64_t> basis = scope_indices;
-        if (inputs_.segment_solids)
-            for (const auto& [b, solids] : *inputs_.segment_solids)
-                if (b == begin) {
-                    std::set<std::int64_t> both;
-                    for (auto i : scope_indices)
-                        if (std::find(solids.begin(), solids.end(), i) != solids.end()) both.insert(i);
-                    basis.assign(both.begin(), both.end());
-                }
-        if (obstacles_) {
-            // A solve that hit a solid proves the stretch reaches it.
-            std::set<std::int64_t> joined(basis.begin(), basis.end());
-            for (const auto& [b, solid] : *obstacles_)
-                if (b == begin && std::find(scope_indices.begin(), scope_indices.end(), solid) != scope_indices.end())
-                    joined.insert(solid);
-            basis.assign(joined.begin(), joined.end());
-        }
-        for (const auto& members : geometry_->cluster_groups(basis)) {
-            if (obstacles_ && std::none_of(obstacles_->begin(), obstacles_->end(), [&](const auto& o) {
-                    return o[0] == begin && std::find(members.begin(), members.end(), o[1]) != members.end();
-                }))
-                continue;
-            Array names;
-            std::set<std::string> distinct;
-            for (auto i : members) {
-                names.push_back(text(name(i)));
-                distinct.insert(name(i));
-            }
-            std::string owner;
-            for (const auto& n : distinct) owner += (owner.empty() ? "" : "+") + n;
-            items_out.push_back(object({{"clusterId", integer_value(members.front())}, {"basis", ints(basis)},
-                                        {"members", ints(members)}, {"names", array(std::move(names))},
-                                        {"begin", integer_value(begin)}, {"end", integer_value(end)},
-                                        {"owner", text(owner)}}));
-        }
+        for (const auto& o : obstacles_)
+            if (o.begin == begin)
+                items_out.push_back(object(
+                    {{"faces", strings({o.face})}, {"begin", integer_value(begin)}, {"end", integer_value(end)},
+                     {"owner", text(o.face)}, {"hitTick", integer_value(o.tick)},
+                     {"hitPosition", array({real(o.position[0]), real(o.position[1]), real(o.position[2])})}}));
     }
+    const auto scope_indices = int_list(at(scope, "solidIndices"));
     for (const auto& check_value : inputs_.checks) {
         const Object& check = fields(check_value);
         const std::int64_t solid = i64(at(fields(at(check, "block")), "solidIndex"));
         const std::int64_t offset = i64(at(check, "offset"));
-        if (std::find(scope_indices.begin(), scope_indices.end(), solid) == scope_indices.end() ||
+        if (repair_node || std::find(scope_indices.begin(), scope_indices.end(), solid) == scope_indices.end() ||
             !(inputs_.settled <= offset && offset <= through_))
             continue;
         items_out.push_back(object({{"contactCheck", check_value},
@@ -320,9 +286,11 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
     }
     s.context = context_;
     s.items = std::move(items_out);
-    s.pending.push_back(VariantNode{});
+    // A repair node starts from its path's rows.
+    VariantNode root;
+    root.rows = canonical_rows(inputs_.fixed);
+    s.pending.push_back(std::move(root));
     s.reference = inputs_.reference;
-    s.obstacles = obstacles_;
 }
 
 ConstraintVariants::~ConstraintVariants() = default;
@@ -352,7 +320,7 @@ Value ConstraintVariants::state() const {
                {"reference", s.reference},
                {"preparationSteps", integer_value(s.preparation_steps)},
                {"duplicateVariants", integer_value(s.duplicate_variants)}};
-    if (s.obstacles) out.emplace_back("obstacles", obstacles_value(*s.obstacles));
+    out.emplace_back("obstacles", obstacles_value(obstacles_));
     out.emplace_back("metrics", object(std::move(metrics)));
     out.emplace_back("uncertainInteractions", array(s.uncertain_interactions));
     out.emplace_back("timings", object({{"preparationSeconds", real(s.preparation_seconds)},
@@ -363,14 +331,22 @@ Value ConstraintVariants::state() const {
     return object(std::move(out));
 }
 
-std::array<std::int64_t, 2> ConstraintVariants::obstacle_key(std::int64_t solid, std::int64_t tick) const {
-    for (const auto& [begin, end] : landing_segments(profile(), through_))
-        if (begin <= tick && tick < end) return {begin, solid};
+Obstacle obstacle_key(const Object& profile, std::int64_t through, const std::string& face, std::int64_t tick,
+                      const std::array<double, 3>& position) {
+    for (const auto& [begin, end] : landing_segments(profile, through))
+        if (begin <= tick && tick < end) return {begin, face, tick, position};
     fail("No stretch holds movement " + std::to_string(tick));
 }
 
-std::unique_ptr<ConstraintVariants> ConstraintVariants::with_obstacles(Obstacles obstacles) const {
-    return std::make_unique<ConstraintVariants>(inputs_, std::move(obstacles), Value{nullptr});
+Obstacle ConstraintVariants::obstacle_key(const std::string& face, std::int64_t tick,
+                                          const std::array<double, 3>& position) const {
+    return pkc::obstacle_key(profile(), through_, face, tick, position);
+}
+
+std::unique_ptr<ConstraintVariants> ConstraintVariants::child(const Obstacle& hit, Array fixed, const Value& state) const {
+    VariantInputs inputs = inputs_;
+    inputs.fixed = std::move(fixed);
+    return std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{hit}, state);
 }
 
 void ConstraintVariants::check() const {
@@ -396,17 +372,15 @@ Num ConstraintVariants::coordinate(const std::string& axis, std::int64_t tick, c
     return flt((d(range[0]) + d(range[1])) / 2);
 }
 
-Value ConstraintVariants::face_row(const Object& face, std::int64_t t) const {
+Value ConstraintVariants::face_row(const Object& bound, std::int64_t t, const std::string& face) const {
     const Object& route = fields(inputs_.route);
-    const Num margin = face_clearance(route, t, face);
-    const std::int64_t direction = i64(at(face, "direction"));
-    const Value& plane_value = at(face, "plane");
+    const Num margin = face_clearance(route, t, bound);
+    const std::int64_t direction = i64(at(bound, "direction"));
+    const Value& plane_value = at(bound, "plane");
     const Num plane = std::holds_alternative<std::int64_t>(plane_value.data) ? whole(i64(plane_value)) : flt(d(plane_value));
-    // The name lists the solids whose face this is, so the row's obstacle is read off the row, never guessed.
-    std::string name = "avoidance:";
-    for (const auto& owner : items(at(face, "owners"))) name += (name.back() == ':' ? "" : ",") + std::to_string(i64(owner));
-    return object({{"mode", at(face, "axis")}, {"t1", integer_value(t)}, {"cmp", text(direction > 0 ? "GE" : "LE")},
-                   {"rhs", value(add(plane, mul(whole(direction), margin)))}, {"name", text(name)}});
+    // Named by the hit face it avoids, so the row's obstacle is read off the row, never guessed.
+    return object({{"mode", at(bound, "axis")}, {"t1", integer_value(t)}, {"cmp", text(direction > 0 ? "GE" : "LE")},
+                   {"rhs", value(add(plane, mul(whole(direction), margin)))}, {"name", text("avoidance:" + face)}});
 }
 
 std::string ConstraintVariants::effective_key(const Array& rows) const {
@@ -436,7 +410,7 @@ Value ConstraintVariants::analyze(const Array& rows) {
         }
     Timed timed(state_->analysis_seconds);
     metric("analysisMisses");
-    const Value result = condition_envelopes(inputs_.envelopes, rows, !obstacles_,
+    const Value result = condition_envelopes(inputs_.envelopes, rows, inputs_.refine,
                                              is_null(inputs_.objective) ? nullptr : &inputs_.objective);
     // A cache is disposable acceleration, not a retained-alternative cap.
     if (analysis_cache_.size() >= kAnalysisCache) analysis_cache_.erase(analysis_cache_.begin());
@@ -488,7 +462,7 @@ Value ConstraintVariants::prepare_item(Value item_value) {
         erase(item, "contactCheck");
         item_value = object(std::move(item));
     }
-    if (get(fields(item_value), "clusterId")) item_value = prepare_encounter(*this, item_value, envelopes);
+    if (get(fields(item_value), "faces")) item_value = prepare_encounter(*this, item_value, envelopes);
     return item_value;
 }
 
@@ -527,7 +501,7 @@ void ConstraintVariants::choose_item(VariantNode& node) {
         const Value item_value = found->second;
         const Object& item = fields(item_value);
         Rank rank{-1, index, 0};
-        if (get(item, "clusterId")) {
+        if (get(item, "faces")) {
             const Array& phases = items(at(item, "phases"));
             std::int64_t options = 0;
             for (const auto& p : phases) options += static_cast<std::int64_t>(fields(at(fields(p), "options")).size());
@@ -543,12 +517,12 @@ void ConstraintVariants::choose_item(VariantNode& node) {
 Value ConstraintVariants::branch_choice(const Object& item, const Object& option, const Object& choice) const {
     // The intermediate choice a decision check makes for this item: a closed obstacle segment's side family, or a
     // contact region's or contact check's exact rows. Open segments stay undecided.
-    if (get(item, "clusterId")) {
+    if (get(item, "faces")) {
         const Array ground = listed(profile(), "grounded");
         if (i64(at(item, "end")) < through_ ||
             (through_ < static_cast<std::int64_t>(ground.size()) && is_truthy(ground[through_]))) {
             const Value* sides = get(choice, "sides");
-            return object({{"kind", text("cluster")}, {"clusterId", at(item, "clusterId")}, {"begin", at(item, "begin")},
+            return object({{"kind", text("face")}, {"faces", at(item, "faces")}, {"begin", at(item, "begin")},
                            {"end", at(item, "end")}, {"sides", sides ? *sides : array({})}});
         }
         return Value{nullptr};
@@ -620,9 +594,12 @@ std::optional<Value> ConstraintVariants::next_variant() {
             s.seen.push_back(key);
             ++s.emitted;
             Array observations, family, switches;
+            bool reserve = false, forward = false;
             for (const auto& p : done.passages) observations.push_back(object(with(fields(p), "kind", text("passage"))));
             for (const auto& c_value : ordered) {
                 const Object& c = fields(c_value);
+                reserve = reserve || get(c, "reserve");
+                forward = forward || is_truthy(get_or_null(c, "forward"));
                 const Value* sides = get(c, "sides");
                 family.push_back(array({at(c, "item"), sides ? *sides : get_or_null(c, "key")}));
                 for (const auto& t : listed(c, "switches")) switches.push_back(t);
@@ -634,8 +611,10 @@ std::optional<Value> ConstraintVariants::next_variant() {
                            {"score", integer_value(s.emitted)},
                            {"family", text(digest(array(std::move(family))))},
                            {"switches", array(std::move(switches))},
+                           {"forward", boolean(forward)},
                            {"branchChoices", array(choices)},
-                           {"branchKey", text(choices_key)}});
+                           {"branchKey", text(choices_key)},
+                           {"reserve", boolean(reserve)}});
         }
         choose_item(node);
         const Value item_value = *node.prepared;
@@ -683,12 +662,21 @@ std::optional<Value> ConstraintVariants::next_variant() {
             continue;
         }
         Object choice;
-        if (!is_null(passage)) {
+        if (const Value* family = get(option, "family")) {
+            // A climbed way past: its family key and the one tick it sits on.
+            choice = {{"item", integer_value(*current.chosen_item)}, {"sides", *family},
+                      {"switches", at(option, "switches")}, {"forward", at(option, "forward")}};
+            if (const Value* half = get(option, "half"); half && !json_equal(*half, get_or_null(item, "favoured")))
+                choice.emplace_back("reserve", boolean(true));
+        } else if (!is_null(passage)) {
             Array sides, switches;
             for (const auto& side : items(at(fields(passage), "faces"))) sides.push_back(at(fields(side), "key"));
             for (const auto& a : items(at(fields(passage), "switchPhases"))) switches.push_back(integer_value(i64(a) / 3));
             choice = {{"item", integer_value(*current.chosen_item)}, {"sides", array(std::move(sides))},
                       {"switches", array(std::move(switches))}};
+            // The half (stay back / go past) the guide point did not favour is reserved.
+            if (const Value* half = get(option, "half"); half && !json_equal(*half, get_or_null(item, "favoured")))
+                choice.emplace_back("reserve", boolean(true));
         } else {
             choice = {{"item", integer_value(*current.chosen_item)}, {"key", text(effective_key(items(at(option, "rows"))))}};
         }

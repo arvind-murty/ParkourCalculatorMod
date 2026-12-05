@@ -283,13 +283,13 @@ all bounds/domain limits still enforced.
 Consecutive anchor pairs whose encounters are
 near each other form one group. `encounter_groups(scene, names)`
 (`search/anchors/policy`, stored in the guide plan's `groups`) starts at a pair's
-end block and follows solids that touch (the obstacle-cluster test,
-`SceneGeometry::touching`). A touching solid joins when some landing block of the
-chain can hit it (`blocks` in its [block table](OBSTACLE_RELEVANCE.md)), and every
-member extends the chain; the kinds only label members:
-blocks a landing block can land on (`landing`) become landings, the rest are
-hit/ceiling obstacles. The group then runs through the last later anchor among its
-landing blocks, and the next group starts at the following pair. Real11: B4 → B7
+end face and grows over faces of any direction holding a solid that touches a member
+face's solid (the obstacle-cluster test, `SceneGeometry::touching`). A face joins
+when some landing face of the chain can hit it (`reach` in its
+[face table](OBSTACLE_RELEVANCE.md)), and every member extends the chain; the kinds
+only label members: top faces a landing face can land on (`landing`) become
+landings, the rest are hit/ceiling obstacles. The group then runs through the last
+later anchor face among its landings, and the next group starts at the following pair. Real11: B4 → B7
 is one group (B5, B6, B7); in the extended task B4 → B22 is one group (anchors
 B5, B7, B20, B22), reached through the hit-only blocks B6 and B8 that B22 touches.
 

@@ -455,6 +455,12 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
         "turns": [{"id": "t", "index": 2, "spans": [1, 2], "normal": [0.0, 1.0], "offset": 0.0, "margin": 0.3}]})");
     EXPECT_TRUE(json_eq(aim(json("[3, 5, -1]"), json("[10, 0, 0]")), decision_objective(g, 1, json("[3, 5, -1]"), key(s, "objective"))));
     EXPECT_TRUE(json_eq(aim(json("[3, -5, 1]"), json("[0, 0, 10]")), decision_objective(g, 1, json("[3, -5, 1]"), key(s, "objective"))));
+    // The target is the point the objective aims at; past the last point there is none.
+    EXPECT_TRUE(json_eq(json("[10, 0, 0]"), decision_target(g, 1, json("[3, 5, -1]"))));
+    EXPECT_TRUE(json_eq(json("[0, 0, 10]"), decision_target(g, 1, json("[3, -5, 1]"))));
+    EXPECT_TRUE(is_null(decision_target(g, 3, json("[3, 5, -1]"))));
+    EXPECT_TRUE(json_eq(points[1], adapter.scene->program_target(history(s, {"start", "mid"}), adapter.guide_plan,
+                                                                 adapter.anchors)));
 }
 
 TEST(AnchorPolicyTests, NearestPreservesDisconnectedCoverAndStableTies) {

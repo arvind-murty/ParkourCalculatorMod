@@ -113,4 +113,11 @@ SolveHooks compiler() {
     return h;
 }
 
+Value solid_blocks(const Value& scene) {  // as the engine builds them
+    Array out(items(key(key(scene, "collisionScene"), "solids")).size());
+    for (const Value& b : items(key(scene, "blocks")))
+        out.at(static_cast<std::size_t>(std::get<std::int64_t>(key(b, "solidIndex").data))) = key(b, "id");
+    return array(std::move(out));
+}
+
 }  // namespace pkc::test

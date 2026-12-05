@@ -355,7 +355,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
     const auto& undersides = context_geometry(context).contact_faces(1, -1);
     for (const auto& option : undersides) {
         context.budget();
-        if (!candidate_option(context, option, "ceilingSolids")) continue;
+        if (!candidate_option(context, option, "ceiling")) continue;
         const double plane = n(option.plane);
         const std::string owner = owner_of(option);
         for (const auto& [jumping, trace] : choice_approaches(context)) {
@@ -386,7 +386,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
     const Num feet = context.state.position;
     for (const auto& underside : undersides) {
         context.budget();
-        if (!candidate_option(context, underside, "ceilingSolids")) continue;
+        if (!candidate_option(context, underside, "ceiling")) continue;
         const Num clearance = sub(num(underside.plane), feet);
         const std::string owner = owner_of(underside);
         if (!(0 <= clearance.value && clearance.value < f32(.42))) continue;

@@ -18,6 +18,7 @@ struct Clip {
     Aabb obstacle;
     int axis;
     double requested, value;
+    Vector at;  // the player's centre (feet height) where the clipped move stops
 };
 
 struct Motion {

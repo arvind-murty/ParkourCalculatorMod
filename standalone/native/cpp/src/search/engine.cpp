@@ -1,6 +1,5 @@
-// One node solve after the gate's preparation, segment solids and numerical counts.
+// One node solve after the gate's preparation, and numerical counts.
 #include "pkc/search/engine.hpp"
-#include "engine_internal.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -34,28 +33,6 @@ const Value& get_or(const Object& object, const char* key, const Value& fallback
 }
 
 }  // namespace
-
-// segment_solids(scene, program, profile, through, gate): the solids each landing stretch's launch face reaches.
-std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
-    const Value& scene, const Value& program, const Object& profile, std::int64_t through,
-    const std::function<Value(const std::string&)>& reachable_faces) {
-    std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> result;
-    const auto segments = landing_segments(profile, through);
-    if (segments.empty()) return result;
-    const AnchorScene anchors(scene);
-    const Program typed = program_from_value(program);
-    for (const auto& [begin, end] : segments) {
-        const auto found = anchors.launch(typed, begin, end);
-        if (!found) continue;
-        const Value table = reachable_faces(found->second);
-        if (end - found->first > as_int(at(fields(table), "ticks"))) continue;
-        std::vector<std::int64_t> solids;
-        for (const auto& s : items(at(fields(table), "solids"))) solids.push_back(as_int(s));
-        std::sort(solids.begin(), solids.end());
-        result.emplace_back(begin, std::move(solids));  // landing_segments ascend, so the list stays sorted by begin
-    }
-    return result;
-}
 
 Value numerical_counts(const Array& diagnostics) {
     Object counts;  // a Counter: a key exists once incremented, even by zero
@@ -112,8 +89,8 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     const Value scope_value = solve_scope(scene_value, program_value, options.supplied_scope);
     const Object& scope = fields(scope_value);
     const std::int64_t through = as_int(at(scope, "through"));
-    Array owners;
-    for (const auto& b : items(at(scene, "blocks"))) owners.push_back(at(fields(b), "id"));
+    Array owners(items(at(fields(at(scene, "collisionScene")), "solids")).size());  // each solid's block id
+    for (const auto& b : items(at(scene, "blocks"))) owners.at(as_int(at(fields(b), "solidIndex"))) = at(fields(b), "id");
 
     Object plan = fields(schedule(route_value));
     if (!is_truthy(at(vertical, "feasible")))
@@ -181,11 +158,10 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     inputs.reference = reference;
     inputs.owners = array(owners);
     inputs.objective = objective;
+    inputs.guide_point = get_or_null(route, "guidePoint");
     inputs.settled = as_int(get_or(program, "settledThrough", integer_value(0)));
-    inputs.segment_solids = segment_solids(scene_value, program_value, fields(inputs.profile), through,
-                                           hooks.reachable_faces);
     inputs.check = hooks.check_generation;
-    // Conflict-driven: obstacles join the generator only once a solve hits them.
+    // The repair tree's root: no hit face; each face a solve hits gets a repair node of its own.
     ConstraintVariants variants(std::move(inputs), Obstacles{},
                                 same_policy ? get_or_null(fields(saved_repair), "constraintGeneration") : kNull);
     if (hooks.observe_variants) hooks.observe_variants(variants);

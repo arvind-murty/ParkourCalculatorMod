@@ -19,17 +19,31 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 23;  // the variants' generation policy version
-inline constexpr std::int64_t kVariantStateVersion = 11;  // the variant state format version
+inline constexpr std::int64_t kGenerationPolicy = 24;  // the variants' generation policy version
+inline constexpr std::int64_t kVariantStateVersion = 12;  // the variant state format version
 
-using Obstacles = std::vector<std::array<std::int64_t, 2>>;  // [stretch begin, solid index]
+// A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
+struct Obstacle {
+    std::int64_t begin = 0;            // the stretch's first tick
+    std::string face;                  // the hit face's name
+    std::int64_t tick = 0;             // the tick whose move hit it
+    std::array<double, 3> position{};  // where the clipped move stopped
+};
+inline bool operator==(const Obstacle& a, const Obstacle& b) {
+    return a.begin == b.begin && a.face == b.face && a.tick == b.tick && a.position == b.position;
+}
+using Obstacles = std::vector<Obstacle>;
 
 // The constructor's inputs.
 struct VariantInputs {
     Value route, profile, geometry, envelopes, scope;  // geometry: the collision scene
     Array checks, walk_offs;
-    Value reference, owners, objective;                       // each may be null
-    std::optional<std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>>> segment_solids;  // sorted by begin
+    Value owners;  // each solid's block id, in solid order: names the face table
+    Value reference, objective;  // each may be null
+    // The anchor guide point [x, y, z] the solve heads for, or null: decides stay back vs go past for each hit face.
+    Value guide_point;
+    bool refine = false;  // screens refine with the disk relaxation (a finalization collision repair)
+    Array fixed;  // the rows chosen on a repair node's path: every variant builds on them
     std::int64_t settled = 0;
     // Raises to interrupt (cancel event, budget, deadline): ConstraintVariants.check.
     std::function<void()> check;
@@ -39,21 +53,20 @@ struct VariantInputs {
 
 class ConstraintVariants {
 public:
-    // `obstacles`: null enumerates every cluster (screens refine with the disk relaxation); a list is conflict-driven.
+    // `obstacles`: the hit faces to avoid, one item each (a repair node avoids the one face its branch hit).
     // `state` resumes a saved frontier and must match this context.
-    ConstraintVariants(VariantInputs inputs, std::optional<Obstacles> obstacles, const Value& state);
+    ConstraintVariants(VariantInputs inputs, Obstacles obstacles, const Value& state);
     ~ConstraintVariants();
 
     // The next variant, or nullopt once exhausted. A check that throws leaves the state resumable.
     std::optional<Value> next();
     Value state() const;
-    bool conflict_driven() const { return obstacles_.has_value(); }
     bool exhausted() const;  // the state's exhausted flag
-    const std::optional<Obstacles>& obstacles() const { return obstacles_; }
-    // [stretch begin, solid] for a solve that hit `solid` on movement `tick` (< through): a stretch's encounter
-    // sweeps its movements begin..end-1, so a movement into a landing belongs to the stretch before it.
-    std::array<std::int64_t, 2> obstacle_key(std::int64_t solid, std::int64_t tick) const;
-    std::unique_ptr<ConstraintVariants> with_obstacles(Obstacles obstacles) const;
+    const Obstacles& obstacles() const { return obstacles_; }
+    // pkc::obstacle_key on this solve
+    Obstacle obstacle_key(const std::string& face, std::int64_t tick, const std::array<double, 3>& position) const;
+    // The repair node avoiding `hit` on top of the path's `fixed` rows; `state` resumes a saved one.
+    std::unique_ptr<ConstraintVariants> child(const Obstacle& hit, Array fixed, const Value& state) const;
     std::size_t item_count() const;
 
     struct State;
@@ -61,10 +74,12 @@ public:
     void check() const;
     void metric(const std::string& name, std::int64_t count = 1);
     Num coordinate(const std::string& axis, std::int64_t tick, const Value& envelopes) const;
-    Value face_row(const Object& face, std::int64_t t) const;
+    // The row holding state t beyond a side's bound, named by the hit face it avoids.
+    Value face_row(const Object& bound, std::int64_t t, const std::string& face) const;
     std::string effective_key(const Array& rows) const;
     const SceneGeometry& geometry() const { return *geometry_; }
     const Object& profile() const;
+    std::int64_t through() const { return through_; }  // the generator's horizon: ticks before it
     State& mutable_state() { return *state_; }
     const Value& envelopes() const { return inputs_.envelopes; }  // ConstraintVariants.envelopes, for the C++ tests
     const VariantInputs& inputs() const { return inputs_; }       // the constructor's inputs, for the C++ tests
@@ -80,7 +95,7 @@ private:
     std::optional<Value> next_variant();
 
     VariantInputs inputs_;
-    std::optional<Obstacles> obstacles_;
+    Obstacles obstacles_;
     std::int64_t through_ = 0;
     std::string context_;
     std::shared_ptr<const SceneGeometry> geometry_;
@@ -93,6 +108,11 @@ private:
 std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Object& profile, std::int64_t through);
 
 std::int64_t settled_through(const Object& profile, std::int64_t through);
+
+// The obstacle for a solve that hit `face` at `position` on movement `tick` (< through): a stretch's encounter sweeps
+// its movements begin..end-1, so a movement into a landing belongs to the stretch before it.
+Obstacle obstacle_key(const Object& profile, std::int64_t through, const std::string& face, std::int64_t tick,
+                      const std::array<double, 3>& position);
 
 // The key of an interaction context.
 std::string interaction_context_key(const Value& context);

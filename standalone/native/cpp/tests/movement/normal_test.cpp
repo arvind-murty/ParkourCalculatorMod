@@ -485,6 +485,7 @@ Value numerical_solve(const Value& scene, const Program& program) {
     options.candidate_seconds = 2;
     options.retries = 1;
     options.geometry = key(scene, "collisionScene");
+    options.solid_blocks = test::solid_blocks(scene);
     const Array checks = floor_checks(scene, fields(profile), nullptr);
     const Value result = solve_contact_branches(key(compiled, "route"), profile, array(checks), route_compiler(), options, nullptr);
     if (!json_equal(text("feasible"), key(result, "status"))) {

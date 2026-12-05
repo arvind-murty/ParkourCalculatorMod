@@ -24,11 +24,11 @@
 
 namespace pkc {
 
+// The faces a jump from a launch face can meet, by kind ("reach", "landing", "stepping", "ceiling"): docs/design/
+// OBSTACLE_RELEVANCE.md.
 struct FaceTable {
-    std::set<std::string> blocks, landing, stepping, ceiling;
-    std::set<std::int64_t> solids, ceiling_solids;
-    std::optional<std::int64_t> ticks;
-    const std::set<std::string>& of(const std::string& kind) const;  // table[kind] for a block-name kind
+    std::set<std::string> reach, landing, stepping, ceiling;
+    const std::set<std::string>& of(const std::string& kind) const;
 };
 
 struct GatePrepared {  // a preparation and the keys the gate derived from it
@@ -45,7 +45,8 @@ public:
     const SceneGeometry& geometry() const { return geometry_; }
     const std::vector<Face>& top_faces() const { return geometry_.contact_faces(1, 1); }
 
-    const FaceTable& reachable_faces(const std::optional<std::string>& name);  // nullopt: a face of no owners
+    // The table of a launch top face; nullopt (no launch) gives an empty table.
+    const FaceTable& reachable_faces(const std::optional<std::string>& name);
     // The preparation and analysis for the default scene; nullptr when the vertical schedule is infeasible.
     std::shared_ptr<const GatePrepared> prepared(const std::shared_ptr<const Program>& program,
                                                  bool require_complete = false);
@@ -116,7 +117,7 @@ private:
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the
 // context's scene.
 std::vector<Face> candidate_faces(const GenerationContext& context, const std::string& kind);
-bool candidate_option(const GenerationContext& context, const Face& option, const std::string& kind = "solids");
+bool candidate_option(const GenerationContext& context, const Face& option, const std::string& kind);
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Array>& bounds,
                                       std::int64_t tick, const Object& label, bool jumping,
                                       const std::vector<std::string>& phases);

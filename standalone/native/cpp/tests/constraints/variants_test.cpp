@@ -110,7 +110,7 @@ TEST(OptionKeyTests, OldRawFaceCursorsAreExplicitlyRejected) {
 
 // GlobalBudgetTests: find_route is RepairOptions::route_search, `work` the SolveHooks work hooks over a SearchWork.
 TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCallBudget) {
-    std::unique_ptr<ConstraintVariants> generated = option_source(8);
+    std::unique_ptr<ConstraintVariants> generated = test::front_faces(2, 8);  // over 145 alternatives
     std::vector<std::string> requests;
     const auto invoke = [&](ConstraintVariants* variants, std::int64_t count, const Value& state) {
         auto work = std::make_shared<SearchWork>(count);
@@ -137,7 +137,7 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
     EXPECT_EQ(140u, requests.size());
     EXPECT_TRUE(json_eq(text("numerical_call_limit"), key(first, "termination")));
     const Value state = round_trip(key(first, "repairState"));
-    std::unique_ptr<ConstraintVariants> resumed = option_source(8, key(state, "constraintGeneration"));
+    std::unique_ptr<ConstraintVariants> resumed = test::front_faces(2, 8, key(state, "constraintGeneration"));
     const Value second = invoke(resumed.get(), 5, state);
     EXPECT_EQ(145u, requests.size());
     EXPECT_EQ(145u, std::set<std::string>(requests.begin(), requests.end()).size());
@@ -160,11 +160,13 @@ std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kN
     inputs.route = json(R"({"passageCaps": {"horizontal": 2, "vertical": 2, "total": 3}})");
     inputs.profile = object({{"position", reals({1., 1., 1., 1.})}});
     inputs.geometry = json(R"({"solids": [[1.0, 0.0, -0.2, 2.0, 3.0, 0.2]]})");
+    inputs.owners = json(R"(["w0"])");
     inputs.envelopes = context_envelopes();
     inputs.scope = json(R"({"through": 3, "solidIndices": [0]})");
     inputs.check = std::move(check);
     inputs.observe_option = std::move(observe_option);
-    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, state);
+    inputs.refine = true;  // the screens these expectations were derived with
+    return std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{{0, "w0 X-"}}, state);
 }
 
 Value ruled_out_flags(const Value& proofs) {
@@ -308,7 +310,7 @@ TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExact
         });
         std::vector<Value> actual;
         try {
-            for (int i = 0; i < 12; ++i) {
+            for (std::size_t i = 0; i < expected.size(); ++i) {
                 auto v = current->next();
                 if (!v) throw std::logic_error("not found");  // the owner is exhausted
                 actual.push_back(*v);
@@ -316,7 +318,7 @@ TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExact
         } catch (const Timeout&) {
         }
         auto restored = normalization_source(round_trip(current->state()));
-        for (const Value& v : drain(*restored, 12 - actual.size())) actual.push_back(v);
+        for (const Value& v : drain(*restored, expected.size() - actual.size())) actual.push_back(v);
         EXPECT_TRUE(json_eq(list_of(expected), list_of(actual)));
     }
 }

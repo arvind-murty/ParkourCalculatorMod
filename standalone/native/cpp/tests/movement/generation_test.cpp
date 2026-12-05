@@ -169,6 +169,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = key(scene, "collisionScene");
+    options.solid_blocks = test::solid_blocks(scene);
     const Value profile = key(compiled, "profile");
     const Array checks = floor_checks(scene, fields(profile), nullptr);
     const Value result = solve_contact_branches(key(compiled, "route"), profile, array(checks), compiler, options, nullptr);

@@ -30,9 +30,18 @@ struct Face {
     std::vector<std::int64_t> members;  // sorted solid indices
     Array boxes;                        // the members' collision solids, for exact collision only
     Array cover;                        // tangent rectangles [u0, v0, u1, v1]: the clipped component, player space
-    Array regions;                      // cover less kSolverMargin on horizontal tangent axes (edges a neighbour
-                                        // clips stay exact); empty for a face too narrow to stand inside
+    Array regions;                      // cover less kSolverMargin on horizontal tangent axes; empty for a face too
+                                        // narrow to stand inside
+    // A side face's cover rectangles: whether each one's [lower, upper] height edge is closed. Closed where another
+    // block hides the face beyond the edge (feet exactly there are at its height), open at a member's own bottom or top.
+    std::vector<std::array<bool, 2>> closed;
 };
+
+// face_sides(face, cover): the free sides around `cover` (some of the face's cover rectangles) as
+// [[bounds [[axis, direction, plane], ...], region], ...], each region [x0, z0, x1, z1] (infinite where unbounded). A
+// side face has its own side (beyond its plane), a side past each end of the cover along its horizontal tangent and one
+// in each gap between the cover's pieces; a top or underside has the free rectangles around the cover.
+Value face_sides(const Face& face, const Array& cover);
 
 class SceneGeometry {
 public:

@@ -29,5 +29,7 @@ Value scene_check(const Value& scene, const Value& positions, const Value& movem
 SolveHooks route_compiler();
 // The same services with check_scene as check_geometry calls it.
 SolveHooks compiler();
+// Each collision solid's block id, the RepairOptions::solid_blocks a scene's repair names its hit faces with.
+Value solid_blocks(const Value& scene);
 
 }  // namespace pkc::test

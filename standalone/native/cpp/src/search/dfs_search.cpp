@@ -19,6 +19,7 @@
 #include "pkc/search/frontier.hpp"
 #include "pkc/search/goals.hpp"
 #include "pkc/search/ordered_route.hpp"
+#include "pkc/search/repair.hpp"
 
 namespace pkc {
 namespace {
@@ -589,7 +590,8 @@ bool DfsSearch::numerical_pending(const Record& r) const {
     const Value& repair_value = get_or_null(fields(*r.program), "repairState");
     if (!is_object(repair_value)) return false;
     const Object& repair = fields(repair_value);
-    if (is_truthy(get_or_null(repair, "pending")) || is_truthy(get_or_null(repair, "inFlight"))) return true;
+    for (const char* work : {"pending", "inFlight", "node", "expansionDue"})
+        if (is_truthy(get_or_null(repair, work))) return true;
     const Value& generation = get_or_null(repair, "constraintGeneration");
     return is_truthy(generation) && !is_truthy(get_or_null(fields(generation), "exhausted"));
 }
@@ -732,8 +734,10 @@ Object DfsSearch::evaluation_args(Frame& f, const Value& program) {
     const Value policy = object({{"purpose", text(final ? "terminal" : "anchor")}, {"stopOnFeasible", boolean(false)},
                                  {"rankEqualCost", boolean(true)}, {"oracleRejection", boolean(true)},
                                  {"numerical", text(options_.numerical_backend)}});
+    // The frame's landing anchor decides stay back vs go past at each hit face; the final frame has none.
     return {{"landing", landing}, {"policy", policy}, {"firstWitness", boolean(!final)},
-            {"guideObjective", guide_objective(f)}};
+            {"guideObjective", guide_objective(f)},
+            {"guidePoint", final ? Value{nullptr} : at(fields(stage(f).guide), "target")}};
 }
 
 Object DfsSearch::node_service(const Value& program, std::int64_t span, Frame& f) {
@@ -776,6 +780,7 @@ Value DfsSearch::evaluate_leg(Frame& f, const Value& program, const Value& args)
         put(route, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}}));
         put(route, "guideObjective", guide);
     }
+    if (const Value& point = get_or_null(a, "guidePoint"); !is_null(point)) put(route, "guidePoint", point);
     const double seconds = budget(at(a, "seconds"));
     const bool own_work = is_truthy(get_or_null(a, "ownWork"));
     NodeSolve solve = hooks_.begin_leg(program, as_text(at(fields(policy), "numerical")), seconds, own_work);
@@ -1121,6 +1126,13 @@ Array fallbacks_of(const Record& record) {
     return {};
 }
 
+// Whether the record's solve reserved hit points that no failure released yet.
+bool unreleased_reserves(const Record& record) {
+    const Value& repair = get_or_null(fields(*record.program), "repairState");
+    return holds_reserves(repair) && !is_truthy(get_or_null(fields(repair), "expansionDue")) &&
+           !is_truthy(get_or_null(fields(repair), "reservesReleased"));
+}
+
 }  // namespace
 
 std::vector<DfsSearch::RecordPtr> DfsSearch::fallback_sources(Frame& f) {
@@ -1135,7 +1147,8 @@ std::vector<DfsSearch::RecordPtr> DfsSearch::fallback_sources(Frame& f) {
     for (const std::string& candidate : *f.failed_candidates) {
         RecordPtr original = by_id(candidate);
         while (original && original->variant_of && !original->variant_of->empty()) original = by_id(*original->variant_of);
-        if (original && original->restored_fallbacks.value_or(0) < static_cast<std::int64_t>(fallbacks_of(*original).size()))
+        if (original && (original->restored_fallbacks.value_or(0) < static_cast<std::int64_t>(fallbacks_of(*original).size()) ||
+                         unreleased_reserves(*original)))
             out.push_back(original);
     }
     return out;
@@ -1160,6 +1173,28 @@ bool DfsSearch::restore_fallback(Frame& f, const Value& recovery) {
                            {{"source", text(original->id)}});
                 return true;
             }
+        }
+        // Its fallbacks died too: its solve's reserved hit points come back as a record of their own (a new child
+        // frame, as a fallback's), whose solve resumes the repair on the refine path.
+        if (unreleased_reserves(*original)) {
+            const Value repair = get_or_null(fields(*original->program), "repairState");
+            auto reserve = std::make_shared<Record>();
+            reserve->id = digest(array({text(original->id), text("repairReserve")}));
+            reserve->program = std::make_shared<Value>(set_key(*original->program, "repairState", released_reserves(repair)));
+            reserve->status = "unknown";
+            reserve->objective_mode = original->objective_mode;
+            reserve->goal = original->goal;
+            reserve->goal_key = original->goal_key;
+            reserve->candidate_key = original->candidate_key;
+            reserve->score_context_key = original->score_context_key;
+            reserve->guide_id = original->guide_id;
+            reserve->ticks = original->ticks;
+            reserve->complete = original->complete;
+            annotate(original->program, "repairState", set_key(repair, "reservesReleased", boolean(true)));
+            f.records.push_back(reserve);
+            transition("restore_reserve", f, {{"candidate", text(reserve->id)}, {"recovery", recovery}},
+                       {{"source", text(original->id)}});
+            return true;
         }
     }
     return false;
@@ -1273,6 +1308,7 @@ Value DfsSearch::evaluate_node(Value& program, OrderedMap<Value>& nodes, Frame& 
         // The frame's node view: for_node(program)'s decision objective and candidate check.
         NodeSolve solve = hooks_.begin_solve(program);
         solve.objective = anchors_->program_objective(program_from_value(program), options_.guide_plan, anchor_names_);
+        solve.guide_point = anchors_->program_target(program_from_value(program), options_.guide_plan, anchor_names_);
         solve.adapter_identity = stage(f).corridor;
         solve.hooks.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, true);
         return solve;

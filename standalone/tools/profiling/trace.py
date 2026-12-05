@@ -84,7 +84,7 @@ def encounter_trace(entry):
         return side(entry['sides'][i])
     def phase(at):
         return [at//3,PHASES[at%3]]
-    return dict(owner=entry['owner'],members=entry['members'],segment=entry['segment'],
+    return dict(owner=entry['owner'],faces=entry['faces'],segment=entry['segment'],
                 possiblePhases=entry['possiblePhases'],
                 coveredPhases=[dict(phase=phase(at),certainFaces=[face(i) for i in certain])
                                for at,certain in entry['coveredPhases']],
@@ -94,7 +94,7 @@ def encounter_trace(entry):
 
 
 def item_label(item):
-    if 'clusterId' in item:
+    if 'faces' in item:
         return item.get('owner'), [item['begin'],item['end']]
     if 'contactCheck' in item:
         return 'contact check', [item['contactCheck']['offset']]*2
@@ -111,7 +111,7 @@ def family_sides(choices, family, regions=()):
     chosen = {tuple(r) for r in json.loads(first)[0]}
     rectangles = [f'{item["owner"].upper()}: '+region_text(option) for item in regions for option in item['rows']
                   if all((r['t1'],r['mode'],r['cmp'],r['rhs']) in chosen for r in option)]
-    return '; '.join([f'{p["blockId"].upper()}: '+' then '.join(side(f) for f in p['faces'])
+    return '; '.join([f'{p["owner"].upper()}: '+' then '.join(side(f) for f in p['faces'])
                       for p in choices.get(first,[])]+rectangles) or 'no obstacle sides'
 
 
@@ -129,18 +129,17 @@ def repair_trace(repair, final=False):
                 for a in repair.get('attemptLog',[]) if 'problemHash' in a}
     items = generation.get('items',[])
     return dict(
-        encounters=[dict(owner=i['owner'],members=i['members'],begin=i['begin'],end=i['end'])
-                    for i in items if 'clusterId' in i],
+        encounters=[dict(owner=i['owner'],faces=i['faces'],begin=i['begin'],end=i['end'])
+                    for i in items if 'faces' in i],
         contactChecks=sum('contactCheck' in i for i in items),
         contactRegions=[dict(ticks=sorted({r['t1'] for option in i['rows'] for r in option}),owner=i['owner'],
                              surface=i['surface'],options=i['rows']) for i in items if i.get('role') == 'contact_region'],
         generatorMetrics=generation.get('metrics',{}),
         preparedEncounters=[encounter_trace(e) for e in generation.get('encounterLog',[])],
-        faceOwners=sorted({(e['owner'],name,b['axis'],'GE' if b['direction'] > 0 else 'LE',b['plane'])
+        faceOwners=sorted({(e['owner'],e['owner'],b['axis'],'GE' if b['direction'] > 0 else 'LE',b['plane'])
                            for e in generation.get('encounterLog',[]) if e['possiblePhases']
-                           for s in e['sides'] for b in s['bounds']
-                           for name in {dict(zip(e['members'],e['names']))[o] for o in b['owners']}}),
-        droppedOptions=[dict(d,owner=next((i['owner'] for i in items if i.get('clusterId') == d['clusterId']),None))
+                           for s in e['sides'] for b in s['bounds']}),
+        droppedOptions=[dict(d,owner=next((i['owner'] for i in items if i.get('faces') == d['faces']),None))
                         for d in generation.get('droppedOptions',[])],
         screenRejections=[dict(rowsHash=e['rowsHash'],**e['proof'],
                                **(dict(zip(('encounter','segment'),item_label(items[e['item']])),
@@ -240,7 +239,7 @@ def route_trace(state, scene=None):
                 acceptedAlternative=accepted.get(witness['problemHash']) if witness else None,
                 inheritedRows=[r for r in retained if r in rows],
                 movement=movement(record['program']['profile'],names),
-                passages=[dict(block=p['blockId'],ticks=p['segment'],sides=[side(f) for f in p['faces']],kind=p['kind'])
+                passages=[dict(block=p['owner'],ticks=p['segment'],sides=[side(f) for f in p['faces']],kind=p['kind'])
                           for p in witness.get('passages',[])] if witness else None,
                 seededFacings='guideSeedYaw' in record['program'],
                 repair=repair_trace(record['program']['repairState'],record.get('complete',False)) if record is owner else None))
@@ -326,15 +325,8 @@ def node_trace(state, scene=None):
             program = node['program']
             repair = node.get('repairState') or program.get('repairState')
             kept = (repair or {}).get('incumbent')
-            solids = {}
-            for e in ((repair or {}).get('constraintGeneration') or {}).get('encounterLog',[]):
-                for i,name in zip(e['members'],e['names']):
-                    # Members are in box order, so a block's repeated name is its next box.
-                    solids.setdefault(i,name if e['names'].count(name) == 1 else f'{name}#{e["names"][:e["members"].index(i)].count(name)}')
-            def owners(bound, block):
-                # An over or under side (vertical_side) names no solids: it is the passage block's.
-                return '+'.join(sorted({solids.get(o,'?').upper() for o in bound['owners']})) or block.upper()
-            sides = [dict(segment=p['segment'],faces=[[(owners(b,p['blockId']),side(b)) for b in f.get('bounds') or [f]]
+            # Every side of a passage avoids its one hit face, the passage owner.
+            sides = [dict(segment=p['segment'],faces=[[(p['owner'].upper(),side(b)) for b in f.get('bounds') or [f]]
                                                       for f in p['faces']])
                      for p in (repair.get('interactionChoices',{}).get(branch_key(kept['rows'],kept['passages'],kept['hits']),[])
                                if kept else [])]
@@ -658,7 +650,7 @@ def repair_lines(repair, goal, request_index):
         lines += [f'Options dropped without solving: {len(dropped)} ('+
                   ', '.join(f'{n} {k}' for k,n in Counter(d['reason'] for d in dropped).most_common())+').','']
         lines += table(['#','Decision','Reason','Option'],
-            [[i,f'{(d["owner"] or "cluster "+str(d["clusterId"])).upper()} sides t{d["segment"][0]}-{d["segment"][1]}',
+            [[i,f'{d["owner"].upper()} sides t{d["segment"][0]}-{d["segment"][1]}',
               d['reason'],rows_text(d['rows'],row_owners(repair,goal))]
              for i,d in enumerate(dropped,1)])
     choice = interacting or any(a['rows'] for a in repair['alternatives'])

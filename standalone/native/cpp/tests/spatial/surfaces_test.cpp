@@ -11,6 +11,7 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/io/store.hpp"
+#include "schema.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "schema.hpp"
@@ -341,9 +342,12 @@ TEST(FaceTableTests, ATopCutFullyAcrossIsTwoNumberedFacesWithExactClipEdges) {
     EXPECT_NE(left.id, right.id);
     ASSERT_EQ(1u, left.regions.size());
     ASSERT_EQ(1u, right.regions.size());
-    // The neighbour's expanded edges clip exactly; the free edges keep the solver clearance.
-    EXPECT_EQ(0.699999988079071, rect_at(left.regions[0], 2));
-    EXPECT_EQ(2.300000011920929, rect_at(right.regions[0], 0));
+    // The neighbour's expanded edges clip the cover exactly; every region edge, a clipped one included, keeps the solver
+    // clearance inside the cover.
+    EXPECT_EQ(0.699999988079071, rect_at(left.cover[0], 2));
+    EXPECT_EQ(2.300000011920929, rect_at(right.cover[0], 0));
+    EXPECT_EQ(0.699999988079071 - kSolverMargin, rect_at(left.regions[0], 2));
+    EXPECT_EQ(2.300000011920929 + kSolverMargin, rect_at(right.regions[0], 0));
     EXPECT_LT(rect_at(left.cover[0], 0), rect_at(left.regions[0], 0));
     EXPECT_EQ(&left, geometry.face_by_id(left.id));
     EXPECT_EQ(2u, geometry.faces_of(0, 1, 1).size());
