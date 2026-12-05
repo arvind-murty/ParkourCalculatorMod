@@ -65,9 +65,9 @@ struct Envelopes {
     std::vector<SpaceBox> states;
     std::vector<PhaseBoxes> phases;
     std::vector<std::array<std::array<Num, 2>, 2>> velocities;  // per state: (X, Z) lows, then (X, Z) highs
-    Nullable<ReachContradiction> contradiction;
+    std::optional<ReachContradiction> contradiction;
     std::vector<Num> radii;  // the travel radius after each tick
-    Nullable<std::array<Num, 2>> origin;
+    std::optional<std::array<Num, 2>> origin;
     std::optional<Model> model;            // a refined screen runs the disk screen over it
     std::optional<std::string> model_key;  // the digest of the model's coefficients
 };

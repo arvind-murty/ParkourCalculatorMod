@@ -30,7 +30,7 @@ struct InFlight {  // a frame's in-flight program
 
 struct Evaluation {  // a record's evaluation row
     std::int64_t session = 0;
-    Nullable<WorkSummary> work;
+    std::optional<WorkSummary> work;
 };
 
 enum class FrameEndStatus { confirmed, failed };
@@ -51,18 +51,18 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::string id;
     SharedProgram program;
     NumericalStatus status = NumericalStatus::unknown;
-    Nullable<Termination> termination;
-    Nullable<NodeFeasibility> node_feasibility;
+    std::optional<Termination> termination;
+    std::optional<NodeFeasibility> node_feasibility;
     ObjectiveMode objective_mode = ObjectiveMode::configured;
-    Nullable<std::int64_t> arrival;
-    Nullable<Num> value;
-    Nullable<WorkSummary> work;
+    std::optional<std::int64_t> arrival;
+    std::optional<Num> value;
+    std::optional<WorkSummary> work;
     GoalSpec goal;
-    Nullable<std::string> goal_key;
+    std::optional<std::string> goal_key;
     std::vector<Evaluation> evaluations;
     bool tried = false;
-    Nullable<SolveScope> solve_scope;
-    Nullable<std::string> solve_identity;
+    std::optional<SolveScope> solve_scope;
+    std::optional<std::string> solve_identity;
     std::vector<RouteAttempt> numerical_attempts;
     std::vector<ContactAttempt> contact_attempts;
     std::string candidate_key;
@@ -74,7 +74,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<RouteBest> guidance_witness;
     std::optional<TransferStructure> transfer_structure;
     std::optional<OrderedMap<TransferStructure>> earlier_transfers;  // the group's other pairs
-    std::optional<Nullable<std::int64_t>> refinement_session;
+    std::optional<std::optional<std::int64_t>> refinement_session;
     std::optional<ExclusionProof> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
     std::optional<std::string> variant_of;
     std::optional<std::int64_t> restored_fallbacks;
@@ -84,13 +84,13 @@ struct Record {  // a frame's scored candidate (score, variant_record)
 struct Frame {  // make_frame
     std::int64_t id = 0, index = 0;
     std::vector<Program> parents;
-    Nullable<FrameParent> parent;
+    std::optional<FrameParent> parent;
     GoalSpec goal;
     FramePhase phase = FramePhase::generate;
     Generation generation;
     std::vector<SharedProgram> ready;
     std::vector<std::shared_ptr<Record>> records;
-    Nullable<InFlight> in_flight;
+    std::optional<InFlight> in_flight;
     bool source_exhausted = false;
     std::int64_t batches = 0;
     GoalRequest goal_request;
@@ -129,13 +129,13 @@ struct HardLatch {  // the state's hard latch of one pair
     std::int64_t version = 0, revision = 0;
     std::string candidate;
     std::int64_t frame = 0;
-    Nullable<std::string> model;  // the latching solve's identity
+    std::optional<std::string> model;  // the latching solve's identity
     std::int64_t inputs = 0;
     TransferStructure transfer_structure;
 };
 
 struct NodeResult {  // a decision node's verdict with its parent, depth and kind
-    Nullable<std::string> parent;
+    std::optional<std::string> parent;
     std::int64_t depth = 0;
     std::optional<PolicyPurpose> kind;  // a frame record's (anchor or terminal); absent for a decision node
     NodeFeasibility verdict;
@@ -166,7 +166,7 @@ struct ObservationReplay {
 
 struct ObservationDecision {  // an observation's event
     std::string id;
-    Nullable<std::string> parent;
+    std::optional<std::string> parent;
     std::int64_t depth = 0, last_solved_depth = 0, point_tick = 0;
     std::string point_source;
     std::int64_t version = 0;  // the classify label's fields
@@ -193,7 +193,7 @@ struct Discovery {  // the state's discovery of one owner
     std::string owner;
     std::int64_t index = 0;
     std::vector<Program> parents;
-    Nullable<FrameParent> parent;
+    std::optional<FrameParent> parent;
     EventCursor cursor;
     bool exhausted = false;
 };
@@ -225,7 +225,7 @@ struct DfsState {
     std::vector<Transition> transitions;
     std::vector<Window> windows;
     std::vector<std::shared_ptr<Record>> final_attempts;
-    Nullable<Incumbent> best;
+    std::optional<Incumbent> best;
     std::int64_t cumulative_calls = 0, session = 0, expanded = 0, next_frame = 0;
     std::vector<std::shared_ptr<Frame>> goal_queue;
     OrderedMap<std::vector<std::int64_t>> goal_owners;

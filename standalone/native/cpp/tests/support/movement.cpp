@@ -70,10 +70,10 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
         return c;
     };
     const auto landed = [&](const std::optional<Program>& p) {
-        return p && p->profile.grounded.back() && p->terminal_support.value && *p->terminal_support.value == goal;
+        return p && p->profile.grounded.back() && p->terminal_support && *p->terminal_support == goal;
     };
     Program root = pkc::empty_program(scene.initial, 0.);
-    root.terminal_support.value = scene.start_block;
+    root.terminal_support = scene.start_block;
     std::vector<Program> result;
     GenerationContext first_context = context(root);
     first_context.cases = cases;

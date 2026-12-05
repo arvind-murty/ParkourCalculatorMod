@@ -119,7 +119,7 @@ std::vector<Visit> AnchorScene::visits(const Program& program) const {
     std::vector<Visit> result{{0, support_face(scene_.start_block)}};
     for (const auto& [tick, _, __, boxes] : events)
         if (auto found = face(*boxes)) result.emplace_back(tick + 1, *found);
-    if (program.terminal_support.value) result.emplace_back(profile.duration, support_face(*program.terminal_support.value));
+    if (program.terminal_support) result.emplace_back(profile.duration, support_face(*program.terminal_support));
     return result;
 }
 
@@ -215,7 +215,7 @@ std::set<EntryKey> AnchorScene::advantageous_targets(const Program& base, const 
         return joined(names);
     };
     std::set<EntryKey> keys;
-    if (p.grounded.back() && child.terminal_support.value && owner(*child.terminal_support.value) == next_owner)
+    if (p.grounded.back() && child.terminal_support && owner(*child.terminal_support) == next_owner)
         keys.insert(entry_key(EntryKind::anchor, next_owner));
     if (!p.jump.at(start)) return keys;
     for (const auto& e : p.contact_events)
@@ -283,14 +283,14 @@ TransferStructure AnchorScene::transfer_structure(const Program& program, std::i
     }
     TransferStructure out;
     out.valid = !reason;
-    out.reason.value = reason;
+    out.reason = reason;
     out.source = source;
     out.target = target;
     out.span_start = start;
     out.preparation_through = boundary;
     out.preparation_jumps = preparation;
     out.transfer_jumps = transfer;
-    out.arrival.value = arrival;
+    out.arrival = arrival;
     out.transfer_stepping_inputs = stepping;
     return out;
 }
@@ -506,8 +506,8 @@ std::vector<NumBox> landing_cover(const RouteDomain& data, const std::string& bl
 
 GuidePoint terminal_point(const RouteDomain& data) {
     const Scene& scene = data.scene;
-    if (!data.task.value) fail("Anchor search requires a finite physical landing task");
-    const Support& b = block_named(scene, data.task.value->block);
+    if (!data.task) fail("Anchor search requires a finite physical landing task");
+    const Support& b = block_named(scene, data.task->block);
     const Box& box = solid_of(scene, b);
     const std::size_t axis = scene.objective.axis == Axis::x ? 0 : 2, other = 2 - axis;
     const bool high = scene.objective.sense == ObjectiveSense::maximize;
@@ -533,7 +533,7 @@ GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy) {
     std::vector<std::string>& names = plan.anchors;
     names.push_back(scene.start_block);
     names.insert(names.end(), policy.anchors.begin(), policy.anchors.end());
-    names.push_back(data.task.value.value().block);
+    names.push_back(data.task.value().block);
     const std::size_t n = names.size();
     std::vector<GuidePoint>& points = plan.points;
     points.resize(n);

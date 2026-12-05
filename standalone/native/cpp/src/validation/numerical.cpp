@@ -73,7 +73,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
         vy.push_back(vertical->velocity);
         grounded.push_back(vertical->on_ground);
         rows = vertical_rows(vertical->contacts);
-        for (const auto& j : vertical->jump_velocity) jumps.push_back(j.value);
+        for (const auto& j : vertical->jump_velocity) jumps.push_back(j);
         sneak = vertical->sneak;
         vertical_threshold = vertical->threshold;
     }
@@ -140,7 +140,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
         }
     }
     Num worst = flt(0.0);
-    Nullable<std::string> worst_name;
+    std::optional<std::string> worst_name;
     if (vertical) {
         for (const auto& [expected, values, label] : {std::tuple{&vertical->reference_position, &y, "Y"},
                                                        std::tuple{&vertical->reference_velocity, &vy, "VY"}}) {
@@ -149,7 +149,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
                 Num violation = num_abs(sub((*values)[state], (**expected)[state]));
                 if (violation.value > worst.value) {
                     worst = violation;
-                    worst_name.value = std::string(label) + "@" + std::to_string(state);
+                    worst_name = std::string(label) + "@" + std::to_string(state);
                 }
             }
         }
@@ -180,7 +180,7 @@ Candidate replay(const Problem& problem, const std::vector<Num>& yaw, const std:
             : num_max(flt(0.0), cmp == Comparison::less_equal ? residual : neg(residual));
         if (violation.value > worst.value) {
             worst = violation;
-            worst_name.value = wall.name.value_or(as_text(codec::encode(mode)) + "@" + std::to_string(t1));
+            worst_name = wall.name.value_or(as_text(codec::encode(mode)) + "@" + std::to_string(t1));
         }
     }
     const NumericalObjective& objective = problem.objective;
@@ -262,7 +262,7 @@ Candidate validate_controls(const Problem& problem, const std::vector<Pair>& con
         result.feasible = false;
         if (excess[worst] > result.violation.value) {
             result.violation = flt(excess[worst]);
-            result.worst_constraint.value = "acceleration_disk@" + std::to_string(worst);
+            result.worst_constraint = "acceleration_disk@" + std::to_string(worst);
         }
     }
     result.controls = controls;

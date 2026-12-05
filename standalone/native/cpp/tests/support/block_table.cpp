@@ -83,7 +83,7 @@ std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs() {
             break;
         }
     Program prefix = truncate_program(program_from_value(original.value()), 21);
-    prefix.terminal_support.value = "b2";
+    prefix.terminal_support = "b2";
     return {{scene, {empty_program(to_value(scene.initial))}}, {prepare_scene(key(opening, "request")), {prefix}}};
 }
 

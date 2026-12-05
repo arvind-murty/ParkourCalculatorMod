@@ -69,7 +69,7 @@ Real11 real11() {
 // A partial program with only the fields remaining_bound reads.
 Program partial(const std::string& support, double position) {
     Program p;
-    p.terminal_support.value = support;
+    p.terminal_support = support;
     p.profile.duration = 38;
     p.profile.grounded = {true};
     p.profile.position = {flt(position)};
@@ -108,7 +108,7 @@ TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAn
     EXPECT_EQ(34, b.remaining_ticks);
     EXPECT_EQ(72, 38 + b.remaining_ticks);
     EXPECT_EQ(0, remaining_bound(r.g, 2, p, m, r.table, {}).vertical_ticks);
-    p.terminal_support.value = "b4";
+    p.terminal_support = "b4";
     p.profile.position = {flt(7.5)};
     EXPECT_EQ(24, remaining_bound(r.g, 2, p, m, r.table, r.latches()).vertical_ticks);
 }

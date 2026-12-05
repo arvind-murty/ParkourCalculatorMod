@@ -68,7 +68,7 @@ TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid
         NumericalResult result;
         result.status = NumericalStatus::feasible;
         result.feasible = true;
-        result.candidate.value.emplace().yaw = std::vector<Num>(12, flt(0.0));
+        result.candidate.emplace().yaw = std::vector<Num>(12, flt(0.0));
         return result;
     };
     RouteSearch search;
@@ -508,7 +508,7 @@ TEST(OrderedRouteTests, OnlyCompletePlansPublishOuterIncumbents) {
         NumericalResult result;
         result.status = NumericalStatus::feasible;
         result.feasible = true;
-        result.candidate.value = candidate;
+        result.candidate = candidate;
         return result;
     };
     RouteSearch search;

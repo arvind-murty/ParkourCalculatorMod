@@ -195,7 +195,7 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     ASSERT_TRUE(child.has_value());
     program = *child;
     EXPECT_FALSE(boundary_state(program).on_ground);
-    EXPECT_FALSE(program.terminal_support.value.has_value());
+    EXPECT_FALSE(program.terminal_support.has_value());
     context = state_context(program);
     choice = event_choice(context, MovementType::normal, context.state, 1, false, supported("floor"));
     ASSERT_TRUE(choice.has_value());
@@ -268,7 +268,7 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
         EXPECT_TRUE(append_choice(program, *choice).has_value());
         if (name == "blip_up" || name == "corner_blip" || name == "corner_blip_up") {
             EXPECT_TRUE(choice->profile.grounded.back());
-            EXPECT_FALSE(choice->terminal_support.value.has_value());
+            EXPECT_FALSE(choice->terminal_support.has_value());
         }
         if (name == "slab_boost" || name == "grind" || name == "corner_jump_cancel") {
             EXPECT_EQ(1, choice->profile.duration);

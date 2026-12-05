@@ -227,9 +227,9 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
     for (const StateBox& s : states) out.states.push_back(space(s));
     for (const auto& phase : phases) out.phases.push_back({space(phase[0]), space(phase[1]), space(phase[2])});
     for (const auto& [lo, hi] : velocities) out.velocities.push_back({lo, hi});
-    out.contradiction.value = contradiction;
+    out.contradiction = contradiction;
     for (double radius : radii) out.radii.push_back(flt(radius));
-    if (!model.initial_intervals) out.origin.value = model.position;
+    if (!model.initial_intervals) out.origin = model.position;
     return out;
 }
 
@@ -243,7 +243,7 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
     };
     ReachVerdict not_ruled_out;
     not_ruled_out.reason = ProofReason::not_ruled_out;
-    if (envelopes.contradiction.value) return contradiction_verdict(*envelopes.contradiction.value);
+    if (envelopes.contradiction) return contradiction_verdict(*envelopes.contradiction);
     if (!interaction.alternatives.empty()) {
         std::vector<ReachVerdict> results;
         for (const Interaction& item : interaction.alternatives)
@@ -298,7 +298,7 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
             tightened[{t, axis}] = {lower ? num_max(lo, flt(rhs.value - 1e-7)) : lo,
                                     upper ? num_min(hi, flt(rhs.value + 1e-7)) : hi};
     }
-    const std::optional<std::array<Num, 2>>& origin = envelopes.origin.value;
+    const std::optional<std::array<Num, 2>>& origin = envelopes.origin;
     for (const InteractionRegion& region : interaction.regions) {
         const MovementPhase phase = region.phase;
         const std::int64_t t = region.tick;

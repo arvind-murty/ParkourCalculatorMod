@@ -38,7 +38,7 @@ void validate_ceiling_events(const std::vector<CeilingEvent>& ceilings, const st
 CompiledHits compile_hits(const Route& route, const std::vector<PlanEvent>& events) {
     CompiledHits out;
     for (const CeilingEvent& ceiling : route.ceiling_events) {
-        if (ceiling.leg >= static_cast<std::int64_t>(events.size()) || !events[ceiling.leg].landing.value) continue;
+        if (ceiling.leg >= static_cast<std::int64_t>(events.size()) || !events[ceiling.leg].landing) continue;
         const std::int64_t jump = events[ceiling.leg].jump;
         const std::int64_t tick = jump + ceiling.offset;
         SceneContact& scene = out.scene_contacts.emplace_back();

@@ -198,7 +198,7 @@ Options screened(Screen screen) {
     return o;
 }
 
-std::string support(const Program& p) { return p.terminal_support.value.value_or(""); }
+std::string support(const Program& p) { return p.terminal_support.value_or(""); }
 bool grounded_end(const Program& p) {
     if (p.profile.grounded.empty()) throw std::out_of_range("empty list");
     return p.profile.grounded.back();
@@ -352,7 +352,7 @@ const Value& only(const Value& list) {  // (x,) = list
 
 // The program's decision node (null: none) and its minimum-run search (null: none).
 Value node_value(const Program& p) {
-    return p.notes.decision_node && p.notes.decision_node->value ? text(*p.notes.decision_node->value) : kNull;
+    return p.notes.decision_node && *p.notes.decision_node ? text(**p.notes.decision_node) : kNull;
 }
 
 Array to_values(const std::vector<Program>& programs) {
@@ -868,11 +868,11 @@ TEST(MinimumRunTickTests, DeadlineInsideTheMinimumRunStepRedoesItOnResume) {
     EXPECT_TRUE(json_eq(json(R"(["deadline", [], [0], []])"),
                       array({codec::encode(interrupted.termination), array(to_values(interrupted.emitted)),
                              runs(interrupted.state.pending), reserves(interrupted.state)})));
-    ASSERT_TRUE(interrupted.state.expansion.value.has_value());
+    ASSERT_TRUE(interrupted.state.expansion.has_value());
     // The minimum-run step runs after the expansion's types (kind == types.size()), from cursor 0.
     EXPECT_EQ(static_cast<std::int64_t>(movement_settings(s).domain.types.size()),
-              interrupted.state.expansion.value->kind);
-    EXPECT_EQ(0, interrupted.state.expansion.value->cursor);
+              interrupted.state.expansion->kind);
+    EXPECT_EQ(0, interrupted.state.expansion->cursor);
     // The resumed call also expands one more queued program; arrivals stay alive so no reserve fires.
     Options o = screened(late3);
     o.continuation = test::saved_and_resumed(interrupted.state);

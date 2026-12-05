@@ -63,7 +63,7 @@ Continuation saved_and_resumed(const Continuation& continuation) {
 
 Counts local_counts(const Program& program) {
     const ComparisonLabel c = comparison_label(program, 0, std::nullopt, "", ComparisonMode::ordinary);
-    return {c.T, c.J.value.value(), c.R.value.value(), c.A.value.value()};
+    return {c.T, c.J.value(), c.R.value(), c.A.value()};
 }
 
 Counts local_counts(const Value& program) { return local_counts(program_from_value(program)); }
@@ -159,8 +159,8 @@ Value flight(const Scene& base, std::int64_t runs) {
         context.threshold = Num{0.};
         context.scene = scene;
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
-            if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support.value &&
-                *c.terminal_support.value == support) {
+            if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support &&
+                *c.terminal_support == support) {
                 const std::optional<Program> child = append_choice(parent, c);
                 if (!child) throw std::invalid_argument("append_choice returned no program");
                 return *child;

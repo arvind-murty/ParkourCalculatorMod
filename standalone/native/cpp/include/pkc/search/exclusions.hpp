@@ -43,7 +43,7 @@ struct Recovery {
     RecoveryReason reason = RecoveryReason::frame_options_failed;
     std::optional<std::string> candidate, model;
     std::optional<std::int64_t> frame;
-    std::optional<Nullable<std::int64_t>> frame_best_tick;
+    std::optional<std::optional<std::int64_t>> frame_best_tick;
 };
 
 struct TimeBoundExclusion {

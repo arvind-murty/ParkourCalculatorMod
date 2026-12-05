@@ -133,7 +133,7 @@ SolveResult solve_result(const Value& stub) {
         put(fixed, "repairState", repair_state_stub(*repair));
     if (const Value* work = get(fixed, "work")) put(fixed, "work", merged(codec::encode(WorkSummary{}), *work));
     SolveResult out = solve_result_from_value(merged(to_value(SolveResult{}), object(std::move(fixed))));
-    if (!is_null(best)) out.best.value = route_best(best);
+    if (!is_null(best)) out.best = route_best(best);
     return out;
 }
 

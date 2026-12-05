@@ -38,8 +38,8 @@ struct RepairRouteContext {
     InputPolicy inputs;
     std::vector<RouteKind> kinds;
     std::vector<LandingPhase> landing_phases;
-    std::vector<Nullable<ContactEntry>> contact_entries;
-    std::vector<Nullable<WalkOffExit>> walk_off_exits;
+    std::vector<std::optional<ContactEntry>> contact_entries;
+    std::vector<std::optional<WalkOffExit>> walk_off_exits;
     std::int64_t max_total_run_ticks = 0;
     std::vector<std::array<std::int64_t, 2>> run_bounds;
     std::vector<LadderEvent> ladder_events;
@@ -48,12 +48,12 @@ struct RepairRouteContext {
 };
 
 struct RepairContextPolicy {
-    Nullable<bool> stop_on_feasible;
+    std::optional<bool> stop_on_feasible;
     bool optimize_goal = false, rank_equal_cost = false, oracle_rejection = false;
 };
 
 struct RepairContextScope {
-    Nullable<RepairScope> scope;
+    std::optional<RepairScope> scope;
     RepairContextPolicy solve_policy;
     std::int64_t avoidance_policy = 14;
 };
@@ -62,7 +62,7 @@ struct RepairContext {
     RepairRouteContext route;
     std::vector<ConstraintRow> constraints;
     std::vector<LegProfile> profiles;
-    Nullable<CollisionScene> geometry;
+    std::optional<CollisionScene> geometry;
     RepairContextScope scope;
     Objective objective;
     bool terminal_support_required = true;
@@ -121,7 +121,7 @@ using UnresolvedCause = std::variant<BranchCause, Termination>;
 struct RepairBranch {
     Num score;
     std::vector<ConstraintRow> rows;
-    Nullable<std::vector<Num>> warm_yaw;
+    std::optional<std::vector<Num>> warm_yaw;
     std::optional<BranchMeta> meta;
     std::optional<UnresolvedCause> cause;
     std::optional<std::vector<Passage>> selected;  // the passages the branch's variant selected
@@ -139,10 +139,10 @@ std::string branch_key(const std::vector<ConstraintRow>& rows);
 struct AcceptedVariant {
     std::string branch;
     RouteBest best;
-    Nullable<std::string> family;
+    std::optional<std::string> family;
     std::vector<std::int64_t> alarm_ticks;
     RepairBranch state;
-    std::optional<Nullable<RouteBest>> confirmation;
+    std::optional<std::optional<RouteBest>> confirmation;
 };
 
 Value to_value(const AcceptedVariant& variant);
@@ -154,8 +154,8 @@ enum class MemberStatus { held, visited, settled };
 struct RepairMember {
     std::vector<std::int64_t> switches;
     MemberStatus status = MemberStatus::held;
-    Nullable<CandidateRank> rank;
-    Nullable<Num> objective;
+    std::optional<CandidateRank> rank;
+    std::optional<Num> objective;
     std::vector<RepairBranch> held;
     std::int64_t pending = 0;
     std::vector<std::string> keys;
@@ -165,7 +165,7 @@ struct RepairMember {
 struct RepairFamily {
     OrderedMap<std::shared_ptr<RepairMember>> points;
     std::vector<std::string> order;
-    Nullable<std::string> source;  // the branch key of the repair source that generated it; null for the main one
+    std::optional<std::string> source;  // the branch key of the repair source that generated it; null for the main one
     bool done = false;
 
     RepairMember* point(const std::string& name) {
@@ -182,7 +182,7 @@ struct RepairSource {
     Candidate candidate;
     Num score;
     std::vector<ConstraintRow> rows;
-    Nullable<BranchMeta> meta;
+    std::optional<BranchMeta> meta;
     std::shared_ptr<const ConstraintVariants::State> state;  // the generator's saved state once it started
 };
 
@@ -204,19 +204,19 @@ struct CompletedBranch {
 // The repair loop's saved state: its queue, logs and accepted results, which a later solve of the same context resumes.
 struct RepairState {
     std::int64_t version = 3;
-    Nullable<RepairContext> context;
+    std::optional<RepairContext> context;
     std::vector<RepairSource> repair_sources;
     OrderedMap<std::int64_t> sources_completed_metrics;
     std::vector<RepairBranch> pending, unresolved;
     std::vector<std::string> seen;
-    Nullable<RepairBranch> incumbent;
+    std::optional<RepairBranch> incumbent;
     std::vector<AcceptedVariant> accepted_variants;
     OrderedMap<RepairFamily> families;
     std::optional<std::vector<AcceptedVariant>> fallback_variants;  // with equal-cost ranking
-    Nullable<SolveResult> accepted_result;
-    Nullable<RepairBranch> in_flight;
+    std::optional<SolveResult> accepted_result;
+    std::optional<RepairBranch> in_flight;
     std::vector<CompletedBranch> completed;
-    Nullable<std::vector<Num>> reference_warm_yaw;  // the first accepted yaw
+    std::optional<std::vector<Num>> reference_warm_yaw;  // the first accepted yaw
     OrderedMap<std::vector<Passage>> interaction_choices;  // by branch key
     OrderedMap<std::vector<std::vector<Passage>>> interaction_alternatives;
     std::shared_ptr<const ConstraintVariants::State> constraint_generation;  // the generator's saved state

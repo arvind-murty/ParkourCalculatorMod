@@ -218,7 +218,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
                     without_chain.prefix_chain.reset();
                     EXPECT_EQ(program_physics_key(*child), program_physics_key(without_chain));
                 }
-                if (parent.trace.value) {
+                if (parent.trace) {
                     // The rebuild path traces and copies the whole program from scratch.
                     EXPECT_TRUE(json_eq(program_or_null(child), program_or_null(append_choice_rebuilt(parent, choice))));
                     ++compared;

@@ -31,7 +31,7 @@ Region expanded_face(const Box& box, int axis, const Num& clearance) {
 }
 
 std::vector<ContactEvent> merge_contact_events(std::vector<ContactEvent> events) {
-    const auto surface = [](const ContactEvent& e) { return e.surface ? e.surface->value : std::nullopt; };
+    const auto surface = [](const ContactEvent& e) { return e.surface ? *e.surface : std::nullopt; };
     const auto plane = [](const ContactEvent& e) { return e.plane ? std::optional(e.plane->value) : std::nullopt; };
     std::map<std::pair<std::int64_t, Axis>, std::size_t> merged;
     for (std::size_t i = 0; i < events.size(); ++i) {
@@ -63,7 +63,7 @@ void validate_contact_events(std::vector<ContactEvent>& events, const std::vecto
         const int axis = axis_index(event.axis);
         if (event.box) {
             event.boxes = std::vector<Box>{*event.box};
-            event.surface = Nullable<std::string>{};
+            event.surface = std::optional<std::string>{};
             event.regions = std::vector<Region>{expanded_face(*event.box, axis, flt(kSolverMargin))};
             event.box.reset();
         }
@@ -103,7 +103,7 @@ void validate_contact_events(std::vector<ContactEvent>& events, const std::vecto
     }
     if (!events.empty() && !shared_movement) fail("Contact combinations require shared movement compilation");
     // Events on one input slot (leg, offset, axis) must agree, as merging them would require.
-    const auto surface = [](const ContactEvent& e) { return e.surface ? e.surface->value : std::nullopt; };
+    const auto surface = [](const ContactEvent& e) { return e.surface ? *e.surface : std::nullopt; };
     for (std::size_t i = 0; i < events.size(); ++i)
         for (std::size_t j = 0; j < i; ++j) {
             const ContactEvent &a = events[j], &b = events[i];
@@ -165,7 +165,7 @@ CompiledContacts compile_contact_events(const Route& route, const std::vector<Pl
     for (const ContactEvent& event : route.contact_events) {
         const std::int64_t leg = *event.leg;
         if (leg >= static_cast<std::int64_t>(events.size())) continue;
-        if (!events[leg].landing.value) continue;
+        if (!events[leg].landing) continue;
         const std::int64_t jump = events[leg].jump;
         const std::int64_t tick = jump + event.offset;
         const int axis = axis_index(event.axis);

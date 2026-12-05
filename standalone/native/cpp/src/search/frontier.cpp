@@ -19,16 +19,16 @@ namespace pkc {
 namespace {
 
 // The program's decision node, null when it has none.
-Nullable<std::string> node_id(const Program& program) {
-    return program.notes.decision_node.value_or(Nullable<std::string>{});
+std::optional<std::string> node_id(const Program& program) {
+    return program.notes.decision_node.value_or(std::optional<std::string>{});
 }
 
-Value node_value(const Nullable<std::string>& node) {  // a node id as JSON, for keys
-    return node.value ? text(*node.value) : Value{nullptr};
+Value node_value(const std::optional<std::string>& node) {  // a node id as JSON, for keys
+    return node ? text(*node) : Value{nullptr};
 }
 
-Nullable<std::string> parent_of(const Program& program) {
-    return program.notes.decision_parent.value_or(Nullable<std::string>{});
+std::optional<std::string> parent_of(const Program& program) {
+    return program.notes.decision_parent.value_or(std::optional<std::string>{});
 }
 
 bool minimum_run_search(const Program& program) { return program.notes.minimum_run_search.has_value(); }
@@ -60,21 +60,21 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
         for (std::size_t i : order) sorted.push_back(waiting[i]);
         waiting = std::move(sorted);
     }
-    const OrderedMap<Nullable<std::string>>& parents = *state.decision_parents;
+    const OrderedMap<std::optional<std::string>>& parents = *state.decision_parents;
     std::set<std::string> alive;
     const auto live = [&](const Program& program) {
-        std::optional<std::string> node = node_id(program).value;
+        std::optional<std::string> node = node_id(program);
         while (node && !node->empty() && !alive.count(*node)) {
             alive.insert(*node);
-            const Nullable<std::string>* parent = parents.find(*node);
-            node = parent ? parent->value : std::nullopt;
+            const std::optional<std::string>* parent = parents.find(*node);
+            node = parent ? *parent : std::nullopt;
         }
         alive.insert(kFrameStart);
     };
     for (const Program& program : state.pending) live(program);
     for (const Program& program : state.ready) live(program);
     if (state.node_in_flight) live(*state.node_in_flight);
-    if (state.expansion.value) live(state.expansion.value->program);
+    if (state.expansion) live(state.expansion->program);
     for (const Program& program : extra_live) live(program);
     // A side variant still held (a reserve, or a side entry not yet restored) is live, so what watches it or its
     // decision waits until the side variants are exhausted.
@@ -88,8 +88,8 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
         auto& [node, held] = state.alternatives->items[i];
         bool keep = false;
         if (held.watch) {
-            for (const Nullable<std::string>& n : *held.watch)
-                keep = keep || (n.value && (alive.count(*n.value) || succeeded.count(*n.value)));
+            for (const std::optional<std::string>& n : *held.watch)
+                keep = keep || (n && (alive.count(*n) || succeeded.count(*n)));
         } else {
             keep = alive.count(node) || succeeded.count(node);
         }
@@ -97,7 +97,7 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
         if (keep) continue;
         const Program program = held.programs.at(static_cast<std::size_t>(held.next));
         ++held.next;
-        held.restored.push_back(node_id(program).value.value());
+        held.restored.push_back(node_id(program).value());
         state.pending.push_back(program);
         // Entries after this one see it alive: a held launch-face jump waits for a run-tick reserve restored now.
         live(program);
@@ -160,7 +160,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
 
 bool Frontier::complete(const Program& p) const {
     if (!p.profile.grounded.back()) return false;
-    const std::optional<std::string>& support = p.terminal_support.value;
+    const std::optional<std::string>& support = p.terminal_support;
     if (!support || std::find(goal_blocks_.begin(), goal_blocks_.end(), *support) == goal_blocks_.end()) return false;
     return p.profile.duration > 0;
 }
@@ -198,7 +198,7 @@ void Frontier::record(const Program& program, SearchEventKind fate, FateEvent ev
 
 // Each exclusion names the decision node whose expansion generated it, for the solve report.
 void Frontier::commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened,
-                      std::int64_t policy_rejections, const Nullable<std::string>& node) {
+                      std::int64_t policy_rejections, const std::optional<std::string>& node) {
     for (FrontierExclusion exclusion : exclusions) {
         exclusion.node = node;
         state_->exclusions.push_back(std::move(exclusion));
@@ -207,7 +207,7 @@ void Frontier::commit(const std::vector<FrontierExclusion>& exclusions, std::int
     state_->policy_rejections += policy_rejections;
 }
 
-void Frontier::hold_minimum_runs(ExpansionState& e, const Nullable<std::string>& node,
+void Frontier::hold_minimum_runs(ExpansionState& e, const std::optional<std::string>& node,
                                  const std::vector<MinimumRunLog>& log, const std::vector<HeldMinimumRun>& reserves) {
     // Log a minimum-run search's candidates and hold each reserved run count as an alternative of the decision.
     if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
@@ -219,7 +219,7 @@ void Frontier::hold_minimum_runs(ExpansionState& e, const Nullable<std::string>&
         Program held = e.program;
         held.notes.needs_node_solve.reset();
         held.notes.minimum_run_search = reserve.search;
-        held.notes.decision_node = Nullable<std::string>{key};
+        held.notes.decision_node = std::optional<std::string>{key};
         held.notes.decision_parent = node;
         HeldAlternative alternative;
         alternative.programs.push_back(std::move(held));
@@ -236,7 +236,7 @@ void Frontier::hold_minimum_runs(ExpansionState& e, const Nullable<std::string>&
 
 void Frontier::minimum_runs(ExpansionState& e) {
     // The expansion's minimum runs through the node search (search/node.hpp), applied in order.
-    const Nullable<std::string> node =
+    const std::optional<std::string> node =
         minimum_run_search(e.program) ? e.program.notes.minimum_run_search->node : node_id(e.program);
     std::string context_id;
     const NodeSearch native = hooks_.node_search(context_id);
@@ -251,7 +251,7 @@ void Frontier::minimum_runs(ExpansionState& e) {
         commit(found.exclusions, found.screened, found.policy_rejections, node);
     for (const MinimumRuns::Queued& queued : result.queued) {
         const Program& child = queued.child;
-        if (queued.meaningful) (*state_->decision_parents)[node_id(child).value.value()] = *child.notes.decision_parent;
+        if (queued.meaningful) (*state_->decision_parents)[node_id(child).value()] = *child.notes.decision_parent;
         seen_.insert(queued.identity);
         state_->seen.push_back(queued.identity);
         queue_child(e, *queued.parent, queued.side_variant, child);
@@ -262,7 +262,7 @@ void Frontier::minimum_runs(ExpansionState& e) {
 void Frontier::hold_same_face(ExpansionState& e) {
     // Hold each jump back onto the launch face of an ordinary decision P that does not fit it (O11) until P is
     // exhausted: nothing below P's node pending, the search's reserves included (restore_alternatives).
-    const Nullable<std::string> node = node_id(e.program);
+    const std::optional<std::string> node = node_id(e.program);
     const std::vector<HeldSameFace> held = e.held.value_or(std::vector<HeldSameFace>{});
     e.held.reset();
     for (const HeldSameFace& h : held) {
@@ -270,8 +270,8 @@ void Frontier::hold_same_face(ExpansionState& e) {
         const Program& child = h.program;
         HeldAlternative alternative;
         alternative.programs.push_back(child);
-        alternative.watch = std::vector<Nullable<std::string>>{
-            Nullable<std::string>{node.value && !node.value->empty() ? *node.value : std::string(kFrameStart)}};
+        alternative.watch = std::vector<std::optional<std::string>>{
+            std::optional<std::string>{node && !node->empty() ? *node : std::string(kFrameStart)}};
         (*state_->alternatives)[digest(array({node_value(node), text("sameFace"), node_value(node_id(child))}))] =
             std::move(alternative);
         if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
@@ -334,14 +334,14 @@ void Frontier::hold_sides(ExpansionState& e) {
     }
 }
 
-void Frontier::settle_sides(const Nullable<std::string>& node, const NodeEvaluation* result) {
+void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEvaluation* result) {
     // Record a forward node's outcome: 'failed' without a result, else its sideOutcome. Once a reserve's forwards all
     // have one, queue its sides when none is slack; otherwise hold each behind the slack forwards and their node
     // alternatives until those branches die, like a node's alternatives (restore_alternatives).
     std::vector<SideReserve>& reserves = *state_->side_reserves;
     auto matches = [&](const SideReserve& r) {
         return std::any_of(r.forwards.begin(), r.forwards.end(),
-                           [&](const SideForward& f) { return std::get<0>(f).value == node.value; });
+                           [&](const SideForward& f) { return std::get<0>(f) == node; });
     };
     std::vector<std::size_t> settling;
     for (std::size_t i = 0; i < reserves.size(); ++i)
@@ -349,16 +349,16 @@ void Frontier::settle_sides(const Nullable<std::string>& node, const NodeEvaluat
     std::vector<std::size_t> removed;
     for (std::size_t i : settling) {
         SideReserve& reserve = reserves[i];
-        reserve.outcomes[node.value.value()] = result ? result->side_outcome.value() : SideOutcome::failed;
+        reserve.outcomes[node.value()] = result ? result->side_outcome.value() : SideOutcome::failed;
         if (reserve.outcomes.items.size() < reserve.forwards.size()) continue;
         removed.push_back(i);
         std::set<std::string> children;
-        for (const Program& p : reserve.programs) children.insert(node_id(p).value.value());
+        for (const Program& p : reserve.programs) children.insert(node_id(p).value());
         for (SideVariantRecord& record : *state_->side_variants)
-            if (children.count(record.child.value.value())) record.outcomes = reserve.outcomes;
+            if (children.count(record.child.value())) record.outcomes = reserve.outcomes;
         std::vector<std::string> slack;
         for (const SideForward& f : reserve.forwards) {
-            const std::string& n = std::get<0>(f).value.value();
+            const std::string& n = std::get<0>(f).value();
             if (*reserve.outcomes.find(n) == SideOutcome::slack) slack.push_back(n);
         }
         if (slack.empty()) {
@@ -372,8 +372,8 @@ void Frontier::settle_sides(const Nullable<std::string>& node, const NodeEvaluat
         }
         // A forward's held node alternatives sit beside it, not below it, so they are watched too. Entries restore in
         // insertion order, so these come after the forward's own alternatives.
-        std::vector<Nullable<std::string>> watch;
-        for (const std::string& n : slack) watch.push_back(Nullable<std::string>{n});
+        std::vector<std::optional<std::string>> watch;
+        for (const std::string& n : slack) watch.push_back(std::optional<std::string>{n});
         for (const std::string& n : slack)
             if (const HeldAlternative* held = state_->alternatives->find(n))
                 for (const Program& p : held->programs) watch.push_back(node_id(p));
@@ -388,7 +388,7 @@ void Frontier::settle_sides(const Nullable<std::string>& node, const NodeEvaluat
             alternative.side = slack;
             (*state_->alternatives)[key] = std::move(alternative);
             for (SideVariantRecord& record : *state_->side_variants)
-                if (record.child.value == node_id(child).value)
+                if (record.child == node_id(child))
                     record.alternative = key;
         }
     }
@@ -405,7 +405,7 @@ void Frontier::expand(ExpansionState& e) {
                     options_.stop_supports.value_or(std::vector<std::string>{}), initial_bounds_, max_inputs_,
                     max_choices_per_type_, !state_->ready.empty(), e.reached.has_value(), seen_, hooks_.budget);
     for (const ProposalRecord& record : batch.records) hooks_.apply(record.effects, context_id);
-    const Nullable<std::string> node = node_id(e.program);
+    const std::optional<std::string> node = node_id(e.program);
     for (const ProposalRecord& record : batch.records) {
         if (hooks_.record) hooks_.record(record.candidate.value());
         ++state_->generated;
@@ -415,7 +415,7 @@ void Frontier::expand(ExpansionState& e) {
         if (record.outcome == ProposalOutcome::queued || record.outcome == ProposalOutcome::held) {
             child = *record.child;
             if (record.meaningful)
-                (*state_->decision_parents)[node_id(child).value.value()] = *child.notes.decision_parent;
+                (*state_->decision_parents)[node_id(child).value()] = *child.notes.decision_parent;
             const std::string identity = program_search_key(*record.child);
             seen_.insert(identity);
             state_->seen.push_back(identity);
@@ -423,7 +423,7 @@ void Frontier::expand(ExpansionState& e) {
         if (record.outcome == ProposalOutcome::held) {
             // Held, not live: it sets no N and beats no run-tick candidate.
             if (!e.held) e.held.emplace();
-            e.held->push_back({record.ordinary->fit.value.value(), child});
+            e.held->push_back({record.ordinary->fit.value(), child});
         } else if (record.outcome == ProposalOutcome::queued) {
             queue_child(e, e.program, record.side_variant, child);
             if (e.reached) {
@@ -454,7 +454,7 @@ void Frontier::update(Termination termination, std::optional<std::string> messag
     r.emitted_programs = s.emitted;
     r.screened_prefixes = s.screened;
     r.remaining_prefixes = static_cast<std::int64_t>(s.pending.size() + s.ready.size()) +
-                           s.expansion.value.has_value() + s.node_in_flight.has_value();
+                           s.expansion.has_value() + s.node_in_flight.has_value();
     r.queued_complete_programs = static_cast<std::int64_t>(s.ready.size());
     r.queue_drops = r.partial_queue_drops = r.complete_queue_drops = 0;
     r.policy_rejections = s.policy_rejections;
@@ -489,9 +489,9 @@ void Frontier::close() {
 std::optional<Program> Frontier::run() {
     Continuation& s = *state_;
     try {
-        while (!s.pending.empty() || !s.ready.empty() || s.expansion.value || s.node_in_flight || restore()) {
+        while (!s.pending.empty() || !s.ready.empty() || s.expansion || s.node_in_flight || restore()) {
             hooks_.budget();
-            if (!s.ready.empty() && (!s.expansion.value || s.expansion.value->cursor % max_choices_per_type_ == 0)) {
+            if (!s.ready.empty() && (!s.expansion || s.expansion->cursor % max_choices_per_type_ == 0)) {
                 Program program = take(s.ready);
                 if (const std::optional<ExclusionProof> proof = hooks_.ineligibility(program)) {
                     FateEvent event;
@@ -506,7 +506,7 @@ std::optional<Program> Frontier::run() {
                 update();
                 return program;
             }
-            if (!s.expansion.value) {
+            if (!s.expansion) {
                 if (expanded_ >= max_prefixes_) {
                     update(Termination::prefix_limit);
                     return std::nullopt;
@@ -556,9 +556,9 @@ std::optional<Program> Frontier::run() {
                             event.alternatives->push_back({candidate_key(h), node_id(h)});
                         // The node table's query keeps the solve's own verdict (an unknown is not an infeasible).
                         event.query.emplace();
-                        const std::optional<std::string> solved = node_id(program).value;
+                        const std::optional<std::string> solved = node_id(program);
                         const NodeEntry* stored = solved && !solved->empty() ? s.nodes->find(*solved) : nullptr;
-                        if (stored && stored->query) event.query->value = *stored->query;
+                        if (stored && stored->query) *event.query = *stored->query;
                         record(taken, SearchEventKind::node_solved, std::move(event));
                     }
                     if (status == NodeStatus::suspended || status == NodeStatus::error) {
@@ -572,13 +572,13 @@ std::optional<Program> Frontier::run() {
                         continue;
                     }
                     // Other branch choices at this node wait until this branch dies (restore_alternatives).
-                    const std::string node = node_id(program).value.value();
+                    const std::string node = node_id(program).value();
                     if (!result.alternatives.empty() && !s.alternatives->contains(node)) {
                         HeldAlternative alternative;
                         alternative.programs = result.alternatives;
                         (*s.alternatives)[node] = std::move(alternative);
                         for (const Program& h : result.alternatives)
-                            (*s.decision_parents)[node_id(h).value.value()] = parent_of(h);
+                            (*s.decision_parents)[node_id(h).value()] = parent_of(h);
                     }
                     settle_sides(node_id(program), &result);
                     program.notes.needs_node_solve.reset();
@@ -592,16 +592,16 @@ std::optional<Program> Frontier::run() {
                     e.landings.emplace();
                 }
                 record(taken, SearchEventKind::expanded);
-                s.expansion.value = std::move(e);
+                s.expansion = std::move(e);
                 ++expanded_;
                 ++s.expanded;
             }
-            ExpansionState& e = *s.expansion.value;
+            ExpansionState& e = *s.expansion;
             if (e.kind == static_cast<std::int64_t>(types_.size())) {
                 if (e.reached || minimum_run_search(e.program)) minimum_runs(e);
                 hold_same_face(e);
                 hold_sides(e);
-                s.expansion.value.reset();
+                s.expansion.reset();
                 continue;
             }
             expand(e);

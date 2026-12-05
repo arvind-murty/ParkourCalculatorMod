@@ -128,7 +128,7 @@ TEST(PipelineTests, AReversalCutReachesTheOtherBasin) {
 
 TEST(PipelineTests, TheRaceReversesTheMostShortTickOfAnyKind) {
     const Problem p = alarmed("shortTick");
-    EXPECT_FALSE(p.vertical->jump_velocity[69].value.has_value());
+    EXPECT_FALSE(p.vertical->jump_velocity[69].has_value());
     const Value result = confirm(p).first;
     assert_answer(p, result, "race", "post_alarm_race", kIpopt.at("shortTick"), kG);
     EXPECT_TRUE(json_eq(integer_value(69), key(key(result, "confirmation"), "reversalTick")));

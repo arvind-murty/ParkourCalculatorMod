@@ -295,7 +295,7 @@ Session session_of(const Value& request, const Value& anchor_search, double seco
     s.policy = anchor_settings(anchor_search, scene);
     s.scene = scene;
     s.scene.movement_search = movement_search(event_movement_settings(scene));
-    s.data = build_route_domain(s.scene, Nullable<GoalSpec>{task}, seconds, 20000, kMovementTypes);
+    s.data = build_route_domain(s.scene, std::optional<GoalSpec>{task}, seconds, 20000, kMovementTypes);
     s.graph = build_event_graph(s.data);
     s.guide_plan = build_guides(s.data, s.policy);
     const Scene& domain_scene = s.data.scene;
@@ -312,7 +312,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     auto adapter =
         std::make_shared<AnchorAdapter>(session.data, session.graph, session.policy, session.guide_plan, anchors);
     auto gate = std::make_shared<InteractionGate>(scene);
-    out.task_block = session.data.task.value.value().block;
+    out.task_block = session.data.task.value().block;
 
     // search_goals' fresh state (application.cpp:682-706), or the saved one with the next session.
     Object seed = fields(to_value(empty_program(scene.initial, 0.)));
@@ -591,7 +591,7 @@ Value setup_arrival(const Scene& prepared) {
         context.threshold = Num{0.};
         context.scene = scene;
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
-            if (c.terminal_support.value && *c.terminal_support.value == support && !c.profile.jump.empty() &&
+            if (c.terminal_support && *c.terminal_support == support && !c.profile.jump.empty() &&
                 c.profile.jump[0]) {
                 const std::optional<Program> child = append_choice(parent, c);
                 if (!child) throw std::invalid_argument("append_choice returned no program");
@@ -600,7 +600,7 @@ Value setup_arrival(const Scene& prepared) {
         throw std::out_of_range("no " + support + " choice");
     };
     Program parent = empty_program(base.initial, 0.);
-    parent.terminal_support.value = "start";
+    parent.terminal_support = "start";
     parent = step(parent, "start");
     return to_value(step(parent, kAnchor));
 }
@@ -1083,9 +1083,9 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     const AnchorScene anchors(s);
     InteractionGate gate(s);
     const Program rp = program_from_value(root);
-    ASSERT_TRUE(rp.terminal_support.value.has_value());
+    ASSERT_TRUE(rp.terminal_support.has_value());
     const std::string next = anchors.next_anchor(rp, {"mid"}, "goal");
-    const std::string face = anchors.support_face(*rp.terminal_support.value);
+    const std::string face = anchors.support_face(*rp.terminal_support);
     const EntryKey mid{EntryKind::anchor, "mid"};
     EXPECT_TRUE((anchors.advantageous_targets(rp, program_from_value(extend(s, root, "mid", 10)), next) ==
                  std::set<EntryKey>{mid}));
@@ -1111,7 +1111,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     std::optional<Program> hop;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         auto child = append_choice(rp, choice, 20);
-        if (child && child->profile.grounded.back() && child->terminal_support.value == std::optional<std::string>("start")) {
+        if (child && child->profile.grounded.back() && child->terminal_support == std::optional<std::string>("start")) {
             hop = std::move(child);
             break;
         }
@@ -1126,8 +1126,8 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     EXPECT_EQ(hop->profile.duration, as_int(key(held[0], "total")));
     // back with no terminalSupport on either: the face comes from the visited owner.
     Program bare_root = rp, bare_hop = *hop;
-    bare_root.terminal_support.value.reset();
-    bare_hop.terminal_support.value.reset();
+    bare_root.terminal_support.reset();
+    bare_hop.terminal_support.reset();
     const auto root_launch = anchors.launch(bare_root), hop_launch = anchors.launch(bare_hop);
     ASSERT_TRUE(root_launch.has_value());
     ASSERT_TRUE(hop_launch.has_value());
@@ -2048,7 +2048,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
                 if (c.profile.duration != 1 || std::any_of(c.profile.jump.begin(), c.profile.jump.end(), [](bool j) { return j; }))
                     continue;
                 auto q = append_choice(p, c, 40);
-                if (q && q->terminal_support.value == std::optional<std::string>("start")) next.push_back(std::move(*q));
+                if (q && q->terminal_support == std::optional<std::string>("start")) next.push_back(std::move(*q));
             }
             if (next.size() != 1) throw std::runtime_error("" + std::to_string(next.size()) + " run ticks");
             p = std::move(next[0]);

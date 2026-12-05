@@ -341,7 +341,7 @@ TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElse
     Problem problem = prepare_problem(object(request));
     const std::vector<ConstraintRow> none;
     const DiskObjective given = disk_spec(problem, none, &supplied, false).value().objective.value();
-    EXPECT_EQ(std::optional<Axis>(Axis::z), given.axis.value);
+    EXPECT_EQ(std::optional<Axis>(Axis::z), given.axis);
     EXPECT_EQ(2, given.tick);
     EXPECT_FALSE(disk_spec(problem, none, nullptr, false).value().objective.has_value());
     problem.objective_mode = ObjectiveMode::configured;

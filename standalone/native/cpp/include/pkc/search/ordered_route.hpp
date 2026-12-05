@@ -53,7 +53,7 @@ struct SolveHooks {
 // The anchor visits a candidate check audited: the anchor the route is at and those it left.
 struct VerdictVisits {
     std::int64_t version = 1;
-    Nullable<std::string> current;
+    std::optional<std::string> current;
     std::vector<std::string> departed;
     bool valid = true;
 };
@@ -77,7 +77,7 @@ using PointRejection = std::variant<RepairCheckReason, AnchorFilterReason>;
 
 struct FilterVerdict {
     bool accepted = false;
-    std::optional<Nullable<AnchorFilterReason>> reason;
+    std::optional<std::optional<AnchorFilterReason>> reason;
     std::optional<VerdictVisits> visits;
     std::optional<std::int64_t> reached;
     std::optional<std::vector<std::int64_t>> ticks;
@@ -98,7 +98,7 @@ struct RouteBest {
     std::vector<std::int64_t> allocation;
     std::int64_t cost = 0;
     Candidate candidate;
-    Nullable<std::string> problem_hash;  // the solved problem's hash
+    std::optional<std::string> problem_hash;  // the solved problem's hash
     Plan plan;
     std::optional<std::int64_t> ground_run_ticks;
     std::optional<Route> route;
@@ -128,7 +128,7 @@ struct SupportFailure {
 };
 
 struct NumericalCallOptions {
-    Nullable<Num> seconds;  // null for a work-only run's unlimited budget, as on the worker wire
+    std::optional<Num> seconds;  // null for a work-only run's unlimited budget, as on the worker wire
     bool stop_on_feasible = false;
 };
 
@@ -139,13 +139,13 @@ struct NumericalDiagnostic {
     NumericalStatus status = NumericalStatus::unknown;
     NumericalTermination termination = NumericalTermination::worker_finished;
     Num elapsed_seconds;
-    Nullable<std::string> error;
+    std::optional<std::string> error;
     std::string problem_hash;
     Problem request;
     NumericalCallOptions call_options;
     ObjectiveMode objective_mode = ObjectiveMode::configured;
     bool worker_launched = false;
-    Nullable<std::string> worker_status;
+    std::optional<std::string> worker_status;
     std::optional<DiagnosticBackend> backend;
     std::optional<RelaxedFallback> fallback;
     std::optional<DiskRecord> disk;
@@ -255,7 +255,7 @@ struct NodeFeasibility {
 // the attempt logs.
 struct SolveResult {
     NumericalStatus status = NumericalStatus::unknown;
-    Nullable<RouteBest> best;
+    std::optional<RouteBest> best;
     std::optional<std::int64_t> lower_bound;
     std::optional<bool> minimum_proven;
     std::optional<std::vector<RouteAttempt>> unresolved;  // the unknown attempts cheaper than the best

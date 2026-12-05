@@ -216,7 +216,7 @@ ContactEvent contact_event(const FaceOption& option, Axis axis, std::int64_t dir
     event.direction = direction;
     event.plane = option.plane;
     event.boxes = option.boxes;
-    event.surface = Nullable<std::string>{option.surface};
+    event.surface = std::optional<std::string>{option.surface};
     event.regions = option.regions;
     event.role = role;
     event.block_id = std::move(block_id);
@@ -230,7 +230,7 @@ std::vector<RegionChoice> region_choices(const GenerationContext& context, const
     Axis axis = event.axis;
     const std::int64_t offset =
         event.offset + (axis == Axis::z || (axis == Axis::y && event.role == ContactRole::step));
-    RegionChoice choice{offset, owner, event.surface.value().value.value(), {}};
+    RegionChoice choice{offset, owner, event.surface.value().value(), {}};
     for (const Region& r : regions)
         choice.options.push_back(finite_rows(axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2, r, 0, offset));
     return {std::move(choice)};

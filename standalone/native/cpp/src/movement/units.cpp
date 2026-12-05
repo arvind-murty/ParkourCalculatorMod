@@ -69,7 +69,7 @@ std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std
             fail("Climb hits must end inside the ladder");
     auto ladder = [&](MovementType kind, std::int64_t from, std::int64_t to) {
         MovementUnit unit = movement_unit(kind, from, to);
-        unit.region = Nullable<std::string>{region};
+        unit.region = std::optional<std::string>{region};
         return unit;
     };
     std::vector<MovementUnit> units;
@@ -78,9 +78,9 @@ std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std
             if (hits[i] != hits[0] + static_cast<std::int64_t>(i))
                 fail("A ladder interaction cannot resume climbing after falling");
         std::int64_t first = hits.front(), end = hits.back() + 1;
-        if (schedule.climb_window && schedule.climb_window->value) {
-            first = (*schedule.climb_window->value)[0];
-            end = (*schedule.climb_window->value)[1];
+        if (schedule.climb_window && *schedule.climb_window) {
+            first = (**schedule.climb_window)[0];
+            end = (**schedule.climb_window)[1];
         }
         first = std::min(first, hits.front());
         end = std::max(end, hits.back() + 1);
@@ -154,7 +154,7 @@ std::vector<MovementUnit> movement_program(std::int64_t ticks, const std::vector
                                              return ladder_key(a) == ladder_key(b);
                                          });
             if (!same) fail("Generated units disagree with the selected ladder inputs");
-            for (MovementUnit& u : segment) u.region = Nullable<std::string>{region_id};
+            for (MovementUnit& u : segment) u.region = std::optional<std::string>{region_id};
         } else {
             segment = ladder_units(s, region_id);
         }

@@ -54,21 +54,21 @@ struct RecordedMovement {
     std::vector<MovementCase> cases;
     std::int64_t ticks = 0, run_ticks = 0;
     bool jump = false;
-    Nullable<std::string> support, target, side;
+    std::optional<std::string> support, target, side;
 };
 
 struct CandidateEvent {
     std::int64_t frame = 0;
-    Nullable<std::string> candidate, physics_id, node;
+    std::optional<std::string> candidate, physics_id, node;
     std::string parent_node;
     std::int64_t parent_ticks = 0;
     CandidateRule rule;
     RecordedMovement movement;
     SearchEventKind fate = SearchEventKind::accepted;
-    Nullable<std::string> move_key;
+    std::optional<std::string> move_key;
     std::optional<ScreenProof> proof, unused_extension_proof;
     std::optional<std::string> reserve, full_move_key;
-    std::optional<Nullable<SameFaceFit>> fit;
+    std::optional<std::optional<SameFaceFit>> fit;
 };
 
 struct FrameParent {  // a frame's or discovery's parent
@@ -81,12 +81,12 @@ struct TransitionDetails {
     std::optional<NodeStatus> status;  // a scored record's solve status or a solved node's status
     std::optional<std::string> span;
     std::optional<Termination> termination;
-    std::optional<Nullable<std::int64_t>> arrival;
+    std::optional<std::optional<std::int64_t>> arrival;
     std::optional<Num> objective;
     std::optional<std::int64_t> count, inputs, revision;
     std::optional<bool> exhausted, refinement, cached_witness;
     std::optional<GoalSpec> goal;
-    std::optional<Nullable<FrameParent>> parent;
+    std::optional<std::optional<FrameParent>> parent;
     std::optional<PriorityKey> key;
     std::optional<Recovery> recovery;
 };
@@ -101,21 +101,21 @@ struct Transition : TransitionDetails {
 
 struct RecordedAlternative {
     std::string candidate;
-    Nullable<std::string> node;
+    std::optional<std::string> node;
 };
 
 struct FateEvent : TransitionDetails {
     SearchEventKind fate = SearchEventKind::accepted;
     std::string candidate;
     std::optional<std::int64_t> frame, child;
-    std::optional<Nullable<std::string>> node, decision;
+    std::optional<std::optional<std::string>> node, decision;
     std::optional<std::string> record, source;
     std::optional<ExclusionProof> proof;
     std::optional<RecordLimit> limit;
     std::optional<SideSettlement> outcome;
     std::optional<MinimumRunSearch> reserve;
     // Absent: no query field; present null: the node table has no query, emitted as {}.
-    std::optional<Nullable<NodeFeasibility>> query;
+    std::optional<std::optional<NodeFeasibility>> query;
     std::optional<std::vector<RecordedAlternative>> alternatives;
 };
 

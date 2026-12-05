@@ -46,10 +46,10 @@ struct EventSearchState {
     std::string context;
     RouteDomain domain;
     EventGraph graph;
-    Nullable<DfsState> dfs;
-    Nullable<std::vector<Program>> initial_roots;
+    std::optional<DfsState> dfs;
+    std::optional<std::vector<Program>> initial_roots;
     SearchTask task;
-    Nullable<Incumbent> best;
+    std::optional<Incumbent> best;
     std::int64_t sessions = 0;
     std::vector<RouteAllocation> allocations;
     std::optional<MotionBound> motion;
@@ -105,7 +105,7 @@ struct WitnessReplay {
     std::optional<std::int64_t> ticks;
     std::optional<Num> threshold, objective;
     std::optional<bool> objective_has_y;
-    std::optional<Nullable<CandidateModel>> model;
+    std::optional<std::optional<CandidateModel>> model;
 };
 
 // The best candidate's witness replayed on the scene.

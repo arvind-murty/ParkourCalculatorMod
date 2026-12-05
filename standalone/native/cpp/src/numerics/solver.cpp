@@ -154,22 +154,22 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                                 const std::function<void(const Candidate& candidate)>& on_incumbent) {
     Problem problem = request;
     // An unlimited budget is null on the wire (JSON carries no infinity): the worker has no wall limit.
-    if (seconds) problem.seconds.value = std::isfinite(*seconds) ? std::optional<Num>(flt(*seconds)) : std::nullopt;
+    if (seconds) problem.seconds = std::isfinite(*seconds) ? std::optional<Num>(flt(*seconds)) : std::nullopt;
     if (stop_on_feasible) problem.stop_on_feasible = *stop_on_feasible;
-    if (problem.seconds.value && problem.seconds.value->value <= 0) fail("seconds must be positive");
+    if (problem.seconds && problem.seconds->value <= 0) fail("seconds must be positive");
     const bool stop = problem.stop_on_feasible;
     const bool maximize = problem.objective.sense == ObjectiveSense::maximize;
     const double started = seconds_now();
-    const double deadline = started + (problem.seconds.value ? problem.seconds.value->value : INFINITY);
+    const double deadline = started + (problem.seconds ? problem.seconds->value : INFINITY);
     auto is_cancelled = [&] { return cancelled_hook && cancelled_hook(); };
     Messages messages;
     std::mutex stderr_mutex;
     std::deque<std::string> stderr_lines;  // the last 20
     std::vector<WorkerPhase> phases;
     std::optional<Candidate> best;
-    Nullable<Num> first_feasible;
-    Nullable<Rejection> last_rejection;
-    Nullable<std::string> worker_status;
+    std::optional<Num> first_feasible;
+    std::optional<Rejection> last_rejection;
+    std::optional<std::string> worker_status;
     std::optional<std::string> error;
     std::int64_t rejected = 0;
     NumericalTermination termination = NumericalTermination::worker_finished;
@@ -179,7 +179,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
         if (!candidate.feasible) return;
         const double direction = maximize ? 1 : -1;
         if (!best || direction * candidate.objective.value > direction * best->objective.value) {
-            if (!first_feasible.value) first_feasible.value = flt(seconds_now() - started);
+            if (!first_feasible) first_feasible = flt(seconds_now() - started);
             best = candidate;
             if (on_incumbent) on_incumbent(*best);
         }
@@ -340,12 +340,12 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                             candidate = validate(problem, returned_facings(*yaw));
                         } catch (const std::invalid_argument& failure) {
                             ++rejected;
-                            last_rejection.value = failure.what();
+                            last_rejection = failure.what();
                             continue;
                         }
                         if (!candidate.feasible) {
                             ++rejected;
-                            last_rejection.value = RejectedReplay{std::move(candidate)};
+                            last_rejection = RejectedReplay{std::move(candidate)};
                             continue;
                         }
                         accept(candidate);
@@ -359,7 +359,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                         const Value* status = get(m, "status");
                         if (!status) throw std::invalid_argument("'status'");
                         if (!is_null(*status))
-                            worker_status.value = std::holds_alternative<std::string>(status->data)
+                            worker_status = std::holds_alternative<std::string>(status->data)
                                                       ? as_text(*status)
                                                       : dumps(*status, false, false);
                     } else if (kind == "error") {
@@ -404,7 +404,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
                     : error   ? NumericalStatus::error
                               : NumericalStatus::unknown;
     result.feasible = best.has_value();
-    result.candidate.value = std::move(best);
+    result.candidate = std::move(best);
     result.objective_mode = problem.objective_mode;
     result.problem_hash = fingerprint(problem);
     result.elapsed_seconds = flt(seconds_now() - started);
@@ -413,7 +413,7 @@ NumericalResult solve_numerical(const Problem& request, std::optional<double> se
     result.termination = termination;
     result.worker_status = worker_status;
     result.worker_launched = launched;
-    result.error.value = error;
+    result.error = error;
     result.tolerance = flt(kReplayTolerance);
     result.phases = std::move(phases);
     result.diagnostics.rejected_candidates = rejected;

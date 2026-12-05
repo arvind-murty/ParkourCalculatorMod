@@ -71,13 +71,6 @@ struct Num {
     double value = 0.;
 };
 
-// A key that is present but may be JSON null; std::optional fields mark keys
-// that may be absent.
-template <class T>
-struct Nullable {
-    std::optional<T> value;
-};
-
 using Box = std::array<Num, 6>;     // min x, y, z, max x, y, z
 using Region = std::array<Num, 4>;  // tangent rectangle
 using Anchors = std::map<std::string, std::int64_t>;
@@ -139,7 +132,7 @@ struct ContactEvent {  // profile and route contactEvents
     std::optional<Box> box;  // an authored single box; validation turns it into boxes and regions
     std::optional<std::vector<Box>> boxes;
     std::optional<std::vector<Region>> regions;
-    std::optional<Nullable<std::string>> surface;
+    std::optional<std::optional<std::string>> surface;
     std::optional<ContactRole> role;
     std::optional<std::string> block_id;
     std::optional<ContactEffect> effect;
@@ -171,12 +164,12 @@ struct MovementUnit {
         occupied_states, stop_inputs, additional_occupied_states;
     std::optional<MovementCase> movement_case;  // key "case"
     std::optional<MovementType> successor_type;
-    std::optional<Nullable<std::string>> region;  // a ladder unit's region id, null for one generated without it
+    std::optional<std::optional<std::string>> region;  // a ladder unit's region id, null for one generated without it
     std::optional<Anchors> anchors;
     std::optional<Num> plane;
     std::optional<std::vector<Box>> boxes;
     std::optional<std::vector<Region>> regions;
-    std::optional<Nullable<std::string>> surface;
+    std::optional<std::optional<std::string>> surface;
     std::optional<std::vector<MovementUnit>> effects;
 };
 
@@ -230,7 +223,7 @@ struct TraceResume {
 
 struct VerticalTrace {
     std::vector<VerticalContact> contacts;
-    std::vector<Nullable<Num>> jump_velocity;
+    std::vector<std::optional<Num>> jump_velocity;
     std::vector<bool> sneak;
     bool on_ground = false, previous_horizontal_collision = false;
     Num position, velocity, threshold;
@@ -302,10 +295,10 @@ struct LadderSchedule {
     std::vector<bool> hit, sneak, ladder_ticks;
     Trace trace;
     std::int64_t post_exit_ticks = 0, first_clamped_input = 0, exit_input = 0;
-    Nullable<std::int64_t> last_climb_eligible_input;
+    std::optional<std::int64_t> last_climb_eligible_input;
     std::optional<bool> allow_primary_climb;
     std::optional<std::int64_t> first_hit_lower_bound;
-    std::optional<Nullable<ClimbWindow>> climb_window;
+    std::optional<std::optional<ClimbWindow>> climb_window;
     std::optional<std::vector<std::int64_t>> stop_inputs;
     std::optional<bool> beginning_stop, end_stop;
     std::optional<std::vector<MovementUnit>> movement_units, generated_units;
@@ -353,7 +346,7 @@ EntryKey entry_key(EntryKind kind, std::optional<std::string> name);
 struct AdvantageousEntry {
     EntryKey key;
     std::int64_t airtime = 0;  // key "A"
-    Nullable<std::string> via;
+    std::optional<std::string> via;
     std::optional<std::int64_t> limit;
 };
 
@@ -361,13 +354,13 @@ struct AdvantageousEntry {
 struct KeptRun {
     EntryKey key;
     std::int64_t total = 0, airtime = 0;
-    std::vector<Nullable<std::string>> nodes;
+    std::vector<std::optional<std::string>> nodes;
 };
 
 // A face a queued child lands on later, by the child's decision node.
 struct LandedOwner {
     std::string owner;
-    Nullable<std::string> node;
+    std::optional<std::string> node;
 };
 
 // An ordinary decision's landing on another face: its ticks after the decision and its owner, with the child's
@@ -375,7 +368,7 @@ struct LandedOwner {
 struct ExpansionLanding {
     std::int64_t ticks = 0;
     std::string owner;
-    std::optional<Nullable<std::string>> node;
+    std::optional<std::optional<std::string>> node;
 };
 
 // A dominated advantageous entry held for later, and the run count it resumes from.
@@ -388,7 +381,7 @@ struct HeldEntry {
 // (next), the dominated entries (dominated), a scan for a target past dead owners (scan), or a widened round past
 // the blocking owner (widen).
 struct MinimumRunSearch {
-    Nullable<std::string> node;
+    std::optional<std::string> node;
     MinimumRunSearchKind kind = MinimumRunSearchKind::next;
     std::optional<AdvantageousEntry> entry;
     std::optional<std::vector<HeldEntry>> entries;
@@ -425,7 +418,7 @@ struct SearchNotes {
     std::optional<ComparisonCacheToken> comparison_cache_token;
     std::shared_ptr<const ComparisonDecision> comparison_decision;
     std::optional<std::int64_t> decision_depth, last_solved_depth;
-    std::optional<Nullable<std::string>> decision_parent, decision_node;
+    std::optional<std::optional<std::string>> decision_parent, decision_node;
     std::optional<bool> needs_node_solve;
     std::optional<std::string> search_parent, alternative_of;
     std::optional<MinimumRunSearch> minimum_run_search;
@@ -442,9 +435,9 @@ struct Program {
     std::vector<MovementUnit> movement_units;
     std::vector<LadderEvent> ladder_events;
     ProgramTerminal terminal = ProgramTerminal::open;
-    Nullable<std::string> terminal_support;
+    std::optional<std::string> terminal_support;
     std::int64_t interactions = 0;
-    Nullable<Trace> trace;
+    std::optional<Trace> trace;
     // Keys append_choice carries into a child.
     std::optional<Num> threshold;
     std::optional<std::vector<Num>> guide_seed_yaw;
@@ -454,7 +447,7 @@ struct Program {
     std::optional<ScopeRequest> solve_scope;
     // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).
     std::optional<std::int64_t> parent_ticks;
-    std::optional<Nullable<ChainAnchor>> prefix_chain;
+    std::optional<std::optional<ChainAnchor>> prefix_chain;
     SearchNotes notes;
 };
 
@@ -464,7 +457,7 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     ScalarState initial;
     Profile profile;
     std::vector<LadderEvent> ladder_events;
-    Nullable<std::string> terminal_support;
+    std::optional<std::string> terminal_support;
     bool interaction = false;
     // The side-variant tag on a normal step's or slab boost's side; append_choice ignores it.
     std::optional<SideVariant> side_variant;

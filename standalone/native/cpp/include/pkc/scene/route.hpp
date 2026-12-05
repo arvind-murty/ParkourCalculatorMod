@@ -79,8 +79,8 @@ struct Route {
     std::vector<std::int64_t> airtimes;
     std::vector<RouteKind> kinds;
     std::vector<LandingPhase> landing_phases;
-    std::vector<Nullable<ContactEntry>> contact_entries;
-    std::vector<Nullable<WalkOffExit>> walk_off_exits;
+    std::vector<std::optional<ContactEntry>> contact_entries;
+    std::vector<std::optional<WalkOffExit>> walk_off_exits;
     std::int64_t max_total_run_ticks = 0;
     std::vector<std::array<std::int64_t, 2>> run_bounds;
     std::vector<ConstraintRow> constraints;
@@ -101,7 +101,7 @@ struct Route {
 // stops at the run-up).
 struct PlanEvent {
     std::int64_t leg = 0, landed = 0, jump = 0;
-    Nullable<std::int64_t> landing;
+    std::optional<std::int64_t> landing;
     std::int64_t run_ticks = 0;
     RouteKind kind = RouteKind::jump;
 };
@@ -113,7 +113,7 @@ struct VerticalSetup {
     Num position, velocity;
     bool on_ground = true, previous_horizontal_collision = false;
     Num threshold;
-    std::vector<Nullable<Num>> jump_velocity;  // the jump speed on jump ticks, else null
+    std::vector<std::optional<Num>> jump_velocity;  // the jump speed on jump ticks, else null
     std::vector<bool> sneak;
     std::vector<VerticalContact> contacts;
     std::optional<std::vector<Num>> reference_position, reference_velocity;

@@ -123,7 +123,7 @@ struct ScreenExclusion {
     ReachVerdict proof;
     std::optional<std::int64_t> item;
     std::optional<std::vector<ConstraintRow>> option_rows;
-    std::optional<Nullable<Passage>> passage;
+    std::optional<std::optional<Passage>> passage;
 };
 
 // An encounter whose preparation left phases uncertain: the cluster, its members, the stretch it sweeps and the phases.
@@ -168,7 +168,7 @@ struct ConstraintVariants::State {
     std::vector<std::string> seen, partial_seen;
     std::int64_t emitted = 0;
     bool exhausted = false;
-    Nullable<std::vector<std::array<Num, 2>>> reference;
+    std::optional<std::vector<std::array<Num, 2>>> reference;
     std::int64_t preparation_steps = 0, duplicate_variants = 0;
     std::optional<Obstacles> obstacles;
     OrderedMap<std::int64_t> metrics;

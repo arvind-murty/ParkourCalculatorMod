@@ -103,7 +103,7 @@ std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std
         for (std::int64_t offset = 0; offset < duration; ++offset) {
             const auto t = static_cast<std::size_t>(offset);
             const double y = profile.position.at(t).value, next_y = profile.position.at(t + 1).value;
-            const Nullable<Num> jump = jumps.at(t) ? Nullable<Num>{*jumps[t]} : Nullable<Num>{};
+            const std::optional<Num> jump = jumps.at(t) ? std::optional<Num>{*jumps[t]} : std::optional<Num>{};
             if (vertical_move(threshold, jump, profile.sneak.at(t), profile.velocity.at(t), profile.ladder_ticks.at(t))
                     .value >= 0)
                 continue;

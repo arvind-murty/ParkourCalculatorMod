@@ -112,7 +112,7 @@ void check_route_domain(const RouteDomain& domain) {
         throw std::invalid_argument("Event domain content does not match domainId");
 }
 
-RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& task, std::optional<double> seconds,
+RouteDomain build_route_domain(const Scene& scene, const std::optional<GoalSpec>& task, std::optional<double> seconds,
                                std::int64_t max_cells, const std::vector<MovementType>& registered) {
     const Decomposition d = decompose(scene, max_cells, seconds, true);
     const std::vector<SupportComponent> supports = support_components(d);
@@ -154,7 +154,7 @@ RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& tas
 
 EventGraph build_event_graph(const RouteDomain& data) {
     const Scene& scene = data.scene;
-    const GoalSpec task = data.task.value ? *data.task.value : GoalSpec{GoalKind::landing, scene.goal_block, {}, {}};
+    const GoalSpec task = data.task ? *data.task : GoalSpec{GoalKind::landing, scene.goal_block, {}, {}};
     EventGraph graph;
     for (const SurfaceGroup& surface : data.surfaces) {
         std::vector<std::string> names;
@@ -284,7 +284,7 @@ EventCursor initial_cursor(const RouteDomain& data, const std::vector<Program>& 
             // terminalSupport is a face name; frame roots end on the start or an anchor, whose face name is its id.
             std::optional<std::int64_t> solid;
             for (const Support& b : data.scene.blocks)
-                if (program.terminal_support.value && b.id == *program.terminal_support.value) {
+                if (program.terminal_support && b.id == *program.terminal_support) {
                     solid = b.solid_index;
                     break;
                 }
@@ -336,7 +336,7 @@ ObservedRoute observed_route(const RouteDomain& data, const Profile& profile,
                 if (face.bounds.empty()) {
                     const std::optional<Axis> axis = single_axis(face.axis);
                     if (!axis) throw std::invalid_argument("Unknown face axis '" + std::string(codec::enum_name(face.axis)) + "'");
-                    matches = matching(*axis, face.direction, face.plane.value.value().value);
+                    matches = matching(*axis, face.direction, face.plane.value().value);
                 } else {
                     for (const SideBound& bound : face.bounds) {
                         std::vector<std::string> more = matching(bound.axis, bound.direction, bound.plane.value);

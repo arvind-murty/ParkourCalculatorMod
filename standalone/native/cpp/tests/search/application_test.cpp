@@ -195,9 +195,9 @@ TEST(RelaxedAutomaticSearchTests, ReusingAResumeLoaderKeepsItsRunsIndependent) {
     options.load_resume_state = [&] {
         ++loads;
         EventSearchState state = codec::from_value<EventSearchState>(saved, "state");
-        if (!state.dfs.value || state.dfs.value->stack.empty())
+        if (!state.dfs || state.dfs->stack.empty())
             throw std::runtime_error("test requires an interrupted DFS frame");
-        loaded_frames.push_back(state.dfs.value->stack.front());
+        loaded_frames.push_back(state.dfs->stack.front());
         return state;
     };
     const Value first = solve_case(fixture, options);
@@ -329,12 +329,12 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     const WitnessReplay physical = replay_witness(scene, incumbent(result));
     EXPECT_TRUE(physical.passed);
     ASSERT_TRUE(physical.model.has_value());
-    EXPECT_FALSE(physical.model->value.has_value());
+    EXPECT_FALSE(physical.model->has_value());
     RouteBest relaxed_witness = codec::from_value<RouteBest>(relaxed, "relaxed");
     const WitnessReplay checked = replay_witness(scene, relaxed_witness);
     EXPECT_TRUE(checked.passed);
     ASSERT_TRUE(checked.model.has_value());
-    EXPECT_EQ(std::optional<CandidateModel>(CandidateModel::relaxed_disk), checked.model->value);
+    EXPECT_EQ(std::optional<CandidateModel>(CandidateModel::relaxed_disk), *checked.model);
     Num& control = relaxed_witness.candidate.controls.value().at(3)[0];
     control = flt(control.value * .9);
     EXPECT_FALSE(replay_witness(scene, relaxed_witness).passed);
@@ -496,7 +496,7 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
     std::vector<std::string> requests, frame_ends;
     std::vector<std::shared_ptr<bool>> cancel_next;
     const auto request_key = [](Problem problem, double seconds) {
-        problem.seconds.value = flt(seconds);
+        problem.seconds = flt(seconds);
         return fingerprint(problem);
     };
     const auto frame_end_started = [&](const Problem& problem, double seconds) {

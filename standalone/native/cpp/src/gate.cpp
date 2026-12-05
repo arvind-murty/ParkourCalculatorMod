@@ -23,8 +23,8 @@ LegProfile leg_profile(const Scene& scene, const Program& program) {
 Route compile_program(const Scene& scene, const Program& program, bool require_complete) {
     if (!program.profile.duration) fail("An empty prefix is not a complete movement route");
     const std::string& goal = scene.goal_block;
-    if (require_complete && (!program.profile.grounded.back() || !program.terminal_support.value ||
-                             *program.terminal_support.value != goal))
+    if (require_complete && (!program.profile.grounded.back() || !program.terminal_support ||
+                             *program.terminal_support != goal))
         fail("An open prefix is not a completed goal route");
     if (!program.ladder_events.empty())
         throw Unsupported("a ladder program is not supported (deprecated; see "

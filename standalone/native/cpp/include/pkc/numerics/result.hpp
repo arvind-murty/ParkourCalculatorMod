@@ -57,9 +57,9 @@ struct DiskRecord {
     std::int64_t iterations = 0;
     bool cached = false;
     std::optional<Num> peak_relative_deficit;
-    std::optional<Nullable<std::int64_t>> peak_tick;
+    std::optional<std::optional<std::int64_t>> peak_tick;
     std::optional<std::vector<std::int64_t>> alarm_ticks;
-    std::optional<Nullable<Num>> objective;
+    std::optional<std::optional<Num>> objective;
 };
 
 // An alarmed relaxed point's confirmation: the point's peak deficit and its tick, its disk objective against the
@@ -67,16 +67,16 @@ struct DiskRecord {
 // pipeline adds how it answered; an IPOPT confirmation has none of those keys.
 struct Confirmation {
     Num peak;
-    Nullable<std::int64_t> tick;
+    std::optional<std::int64_t> tick;
     bool cached = false;
     Num disk_objective;
-    Nullable<Num> ipopt_objective, gap;
+    std::optional<Num> ipopt_objective, gap;
     bool material = false;
     std::optional<PostAlarmMethod> method;
     std::optional<std::int64_t> push_steps, probes;
-    std::optional<Nullable<std::int64_t>> reversal_tick;
+    std::optional<std::optional<std::int64_t>> reversal_tick;
     std::optional<std::int64_t> raced;
-    std::optional<Nullable<QuadrantVerdict>> quadrant;
+    std::optional<std::optional<QuadrantVerdict>> quadrant;
     std::optional<std::int64_t> ipopt_calls, clarabel_solves;
 };
 
@@ -84,7 +84,7 @@ struct Confirmation {
 // objective before and after the IPOPT polish, and the solves it made.
 struct FrameEndRecord {
     PostAlarmMethod method = PostAlarmMethod::direct;
-    Nullable<Num> push_objective, ipopt_objective;
+    std::optional<Num> push_objective, ipopt_objective;
     std::int64_t ipopt_calls = 0, clarabel_solves = 0;
     bool cached = false;
 };
@@ -97,7 +97,7 @@ using Rejection = std::variant<std::string, RejectedReplay>;
 
 struct NumericalDiagnostics {
     std::int64_t rejected_candidates = 0;
-    Nullable<Rejection> last_rejection;
+    std::optional<Rejection> last_rejection;
     std::vector<std::string> stderr_lines;  // the worker's last stderr lines
 };
 
@@ -136,16 +136,16 @@ struct NumericalResult {
     std::int64_t version = 1;
     NumericalStatus status = NumericalStatus::unknown;  // feasible, unknown, error or cancelled
     bool feasible = false;
-    Nullable<Candidate> candidate;
+    std::optional<Candidate> candidate;
     ObjectiveMode objective_mode = ObjectiveMode::configured;
     std::string problem_hash;
     Num elapsed_seconds;
-    Nullable<Num> first_feasible_seconds;
+    std::optional<Num> first_feasible_seconds;
     ProblemSummary problem;
     NumericalTermination termination = NumericalTermination::worker_finished;
-    Nullable<std::string> worker_status;
+    std::optional<std::string> worker_status;
     bool worker_launched = false;
-    Nullable<std::string> error;
+    std::optional<std::string> error;
     Num tolerance;
     std::vector<WorkerPhase> phases;
     std::optional<DiagnosticBackend> backend;  // absent for a plain IPOPT solve

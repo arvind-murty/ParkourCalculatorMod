@@ -61,7 +61,7 @@ struct InteractionProof {
     InteractionStatus status = InteractionStatus::unknown;
     InteractionReason reason = InteractionReason::unknown_motion_family;
     std::vector<ReachVerdict> phases;  // each window's, at its tick and phase
-    Nullable<std::int64_t> owner;
+    std::optional<std::int64_t> owner;
     bool interior = false;
     std::string invalidation = "exact_context_only";
 };

@@ -97,7 +97,7 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
 }
 
 NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHooks& hooks, const NodeOptions& options) {
-    const std::string identity = program.notes.decision_node.value().value.value();
+    const std::string identity = program.notes.decision_node.value().value();
     const std::int64_t depth = program.notes.decision_depth.value();
     // A forward side variant reports whether its keep-outside row is tight (sideOutcome); an unsolved one is.
     const std::optional<SideVariant> side_variant = program.notes.side_variant;  // a copy: `program` is edited below
@@ -116,8 +116,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             if (forward) out.side_outcome = saved->side_outcome.value();
             return out;
         }
-        if (saved->repair_state && saved->repair_state->value) {
-            program.repair_state = *saved->repair_state->value;
+        if (saved->repair_state && *saved->repair_state) {
+            program.repair_state = **saved->repair_state;
             hooks.assign(program.repair_state);
         }
     }
@@ -168,7 +168,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         program.repair_state = result_repair;
         hooks.settle(result_repair);
     }
-    const std::optional<RouteBest>& best = result.best.value;
+    const std::optional<RouteBest>& best = result.best;
     NodeFeasibility query =
         result.node_feasibility
             ? *result.node_feasibility
@@ -177,7 +177,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     const RepairState& repair = result_repair ? *result_repair : no_repair;
     const std::shared_ptr<const ConstraintVariants::State>& generation = repair.constraint_generation;
     if (query.status == NodeStatus::feasible &&
-        (!repair.pending.empty() || repair.in_flight.value || !repair.repair_sources.empty() ||
+        (!repair.pending.empty() || repair.in_flight || !repair.repair_sources.empty() ||
          (generation && !generation->exhausted)))
         // An interrupted climb has a best but has not decided the node: resume it exactly first.
         query.status = NodeStatus::suspended;
@@ -253,12 +253,12 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         std::vector<std::string> known{candidate_key(updated)};
         const ObjectiveSense sense = best->route.value().objective.sense;
         for (const AcceptedVariant& variant :
-             node_alternatives(repair.accepted_variants, repair.incumbent.value, sense)) {
+             node_alternatives(repair.accepted_variants, repair.incumbent, sense)) {
             Program held = branch_program(variant.best);
             std::string key = candidate_key(held);
             if (std::find(known.begin(), known.end(), key) != known.end()) continue;
             known.push_back(std::move(key));
-            held.notes.decision_node = Nullable<std::string>{digest(array(
+            held.notes.decision_node = std::optional<std::string>{digest(array(
                 {text(identity), text("alternative"), integer_value(static_cast<std::int64_t>(alternatives.size()))}))};
             held.notes.alternative_of = identity;
             alternatives.push_back(std::move(held));
@@ -274,13 +274,13 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     if (program.notes.restored_run && program.notes.restored_run->frame == options.frame &&
         (status == NodeStatus::oracle_rejected || status == NodeStatus::exhausted))
         recovery = Recovery{RecoveryReason::restored_internal_preparation_failed, identity, query.model, {}, {}};
-    const Nullable<std::string> parent = program.notes.decision_parent.value_or(Nullable<std::string>{});
+    const std::optional<std::string> parent = program.notes.decision_parent.value_or(std::optional<std::string>{});
     NodeEntry record{status, parent, std::nullopt, query, depth, program.notes.last_solved_depth.value_or(0), program,
                      std::nullopt, side_outcome};
     if (!alternatives.empty()) record.alternatives = alternatives;
     // The committed program drops its repair; the solve report reads the node's alternatives from it.
     if (status == NodeStatus::feasible && record_repair)
-        record.repair_state = Nullable<NodeHooks::Repair>{record_repair};
+        record.repair_state = std::optional<NodeHooks::Repair>{record_repair};
     hooks.store(identity, record, NodeResult{parent, depth, std::nullopt, query}, recovery);
     return NodeEvaluation{status, std::move(program), std::move(alternatives), side_outcome, input_program};
 }

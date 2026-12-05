@@ -78,8 +78,8 @@ namespace {
 const Num kDefaultThreshold{.005};
 
 const Trace& trace_of(const Program& program) {
-    if (!program.trace.value) pkc::fail("program trace is missing");
-    return *program.trace.value;
+    if (!program.trace) pkc::fail("program trace is missing");
+    return *program.trace;
 }
 
 }  // namespace
@@ -231,8 +231,8 @@ LadderEvent shift_event(LadderEvent event, std::int64_t offset) {
     s.entry_state += offset;
     s.exit_state += offset;
     s.hit.insert(s.hit.begin(), static_cast<std::size_t>(offset), false);
-    if (s.climb_window && s.climb_window->value)
-        for (std::int64_t& t : *s.climb_window->value) t += offset;
+    if (s.climb_window && *s.climb_window)
+        for (std::int64_t& t : **s.climb_window) t += offset;
     if (s.stop_inputs)
         for (std::int64_t& t : *s.stop_inputs) t += offset;
     for (ContactEvent& c : s.contact_events) c.offset += offset;
@@ -420,8 +420,8 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
 }
 
 bool skip_repair_state(const RepairState& state) {  // a repair state scoped to a solve identity is not inherited
-    return state.context.value && state.context.value->scope.scope.value &&
-           !state.context.value->scope.scope.value->solve_identity.empty();
+    return state.context && state.context->scope.scope &&
+           !state.context->scope.scope->solve_identity.empty();
 }
 
 std::string hex(const std::array<std::uint8_t, 32>& bytes) {
@@ -517,11 +517,11 @@ std::pair<std::string, std::string> chain(const Profile& profile, std::int64_t t
 
 // The program's own prefix chain anchor, if it has one.
 const ChainAnchor* anchor_of(const Program& program) {
-    return program.prefix_chain && program.prefix_chain->value ? &*program.prefix_chain->value : nullptr;
+    return program.prefix_chain && *program.prefix_chain ? &**program.prefix_chain : nullptr;
 }
 
 // prefix_chain: the chain over a program's states before its last; null for an empty one.
-Nullable<ChainAnchor> prefix_chain(const Program& program) {
+std::optional<ChainAnchor> prefix_chain(const Program& program) {
     const std::int64_t n = program.profile.duration;
     if (!n) return {};
     std::string hash = chain(program.profile, n - 1, anchor_of(program)).second;
@@ -551,7 +551,7 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
         built = std::pair{std::move(rebuilt->profile), std::move(rebuilt->trace)};
         ladder_events = std::move(rebuilt->events);
     } else {
-        built = program.trace.value ? extend(program, choice) : first_append(program, choice);
+        built = program.trace ? extend(program, choice) : first_append(program, choice);
     }
     if (!built) return std::nullopt;
     auto& [profile, trace] = *built;
@@ -568,7 +568,7 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     result.terminal = ProgramTerminal::open;
     result.terminal_support = choice.terminal_support;
     result.interactions = program.interactions + (choice.interaction ? 1 : 0);
-    result.trace.value = std::move(trace);
+    result.trace = std::move(trace);
     result.parent_ticks = cut;
     result.threshold = program.threshold;
     result.guide_seed_yaw = program.guide_seed_yaw;
@@ -613,7 +613,7 @@ Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts,
     p.velocity = trace.velocity;
     p.grounded = trace.on_ground;
     p.jump.reserve(trace.vertical.jump_velocity.size());
-    for (const auto& v : trace.vertical.jump_velocity) p.jump.push_back(v.value.has_value());
+    for (const auto& v : trace.vertical.jump_velocity) p.jump.push_back(v.has_value());
     p.sneak = trace.sneak;
     p.ladder_ticks = trace.ladder_ticks;
     p.contacts = trace.vertical.contacts;
@@ -654,7 +654,7 @@ std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarSta
     choice.unit = *unit;
     choice.units = choice.profile.generated_units;
     choice.initial = initial;
-    if (support) choice.terminal_support.value = std::move(support);
+    if (support) choice.terminal_support = std::move(support);
     choice.interaction = kind != MovementType::normal;
     return choice;
 }
@@ -701,7 +701,7 @@ std::string move_key(const Program& parent, const Program& child) {
     for (const CaseEvent& e : child.profile.case_events)
         out += "|case:" + std::string(codec::enum_name(e.movement_case)) + "@" + std::to_string(e.input);
     for (const ContactEvent& e : child.profile.contact_events) {
-        const std::string surface = e.surface && e.surface->value ? *e.surface->value : "";
+        const std::string surface = e.surface && *e.surface ? **e.surface : "";
         const std::string role = e.role ? std::string(codec::enum_name(*e.role)) : "";
         out += "|contact:" + std::string(codec::enum_name(e.axis)) + std::to_string(e.direction) + ":" + role + ":" +
                surface;
@@ -760,10 +760,10 @@ Program truncate_program(const Program& program, std::int64_t ticks) {
     profile.landing_phase = LandingPhase::post;
     result.movement_units = profile.generated_units;
     result.terminal = ProgramTerminal::open;
-    result.terminal_support.value.reset();
+    result.terminal_support.reset();
     result.interactions = std::count_if(profile.generated_units.begin(), profile.generated_units.end(),
                                         [](const MovementUnit& u) { return u.type != MovementType::normal; });
-    Trace& trace = *result.trace.value;
+    Trace& trace = *result.trace;
     trace.position.resize(ticks + 1);
     trace.velocity.resize(ticks + 1);
     trace.on_ground.resize(ticks + 1);

@@ -71,7 +71,7 @@ Viability prefix_viability(const Scene& scene, const Program& program,
                 out.input = t;
                 return out;
             }
-            if (t == 0) floor.first_exclusion.value = std::move(checked);
+            if (t == 0) floor.first_exclusion = std::move(checked);
         }
         excluded.push_back(std::move(floor));
     }

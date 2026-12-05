@@ -31,7 +31,7 @@ Value signature_value(const std::vector<ContactEvent>& events) {
     for (const ContactEvent& e : events)
         parts.push_back(array({integer_value(e.offset), codec::encode(e.axis), integer_value(e.direction),
                                codec::encode(e.plane.value()), codec::encode(e.boxes.value()),
-                               codec::encode(e.surface.value_or(Nullable<std::string>{})),
+                               codec::encode(e.surface.value_or(std::optional<std::string>{})),
                                codec::encode(e.regions.value()), codec::encode(e.role.value_or(ContactRole::contact)),
                                boolean(false)}));
     std::stable_sort(parts.begin(), parts.end(), [](const Value& a, const Value& b) { return json_compare(a, b) < 0; });
@@ -56,15 +56,15 @@ LadderEpisode episode_from_event(const LadderEvent& event, std::int64_t offset) 
     episode.entry_face = event.entry_face;
     episode.exit_face = event.exit_face;
     episode.exit_kind = s.exit_kind;
-    if (s.climb_window && s.climb_window->value)
-        episode.climb_window = ClimbWindow{offset + (*s.climb_window->value)[0], offset + (*s.climb_window->value)[1]};
+    if (s.climb_window && *s.climb_window)
+        episode.climb_window = ClimbWindow{offset + (**s.climb_window)[0], offset + (**s.climb_window)[1]};
     if (const auto& units = s.generated_units ? s.generated_units : s.movement_units) {
         episode.generated_units.emplace();
         for (const MovementUnit& u : *units)
             if (u.type == MovementType::ladder_climb || u.type == MovementType::ladder_fall ||
                 u.type == MovementType::ladder_ceiling) {
                 MovementUnit shifted = shifted_unit(u, offset);
-                shifted.region = Nullable<std::string>{event.column.id};
+                shifted.region = std::optional<std::string>{event.column.id};
                 episode.generated_units->push_back(std::move(shifted));
             }
     }
@@ -82,7 +82,7 @@ std::optional<LadderComposition> open_program(const LadderEvent& event) {
         if (e.offset < s.exit_state) options.contacts.push_back(e);
     options.initial_velocity = trace.velocity.at(0);
     options.initial_ground = trace.on_ground.at(0);
-    options.jump_at_start = trace.vertical.jump_velocity.at(0).value.has_value();
+    options.jump_at_start = trace.vertical.jump_velocity.at(0).has_value();
     return compose_ladder_episodes(trace.position.at(0), std::nullopt, {episode_from_event(event)}, options);
 }
 
@@ -97,7 +97,7 @@ std::optional<LadderComposition> recompose(const LadderComposition& prefix, cons
     options.contacts = contacts ? *contacts : prefix.profile.contact_events;
     options.initial_velocity = trace.velocity.at(0);
     options.initial_ground = trace.on_ground.at(0);
-    options.jump_at_start = trace.vertical.jump_velocity.at(0).value.has_value();
+    options.jump_at_start = trace.vertical.jump_velocity.at(0).has_value();
     return compose_ladder_episodes(trace.position.at(0), target_top, episodes, options);
 }
 

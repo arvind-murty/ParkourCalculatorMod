@@ -119,7 +119,7 @@ Program history(const Scene& s, const std::vector<std::string>& names) {
         e.boxes = std::vector<Box>{solid(s, names[i])};
         f.contact_events.push_back(e);
     }
-    p.terminal_support.value = n ? names.back() : s.start_block;
+    p.terminal_support = n ? names.back() : s.start_block;
     return p;
 }
 
@@ -247,7 +247,7 @@ TEST(AnchorPolicyTests, HardTransferExcludesSteppingButPreservesClosedAndPending
     // preparation. Do not prohibit that setup by guessing its destination.
     p = history(s, {"mid"});
     p.profile.contact_events.clear();
-    p.terminal_support.value.reset();
+    p.terminal_support.reset();
     p.profile.grounded.back() = false;
     p.profile.case_events = {case_event(0, MovementType::stepping, MovementCase::corner_jump_cancel)};
     EXPECT_TRUE(valid(transfer(s, p, 0, "start", "mid")));
@@ -263,8 +263,7 @@ TEST(AnchorPolicyTests, GroupPairTransferIgnoresHistoryAfterItsArrival) {
 
 // The landing route domain of block goal, with every movement type.
 RouteDomain landing_domain(const Scene& s) {
-    return build_route_domain(s, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "goal", {}, {}}}, std::nullopt, 20000,
-                              kMovementTypes);
+    return build_route_domain(s, GoalSpec{GoalKind::landing, "goal", {}, {}}, std::nullopt, 20000, kMovementTypes);
 }
 
 // The anchor adapter's guide plan for `anchors` (with its encounter groups over the domain's scene, as the session
@@ -302,7 +301,7 @@ struct AdapterView {
         const AnchorPolicy policy = anchor_settings(object({{"anchors", array(names)}}), s);
         adapter = std::make_unique<AnchorAdapter>(data, build_event_graph(data), policy, guide.guide_plan, guide.scene);
     }
-    std::string task_block() const { return data.task.value.value().block; }
+    std::string task_block() const { return data.task.value().block; }
     bool program_allowed(const EventCursor& cursor, const Program& program) const {
         return pkc::program_allowed(*guide.scene, guide.anchors, cursor.group_end.value(), cursor.anchor_index.value(),
                                     task_block(), program);
@@ -338,7 +337,7 @@ TEST(AnchorPolicyTests, GroupEndArrivalRequiresEveryAnchorInsideTheGroup) {
     const auto candidate = view.adapter->candidate(skipped, request, cursor, false);
     const FilterVerdict verdict = candidate(Plan{}, test::candidate(kPositions), VerticalCheck{}, SolveScope{});
     EXPECT_EQ(std::optional<AnchorFilterReason>(AnchorFilterReason::missing_prior_anchor),
-              verdict.reason.value().value);
+              verdict.reason.value());
     EXPECT_TRUE(view.feet_allowed(cursor, history(s, {"mid"}))("goal"));
 }
 
@@ -421,7 +420,7 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
         json_eq(to_value(onward_objective(adapter.guide_plan, 0, s.objective)), adapter.program_objective(landed)));
     // Ending airborne aims from the block it took off from.
     Program airborne = history(s, {"start", "mid"});
-    airborne.terminal_support.value.reset();
+    airborne.terminal_support.reset();
     airborne.profile.grounded.back() = false;
     EXPECT_TRUE(json_eq(adapter.program_objective(landed), adapter.program_objective(airborne)));
     // Inside the next anchor's turnaround a program aims past it.
@@ -505,7 +504,7 @@ TEST(AnchorPolicyTests, ObservabilityIsBinaryIdempotentAndLogsReplayFlip) {
     g.turns = {t};
     const Scene s = scene();
     Program p = history(s, {"mid"});
-    p.notes.decision_node = Nullable<std::string>{"n"};
+    p.notes.decision_node = std::optional<std::string>{"n"};
     p.notes.decision_point = {flt(-.4), flt(0.)};
     Observations observations;  // enabled by default
     observations.enabled = true;
@@ -616,7 +615,7 @@ TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRej
 TEST(AnchorPolicyTests, CeilingAndCornerCancelAreImpulsesWithoutInventedSupportVisits) {
     const Scene s = scene();
     Program p = history(s, {"start"});
-    p.terminal_support.value.reset();
+    p.terminal_support.reset();
     p.profile.contact_events.clear();
     p.profile.case_events = {
         case_event(0, MovementType::stepping, MovementCase::corner_jump_cancel, {solid(s, "mid")})};
@@ -653,7 +652,7 @@ TEST(AnchorPolicyTests, ABlipLandingOnOneOwnerAndSteppingOntoAnotherIsNotAReturn
     CaseEvent e = case_event(1, MovementType::stepping, MovementCase::blip, {solid(s, "mid")});
     e.lower_boxes = std::vector<Box>{solid(s, "optional")};
     p.profile.case_events = {e};
-    p.terminal_support.value = "mid";
+    p.terminal_support = "mid";
     std::vector<Visit> at_two;
     for (const Visit& v : a.visits(p))
         if (v.first == 2) at_two.push_back(v);
@@ -739,7 +738,7 @@ TEST(AnchorPolicyTests, AMergedPairGivesOneAdvantageousEntryAndOneTargetKey) {
     Program child = history(s, {"start", "start"});
     child.profile.contact_events.pop_back();
     child.profile.grounded.back() = false;
-    child.terminal_support.value.reset();
+    child.terminal_support.reset();
     child.profile.case_events = {case_event(1, MovementType::stepping, MovementCase::slab_boost, {solid(s, "Q")})};
     EXPECT_EQ((std::set<EntryKey>{{EntryKind::slab_boost, "P+Q"}}), a.advantageous_targets(base, child, "goal"));
 }
@@ -765,7 +764,7 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
         if (!landing) {
             c.profile.contact_events.pop_back();
             c.profile.grounded.back() = false;
-            c.terminal_support.value.reset();
+            c.terminal_support.reset();
         }
         c.profile.contact_events.insert(c.profile.contact_events.end(), contacts.begin(), contacts.end());
         c.profile.case_events.insert(c.profile.case_events.end(), cases.begin(), cases.end());
@@ -846,7 +845,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
             if (std::optional<Program> child = append_choice(p, choice)) out.emplace_back(choice, *child);
         return out;
     };
-    auto landed = [](const Program& child) { return child.profile.grounded.back() && child.terminal_support.value.has_value(); };
+    auto landed = [](const Program& child) { return child.profile.grounded.back() && child.terminal_support; };
     // Airtime from base of the generators' fastest jump with this key (ceilings/grinds through their landing).
     auto built = [&](const Program& base, const EntryKey& target) {
         const AnchorScene a(s);
@@ -866,7 +865,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     auto fastest = [&](const std::string& owner, bool jump) {
         std::optional<std::int64_t> best;
         for (const auto& [c, child] : children(root, types))
-            if (c.profile.jump.at(0) == jump && landed(child) && child.terminal_support.value == owner)
+            if (c.profile.jump.at(0) == jump && landed(child) && child.terminal_support == owner)
                 best = best ? std::min(*best, child.profile.duration) : child.profile.duration;
         if (!best) throw std::invalid_argument("no values");
         return *best;
@@ -914,7 +913,7 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
             if (!(c.profile.jump.at(0) && a.advantageous_targets(root, m, "goal").count(cancel)))
                 continue;
             for (const auto& [c2, e] : children(m, types))
-                if (landed(e) && e.terminal_support.value == std::string("ledge"))
+                if (landed(e) && e.terminal_support == std::string("ledge"))
                     on_ledge = on_ledge ? std::min(*on_ledge, e.profile.duration) : e.profile.duration;
         }
     }

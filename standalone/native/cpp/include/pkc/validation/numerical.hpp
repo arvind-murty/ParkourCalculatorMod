@@ -53,7 +53,7 @@ enum class CandidateModel { relaxed_disk };
 struct Candidate {
     bool feasible = false;
     Num violation;
-    Nullable<std::string> worst_constraint;
+    std::optional<std::string> worst_constraint;
     Num objective;
     std::vector<ContactMiss> missed_contacts;
     std::vector<WrongSideContact> wrong_side_contacts;

@@ -19,7 +19,7 @@ struct FloorExclusion {
     Num top;
     std::int64_t checked_inputs = 0;
     Num max_feet_y;
-    Nullable<ReachVerdict> first_exclusion;
+    std::optional<ReachVerdict> first_exclusion;
 };
 
 enum class ViabilityReason {

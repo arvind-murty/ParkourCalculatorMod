@@ -49,7 +49,7 @@ Snapshot encode_search_snapshot(const DfsState& state, RepairTargets repair) {
 }
 
 EventSearchSnapshot encode_event_search_snapshot(const EventSearchState& state) {
-    const Nullable<DfsState> omitted;
+    const std::optional<DfsState> omitted;
     codec::FieldCount count;
     codec::describe_event_search_state(state, count, omitted);
     codec::Writer writer(count.count);

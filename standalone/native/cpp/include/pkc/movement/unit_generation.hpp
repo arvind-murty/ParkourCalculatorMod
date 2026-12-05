@@ -23,7 +23,7 @@ struct UnitContext {
     std::optional<std::int64_t> first_hit_lower_bound;
     std::vector<ContactEvent> contact_events;
     std::optional<std::vector<std::int64_t>> ends;
-    Nullable<std::string> region_id;
+    std::optional<std::string> region_id;
 };
 
 struct UnitOptions {
@@ -37,7 +37,7 @@ struct UnitOptions {
 struct UnitChoice {
     MovementUnit unit;
     std::vector<std::int64_t> primary_hit_inputs;
-    std::optional<Nullable<ClimbWindow>> climb_window;
+    std::optional<std::optional<ClimbWindow>> climb_window;
     std::optional<bool> beginning_stop, end_stop;
 };
 
@@ -54,7 +54,7 @@ struct ClimbVariant {
 struct UnitVariant {
     std::vector<MovementUnit> units;
     std::vector<bool> hit;
-    Nullable<ClimbWindow> climb_window;
+    std::optional<ClimbWindow> climb_window;
     std::vector<std::int64_t> stop_inputs;
     bool beginning_stop = false, end_stop = false;
 };

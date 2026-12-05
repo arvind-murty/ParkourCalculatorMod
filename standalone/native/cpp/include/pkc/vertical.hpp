@@ -43,7 +43,8 @@ StepResult vertical_step(const std::vector<VerticalContactRow>& contacts, const 
 
 // One tick's movement from `velocity`: none under the threshold, the jump impulse on a jump tick, and on a ladder at
 // least -0.15 and none downward while sneaking.
-Num vertical_move(const Num& threshold, const Nullable<Num>& jump, bool sneak, const Num& velocity, bool on_ladder);
+Num vertical_move(const Num& threshold, const std::optional<Num>& jump, bool sneak, const Num& velocity,
+                  bool on_ladder);
 // The same on a vertical trace's threshold, jump velocity and sneak at `tick`.
 Num vertical_move(const VerticalTrace& config, std::int64_t tick, const Num& velocity, bool on_ladder);
 
@@ -69,10 +70,10 @@ struct TraceOptions {
 // failures are itemized. Malformed input throws std::invalid_argument.
 Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>& ladder,
                             const std::vector<bool>& sneak, const std::vector<bool>& hit,
-                            const std::vector<Nullable<Num>>& jump, const std::vector<VerticalContact>& contacts,
+                            const std::vector<std::optional<Num>>& jump, const std::vector<VerticalContact>& contacts,
                             const Num& threshold, const TraceOptions& options = {});
 
 // A jump schedule's impulses: 0.42 (f32) on each jump tick.
-std::vector<Nullable<Num>> jump_impulses(const std::vector<bool>& jump);
+std::vector<std::optional<Num>> jump_impulses(const std::vector<bool>& jump);
 
 }  // namespace pkc

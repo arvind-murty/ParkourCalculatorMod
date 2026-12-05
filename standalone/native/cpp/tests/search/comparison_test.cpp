@@ -22,10 +22,10 @@ ComparisonLabel label(std::int64_t t, std::int64_t j, std::int64_t r,
     l.id = identity;
     l.T = t;
     l.mode = mode;
-    l.J.value = j;
-    l.R.value = r;
-    l.A.value = t - j - r;
-    l.tick_cost.value = mode == ComparisonMode::turnaround ? t - j - r : r;
+    l.J = j;
+    l.R = r;
+    l.A = t - j - r;
+    l.tick_cost = mode == ComparisonMode::turnaround ? t - j - r : r;
     l.comparison_context = context;
     l.basis = ComparisonBasis::anchor_arrival;
     l.validated = true;
@@ -143,16 +143,16 @@ TEST(CandidateComparisonTests, IntervalCountsCancelledGroundImpulsesAndIgnoredAi
     ComparisonLabel c = comparison_label(program, 1, std::nullopt, "", ComparisonMode::turnaround);
     using Counts = std::tuple<std::int64_t, std::optional<std::int64_t>, std::optional<std::int64_t>,
                               std::optional<std::int64_t>, std::int64_t>;
-    EXPECT_EQ((Counts{5, 2, 0, 2, 1}), (Counts{c.T, c.J.value, c.R.value, c.A.value, c.start}));
+    EXPECT_EQ((Counts{5, 2, 0, 2, 1}), (Counts{c.T, c.J, c.R, c.A, c.start}));
     EXPECT_EQ((Head{5, -2, 2}), head(priority_key(c)));
     c = comparison_label(program, 1, 4, "", ComparisonMode::ordinary);
-    EXPECT_EQ((Counts{4, 1, 0, 2, 1}), (Counts{c.T, c.J.value, c.R.value, c.A.value, c.start}));
+    EXPECT_EQ((Counts{4, 1, 0, 2, 1}), (Counts{c.T, c.J, c.R, c.A, c.start}));
 }
 
 TEST(CandidateComparisonTests, MissingCountMetadataIsNotZeroForPeerPruning) {
     const ComparisonLabel missing =
         comparison_label(profile_only(json(R"({"duration": 21})")), 0, std::nullopt, "", ComparisonMode::ordinary);
-    EXPECT_FALSE(missing.J.value);
+    EXPECT_FALSE(missing.J);
     EXPECT_EQ(ComparisonAction::keep_incomparable, compare(missing, label(17, 1, 8)).action);
     EXPECT_EQ(ComparisonAction::exclude_bound, compare(missing, nullptr, context(), 20).action);
 }

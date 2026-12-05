@@ -272,7 +272,7 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         family_scene.start_block = source;
         family_scene.goal_block = target;
         Program prefix = empty_program(family_scene.initial, 0.);
-        prefix.terminal_support.value = source;
+        prefix.terminal_support = source;
         GenerationContext context;
         context.state = prefix.initial;
         context.program = std::make_shared<const Program>(std::move(prefix));
@@ -455,7 +455,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
 struct Session {
     Scene scene;
     MovementSettings cfg;
-    Nullable<CheckpointIdentity> checkpoint_identity;
+    std::optional<CheckpointIdentity> checkpoint_identity;
     MotionBound motion;
     AnchorPolicy anchor_policy;
     GuidePlan guide_plan;
@@ -495,11 +495,11 @@ EventCorridor search_corridor(const RouteDomain& data) {
 }
 
 // The anchor DFS for one session of the event search, resuming `resume` (the last session's state) when given.
-GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work, const Nullable<DfsState>& resume,
-                        const EventSearchSnapshot& outer_state) {
+GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work,
+                        const std::optional<DfsState>& resume, const EventSearchSnapshot& outer_state) {
     Program seed = empty_program(s.scene.initial, 0.);
-    seed.terminal_support.value = s.scene.start_block;
-    const std::vector<Program> roots = resume.value ? resume.value->initial_roots : std::vector<Program>{seed};
+    seed.terminal_support = s.scene.start_block;
+    const std::vector<Program> roots = resume ? resume->initial_roots : std::vector<Program>{seed};
     if (roots.empty()) throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
     for (const Program& p : roots)
         if (!same_initial(p.initial, seed.initial) || p.threshold.value_or(flt(.005)).value != 0.)
@@ -535,8 +535,8 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         {"queuePolicy", integer_value(1)},
     }));
     DfsState state;
-    if (resume.value) {
-        state = *resume.value;
+    if (resume) {
+        state = *resume;
         if (state.version != 8 || state.context != context)
             throw std::invalid_argument("Incompatible DFS continuation; old checkpoint queues require explicit reconstruction");
     } else {
@@ -607,7 +607,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     o.anchor_policy = s.anchor_policy;
     o.domain_id = s.data.domain_id.value();
     o.roots = roots;
-    o.task_block = s.data.task.value.value().block;
+    o.task_block = s.data.task.value().block;
     o.caps = s.caps;
     o.minimum_run_pruning = s.minimum_run_pruning;
     o.deadline = s.deadline;
@@ -646,7 +646,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
 // The last session's part of the event search's report, from its final DFS state `dfs`.
 Object session_report(const EventSearchState& state, const SessionSummary& last, const EventTotals& totals,
                       const Settings& settings) {
-    const DfsState& dfs = *state.dfs.value;
+    const DfsState& dfs = *state.dfs;
     const RouteDomain& data = state.domain;
     const Value adapter_summary = object({{"eventAudits", integer_value(totals.event_audits)},
                                           {"requiredEventRejections", integer_value(totals.required_event_rejections)},
@@ -712,9 +712,9 @@ std::int64_t max_index(const std::vector<std::shared_ptr<Frame>>& frames) {
 
 // One between-search save of the event state: a full save with no repair.
 void save_state(Run& run, const EventSearchState& state) {
-    if (!state.dfs.value) throw std::logic_error("a between-search save follows a search");
+    if (!state.dfs) throw std::logic_error("a between-search save follows a search");
     const auto saver = run.options.make_saver(encode_event_search_snapshot(state), run.windows);
-    saver->save(*encode_search_snapshot(*state.dfs.value, RepairTargets{}));
+    saver->save(*encode_search_snapshot(*state.dfs, RepairTargets{}));
     run.windows = saver->windows();
 }
 
@@ -722,9 +722,9 @@ void save_state(Run& run, const EventSearchState& state) {
 Value event_report(const EventSearchResult& search, const Settings& settings) {
     const EventSearchState& state = search.state;
     const EventTotals& totals = search.totals;
-    const DfsState* dfs = state.dfs.value ? &*state.dfs.value : nullptr;
+    const DfsState* dfs = state.dfs ? &*state.dfs : nullptr;
     Object report = search.last ? session_report(state, *search.last, totals, settings) : Object{};
-    const NumericalStatus status = state.best.value ? NumericalStatus::feasible
+    const NumericalStatus status = state.best ? NumericalStatus::feasible
                                    : totals.ending.termination == Termination::cancelled ? NumericalStatus::cancelled
                                                                                          : NumericalStatus::unknown;
     put(report, "status", codec::encode(status));
@@ -793,7 +793,7 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
 
 // The event route search over the request's sessions.
 EventSearchResult search_event_routes(Run& run, const SearchTask& input, const Settings& settings,
-                          const Nullable<CheckpointIdentity>& checkpoint_identity) {
+                          const std::optional<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now(), deadline = started + settings.seconds;
     const DiscoveryLimits& limits = settings.discovery;
     Scene scene = input.scene;
@@ -831,16 +831,16 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     } else {
         state.context = context;
         state.domain =
-            build_route_domain(scene, Nullable<GoalSpec>{task}, deadline - seconds_now(), 20000, kMovementTypes);
+            build_route_domain(scene, std::optional<GoalSpec>{task}, deadline - seconds_now(), 20000, kMovementTypes);
         state.graph = build_event_graph(state.domain);
         state.task = input;
     }
     ++state.sessions;
     if (saved) {
-        const Nullable<Incumbent> saved_best =
-            state.dfs.value && state.dfs.value->best.value ? state.dfs.value->best : state.best;
-        if (saved_best.value) {
-            if (!replay_witness(scene, saved_best.value->witness, run.counted).passed)
+        const std::optional<Incumbent> saved_best =
+            state.dfs && state.dfs->best ? state.dfs->best : state.best;
+        if (saved_best) {
+            if (!replay_witness(scene, saved_best->witness, run.counted).passed)
                 throw std::invalid_argument("Saved automatic incumbent no longer passes independent replay");
             state.best = saved_best;
         }
@@ -888,17 +888,17 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
             break;
         }
         auto work = std::make_shared<SearchWork>(settings.max_solver_calls - totals.calls, deadline);
-        const std::int64_t before_depth = state.dfs.value ? max_index(state.dfs.value->stack) : -1;
-        const std::int64_t before_frames = state.dfs.value ? state.dfs.value->next_frame : 0;
+        const std::int64_t before_depth = state.dfs ? max_index(state.dfs->stack) : -1;
+        const std::int64_t before_frames = state.dfs ? state.dfs->next_frame : 0;
         s.cfg = cfg;
         s.cfg.max_prefixes = max_prefixes - totals.expanded;
         const EventSearchSnapshot outer_state = encode_event_search_snapshot(state);
         GoalSearch session = search_goals(run, s, work, state.dfs, outer_state);
         if (run.saver) run.windows = run.saver->windows();  // the saver's stored windows carry over
-        state.dfs.value = std::move(session.state);
+        state.dfs = std::move(session.state);
         last = std::move(session.summary);
-        state.best = state.dfs.value->best;
-        const DiscoveryWork& discovery_work = state.dfs.value->discovery_work.value();
+        state.best = state.dfs->best;
+        const DiscoveryWork& discovery_work = state.dfs->discovery_work.value();
         totals.used_expansions += discovery_work.expansions;
         totals.used_materializations += discovery_work.materializations;
         const WorkSummary session_work = work->summary();
@@ -911,7 +911,7 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
             for (const char* k : kNumericalCounts) counted = counted || name == k;
             if (counted) totals.numerical[name] += n;
         }
-        const std::int64_t after_depth = max_index(state.dfs.value->stack);
+        const std::int64_t after_depth = max_index(state.dfs->stack);
         const RouteAllocation allocation{made, last->expanded, last->ending.termination,
                                          before_depth, after_depth, after_depth > before_depth};
         totals.allocations.push_back(allocation);
@@ -920,7 +920,7 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
         totals.ending = last->ending;
         const Termination ended = totals.ending.termination;
         if (ended == Termination::error || ended == Termination::cancelled) break;
-        const DfsState& dfs = *state.dfs.value;
+        const DfsState& dfs = *state.dfs;
         const bool active = !dfs.stack.empty() || !dfs.goal_queue.empty();
         bool open = false;
         for (const auto& [_, d] : dfs.discovery.items) open = open || !d.exhausted;
@@ -1042,7 +1042,7 @@ Value to_value(const CaseSearchResult& result, const Settings& settings) {
 
 // The checkpoint route search for a run with an initial-jump domain.
 CaseSearchResult find_checkpoint_route(Run& run, const SearchTask& task, const Settings& settings,
-                            const Nullable<CheckpointIdentity>& checkpoint_identity) {
+                            const std::optional<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now();
     SearchWork work(settings.max_solver_calls, started + settings.seconds);
     const auto unfinished = [&](Ending ending) {
@@ -1148,9 +1148,9 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const CaseSearchResult result = find_checkpoint_route(run, task, settings, {identity});
     std::vector<WitnessReplay> validation;
     const auto* search = std::get_if<EventSearchResult>(&result);
-    if (search && search->state.best.value) {
+    if (search && search->state.best) {
         const WorkOnlyMode mode(settings.work_only);  // the run's mode, which its search restored
-        const WitnessReplay checked = replay_witness(search->state.task.scene, search->state.best.value->witness);
+        const WitnessReplay checked = replay_witness(search->state.task.scene, search->state.best->witness);
         validation.push_back(checked);
         if (!checked.passed)
             throw std::runtime_error("Automatic route incumbent failed independent physical replay");

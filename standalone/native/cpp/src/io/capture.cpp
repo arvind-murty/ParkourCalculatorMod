@@ -154,7 +154,8 @@ Problem attach_capture(const Value& request, const Value& capture, std::optional
         sneak.push_back(boolean(contains(keys, text("SNEAK"))));
         put(config, "jumpVelocity", array(jumps));
         put(config, "sneak", array(sneak));
-        const Nullable<Num> impulse = is_null(jumps.back()) ? Nullable<Num>{} : Nullable<Num>{num(jumps.back())};
+        const std::optional<Num> impulse =
+            is_null(jumps.back()) ? std::optional<Num>{} : std::optional<Num>{num(jumps.back())};
         const double raw = vertical_move(num(at(config, "threshold")), impulse, is_truthy(sneak.back()),
                                          num(component(states[start + t], "vel", 1)), ladder[t])
                                .value;

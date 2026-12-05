@@ -136,7 +136,7 @@ private:
         Node out;
         const auto central = decide(without_objective(content), cuts, level);
         if (central.first.outcome != DiskOutcome::feasible) return out;
-        out.central = controls_of(central.first.controls.value.value());
+        out.central = controls_of(central.first.controls.value());
         if (disk_point) {
             // The request's own disk solve already gave the bound and its point (setup reuse).
             std::tie(out.bound, out.disk) = *disk_point;
@@ -150,8 +150,8 @@ private:
             out.built = result.second;
             const DiskDecision& r = result.first;
             if (r.outcome != DiskOutcome::feasible) return out;
-            out.bound = r.objective.value.value().value;
-            out.disk = controls_of(r.controls.value.value());
+            out.bound = r.objective.value().value;
+            out.disk = controls_of(r.controls.value());
         }
         out.feasible = true;
         return out;
@@ -255,7 +255,7 @@ private:
             ++solves;
             const DiskDecision& r = result.first;
             if (r.outcome != DiskOutcome::feasible) continue;
-            const std::vector<std::array<Num, 2>>& controls = r.controls.value.value();
+            const std::vector<std::array<Num, 2>>& controls = r.controls.value();
             const DiskDeficits deficit = disk_deficits(problem_, controls_of(controls));
             const double worst = deficit.peak;
             if (worst <= QUADRANT_FULL) return QuadrantVerdict::open;
@@ -292,8 +292,8 @@ private:
     std::optional<Candidate> race(const Node& plain) {
         enter("race");
         const std::int64_t ticks = problem_.ticks;
-        const std::vector<Nullable<Num>>* jumps = problem_.vertical ? &problem_.vertical->jump_velocity : nullptr;
-        auto is_jump = [&](std::int64_t t) { return jumps && !jumps->empty() && jumps->at(t).value; };
+        const std::vector<std::optional<Num>>* jumps = problem_.vertical ? &problem_.vertical->jump_velocity : nullptr;
+        auto is_jump = [&](std::int64_t t) { return jumps && !jumps->empty() && jumps->at(t); };
         std::set<std::int64_t> candidates;
         for (const std::int64_t a : relaxed_.alarm_ticks.value()) {
             for (std::int64_t t = std::max<std::int64_t>(0, a - RACE_WINDOW); t < std::min(ticks, a + RACE_WINDOW + 1); ++t)
@@ -352,7 +352,7 @@ private:
 
 // The best accepted candidate if any, and the termination.
 std::pair<std::optional<Candidate>, NumericalTermination> Pipeline::answer() {
-    const std::pair<double, Controls> alarmed_point{relaxed_.objective.value().value.value().value,
+    const std::pair<double, Controls> alarmed_point{relaxed_.objective.value().value().value,
                                                     controls_of(relaxed_candidate_.controls.value())};
     Node plain = node(exact_, {}, std::nullopt, alarmed_point);
     if (!plain.feasible) return {std::nullopt, NumericalTermination::post_alarm_none};
@@ -424,15 +424,15 @@ NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_
     confirmation.method = pipeline.method;
     confirmation.push_steps = pipeline.push_steps;
     confirmation.probes = pipeline.probes_made;
-    confirmation.reversal_tick = Nullable<std::int64_t>{pipeline.reversal_tick};
+    confirmation.reversal_tick = std::optional<std::int64_t>{pipeline.reversal_tick};
     confirmation.raced = pipeline.raced;
-    confirmation.quadrant = Nullable<QuadrantVerdict>{pipeline.quadrant_verdict};
+    confirmation.quadrant = std::optional<QuadrantVerdict>{pipeline.quadrant_verdict};
     confirmation.ipopt_calls = 0;
     confirmation.clarabel_solves = pipeline.clarabel;
     if (found) {
         const double gap = pipeline.sense * (objective_of(relaxed_candidate) - objective_of(*found));
-        confirmation.ipopt_objective.value = found->objective;
-        confirmation.gap.value = flt(gap);
+        confirmation.ipopt_objective = found->objective;
+        confirmation.gap = flt(gap);
         confirmation.material = gap > services.material_gap;
     }
     result.confirmation = std::move(confirmation);

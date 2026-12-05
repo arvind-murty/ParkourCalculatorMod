@@ -27,7 +27,7 @@ using Region = std::array<double, 4>;
 
 Region region(const EncounterSide& side) {
     Region out;
-    for (int i = 0; i < 4; ++i) out[i] = side.region[i].value ? side.region[i].value->value : (i < 2 ? -kInf : kInf);
+    for (int i = 0; i < 4; ++i) out[i] = side.region[i] ? side.region[i]->value : (i < 2 ? -kInf : kInf);
     return out;
 }
 
@@ -90,11 +90,11 @@ EncounterSide encounter_side(const ClusterSide& side) {
     out.bounds = side.bounds;
     out.owners.assign(all.begin(), all.end());
     for (int i = 0; i < 4; ++i)
-        if (!std::isinf(side.region[i].value)) out.region[i] = Nullable<Num>{side.region[i]};
+        if (!std::isinf(side.region[i].value)) out.region[i] = std::optional<Num>{side.region[i]};
     out.axis = axes.size() == 1 ? encounter_axis(*axes.begin()) : EncounterAxis::xz;
     if (side.bounds.size() == 1) {
         out.direction = side.bounds[0].direction;
-        out.plane = Nullable<Num>{side.bounds[0].plane};
+        out.plane = std::optional<Num>{side.bounds[0].plane};
     }
     return out;
 }
@@ -138,7 +138,7 @@ EncounterSide vertical_side(const Cluster& cluster, double y_lo) {
     out.key = {{Axis::y, direction, plane}};
     out.axis = EncounterAxis::y;
     out.direction = direction;
-    out.plane = Nullable<Num>{plane};
+    out.plane = std::optional<Num>{plane};
     return out;
 }
 

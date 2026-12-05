@@ -75,13 +75,13 @@ std::int64_t SearchWork::counts(const std::string& name) const {
 
 WorkSummary SearchWork::summary() const {
     const auto seconds = [](const std::optional<double>& v) {
-        return v ? Nullable<Num>{flt(*v)} : Nullable<Num>{};
+        return v ? std::optional<Num>{flt(*v)} : std::optional<Num>{};
     };
     WorkSummary out;
     out.first_proposal_seconds = seconds(first_proposal_);
     out.first_accepted_seconds = seconds(first_accepted_);
-    out.max_solver_calls.value = max_solver_calls_;
-    out.termination.value = termination;
+    out.max_solver_calls = max_solver_calls_;
+    out.termination = termination;
     out.counts.items.assign(counts_.begin(), counts_.end());
     return out;
 }

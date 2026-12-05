@@ -90,7 +90,7 @@ std::enable_if_t<IsRecord<T>::value> decode(const Value& value, T& out, const Pa
 template <class T>
 std::enable_if_t<std::is_enum_v<T>> decode(const Value& value, T& out, const Path& path);
 template <class T>
-void decode(const Value& value, Nullable<T>& out, const Path& path);
+void decode(const Value& value, std::optional<T>& out, const Path& path);
 template <class T>
 void decode(const Value& value, std::vector<T>& out, const Path& path);
 template <class T, std::size_t N>
@@ -110,7 +110,7 @@ std::enable_if_t<IsRecord<T>::value, Value> encode(const T& record);
 template <class T>
 std::enable_if_t<std::is_enum_v<T>, Value> encode(const T& value);
 template <class T>
-Value encode(const Nullable<T>& value);
+Value encode(const std::optional<T>& value);
 template <class T>
 Value encode(const std::vector<T>& values);
 template <class T, std::size_t N>
@@ -170,12 +170,13 @@ inline void decode(const Value& value, Anchors& out, const Path& path) {
         out[key] = as<std::int64_t>(item, child(path, key), "integer");
 }
 
+// An optional value is JSON null when empty; a field that omits its key instead uses opt.
 template <class T>
-void decode(const Value& value, Nullable<T>& out, const Path& path) {
+void decode(const Value& value, std::optional<T>& out, const Path& path) {
     if (std::holds_alternative<std::nullptr_t>(value.data)) {
-        out.value.reset();
+        out.reset();
     } else {
-        decode(value, out.value.emplace(), path);
+        decode(value, out.emplace(), path);
     }
 }
 
@@ -349,9 +350,9 @@ inline Value encode(const Anchors& anchors) {
 }
 
 template <class T>
-Value encode(const Nullable<T>& value) {
-    if (!value.value) return {nullptr};
-    return encode(*value.value);
+Value encode(const std::optional<T>& value) {
+    if (!value) return {nullptr};
+    return encode(*value);
 }
 
 template <class T>
@@ -534,9 +535,9 @@ public:
         }
     }
     template <class T>
-    void add(const Nullable<T>& value) {
-        word(value.value.has_value());
-        if (value.value) add(*value.value);
+    void add(const std::optional<T>& value) {
+        word(value.has_value());
+        if (value) add(*value);
     }
     template <class T>
     void add(const std::vector<T>& values) {

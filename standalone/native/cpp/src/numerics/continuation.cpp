@@ -25,7 +25,7 @@ bool succeeded(const std::string& status) { return ipopt_outcome(status) == Ipop
 std::string run(const Problem& problem, const Phase& phase,
                 const std::function<std::vector<Branches>(const std::vector<Num>&)>& infer,
                 const std::function<void(const std::vector<Num>&)>& emit, const std::function<double()>& clock) {
-    const double end = clock() + (problem.seconds.value ? problem.seconds.value->value : INFINITY);
+    const double end = clock() + (problem.seconds ? problem.seconds->value : INFINITY);
     const bool stop = problem.stop_on_feasible;
     const std::vector<Num>& initial = problem.yaw;
     ContinuationIncumbent incumbent(problem, emit);

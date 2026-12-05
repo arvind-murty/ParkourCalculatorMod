@@ -36,9 +36,10 @@ std::vector<VerticalContact> merge_vertical_contacts(const std::vector<VerticalC
     return result;
 }
 
-Num vertical_move(const Num& threshold, const Nullable<Num>& jump, bool sneak, const Num& velocity, bool on_ladder) {
+Num vertical_move(const Num& threshold, const std::optional<Num>& jump, bool sneak, const Num& velocity,
+                  bool on_ladder) {
     Num movement = std::fabs(velocity.value) < threshold.value ? flt(0.) : velocity;
-    if (jump.value) movement = *jump.value;
+    if (jump) movement = *jump;
     if (on_ladder) {
         movement = num_max(movement, flt(-0.15));
         if (sneak && movement.value < 0) movement = flt(0.);
@@ -151,7 +152,7 @@ Num vertical_carry(const Num& movement, bool on_ladder, bool previous_horizontal
 
 Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>& ladder,
                             const std::vector<bool>& sneak, const std::vector<bool>& hit,
-                            const std::vector<Nullable<Num>>& jump, const std::vector<VerticalContact>& contacts,
+                            const std::vector<std::optional<Num>>& jump, const std::vector<VerticalContact>& contacts,
                             const Num& threshold, const TraceOptions& options) {
     const auto n = static_cast<std::int64_t>(hit.size());
     if (n < 1 || n > 200) fail("ticks is out of range");
@@ -169,7 +170,7 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
     std::vector<VerticalContact> selected = merge_vertical_contacts(contacts);
     if (threshold.value < 0) fail("Velocity threshold must be nonnegative");
     std::vector<std::optional<Num>> jumps;
-    for (const Nullable<Num>& j : jump) jumps.push_back(j.value);
+    for (const std::optional<Num>& j : jump) jumps.push_back(j);
     std::vector<VerticalContactRow> rows = vertical_rows(selected);
     auto inside = [&](const Num& y) {
         return options.occupied_y->first.value <= y.value && y.value < options.occupied_y->second.value;
@@ -255,9 +256,9 @@ Trace trace_ladder_schedule(const ScalarState& initial, const std::vector<bool>&
     return trace;
 }
 
-std::vector<Nullable<Num>> jump_impulses(const std::vector<bool>& jump) {
-    std::vector<Nullable<Num>> out;
-    for (bool j : jump) out.push_back(j ? Nullable<Num>{flt(kJumpVelocity)} : Nullable<Num>{});
+std::vector<std::optional<Num>> jump_impulses(const std::vector<bool>& jump) {
+    std::vector<std::optional<Num>> out;
+    for (bool j : jump) out.push_back(j ? std::optional<Num>{flt(kJumpVelocity)} : std::optional<Num>{});
     return out;
 }
 

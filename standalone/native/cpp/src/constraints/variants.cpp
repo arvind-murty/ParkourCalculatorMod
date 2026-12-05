@@ -109,7 +109,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, std::optional<Obsta
                    {"checks", codec::encode(inputs_.checks)},
                    {"solids", codec::encode(inputs_.solids)},
                    {"envelope", text(interaction_context_key(inputs_.envelopes))},
-                   {"owners", codec::encode(Nullable<std::vector<std::string>>{inputs_.owners})},
+                   {"owners", codec::encode(std::optional<std::vector<std::string>>{inputs_.owners})},
                    {"segmentSolids", segment_solids},
                    {"settled", integer_value(inputs_.settled)},
                    {"walkOffs", codec::encode(inputs_.walk_offs)}};
@@ -247,8 +247,8 @@ void ConstraintVariants::metric(const std::string& name, std::int64_t count) {
 }
 
 Num ConstraintVariants::coordinate(ConstraintMode mode, std::int64_t tick, const Envelopes& envelopes) const {
-    if (state_->reference.value)
-        return state_->reference.value->at(static_cast<std::size_t>(tick))[mode == ConstraintMode::x ? 0 : 1];
+    if (state_->reference)
+        return state_->reference->at(static_cast<std::size_t>(tick))[mode == ConstraintMode::x ? 0 : 1];
     const SpaceBox& state = envelopes.states.at(tick);
     const Interval& range = mode == ConstraintMode::x ? state.x : state.z;
     return flt((range[0].value + range[1].value) / 2);
@@ -299,7 +299,7 @@ void ConstraintVariants::excluded(const std::vector<ConstraintRow>& rows, const 
     if (option) {
         entry.item = *item;
         entry.option_rows = option->rows;
-        entry.passage = Nullable<Passage>{option->passage};
+        entry.passage = std::optional<Passage>{option->passage};
     }
     state_->screen_exclusions.push_back(std::move(entry));
     metric("screenExclusions");
@@ -320,8 +320,8 @@ VariantItem ConstraintVariants::prepare_item(VariantItem item) {
             rows.emplace_back();
         } else {
             double x, z;
-            if (state_->reference.value) {
-                const std::array<Num, 2>& point = state_->reference.value->at(static_cast<std::size_t>(t));
+            if (state_->reference) {
+                const std::array<Num, 2>& point = state_->reference->at(static_cast<std::size_t>(t));
                 x = point[0].value;
                 z = point[1].value;
             } else {

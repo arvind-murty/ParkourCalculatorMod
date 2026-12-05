@@ -63,8 +63,8 @@ std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, 
     sneak.resize(size, false);
     const Num velocity = options.initial_velocity.value_or(flt(-kGravity * kYDrag));
     const ScalarState initial{options.initial_ground, source_top, false, velocity};
-    std::vector<Nullable<Num>> jump(size);
-    if (options.jump_at_start && !jump.empty()) jump[0].value = flt(f32(.42));
+    std::vector<std::optional<Num>> jump(size);
+    if (options.jump_at_start && !jump.empty()) jump[0] = flt(f32(.42));
     TraceOptions preview_options;
     preview_options.target_top = target_top;
     preview_options.min_landing_state = last_exit;
@@ -130,8 +130,8 @@ std::optional<LadderComposition> compose_ladder_episodes(const Num& source_top, 
         s.post_exit_ticks = n - x;
         s.first_clamped_input = e;
         s.exit_input = x - 1;
-        s.last_climb_eligible_input.value = x - 2;
-        if (episode->climb_window) s.climb_window = Nullable<ClimbWindow>{episode->climb_window};
+        s.last_climb_eligible_input = x - 2;
+        if (episode->climb_window) s.climb_window = std::optional<ClimbWindow>{episode->climb_window};
         s.generated_units = episode->generated_units;
         try {
             climb_contacts(s.hit, s.trace, episode->wall);

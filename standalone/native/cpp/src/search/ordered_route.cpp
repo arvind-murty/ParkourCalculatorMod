@@ -166,7 +166,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
                         found.allocation = allocation;
                         found.cost = cost;
                         found.candidate = *result.candidate;
-                        found.problem_hash = Nullable<std::string>{result.attempt.problem_hash};
+                        found.problem_hash = std::optional<std::string>{result.attempt.problem_hash};
                         found.plan = *result.plan;
                         best = std::move(found);
                     }
@@ -199,7 +199,7 @@ SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate
     SolveResult out;
     out.status = status;
     out.minimum_proven = best && best->cost == lower;
-    out.best.value = std::move(best);
+    out.best = std::move(best);
     out.lower_bound = lower;
     out.unresolved = std::move(cheaper);
     out.unknown_attempts = static_cast<std::int64_t>(unresolved.size());
@@ -319,7 +319,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 found.allocation = allocation;
                 found.cost = sum(allocation);
                 found.candidate = std::move(*checked);
-                found.problem_hash = Nullable<std::string>{fingerprint(problem)};
+                found.problem_hash = std::optional<std::string>{fingerprint(problem)};
                 found.plan = scheduled;
                 found.ground_run_ticks = sum(allocation) + step_kinds(route);
                 found.route = route;
@@ -347,7 +347,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 diagnostic.error = result.error;
                 diagnostic.problem_hash = fingerprint(problem);
                 diagnostic.request = problem;
-                if (std::isfinite(budget)) diagnostic.call_options.seconds.value = flt(budget);
+                if (std::isfinite(budget)) diagnostic.call_options.seconds = flt(budget);
                 diagnostic.call_options.stop_on_feasible = early_stop;
                 diagnostic.objective_mode = ObjectiveMode::configured;
                 diagnostic.worker_launched = result.worker_launched;
@@ -360,7 +360,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 if (result.status == NumericalStatus::cancelled) return logged(AttemptStatus::cancelled);
                 if (result.feasible) {
                     std::vector<SupportFailure> failed;
-                    auto candidate = checked_candidate(problem, *result.candidate.value, &failed);
+                    auto candidate = checked_candidate(problem, *result.candidate, &failed);
                     diagnostic.support_failures = std::move(failed);
                     if (candidate) {
                         RouteProbe feasible = logged(AttemptStatus::feasible, std::move(*candidate), scheduled);
@@ -370,7 +370,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 }
                 if (result.status == NumericalStatus::error) {
                     RouteProbe failed = logged(AttemptStatus::error);
-                    failed.attempt.error = result.error.value;
+                    failed.attempt.error = result.error;
                     return failed;
                 }
             }
@@ -398,9 +398,9 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
     result.elapsed_seconds = flt(monotonic() - started);
     const std::int64_t mandatory = step_kinds(route);
     result.mandatory_ground_ticks = mandatory;
-    if (result.best.value) {
-        result.best.value->ground_run_ticks = result.best.value->cost + mandatory;
-        result.best.value->route = route;
+    if (result.best) {
+        result.best->ground_run_ticks = result.best->cost + mandatory;
+        result.best->route = route;
     }
     return result;
 }

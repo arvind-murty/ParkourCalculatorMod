@@ -83,7 +83,7 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
 }
 
 std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program) {
-    if (const std::optional<ReachContradiction>& contradiction = analysis.envelopes.contradiction.value) {
+    if (const std::optional<ReachContradiction>& contradiction = analysis.envelopes.contradiction) {
         ProgramProof out;
         out.reason = ProofReason::required_interaction_unreachable;
         out.input = contradiction->state;

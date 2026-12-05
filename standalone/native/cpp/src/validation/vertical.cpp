@@ -35,7 +35,7 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
         const PlanEvent& event = events[i];
         const Profile& profile = profiles[i].profile;
         const std::int64_t jump = event.jump;
-        if (event.landing.value)
+        if (event.landing)
             for (VerticalContact contact : profile.contacts) {
                 contact.state += jump;
                 contacts.push_back(std::move(contact));
@@ -85,8 +85,8 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
     for (std::size_t i = 0; i < pairs; ++i) {
         const PlanEvent& event = events[i];
         const Profile& profile = profiles[i].profile;
-        if (event.landing.value) {
-            const std::int64_t first = event.jump, end = *event.landing.value + 1;
+        if (event.landing) {
+            const std::int64_t first = event.jump, end = *event.landing + 1;
             matched = matched && slice_equals(y, first, end, profile.position) &&
                       slice_equals(vy, first, end, profile.velocity);
         }

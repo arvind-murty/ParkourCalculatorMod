@@ -190,7 +190,8 @@ std::vector<SupportComponent> support_components(const Decomposition& decomposit
 }
 
 GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& decomposition,
-                                   const std::vector<SupportComponent>& supports, const Nullable<GoalSpec>& task_goal) {
+                                   const std::vector<SupportComponent>& supports,
+                                   const std::optional<GoalSpec>& task_goal) {
     const std::vector<NumBox>& cells = decomposition.cells;
     const std::vector<Portal>& portals = decomposition.portals;
     const std::vector<ContactPatch>& patches = decomposition.contacts;
@@ -276,7 +277,7 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
             if (contains(cells[c], start)) graph.starts.push_back(air_keys[c]);
         std::sort(graph.starts.begin(), graph.starts.end());
     }
-    const std::string goal_id = task_goal.value ? task_goal.value->block : scene.goal_block;
+    const std::string goal_id = task_goal ? task_goal->block : scene.goal_block;
     const Support* goal_block = nullptr;
     for (const Support& b : scene.blocks)
         if (b.id == goal_id) {

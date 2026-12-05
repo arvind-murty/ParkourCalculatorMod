@@ -62,7 +62,7 @@ void fall_generate(const UnitContext& context, const UnitOptions& options, std::
 
 // Climb choice for a primary window; returns nullopt when the climb does not fit.
 std::optional<UnitChoice> climb_choice(const UnitContext& context, const std::vector<std::int64_t>& primary,
-                                       const Nullable<ClimbWindow>& window, bool beginning, bool ending) {
+                                       const std::optional<ClimbWindow>& window, bool beginning, bool ending) {
     const std::int64_t entry = context.entry_state, leave = context.exit_state;
     std::set<std::int64_t> merged = forced_ticks(context);
     merged.insert(primary.begin(), primary.end());
@@ -70,7 +70,7 @@ std::optional<UnitChoice> climb_choice(const UnitContext& context, const std::ve
     if (actual.empty() || actual.back() - actual.front() + 1 != static_cast<std::int64_t>(actual.size()))
         return std::nullopt;
     std::int64_t first = actual.front(), end = actual.back() + 1;
-    if (window.value) std::tie(first, end) = std::pair{(*window.value)[0], (*window.value)[1]};
+    if (window) std::tie(first, end) = std::pair{(*window)[0], (*window)[1]};
     first = std::min(first, actual.front());
     end = std::max(end, actual.back() + 1);
     if (first < std::max<std::int64_t>(0, entry - 1) || end > leave - 1) return std::nullopt;
@@ -271,10 +271,10 @@ std::optional<UnitVariant> UnitPrograms::next() {
         const std::set<std::int64_t> primary(choice->primary_hit_inputs.begin(), choice->primary_hit_inputs.end());
         std::vector<bool> hit;
         for (std::int64_t t = 0; t < s.n; ++t) hit.push_back(primary.count(t) > 0);
-        const Nullable<ClimbWindow> window = choice->climb_window.value_or(Nullable<ClimbWindow>{});
+        const std::optional<ClimbWindow> window = choice->climb_window.value_or(std::optional<ClimbWindow>{});
         std::vector<std::int64_t> stops;
-        if (window.value)
-            for (std::int64_t t = (*window.value)[0]; t < (*window.value)[1]; ++t)
+        if (window)
+            for (std::int64_t t = (*window)[0]; t < (*window)[1]; ++t)
                 if (!primary.count(t)) stops.push_back(t);
         const std::vector<MovementUnit> middle{choice->unit};
         return UnitVariant{joined({&s.before, &leading, &middle, &trailing, &s.after}),

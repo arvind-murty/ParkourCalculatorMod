@@ -9,12 +9,12 @@ namespace pkc {
 namespace {
 
 bool known(const ComparisonLabel& label) {
-    return label.J.value && label.R.value && label.A.value && label.tick_cost.value;
+    return label.J && label.R && label.A && label.tick_cost;
 }
 
 // The label's scope; a missing and a null scope compare equal.
 const ScopeRequest* scope_of(const ComparisonLabel& label) {
-    return label.scope && label.scope->value ? &*label.scope->value : nullptr;
+    return label.scope && *label.scope ? &**label.scope : nullptr;
 }
 
 bool same_scope(const ScopeRequest* a, const ScopeRequest* b) {
@@ -25,8 +25,8 @@ bool same_scope(const ScopeRequest* a, const ScopeRequest* b) {
 // Contract: docs/design/TIME_PROGRESS_FRONTIER.md#contract
 std::vector<ProtectionReason> count_protections(const ComparisonLabel& candidate, const ComparisonLabel& peer) {
     std::vector<ProtectionReason> reasons;
-    if (*candidate.J.value > *peer.J.value) reasons.push_back(ProtectionReason::more_jump_inputs);
-    if (*candidate.tick_cost.value < *peer.tick_cost.value)
+    if (*candidate.J > *peer.J) reasons.push_back(ProtectionReason::more_jump_inputs);
+    if (*candidate.tick_cost < *peer.tick_cost)
         reasons.push_back(candidate.mode == ComparisonMode::turnaround ? ProtectionReason::fewer_air_inputs
                                                                       : ProtectionReason::fewer_run_inputs);
     return reasons;
@@ -52,23 +52,23 @@ ComparisonLabel comparison_label(const Program& program, std::int64_t start, std
     if (!counted) return label;
     std::int64_t jumps = 0, runs = 0, air = 0;
     for (std::int64_t t = start; t < end; ++t) (p.grounded[t] && p.jump[t] ? jumps : p.grounded[t] ? runs : air) += 1;
-    label.J.value = jumps;
-    label.R.value = runs;
-    label.A.value = air;
-    label.tick_cost.value = mode == ComparisonMode::turnaround ? air : runs;
+    label.J = jumps;
+    label.R = runs;
+    label.A = air;
+    label.tick_cost = mode == ComparisonMode::turnaround ? air : runs;
     return label;
 }
 
 // Contract: docs/design/TIME_PROGRESS_FRONTIER.md#contract
 PriorityKey priority_key(const ComparisonLabel& label) {
-    return {label.T, -label.J.value.value_or(0), label.tick_cost.value.value_or(0), label.id};
+    return {label.T, -label.J.value_or(0), label.tick_cost.value_or(0), label.id};
 }
 
 ComparisonDecision compare_candidates(const ComparisonLabel& candidate, const ComparisonLabel* peer,
                                       const ComparisonContext& context, std::optional<std::int64_t> incumbent_ticks) {
     ComparisonDecision result;
     result.candidate_id = candidate.id;
-    if (peer) result.peer_id.value = peer->id;
+    if (peer) result.peer_id = peer->id;
     result.context_id = context.id;
     result.priority_key = priority_key(candidate);
     result.elapsed_T = candidate.T;
@@ -134,8 +134,8 @@ ComparisonDecision assess(const ComparisonLabel& label, const TickPeers& peers, 
 }
 
 bool remember_peer(TickPeers& peers, const ComparisonLabel& label) {
-    const auto peer_key = std::make_tuple(Nullable<std::string>{label.comparison_context}, label.mode,
-                                          Nullable<LandingPhase>{label.landing_phase}, label.J, label.tick_cost);
+    const auto peer_key = std::make_tuple(std::optional<std::string>{label.comparison_context}, label.mode,
+                                          std::optional<LandingPhase>{label.landing_phase}, label.J, label.tick_cost);
     const std::string key = dumps(codec::encode(peer_key), false, false);
     ComparisonLabel* old = peers.find(key);
     // Keeps old unless the label's priority key orders strictly first.

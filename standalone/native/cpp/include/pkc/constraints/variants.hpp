@@ -81,7 +81,7 @@ struct VariantInputs {
     Envelopes envelopes;
     std::vector<ContactCheck> checks;
     std::vector<WalkOff> walk_offs;
-    Nullable<std::vector<std::array<Num, 2>>> reference;  // the reference solve's horizontal positions
+    std::optional<std::vector<std::array<Num, 2>>> reference;  // the reference solve's horizontal positions
     std::optional<std::vector<std::string>> owners;  // each solid's block, else "solid:<index>"
     std::optional<Objective> objective;
     std::optional<std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>>> segment_solids;  // sorted by begin

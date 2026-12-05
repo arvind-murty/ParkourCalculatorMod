@@ -239,7 +239,7 @@ GenerationContext landing_context(const Scene& scene) {
 std::vector<MovementChoice> floor_landings(GenerationContext c) {
     std::vector<MovementChoice> out;
     for (MovementChoice& choice : generate_choices(MovementType::normal, c))
-        if (choice.terminal_support.value == std::string("floor")) out.push_back(std::move(choice));
+        if (choice.terminal_support == std::string("floor")) out.push_back(std::move(choice));
     return out;
 }
 
@@ -257,7 +257,7 @@ TEST(ExposedTopTests, AMergedFaceGetsOneLandingPerApproach) {
     const Scene scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 0, 4, 1, 2]]"), {{"floor", integer_value(1)}, {"pad", integer_value(1)}});
     const std::vector<MovementChoice> choices = generate_choices(MovementType::normal, landing_context(scene));
     Array supports;
-    for (const MovementChoice& c : choices) supports.push_back(c.terminal_support.value ? text(*c.terminal_support.value) : kNull);
+    for (const MovementChoice& c : choices) supports.push_back(c.terminal_support ? text(*c.terminal_support) : kNull);
     EXPECT_TRUE(json_eq(json(R"(["floor+pad", "floor+pad"])"), array(supports)));
     bool all = true;
     for (const MovementChoice& c : choices) {
@@ -355,7 +355,7 @@ TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
         c.region_items = true;
         std::vector<MovementChoice> found;
         for (MovementChoice& choice : generate_choices(MovementType::normal, c))
-            if (choice.terminal_support.value == std::string("b1")) found.push_back(std::move(choice));
+            if (choice.terminal_support == std::string("b1")) found.push_back(std::move(choice));
         if (found.size() != 1) throw std::invalid_argument("expected one b1 landing");
         const Value profile = to_value(found[0].profile);
         const Array& events = items(key(profile, "contactEvents"));
@@ -381,7 +381,7 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     InteractionGate gate(scene);
     std::optional<MovementChoice> landed;
     for (MovementChoice& c : generate_choices(MovementType::normal, program_context(root, nullptr, scene, horizon)))
-        if (c.terminal_support.value == std::string("b1")) {
+        if (c.terminal_support == std::string("b1")) {
             landed = std::move(c);
             break;
         }
@@ -617,7 +617,7 @@ TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
         std::vector<MovementChoice> out;
         for (MovementChoice& c :
              generate_choices(MovementType::normal, program_context(program, gated ? &gate : nullptr, scene, 30)))
-            if (c.terminal_support.value == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
+            if (c.terminal_support == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
         return out;
     };
     Program program = empty_program(to_value(scene.initial));
@@ -668,7 +668,8 @@ TEST(WalkOffFaceTests, InputZeroCannotLeaveAnInitialSupportOfAnyShape) {
     auto runoffs = [&](InteractionGate* g) {
         std::vector<std::optional<Program>> out;
         for (const MovementChoice& c : generate_choices(MovementType::normal, program_context(program, g, scene, 30)))
-            if (c.terminal_support.value == std::string("middle") && !c.profile.jump.at(0)) out.push_back(append_choice(program, c));
+            if (c.terminal_support == std::string("middle") && !c.profile.jump.at(0))
+                out.push_back(append_choice(program, c));
         return out;
     };
     EXPECT_TRUE(runoffs(&gate).empty());
@@ -704,7 +705,7 @@ TEST(WalkOffFaceTests, SteppingFlightCasesFromARunOffWaitForTheEdgeToo) {
         offered.push_back(row);
         std::optional<MovementChoice> next;
         for (MovementChoice& c : generate_choices(MovementType::normal, program_context(program, nullptr, scene, 30)))
-            if (c.terminal_support.value == std::string("start") && c.profile.duration == 1) {
+            if (c.terminal_support == std::string("start") && c.profile.duration == 1) {
                 next = std::move(c);
                 break;
             }
@@ -725,7 +726,7 @@ TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
     auto choices = [&](const std::string& support) {
         std::vector<MovementChoice> out;
         for (MovementChoice& c : generate_choices(MovementType::normal, program_context(program, nullptr, scene, 30)))
-            if (c.terminal_support.value == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
+            if (c.terminal_support == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
         return out;
     };
     for (int i = 0; i < 4; ++i) program = append_choice(program, choices("start").at(0)).value();
@@ -785,7 +786,7 @@ TEST(BlockTableTests, Real11ExtendedTableKindsForB5) {
 using test::context;
 
 Value support_value(const MovementChoice& c) {
-    return c.terminal_support.value ? text(*c.terminal_support.value) : kNull;
+    return c.terminal_support ? text(*c.terminal_support) : kNull;
 }
 
 Value described(const std::vector<std::vector<MovementChoice>>& kinds) {  // [[(profile, terminalSupport)]]

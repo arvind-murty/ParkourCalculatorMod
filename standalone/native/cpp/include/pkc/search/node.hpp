@@ -41,7 +41,7 @@ struct NodeFrame {
     std::int64_t tick_peer_revision = 0;
     std::optional<std::int64_t> incumbent;  // the ticks of the state's best
     std::optional<std::int64_t> frame_best;  // best_arrival
-    Nullable<std::string> expanding_node;    // the decision node of the program the frontier is expanding
+    std::optional<std::string> expanding_node;    // the decision node of the program the frontier is expanding
     std::set<std::string> hard_latches;  // the latched anchor pairs, "source→target"
     TransferBounds transfers;
     std::int64_t latch_revision = 0;
@@ -79,7 +79,7 @@ struct FrontierExclusion {
     std::int64_t ticks = 0;
     std::optional<ExclusionScope> scope;
     ScreenProof proof;
-    std::optional<Nullable<std::string>> node;
+    std::optional<std::optional<std::string>> node;
 };
 
 // One checked proposal's frontier exclusions and screen and policy counts.
@@ -121,23 +121,23 @@ struct NodeSearch {
 // landing limit N, the round's lower bound and number, its outcome (kept, dominated, unreached, or held for a
 // same-face jump, which adds its room and jump) and the decision nodes it queued.
 struct MinimumRunLog {
-    Nullable<std::string> node;
+    std::optional<std::string> node;
     EntryKey key;
-    Nullable<std::int64_t> k, total, airtime, landing_limit;
+    std::optional<std::int64_t> k, total, airtime, landing_limit;
     std::int64_t lower = 0, round = 0;
     MinimumRunOutcome outcome = MinimumRunOutcome::kept;
-    std::vector<Nullable<std::string>> nodes;
+    std::vector<std::optional<std::string>> nodes;
     std::optional<Num> room, jump;
 };
 
 // A minimum-run search held as an alternative of its decision until the watched nodes' branches die.
 struct HeldMinimumRun {
     MinimumRunSearch search;
-    std::vector<Nullable<std::string>> watch;
+    std::vector<std::optional<std::string>> watch;
 };
 
 // A child that reached advantageous targets: the decision node and its landing's ticks (null without a landing).
-using ReachedBy = std::tuple<Nullable<std::string>, Nullable<std::int64_t>>;
+using ReachedBy = std::tuple<std::optional<std::string>, std::optional<std::int64_t>>;
 
 // The expansion's minimum runs without the frontier state changes: the frontier commits `exclusions` (one entry per
 // screened proposal, in order) and queues `queued` (search keys and whether each choice was meaningful), appends
@@ -185,9 +185,9 @@ struct ProposalRecord {
     // decision (null without one), its landings on other faces, and its same-face fit (null without one).
     struct Ordinary {
         std::vector<EntryKey> targets;
-        Nullable<std::int64_t> landed;
+        std::optional<std::int64_t> landed;
         std::vector<ExpansionLanding> landings;
-        Nullable<SameFaceFit> fit;
+        std::optional<SameFaceFit> fit;
     };
     std::optional<Ordinary> ordinary;
     std::optional<CandidateEvent> candidate;  // with records: the proposal's candidate event

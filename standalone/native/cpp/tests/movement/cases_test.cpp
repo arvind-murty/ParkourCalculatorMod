@@ -115,9 +115,9 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, Movem
     InteractionGate gate(scene);
     const std::string& goal = scene.goal_block;
     Program root = empty_program(to_value(scene.initial));
-    root.terminal_support.value = scene.start_block;
+    root.terminal_support = scene.start_block;
     auto landed = [&](Program& p) {
-        if (!p.profile.grounded.back() || p.terminal_support.value != goal) return false;
+        if (!p.profile.grounded.back() || p.terminal_support != goal) return false;
         auto [proof, selection] = gate.check_program(std::make_shared<const Program>(p), std::nullopt);
         if (selection) {
             std::vector<WalkOff> walk_offs = p.walk_offs.value_or(std::vector<WalkOff>{});
@@ -675,7 +675,7 @@ TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
     EXPECT_TRUE(cases.count(MovementCase::normal_step) && cases.count(MovementCase::slab_boost));
     bool jump_to_goal = false;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
-        jump_to_goal = jump_to_goal || (c.terminal_support.value == std::optional<std::string>("goal") && c.profile.jump.at(0));
+        jump_to_goal = jump_to_goal || (c.terminal_support == std::string("goal") && c.profile.jump.at(0));
     EXPECT_TRUE(jump_to_goal);
     const Value result = solve(scene, fixture_program("normal_step"), route_compiler());
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);

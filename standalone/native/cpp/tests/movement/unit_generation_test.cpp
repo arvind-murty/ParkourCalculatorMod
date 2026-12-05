@@ -37,7 +37,7 @@ UnitContext context(LadderExitKind exit_kind = LadderExitKind::side, std::vector
 }
 
 bool window_is(const UnitVariant& c, std::int64_t first, std::int64_t end) {
-    return c.climb_window.value && *c.climb_window.value == ClimbWindow{first, end};
+    return c.climb_window && *c.climb_window == ClimbWindow{first, end};
 }
 
 TEST(MovementGenerationTests, ComposerUsesRegisteredGeneratorsAndEmitsExactFiveGrammars) {

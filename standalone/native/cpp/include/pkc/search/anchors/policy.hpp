@@ -57,11 +57,11 @@ enum class TransferStructureReason {
 struct TransferStructure {
     std::int64_t version = kHardJumpPolicyVersion;
     bool valid = false;
-    Nullable<TransferStructureReason> reason;
+    std::optional<TransferStructureReason> reason;
     std::string source, target;  // owner faces
     std::int64_t span_start = 0, preparation_through = 0;
     std::vector<std::int64_t> preparation_jumps, transfer_jumps;
-    Nullable<std::int64_t> arrival;
+    std::optional<std::int64_t> arrival;
     std::vector<std::int64_t> transfer_stepping_inputs;
     TransferAssumption assumption = TransferAssumption::hard_transfer_without_stepping;
 };

@@ -20,6 +20,6 @@ std::vector<bool> flag_list(const Value& values, const std::string& name,
                             std::optional<std::size_t> length = std::nullopt);
 
 // Each tick's jump impulse, null or a number; a null list has no jumps.
-std::vector<Nullable<Num>> impulse_list(const Value& jump, std::size_t ticks);
+std::vector<std::optional<Num>> impulse_list(const Value& jump, std::size_t ticks);
 
 }  // namespace pkc

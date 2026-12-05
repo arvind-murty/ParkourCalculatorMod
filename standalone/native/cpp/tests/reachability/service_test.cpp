@@ -251,7 +251,7 @@ TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     const Scene scene = test::flat_scene();
     test::FrontierRun run(scene);
     Program root = pkc::empty_program(scene.initial, 0.);
-    root.terminal_support.value = scene.start_block;
+    root.terminal_support = scene.start_block;
     GenerationContext context;
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
@@ -298,7 +298,7 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     const auto first = gate.analysis(p);
     ASSERT_TRUE(first);
     EXPECT_EQ(first, gate.analysis(p));
-    EXPECT_FALSE(first->envelopes.contradiction.value);
+    EXPECT_FALSE(first->envelopes.contradiction);
     EXPECT_EQ(1, *compiler.calls);
     const auto prepared = gate.prepared(p);
     ASSERT_TRUE(prepared);
@@ -323,7 +323,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::optional<MovementChoice> hold;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
-        if (c.terminal_support.value == std::optional<std::string>("goal") && !c.profile.jump.at(0)) {
+        if (c.terminal_support == std::optional<std::string>("goal") && !c.profile.jump.at(0)) {
             hold = c;
             break;
         }
@@ -346,7 +346,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     EXPECT_EQ(n, owned->profile.duration);
     EXPECT_EQ(LandingPhase::pre, owned->profile.landing_phase);
     EXPECT_EQ(std::optional<std::int64_t>(0),
-              comparison_label(*owned, 0, std::nullopt, "", ComparisonMode::ordinary).R.value);
+              comparison_label(*owned, 0, std::nullopt, "", ComparisonMode::ordinary).R);
     bool tail_row = false;
     for (const ConstraintRow& r : owned->profile.position_constraints) tail_row = tail_row || r.rhs.value == 10000.;
     EXPECT_FALSE(tail_row);
@@ -391,7 +391,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     EXPECT_EQ(anchor_index, group_end);
     const std::vector<std::string>& anchors = policy.anchors;
     context.feet_allowed_fn = feet_allowed_fn(*anchor_scene, anchors, group_end,
-                                              domain.task.value.value().block, p);
+                                              domain.task.value().block, p);
     std::int64_t corner_calls = 0;
     context.observe_corner_rows = [&corner_calls] { ++corner_calls; };
     GenerationContext ungated = context;  // precondition: without the gate's sequence screen the corner fanout runs

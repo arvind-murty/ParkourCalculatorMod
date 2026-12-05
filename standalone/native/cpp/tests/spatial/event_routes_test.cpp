@@ -41,7 +41,7 @@ Scene task_scene(const Value& solids_value, const std::vector<std::string>& owne
     return scene;
 }
 
-Value domain_of(const Scene& scene, const Nullable<GoalSpec>& task = {}) {
+Value domain_of(const Scene& scene, const std::optional<GoalSpec>& task = {}) {
     return to_value(build_route_domain(scene, task, std::nullopt, 20000, kMovementTypes));
 }
 
@@ -89,7 +89,7 @@ TEST(EventDomainTests, RawGraphKeepsEveryCellPortalAndPhysicalComponent) {
 // A saved domain passes check_route_domain and compares by canonical JSON.
 TEST(EventDomainTests, PortableImmutableDomainAndContentValidation) {
     const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [3, 0, 0, 4, 2, 1]]"));
-    const Value domain = domain_of(scene, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "1", {}, {}}});
+    const Value domain = domain_of(scene, std::optional<GoalSpec>{GoalSpec{GoalKind::landing, "1", {}, {}}});
     const Value saved = loads(dumps(domain, false, false));
     check_route_domain(codec::from_value<RouteDomain>(saved, "domain"));
     EXPECT_TRUE(test::identical(domain, saved));
@@ -129,7 +129,7 @@ TEST(EventDomainTests, AirborneStartCannotAcquireSupportPermission) {
 
 TEST(EventDomainTests, CoplanarGroupPreservesHoleProvenanceAndOwnerTask) {
     const Scene scene = task_scene(json("[[0, 0, 0, 3, 1, 1], [0, 0, 2, 3, 1, 3], [0, 0, 1, 1, 1, 2], [2, 0, 1, 3, 1, 2]]"));
-    const Value data = domain_of(scene, Nullable<GoalSpec>{GoalSpec{GoalKind::landing, "1", {}, {}}});
+    const Value data = domain_of(scene, std::optional<GoalSpec>{GoalSpec{GoalKind::landing, "1", {}, {}}});
     const Value surfaces = key(data, "surfaces");
     ASSERT_EQ(1u, items(surfaces).size());
     const Value group = items(surfaces).at(0);
@@ -204,14 +204,14 @@ TEST(EventDomainTests, ObservedPassagesNameTheirMembersDomainFaces) {
     EncounterSide west;
     west.axis = EncounterAxis::x;
     west.direction = -1;
-    west.plane.value = plane(1, 0, -1);
+    west.plane = plane(1, 0, -1);
     EncounterSide corner;
     corner.axis = EncounterAxis::xz;
     corner.bounds = {{Axis::x, 1, plane(1, 0, 1), {1}}, {Axis::z, -1, plane(2, 2, -1), {2}}};
     EncounterSide missing;
     missing.axis = EncounterAxis::y;
     missing.direction = 1;
-    missing.plane.value = whole(7);
+    missing.plane = whole(7);
     Passage first;
     first.members = {1, 2};
     first.faces = {west, corner, missing};

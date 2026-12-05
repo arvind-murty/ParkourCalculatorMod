@@ -28,8 +28,8 @@ void observe(Observations& state, const GuidePlan& guides, const Program& progra
     if (!state.enabled) return;
     const SearchNotes& notes = program.notes;
     const std::optional<std::string> node =
-        notes.decision_node && notes.decision_node->value && !notes.decision_node->value->empty()
-            ? notes.decision_node->value
+        notes.decision_node && *notes.decision_node && !(*notes.decision_node)->empty()
+            ? *notes.decision_node
             : std::nullopt;
     const std::string ident =
         node ? *node : digest(array({text(model), integer_value(span), codec::encode(kind)}));
@@ -47,7 +47,7 @@ void observe(Observations& state, const GuidePlan& guides, const Program& progra
         const ComparisonLabel counted = comparison_label(program, start, std::nullopt, ident, cmp_mode);
         ObservationDecision event;
         event.id = ident;
-        event.parent = notes.decision_parent.value_or(Nullable<std::string>{});
+        event.parent = notes.decision_parent.value_or(std::optional<std::string>{});
         event.depth = notes.decision_depth.value_or(0);
         event.last_solved_depth = notes.last_solved_depth.value_or(0);
         event.point_tick = notes.decision_point_tick.value_or(0);

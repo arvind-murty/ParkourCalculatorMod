@@ -18,8 +18,8 @@ namespace {
 FilterVerdict audit_verdict(const Audit& a) {  // a failed audit's verdict
     FilterVerdict verdict;
     verdict.accepted = !a.reason;
-    verdict.reason = Nullable<AnchorFilterReason>{a.reason};
-    verdict.visits = VerdictVisits{1, Nullable<std::string>{a.visits.current}, a.visits.departed, a.visits.valid};
+    verdict.reason = std::optional<AnchorFilterReason>{a.reason};
+    verdict.visits = VerdictVisits{1, std::optional<std::string>{a.visits.current}, a.visits.departed, a.visits.valid};
     verdict.reached = a.reached;
     verdict.ticks = a.ticks;
     verdict.alternatives.emplace();
@@ -81,7 +81,7 @@ GoalBatch AnchorAdapter::next_goals(const EventCursor& cursor, const std::vector
     const bool terminal = end == static_cast<std::int64_t>(anchor_policy_.anchors.size());
     const std::string target = end < static_cast<std::int64_t>(anchor_policy_.anchors.size())
                                    ? anchor_policy_.anchors[static_cast<std::size_t>(end)]
-                                   : data_.task.value.value().block;
+                                   : data_.task.value().block;
     std::int64_t after = parents.front().profile.duration;
     for (const Program& p : parents) after = std::min(after, p.profile.duration);
     const Value cursor_value = to_value(cursor);
@@ -216,8 +216,8 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         required_event_rejections_ += !required;
         FilterVerdict verdict;
         verdict.accepted = required;
-        verdict.reason = Nullable<AnchorFilterReason>{};
-        if (!required) verdict.reason->value = AnchorFilterReason::required_event_not_observed;
+        verdict.reason = std::optional<AnchorFilterReason>{};
+        if (!required) *verdict.reason = AnchorFilterReason::required_event_not_observed;
         verdict.required_events_satisfied = required;
         verdict.task_satisfied = required && terminal;
         verdict.guide_classification = GuideCommitment::uncommitted;

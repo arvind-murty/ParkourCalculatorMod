@@ -50,7 +50,7 @@ using test::json_eq;
 Program node(const Value& name) {
     Program p;
     p.notes.decision_node =
-        Nullable<std::string>{is_null(name) ? std::nullopt : std::optional<std::string>(as_text(name))};
+        std::optional<std::string>{is_null(name) ? std::nullopt : std::optional<std::string>(as_text(name))};
     return p;
 }
 Program node(const char* name) { return node(text(name)); }
@@ -59,28 +59,30 @@ Program node(const char* name) { return node(text(name)); }
 Value programs(const std::vector<Program>& items) {
     Array out;
     for (const Program& p : items)
-        out.push_back(p.notes.decision_node && p.notes.decision_node->value ? text(*p.notes.decision_node->value)
+        out.push_back(p.notes.decision_node && *p.notes.decision_node ? text(**p.notes.decision_node)
                                                                             : Value{nullptr});
     return array(out);
 }
 
-HeldAlternative held(std::vector<Program> programs, std::optional<std::vector<Nullable<std::string>>> watch = std::nullopt) {
+using Watch = std::vector<std::optional<std::string>>;
+
+HeldAlternative held(std::vector<Program> programs, std::optional<Watch> watch = std::nullopt) {
     HeldAlternative h;
     h.programs = std::move(programs);
     h.watch = std::move(watch);
     return h;
 }
 
-Nullable<std::string> named(const char* name) { return Nullable<std::string>{std::string(name)}; }
+std::optional<std::string> named(const char* name) { return std::optional<std::string>{std::string(name)}; }
 
-OrderedMap<Nullable<std::string>> parents(std::initializer_list<std::pair<const char*, const char*>> rows) {
-    OrderedMap<Nullable<std::string>> out;
-    for (const auto& [child, parent] : rows) out[child] = parent ? named(parent) : Nullable<std::string>{};
+OrderedMap<std::optional<std::string>> parents(std::initializer_list<std::pair<const char*, const char*>> rows) {
+    OrderedMap<std::optional<std::string>> out;
+    for (const auto& [child, parent] : rows) out[child] = parent ? named(parent) : std::optional<std::string>{};
     return out;
 }
 
 // A continuation with nothing pending, ready or in flight, holding `decision_parents` and `alternatives`.
-Continuation state(OrderedMap<Nullable<std::string>> decision_parents, OrderedMap<HeldAlternative> alternatives) {
+Continuation state(OrderedMap<std::optional<std::string>> decision_parents, OrderedMap<HeldAlternative> alternatives) {
     Continuation s;
     s.succeeded_nodes.emplace();
     s.decision_parents = std::move(decision_parents);
@@ -96,7 +98,7 @@ Value value_of(const HeldAlternative& h) {
     Object out{{"programs", programs(h.programs)}, {"restored", array(restored)}, {"next", integer_value(h.next)}};
     if (h.watch) {
         Array watch;
-        for (const auto& w : *h.watch) watch.push_back(w.value ? text(*w.value) : kNull);
+        for (const auto& w : *h.watch) watch.push_back(w ? text(*w) : kNull);
         out.emplace_back("watch", array(watch));
     }
     if (h.side) {
@@ -189,7 +191,7 @@ TEST(FrontierTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
 TEST(FrontierTests, WatchedAlternativesWaitForEveryWatchedBranch) {
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
-        alternatives["R"] = held({node("R")}, std::vector<Nullable<std::string>>{named("o1"), named("o2")});
+        alternatives["R"] = held({node("R")}, std::vector<std::optional<std::string>>{named("o1"), named("o2")});
         return state(parents({{"R", "P"}, {"o1", "P"}, {"o2", "P"}, {"c", "o2"}}), std::move(alternatives));
     };
     Continuation s = fresh();
@@ -212,7 +214,7 @@ TEST(FrontierTests, AnUnreleasedReserveKeepsItsNodeFromBeingExhausted) {
     // The search passes its reserves as markers at the node that reserved them (user, 2026-11-24).
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
-        alternatives["hop"] = held({node("hop")}, std::vector<Nullable<std::string>>{named("N")});
+        alternatives["hop"] = held({node("hop")}, std::vector<std::optional<std::string>>{named("N")});
         return state(parents({{"N", "P"}, {"c", "N"}}), std::move(alternatives));
     };
     Continuation s = fresh();
@@ -231,8 +233,8 @@ TEST(FrontierTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
         return p;
     };
     OrderedMap<HeldAlternative> alternatives;
-    alternatives["long"] = held({timed("long", 12)}, std::vector<Nullable<std::string>>{named("P")});
-    alternatives["short"] = held({timed("short", 2)}, std::vector<Nullable<std::string>>{named("P")});
+    alternatives["long"] = held({timed("long", 12)}, std::vector<std::optional<std::string>>{named("P")});
+    alternatives["short"] = held({timed("short", 2)}, std::vector<std::optional<std::string>>{named("P")});
     Continuation s = state(parents({{"long", "P"}, {"short", "P"}}), std::move(alternatives));
     EXPECT_TRUE(restore_alternatives(s, {}, [](const Program& p, const std::string& identity) {
         return PriorityKey{*p.notes.decision_depth, 0, 0, identity};
@@ -243,7 +245,7 @@ TEST(FrontierTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
 TEST(FrontierTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
-        alternatives["hop"] = held({node("hop")}, std::vector<Nullable<std::string>>{named(kFrameStart)});
+        alternatives["hop"] = held({node("hop")}, std::vector<std::optional<std::string>>{named(kFrameStart)});
         return state(parents({{"c", nullptr}}), std::move(alternatives));
     };
     Continuation s = fresh();
@@ -321,7 +323,7 @@ NodeEvaluation feasible(Program& p) { return evaluation(NodeStatus::feasible, p)
 
 Value parent_of(const Program& p) {
     const auto& parent = p.notes.decision_parent;
-    return parent && parent->value ? text(*parent->value) : Value{nullptr};
+    return parent && *parent ? text(**parent) : Value{nullptr};
 }
 
 TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejected) {
@@ -336,8 +338,8 @@ TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejec
                 held.profile.position_constraints.push_back(
                     ConstraintRow{Comparison::greater_equal, ConstraintMode::x, "held", Num{-1e6}, 1});
                 if (held.profile.constraint_owners) held.profile.constraint_owners->push_back(0);
-                held.notes.decision_node = Nullable<std::string>{"held:0"};
-                held.notes.alternative_of = *p.notes.decision_node->value;
+                held.notes.decision_node = std::optional<std::string>{"held:0"};
+                held.notes.alternative_of = **p.notes.decision_node;
                 return evaluation(NodeStatus::feasible, p, {held});
             }
             return evaluation(test::is(parent_of(p), "held:0") ? NodeStatus::feasible : NodeStatus::oracle_rejected,
@@ -438,7 +440,7 @@ TEST(FrontierTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSource) {
     for (const Program& p : emitted) hop = hop || local_counts(p).J >= 2;
     EXPECT_TRUE(hop);
     bool start_hop = false;
-    for (const Program& p : calls) start_hop = start_hop || (p.terminal_support.value == "start" && local_counts(p).J >= 1);
+    for (const Program& p : calls) start_hop = start_hop || (p.terminal_support == "start" && local_counts(p).J >= 1);
     EXPECT_TRUE(start_hop);
 }
 
@@ -447,22 +449,22 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     AnchorFrontier source([&calls](Program& p, OrderedMap<NodeEntry>&) {
         calls.push_back(items(programs({p})).at(0));
         auto marked = std::make_shared<RepairState>();
-        marked->context.value.emplace();
-        marked->context.value->route.blocks.emplace_back().id = "unfinished";
+        marked->context.emplace();
+        marked->context->route.blocks.emplace_back().id = "unfinished";
         p.repair_state = marked;
         return evaluation(NodeStatus::suspended, p);
     });
     source.list();
     const Continuation saved = test::saved_and_resumed(source.state());
     ASSERT_TRUE(saved.node_in_flight.has_value());
-    EXPECT_EQ("unfinished", saved.node_in_flight->repair_state->context.value.value().route.blocks.at(0).id);
+    EXPECT_EQ("unfinished", saved.node_in_flight->repair_state->context.value().route.blocks.at(0).id);
     ASSERT_FALSE(calls.empty());
     std::size_t resumed_calls = 0;
     AnchorFrontier resumed(
         [&calls, &resumed_calls](Program& p, OrderedMap<NodeEntry>&) {
             ++resumed_calls;
             EXPECT_TRUE(json_eq(calls[0], items(programs({p})).at(0)));
-            EXPECT_EQ("unfinished", p.repair_state->context.value.value().route.blocks.at(0).id);
+            EXPECT_EQ("unfinished", p.repair_state->context.value().route.blocks.at(0).id);
             return evaluation(NodeStatus::suspended, p);
         },
         saved);
@@ -485,7 +487,7 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     finite.axis = Axis::y;
     finite.direction = -1;
     finite.boxes = std::vector<Box>{typed};
-    finite.surface = Nullable<std::string>{};
+    finite.surface = std::optional<std::string>{};
     finite.regions = std::vector<Region>{region};
     parts.finite = {finite};
     parts.constraints = {
@@ -513,7 +515,7 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     source.close();
     ASSERT_TRUE(p.has_value());
     EXPECT_EQ(12, p->profile.duration);
-    EXPECT_EQ(std::optional<std::string>("goal"), p->terminal_support.value);
+    EXPECT_EQ(std::optional<std::string>("goal"), p->terminal_support);
     EXPECT_TRUE(p->profile.position_constraints.empty());
 }
 
@@ -606,7 +608,7 @@ SideRun side_frontier(const SideOptions& o) {
         if (choice.profile.duration != 1 || std::find(choice.profile.jump.begin(), choice.profile.jump.end(), true) != choice.profile.jump.end())
             continue;
         std::optional<Program> child = append_choice(start, choice, 40);
-        if (child && child->terminal_support.value == start_block) {
+        if (child && child->terminal_support == start_block) {
             root = std::move(child);
             break;
         }
@@ -667,10 +669,10 @@ SideRun side_frontier(const SideOptions& o) {
             return NodeEvaluation{node_of(status), program, {}, std::nullopt, false};
         std::vector<Program> held;
         if (o.alternative && forward) {
-            const std::string node = *p.notes.decision_node->value;
+            const std::string node = **p.notes.decision_node;
             Program h = program;
             h.notes.decision_node =
-                Nullable<std::string>{digest(array({text(node), text("alternative"), integer_value(0)}))};
+                std::optional<std::string>{digest(array({text(node), text("alternative"), integer_value(0)}))};
             h.notes.alternative_of = node;
             h.notes.needs_node_solve = true;
             held.push_back(std::move(h));
@@ -797,7 +799,7 @@ TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuc
     EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(again).log)));
     std::set<std::string> nodes;
     for (const SideVariantRecord& v : saved.side_variants.value())
-        for (const SideForward& f : v.forwards) nodes.insert(std::get<0>(f).value.value());
+        for (const SideForward& f : v.forwards) nodes.insert(std::get<0>(f).value());
     ASSERT_EQ(1u, nodes.size());  // forward, = {...}
     ASSERT_TRUE(saved.succeeded_nodes.has_value());
     saved.succeeded_nodes->push_back(*nodes.begin());
@@ -827,10 +829,10 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
     EXPECT_EQ(Termination::deadline, r.termination);
     EXPECT_TRUE(json_eq(json("[]"), array(r.log)));
     // The stepping batch commits nothing when its screen throws, so the expansion stays at the stepping type's cursor 0 with no sides.
-    ASSERT_TRUE(r.state.expansion.value.has_value());
-    EXPECT_EQ(1, r.state.expansion.value->kind);
-    EXPECT_EQ(0, r.state.expansion.value->cursor);
-    EXPECT_FALSE(r.state.expansion.value->sides.has_value());
+    ASSERT_TRUE(r.state.expansion.has_value());
+    EXPECT_EQ(1, r.state.expansion->kind);
+    EXPECT_EQ(0, r.state.expansion->cursor);
+    EXPECT_FALSE(r.state.expansion->sides.has_value());
     o.continuation = test::saved_and_resumed(r.state);
     r = side_frontier(o);
     EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
@@ -875,7 +877,7 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
 
 Program decision(const char* node, const char* parent) {
     Program p = pkc::node(node);
-    p.notes.decision_parent = Nullable<std::string>{std::string(parent)};
+    p.notes.decision_parent = std::optional<std::string>{std::string(parent)};
     return p;
 }
 
@@ -883,8 +885,8 @@ Program decision(const char* node, const char* parent) {
 // held behind the slack forward ('held').
 Continuation side_state() {
     OrderedMap<HeldAlternative> alternatives;
-    alternatives["run"] = held({decision("run", "P")}, std::vector<Nullable<std::string>>{named("forward"), named("side")});
-    HeldAlternative side_held = held({decision("side", "P")}, std::vector<Nullable<std::string>>{named("forward")});
+    alternatives["run"] = held({decision("run", "P")}, Watch{named("forward"), named("side")});
+    HeldAlternative side_held = held({decision("side", "P")}, Watch{named("forward")});
     side_held.side = std::vector<std::string>{"forward"};
     alternatives["held"] = std::move(side_held);
     Continuation s = state(parents({{"forward", "P"}, {"side", "P"}, {"run", "P"}, {"child", "forward"}}), std::move(alternatives));
@@ -910,7 +912,7 @@ TEST(SideVariantFrontierTests, AHeldSideKeepsARunTickReserveWatchingItWaiting) {
     s = side_state();
     SideReserve reserve;
     reserve.programs = {decision("side", "P")};
-    reserve.forwards = {SideForward{Nullable<std::string>{"forward"}, "Z-"}};
+    reserve.forwards = {SideForward{std::optional<std::string>{"forward"}, "Z-"}};
     s.side_reserves = std::vector<SideReserve>{reserve};
     std::vector<std::pair<std::string, HeldAlternative>>& entries = s.alternatives->items;
     entries.erase(std::remove_if(entries.begin(), entries.end(), [](const auto& e) { return e.first == "held"; }), entries.end());

@@ -175,8 +175,8 @@ private:
     }
 
     MaskItem trace_item(const std::vector<bool>& sneak) {
-        std::vector<Nullable<Num>> jump(static_cast<std::size_t>(n_));
-        if (config_.jump_at_start) jump[0].value = flt(f32(.42));
+        std::vector<std::optional<Num>> jump(static_cast<std::size_t>(n_));
+        if (config_.jump_at_start) jump[0] = flt(f32(.42));
         TraceOptions options;
         if (!finish_) options.target_top = config_.target_top;
         options.min_landing_state = min_landing_;
@@ -236,7 +236,7 @@ private:
         out.post_exit_ticks = ticks - exit_;
         out.first_clamped_input = entry_;
         out.exit_input = exit_ - 1;
-        if (exit_ >= 2) out.last_climb_eligible_input.value = exit_ - 2;
+        if (exit_ >= 2) out.last_climb_eligible_input = exit_ - 2;
         out.movement_units = materialize_generated_units(skeleton_.units, ticks, sneak);
         out.terminal = finish_ ? LadderTerminal::airborne : LadderTerminal::landed;
         return out;

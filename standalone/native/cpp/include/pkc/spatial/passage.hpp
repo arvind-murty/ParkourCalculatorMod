@@ -37,10 +37,10 @@ struct EncounterSide {
     SideKey key;
     std::vector<SideBound> bounds;
     std::vector<std::int64_t> owners;
-    std::array<Nullable<Num>, 4> region;
+    std::array<std::optional<Num>, 4> region;
     EncounterAxis axis = EncounterAxis::x;  // X, Z, Y, or XZ for a corner
     std::int64_t direction = 0;
-    Nullable<Num> plane;
+    std::optional<Num> plane;
 };
 
 // How many switches between consecutive faces stay horizontal, involve the vertical, and in all.

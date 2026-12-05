@@ -38,7 +38,7 @@ using PriorityKey = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::st
 // An interval's input counts; J, R and A are null when the profile does not cover the interval, never zero.
 struct ComparisonCounts {
     std::int64_t T = 0;
-    Nullable<std::int64_t> J, R, A;
+    std::optional<std::int64_t> J, R, A;
     std::optional<std::int64_t> start;
 };
 
@@ -54,10 +54,10 @@ struct ComparisonLabel {
     std::string id;
     std::int64_t T = 0, through = 0, start = 0;
     ComparisonMode mode = ComparisonMode::ordinary;  // turnaround's tick cost is its air ticks
-    Nullable<std::int64_t> J, R, A, tick_cost;
+    std::optional<std::int64_t> J, R, A, tick_cost;
     std::optional<std::string> comparison_context;
     std::optional<ComparisonBasis> basis;
-    std::optional<Nullable<ScopeRequest>> scope;
+    std::optional<std::optional<ScopeRequest>> scope;
     std::optional<std::string> milestone;
     std::optional<LandingPhase> landing_phase;
     std::optional<bool> validated;
@@ -68,14 +68,14 @@ struct ComparisonLabel {
 struct ComparisonContext {
     std::optional<ComparisonBackend> backend;
     bool local_deferral_enabled = false, hard_latched = false;
-    Nullable<std::string> id;
+    std::optional<std::string> id;
 };
 
 struct ComparisonDecision {
     std::int64_t version = 1;
     ComparisonAction action = ComparisonAction::keep;
     std::string candidate_id;
-    Nullable<std::string> peer_id, context_id;
+    std::optional<std::string> peer_id, context_id;
     PriorityKey priority_key;
     std::vector<ProtectionReason> protection_reasons;
     bool peer_lookup_allowed = false;

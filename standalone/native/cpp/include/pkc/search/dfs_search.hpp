@@ -138,11 +138,11 @@ private:
     void transition(SearchEventKind kind, const Frame& f, Transition event = {}, TransitionRecordExtras recorded = {});
     // A search-records fate event of `candidate` in `f` when records are on.
     void record(const Frame& f, const std::string& candidate, SearchEventKind fate, FateEvent event = {});
-    FramePtr frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
+    FramePtr frame(std::int64_t index, const std::vector<Program>& parents, const std::optional<FrameParent>& parent,
                    const std::optional<EventCursor>& cursor);
-    FramePtr make_frame(std::int64_t index, const std::vector<Program>& parents, const Nullable<FrameParent>& parent,
-                        const GoalSpec& goal, const GoalRequest& goal_request, const EventCursor& semantic_cursor,
-                        const std::string& owner);
+    FramePtr make_frame(std::int64_t index, const std::vector<Program>& parents,
+                        const std::optional<FrameParent>& parent, const GoalSpec& goal, const GoalRequest& goal_request,
+                        const EventCursor& semantic_cursor, const std::string& owner);
     void expand_discovery(Discovery& discovery);
     const Stage& stage(Frame& f);
     std::optional<Objective> guide_objective(Frame& f);

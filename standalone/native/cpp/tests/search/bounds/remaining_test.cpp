@@ -20,7 +20,7 @@ Value guide() {
 
 Program program(const std::string& support, bool ground = true) {
     Program p;
-    p.terminal_support.value = support;
+    p.terminal_support = support;
     p.profile.duration = 8;
     p.profile.grounded = {ground};
     return p;

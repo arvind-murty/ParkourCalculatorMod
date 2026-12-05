@@ -75,7 +75,7 @@ struct RouteDomain {
     Scene scene;
     std::int64_t schema = 1;
     std::vector<SurfaceGroup> surfaces;
-    Nullable<GoalSpec> task;
+    std::optional<GoalSpec> task;
 };
 
 // A support visit on a surface, or the finish.
@@ -159,7 +159,7 @@ std::vector<SurfaceGroup> surface_groups(const std::vector<SupportComponent>& su
 
 // The route domain of `scene` and `task`. `seconds` is the deadline's remaining budget; `registered` names the
 // movement types.
-RouteDomain build_route_domain(const Scene& scene, const Nullable<GoalSpec>& task, std::optional<double> seconds,
+RouteDomain build_route_domain(const Scene& scene, const std::optional<GoalSpec>& task, std::optional<double> seconds,
                                std::int64_t max_cells, const std::vector<MovementType>& registered);
 
 // Checks the saved schema and content digest.

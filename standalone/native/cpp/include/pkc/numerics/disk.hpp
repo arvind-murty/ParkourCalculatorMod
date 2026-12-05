@@ -22,16 +22,16 @@
 namespace pkc {
 
 // A disk content row: (X or Z, state, the other state of a difference row or null, PLUS or MINUS, cmp, rhs).
-using DiskRow = std::tuple<ConstraintMode, std::int64_t, Nullable<std::int64_t>, RowOperation, Comparison, Num>;
+using DiskRow = std::tuple<ConstraintMode, std::int64_t, std::optional<std::int64_t>, RowOperation, Comparison, Num>;
 
 // A content's objective at `tick`: an axis and sense, or a custom yaw (MOTION: the move into the tick); an objective
 // value's missing fields are null.
 struct DiskObjective {
     std::int64_t tick = 0;
-    Nullable<Axis> axis;
-    Nullable<ObjectiveSense> sense;
-    Nullable<Num> custom_yaw;
-    Nullable<NumericalObjectiveKind> type;
+    std::optional<Axis> axis;
+    std::optional<ObjectiveSense> sense;
+    std::optional<Num> custom_yaw;
+    std::optional<NumericalObjectiveKind> type;
 };
 
 inline constexpr std::int64_t kModelVersion = 1;  // the disk content's model version
@@ -44,7 +44,7 @@ struct DiskSpec {
     std::int64_t version = kModelVersion;
     std::vector<DiskRow> rows;  // sorted, without repeats
     std::vector<HorizontalContact> contacts;
-    Nullable<std::array<std::array<Num, 2>, 4>> initial_intervals;
+    std::optional<std::array<std::array<Num, 2>, 4>> initial_intervals;
     std::optional<DiskObjective> objective;
 };
 
@@ -78,8 +78,8 @@ Controls controls_of(const std::vector<std::array<Num, 2>>& points);
 struct DiskDecision {
     std::string status;
     DiskOutcome outcome = DiskOutcome::infeasible;
-    Nullable<std::vector<std::array<Num, 2>>> controls;
-    Nullable<Num> objective;
+    std::optional<std::vector<std::array<Num, 2>>> controls;
+    std::optional<Num> objective;
     std::int64_t iterations = 0;
     std::optional<Num> solve_seconds, assembly_seconds, setup_seconds;
     std::optional<std::string> message;

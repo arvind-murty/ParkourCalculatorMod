@@ -32,7 +32,7 @@ struct NodeEvaluation {
     bool input_program = true;                // `program` is the checked program, with every assign applied
 };
 
-using SideForward = std::tuple<Nullable<std::string>, std::string>;  // [decision node, side]
+using SideForward = std::tuple<std::optional<std::string>, std::string>;  // [decision node, side]
 
 struct SideMove {  // one step's or slab boost's sides queued by this expansion (queue_child)
     std::vector<SideForward> forwards;  // each forward side that waits for a node solve
@@ -61,7 +61,8 @@ struct HeldAlternative {  // a node's held alternative
     std::vector<Program> programs;
     std::vector<std::string> restored;  // decision nodes of the programs restored so far
     std::int64_t next = 0;
-    std::optional<std::vector<Nullable<std::string>>> watch;  // the nodes whose branches must die first (else the key)
+    // The nodes whose branches must die first (else the key).
+    std::optional<std::vector<std::optional<std::string>>> watch;
     std::optional<std::vector<std::string>> side;  // a held side variant's slack forward nodes (settle_sides)
 };
 
@@ -74,7 +75,7 @@ struct SideReserve {  // held sides waiting for their forwards' node solves
 // The solve report's record of a reserved side: the expanded node and the side's child, its case, face and side, the
 // forward sides it waits for, their outcomes once all are solved, and the held alternative it then waits in.
 struct SideVariantRecord {
-    Nullable<std::string> node, child;
+    std::optional<std::string> node, child;
     MovementCase movement_case = MovementCase::normal_step;  // key "case"
     std::string face, side;
     std::vector<SideForward> forwards;
@@ -86,8 +87,8 @@ struct SideVariantRecord {
 // saved), replaced by the check's record (its verdict, program and held alternatives) once it decides.
 struct NodeEntry {
     NodeStatus status = NodeStatus::suspended;
-    Nullable<std::string> parent;
-    std::optional<Nullable<std::shared_ptr<const RepairState>>> repair_state;
+    std::optional<std::string> parent;
+    std::optional<std::optional<std::shared_ptr<const RepairState>>> repair_state;
     std::optional<NodeFeasibility> query;
     std::optional<std::int64_t> depth, last_solved_depth;
     std::optional<Program> program;
@@ -99,7 +100,7 @@ struct Continuation {  // persistent_programs' state
     std::int64_t version = 0;
     std::string context;
     std::vector<Program> pending, ready;
-    Nullable<ExpansionState> expansion;
+    std::optional<ExpansionState> expansion;
     std::vector<std::string> seen;
     std::int64_t generated = 0, expanded = 0, emitted = 0, screened = 0, policy_rejections = 0;
     bool exhausted = false;
@@ -107,7 +108,7 @@ struct Continuation {  // persistent_programs' state
     // Decision checks (a node evaluator): node solve records by decision node, deferred unknown checks, the decision
     // tree, held alternatives, nodes below a validated group-end arrival.
     std::optional<OrderedMap<NodeEntry>> nodes;
-    std::optional<OrderedMap<Nullable<std::string>>> decision_parents;
+    std::optional<OrderedMap<std::optional<std::string>>> decision_parents;
     std::optional<OrderedMap<HeldAlternative>> alternatives;
     std::optional<std::vector<std::string>> succeeded_nodes;
     std::optional<std::vector<MinimumRunLog>> minimum_run_candidates;
@@ -191,14 +192,14 @@ private:
     bool complete(const Program& program) const;
     bool restore();
     void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
-                const Nullable<std::string>& node);
+                const std::optional<std::string>& node);
     void minimum_runs(ExpansionState& e);
-    void hold_minimum_runs(ExpansionState& e, const Nullable<std::string>& node, const std::vector<MinimumRunLog>& log,
-                           const std::vector<HeldMinimumRun>& reserves);
+    void hold_minimum_runs(ExpansionState& e, const std::optional<std::string>& node,
+                           const std::vector<MinimumRunLog>& log, const std::vector<HeldMinimumRun>& reserves);
     void hold_same_face(ExpansionState& e);
     void queue_child(ExpansionState& e, const Program& parent, const std::optional<SideVariant>& tag, Program child);
     void hold_sides(ExpansionState& e);
-    void settle_sides(const Nullable<std::string>& node, const NodeEvaluation* result = nullptr);
+    void settle_sides(const std::optional<std::string>& node, const NodeEvaluation* result = nullptr);
     void expand(ExpansionState& e);
     void update(Termination termination = Termination::running, std::optional<std::string> message = std::nullopt);
     std::optional<Program> run();

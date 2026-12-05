@@ -63,8 +63,8 @@ TEST(InteractionReachabilityTests, DiagonalDistanceBoundRejectsBoxRelaxationFals
                                              {"velocity", json("[0.0, 0.0]")}, {"magnitude", json("[1.0]")},
                                              {"friction", json("[0.9]")},
                                              {"walls", array({wall("X", 1, "GE", .9), wall("Z", 1, "GE", .9)})}}));
-    ASSERT_TRUE(envelope.contradiction.value);
-    EXPECT_EQ(ProofReason::norm_reach_contradiction, envelope.contradiction.value->reason);
+    ASSERT_TRUE(envelope.contradiction);
+    EXPECT_EQ(ProofReason::norm_reach_contradiction, envelope.contradiction->reason);
 }
 
 TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemainInTheEnvelope) {
@@ -97,7 +97,7 @@ TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemain
         }
         put(model, "walls", array(walls));
         const Envelopes envelope = envelopes(prepare_problem(object(model)), reals(std::vector<double>(n + 1, 2.)));
-        EXPECT_FALSE(envelope.contradiction.value);
+        EXPECT_FALSE(envelope.contradiction);
         EXPECT_FALSE(ruled_out(interaction_reachability(envelope, Interaction{}, true)));
         const Array& states = items(positions);
         const Value phases = key(to_value(envelope), "phases");
@@ -198,7 +198,7 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
     const std::int64_t max_inputs = domain.max_inputs;
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
     Program root = empty_program(scene.initial, 0.);
-    root.terminal_support.value = scene.start_block;
+    root.terminal_support = scene.start_block;
     std::vector<Program> found, pending{root};
     std::set<std::string> seen;
     while (!pending.empty() && found.size() < limit) {
@@ -378,7 +378,7 @@ TEST(PersistentGenerationTests, ChoiceAndQueueSizesDoNotEraseALateCandidateAfter
         std::vector<MovementChoice> out;
         for (int i = 0; i < 30; ++i) {
             MovementChoice c = *tick;
-            c.terminal_support = Nullable<std::string>{std::string("goal")};
+            c.terminal_support = std::optional<std::string>{std::string("goal")};
             c.profile.position_constraints = {
                 ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::nullopt, Num{double(i)}, 1}};
             out.push_back(std::move(c));
@@ -473,8 +473,8 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     EXPECT_EQ(std::optional<std::string>("screen_deadline"), report.report.value().message);
     const Continuation state = saved_and_resumed(report.report.value().continuation);
     // The batch commits nothing when its screen throws, so the root's expansion stays at its first type's cursor 0.
-    ASSERT_TRUE(state.expansion.value.has_value());
-    const ExpansionState& expansion = *state.expansion.value;
+    ASSERT_TRUE(state.expansion.has_value());
+    const ExpansionState& expansion = *state.expansion;
     EXPECT_EQ(0, expansion.program.profile.duration);
     EXPECT_EQ(0, expansion.kind);
     EXPECT_EQ(0, expansion.cursor);

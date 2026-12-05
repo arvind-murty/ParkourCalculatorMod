@@ -54,7 +54,7 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
     const Profile& p = program.profile;
     const std::int64_t target = span + 1, count = static_cast<std::int64_t>(names.size());
     auto supported_by = [&](std::int64_t i) {
-        const std::optional<std::string>& support = program.terminal_support.value;
+        const std::optional<std::string>& support = program.terminal_support;
         return support && *support == names.at(static_cast<std::size_t>(i));
     };
     const bool reached = supported_by(target) && p.grounded.back();

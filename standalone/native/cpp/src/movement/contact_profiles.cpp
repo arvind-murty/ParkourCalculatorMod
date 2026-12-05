@@ -94,7 +94,7 @@ std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trac
         if (c.direction > 0 || c.step.value_or(false) || c.movement_case)
             contacts.push_back(c);
     std::vector<std::optional<Num>> jumps;
-    for (const Nullable<Num>& j : config.jump_velocity) jumps.push_back(j.value);
+    for (const std::optional<Num>& j : config.jump_velocity) jumps.push_back(j);
     Num y = trace.position.at(0), vy = trace.velocity.at(0);
     bool ground = trace.on_ground.at(0);
     const double plane = option.plane.value;
@@ -147,8 +147,8 @@ std::optional<Profile> contact_profile(const Num& source_top, const std::optiona
             hit[static_cast<std::size_t>(tick)] = true;
         }
     }
-    std::vector<Nullable<Num>> jump(size);
-    if (options.jump_at_start && !jump.empty()) jump[0].value = flt(f32(.42));
+    std::vector<std::optional<Num>> jump(size);
+    if (options.jump_at_start && !jump.empty()) jump[0] = flt(f32(.42));
     const Num velocity = options.initial_velocity.value_or(flt(-kGravity * kYDrag));
     Trace trace;
     try {
@@ -186,7 +186,7 @@ std::optional<Profile> contact_profile(const Num& source_top, const std::optiona
     profile.velocity = trace.velocity;
     profile.grounded = trace.on_ground;
     profile.contacts = trace.vertical.contacts;
-    for (const Nullable<Num>& v : trace.vertical.jump_velocity) profile.jump.push_back(v.value.has_value());
+    for (const std::optional<Num>& v : trace.vertical.jump_velocity) profile.jump.push_back(v.has_value());
     profile.sneak = trace.sneak;
     profile.ladder_ticks = trace.ladder_ticks;
     profile.contact_events = std::move(checked);
@@ -261,7 +261,7 @@ ContactCombinations::ContactCombinations(const std::vector<ContactEvent>& opport
                                         codec::encode(event.axis), codec::encode(event.plane.value()),
                                         integer_value(event.direction),
                                         codec::encode(event.role.value_or(ContactRole::contact)),
-                                        codec::encode(event.surface.value_or(Nullable<std::string>{})),
+                                        codec::encode(event.surface.value_or(std::optional<std::string>{})),
                                         codec::encode(event.regions.value()), codec::encode(event.boxes.value())});
         if (seen.insert(key).second) s.pool.push_back(event);
     }
@@ -350,7 +350,7 @@ ContactProfiles generate_contact_profiles(const Num& source_top, const std::opti
         for (const ContactEvent& event : *chosen)
             key.push_back(array({integer_value(event.offset), codec::encode(event.axis), integer_value(event.direction),
                                  codec::encode(event.plane.value()),
-                                 codec::encode(event.surface.value_or(Nullable<std::string>{})),
+                                 codec::encode(event.surface.value_or(std::optional<std::string>{})),
                                  codec::encode(event.regions.value())}));
         if (seen.insert(key_of(key)).second) out.profiles.push_back(std::move(*profile));
     }

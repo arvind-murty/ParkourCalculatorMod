@@ -81,9 +81,9 @@ void SearchRecords::write(const SearchEvent& event) {
             v.opt("reserve", e.reserve);
             if (e.query) {
                 codec::Writer query(2);
-                if (e.query->value) {
-                    query.req("status", e.query->value->status);
-                    query.opt("termination", e.query->value->termination);
+                if (*e.query) {
+                    query.req("status", (*e.query)->status);
+                    query.opt("termination", (*e.query)->termination);
                 }
                 v.req("query", query.done());
             }

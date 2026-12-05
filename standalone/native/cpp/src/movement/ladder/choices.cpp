@@ -82,7 +82,7 @@ std::vector<ContactEvent> climb_contacts(const std::vector<bool>& hit, const Tra
         contact.plane = wall.plane;
         contact.direction = wall.direction;
         contact.boxes = std::vector<Box>{part->box};
-        contact.surface = Nullable<std::string>{};
+        contact.surface = std::optional<std::string>{};
         contact.regions = std::vector<Region>{expanded_face(part->box, axis_index(wall.axis), flt(kSolverMargin))};
         contact.role = ContactRole::climb;
         contacts.push_back(std::move(contact));
@@ -116,7 +116,7 @@ std::optional<LadderSchedule> with_contacts(const LadderSchedule& schedule, cons
     options.sneak = s.sneak;
     options.initial_velocity = trace.velocity.at(0);
     options.initial_ground = trace.on_ground.at(0);
-    options.jump_at_start = trace.vertical.jump_velocity.at(0).value.has_value();
+    options.jump_at_start = trace.vertical.jump_velocity.at(0).has_value();
     options.min_landing_state = s.exit_state;
     const std::optional<Profile> profile = contact_profile(trace.position.at(0), target_top, selected, options);
     if (!profile) return std::nullopt;
@@ -201,8 +201,8 @@ std::optional<MovementChoice> ladder_event_choice(const LadderEvent& event, std:
     s.post_exit_ticks = 0;
     s.generated_units.reset();
     s.movement_units.reset();
-    if (s.climb_window && s.climb_window->value)
-        for (std::int64_t& t : *s.climb_window->value) t -= start;
+    if (s.climb_window && *s.climb_window)
+        for (std::int64_t& t : **s.climb_window) t -= start;
     if (s.stop_inputs)
         for (std::int64_t& t : *s.stop_inputs) t -= start;
     const Profile profile = assemble_profile(trace, finite, {}, {}, {}, LandingPhase::post, {});

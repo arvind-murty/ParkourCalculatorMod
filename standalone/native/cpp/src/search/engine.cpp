@@ -131,9 +131,9 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const std::string identity =
         solve_identity(scene, program, route.guide_objective.value_or(route.objective), scope, options, coefficients);
     const RepairContext* saved_context =
-        program.repair_state && program.repair_state->context.value ? &*program.repair_state->context.value : nullptr;
+        program.repair_state && program.repair_state->context ? &*program.repair_state->context : nullptr;
     const RepairScope* saved_scope =
-        saved_context && saved_context->scope.scope.value ? &*saved_context->scope.scope.value : nullptr;
+        saved_context && saved_context->scope.scope ? &*saved_context->scope.scope : nullptr;
     const SolvePolicy* previous = saved_scope ? &saved_scope->solve_policy : nullptr;
     const bool same_policy = previous && previous->version == policy.version && previous->purpose == policy.purpose &&
                              previous->stop_on_feasible == policy.stop_on_feasible &&
@@ -190,7 +190,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         if (verdict.accepted && options.required_landing &&
             !landing_satisfied(scene, *options.required_landing, full_vertical)) {
             verdict.accepted = false;
-            verdict.reason = Nullable<AnchorFilterReason>{AnchorFilterReason::spatial_goal_not_satisfied};
+            verdict.reason = std::optional<AnchorFilterReason>{AnchorFilterReason::spatial_goal_not_satisfied};
         }
         return verdict;
     };
@@ -199,7 +199,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     SolveResult result =
         solve_contact_branches(repair_route, profiles, checks, hooks.solve, repair, initial_variants);
     if (hooks.observe_repair)
-        hooks.observe_repair(repair_route, initial_variants != nullptr, policy, result.best.value);
+        hooks.observe_repair(repair_route, initial_variants != nullptr, policy, result.best);
     mark("physicalSearchAndValidation");
     const VariantTimings& generation = variants.state().timings;
     const std::vector<RouteAttempt> no_attempts;
@@ -208,7 +208,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     timings["variantGenerationSeconds"] = generation.generation;
     timings["conditionalAnalysisSeconds"] = generation.analysis;
     result.timings = std::move(timings);
-    const bool has_best = result.best.value.has_value();
+    const bool has_best = result.best.has_value();
     const bool complete = scope.purpose == SolvePurpose::complete;
     if (has_best && complete) hooks.accepted();
     result.work = hooks.work_summary();
@@ -221,7 +221,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     result.full_scene_validated = has_best && complete;
     const auto groups = static_cast<std::int64_t>(variants.item_count());
     result.reachability = SolveReachability{groups};
-    if (has_best) result.best.value->validation_scope = scope;
+    if (has_best) result.best->validation_scope = scope;
     return result;
 }
 

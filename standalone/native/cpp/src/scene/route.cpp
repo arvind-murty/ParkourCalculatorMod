@@ -347,7 +347,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
     for (const auto& [tick, index] : exit_checks) {
         auto source = center_bounds(blocks.at(index), SupportKind::run);
         auto target = center_bounds(blocks.at(index + 1));
-        const std::optional<WalkOffExit>& exit = route.walk_off_exits[index].value;
+        const std::optional<WalkOffExit>& exit = route.walk_off_exits[index];
         Axis axis;
         std::int64_t direction;
         if (!exit) {
@@ -366,10 +366,10 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
                                       add(edge, mul(whole(direction), clearance)), tick});
     }
     for (const PlanEvent& event : events) {
-        if (!event.landing.value) continue;
+        if (!event.landing) continue;
         std::int64_t leg = event.leg, fire = event.jump;
-        if (!route.contact_entries[leg].value) continue;
-        const ContactEntry& entry = *route.contact_entries[leg].value;
+        if (!route.contact_entries[leg]) continue;
+        const ContactEntry& entry = *route.contact_entries[leg];
         auto target = center_bounds(blocks.at(leg + 1));
         Axis axis = entry.axis;
         std::int64_t direction = entry.direction;
@@ -396,11 +396,11 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
         std::int64_t offset = *row.offset;
         if (run) {
             if (offset >= event.run_ticks) continue;
-        } else if (!event.landing.value) {
+        } else if (!event.landing) {
             continue;
         }
         std::int64_t tick = (run ? event.landed : event.jump) + offset;
-        if (!run && tick > *event.landing.value) fail("Constraint lies beyond its transition");
+        if (!run && tick > *event.landing) fail("Constraint lies beyond its transition");
         walls.push_back(ConstraintRow{row.cmp, row.mode, row.name.value_or("route:" + std::to_string(leg)), row.rhs,
                                       tick});
     }
@@ -412,7 +412,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
     bool masked = false;  // the plan carries ladderTicks and sneak
     for (std::size_t i = 0; i < std::min(events.size(), profiles.size()); ++i) {
         const PlanEvent& event = events[i];
-        if (!event.landing.value) continue;
+        if (!event.landing) continue;
         const Profile& profile = profiles[i].profile;
         std::int64_t leg = event.leg, offset = event.jump;
         std::int64_t duration = airtimes[leg];
@@ -482,7 +482,7 @@ Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, S
             run.grounded_inputs.emplace();
             for (std::int64_t t = landed; t < fire; ++t) run.grounded_inputs->push_back(t);
         }
-        if (event.landing.value)
+        if (event.landing)
             for (const MovementUnit& unit : relative.at(event.leg))
                 plan.movement_units.push_back(shifted_unit(unit, fire));
     }
@@ -515,7 +515,7 @@ std::vector<Num> initial_guess(const Route& route, const Plan& plan, const Candi
         double dz = sub(sub(add(target[2], target[3]), source[2]), source[3]).value / 2;
         Num facing = dx != 0 || dz != 0 ? Num{kRadToDeg * std::atan2(-dx, dz)} : yaw;
         std::int64_t start = event.landed;
-        std::int64_t end = event.landing.value.value_or(event.jump);
+        std::int64_t end = event.landing.value_or(event.jump);
         if (prior) start = std::max<std::int64_t>(start, prior->size());
         for (std::int64_t t = start; t < end && t < ticks; ++t) result[t] = facing;
         yaw = facing;

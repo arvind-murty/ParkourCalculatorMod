@@ -61,7 +61,7 @@ std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& p
     const Box& box = scene.collision_scene.value().solids.at(block.solid_index.value());
     const double top = block.top.value;
     const Profile& p = program.profile;
-    const bool supported = program.terminal_support.value && *program.terminal_support.value == block_id;
+    const bool supported = program.terminal_support && *program.terminal_support == block_id;
     std::set<std::int64_t> times;
     for (const auto& e : p.contact_events)
         if (e.boxes && holds(*e.boxes, box) && e.axis == Axis::y && e.direction == -1) times.insert(e.offset + 1);
@@ -75,7 +75,7 @@ std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& p
         if (!(0 < tick && tick <= p.duration) || !p.grounded[tick] || std::fabs(p.position[tick].value - top) > 1e-7) continue;
         const bool reused = reuse_full && tick == p.duration && supported;
         LandingPrefix candidate{reused ? program : truncate_program(program, tick), reused};
-        candidate.program.terminal_support.value = block_id;
+        candidate.program.terminal_support = block_id;
         bool step = false, landing = false;
         for (const auto& e : p.contact_events)
             if (e.boxes && holds(*e.boxes, box) && e.offset == tick - 1 && e.axis == Axis::y && e.direction == -1) landing = true;

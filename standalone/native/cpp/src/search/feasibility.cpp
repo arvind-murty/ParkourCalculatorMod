@@ -59,13 +59,13 @@ NodeFeasibility outcome(const SolveResult& result, const std::string& model, con
     std::set<std::string> unresolved;
     for (const RepairBranch& branch : repair.unresolved)
         unresolved.insert(branch_key(branch.rows));
-    const bool settled = repair.pending.empty() && repair.repair_sources.empty() && !repair.in_flight.value;
+    const bool settled = repair.pending.empty() && repair.repair_sources.empty() && !repair.in_flight;
     const bool generated = !generation || generation->exhausted;
     auto rejected = [](const CompletedBranch& c) {
         return c.oracle_rejected.value_or(false) || c.proven.value_or(false);
     };
     NodeStatus status = NodeStatus::suspended;
-    if (result.best.value) {
+    if (result.best) {
         status = NodeStatus::feasible;
     } else if (result.status == NumericalStatus::error) {
         status = NodeStatus::error;

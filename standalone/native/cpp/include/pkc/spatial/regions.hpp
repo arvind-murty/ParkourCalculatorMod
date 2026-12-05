@@ -74,7 +74,8 @@ struct GoalSpec {
 
 // `task_goal` may be null: the scene's goal block.
 GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& decomposition,
-                                   const std::vector<SupportComponent>& supports, const Nullable<GoalSpec>& task_goal);
+                                   const std::vector<SupportComponent>& supports,
+                                   const std::optional<GoalSpec>& task_goal);
 
 Value to_value(const SupportComponent& component);
 Value to_value(const GeometryRegion& region);

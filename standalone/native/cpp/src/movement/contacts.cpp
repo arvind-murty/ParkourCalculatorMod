@@ -103,7 +103,7 @@ std::string contact_signature(const std::vector<ContactEvent>& events) {
         std::string part;
         key_text(part, array({integer_value(event.offset), codec::encode(event.axis), integer_value(event.direction),
                               codec::encode(event.plane.value()), codec::encode(event.boxes.value()),
-                              codec::encode(event.surface.value_or(Nullable<std::string>{})),
+                              codec::encode(event.surface.value_or(std::optional<std::string>{})),
                               codec::encode(event.regions.value()),
                               codec::encode(event.role.value_or(ContactRole::contact)), boolean(false)}));
         parts.push_back(std::move(part));
@@ -248,8 +248,8 @@ MixedSchedulePool mixed_schedule_pool(const LadderRequest& request, const std::v
     for (const LadderSchedule* s : sorted) seeds.push_back(schedule_seed(*s));
     const std::int64_t n = request.max_inputs;
     const auto size = static_cast<std::size_t>(n);
-    std::vector<Nullable<Num>> jump(size);
-    if (request.jump_at_start && !jump.empty()) jump[0].value = flt(f32(.42));
+    std::vector<std::optional<Num>> jump(size);
+    if (request.jump_at_start && !jump.empty()) jump[0] = flt(f32(.42));
     TraceOptions landing;
     landing.stop_on_landing = true;
     seeds.push_back({n,

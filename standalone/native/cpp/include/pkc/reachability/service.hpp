@@ -72,7 +72,7 @@ struct GuideProof {
 struct GateExclusion {
     std::optional<std::string> owner, role;
     std::optional<GateExclusionReason> reason;
-    Nullable<std::int64_t> frame;
+    std::optional<std::int64_t> frame;
     std::optional<Region> horizontal;
     std::int64_t input = 0;
     std::variant<ReachVerdict, GuideProof, ProgramProof> proof;
