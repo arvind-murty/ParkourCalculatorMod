@@ -188,6 +188,9 @@ the position at the strat's start in the start source of the leaving jump's land
 when that jump ends the route), with {target, heldStart, leavingTick, heldMoves}. One line per route state: frame,
 tick, record, target, start, taken, moves and `loop` {source (`initial`, `parent_witness` or `solve`), status,
 seconds, objective, value, shift (from this start to the record witness's state, in position and velocity)}.
+`natural_jumps.py loop LABEL_DIR OUT_DIR SWEEP_DIR` checks it: solves by source, the taken jump's rank from the loop's
+starts beside the witness starts of the sweep (SWEEP_DIR), and the fit toward the momentum target against the contact
+target ([results/natural-jumps.md](results/natural-jumps.md)).
 
 ## Guide points from a solve
 

@@ -259,3 +259,47 @@ best-fit stops (sides that never land fully).
    at 2,410 (2,416), by airtime at 2,710 (2,710), and by turn at 2,894 (every aimed option has turn 0). Options raise
    the other jumps' fit as much as the taken one's, so fit alone ranks the same; the turn each needs is the new fact
    that separates them, which is the model's to weigh.
+
+## The route solved one jump at a time (2026-12-05)
+
+Source: `frame_facts loop REPORT OUT 60 FINAL...` at `325b8e91` (each route state's start from its own solve of the
+route's program up to it, COAST objective toward the next contact guide point; moves scored as above from that start;
+each jump also aimed at the momentum point of the held strat the route enters next), and `natural_jumps.py loop` at
+`41c33f4a` against the sweep above (`runs/learned-search/natural/sweep/`, witness starts). Outputs in
+`runs/learned-search/natural/loop/` (gitignored, 187 MB gzipped; `summary-loop.txt`, `in_strat.py`/`in_strat.txt`;
+smoke checks in `smoke/`). 467 runs, none unmatched, no chain without guides; 24 minutes at 3 in parallel.
+
+1. **Solves.** 8,300 route states: 467 start at the initial state, 1,776 at the parent record's witness (a frame's
+   first state), 6,134 are solved: 6,106 feasible, 26 exhausted and 2 suspended (those 28 have no start and are not
+   scored). Solve seconds: median 0.016, deciles 0.001, 0.002, 0.004, 0.007, 0.011, 0.016, 0.022, 0.029, 0.041,
+   0.082, 60.2. On the smoke (p3a1 i11-oracle, p2a seed10) every solved value equals the validator's coast projection
+   of its own start exactly. How far the search's finished witness started each state from the loop's start
+   (`shift`, position): deciles 0, 0, 0, 0.009, 0.055, 0.116, 0.216, 0.408, 0.803, 1.6, 5.18; velocity median 0.007,
+   max 0.487.
+2. **Ranking from the loop's starts** (3,308 route jumps with other offered jumps, the same states from the witness
+   starts in parentheses): the taken jump is best by fit at 3,147 (3,239), by distance at 2,143 (2,400), by turn at
+   2,578 (2,881) and by airtime at 2,689 (2,689); aimed options only, by fit at 3,197 (3,242). The witness start is
+   where the route's own solve put the player for the jump it took, so it favours that jump; from a start that does
+   not know the jump, the taken one is still best by fit at 95%.
+3. **Momentum points.** 1,448 taken jumps land into a held strat that holds moves. By the best option, the momentum
+   point fits as well as the contact point at 1,079, better at 183, worse at 186; fit 1 toward the contact point at
+   1,191, toward the momentum point at 1,118 (aimed only: 999 and 666). The sweep's 221 low-fit jumps (no landing stop,
+   best fit below 0.9 from the witness start) are mostly not jumps into a strat: 154 are hops inside a run-up whose
+   next strat starts later, so the momentum point is the next run-up on another block (16 of them reach fit 0.9
+   toward it, 45 toward the contact point from the loop's start), 54 have no strat after them, and 13 land into one
+   (12 fit 0.9 either way). Of the 143 with aimed fit below 0.4, 49 land into a strat (all 49 reach fit 0.9 toward
+   the momentum point by some option, 46 toward the contact point), 60 are inside one, 34 have none after them.
+   Read (best option fits, contact against momentum): p2a seed10 tick 22 (a hop on b2 before the leaving jump at 46;
+   its momentum target is b3's run-up start at tick 58: 0.654 against 0.537) and seed14 tick 21 (jump onto b2, the
+   next run-up on b3: 0.713 against 0.515); p2a seed16 ticks 68 and 80 (jumps onto b4 ahead of the b5 run-up: 0.571
+   and 1.0 against 0.435 and 0.679); p2a seed2 tick 61 (0.884 against 0.641); p2a seed30 tick 17 (1.0 against 0.329:
+   the jump's own next contact fits); p2a seed25 tick 74 (jump onto b5 before 3 run ticks there: 0.931 against 1.0);
+   p2a seed40 tick 24, p2b seed56 tick 51 and ip seed46 tick 50 (0.924, 0.641, 0.999 against 0.926, 0.686, 1.0).
+   The hops inside a run-up are the held
+   strat's own moves, which step 5's held ladder finds by solving; aiming them at the next run-up does not help.
+   The momentum point helps the jump into a run-up where it changes the target; at most states the run-up starts
+   near the contact point already.
+4. **i11 tick 68** (the plan's smoke check, not met): the obstacle stop of the b5 -> b7 jump names b6's far corner
+   (-3.8875, -6.05) instead of (-3.8875, -4.45). The loop's start is 0.006 off b6's x+ face (the witness's 0.0001), so
+   the near corner, tight at tick 67 in the solve, is behind the player at take-off; the same as the 13 "a tick before
+   the jump" cases of the sweep above.
