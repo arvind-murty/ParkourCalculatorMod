@@ -55,7 +55,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | 7767 |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | 8046 |
 | [docs/CODE_MAP.md](CODE_MAP.md) | 35458 |
-| [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 5733 |
+| [docs/CURRENT_STATE.md](CURRENT_STATE.md) | 5749 |
 | [docs/DECISIONS_AND_PLANS.md](DECISIONS_AND_PLANS.md) | 25430 |
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
