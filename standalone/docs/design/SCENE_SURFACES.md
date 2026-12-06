@@ -79,9 +79,10 @@ The scene check ([static_collision.cpp](../../native/cpp/src/scene/static_collis
 face table: the player is its feet point and an obstacle is a face's cover, so the body is never expanded and no block
 box is read. Per tick it moves the point Y, then X, then Z; each move stops at the nearest face facing against it, at
 or ahead of the point, that `overlaps` the point, and the point then lies exactly on that face's plane. A step rise
-moves the region of the whole horizontal move. The point is inside an obstacle when the nearest top or underside above
-it holding its (x, z) is a top and none is at its height (standing on a top or with the head at an underside is
-outside): the start check and the sneak edge test. Minecraft's rules otherwise stay: the step-up alternatives, sneak
+moves the region of the whole horizontal move. The point is inside an obstacle when the nearest top or underside at or
+below it holding its (x, z) is an underside (leaving a block downward crosses its underside; an underside wins a tie
+with a top on its plane) and none is at its height (standing on a top or with the head at an underside is outside):
+the start check and the sneak edge test (the feet moved by the step and one block down). Minecraft's rules otherwise stay: the step-up alternatives, sneak
 edge steps, ladder carry and the scene bounds (each query region's body inside them).
 
 Each tick's moves collide only with the reachable faces of the launch face, the top the current flight left
@@ -92,8 +93,8 @@ air step in that move rises at most 0.6 above the landing tick's start, and when
 jump peak the start lies within 0.6 of the flight's apex, where a tick falls at most 0.30, so the lower top's reach
 (its plane plus the jump rise) covers it. Without a launch face (an airborne start, and from a ladder tick to the next
 landing) a tick collides with every face. An airborne tick past the launch table's `flight` throws: no flight in its
-reach lasts longer. The start check and the sneak edge probe read every face: the nearest face above a point can be a
-top far above the jump's peak.
+reach lasts longer. The start check and the sneak edge test read the same faces: every top or underside below a
+grounded player's feet lies below the jump's peak and within one move of the launch face, so it is in its reach.
 
 A scene contact names its face. Each generation type keeps its existing check, on faces: a landing's, ceiling hit's or
 wall contact's last clip on its axis is on its face; a step ends on its face (a cover rectangle holds the final

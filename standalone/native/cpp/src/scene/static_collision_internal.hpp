@@ -43,10 +43,13 @@ public:
     const SceneGeometry& geometry() const { return geometry_; }
     const FaceLists& every_face() const { return faces_; }
     bool ladder(const Vector& position) const;
-    // Whether the feet point is inside an obstacle: the nearest horizontal face above it holding its (x, z) is a top
-    // and none is at its height (standing on a top or with the head at an underside is outside).
-    bool inside(const Vector& p) const;
-    Vector start(const Vector& p) const;  // the start point, inside the bounds and outside every obstacle
+    // Whether the feet point is inside an obstacle: the nearest top or underside of `faces` at or below it holding its
+    // (x, z) is an underside (leaving a block downward crosses its underside) and none is at its height (standing on a
+    // top or with the head at an underside is outside). The faces below a grounded player's feet are all in the launch
+    // face's reachable faces.
+    bool inside(const Vector& p, const FaceLists& faces) const;
+    // The start point, inside the bounds and outside every obstacle of `faces`.
+    Vector start(const Vector& p, const FaceLists& faces) const;
     // A top at the feet' height holding their (x, z) on its closed cover, the first in table order; null when none.
     const Face* top_under(const Vector& p) const;
     Motion move(const Vector& point, const Vector& velocity, bool grounded, bool sneak, const FaceLists& faces) const;
@@ -55,7 +58,7 @@ private:
     // The step height and the faces, shared by both constructors.
     void check();
     void check_bounds(const Aabb& region) const;                   // the player's body over `region` lies inside
-    bool occupied(const Aabb& point) const;                        // a bounds-checked inside test
+    bool occupied(const Aabb& point, const FaceLists& faces) const;  // a bounds-checked inside test
     // Moves `region` (a single value on `axis`) by `value` along `axis`, stopped by the nearest face of `faces` it
     // meets: then it lies exactly on that face's plane (adding the shortened move could round past it). Returns the
     // move made.

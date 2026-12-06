@@ -157,29 +157,29 @@ void StaticScene::check_bounds(const Aabb& region) const {
     if (!contains_box(bounds_, body(region))) fail("Replay collision query leaves the supplied scene bounds");
 }
 
-bool StaticScene::inside(const Vector& p) const {
+bool StaticScene::inside(const Vector& p, const FaceLists& faces) const {
     const std::array<double, 4> at{p[0], p[2], p[0], p[2]};
-    double nearest = INFINITY;
-    bool top = false;
-    for (std::int64_t sign : {-1, 1})  // undersides first: a top at the same plane wins
-        for (const Face* face : faces_[direction(1, sign)]) {
+    double nearest = -INFINITY;
+    bool under = false;
+    for (std::int64_t sign : {1, -1})  // tops first: an underside on the same plane wins (the point is in the block above)
+        for (const Face* face : faces[direction(1, sign)]) {
             const double plane = face->plane;
-            if (plane < p[1] || plane > nearest || !overlaps(*face, at)) continue;
+            if (plane > p[1] || plane < nearest || !overlaps(*face, at)) continue;
             if (plane == p[1]) return false;
             nearest = plane;
-            top = sign > 0;
+            under = sign < 0;
         }
-    return top;
+    return under;
 }
 
-bool StaticScene::occupied(const Aabb& point) const {
+bool StaticScene::occupied(const Aabb& point, const FaceLists& faces) const {
     check_bounds(point);
-    return inside(center(point));
+    return inside(center(point), faces);
 }
 
-Vector StaticScene::start(const Vector& p) const {
+Vector StaticScene::start(const Vector& p, const FaceLists& faces) const {
     if (!contains_box(bounds_, body(point_region(p)))) fail("Player starts outside scene bounds");
-    if (inside(p)) fail("Player starts inside a solid");
+    if (inside(p, faces)) fail("Player starts inside a solid");
     return p;
 }
 
@@ -228,10 +228,9 @@ Motion StaticScene::move(const Vector& point, const Vector& velocity, bool groun
     double x = velocity[0], y = velocity[1], z = velocity[2];
     double ex = x, ey = y, ez = z;
     if (grounded && sneak) {
-        // The edge probe reads the nearest face above a point a block down, which can be any top above it: every face.
-        while (x != 0 && !occupied(offset(original, x, -1., 0.))) ex = x = edge_step(x);
-        while (z != 0 && !occupied(offset(original, 0., -1., z))) ez = z = edge_step(z);
-        while (x != 0 && z != 0 && !occupied(offset(original, x, -1., z))) {
+        while (x != 0 && !occupied(offset(original, x, -1., 0.), faces)) ex = x = edge_step(x);
+        while (z != 0 && !occupied(offset(original, 0., -1., z), faces)) ez = z = edge_step(z);
+        while (x != 0 && z != 0 && !occupied(offset(original, x, -1., z), faces)) {
             ex = x = edge_step(x);
             ez = z = edge_step(z);
         }
@@ -434,14 +433,15 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
     }
     const std::vector<bool>& expected_ground = request.expected_ground;
     const std::optional<std::vector<bool>>& ladder = request.ladder_ticks;
-    Vector point = scene.start(finite(request.positions[0]));
-    if (ladder && (ladder->size() != n + 1 || scene.ladder(request.positions[0]) != (*ladder)[0]))
-        return failed(std::nullopt, SceneCheckReason::initial_ladder_membership);
     // Each tick collides with the reachable faces of the top the current flight left (docs/design/SCENE_SURFACES.md
     // #collision-on-faces): the top under a grounded start, then each top a move ends on. Without one (an airborne
     // start, or since a ladder tick) a tick collides with every face.
     const SceneGeometry& geometry = scene.geometry();
-    const Face* launch = expected_ground[0] ? scene.top_under(point) : nullptr;
+    const Vector& first = finite(request.positions[0]);
+    const Face* launch = expected_ground[0] ? scene.top_under(first) : nullptr;
+    Vector point = scene.start(first, launch ? geometry.reachable(launch->name).reach_faces : scene.every_face());
+    if (ladder && (ladder->size() != n + 1 || scene.ladder(request.positions[0]) != (*ladder)[0]))
+        return failed(std::nullopt, SceneCheckReason::initial_ladder_membership);
     std::int64_t airborne = 0;  // moves since the last grounded state
     for (std::size_t t = 0; t < n; ++t) {
         if (seconds && std::chrono::duration<double>(Clock::now() - started).count() > *seconds)

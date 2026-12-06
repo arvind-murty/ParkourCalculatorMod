@@ -269,7 +269,7 @@ TEST(LaunchReachTests, AnAirStepCollidesWithTheLowerTopsReachableFaces) {
     EXPECT_EQ(1u, geometry.reachable(std::string("s1")).reach.count("s2"));
     // The positions as every face gives them: a sprint jump along +x at 0.2 a tick.
     const StaticScene whole(geometry, &scene);
-    Vector at = whole.start({-.4, 0., 0.});
+    Vector at = whole.start({-.4, 0., 0.}, whole.every_face());
     Array positions{array({real(at[0]), real(at[1]), real(at[2])})}, movement, ground{boolean(true)};
     double vy = kJumpVelocity;
     bool on_ground = true, stepped = false;
