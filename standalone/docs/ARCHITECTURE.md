@@ -23,7 +23,9 @@ repeated jumps on the current face are generated.
 2. **Discrete program.** `movement/generation` and the normal, stepping and ceiling generators compose grounded,
    air, jump and contact choices; `program` appends a choice to an original-state program and traces its vertical
    history. The interaction gate (`reachability/service`, `gate`) shares program preparation, reach envelopes and
-   screens, and the per-scene face table that removes blocks out of one flight's reach before generation.
+   screens. Before generation it skips the faces out of one flight's reach, by the launch face's reachable-faces
+   table, and steps skip the tops out of one step's reach, by step neighbours; the scene's face table built both up
+   front.
    The gate builds a typed one-program route directly from the scene and program, using the shared start-support,
    contact-event and movement-unit checks; JSON is used only when serializing the preparation. A plan's support
    checks carry `SupportKind`: the initial support, then each landing.

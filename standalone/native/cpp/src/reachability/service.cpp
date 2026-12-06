@@ -3,7 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <ctime>
 #include <limits>
 
 #include "../codec.hpp"
@@ -26,28 +25,6 @@
 
 namespace pkc {
 namespace {
-
-// The horizontal rectangles [x0, z0, x1, z1] a face's tangent rectangles [u0, v0, u1, v1] project to: a side's are
-// segments.
-std::vector<Region> horizontal(const Face& face, const std::vector<Rect>& rects) {
-    std::vector<Region> out;
-    for (const Rect& r : rects) {
-        if (face.axis == 0) out.push_back({face.plane, r[1], face.plane, r[3]});  // tangents Y, Z
-        else if (face.axis == 1) out.push_back(r);                               // tangents X, Z
-        else out.push_back({r[0], face.plane, r[2], face.plane});                // tangents X, Y
-    }
-    return out;
-}
-
-// The least horizontal distance between two sets of rectangles (infinite when either is empty).
-double gap(const std::vector<Region>& a, const std::vector<Region>& b) {
-    double least = std::numeric_limits<double>::infinity();
-    for (const auto& p : a)
-        for (const auto& q : b)
-            least = std::min(least, std::hypot(std::max({0., q[0] - p[2], p[0] - q[2]}),
-                                               std::max({0., q[1] - p[3], p[1] - q[3]})));
-    return least;
-}
 
 // Last run-off walk-off tick without a carried face selection, or nullopt.
 std::optional<std::int64_t> walk_off_tick(const Program& program) {
@@ -85,13 +62,6 @@ Coefficients compiled(const std::function<Coefficients(const CoefficientRequest&
 }
 
 }  // namespace
-
-const std::set<std::string>& FaceTable::of(FaceTableKind kind) const {
-    if (kind == FaceTableKind::reach) return reach;
-    if (kind == FaceTableKind::landing) return landing;
-    if (kind == FaceTableKind::stepping) return stepping;
-    return ceiling;
-}
 
 InteractionGate::InteractionGate(Scene scene)
     : scene_(std::move(scene)),
@@ -134,58 +104,6 @@ void InteractionGate::remember_answer(const std::string& kind, const std::string
     const std::string key = kind + ":" + fingerprint;
     cache_.emplace_back(key, std::make_shared<const NumericalResult>(result));
     index_[key] = std::prev(cache_.end());
-}
-
-const FaceTable& InteractionGate::reachable_faces(const std::optional<std::string>& name) {
-    if (auto found = face_tables_.find(name); found != face_tables_.end()) return found->second;
-    const std::clock_t started = std::clock();
-    FaceTable table;
-    if (name) {
-        const Face& launch = geometry_.face(*name);
-        if (launch.axis != 1 || launch.sign < 0) fail("A launch face must be a top face: " + *name);
-        const double feet = launch.plane, peak = feet + jump_rise();
-        double lowest = std::numeric_limits<double>::infinity();
-        for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, f.plane);
-        auto trace = jump_traces_.find(feet);
-        if (trace == jump_traces_.end()) {
-            const ScalarState state{true, launch.plane, false, -kGravity * kYDrag};
-            trace = jump_traces_.emplace(feet, replay(state, 200, true, {}, {}, 0.)).first;
-        }
-        const auto descent = first_descent(trace->second, lowest);
-        const std::int64_t flight = descent ? *descent + 1 : 200;
-        // The faces of any direction whose covers lie within `radius` of the rectangles `from`, horizontally.
-        auto near = [&](const std::vector<Region>& from, double radius) {
-            std::vector<const Face*> found;
-            if (from.empty()) return found;
-            for (int axis = 0; axis < 3; ++axis)
-                for (std::int64_t sign : {-1, 1})
-                    for (const Face& f : geometry_.faces(axis, sign))
-                        if (gap(from, horizontal(f, f.cover)) <= radius) found.push_back(&f);
-            return found;
-        };
-        // A face's lowest player-space point: a top or underside's plane, a side face's lowest cover height.
-        auto bottom = [](const Face& f) {
-            if (f.axis == 1) return f.plane;
-            double low = std::numeric_limits<double>::infinity();
-            for (const Rect& r : f.cover) low = std::min(low, r[f.axis == 0 ? 0 : 1]);
-            return low;
-        };
-        table.reach.insert(launch.name);
-        for (const Face* f : near(horizontal(launch, launch.regions), .4 + .7 + .4 * (flight - 1))) {
-            if (bottom(*f) > peak) continue;
-            table.reach.insert(f->name);
-            if (f->axis == 1 && f->sign > 0 && f->plane <= peak) table.landing.insert(f->name);
-            if (f->axis == 1 && f->sign < 0 && feet <= f->plane) table.ceiling.insert(f->name);
-        }
-        table.stepping = table.landing;
-        for (const auto& n : table.landing)
-            for (const Face* f : near(horizontal(geometry_.face(n), geometry_.face(n).cover), .4))
-                if (f->axis == 1 && f->sign > 0 && f->plane <= peak + kStepHeight) table.stepping.insert(f->name);
-    }
-    count("blockTableBuilds");  // reports and profiling read these metric names
-    double seconds = static_cast<double>(std::clock() - started) / CLOCKS_PER_SEC;
-    metrics_.block_table_seconds = metrics_.block_table_seconds.value_or(0.) + seconds;
-    return face_tables_.emplace(name, std::move(table)).first->second;
 }
 
 // Keyed by physics, so the cached route's warmYaw is the seed of the program that built it; a caller that solves
@@ -481,22 +399,19 @@ std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::
     return *verdict;
 }
 
-std::vector<Face> candidate_faces(const GenerationContext& context, FaceTableKind kind) {
-    if (!context.launch_face) return context_top_faces(context);
-    InteractionGate* gate = context.gate;
-    if (!gate) return context_top_faces(context);
-    const std::set<std::string>& kept = gate->reachable_faces(*context.launch_face).of(kind);
-    std::vector<Face> out;
-    for (const Face& f : gate->top_faces())
-        if (kept.count(f.name)) out.push_back(f);
+std::vector<const Face*> candidate_faces(const GenerationContext& context, FaceTableKind kind) {
+    const std::vector<const Face*>& tops = context_top_faces(context);
+    if (!context.launch_face || !context.gate) return tops;
+    const std::set<std::string>& kept = context.gate->geometry().reachable(*context.launch_face).of(kind);
+    std::vector<const Face*> out;
+    for (const Face* f : tops)
+        if (kept.count(f->name)) out.push_back(f);
     return out;
 }
 
 bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind) {
-    if (!context.launch_face) return true;
-    InteractionGate* gate = context.gate;
-    if (!gate) return true;
-    return gate->reachable_faces(*context.launch_face).of(kind).count(option.name) > 0;
+    if (!context.launch_face || !context.gate) return true;
+    return context.gate->geometry().reachable(*context.launch_face).of(kind).count(option.name) > 0;
 }
 
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,

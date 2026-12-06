@@ -570,9 +570,8 @@ Value decision_policy_key(const std::optional<DecisionPolicy>& policy) {
                    {"score", text(policy->score)}});
 }
 
-std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& names, InteractionGate& gate) {
-    const SceneGeometry& geometry = gate.geometry();
-    const auto table = [&](const std::string& face) -> const FaceTable& { return gate.reachable_faces(face); };
+std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& names, const SceneGeometry& geometry) {
+    const auto table = [&](const std::string& face) -> const FaceTable& { return geometry.reachable(face); };
     const auto face_of = [&](const std::string& name) -> const Face& { return geometry.face(name); };
     // The faces, of any direction, whose cover touches `name`'s.
     const auto neighbours = [&](const std::string& name) {

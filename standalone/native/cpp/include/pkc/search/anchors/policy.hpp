@@ -221,8 +221,8 @@ SearchCaps search_caps(const Object& request);
 // Why a program breaks the caps: accepted_program (the jump or run caps) or initial_jump_inputs, else none.
 std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Program& program);
 bool within_caps(const SearchCaps& caps, const Program& program);
-// The encounter groups of the named faces (the start, the anchors and the goal), over the faces of `gate`'s scene and
-// their reachability tables.
-std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& names, InteractionGate& gate);
+// The encounter groups of the named faces (the start, the anchors and the goal), over the scene's faces and their
+// reachability tables.
+std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& names, const SceneGeometry& geometry);
 
 }  // namespace pkc

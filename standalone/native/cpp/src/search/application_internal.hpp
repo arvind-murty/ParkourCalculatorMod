@@ -189,7 +189,6 @@ public:
         out.excluded = static_cast<std::int64_t>(out.exclusions.size());
         out.metrics.counts = cache_.metrics;
         for (const auto& [name, n] : core->metrics().counts.items) out.metrics.counts[name] += n;
-        out.metrics.block_table_seconds = core->metrics().block_table_seconds;
         for (const auto& [kind, counts] : disk_stats()) {
             const auto before = relaxation_start_.find(kind);
             OrderedMap<std::int64_t>& grown = out.relaxation[kind];  // only the counters that grew

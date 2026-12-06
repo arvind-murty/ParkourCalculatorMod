@@ -376,8 +376,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     const FaceGoal task = goal_spec(
         scene, object({{"kind", text("landing")}, {"block", key(key(key(data, "domain"), "task"), "block")}}));
     GuidePlan plan = build_guides(scene, task, policy);
-    InteractionGate tables(scene);
-    plan.groups = encounter_groups(plan.anchors, tables);
+    plan.groups = encounter_groups(plan.anchors, scene_geometry(scene));
     const auto anchor_scene = std::make_shared<AnchorScene>(scene);
     const AnchorAdapter adapter(scene, task, policy, plan, anchor_scene);
     GenerationContext context;

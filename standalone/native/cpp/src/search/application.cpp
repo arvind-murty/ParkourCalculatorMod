@@ -846,10 +846,7 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     // The anchor adapter's guide plan, with its encounter groups over the scene's faces.
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups
     GuidePlan guide_plan = build_guides(scene, task, anchor_policy);
-    {
-        InteractionGate tables(scene);  // its face tables only
-        guide_plan.groups = encounter_groups(guide_plan.anchors, tables);
-    }
+    guide_plan.groups = encounter_groups(guide_plan.anchors, scene_geometry(scene));
     state.anchor_policy = anchor_policy;
     state.guide_plan = guide_plan;
 

@@ -29,25 +29,15 @@
 
 namespace pkc {
 
-enum class FaceTableKind { ceiling, landing, reach, stepping };
-
-// The faces a jump from a launch face can meet, by kind (reach, landing, stepping, ceiling): docs/design/
-// OBSTACLE_RELEVANCE.md.
-struct FaceTable {
-    std::set<std::string> reach, landing, stepping, ceiling;
-    const std::set<std::string>& of(FaceTableKind kind) const;
-};
-
 struct GatePrepared {  // a preparation and the keys the gate derived from it
     std::shared_ptr<const Program> program;
     Preparation result;
     std::string key;
 };
 
-// The gate's metrics: named counts and the seconds spent building block tables, once any were built.
+// The gate's metrics: named counts.
 struct GateMetrics {
     OrderedMap<std::int64_t> counts;
-    std::optional<double> block_table_seconds;
 };
 
 // A guide-leg proof on a side: the option enters against the decision's guide leg (entry_against_guide), or needs
@@ -80,10 +70,8 @@ public:
 
     const Scene& scene() const { return scene_; }
     const SceneGeometry& geometry() const { return geometry_; }
-    const std::vector<Face>& top_faces() const { return geometry_.contact_faces(1, 1); }
+    const std::vector<const Face*>& top_faces() const { return geometry_.contact_faces(1, 1); }
 
-    // The table of a launch top face; nullopt (no launch) gives an empty table.
-    const FaceTable& reachable_faces(const std::optional<std::string>& name);
     // The preparation and analysis for the default scene; nullptr when the vertical schedule is infeasible.
     std::shared_ptr<const GatePrepared> prepared(const std::shared_ptr<const Program>& program,
                                                  bool require_complete = false);
@@ -145,8 +133,6 @@ private:
     std::string scene_digest_;  // the scene's digest without movementSearch, for preparation keys
     const SceneGeometry& geometry_;  // the scene's face table, owned by scene_
     GateMetrics metrics_;
-    std::map<std::optional<std::string>, FaceTable> face_tables_;
-    std::map<double, Trace> jump_traces_;
     // Least recently used first, at most 512 entries of every kind together.
     std::list<std::pair<std::string, std::any>> cache_;
     std::unordered_map<std::string, std::list<std::pair<std::string, std::any>>::iterator> index_;
@@ -157,7 +143,8 @@ private:
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the
 // context's scene.
-std::vector<Face> candidate_faces(const GenerationContext& context, FaceTableKind kind);
+// The contact tops in the launch face's table of `kind`, in table order; every contact top without a launch face.
+std::vector<const Face*> candidate_faces(const GenerationContext& context, FaceTableKind kind);
 bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind);
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                       std::int64_t tick, const GateLabel& label, bool jumping,

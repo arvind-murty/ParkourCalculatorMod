@@ -129,7 +129,7 @@ TEST(FaceTableTests, AFaceTooNarrowToStandInsideIsKeptWithoutRegions) {
     ASSERT_EQ(1u, tops.size());
     EXPECT_FALSE(tops[0]->cover.empty());
     EXPECT_TRUE(tops[0]->regions.empty());
-    for (const Face& f : geometry.contact_faces(1, 1)) EXPECT_NE("b0", f.name);
+    for (const Face* f : geometry.contact_faces(1, 1)) EXPECT_NE("b0", f->name);
 }
 
 // A cover's union as disjoint strips, cut as the table cuts its regions (canonical_cover).
@@ -153,13 +153,13 @@ void expect_table_matches_contact_options(const std::vector<Box>& solids, const 
             SCOPED_TRACE(axis * 10 + sign);
             const std::vector<ContactOption> cleared = geometry.contact_options(axis, sign, kSolverMargin, all);
             const std::vector<ContactOption> exact = geometry.contact_options(axis, sign, 0., all);
-            const std::vector<Face>& contact = geometry.contact_faces(axis, sign);
+            const std::vector<const Face*>& contact = geometry.contact_faces(axis, sign);
             const std::vector<Face>& faces = geometry.faces(axis, sign);
             ASSERT_EQ(cleared.size(), contact.size());
             for (std::size_t k = 0; k < contact.size(); ++k) {
-                EXPECT_EQ(cleared[k].surface, contact[k].id);
-                EXPECT_EQ(cleared[k].plane, contact[k].plane);
-                EXPECT_EQ(cleared[k].regions, contact[k].regions);
+                EXPECT_EQ(cleared[k].surface, contact[k]->id);
+                EXPECT_EQ(cleared[k].plane, contact[k]->plane);
+                EXPECT_EQ(cleared[k].regions, contact[k]->regions);
             }
             ASSERT_EQ(exact.size(), faces.size());
             for (std::size_t k = 0; k < faces.size(); ++k) {

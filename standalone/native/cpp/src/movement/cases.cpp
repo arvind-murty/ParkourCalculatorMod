@@ -108,7 +108,8 @@ std::vector<std::pair<std::vector<ConstraintRow>, std::vector<RegionChoice>>> to
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
                                                            bool jumping) {
     std::vector<std::vector<ConstraintRow>> choices;
-    for (const auto& option : context_geometry(context).contact_faces(1, -1)) {
+    for (const Face* listed : context_geometry(context).contact_faces(1, -1)) {
+        const Face& option = *listed;
         if (!(feet <= option.plane && option.plane < top) ||
             !candidate_option(context, option, FaceTableKind::ceiling))
             continue;
@@ -157,10 +158,10 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Corner
         if (r.mode == ConstraintMode::z && !z) z = r.rhs;
     }
     std::set<double> planes;
-    for (const Face& option : context_top_faces(context))
-        if (option.plane <= feet)
-            for (const Region& r : option.regions)
-                if (r[0] <= hi && r[2] >= lo && r[1] <= *z && *z <= r[3]) planes.insert(option.plane);
+    for (const Face* option : context_top_faces(context))
+        if (option->plane <= feet)
+            for (const Region& r : option->regions)
+                if (r[0] <= hi && r[2] >= lo && r[1] <= *z && *z <= r[3]) planes.insert(option->plane);
     return {planes.begin(), planes.end()};
 }
 

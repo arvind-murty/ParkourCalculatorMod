@@ -403,11 +403,11 @@ void SceneGeometry::build_faces() {
                 by_id_.emplace(out[i].id, std::pair{d, i});
             }
         }
-    build_properties();
-    // Copies of whole faces, properties included.
     for (std::size_t d = 0; d < faces_.size(); ++d)
         for (const Face& f : faces_[d])
-            if (!f.regions.empty()) contact_faces_[d].push_back(f);
+            if (!f.regions.empty()) contact_faces_[d].push_back(&f);
+    build_properties();
+    build_reach();
 }
 
 namespace {
@@ -514,7 +514,7 @@ const std::vector<Face>& SceneGeometry::faces(int axis, std::int64_t sign) const
     return faces_[direction(axis, sign)];
 }
 
-const std::vector<Face>& SceneGeometry::contact_faces(int axis, std::int64_t sign) const {
+const std::vector<const Face*>& SceneGeometry::contact_faces(int axis, std::int64_t sign) const {
     if (!table_) fail("This scene geometry has no face table");
     return contact_faces_[direction(axis, sign)];
 }

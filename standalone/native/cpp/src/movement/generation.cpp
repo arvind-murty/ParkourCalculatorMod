@@ -56,8 +56,9 @@ bool enabled(const GenerationContext& context, MovementCase c) { return !context
 std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
     std::vector<MovementChoice> out;
     for (const auto& [jumping, trace] : choice_approaches(context)) {
-        for (const Face& face : candidate_faces(context, FaceTableKind::landing)) {
+        for (const Face* listed : candidate_faces(context, FaceTableKind::landing)) {
             context.budget();
+            const Face& face = *listed;
             const std::string& name = face.name;
             if (!context.feet_allowed(name)) continue;
             const auto t = first_descent(trace, face.plane);
@@ -94,10 +95,12 @@ std::vector<Edge> exposed_edges(const Face& face, Axis axis, std::int64_t sign, 
     return out;
 }
 
-void flight_cases(const GenerationContext& context, bool jumping, const std::vector<Face>& faces, const Face& lower,
-                  const std::vector<ConstraintRow>& lower_rows, const std::vector<RegionChoice>& lower_regions,
-                  std::int64_t landing, double y, std::vector<MovementChoice>& out) {
-    for (const Face& higher : faces) {  // named references, not structured bindings: the lambdas below capture them
+void flight_cases(const GenerationContext& context, bool jumping, const std::vector<const Face*>& faces,
+                  const Face& lower, const std::vector<ConstraintRow>& lower_rows,
+                  const std::vector<RegionChoice>& lower_regions, std::int64_t landing, double y,
+                  std::vector<MovementChoice>& out) {
+    for (const Face* listed : faces) {
+        const Face& higher = *listed;  // named references, not structured bindings: the lambdas below capture them
         const std::string& name = higher.name;
         if (higher.plane <= lower.plane || !context.feet_allowed(name)) continue;
         std::set<std::pair<MovementCase, Rows>> made;
@@ -237,12 +240,22 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
     }
 }
 
+// The tops a step from `from` can rise onto: its step neighbours, screened as the launch face's table is (with a gate
+// and a launch face); every top otherwise.
+const std::vector<const Face*>& step_candidates(const GenerationContext& context, const Face& from) {
+    return context.gate && context.launch_face ? from.step_neighbours : context_top_faces(context);
+}
+
 std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {  // open_stepping_choices
     std::vector<MovementChoice> out;
     const double y0 = context.state.position;
-    const std::vector<Face> faces = candidate_faces(context, FaceTableKind::stepping);
     if (context.state.on_ground) {
-        for (const Face& face : faces) {
+        // Ground steps rise from the face the player stands on: the launch face.
+        const std::vector<const Face*>& higher =
+            context.launch_face ? step_candidates(context, context_geometry(context).face(*context.launch_face))
+                                : context_top_faces(context);
+        for (const Face* listed : higher) {
+            const Face& face = *listed;
             const std::string& name = face.name;
             if (!context.feet_allowed(name)) continue;
             const double rise = face.plane - y0;
@@ -308,8 +321,11 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
             side_variants(context, found, name, out);
         }
     }
+    // Air steps land on a lower face of the launch face's table and rise onto one of its step neighbours.
+    const std::vector<const Face*> lowers = candidate_faces(context, FaceTableKind::landing);
     for (const auto& [jumping, trace] : choice_approaches(context)) {
-        for (const Face& lower : faces) {
+        for (const Face* listed : lowers) {
+            const Face& lower = *listed;
             context.budget();
             if (!context.feet_allowed(lower.name)) continue;
             const auto landing = first_descent(trace, lower.plane);
@@ -321,7 +337,8 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
             const double y = trace.position[*landing];
             for (const auto& [lower_rows, lower_regions] :
                  top_choices(context, lower, *landing, "case:lower_landing", jumping))
-                flight_cases(context, jumping, faces, lower, lower_rows, lower_regions, *landing, y, out);
+                flight_cases(context, jumping, step_candidates(context, lower), lower, lower_rows, lower_regions,
+                             *landing, y, out);
         }
     }
     return out;
@@ -330,8 +347,9 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
 std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) {  // open_ceiling_choices
     std::vector<MovementChoice> out;
     if (!context_scene(context).ceiling_hits.value_or(true)) return out;
-    const std::vector<Face>& undersides = context_geometry(context).contact_faces(1, -1);
-    for (const Face& option : undersides) {
+    const std::vector<const Face*>& undersides = context_geometry(context).contact_faces(1, -1);
+    for (const Face* listed : undersides) {
+        const Face& option = *listed;
         context.budget();
         if (!candidate_option(context, option, FaceTableKind::ceiling)) continue;
         const double plane = option.plane;
@@ -362,7 +380,8 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
     }
     if (!context.state.on_ground) return out;
     const double feet = context.state.position;
-    for (const Face& underside : undersides) {
+    for (const Face* listed : undersides) {
+        const Face& underside = *listed;
         context.budget();
         if (!candidate_option(context, underside, FaceTableKind::ceiling)) continue;
         const double clearance = underside.plane - feet;
@@ -422,7 +441,7 @@ const Scene& context_scene(const GenerationContext& context) {
 const SceneGeometry& context_geometry(const GenerationContext& context) {
     return context.gate ? context.gate->geometry() : scene_geometry(own_scene(context).scene);
 }
-const std::vector<Face>& context_top_faces(const GenerationContext& context) {
+const std::vector<const Face*>& context_top_faces(const GenerationContext& context) {
     return context_geometry(context).contact_faces(1, 1);
 }
 

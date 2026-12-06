@@ -172,12 +172,12 @@ using test::with_event_faces;
 
 std::map<std::pair<std::int64_t, std::int64_t>, Value> groups(const Value& request, const std::vector<std::string>& anchors) {
     const Scene s = prepare_scene(request);
-    InteractionGate gate(s);
-    std::vector<std::string> names{gate.geometry().start_face(s).name};
-    for (const auto& a : anchors) names.push_back(gate.geometry().block_top(a).name);
-    names.push_back(gate.geometry().goal_face(s).name);
+    const SceneGeometry& geometry = scene_geometry(s);
+    std::vector<std::string> names{geometry.start_face(s).name};
+    for (const auto& a : anchors) names.push_back(geometry.block_top(a).name);
+    names.push_back(geometry.goal_face(s).name);
     std::map<std::pair<std::int64_t, std::int64_t>, Value> out;
-    for (const EncounterGroup& g : encounter_groups(names, gate))
+    for (const EncounterGroup& g : encounter_groups(names, geometry))
         out.emplace(std::make_pair(g.first, g.last), codec::encode(g));
     return out;
 }
@@ -295,8 +295,7 @@ GuideView guide_view(const FaceGoal& task, const Scene& s, const std::vector<std
     for (const auto& a : anchors) names.push_back(text(a));
     const AnchorPolicy policy = anchor_settings(object({{"anchors", array(names)}}), s);
     GuidePlan plan = build_guides(s, task, policy);
-    InteractionGate tables(s);
-    plan.groups = encounter_groups(plan.anchors, tables);
+    plan.groups = encounter_groups(plan.anchors, scene_geometry(s));
     return {std::move(plan), policy.anchors, std::make_shared<AnchorScene>(s)};
 }
 
@@ -710,8 +709,7 @@ TEST(AnchorPolicyTests, AMergedAnchorFaceIsReachedThroughEitherMember) {
         EXPECT_EQ(1, audit.reached);
         EXPECT_FALSE(audit.reason.has_value());
     }
-    InteractionGate gate(s);
-    const std::vector<EncounterGroup> groups = encounter_groups({"start", "A+B", "goal"}, gate);
+    const std::vector<EncounterGroup> groups = encounter_groups({"start", "A+B", "goal"}, scene_geometry(s));
     ASSERT_FALSE(groups.empty());
     EXPECT_EQ(std::vector<std::string>{"A+B"}, groups.at(0).anchors);
 }

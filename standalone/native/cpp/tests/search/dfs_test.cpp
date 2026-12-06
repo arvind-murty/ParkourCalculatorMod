@@ -292,8 +292,7 @@ Session session_of(const Value& request, const Value& anchor_search) {
     s.scene = scene;
     s.scene.movement_search = movement_search(event_movement_settings(scene));
     s.guide_plan = build_guides(s.scene, s.task, s.policy);
-    InteractionGate tables(s.scene);
-    s.guide_plan.groups = encounter_groups(s.guide_plan.anchors, tables);
+    s.guide_plan.groups = encounter_groups(s.guide_plan.anchors, scene_geometry(s.scene));
     return s;
 }
 
@@ -1027,8 +1026,8 @@ bool has_entry_for_node(const std::vector<Value>& entries, const Value& node) {
 // The largest x_hi of the regions of the one merged top face named `name`.
 double top_face_far_edge(InteractionGate& gate, const std::string& name) {
     std::vector<const Face*> found;
-    for (const Face& o : gate.top_faces())
-        if (o.name == name) found.push_back(&o);
+    for (const Face* o : gate.top_faces())
+        if (o->name == name) found.push_back(o);
     if (found.size() != 1) throw std::runtime_error("" + std::to_string(found.size()) + " faces " + name);
     double edge = -std::numeric_limits<double>::infinity();
     for (const Region& region : found[0]->regions) edge = std::max(edge, region.at(2));

@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
+#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -78,6 +80,22 @@ struct Face {
     std::vector<std::array<bool, 4>> closed;
     std::vector<Edge> edges;              // a top or underside's: edges(face) with its sides and walls
     std::vector<const Face*> touching;    // the faces, of any direction, whose cover touches this one's (player space)
+    // A top's: the tops with regions a ground step from it or an air step off it can rise onto, in table order. Higher
+    // than this top by at most a tick's terminal fall plus the step height (an air step's landing tick starts at most
+    // one tick's fall above the top, and steps up at most kStepHeight from there), with a cover within 0.4 + 0.7 of
+    // this top's (a ground step's decision point is up to one air tick off the top, then a jump tick). The generators'
+    // own height and reach tests stay exact; this only skips tops no step can reach.
+    std::vector<const Face*> step_neighbours;
+};
+
+enum class FaceTableKind { ceiling, landing, reach };
+
+// The faces a flight from a launch top can meet, by kind: docs/design/OBSTACLE_RELEVANCE.md.
+struct FaceTable {
+    std::set<std::string> reach, landing, ceiling;
+    std::array<std::vector<const Face*>, 6> reach_faces;  // `reach` by direction (2 * axis + (sign > 0)), table order
+    std::int64_t flight = 0;  // the ticks `reach` covers: a jump's descent through the lowest top, plus one
+    const std::set<std::string>& of(FaceTableKind kind) const;
 };
 
 // The boundary of a top or underside's cover as maximal edges, ordered by axis, sign, coordinate, then lo (no sides or
@@ -125,7 +143,10 @@ public:
 
     // The face table (requires block ids): every face of a direction, and those with regions to stand or press on.
     const std::vector<Face>& faces(int axis, std::int64_t sign) const;
-    const std::vector<Face>& contact_faces(int axis, std::int64_t sign) const;
+    const std::vector<const Face*>& contact_faces(int axis, std::int64_t sign) const;
+    // The reachable-faces table of a launch top, built for every top with the face table (no launch: an empty table);
+    // fails on a name that is no top.
+    const FaceTable& reachable(const std::optional<std::string>& launch) const;
     const Face& face(const std::string& name) const;     // fails on an unknown name
     const Face* find_face(const std::string& name) const;  // nullptr for an unknown name
     const Face* face_by_id(const std::string& id) const;
@@ -145,13 +166,16 @@ public:
 private:
     void build_faces();
     void build_properties();  // each face's edges with their sides and walls, and its touching faces
+    void build_reach();       // each top's step neighbours and reachable-faces table (spatial/reach.cpp)
 
     std::vector<NumBox> boxes_;
     std::vector<std::string> block_ids_;
     bool table_ = false;  // built with block ids (a scene of no solids has an empty table)
     std::string table_id_;
-    std::array<std::vector<Face>, 6> faces_, contact_faces_;  // by direction: 2 * axis + (sign > 0)
+    std::array<std::vector<Face>, 6> faces_;                       // by direction: 2 * axis + (sign > 0)
+    std::array<std::vector<const Face*>, 6> contact_faces_;        // into faces_
     std::map<std::string, std::pair<std::size_t, std::size_t>> by_name_, by_id_;  // (direction, index)
+    std::map<std::string, FaceTable> reach_;                       // by launch top
 };
 
 // The scene's geometry with its face table: collisionScene solids, each named by the block whose solidIndex it is.
