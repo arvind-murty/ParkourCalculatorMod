@@ -60,7 +60,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [docs/DEFERRED_WORK.md](DEFERRED_WORK.md) | 29312 |
 | [docs/DEVELOPMENT.md](DEVELOPMENT.md) | 10795 |
 | [docs/DOC_INDEX.md](DOC_INDEX.md) | 30478 |
-| [docs/FILE_INDEX.md](FILE_INDEX.md) | 318320 |
+| [docs/FILE_INDEX.md](FILE_INDEX.md) | 318321 |
 | [docs/LAYOUT.md](LAYOUT.md) | 5449 |
 | [docs/MOD_REFERENCES.md](MOD_REFERENCES.md) | 5242 |
 | [docs/OBJECTIVE_MODES.md](OBJECTIVE_MODES.md) | 2869 |
@@ -1325,7 +1325,7 @@ verified by [layout validation](../tools/validate_layout.py), not rewritten here
 | [research/last-jump-runs/evidence/real11-retry-after-handoff.log](../research/last-jump-runs/evidence/real11-retry-after-handoff.log) | 1250 |
 | [research/last-jump-runs/evidence/real11-retry-manifest.json](../research/last-jump-runs/evidence/real11-retry-manifest.json) | 435 |
 | [research/last-jump-runs/evidence/real11-retry-summary.json](../research/last-jump-runs/evidence/real11-retry-summary.json) | 11774 |
-| [research/last-jump-runs/row-benchmark/README.md](../research/last-jump-runs/row-benchmark/README.md) | 26851 |
+| [research/last-jump-runs/row-benchmark/README.md](../research/last-jump-runs/row-benchmark/README.md) | 26819 |
 | [research/last-jump-runs/row-benchmark/REAL11_INTERMEDIATE_BENCHMARK.md](../research/last-jump-runs/row-benchmark/REAL11_INTERMEDIATE_BENCHMARK.md) | 6760 |
 | [research/last-jump-runs/row-benchmark/benchmark.py](../research/last-jump-runs/row-benchmark/benchmark.py) | 8464 |
 | [research/last-jump-runs/row-benchmark/callback-results.json](../research/last-jump-runs/row-benchmark/callback-results.json) | 2120 |
