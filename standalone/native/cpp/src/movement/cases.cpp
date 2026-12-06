@@ -184,9 +184,9 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Corner
 
 Value contact_event(const Face& option, const std::string& axis, std::int64_t direction, std::int64_t offset,
                     const std::string& role, Object extra) {
-    // Ladder geometry has no face table: its faces are named by their surface id.
+    // Ladder geometry has no face table: its faces are named by their surface id, and its callers add the boxes.
     Object event{{"offset", integer_value(offset)}, {"axis", text(axis)},
-                 {"direction", integer_value(direction)}, {"plane", option.plane}, {"boxes", array(option.boxes)},
+                 {"direction", integer_value(direction)}, {"plane", option.plane},
                  {"regions", array(option.regions)}, {"role", text(role)},
                  {"face", text(option.name.empty() ? option.id : option.name)}};
     for (auto& f : extra) event.push_back(std::move(f));

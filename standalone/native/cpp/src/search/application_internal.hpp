@@ -61,10 +61,11 @@ public:
         return invoke("derive_footprints", seconds, [&] { return route_footprints(at(fields(route), "blocks"), false); });
     }
 
-    Value check_scene(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                      double seconds, const Value& contacts, const Object& contract) {
+    Value check_scene(const SceneGeometry& faces, const Value& geometry, const Value& positions, const Value& movement,
+                      const Value& ground, double seconds, const Value& contacts, const Object& contract) {
         for (const auto& [key, _] : contract)
-            if (key != "sneak" && key != "ladderTicks" && key != "velocities" && key != "friction")
+            if (key != "sneak" && key != "ladderTicks" && key != "velocities" && key != "friction" &&
+                key != "modeledFaces")
                 throw std::invalid_argument("Unsupported scene contract");
         Object message{{"action", text("sceneCheck")}, {"scene", geometry},   {"positions", positions},
                        {"movement", movement},         {"expectedGround", ground},
@@ -72,7 +73,7 @@ public:
         for (const auto& [key, value] : contract) put(message, key, value);
         const double deadline = seconds_now() + seconds;
         const Value result = invoke("check_scene", seconds, [&] {
-            return pkc::check_scene(object(std::move(message)), deadline - seconds_now());
+            return pkc::check_scene(faces, object(std::move(message)), deadline - seconds_now());
         });
         if (counted_ && !is_truthy(get_or_null(fields(result), "feasible"))) count("sceneValidationFailures");
         return result;
@@ -83,9 +84,10 @@ public:
         SolveHooks h;
         h.compile = [this](const Value& route, const Value& plan, double seconds) { return compile(route, plan, seconds); };
         h.derive_footprints = [this](const Value& route, double seconds) { return footprints(route, seconds); };
-        h.check_scene = [this](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                               double seconds, const Value& contacts, const Object& contract) {
-            return check_scene(geometry, positions, movement, ground, seconds, contacts, contract);
+        h.check_scene = [this](const SceneGeometry& faces, const Value& geometry, const Value& positions,
+                               const Value& movement, const Value& ground, double seconds, const Value& contacts,
+                               const Object& contract) {
+            return check_scene(faces, geometry, positions, movement, ground, seconds, contacts, contract);
         };
         return h;
     }

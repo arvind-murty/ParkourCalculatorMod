@@ -23,7 +23,6 @@ Array interleave_families(const Array& values, const std::function<std::string(c
 struct ContactStops {
     std::function<bool()> deadline_passed;              // empty: no deadline
     std::function<bool()> cancelled;                    // empty: never
-    std::function<bool(const Array& box)> box_allowed;  // box_allowed(box); empty: every box
 };
 
 // contact_variants(solids, horizon, schedules=..., start=..., end=..., existing=..., max_variants=..., max_events=...).

@@ -119,9 +119,9 @@ Value own_schedule_ceilings(const Value& schedule, const Value& region_id) {
     return object(std::move(result));
 }
 
-Array predict_ceiling_sequences(const Object& schedule, const Face& option, std::int64_t start,
+Array predict_ceiling_sequences(const Array& solids, const Object& schedule, const Face& option, std::int64_t start,
                                 std::optional<std::int64_t> end) {
-    const Array sequence = ceiling_sequence(schedule, option, start);
+    const Array sequence = ceiling_sequence(solids, schedule, option, start);
     const std::int64_t last = end ? *end : as_int(at(schedule, "ticks"));
     std::vector<Object> phases;
     if (get(schedule, "entryState"))

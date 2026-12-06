@@ -128,7 +128,7 @@ TEST(LadderRegionTests, DISABLED_RepeatedLadderCeilingEventsRegenerateTheComplet
     const Value walls = climb_walls(col, json("[[1, 0, -2, 2, 6, 2]]"));
     const Value wall = items(walls).at(0);
     const Value ceiling = json("[-2, 4.0, -2, 3, 5, 3]");
-    const Array contacts = ceiling_sequence(fields(s), ceiling_options({ceiling}).at(0));
+    const Array contacts = ceiling_sequence({ceiling}, fields(s), ceiling_options({ceiling}).at(0));
     EXPECT_GT(contacts.size(), 1u);
     const Value changed = with_contacts(s, contacts, fields(col), fields(wall), integer_value(0), 40);
     ASSERT_FALSE(is_null(changed));  // the lines below index it
@@ -179,7 +179,8 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
         const Object vertical{{"vertical", key(p, "vertical")}, {"y", key(c, "y")}, {"vy", key(c, "vy")},
                               {"onGround", key(c, "onGround")}};
         const Value checked =
-            check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")), vertical, compiler(), 5);
+            check_geometry(test::face_table(key(e, "geometry")), key(e, "geometry"), fields(key(e, "plan")),
+                           fields(key(e, "candidate")), vertical, compiler(), 5, kNull);
         EXPECT_TRUE(is_truthy(key(checked, "feasible"))) << canonical_json(checked);
         if (name == "airborne-transfer" || name == "automatic-airborne-transfer") {
             EXPECT_EQ(2u, items(key(key(e, "route"), "ladderEvents")).size());

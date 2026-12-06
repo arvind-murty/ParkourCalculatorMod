@@ -247,13 +247,12 @@ TEST(ScopeAndViabilityTests, CompleteScopeCannotSilentlyOmitABlock) {
     EXPECT_THROW(solve_scope(scene, p, object({{"purpose", text("complete")}, {"modeledFaces", array({start})}})),
                  std::invalid_argument);
     const Value value = solve_scope(scene, p, object({{"purpose", text("preliminary")}, {"modeledFaces", array({start})}}));
-    EXPECT_TRUE(json_eq(json("[0]"), key(value, "solidIndices")));
     EXPECT_TRUE(json_eq(json(R"(["start"])"), key(value, "modeledFaces")));
     EXPECT_THROW(solve_scope(scene, p, object({{"purpose", text("preliminary")}, {"modeledFaces", array({text("nowhere")})}})),
                  std::invalid_argument);
 }
 
-TEST(ScopeAndViabilityTests, AMergedFaceScopesEveryMemberAndAnOmittedScopeModelsEverySolid) {
+TEST(ScopeAndViabilityTests, AMergedFaceIsOneModeledFaceAndAnOmittedScopeModelsEveryFace) {
     // `next` sits flush against the start block at its height: their tops merge into one face; `buried` lies under it.
     Object request = flat_request();
     Array blocks = items(at(request, "blocks"));
@@ -266,9 +265,16 @@ TEST(ScopeAndViabilityTests, AMergedFaceScopesEveryMemberAndAnOmittedScopeModels
     const Value p = to_value(found[0]);
     const Value merged = solve_scope(scene, p, object({{"purpose", text("preliminary")},
                                                        {"modeledFaces", array({text("next+start")})}}));
-    EXPECT_TRUE(json_eq(json("[0, 2]"), key(merged, "solidIndices")));
+    EXPECT_TRUE(json_eq(json(R"(["next+start"])"), key(merged, "modeledFaces")));
+    const SceneGeometry geometry = scene_geometry(scene);
+    std::set<std::string> names;
+    for (int axis = 0; axis < 3; ++axis)
+        for (std::int64_t sign : {-1, 1})
+            for (const Face& f : geometry.faces(axis, sign)) names.insert(f.name);
+    Array every;
+    for (const std::string& name : names) every.push_back(text(name));
     const Value all = solve_scope(scene, p, object({{"purpose", text("complete")}}));
-    EXPECT_TRUE(json_eq(json("[0, 1, 2, 3]"), key(all, "solidIndices")));
+    EXPECT_TRUE(json_eq(array(every), key(all, "modeledFaces")));
 }
 
 TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired) {

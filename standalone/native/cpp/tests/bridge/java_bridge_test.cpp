@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -12,11 +13,14 @@
 
 #include <gtest/gtest.h>
 
+#include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/vertical.hpp"
+#include "schema.hpp"
 #include "support/values.hpp"
+#include "value_ops.hpp"
 
 namespace pkc {
 namespace {
@@ -100,24 +104,125 @@ TEST(JavaBridgeTests, CoefficientsReplyLikeJava) {
     EXPECT_GT(replies_like_java("", [](const Value& request) { return compile_coefficients(request); }), 0);
 }
 
-TEST(JavaBridgeTests, SceneChecksReplyLikeJava) {
-    // A native clip also names its move's direction and where the move stopped (the solver keys hits by face), which
-    // Java's reply lacks.
-    const auto java_fields = [](const Value& request) {
-        Object reply = fields(check_scene(request, std::nullopt));
-        if (const Value* clips = get(reply, "clips")) {
-            Array kept;
-            for (const Value& clip : items(*clips)) {
-                Object c;
-                for (const auto& [k, v] : fields(clip))
-                    if (k != "direction" && k != "position") c.emplace_back(k, v);
-                kept.push_back(object(std::move(c)));
+// A recorded scene's face table, each solid named "s<index>"; a scene whose solids do not make one gets the empty
+// table (its check fails validating them, before any collision).
+SceneGeometry face_table(const Value& request) {
+    try {
+        const Value& solids = key(key(request, "scene"), "solids");
+        std::vector<std::string> ids;
+        for (std::size_t i = 0; i < items(solids).size(); ++i) ids.push_back("s" + std::to_string(i));
+        return SceneGeometry(solids, std::move(ids));
+    } catch (const std::exception&) {
+        return SceneGeometry(array({}), {});
+    }
+}
+
+std::int64_t solid_index(const Value& scene, const Value& box) {
+    const Array& solids = items(key(scene, "solids"));
+    const auto found = std::find_if(solids.begin(), solids.end(), [&](const Value& s) { return json_equal(s, box); });
+    if (found == solids.end()) throw std::logic_error("A recorded box is not a solid of its scene");
+    return found - solids.begin();
+}
+
+// The faces of `geometry` holding solid `solid` on `axis` facing `sign`.
+std::vector<const Face*> faces_holding(const SceneGeometry& geometry, std::int64_t solid, int axis, std::int64_t sign) {
+    std::vector<const Face*> out;
+    for (const Face& f : geometry.faces(axis, sign))
+        if (std::binary_search(f.members.begin(), f.members.end(), solid)) out.push_back(&f);
+    return out;
+}
+
+// The request with each recorded contact naming the face its boxes lie on: a step or case contact the top it steps onto,
+// any other the face toward its move on its axis. Null when one contact's boxes lie on several faces.
+std::optional<Value> named_contacts(const SceneGeometry& geometry, const Value& request) {
+    Object out = fields(request);
+    const Value* contacts = get(out, "contacts");
+    if (!contacts || !is_list(*contacts)) return object(std::move(out));
+    Array named;
+    for (const Value& c : items(*contacts)) {
+        Object contact = fields(c);
+        if (const Value* boxes = get(contact, "boxes")) {
+            const int axis = static_cast<int>(as_int(at(contact, "axis")));
+            const std::int64_t sign = -as_int(at(contact, "direction"));
+            std::set<std::string> faces;
+            for (const Value& box : items(*boxes))
+                for (const Face* f : faces_holding(geometry, solid_index(key(request, "scene"), box), axis, sign))
+                    if (std::abs(num(f->plane).value - num(at(contact, "plane")).value) <= 1e-9 || get(contact, "movementCase"))
+                        faces.insert(f->name);
+            if (faces.size() != 1) {
+                std::string names;
+                for (const std::string& f : faces) names += " [" + f + "]";
+                ADD_FAILURE() << "contact " << canonical_json(c) << " lies on " << faces.size() << " faces:" << names;
+                return std::nullopt;
             }
-            put(reply, "clips", array(std::move(kept)));
+            erase(contact, "boxes");
+            put(contact, "face", text(*faces.begin()));
         }
-        return object(std::move(reply));
-    };
-    EXPECT_GT(replies_like_java("sceneCheck", java_fields), 0);
+        named.push_back(object(std::move(contact)));
+    }
+    put(out, "contacts", array(std::move(named)));
+    return object(std::move(out));
+}
+
+TEST(JavaBridgeTests, SceneChecksReplyLikeJava) {
+    // The native check collides with the face table and names faces where Java names boxes: verdicts, reasons, ticks,
+    // mismatch flags and errors agree exactly, positions and errors within 1e-9 (the point against expanded faces
+    // rounds differently), and each clip's axis agrees with Java's and its face holds Java's box.
+    int checked = 0, index = -1, split = 0;
+    for (const Value& row : items(exchanges())) {
+        ++index;
+        const Value& request = key(row, "request");
+        if (action(request) != "sceneCheck") continue;
+        SCOPED_TRACE("exchange " + std::to_string(index));
+        ++checked;
+        const SceneGeometry geometry = face_table(request);
+        const std::optional<Value> native_request = named_contacts(geometry, request);
+        if (!native_request) {
+            ++split;
+            continue;
+        }
+        if (get(fields(row), "error") != nullptr || get(fields(row), "nativeError") != nullptr) {
+            const std::string expected = native_error(row);
+            try {
+                check_scene(geometry, *native_request, std::nullopt);
+                ADD_FAILURE() << "no error; expected " << expected;
+            } catch (const std::invalid_argument& raised) {
+                EXPECT_EQ(expected, raised.what());
+            }
+            continue;
+        }
+        const Value java = key(row, "reply"), native = check_scene(geometry, *native_request, std::nullopt);
+        if (!identical(key(java, "feasible"), key(native, "feasible")) ||
+            !identical(get_or_null(fields(java), "reason"), get_or_null(fields(native), "reason"))) {
+            ADD_FAILURE() << "verdict: java " << canonical_json(java) << " native " << canonical_json(native);
+            continue;
+        }
+        for (const auto& [k, v] : fields(java)) {
+            if (k == "clips") continue;
+            const Value& mine = key(native, k);
+            if (k == "positionError" || k == "velocityError") {
+                EXPECT_NEAR(num(v).value, num(mine).value, 1e-9) << k;
+            } else if (k == "actualPosition") {
+                for (std::size_t i = 0; i < 3; ++i) EXPECT_NEAR(num(items(v)[i]).value, num(items(mine)[i]).value, 1e-9) << k;
+            } else {
+                EXPECT_TRUE(identical(v, mine)) << k;
+            }
+        }
+        EXPECT_EQ(fields(java).size(), fields(native).size());
+        if (const Value* clips = get(fields(java), "clips")) {
+            const Array& mine = items(key(native, "clips"));
+            ASSERT_EQ(items(*clips).size(), mine.size());
+            for (std::size_t i = 0; i < mine.size(); ++i) {
+                const Value& clip = items(*clips)[i];
+                EXPECT_TRUE(identical(key(clip, "axis"), key(mine[i], "axis")));
+                const Face& face = geometry.face(as_text(key(mine[i], "face")));
+                const std::int64_t solid = solid_index(key(request, "scene"), key(clip, "box"));
+                EXPECT_TRUE(std::binary_search(face.members.begin(), face.members.end(), solid)) << face.name;
+            }
+        }
+    }
+    EXPECT_GT(checked, 0);
+    EXPECT_EQ(0, split) << "recorded contacts whose boxes lie on several faces";
 }
 
 TEST(JavaBridgeTests, FootprintsReplyLikeJava) {
@@ -157,7 +262,7 @@ TEST(CompilerServiceTests, MalformedRequestsAreInvalidArguments) {
     Object check = fields(json(R"({"action": "sceneCheck", "positions": [[0, 0, 0]], "movement": [[0, 0]],
                                    "expectedGround": [true, true]})"));
     put(check, "scene", scene);
-    EXPECT_THROW(check_scene(object(check), 5.), std::invalid_argument);
+    EXPECT_THROW(check_scene(SceneGeometry(key(scene, "solids"), {"s0"}), object(check), 5.), std::invalid_argument);
     EXPECT_THROW(compile_coefficients(json(R"({"grounded": [true], "jump": [true], "inputs": {"forward": 0.5, "strafe": 0.0}})")),
                  std::invalid_argument);
 }

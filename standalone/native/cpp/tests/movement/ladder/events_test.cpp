@@ -86,7 +86,8 @@ Value check(const Value& evidence) {
     const Value problem = prepare_problem(key(evidence, "problem"));
     const Object vertical{{"vertical", key(problem, "vertical")}, {"y", key(candidate, "y")},
                           {"vy", key(candidate, "vy")}, {"onGround", key(candidate, "onGround")}};
-    return check_geometry(key(evidence, "geometry"), fields(key(evidence, "plan")), fields(candidate), vertical, compiler(), 5);
+    return check_geometry(test::face_table(key(evidence, "geometry")), key(evidence, "geometry"), fields(key(evidence, "plan")),
+                          fields(candidate), vertical, compiler(), 5, kNull);
 }
 
 TEST(SavedLadderEvidenceTests, SavedCandidatesRevalidateScalarYAndWholeSceneContracts) {

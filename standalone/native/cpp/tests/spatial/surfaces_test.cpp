@@ -13,12 +13,16 @@
 #include "pkc/io/store.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/geometry.hpp"
+#include "pkc/spatial/regions.hpp"
+#include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
 namespace {
 
+using test::faces_of;
 using test::json;
 using test::json_eq;
 
@@ -56,7 +60,7 @@ TEST(FaceTableTests, ATopCutFullyAcrossIsTwoNumberedFacesWithExactClipEdges) {
     EXPECT_EQ(2.300000011920929 + kSolverMargin, rect_at(right.regions[0], 0));
     EXPECT_LT(rect_at(left.cover[0], 0), rect_at(left.regions[0], 0));
     EXPECT_EQ(&left, geometry.face_by_id(left.id));
-    EXPECT_EQ(2u, geometry.faces_of(0, 1, 1).size());
+    EXPECT_EQ(2u, faces_of(geometry, 0, 1, 1).size());
     // b0 crosses b1's expanded underside, so it too is cut in two.
     EXPECT_EQ((std::vector<std::string>{"b0 under", "b1 under#1", "b1 under#2"}), names(geometry, 1, -1));
     EXPECT_EQ(nullptr, geometry.find_face("b0"));
@@ -64,10 +68,39 @@ TEST(FaceTableTests, ATopCutFullyAcrossIsTwoNumberedFacesWithExactClipEdges) {
 
 TEST(FaceTableTests, ANotchKeepsOneFaceOfSeveralRegions) {
     const SceneGeometry geometry = named(json("[[0, 0, 0, 3, 1, 1], [1, 1, 0, 2, 2, 0.5]]"));
-    const std::vector<const Face*> tops = geometry.faces_of(0, 1, 1);
+    const std::vector<const Face*> tops = faces_of(geometry, 0, 1, 1);
     ASSERT_EQ(1u, tops.size());
     EXPECT_EQ("b0", tops[0]->name);
     EXPECT_EQ(3u, tops[0]->regions.size());
+    // The U around the notch (x 0.7-2.3, z to 0.8) as its maximal rectangles: two arms and the strip joining them,
+    // overlapping in the corners; the edges along the notch are closed, the block's own edges open.
+    const Face& top = *tops[0];
+    ASSERT_EQ(3u, top.cover.size());
+    for (std::size_t k = 0; k < 3; ++k) {
+        const bool strip = rect_at(top.cover[k], 1) > 0;  // the strip starts at z 0.8, the arms at the block's -0.3
+        EXPECT_EQ(strip, top.closed[k][1]) << k;          // z0: the notch's edge for the strip, the block's for an arm
+        EXPECT_FALSE(top.closed[k][3]) << k;              // z1: the block's own edge
+    }
+    // A point on the line where an arm meets the strip is strictly inside the strip (split into disjoint strips along
+    // that line, it was strictly inside neither).
+    const double seam = 1 - f32(.6) / 2;
+    EXPECT_TRUE(overlaps(top, {seam, 1., seam, 1.}));
+    EXPECT_FALSE(overlaps(top, {1.5, .5, 1.5, .5}));  // inside the notch
+}
+
+// A cover edge another block hides is closed and a member's own edge open: floor A x 0-1, floor B x 1-2, wall W on B.
+TEST(FaceTableTests, HiddenCoverEdgesAreClosedAndOwnEdgesOpen) {
+    const SceneGeometry geometry(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1], [1, 1, 0, 2, 3, 1]]"), {"A", "B", "W"});
+    const double edge = 1 - f32(.6) / 2;  // W's expanded X- plane
+    // W's X- face starts at height 1, where A hides it: feet at 1 meet it, feet at 3 (its own top) do not.
+    const Face& wall = geometry.face("W X-");
+    EXPECT_TRUE(overlaps(wall, {1., .5, 1., .5}));
+    EXPECT_FALSE(overlaps(wall, {3., .5, 3., .5}));
+    // A's top ends at W's plane, where W hides it: a point against W stands on it; past B's far edge nothing does.
+    const Face& floor = geometry.face("A");
+    EXPECT_TRUE(overlaps(floor, {edge, .5, edge, .5}));
+    EXPECT_FALSE(overlaps(floor, {-f32(.6) / 2, .5, -f32(.6) / 2, .5}));  // A's own -x edge
+    EXPECT_EQ(0u, cover_rectangle(floor, edge, .5));
 }
 
 TEST(FaceTableTests, FlushNeighboursShareATopAndSidesAreNamedByTheirNormal) {
@@ -90,15 +123,28 @@ TEST(FaceTableTests, FlushNeighboursShareATopAndSidesAreNamedByTheirNormal) {
 // free edge leaves less than that to stand on.
 TEST(FaceTableTests, AFaceTooNarrowToStandInsideIsKeptWithoutRegions) {
     const SceneGeometry geometry = named(json("[[0, 0, 0, 1, 1, 1], [0.00605, 0, -1, 3, 3, 2]]"));
-    const std::vector<const Face*> tops = geometry.faces_of(0, 1, 1);
+    const std::vector<const Face*> tops = faces_of(geometry, 0, 1, 1);
     ASSERT_EQ(1u, tops.size());
     EXPECT_FALSE(tops[0]->cover.empty());
     EXPECT_TRUE(tops[0]->regions.empty());
     for (const Face& f : geometry.contact_faces(1, 1)) EXPECT_NE("b0", f.name);
 }
 
+// A cover's union as disjoint strips, cut as the table cuts its regions (canonical_cover).
+Value strips(const Array& cover) {
+    std::vector<NumBox> boxes;
+    for (const Value& r : cover) {
+        const Array& c = items(r);
+        boxes.push_back({num(c[0]), flt(0.0), num(c[1]), num(c[2]), flt(0.0), num(c[3])});
+    }
+    Array out;
+    for (const NumBox& b : canonical_cover(boxes)) out.push_back(array({value(b[0]), value(b[2]), value(b[3]), value(b[5])}));
+    return array(std::move(out));
+}
+
 // The table is contact_options over every solid: its faces with regions are the rows at the solver clearance, and every
-// face's cover is the row at clearance 0; two instances name alike.
+// face's cover (its maximal rectangles) has the union of the row at clearance 0 (disjoint strips); two instances name
+// alike.
 void expect_table_matches_contact_options(const Value& solids, const std::vector<std::string>& ids) {
     const SceneGeometry geometry(solids, ids), again(solids, ids);
     Ids all(items(solids).size());
@@ -121,7 +167,7 @@ void expect_table_matches_contact_options(const Value& solids, const std::vector
             for (std::size_t k = 0; k < faces.size(); ++k) {
                 const Array& row = items(items(exact)[k]);
                 EXPECT_EQ(as_text(row[0]), faces[k].id);
-                EXPECT_TRUE(json_eq(row[3], array(faces[k].cover)));
+                EXPECT_TRUE(json_eq(row[3], strips(faces[k].cover)));
                 EXPECT_EQ(faces[k].name, again.faces(axis, sign)[k].name);
             }
         }

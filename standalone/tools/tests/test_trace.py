@@ -158,7 +158,7 @@ class TraceTests(unittest.TestCase):
                         **(dict(repairState=repair) if repair else {}))
         repair = dict(completed=[dict(branch='[[], [], []]', status='feasible', validationStatus='accepted', problemHashes=['h1'])],
                       attemptLog=[dict(status='feasible', problemHash='h1')])
-        grind = (dict(case='grind', input=7, boxes=[lid]),)
+        grind = (dict(case='grind', input=7, face='b3 under'),)
         outside = (dict(mode='X', t1=7, cmp='LE', rhs=-.3, name='grind:outside'),)
         ground = [land(0, low), land(1, low), land(2, low), land(5, high), land(6, high)]
         nodes = dict(a=node('root', 'feasible', 6, {3}, ground[:4], repair=repair),
@@ -235,18 +235,19 @@ class TraceTests(unittest.TestCase):
             return dict(name=name, t1=t, mode=mode, cmp=cmp, rhs=0.)
         def text(cases, rows, events=()):
             return steps(dict(jump=[False]*4, caseEvents=cases, positionConstraints=rows, contactEvents=list(events)), 0, names)
-        blip = dict(case='blip', input=2, boxes=[higher], lowerBoxes=[lower])
+        blip = dict(case='blip', input=2, face='b13b', lowerFace='b13a')
         self.assertEqual(text([blip], [row('blip:wall_avoid', 2, 'Z', 'LE')]),
                          'lands on B13A and blips onto B13B t2 from its Z- side')
-        # A wall hit names the face it meets: moving +Z meets the Z- face.
+        # A wall hit names the face it meets: moving +Z meets the Z- face (a ladder event's boxes name the block).
         hit = dict(offset=1, axis='Z', direction=1, boxes=[higher], role='contact')
         self.assertEqual(text([], [], [hit]), "hits B13B's Z- face t1")
-        slab = dict(case='slab_boost', input=1, boxes=[higher])
+        self.assertEqual(text([], [], [dict(hit, face='b13b Z-')]), 'hits B13B Z- t1')
+        slab = dict(case='slab_boost', input=1, face='b13b')
         self.assertEqual(text([slab], [row('case:outside', 1, 'X', 'GE')]), 'slab boost onto B13B t1 from its X+ side')
         self.assertEqual(text([slab], [row('case:outside', 1, 'X', 'GE'), row('ceiling_clear:b10+b9a', 1, 'X', 'GE')]),
                          'slab boost onto B13B t1 from its X+ side, keeping to the X+ side of ceiling B10+B9A')
         # A corner case passes the corner (X side before it, Z side after) and ends beside the block.
-        corner = dict(case='corner_blip_up', input=2, boxes=[higher], lowerBoxes=[low])
+        corner = dict(case='corner_blip_up', input=2, face='b13b', lowerFace='b12')
         self.assertEqual(text([corner], [row('case:outside', 2, 'X', 'LE'), row('case:outside', 3, 'Z', 'LE'),
                                          row('case:cross_x', 3, 'X', 'GE')]),
                          "lands on B12 and corner blips up past B13B's X-Z- corner t2")

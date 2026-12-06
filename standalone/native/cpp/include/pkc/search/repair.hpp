@@ -12,9 +12,10 @@
 
 namespace pkc {
 
-// The candidate's geometry check on the scene, with the compiler's check_scene from `hooks`.
-Value check_geometry(const Value& geometry, const Object& plan, const Object& candidate, const Object& vertical,
-                     const SolveHooks& hooks, double seconds);
+// The candidate's geometry check on the scene's face table (`faces`, built from the collision scene `geometry`), with
+// the compiler's check_scene from `hooks`; `modeled`, when not null, lists the only faces the check collides with.
+Value check_geometry(const SceneGeometry& faces, const Value& geometry, const Object& plan, const Object& candidate,
+                     const Object& vertical, const SolveHooks& hooks, double seconds, const Value& modeled);
 
 struct RepairOptions {
     double seconds = 0, candidate_seconds = 0;

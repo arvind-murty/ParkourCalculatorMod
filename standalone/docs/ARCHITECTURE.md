@@ -24,8 +24,9 @@ repeated jumps on the current face are generated.
    history. The interaction gate (`reachability/service`, `gate`) shares program preparation, reach envelopes and
    screens, and the per-scene face table that removes blocks out of one flight's reach before generation.
 3. **Continuous solve and validation.** Coefficients come from tables generated from the Java movement compiler
-   (`coefficients`); the finite-scene and footprint checks are `scene/static_collision` and `scene/geometry`, held
-   to the Java compiler's replies by the movement-compiler fixture ([testing](TESTING.md)). A node solve
+   (`coefficients`); the finite-scene and footprint checks are `scene/static_collision` (on the face table:
+   [collision on faces](design/SCENE_SURFACES.md#collision-on-faces)) and `scene/geometry`, held to the Java
+   compiler's replies by the movement-compiler fixture ([testing](TESTING.md)). A node solve
    (`search/engine`) runs the repair loop (`search/repair`), which chooses concrete contact and avoidance rows
    (`constraints/variants`, `constraints/encounters`) and solves each on the Clarabel disk relaxation
    (`numerics/disk`); an alarmed candidate goes through the post-alarm pipeline (`numerics/post_alarm`) or IPOPT

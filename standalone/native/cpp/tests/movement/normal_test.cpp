@@ -154,7 +154,6 @@ TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContr
         event.movement_case = "normal_step";
         event.input = 0;
         event.plane = add(y, flt(.5));
-        event.boxes = {{whole(0), y, whole(0), whole(1), add(y, flt(.5)), whole(1)}};
         event.anchors = {{"hit", 1}};
         const auto choice = named_choice(context, "stepping", context.state, event, false, {}, {}, std::to_string(index), {});
         ASSERT_TRUE(choice.has_value());
@@ -184,7 +183,6 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     grind.input = 0;
     grind.plane = whole(1);
     grind.clearance = flt(.1);
-    grind.boxes = {{whole(1), flt(2.9), whole(0), whole(2), whole(4), whole(1)}};
     grind.anchors = {{"jump", 1}};
     auto choice = named_choice(context, "ceiling", context.state, grind, true, {}, {}, std::nullopt, {});
     ASSERT_TRUE(choice.has_value());
@@ -562,10 +560,8 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
     const Value scene = prepare_scene(test::fixture("movement/generic-repeat-ceiling.json"));
     Program program = default_program(scene);
     program = select(program, scene, "ceiling", [](const Value& c) {
-        for (const Value& e : items(case_events(c))) {
-            const Value boxes = key(e, "boxes");
-            if (json_equal(key(e, "case"), text("grind")) && json_equal(items(items(boxes).at(0)).at(0), real(.85))) return true;
-        }
+        for (const Value& e : items(case_events(c)))
+            if (json_equal(key(e, "case"), text("grind")) && json_equal(key(e, "face"), text("ceiling under"))) return true;
         return false;
     });
     program = select(program, scene, "stepping", [](const Value& c) {
@@ -579,10 +575,8 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
                    json_equal(get_or_null(fields(c), "terminalSupport"), text("raised"));
         });
     program = select(program, scene, "ceiling", [](const Value& c) {
-        for (const Value& e : items(key(key(c, "profile"), "contactEvents"))) {
-            const Value boxes = key(e, "boxes");
-            if (json_equal(items(items(boxes).at(0)).at(1), real(2.85))) return true;
-        }
+        for (const Value& e : items(key(key(c, "profile"), "contactEvents")))
+            if (json_equal(key(e, "face"), text("second_ceiling under"))) return true;
         return false;
     });
     program = select(program, scene, "normal", [&](const Value& c) {

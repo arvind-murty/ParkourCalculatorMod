@@ -90,7 +90,6 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
     for (const Face& higher : faces) {  // named references, not structured bindings: the lambdas below capture them
         const std::string& name = higher.name;
         if (n(higher.plane) <= n(lower.plane) || !context.feet_allowed(name)) continue;
-        const Array boxes = higher.boxes;
         std::set<std::string> made;
         std::map<std::string, bool> sequenced;
         auto sequence_allowed = [&](const Object& event, const Array& rows, std::optional<std::string> support) {
@@ -109,8 +108,8 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
         };
         auto event_of = [&](const std::string& c, const Value& plane) {
             return Object{{"case", text(c)}, {"input", integer_value(landing)}, {"plane", plane},
-                          {"lowerHeight", lower.plane}, {"higherHeight", higher.plane}, {"boxes", array(boxes)},
-                          {"lowerBoxes", array(lower.boxes)}, {"face", text(name)}, {"lowerFace", text(lower.name)},
+                          {"lowerHeight", lower.plane}, {"higherHeight", higher.plane}, {"face", text(name)},
+                          {"lowerFace", text(lower.name)},
                           {"anchors", object({{"landing", integer_value(landing)}, {"hit", integer_value(landing + 1)}})}};
         };
         const Array bounding = items(bounding_region(higher.regions));
@@ -254,7 +253,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                     if (!fresh(made, {text(c), array(rows)})) continue;
                                     const Object event{
                                         {"case", text(c)}, {"input", integer_value(0)}, {"plane", face.plane},
-                                        {"boxes", array(face.boxes)}, {"face", text(name)},
+                                        {"face", text(name)},
                                         {"anchors", object({{jumping ? "beforeJump" : "beforeStep", integer_value(0)},
                                                             {jumping ? "jump" : "hit", integer_value(1)}})}};
                                     if (auto choice = named(context, "stepping", event, jumping, rows, {},
@@ -286,7 +285,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                 if (!fresh(made, {text("corner_jump_cancel"), array(rows)})) continue;
                                 const Object event{{"case", text("corner_jump_cancel")}, {"input", integer_value(0)},
                                                    {"plane", value(context.state.position)}, {"higherHeight", face.plane},
-                                                   {"boxes", array(face.boxes)}, {"face", text(name)},
+                                                   {"face", text(name)},
                                                    {"anchors", object({{"beforeJump", integer_value(0)}, {"jump", integer_value(1)}})}};
                                 if (auto choice = named(context, "stepping", event, true, rows, {}, std::nullopt, {}))
                                     found.push_back({std::move(*choice), std::nullopt, std::nullopt, kNull});
@@ -385,8 +384,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
                     const Value row = outside_row(edge, 0, "grind:outside");
                     if (!sides.insert({edge.axis, edge.sign, n(at(fields(row), "rhs"))}).second) continue;
                     const Object event{{"case", text("grind")}, {"input", integer_value(0)}, {"plane", value(feet)},
-                                       {"clearance", value(clearance)}, {"boxes", array(option->boxes)},
-                                       {"face", text(owner)},
+                                       {"clearance", value(clearance)}, {"face", text(owner)},
                                        {"anchors", object({{"beforeJump", integer_value(0)}, {"jump", integer_value(1)}})}};
                     if (auto choice = named(context, "ceiling", event, true, concat({row}, under), {}, std::nullopt, regions))
                         out.push_back(std::move(*choice));

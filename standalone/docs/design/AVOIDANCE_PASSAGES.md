@@ -226,10 +226,10 @@ checks, contact regions and walk-off choices are enumerated up front but faces a
 not; a finalization re-solve has no generator and its root is its fixed branch. A
 first solve therefore runs without avoidance rows.
 
-When an accepted point's scene replay clips a block, the scene check reports the
-clip's direction and where the clipped move stopped; the hit face is the clipped
-solid's face toward the player (the clip's axis, against its direction) whose cover
-holds that point, and a clip on no face fails loudly. The stretch is the one whose
+When an accepted point's scene replay meets a face, the scene check reports that
+face (the hit face), the clip's direction, where the clipped move stopped and the
+lowest cover rectangle holding that point
+([collision on faces](SCENE_SURFACES.md#collision-on-faces)). The stretch is the one whose
 encounter sweeps the colliding movement (its movements run from its begin to one
 before its end), so a movement into a landing belongs to the stretch before the
 landing, whose rows reach the landing state. The hit (`Obstacle`) is its stretch

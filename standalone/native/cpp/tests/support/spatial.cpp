@@ -1,5 +1,6 @@
 #include "support/spatial.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -49,6 +50,13 @@ std::vector<std::size_t> locate(const Value& d, const std::array<double, 3>& poi
     const std::vector<Cell> all = cells(d);
     for (std::size_t i = 0; i < all.size(); ++i)
         if (contains_point(all[i].bounds, point)) out.push_back(i);
+    return out;
+}
+
+std::vector<const Face*> faces_of(const SceneGeometry& geometry, std::int64_t solid, int axis, std::int64_t sign) {
+    std::vector<const Face*> out;
+    for (const Face& f : geometry.faces(axis, sign))
+        if (std::binary_search(f.members.begin(), f.members.end(), solid)) out.push_back(&f);
     return out;
 }
 

@@ -172,12 +172,13 @@ Value required_proof(const GateAnalysis& analysis, const Program& program, const
         return object(std::move(out));
     };
     for (const auto& event : program.profile.contact_events) {
-        if (!event.boxes) continue;
-        Value proof = check(event.face, *event.boxes, event.offset);
+        if (!event.boxes && !(event.face && geometry.find_face(*event.face))) continue;
+        Value proof = check(event.face, event.boxes.value_or(std::vector<Box>{}), event.offset);
         if (!is_null(proof)) return proof;
     }
     for (const auto& event : program.profile.case_events) {
-        Value proof = check(event.face, event.boxes, event.input);
+        if (!(event.face && geometry.find_face(*event.face))) continue;
+        Value proof = check(event.face, {}, event.input);
         if (!is_null(proof)) return proof;
     }
     return kNull;

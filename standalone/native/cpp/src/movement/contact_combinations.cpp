@@ -62,11 +62,16 @@ Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64
         const Object& previous = entry.merged ? *entry.merged : fields(entry.first);
         bool conflict = false;
         for (const char* k : kKeys) conflict |= !json_equal(get_or_null(previous, k), get_or_null(contact, k));
-        if (!scene) conflict |= !json_equal(get_or_null(previous, "face"), get_or_null(contact, "face"));
+        // Scene contacts on one face merge; a ladder ceiling event's names none and merges with any.
+        const Value &face = get_or_null(previous, "face"), &other = get_or_null(contact, "face");
+        if (!scene || (!is_null(face) && !is_null(other))) conflict |= !json_equal(face, other);
         if (conflict) fail("Conflicting contacts on one input axis");
         if (scene) {
+            const bool adopt = is_null(face) && !is_null(other);
             if (!entry.merged) entry.merged = fields(entry.first);
-            for (const char* field : {"boxes", "regions"}) {
+            if (adopt) put(*entry.merged, "face", other);
+            for (const char* field : {"boxes", "regions"}) {  // boxes: ladder geometry's contacts only
+                if (!get(*entry.merged, field) && !get(contact, field)) continue;
                 Array union_values = items(get_or_insert(*entry.merged, field, array({})));
                 if (const Value* extra = get(contact, field))
                     for (const auto& v : items(*extra))
@@ -106,10 +111,14 @@ void validate_contact_events(Object& route) {
             put(event, "boxes", array({held}));
             put(event, "regions", array({expanded_face(items(held), axis, flt(kSolverMargin))}));
         }
+        // A contact names its face; ladder geometry (no face table) and legacy inputs carry their collision boxes.
         const Value* boxes = get(event, "boxes");
-        if (!boxes || !is_list(*boxes) || items(*boxes).empty()) fail("A contact needs its actual finite collision boxes");
+        const Value* face = get(event, "face");
+        if ((!face || !std::holds_alternative<std::string>(face->data)) &&
+            (!boxes || !is_list(*boxes) || items(*boxes).empty()))
+            fail("A contact needs its face or its actual finite collision boxes");
         double width = axis == 1 ? kBodyHeight : kHalfWidth;
-        for (const auto& box_value : items(*boxes)) {
+        for (const auto& box_value : boxes ? items(*boxes) : Array{}) {
             if (!is_list(box_value) || items(box_value).size() != 6) fail("A contact needs an actual finite collision box");
             const Array& box = items(box_value);
             std::array<Num, 6> b;
@@ -217,7 +226,9 @@ CompiledContacts compile_contact_events(const Object& route) {
         bool step = as_text(at(event, "role")) == "step";
         Object scene = {{"state", integer_value(tick + 1)}, {"axis", integer_value(axis)},
                         {"plane", at(event, "plane")},      {"direction", at(event, "direction")},
-                        {"boxes", at(event, "boxes")},      {"regions", at(event, "regions")}};
+                        {"regions", at(event, "regions")}};
+        if (const Value* face = get(event, "face")) scene.emplace_back("face", *face);
+        if (const Value* boxes = get(event, "boxes")) scene.emplace_back("boxes", *boxes);  // ladder geometry
         if (step) scene.emplace_back("step", boolean(true));
         out.scene.push_back(object(std::move(scene)));
         if (axis == 1) {

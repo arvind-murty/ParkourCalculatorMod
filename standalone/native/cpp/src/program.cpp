@@ -95,8 +95,6 @@ void describe(R& e, V& v, CaseEvent*) {
     v.req("input", e.input);
     v.req("plane", e.plane);
     v.req("anchors", e.anchors);
-    v.req("boxes", e.boxes);
-    v.opt("lowerBoxes", e.lower_boxes);
     v.opt("face", e.face);
     v.opt("lowerFace", e.lower_face);
     v.opt("clearance", e.clearance);

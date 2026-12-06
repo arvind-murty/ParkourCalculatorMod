@@ -61,7 +61,7 @@ struct ContactEvent {  // profile.contactEvents
     std::optional<std::int64_t> state, solid_index;  // state: ladder-ceiling contacts
     std::optional<Num> plane;
     std::optional<Box> box;
-    std::optional<std::vector<Box>> boxes;
+    std::optional<std::vector<Box>> boxes;  // ladder geometry only (it has no face table)
     std::optional<std::vector<Region>> regions;
     // block_id, solid_index: ladder and wall-hit events only
     std::optional<std::string> role, block_id, effect, owner_region, owner_type, successor_type;
@@ -74,8 +74,6 @@ struct CaseEvent {  // profile.caseEvents
     std::int64_t input = 0;
     Num plane;
     Anchors anchors;
-    std::vector<Box> boxes;
-    std::optional<std::vector<Box>> lower_boxes;  // the lower face's boxes
     std::optional<Num> clearance, lower_height, higher_height;
     std::optional<std::string> face, lower_face;  // the face table's names of the case's face and its lower face
 };

@@ -151,12 +151,8 @@ Value contact_variants(const Array& solids, std::int64_t horizon, const Array& s
     const std::vector<Face> options = ceiling_options(solids);
     Array predictions;
     for (const Value& s : schedules)
-        for (const Face& option : options) {
-            if (stops.box_allowed && std::none_of(option.boxes.begin(), option.boxes.end(),
-                                                  [&](const Value& box) { return stops.box_allowed(items(box)); }))
-                continue;
-            for (const Value& p : predict_ceiling_sequences(fields(s), option, start, end)) predictions.push_back(p);
-        }
+        for (const Face& option : options)
+            for (const Value& p : predict_ceiling_sequences(solids, fields(s), option, start, end)) predictions.push_back(p);
     Array opportunities;
     for (const Value& e : contact_opportunities(solids, horizon, std::nullopt, false, true)) {
         const std::int64_t offset = as_int(at(fields(e), "offset"));
@@ -165,15 +161,6 @@ Value contact_variants(const Array& solids, std::int64_t horizon, const Array& s
     for (const Value& e : ceiling_opportunities(solids, horizon)) {
         const std::int64_t offset = as_int(at(fields(e), "offset"));
         if (start <= offset && offset < end) opportunities.push_back(e);
-    }
-    if (stops.box_allowed) {
-        Array allowed;
-        for (const Value& e : opportunities) {
-            const Array& boxes = items(at(fields(e), "boxes"));
-            if (std::any_of(boxes.begin(), boxes.end(), [&](const Value& box) { return stops.box_allowed(items(box)); }))
-                allowed.push_back(e);
-        }
-        opportunities = std::move(allowed);
     }
     std::vector<std::pair<double, Value>> ranked;
     for (const Value& e : opportunities) {

@@ -22,7 +22,10 @@ std::chrono::steady_clock::time_point deadline_after(double seconds);
 void check_budget(std::chrono::steady_clock::time_point deadline);  // throws Timeout once past the deadline
 Value coefficient_request(const Value& route, const Value& plan);
 Value compile(const Value& route, const Value& plan, double seconds);  // the coefficients, within `seconds`
-// The scene check of replayed positions, within `seconds`.
+// A collision scene's face table with each solid named "s<index>" (scenes without blocks: the replay tests and ladder
+// evidence, whose contacts name no face of a table).
+SceneGeometry face_table(const Value& scene);
+// The scene check of replayed positions on face_table(scene), within `seconds`.
 Value scene_check(const Value& scene, const Value& positions, const Value& movement, const Value& ground, double seconds,
                   const Value& contacts = kNull);
 // find_route's services, each reply within its budget, with the solve on the IPOPT worker.

@@ -199,8 +199,8 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
                           {"y", key(candidate, "y")},
                           {"vy", key(candidate, "vy")},
                           {"onGround", key(candidate, "onGround")}};
-    EXPECT_FALSE(is_truthy(key(check_geometry(key(scene, "collisionScene"), fields(missing), fields(candidate), vertical,
-                                              compiler, 5),
+    EXPECT_FALSE(is_truthy(key(check_geometry(scene_geometry(scene), key(scene, "collisionScene"), fields(missing),
+                                              fields(candidate), vertical, compiler, 5, kNull),
                                "feasible")));
 }
 
@@ -265,9 +265,7 @@ TEST(OpenCeilingTests, TouchingCoplanarCeilingsAreOneChoiceWithBothMembers) {
     const Value profile = to_value(found[0].profile);
     const Array& events = items(key(profile, "contactEvents"));
     ASSERT_EQ(1u, events.size());
-    EXPECT_TRUE(json_eq(array({boxes, integer_value(1)}),
-                      array({key(events[0], "boxes"),
-                             integer_value(static_cast<std::int64_t>(items(key(events[0], "regions")).size()))})));
+    EXPECT_EQ(1u, items(key(events[0], "regions")).size());
     EXPECT_TRUE(json_eq(text("c0+c1 under"), key(events[0], "face")));
 }
 
@@ -279,9 +277,8 @@ TEST(OpenCeilingTests, LShapedCeilingIsARegionItemOnlyInsideTheWalk) {
     const Array& events = items(key(walk, "contactEvents"));
     ASSERT_EQ(1u, events.size());
     const Value& event = events[0];
-    EXPECT_TRUE(json_eq(array({array({ceiling}), integer_value(2)}),
-                      array({key(event, "boxes"),
-                             integer_value(static_cast<std::int64_t>(items(key(event, "regions")).size()))})));
+    EXPECT_TRUE(json_eq(array({text("c0 under"), integer_value(2)}),
+                      array({key(event, "face"), integer_value(static_cast<std::int64_t>(items(key(event, "regions")).size()))})));
     const Array& entries = items(key(walk, "regionChoices"));
     ASSERT_EQ(1u, entries.size());
     const Value& entry = entries[0];

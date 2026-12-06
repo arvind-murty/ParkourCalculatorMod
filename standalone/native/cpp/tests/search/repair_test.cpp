@@ -160,8 +160,8 @@ struct Sourced {
     bool climb_families = false, confirm = false;
     Value geometry, resume_state;
     Value vertical = pkc::vertical();  // the patched validate_vertical_schedule's answer
-    std::function<Value(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                        double seconds, const Value& contacts, const Object& contract)>
+    std::function<Value(const SceneGeometry& faces, const Value& geometry, const Value& positions, const Value& movement,
+                        const Value& ground, double seconds, const Value& contacts, const Object& contract)>
         check_scene;  // the patched check_geometry's answer
     std::function<Value(const Value& route, const Value& plan, double seconds)> compile;
 };
@@ -376,11 +376,12 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
     Sourced o;
     o.geometry = json(R"({"solids": [[1.5, 0.0, 0.0, 2.5, 3.0, 1.0]]})");
     o.vertical = checked_vertical();
-    o.check_scene = [&](const Value&, const Value&, const Value&, const Value&, double, const Value&, const Object&) {
+    o.check_scene = [&](const SceneGeometry&, const Value&, const Value&, const Value&, const Value&, double, const Value&,
+                        const Object&) {
         // The clipped move stops on the wall's X- face (x = 1.2 in player space).
-        return object({{"feasible", boolean(!items(requests.back()).empty())}, {"solidIndex", integer_value(0)},
-                       {"tick", integer_value(0)}, {"reason", text("unselected_collision")}, {"axis", integer_value(0)},
-                       {"direction", integer_value(1)}, {"position", json("[1.2, 1.0, 0.5]")}});
+        return object({{"feasible", boolean(!items(requests.back()).empty())}, {"face", text("w0 X-")},
+                       {"rectangle", integer_value(0)}, {"tick", integer_value(0)}, {"reason", text("unselected_collision")},
+                       {"axis", integer_value(0)}, {"direction", integer_value(1)}, {"position", json("[1.2, 1.0, 0.5]")}});
     };
     o.compile = [](const Value&, const Value&, double) { return json(R"({"magnitude": [1.0, 1.0], "friction": [0.9, 0.9]})"); };
     const Value first = invoke_source(o, nullptr, solve);
@@ -450,13 +451,18 @@ Tree tree(ConstraintVariants* root, const std::function<std::optional<double>(co
     o.geometry = root->inputs().geometry;
     o.vertical = checked_vertical();
     std::vector<Value>& requests = out.requests;
-    o.check_scene = [&requests, &clipped, &before](const Value& geometry, const Value&, const Value&, const Value&, double,
-                                          const Value&, const Object&) {
+    o.check_scene = [&requests, &clipped, &before](const SceneGeometry& faces, const Value&, const Value&, const Value&,
+                                                   const Value&, double, const Value&, const Object&) {
         // A resumed tree first re-checks the result its saved state holds, solved by the earlier run's last request.
         const std::optional<Clip> hit = clipped(requests.empty() ? before.back() : requests.back());
         if (!hit) return object({{"feasible", boolean(true)}});
-        const Value& box = items(key(geometry, "solids")).at(static_cast<std::size_t>(hit->wall));
-        const Value clip = object({{"box", box}, {"axis", integer_value(hit->axis)},
+        // The wall's face toward the move (walls are apart: each side is its own face) and the rectangle holding the stop.
+        const Face& face = faces.face("w" + std::to_string(hit->wall) + " " + std::string(1, "XYZ"[hit->axis]) +
+                                      (hit->direction > 0 ? "-" : "+"));
+        const int u = hit->axis == 0 ? 1 : 0, v = hit->axis == 2 ? 1 : 2;
+        const Value clip = object({{"face", text(face.name)},
+                                   {"rectangle", integer_value(static_cast<std::int64_t>(cover_rectangle(face, hit->at[u], hit->at[v])))},
+                                   {"axis", integer_value(hit->axis)},
                                    {"direction", integer_value(hit->direction)},
                                    {"position", array({real(hit->at[0]), real(hit->at[1]), real(hit->at[2])})}});
         return object({{"feasible", boolean(false)}, {"clips", array({clip})}, {"tick", integer_value(hit->tick)},

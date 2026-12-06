@@ -28,13 +28,14 @@ struct Face {
     std::int64_t sign = 0;              // the outward normal's sign along `axis`
     Value plane;                        // the expanded boxes' plane, keeping its integer or real kind
     std::vector<std::int64_t> members;  // sorted solid indices
-    Array boxes;                        // the members' collision solids, for exact collision only
-    Array cover;                        // tangent rectangles [u0, v0, u1, v1]: the clipped component, player space
-    Array regions;                      // cover less kSolverMargin on horizontal tangent axes; empty for a face too
-                                        // narrow to stand inside
-    // A side face's cover rectangles: whether each one's [lower, upper] height edge is closed. Closed where another
-    // block hides the face beyond the edge (feet exactly there are at its height), open at a member's own bottom or top.
-    std::vector<std::array<bool, 2>> closed;
+    // Tangent rectangles [u0, v0, u1, v1]: the clipped component's maximal rectangles, player space. They may overlap;
+    // a point strictly inside the face is strictly inside one of them.
+    Array cover;
+    Array regions;                      // cover less kSolverMargin on horizontal tangent axes, as disjoint strips (the
+                                        // placement options); empty for a face too narrow to stand inside
+    // Each cover rectangle's [u0, v0, u1, v1] edge: closed where another block hides the face beyond the edge (a point
+    // exactly there touches the face: feet on b5 at the height of b6 above it), open at a member's own edge.
+    std::vector<std::array<bool, 4>> closed;
 };
 
 // Lines and lengths closer than this are one: the face table's touching gap (half the narrowest free gap it keeps).
@@ -63,6 +64,14 @@ std::array<double, 4> side_extent(const Face& side, std::size_t rectangle);
 // height below a top's plane up to it, from an underside's plane up a player's height.
 NumBox contact_region(const Face& face, std::size_t rectangle);
 
+// Whether a region [u0, v0, u1, v1] on the face's tangent axes (degenerate on an axis for a point) touches the face:
+// on each axis it overlaps a cover rectangle's open interval or meets one of its closed edges. With every edge open
+// this is Minecraft's strict box overlap.
+bool overlaps(const Face& face, const std::array<double, 4>& region);
+// The lowest index of the cover rectangles whose closed rectangle holds (u, v) on the face's tangent axes; fails if
+// none does.
+std::size_t cover_rectangle(const Face& face, double u, double v);
+
 // face_sides(face, cover): the free sides around `cover` (some of the face's cover rectangles) as
 // [[bounds [[axis, direction, plane], ...], region], ...], each region [x0, z0, x1, z1] (infinite where unbounded). A
 // side face has its own side (beyond its plane), a side past each end of the cover along its horizontal tangent and one
@@ -81,7 +90,6 @@ public:
     const Face& face(const std::string& name) const;     // fails on an unknown name
     const Face* find_face(const std::string& name) const;  // nullptr for an unknown name
     const Face* face_by_id(const std::string& id) const;
-    std::vector<const Face*> faces_of(std::int64_t solid, int axis, std::int64_t sign) const;
     // The top face holding a block's top. Anchors, the start and the goal are declared as blocks and are assumed to
     // sit on different faces, each face possibly merged but never split; same-face anchors may be supported later.
     const Face& block_top(const std::string& block) const;
@@ -106,8 +114,8 @@ private:
     void build_faces();
 
     std::vector<NumBox> boxes_;
-    Array solids_;
-    std::vector<std::string> block_ids_;              // empty without a face table
+    std::vector<std::string> block_ids_;
+    bool table_ = false;  // built with block ids (a scene of no solids has an empty table)
     std::array<std::vector<Face>, 6> faces_, contact_faces_;  // by direction: 2 * axis + (sign > 0)
     std::map<std::string, std::pair<std::size_t, std::size_t>> by_name_, by_id_;  // (direction, index)
 };

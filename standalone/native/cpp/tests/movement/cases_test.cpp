@@ -201,11 +201,13 @@ std::vector<Side> sides(const Value& solids, const std::string& kind, const std:
     c.forward = forward;
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
+    const SceneGeometry geometry = scene_geometry(scene);
     for (const MovementChoice& choice : generate_choices("stepping", c)) {
         const Value profile = to_value(choice.profile);
         const Array& events = items(key(profile, "caseEvents"));
         if (events.size() != 1) throw std::invalid_argument("expected one case event");
-        if (!contains(items(key(events[0], "boxes")), items(solids).at(1))) continue;
+        const std::vector<std::int64_t>& members = geometry.face(as_text(key(events[0], "face"))).members;
+        if (!std::binary_search(members.begin(), members.end(), 1)) continue;  // the target block's face
         Side rows;
         for (const Value& r : items(key(profile, "positionConstraints"))) {
             const std::string& name = as_text(key(r, "name"));
@@ -444,7 +446,9 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
 
 using test::worker;
 using test::coefficient_request;
+using test::face_table;
 using test::route_compiler;
+using test::solid_blocks;
 
 // The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's
 // floor checks.
@@ -507,8 +511,9 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
         for (const Value& c : items(at(missing, "sceneContacts")))
             if (!is_truthy(get_or_null(fields(c), "movementCase"))) kept.push_back(c);
         put(missing, "sceneContacts", array(kept));
-        EXPECT_FALSE(is_truthy(
-            key(check_geometry(key(scene, "collisionScene"), missing, fields(candidate), vertical, compiler, 3), "feasible")));
+        EXPECT_FALSE(is_truthy(key(check_geometry(scene_geometry(scene), key(scene, "collisionScene"), missing,
+                                                  fields(candidate), vertical, compiler, 3, kNull),
+                                   "feasible")));
         const std::string kind = as_text(key(data, "case"));
         if (kind == "grind" || kind == "corner_jump_cancel") {
             bool collided = false;
@@ -539,9 +544,12 @@ TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCan
         Array contacts;
         for (const Value& c : items(at(plan, "sceneContacts"))) {
             Object contact = fields(c);
-            Array boxes;
-            for (const Value& box : items(at(contact, "boxes"))) boxes.push_back(swap_box(box));
-            put(contact, "boxes", array(boxes));
+            if (const Value* face = get(contact, "face")) {  // a side's name ends " X±" or " Z±"
+                std::string name = as_text(*face);
+                const std::size_t side = name.find_last_of("XZ");
+                if (side != std::string::npos && side > 0 && name[side - 1] == ' ') name[side] = name[side] == 'X' ? 'Z' : 'X';
+                put(contact, "face", text(name));
+            }
             const std::int64_t axis = as_int(at(contact, "axis"));
             if (axis == 0 || axis == 2) put(contact, "axis", integer_value(2 - axis));
             contacts.push_back(object(contact));
@@ -552,7 +560,13 @@ TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCan
         for (const Value& box : items(at(geometry, "solids"))) solids.push_back(swap_box(box));
         put(geometry, "solids", array(solids));
         put(geometry, "bounds", swap_box(at(geometry, "bounds")));
-        EXPECT_FALSE(is_truthy(key(check_geometry(object(geometry), plan, candidate, vertical_of(best), compiler, 3), "feasible")));
+        std::vector<std::string> ids;
+        const Value blocks = solid_blocks(scene);
+        for (const Value& id : items(blocks)) ids.push_back(as_text(id));
+        const SceneGeometry swapped(array(solids), ids);
+        EXPECT_FALSE(is_truthy(key(check_geometry(swapped, object(geometry), plan, candidate, vertical_of(best), compiler, 3,
+                                                  kNull),
+                                   "feasible")));
     }
 }
 
@@ -699,18 +713,20 @@ TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
     // jump cancel stays blocked at the X face; beside the ceiling both work.
     const Value under = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                  "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]})");
-    const StaticScene scene(&under);
+    const SceneGeometry under_faces = face_table(under);
+    const StaticScene scene(under_faces, &under, nullptr);
     for (const auto& [z, top] : {std::pair{.5, false}, std::pair{1.5, true}}) {
-        const Motion move = scene.move(scene.start_box({1.6, 1., z}), {.3, .42, 0.}, true, false);
+        const Motion move = scene.move(scene.start({1.6, 1., z}), {.3, .42, 0.}, true, false);
         EXPECT_EQ(top, move.position[1] == 1.5) << z;
     }
     const Value corner_spec = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                        "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 1], [1, 3, 0, 2, 4, 2]]})");
     const Value cleared_spec = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                         "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 1], [1, 3.3, 0, 2, 4, 2]]})");
-    const StaticScene corner_scene(&corner_spec), cleared(&cleared_spec);
+    const SceneGeometry corner_faces = face_table(corner_spec), cleared_faces = face_table(cleared_spec);
+    const StaticScene corner_scene(corner_faces, &corner_spec, nullptr), cleared(cleared_faces, &cleared_spec, nullptr);
     for (const auto& [s, cancelled] : {std::pair{&corner_scene, false}, std::pair{&cleared, true}}) {
-        const Motion move = s->move(s->start_box({1.6, 1., 1.1}), {.3, .42, .25}, true, false);
+        const Motion move = s->move(s->start({1.6, 1., 1.1}), {.3, .42, .25}, true, false);
         EXPECT_EQ((std::pair{cancelled, cancelled}), (std::pair{move.stepped, move.position[1] == 1.}));
     }
 }
@@ -772,28 +788,11 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
         GenerationContext c = context(program, gate);
         c.max_inputs = 20;
         if (reject) c.feet_allowed_fn = [block](const std::string& n) { return n != block; };
-        std::optional<Box> solid;
-        for (const Value& b : items(key(scene, "blocks")))
-            if (as_text(key(b, "id")) == block) {
-                const Value solids = key(key(scene, "collisionScene"), "solids");
-                const Array& s = items(items(solids).at(static_cast<std::size_t>(as_int(key(b, "solidIndex")))));
-                solid.emplace();
-                for (std::size_t i = 0; i < 6; ++i) (*solid)[i] = num(s.at(i));
-                break;
-            }
-        if (!solid) throw std::runtime_error("no block " + block);
-        auto same = [&](const Box& box) {
-            for (std::size_t i = 0; i < 6; ++i)
-                if (box[i].value != (*solid)[i].value) return false;
-            return true;
-        };
+        const std::string top = gate.geometry().block_top(block).name;
         std::set<std::string> touched;
         for (const MovementChoice& choice : generate_choices("stepping", c))
-            for (const CaseEvent& event : choice.profile.case_events) {
-                std::vector<Box> boxes = event.boxes;
-                if (event.lower_boxes) boxes.insert(boxes.end(), event.lower_boxes->begin(), event.lower_boxes->end());
-                if (std::any_of(boxes.begin(), boxes.end(), same)) touched.insert(event.movement_case);
-            }
+            for (const CaseEvent& event : choice.profile.case_events)
+                if (event.face == top || event.lower_face == top) touched.insert(event.movement_case);
         return std::make_pair(touched, owners);
     };
     const std::vector<std::tuple<std::string, std::string, std::set<std::string>>> rows{

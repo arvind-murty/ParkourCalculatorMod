@@ -41,10 +41,18 @@ Value compile(const Value& route, const Value& plan, double seconds) {
     return result;
 }
 
+SceneGeometry face_table(const Value& scene) {
+    const Value& solids = key(scene, "solids");
+    std::vector<std::string> ids;
+    for (std::size_t i = 0; i < items(solids).size(); ++i) ids.push_back("s" + std::to_string(i));
+    return SceneGeometry(solids, std::move(ids));
+}
+
 Value scene_check(const Value& scene, const Value& positions, const Value& movement, const Value& ground, double seconds,
                   const Value& contacts) {
     const auto deadline = deadline_after(seconds);
-    const Value result = check_scene(object({{"action", text("sceneCheck")}, {"scene", scene}, {"positions", positions},
+    const Value result = check_scene(face_table(scene),
+                                     object({{"action", text("sceneCheck")}, {"scene", scene}, {"positions", positions},
                                              {"movement", movement}, {"expectedGround", ground},
                                              {"contacts", is_truthy(contacts) ? contacts : array({})}}),
                                      seconds);
@@ -67,16 +75,18 @@ SolveHooks route_compiler() {
     h.derive_footprints = [within](const Value& route, double seconds) {
         return within(seconds, [&] { return route_footprints(key(route, "blocks"), false); });
     };
-    h.check_scene = [within](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                             double seconds, const Value& contacts, const Object& contract) {
+    h.check_scene = [within](const SceneGeometry& faces, const Value& geometry, const Value& positions,
+                             const Value& movement, const Value& ground, double seconds, const Value& contacts,
+                             const Object& contract) {
         for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
+            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction" &&
+                name != "modeledFaces")
                 throw std::invalid_argument("Unsupported scene contract");
         Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
                        {"movement", movement},         {"expectedGround", ground},
                        {"contacts", is_truthy(contacts) ? contacts : array({})}};
         for (const auto& [name, v] : contract) put(message, name, v);
-        return within(seconds, [&] { return check_scene(object(message), seconds); });
+        return within(seconds, [&] { return check_scene(faces, object(message), seconds); });
     };
     h.solve = [](const Value& problem, double seconds, bool stop_on_feasible,
                  const std::function<void(const Value&)>& on_incumbent) {
@@ -87,16 +97,17 @@ SolveHooks route_compiler() {
 
 SolveHooks compiler() {
     SolveHooks h;
-    h.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                       double seconds, const Value& contacts, const Object& contract) {
+    h.check_scene = [](const SceneGeometry& faces, const Value& geometry, const Value& positions, const Value& movement,
+                       const Value& ground, double seconds, const Value& contacts, const Object& contract) {
         for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
+            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction" &&
+                name != "modeledFaces")
                 throw std::invalid_argument("Unsupported scene contract");
         Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
                        {"movement", movement},         {"expectedGround", ground},
                        {"contacts", is_null(contacts) ? array({}) : contacts}};
         for (const auto& [name, v] : contract) put(message, name, v);
-        return check_scene(object(message), seconds);
+        return check_scene(faces, object(message), seconds);
     };
     h.compile = [](const Value& route, const Value& plan, double seconds) {
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration_cast<std::chrono::steady_clock::duration>(

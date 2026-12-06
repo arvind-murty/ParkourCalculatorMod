@@ -21,6 +21,13 @@ std::vector<std::int64_t> all_members(const Array& solids) {
     return members;
 }
 
+// A ladder geometry option's collision solids (its events carry them: it has no face table).
+Object member_boxes(const Array& solids, const Face& option) {
+    Array boxes;
+    for (const std::int64_t i : option.members) boxes.push_back(solids.at(static_cast<std::size_t>(i)));
+    return {{"boxes", array(std::move(boxes))}};
+}
+
 std::string solid_names(const Face& option, const std::optional<Array>& block_ids) {
     std::set<std::string> names;
     for (const std::int64_t i : option.members)
@@ -74,10 +81,7 @@ std::vector<Face> solid_contact_options(const Array& solids, int axis, std::int6
         option.sign = sign;
         option.plane = row[1];
         option.regions = items(row[3]);
-        for (const Value& m : items(row[2])) {
-            option.members.push_back(as_int(m));
-            option.boxes.push_back(solids.at(static_cast<std::size_t>(as_int(m))));
-        }
+        for (const Value& m : items(row[2])) option.members.push_back(as_int(m));
         out.push_back(std::move(option));
     }
     return out;
@@ -97,11 +101,12 @@ Array ceiling_opportunities(const Array& solids, std::int64_t horizon) {
     Array out;
     for (std::int64_t tick = 0; tick < horizon; ++tick)
         for (const Face& option : options)
-            out.push_back(contact_event(option, "Y", 1, tick, "ceiling", {{"blockId", text(solid_names(option, std::nullopt))}}));
+            out.push_back(contact_event(option, "Y", 1, tick, "ceiling",
+                                        with(member_boxes(solids, option), "blockId", text(solid_names(option, std::nullopt)))));
     return out;
 }
 
-Array ceiling_sequence(const Object& schedule, const Face& option, std::int64_t start) {
+Array ceiling_sequence(const Array& solids, const Object& schedule, const Face& option, std::int64_t start) {
     const std::int64_t n = as_int(at(schedule, "ticks"));
     const Object& trace = fields(at(schedule, "trace"));
     Object config = fields(at(trace, "vertical"));
@@ -142,7 +147,7 @@ Array ceiling_sequence(const Object& schedule, const Face& option, std::int64_t 
                                            {"direction", integer_value(1)}}));
                 put(config, "contacts", array(contacts));
             }
-            selected.push_back(contact_event(option, "Y", 1, tick, "ceiling"));
+            selected.push_back(contact_event(option, "Y", 1, tick, "ceiling", member_boxes(solids, option)));
         }
         const StepResult step = vertical_step(vertical_rows(contacts), jumps, sneak, threshold, tick, y, vy, on_ladder,
                                               ground, 0);
@@ -245,7 +250,8 @@ Array contact_opportunities(const Array& solids, std::int64_t horizon, const std
     for (std::int64_t tick = 0; tick < horizon; ++tick)
         for (const Directed& face : faces)
             out.push_back(contact_event(face.option, face.axis, face.direction, tick, face.axis == "Y" ? "ceiling" : "contact",
-                                        {{"blockId", text(solid_names(face.option, block_ids))}}));
+                                        with(member_boxes(solids, face.option), "blockId",
+                                             text(solid_names(face.option, block_ids)))));
     return out;
 }
 

@@ -74,7 +74,9 @@ differing path named). A change that alters an expected output updates the fixtu
   `tests/bridge/java_bridge_test.cpp` checks the native counterpart of each message kind: coefficient requests against
   `compile_coefficients`, `sceneCheck` against `check_scene`, `footprints` and `standingFootprints` against
   `route_footprints` (the reply's `geometryModel` is a constant label); an error row requires `std::invalid_argument`
-  with that text.
+  with that text. The scene check runs on the request's face table (solid i named `s<i>`), each recorded contact
+  naming the face its boxes lie on: verdicts, reasons, ticks, mismatch flags and errors match exactly, positions and
+  errors within 1e-9, and each clip's face holds Java's clip box.
 
 Parenthesize a gtest macro argument that holds a top-level comma, such as a braced list:
 `EXPECT_EQ((std::set<std::string>{"a", "b"}), x)`, or hoist it into a named variable. Unparenthesized, the

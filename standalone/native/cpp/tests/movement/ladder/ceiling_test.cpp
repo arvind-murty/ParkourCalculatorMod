@@ -66,11 +66,16 @@ using test::file_sha256;
 using test::replaced;
 using test::flags;
 
-// The ceiling options of `solids` among `members`, and a ceiling contact of an option at a tick.
+// The ceiling options of `solids` among `members`, and a ceiling contact of an option of `solids` at a tick, carrying
+// its members' boxes as ladder geometry's contacts do.
 std::vector<Face> ceiling_options(const Array& solids, const std::vector<std::int64_t>& members) {
     return solid_contact_options(solids, 1, -1, real(kSolverMargin), members);
 }
-Value ceiling_contact(const Face& option, std::int64_t tick) { return contact_event(option, "Y", 1, tick, "ceiling"); }
+Value ceiling_contact(const Array& solids, const Face& option, std::int64_t tick) {
+    Array boxes;
+    for (const std::int64_t m : option.members) boxes.push_back(solids.at(static_cast<std::size_t>(m)));
+    return contact_event(option, "Y", 1, tick, "ceiling", {{"boxes", array(std::move(boxes))}});
+}
 
 // trace_ladder_schedule's arguments, with their defaults.
 struct TraceArgs {
@@ -178,7 +183,7 @@ ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
     const Face option = ceiling_options(items(solids), {2}).at(0);
     Array finite;
     for (const std::int64_t t : beginning ? std::vector<std::int64_t>{0} : std::vector<std::int64_t>{0, 1})
-        finite.push_back(ceiling_contact(option, t));
+        finite.push_back(ceiling_contact(items(solids), option, t));
     Array contacts;
     for (const Value& e : finite)
         contacts.push_back(object({{"state", integer_value(as_int(key(e, "offset")) + 1)}, {"plane", key(e, "plane")},
@@ -258,7 +263,8 @@ TEST(LadderCeilingTests, OwnershipIsIdempotentFiniteAndDoesNotRewriteControlsOrP
 }
 
 TEST(LadderCeilingTests, OnlyClimbingSuccessorsAreAcceptedAndStopsStayInsideClimbing) {
-    const Value contact = ceiling_contact(pkc::ceiling_options(items(json("[[-1, 4, -1, 1, 5, 1]]"))).at(0), 0);
+    const Array roof = items(json("[[-1, 4, -1, 1, 5, 1]]"));
+    const Value contact = ceiling_contact(roof, pkc::ceiling_options(roof).at(0), 0);
     const Value first = json(R"({"type": "ladder_climb", "start": 0, "end": 1, "hitInputs": [], "stopInputs": [0]})");
     const std::vector<std::optional<std::string>> kinds{"normal", "stepping", "ceiling", "ladder_fall", std::nullopt};
     for (const auto& kind : kinds) {
@@ -330,10 +336,11 @@ TEST(LadderCeilingTests, RepeatedPredictionIncludesPrefixesAndRejectsLastClimbIn
         }
         return array(out);
     };
-    const Array sequences = predict_ceiling_sequences(fields(schedule), pkc::ceiling_options({box}).at(0), 0, std::nullopt);
+    const Array sequences =
+        predict_ceiling_sequences({box}, fields(schedule), pkc::ceiling_options({box}).at(0), 0, std::nullopt);
     EXPECT_TRUE(json_eq(json("[[0, 1, 2], [0], [0, 1]]"), offsets(sequences)));
     EXPECT_TRUE(json_eq(json("[[1, 2], [1]]"),
-                      offsets(predict_ceiling_sequences(fields(schedule), pkc::ceiling_options({box}).at(0), 1, 3))));
+                      offsets(predict_ceiling_sequences({box}, fields(schedule), pkc::ceiling_options({box}).at(0), 1, 3))));
     bool before_last = true;
     for (const Value& s : sequences)
         for (const Value& c : items(s)) before_last = before_last && !json_equal(key(c, "offset"), integer_value(3));
@@ -397,7 +404,7 @@ TEST(LadderCeilingTests, RegenerationOwnsTheChangedExitAndRejectsDirectFallSucce
                                 2 < as_int(key(u, "end")));
     EXPECT_TRUE(climbing);
     Array events = items(key(schedule, "contactEvents"));
-    events.push_back(ceiling_contact(pkc::ceiling_options({box}).at(0), 2));
+    events.push_back(ceiling_contact({box}, pkc::ceiling_options({box}).at(0), 2));
     const Value changed = object(with(fields(schedule), "contactEvents", array(events)));
     EXPECT_THROW(own_schedule_ceilings(changed, kNull), std::invalid_argument);
 }
@@ -411,7 +418,8 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
                                {"direction", integer_value(1)}, {"plane", real(.7)}, {"boxes", array({box})},
                                {"regions", array({expanded_face(items(box), 0, flt(1e-6))})},
                                {"role", text("contact")}});
-    const Value ceiling = ceiling_contact(pkc::ceiling_options(items(json("[[-1, 3, -1, 2, 4, 2]]"))).at(0), 0);
+    const Array roof = items(json("[[-1, 3, -1, 2, 4, 2]]"));
+    const Value ceiling = ceiling_contact(roof, pkc::ceiling_options(roof).at(0), 0);
     ChoiceParts parts;
     parts.finite = contact_events_from_value(array({wall, ceiling}));
     VerticalContact contact;
@@ -530,8 +538,9 @@ TEST(LadderCeilingNumericalTests, SavedExamplesMatchFixtureAndPassScalarAndShare
             EXPECT_TRUE(json_eq(key(checked, field), key(candidate, field))) << field;
         const Object vertical{{"vertical", key(problem, "vertical")}, {"y", key(checked, "y")},
                               {"vy", key(checked, "vy")}, {"onGround", key(checked, "onGround")}};
-        EXPECT_TRUE(is_truthy(key(check_geometry(key(evidence, "geometry"), fields(key(evidence, "plan")), fields(candidate),
-                                                 vertical, compiler(), 5),
+        EXPECT_TRUE(is_truthy(key(check_geometry(test::face_table(key(evidence, "geometry")), key(evidence, "geometry"),
+                                                 fields(key(evidence, "plan")), fields(candidate), vertical, compiler(), 5,
+                                                 kNull),
                                   "feasible")));
         EXPECT_TRUE(json_eq(integer_value(is_truthy(key(evidence, "endStop")) ? 10 : 12), key(key(evidence, "plan"), "ticks")));
     }

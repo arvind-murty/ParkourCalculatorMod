@@ -173,24 +173,6 @@ bool compatible(const Value& previous_value, const Value& current_value) {
     return subset(row_keys(listed(old, "positionConstraints")), row_keys(listed(now, "positionConstraints")));
 }
 
-// The face a scene clip hit: the clipped solid's face toward the player whose cover holds where the clipped move
-// stopped, and the lowest index of the cover rectangles holding that point.
-std::pair<const Face*, std::int64_t> hit_face(const SceneGeometry& geometry, const Object& collision) {
-    const std::int64_t solid = as_int(at(collision, "solidIndex")), axis = as_int(at(collision, "axis"));
-    const Array& position = items(at(collision, "position"));
-    static const int kTangents[3][2] = {{1, 2}, {0, 2}, {0, 1}};
-    const double u = num(position.at(kTangents[axis][0])).value, v = num(position.at(kTangents[axis][1])).value;
-    std::pair<const Face*, std::int64_t> hit{nullptr, 0};
-    for (const Face* f : geometry.faces_of(solid, static_cast<int>(axis), -as_int(at(collision, "direction"))))
-        for (std::size_t i = f->cover.size(); i-- > 0;) {
-            const Array& rect = items(f->cover[i]);
-            if (num(rect[0]).value <= u && u <= num(rect[2]).value && num(rect[1]).value <= v && v <= num(rect[3]).value)
-                hit = {f, static_cast<std::int64_t>(i)};
-        }
-    if (!hit.first) fail("A scene clip lies on no face of solid " + std::to_string(solid));
-    return hit;
-}
-
 // A point of the half the guide point did not favour is reserved: every choice among accepted points takes favoured
 // points first, then candidate_rank as before.
 bool reserved(const Value& point) { return is_truthy(get_or_null(fields(point), "reserved")); }
@@ -305,8 +287,8 @@ Value clamp(const Value& v) { return pkc::value(num_max(flt(-kCap), num_min(flt(
 }  // namespace
 
 // The candidate's geometry check on the scene.
-Value check_geometry(const Value& geometry_value, const Object& plan, const Object& candidate, const Object& vertical,
-                     const SolveHooks& hooks, double seconds) {
+Value check_geometry(const SceneGeometry& faces, const Value& geometry_value, const Object& plan, const Object& candidate,
+                     const Object& vertical, const SolveHooks& hooks, double seconds, const Value& modeled) {
     const Object& geometry = fields(geometry_value);
     const std::int64_t ticks = as_int(at(plan, "ticks"));
     const Array &xz = items(at(candidate, "positions")), &y = items(at(vertical, "y")), &vy = items(at(vertical, "vy"));
@@ -335,35 +317,33 @@ Value check_geometry(const Value& geometry_value, const Object& plan, const Obje
                 std::any_of(ladder.begin(), ladder.end(), [](const Value& v) { return is_truthy(v); });
     for (const auto& c : listed(plan, "sceneContacts")) full = full || is_truthy(get_or_null(fields(c), "movementCase"));
     Value checked_value;
+    Object contract;
     if (full) {
         const Array& velocity = items(at(candidate, "velocity"));
         Array velocities;
         for (std::size_t t = 0; t < std::min(velocity.size(), vy.size()); ++t)
             velocities.push_back(array({items(velocity[t])[0], vy[t], items(velocity[t])[1]}));
         const Value* sneak = get(plan, "sneak");
-        const Object contract{{"sneak", sneak ? *sneak : array(Array(ticks, boolean(false)))},
-                              {"ladderTicks", array(ladder)},
-                              {"velocities", array(std::move(velocities))},
-                              {"friction", at(candidate, "friction")}};
-        checked_value = hooks.check_scene(geometry_value, positions_value, movement_value, at(vertical, "onGround"), seconds,
-                                          array(listed(plan, "sceneContacts")), contract);
+        contract = {{"sneak", sneak ? *sneak : array(Array(ticks, boolean(false)))},
+                    {"ladderTicks", array(ladder)},
+                    {"velocities", array(std::move(velocities))},
+                    {"friction", at(candidate, "friction")}};
+    }
+    if (!is_null(modeled)) contract.emplace_back("modeledFaces", modeled);
+    if (full) {
+        checked_value = hooks.check_scene(faces, geometry_value, positions_value, movement_value, at(vertical, "onGround"),
+                                          seconds, array(listed(plan, "sceneContacts")), contract);
     } else if (is_truthy(get_or_null(plan, "sceneContacts"))) {
-        checked_value = hooks.check_scene(geometry_value, positions_value, movement_value, at(vertical, "onGround"), seconds,
-                                          at(plan, "sceneContacts"), {});
+        checked_value = hooks.check_scene(faces, geometry_value, positions_value, movement_value, at(vertical, "onGround"),
+                                          seconds, at(plan, "sceneContacts"), contract);
     } else {
-        checked_value = hooks.check_scene(geometry_value, positions_value, movement_value, at(vertical, "onGround"), seconds,
-                                          Value{nullptr}, {});
+        checked_value = hooks.check_scene(faces, geometry_value, positions_value, movement_value, at(vertical, "onGround"),
+                                          seconds, Value{nullptr}, contract);
     }
     Object checked = fields(checked_value);
     if (!is_truthy(get_or_null(checked, "feasible")) && is_truthy(get_or_null(checked, "clips"))) {
         const Object& clip = fields(items(at(checked, "clips"))[0]);
-        const Array& solids = items(at(geometry, "solids"));
-        const auto found = std::find_if(solids.begin(), solids.end(), [&](const Value& s) { return json_equal(s, at(clip, "box")); });
-        if (found == solids.end()) fail("The clip box is not in the scene");
-        put(checked, "solidIndex", integer_value(found - solids.begin()));
-        put(checked, "axis", at(clip, "axis"));
-        put(checked, "direction", at(clip, "direction"));
-        put(checked, "position", at(clip, "position"));
+        for (const char* field : {"face", "rectangle", "axis", "direction", "position"}) put(checked, field, at(clip, field));
     }
     return object(std::move(checked));
 }
@@ -969,18 +949,12 @@ Object RepairLoop::audit_point(const Object& best, const Value& branch, const Ar
     if (remaining <= 0) throw Timeout("Geometry validation exceeded the contact budget");
     Value geometry_check;
     if (is_null(o_.validation_scope)) {
-        geometry_check = check_geometry(o_.geometry, plan, candidate, fields(vertical), hooks_, remaining);
+        geometry_check = check_geometry(scene(), o_.geometry, plan, candidate, fields(vertical), hooks_, remaining, kNull);
     } else {
         const Object& scope = fields(o_.validation_scope);
-        const Array& indices = items(at(scope, "solidIndices"));
-        Object selected = fields(o_.geometry);
-        Array solids;
-        for (const auto& i : indices) solids.push_back(items(at(fields(o_.geometry), "solids")).at(as_int(i)));
-        put(selected, "solids", array(std::move(solids)));
         const auto [p, c, vv] = validation_prefix(at(best, "plan"), at(best, "candidate"), vertical, as_int(at(scope, "through")));
-        Object g = fields(check_geometry(object(std::move(selected)), fields(p), fields(c), fields(vv), hooks_, remaining));
-        if (const Value* index = get(g, "solidIndex")) put(g, "solidIndex", indices.at(as_int(*index)));
-        geometry_check = object(std::move(g));
+        geometry_check = check_geometry(scene(), o_.geometry, fields(p), fields(c), fields(vv), hooks_, remaining,
+                                        at(scope, "modeledFaces"));
     }
     put(checked, "geometryCheck", geometry_check);
     put(checked, "accepted", boolean(is_truthy(at(fields(geometry_check), "feasible"))));
@@ -1155,7 +1129,8 @@ bool RepairLoop::record_hit(const Object& best, const Object& checked, const Obj
     // The same face, hit tick and cover rectangle again in one path means the repair did not move the hit: that
     // branch is pruned (false) and logged in repeatedHits.
     const Object& plan = fields(at(best, "plan"));
-    const auto [face, rectangle] = hit_face(scene(), collision);
+    const Face* face = &scene().face(as_text(at(collision, "face")));
+    const std::int64_t rectangle = as_int(at(collision, "rectangle"));
     const std::int64_t tick = as_int(at(collision, "tick"));
     const Array& clip = items(at(collision, "position"));
     const std::array<double, 3> position{num(clip.at(0)).value, num(clip.at(1)).value, num(clip.at(2)).value};
@@ -1389,14 +1364,7 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const Object& record, c
     Object envelopes = fields(reachable_envelopes(model_value, at(vertical, "y"), std::nullopt));
     envelopes.emplace_back("model", model_value);
     inputs.envelopes = object(std::move(envelopes));
-    if (is_truthy(o_.validation_scope)) {
-        inputs.scope = o_.validation_scope;
-    } else {
-        Array all;
-        for (std::size_t i = 0; i < items(at(fields(o_.geometry), "solids")).size(); ++i)
-            all.push_back(integer_value(static_cast<std::int64_t>(i)));
-        inputs.scope = object({{"through", at(plan, "ticks")}, {"solidIndices", array(std::move(all))}});
-    }
+    inputs.scope = is_truthy(o_.validation_scope) ? o_.validation_scope : object({{"through", at(plan, "ticks")}});
     inputs.reference = at(fields(at(record, "candidate")), "positions");
     inputs.owners = o_.solid_blocks;
     const Value* guide = get(route, "guideObjective");
@@ -1513,18 +1481,14 @@ Value RepairLoop::run() {
             accepted = is_truthy(at(fields(o_.candidate_filter(at(saved, "plan"), at(saved, "candidate"), valid)), "accepted"));
         if (accepted && !is_null(o_.geometry)) {
             if (is_null(o_.validation_scope)) {
-                accepted = is_truthy(at(fields(check_geometry(o_.geometry, fields(at(saved, "plan")), fields(at(saved, "candidate")),
-                                                             fields(valid), hooks_, o_.seconds)), "feasible"));
+                accepted = is_truthy(at(fields(check_geometry(scene(), o_.geometry, fields(at(saved, "plan")),
+                                                             fields(at(saved, "candidate")), fields(valid), hooks_, o_.seconds,
+                                                             kNull)), "feasible"));
             } else {
                 const Object& scope = fields(o_.validation_scope);
-                Object selected = fields(o_.geometry);
-                Array solids;
-                for (const auto& i : items(at(scope, "solidIndices")))
-                    solids.push_back(items(at(fields(o_.geometry), "solids")).at(as_int(i)));
-                put(selected, "solids", array(std::move(solids)));
                 const auto [p, c, v] = validation_prefix(at(saved, "plan"), at(saved, "candidate"), valid, as_int(at(scope, "through")));
-                accepted = is_truthy(at(fields(check_geometry(object(std::move(selected)), fields(p), fields(c), fields(v), hooks_,
-                                                             o_.seconds)), "feasible"));
+                accepted = is_truthy(at(fields(check_geometry(scene(), o_.geometry, fields(p), fields(c), fields(v), hooks_,
+                                                             o_.seconds, at(scope, "modeledFaces"))), "feasible"));
             }
         }
         if (!accepted) {
@@ -1885,7 +1849,7 @@ Value RepairLoop::run() {
                 if (!is_truthy(at(geometry_check, "feasible"))) {
                     Object b = last_attempt();
                     put(b, "status", text("unknown"));
-                    if (!get(geometry_check, "solidIndex")) {
+                    if (!get(geometry_check, "face")) {
                         put(b, "termination", at(geometry_check, "reason"));
                         set_last(std::move(b));
                         continue;

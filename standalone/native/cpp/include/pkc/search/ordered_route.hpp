@@ -7,6 +7,7 @@
 #include <optional>
 #include <vector>
 
+#include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -22,9 +23,9 @@ using NumericalSolve =
 struct SolveHooks {
     std::function<Value(const Value& route, const Value& plan, double seconds)> compile;
     std::function<Value(const Value& route, double seconds)> derive_footprints;
-    // the compiler's scene check of the replayed positions, movement and ground
-    std::function<Value(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                        double seconds, const Value& contacts, const Object& contract)>
+    // the compiler's scene check of the replayed positions, movement and ground on the scene's face table
+    std::function<Value(const SceneGeometry& faces, const Value& geometry, const Value& positions, const Value& movement,
+                        const Value& ground, double seconds, const Value& contacts, const Object& contract)>
         check_scene;
     NumericalSolve solve;  // the numerical solve (numerics/solver.hpp)
     std::function<void()> work_check;

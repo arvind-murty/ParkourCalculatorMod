@@ -1349,7 +1349,7 @@ Value replay_witness(const Value& scene_value, const Value& best_value, Compiler
         if (!support) break;
     }
     put(candidate, "friction", at(problem, "friction"));
-    const Value checked = check_geometry(at(scene, "collisionScene"), plan, candidate, vertical, hooks, seconds);
+    const Value checked = check_geometry(geometry, at(scene, "collisionScene"), plan, candidate, vertical, hooks, seconds, kNull);
     const bool same = json_equal(at(candidate, "positions"), at(candidate_in, "positions")) &&
                       json_equal(at(candidate, "velocity"), at(candidate_in, "velocity"));
     const bool feasible = is_truthy(at(candidate, "feasible"));

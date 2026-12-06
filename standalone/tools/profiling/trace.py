@@ -179,9 +179,10 @@ SIDE_ROWS = dict(grind=[('grind:outside',0,'XZ')], normal_step=[('case:outside',
 
 def movement(profile, names):
     def where(event):
-        boxes = event['boxes'] if 'boxes' in event else [event['box']] if 'box' in event else []  # reports before member boxes
+        # An event names its face; ladder events and reports before faces name blocks or carry boxes.
+        boxes = event['boxes'] if 'boxes' in event else [event['box']] if 'box' in event else []
         members = sorted({names.get(tuple(box),'unnamed box') for box in boxes}) or ['unnamed box']
-        return dict(block=event.get('blockId') or '+'.join(members),
+        return dict(block=event.get('blockId') or event.get('face') or '+'.join(members),
                     tick=event.get('offset'))
     events = profile.get('contactEvents',[])
     def case(event):
@@ -189,18 +190,20 @@ def movement(profile, names):
         entries = [r['mode']+('+' if r['cmp'] == 'GE' else '-') for name,after,axes in SIDE_ROWS.get(event.get('case'),[])
                    for r in profile.get('positionConstraints',[])
                    if r.get('name') == name and r.get('t1') == tick+after and r['mode'] in axes]
-        lower = '+'.join(sorted({names.get(tuple(box),'unnamed box') for box in event.get('lowerBoxes',[])}))
+        lower = event.get('lowerFace')
         # A step's take-off keeps out from under each low ceiling (`ceiling_clear:<owner>` rows).
         ceilings = [(r['name'].split(':',1)[1],r['mode']+('+' if r['cmp'] == 'GE' else '-'))
                     for r in profile.get('positionConstraints',[])
                     if r.get('name','').startswith('ceiling_clear:') and r.get('t1') == tick]
         return dict(case=event.get('case'),tick=tick,entries=entries,ceilings=ceilings,
-                    **({'block':where(event)['block']} if 'boxes' in event else {}),**({'lower':lower} if lower else {}))
+                    # The face's blocks: a grind's face is an underside ("b3 under"), named like the others.
+                    **({'block':event['face'].split(' ')[0]} if 'face' in event else {}),
+                    **({'lower':lower} if lower else {}))
     return dict(jumps=[t for t,jump in enumerate(profile.get('jump',[])) if jump],
                 landings=[where(e) for e in events if e.get('role') == 'landing'],
                 ceilings=[where(e) for e in events if e.get('role') == 'ceiling'],
-                # A hit moving +X meets the box's X- face.
-                walls=[dict(where(e),face=e['axis']+('-' if e['direction'] > 0 else '+'))
+                # A hit moving +X meets the box's X- face; a named face is already that side.
+                walls=[dict(where(e),face=None if 'face' in e else e['axis']+('-' if e['direction'] > 0 else '+'))
                        for e in events if e.get('role') == 'contact'],
                 cases=[case(e) for e in profile.get('caseEvents',[])])
 
@@ -271,7 +274,8 @@ def steps(profile, start, names, sides=()):
             out.append((t+1,f'walks off {block.upper()} after t{t}'))
         t += 1
     out += [(c['tick'],f'hits the ceiling of {c["block"].upper()} t{c["tick"]}') for c in m['ceilings'] if c['tick'] >= start]
-    out += [(w['tick'],f'hits {w["block"].upper()}\'s {w["face"]} face t{w["tick"]}') for w in m['walls'] if w['tick'] >= start]
+    out += [(w['tick'],f'hits {w["block"].upper()}' + (f'\'s {w["face"]} face' if w['face'] else '') + f' t{w["tick"]}')
+            for w in m['walls'] if w['tick'] >= start]
     out += [(c['tick'],case_text(c)) for c in m['cases'] if c['tick'] is not None and c['tick'] >= start]
     out += [(p['segment'][0],'keeps to '+', then '.join(' and '.join(f'the {face} side of {blocks}' for blocks,face in bounds)
                                                      for bounds in p['faces'])+

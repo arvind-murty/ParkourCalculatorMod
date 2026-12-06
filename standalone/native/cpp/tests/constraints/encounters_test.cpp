@@ -93,10 +93,9 @@ Source source(const Args& a) {
     for (const auto& [k, v] : a.model_extra) put(model_fields, k, v);
     Object profile{{"position", reals(y)}};
     for (const auto& [k, v] : a.profile) profile.emplace_back(k, v);
-    Array solids, indices, owners;  // box i is block "b<i>"
+    Array solids, owners;  // box i is block "b<i>"
     for (std::size_t i = 0; i < a.boxes.size(); ++i) {
         solids.push_back(box_value(a.boxes[i]));
-        indices.push_back(integer_value(static_cast<std::int64_t>(i)));
         owners.push_back(text("b" + std::to_string(i)));
     }
     VariantInputs inputs;
@@ -104,7 +103,7 @@ Source source(const Args& a) {
     inputs.profile = object(profile);
     inputs.geometry = object({{"solids", array(solids)}});
     inputs.envelopes = a.envelopes ? *a.envelopes : envelopes(object(model_fields), reals(y));
-    inputs.scope = object({{"through", integer_value(a.n)}, {"solidIndices", array(indices)}});
+    inputs.scope = object({{"through", integer_value(a.n)}});
     inputs.owners = array(owners);
     inputs.walk_offs = a.walk_offs;
     inputs.settled = a.settled;
@@ -231,11 +230,11 @@ TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
     EXPECT_TRUE(json_eq(json("[[[], []]]"), variants({east, north}, 2)));
 }
 
-// A landing contact event on `support` with its expanded face region.
+// A landing contact event on `support`'s top with its expanded face region.
 Value landing_on(const Box6& support) {
     return object({{"contactEvents",
                     array({object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(0)},
-                                   {"role", text("landing")}, {"boxes", array({box_value(support)})},
+                                   {"role", text("landing")}, {"plane", real(support[4])},
                                    {"regions", array({expanded_face(items(box_value(support)), 1, flt(1e-6))})}})})}});
 }
 

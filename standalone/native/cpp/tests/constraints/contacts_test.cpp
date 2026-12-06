@@ -34,11 +34,13 @@
 #include "support/block_table.hpp"
 #include "support/movement.hpp"
 #include "support/random.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
 namespace {
 
+using test::faces_of;
 using test::json;
 using test::key;
 using test::json_eq;
@@ -227,7 +229,7 @@ Value l_scene() {
 }
 
 TEST(ExposedTopTests, AMergedFaceGetsOneLandingPerApproach) {
-    // floor and pad are flush at one height: one face, named for both, carrying both boxes.
+    // floor and pad are flush at one height: one face, named for both, which the landings name.
     const Value scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 0, 4, 1, 2]]"), {{"floor", integer_value(1)}, {"pad", integer_value(1)}});
     const std::vector<MovementChoice> choices = generate_choices("normal", landing_context(scene));
     Array supports;
@@ -237,7 +239,7 @@ TEST(ExposedTopTests, AMergedFaceGetsOneLandingPerApproach) {
     for (const MovementChoice& c : choices) {
         const Value profile = to_value(c.profile);
         for (const Value& e : items(key(profile, "contactEvents")))
-            all = all && json_equal(key(e, "boxes"), key(key(scene, "collisionScene"), "solids"));
+            all = all && json_equal(key(e, "face"), text("floor+pad")) && !get(fields(e), "boxes");
     }
     EXPECT_TRUE(all);
 }
@@ -252,7 +254,7 @@ TEST(ExposedTopTests, LandingNextToATallerNeighbourIsTheClippedL) {
         const Value profile = to_value(choice.profile);
         const Array& events = items(key(profile, "contactEvents"));
         ASSERT_EQ(1u, events.size());
-        EXPECT_TRUE(json_eq(json(R"([[[0, 0, 0, 2, 1, 2]], "landing"])"), array({key(events[0], "boxes"), key(events[0], "role")})));
+        EXPECT_TRUE(json_eq(json(R"(["floor", "landing"])"), array({key(events[0], "face"), key(events[0], "role")})));
         EXPECT_EQ(2u, items(key(events[0], "regions")).size());
         const Array& entries = items(key(profile, "regionChoices"));
         ASSERT_EQ(1u, entries.size());
@@ -415,7 +417,7 @@ TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
                                                 integer_value(3), integer_value(1)})}),
                                   {{"floor", integer_value(1)}, {"roof", integer_value(3)}});
     const SceneGeometry geometry = scene_geometry(scene);
-    const std::vector<const Face*> floors = geometry.faces_of(0, 1, 1);
+    const std::vector<const Face*> floors = faces_of(geometry, 0, 1, 1);
     ASSERT_EQ(1u, floors.size());
     EXPECT_EQ(1u, floors[0]->regions.size());
 }
@@ -711,7 +713,7 @@ std::set<std::string> faces_of_blocks(const SceneGeometry& geometry, const Value
             for (int axis = 0; axis < 3; ++axis)
                 for (std::int64_t sign : {-1, 1})
                     if (!direction || *direction == std::pair<int, std::int64_t>{axis, sign})
-                        for (const Face* f : geometry.faces_of(as_int(key(b, "solidIndex")), axis, sign)) out.insert(f->name);
+                        for (const Face* f : faces_of(geometry, as_int(key(b, "solidIndex")), axis, sign)) out.insert(f->name);
     return out;
 }
 
@@ -767,16 +769,20 @@ TEST(FaceTableTests, Real11HeightEdgesAndRegionMarginsFollowTheCut) {
     InteractionGate gate(scene);
     const SceneGeometry& geometry = gate.geometry();
     auto at = [](const Value& rect, std::size_t i) { return num(items(rect).at(i)).value; };
-    // b22+b6+b7 Z-: b7's strip runs from its own bottom to its own top (open), b6's from b5's top, which hides the face
-    // below it (closed), to its own top, and b22's from its own bottom to its own top.
+    // b22+b6+b7 Z- as its maximal rectangles [x0, y0, x1, y1]: b7's column from its own bottom to its own top (open
+    // height edges), the ones rising from b5's top at feet 6, which hides the face below them (closed), and those from
+    // b22's bottom (open). b7's column ends at x 729.7 where b5 hides the face (closed).
     const Face& merged = geometry.face("b22+b6+b7 Z-");
-    ASSERT_EQ(3u, merged.cover.size());
-    EXPECT_EQ((std::vector<std::array<bool, 2>>{{false, false}, {true, false}, {false, false}}), merged.closed);
+    ASSERT_EQ(5u, merged.cover.size());
+    EXPECT_EQ((std::vector<std::array<bool, 4>>{{false, false, true, false}, {false, true, false, false},
+                                                 {false, false, false, false}, {false, true, false, false},
+                                                 {false, false, false, false}}),
+              merged.closed);
     // b14's Z- strip between b13b's top (feet 7) and b10's underside (feet 7.2): both edges hidden by another block.
     const Face& strip = geometry.face("b14 Z-#2");
     ASSERT_EQ(1u, strip.cover.size());
     EXPECT_EQ(7., at(strip.cover[0], 1));
-    EXPECT_EQ((std::vector<std::array<bool, 2>>{{true, true}}), strip.closed);
+    EXPECT_EQ((std::vector<std::array<bool, 4>>{{false, true, false, true}}), strip.closed);
     // b18's landing strip between b14 (-x) and b19 (+x): both clipped edges keep the margin inside the cover.
     const Face& b18 = geometry.block_top("b18");
     bool found = false;

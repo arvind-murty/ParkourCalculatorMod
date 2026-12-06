@@ -20,6 +20,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/compiler.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -308,9 +309,10 @@ TEST(MixedVerticalTests, ProfileRegeneratesAirtimeForWallAndCeilingCombinations)
     EXPECT_TRUE(all_three);
 }
 
-// The compiler's scene check, with a five-second budget.
+// The compiler's scene check on the scene's face table (solids "s<index>"), with a five-second budget.
 Value check(const Value& scene, const Value& positions, const Value& movement, const Value& ground, const Value& contacts) {
-    return check_scene(object({{"action", text("sceneCheck")}, {"scene", scene}, {"positions", positions},
+    return check_scene(test::face_table(scene),
+                       object({{"action", text("sceneCheck")}, {"scene", scene}, {"positions", positions},
                                {"movement", movement}, {"expectedGround", ground}, {"contacts", contacts}}),
                        5.);
 }

@@ -225,7 +225,7 @@ Value append_ladder_programs(const Value& prefix_value, const Value& column_valu
     Object pool = fields(generate_ladder_schedules(request, {stops.deadline_passed, stops.cancelled}));
     const Value mixed = mixed_schedule_pool(request, options.solids, items(at(pool, "schedules")),
                                             options.max_contact_variants, options.max_events,
-                                            {stops.deadline_passed, stops.cancelled, {}});
+                                            {stops.deadline_passed, stops.cancelled});
     Array schedules = items(at(pool, "schedules"));
     for (const Value& m : items(at(fields(mixed), "schedules"))) schedules.push_back(m);
     put(pool, "schedules", array(schedules));
@@ -338,7 +338,7 @@ Value finish_programs(const Value& prefix_value, const Value& target_top, const 
     const Value variants = contact_variants(solids, ticks, {seed}, cut, std::nullopt,
                                             items(at(fields(at(prefix, "profile")), "contactEvents")),
                                             std::min<std::int64_t>(256, max_contact_variants), max_events,
-                                            {stops.deadline_passed, stops.cancelled, {}});
+                                            {stops.deadline_passed, stops.cancelled});
     put(report, "phase", text("final_air"));
     for (const auto& [key, value] : fields(variants))
         if (key != "variants") put(report, key, value);

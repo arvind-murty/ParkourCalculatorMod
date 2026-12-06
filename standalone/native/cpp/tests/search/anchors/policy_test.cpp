@@ -35,11 +35,13 @@
 #include "search/application_internal.hpp"
 #include "search/node_internal.hpp"
 #include "schema.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
 namespace {
 
+using test::faces_of;
 using test::json;
 using test::key;
 using test::json_eq;
@@ -47,12 +49,6 @@ using test::json_eq;
 const std::string kStandalone = std::string(PKC_TEST_FIXTURES) + "/../..";
 
 using test::with_field;
-
-Box box_of(const Value& row) {
-    Box out;
-    for (std::size_t a = 0; a < 6; ++a) out[a] = num(items(row).at(a));
-    return out;
-}
 
 Value scene(const std::string& goal = "[0, 0, 2, 1, 3, 3]", const std::string& extra = "") {
     return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "maxWallHits": 0,
@@ -78,20 +74,11 @@ std::string block_json(const std::string& id, const std::string& box) {
     return R"(, {"id": ")" + id + R"(", "boxes": [)" + box + "]}";
 }
 
-// The collision solid of the scene's block `name`.
-Value solid_value(const Value& s, const std::string& name) {
-    for (const Value& b : items(key(s, "blocks")))
-        if (as_text(key(b, "id")) == name)
-            return items(key(key(s, "collisionScene"), "solids")).at(std::get<std::int64_t>(key(b, "solidIndex").data));
-    throw std::out_of_range(name);
-}
-Box solid(const Value& s, const std::string& name) { return box_of(solid_value(s, name)); }
-
 // The name of the top face holding block `name` in scene `s`.
 std::string top_face(const Value& s, const std::string& name) {
     const SceneGeometry geometry = scene_geometry(s);
     for (const Value& b : items(key(s, "blocks")))
-        if (as_text(key(b, "id")) == name) return geometry.faces_of(as_int(key(b, "solidIndex")), 1, 1).at(0)->name;
+        if (as_text(key(b, "id")) == name) return faces_of(geometry, as_int(key(b, "solidIndex")), 1, 1).at(0)->name;
     throw std::invalid_argument("no block " + name);
 }
 
@@ -124,7 +111,6 @@ Program history(const Value& s, const std::vector<std::string>& names) {
         e.offset = static_cast<std::int64_t>(i);
         e.axis = "Y";
         e.direction = -1;
-        e.boxes = std::vector<Box>{solid(s, names[i])};
         e.face = top_face(s, names[i]);
         f.contact_events.push_back(e);
     }
@@ -133,12 +119,11 @@ Program history(const Value& s, const std::vector<std::string>& names) {
 }
 
 CaseEvent case_event(std::int64_t input, const std::string& type, const std::string& movement_case,
-                     std::vector<Box> boxes = {}, std::optional<std::string> face = std::nullopt) {
+                     std::optional<std::string> face = std::nullopt) {
     CaseEvent e;
     e.input = input;
     e.type = type;
     e.movement_case = movement_case;
-    e.boxes = std::move(boxes);
     e.face = std::move(face);
     return e;
 }
@@ -610,7 +595,7 @@ TEST(AnchorPolicyTests, CeilingAndCornerCancelAreImpulsesWithoutInventedSupportV
     p.terminal_support.value.reset();
     p.profile.contact_events.clear();
     // An untyped case event: the empty type.
-    p.profile.case_events = {case_event(0, "", "corner_jump_cancel", {solid(s, "mid")}, top_face(s, "mid"))};
+    p.profile.case_events = {case_event(0, "", "corner_jump_cancel", top_face(s, "mid"))};
     p.profile.grounded.back() = false;
     const VisitState state = AnchorScene(s).visit_state(p);
     EXPECT_EQ(std::optional<std::string>("start"), state.current);
@@ -623,11 +608,11 @@ TEST(AnchorPolicyTests, FeetCasesCannotTouchADepartedOwnerButCeilingsCan) {
     const AnchorScene a(s);
     Program p = history(s, {"start", "mid"});
     p.profile.position[2] = flt(2.);
-    p.profile.case_events = {case_event(1, "stepping", "blip_up", {solid(s, "start")}, top_face(s, "start"))};
+    p.profile.case_events = {case_event(1, "stepping", "blip_up", top_face(s, "start"))};
     EXPECT_EQ(std::optional<std::string>("departed_owner_return"), a.audit(p, {"mid"}).reason);
-    p.profile.case_events = {case_event(0, "stepping", "blip_up", {solid(s, "start")}, top_face(s, "start"))};
+    p.profile.case_events = {case_event(0, "stepping", "blip_up", top_face(s, "start"))};
     EXPECT_FALSE(a.audit(p, {"mid"}).reason.has_value());
-    p.profile.case_events = {case_event(1, "ceiling", "ceiling_hit", {solid(s, "start")}, top_face(s, "start"))};
+    p.profile.case_events = {case_event(1, "ceiling", "ceiling_hit", top_face(s, "start"))};
     const VisitState state = a.visit_state(p);
     EXPECT_TRUE(state.valid);
     EXPECT_EQ(std::optional<std::string>("mid"), state.current);
@@ -641,8 +626,7 @@ TEST(AnchorPolicyTests, ABlipLandingOnOneOwnerAndSteppingOntoAnotherIsNotAReturn
     Program p = history(s, {"start", "start"});
     p.profile.contact_events.resize(1);
     p.profile.position[2] = flt(2.);
-    CaseEvent e = case_event(1, "stepping", "blip", {solid(s, "mid")}, top_face(s, "mid"));
-    e.lower_boxes = std::vector<Box>{solid(s, "optional")};
+    CaseEvent e = case_event(1, "stepping", "blip", top_face(s, "mid"));
     e.lower_face = top_face(s, "optional");
     p.profile.case_events = {e};
     p.terminal_support.value = "mid";
@@ -750,7 +734,7 @@ TEST(AnchorPolicyTests, TheFaceTableNamesMergedTopsAndCutPieces) {
         std::vector<std::string> out;
         for (const Value& b : items(key(s, "blocks")))
             if (as_text(key(b, "id")) == block)
-                for (const Face* f : geometry.faces_of(as_int(key(b, "solidIndex")), 1, 1)) out.push_back(f->name);
+                for (const Face* f : faces_of(geometry, as_int(key(b, "solidIndex")), 1, 1)) out.push_back(f->name);
         return out;
     };
     EXPECT_EQ((std::vector<std::string>{"A+B"}), tops("A"));
@@ -779,7 +763,7 @@ TEST(AnchorPolicyTests, AMergedPairGivesOneAdvantageousEntryAndOneTargetKey) {
     child.profile.contact_events.pop_back();
     child.profile.grounded.back() = false;
     child.terminal_support.value.reset();
-    child.profile.case_events = {case_event(1, "", "slab_boost", {solid(s, "Q")}, top_face(s, "Q"))};
+    child.profile.case_events = {case_event(1, "", "slab_boost", top_face(s, "Q"))};
     using Target = std::pair<std::string, std::optional<std::string>>;
     EXPECT_EQ((std::set<Target>{{"slab_boost", "P+Q"}}), a.advantageous_targets(base, child, "goal"));
 }
@@ -834,9 +818,9 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
     EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, ceiling("optional under", 0))));
     for (const char* c : {"grind", "slab_boost", "corner_jump_cancel"})
         EXPECT_EQ((Targets{{c, "optional"}}),
-                  targets(child(std::nullopt, true, {}, {case_event(1, "", c, {solid(s, "optional")}, top_face(s, "optional"))})));
+                  targets(child(std::nullopt, true, {}, {case_event(1, "", c, top_face(s, "optional"))})));
     for (const char* c : {"normal_step", "blip", "blip_up", "corner_blip", "corner_blip_up"})
-        EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, {}, {case_event(1, "", c, {solid(s, "optional")}, top_face(s, "optional"))})));
+        EXPECT_EQ(Targets{}, targets(child(std::nullopt, true, {}, {case_event(1, "", c, top_face(s, "optional"))})));
 }
 
 TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {

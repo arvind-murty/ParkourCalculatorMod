@@ -124,8 +124,7 @@ TEST(OrderedRouteIntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleases
     const Value clips = key(blocked, "clips");
     ASSERT_FALSE(items(clips).empty());
     EXPECT_TRUE(json_eq(json("0"), key(items(clips).at(0), "axis")));
-    const Value solids = key(geometry, "solids");
-    EXPECT_TRUE(json_eq(items(solids).at(0), key(items(clips).at(0), "box")));
+    EXPECT_TRUE(json_eq(text("s0 X-"), key(items(clips).at(0), "face")));  // the wall's face toward the move
     EXPECT_TRUE(is_truthy(key(clear, "feasible"))) << canonical_json(clear);
 }
 
@@ -165,17 +164,19 @@ TEST(OrderedRouteIntegrationTests, JavaReusesTheModFootprintDeriver) {
 // The compiler with check_scene taking the scene contract, as check_geometry calls it.
 SolveHooks geometry_compiler() {
     SolveHooks hooks = route_compiler();
-    hooks.check_scene = [](const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                           double seconds, const Value& contacts, const Object& contract) {
+    hooks.check_scene = [](const SceneGeometry& faces, const Value& geometry, const Value& positions,
+                           const Value& movement, const Value& ground, double seconds, const Value& contacts,
+                           const Object& contract) {
         for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction")
+            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction" &&
+                name != "modeledFaces")
                 throw std::invalid_argument("Unsupported scene contract");
         const auto deadline = deadline_after(seconds);
         Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
                        {"movement", movement},         {"expectedGround", ground},
                        {"contacts", is_truthy(contacts) ? contacts : array({})}};
         for (const auto& [name, v] : contract) put(message, name, v);
-        const Value result = check_scene(object(message), seconds);
+        const Value result = check_scene(faces, object(message), seconds);
         check_budget(deadline);
         return result;
     };
@@ -268,8 +269,8 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         const Value problem = prepare_problem(object(request));
         EXPECT_TRUE(is_truthy(key(validate(problem, key(candidate, "yaw")), "feasible")));
         const Value vertical = validate_vertical_schedule(key(best, "route"), key(best, "profile"), plan);
-        EXPECT_TRUE(is_truthy(key(check_geometry(key(scene, "collisionScene"), fields(plan), fields(candidate),
-                                                 fields(vertical), compiler, 3),
+        EXPECT_TRUE(is_truthy(key(check_geometry(scene_geometry(scene), key(scene, "collisionScene"), fields(plan),
+                                                 fields(candidate), fields(vertical), compiler, 3, kNull),
                                   "feasible")));
         bool f_wall = false;
         for (const Value& w : items(key(problem, "walls"))) f_wall = f_wall || json_equal(key(w, "mode"), text("F"));

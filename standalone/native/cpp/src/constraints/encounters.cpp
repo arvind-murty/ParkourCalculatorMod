@@ -142,9 +142,10 @@ std::vector<Piece> pieces_of(const Face& face) {
         const Value& r_value = face.cover[k];
         const Array& r = items(r_value);
         const Num u0 = any_num(r[0]), v0 = any_num(r[1]), u1 = any_num(r[2]), v1 = any_num(r[3]);
-        if (face.axis == 0) out.push_back({r_value, u0, u1, {plane, u0, v0, plane, u1, v1}, face.closed.at(k)});  // Y, Z
+        const std::array<bool, 4>& c = face.closed.at(k);
+        if (face.axis == 0) out.push_back({r_value, u0, u1, {plane, u0, v0, plane, u1, v1}, {c[0], c[2]}});  // Y, Z
         else if (face.axis == 1) out.push_back({r_value, plane, plane, {u0, plane, v0, u1, plane, v1}});  // X, Z
-        else out.push_back({r_value, v0, v1, {u0, v0, plane, u1, v1, plane}, face.closed.at(k)});  // tangents X, Y
+        else out.push_back({r_value, v0, v1, {u0, v0, plane, u1, v1, plane}, {c[1], c[3]}});  // tangents X, Y
     }
     return out;
 }
@@ -281,9 +282,7 @@ Value support_region(const Object& profile, const Value& envelopes, std::int64_t
                 x1 = num_max(x1, any_num(rect[2]));
                 z1 = num_max(z1, any_num(rect[3]));
             }
-            const Array& boxes = items(at(e, "boxes"));
-            Num top = any_num(items(boxes.at(0))[4]);
-            for (const auto& b : boxes) top = num_max(top, any_num(items(b)[4]));
+            const Num top = any_num(at(e, "plane"));  // the landing's support height
             return object({{"X", array({value(x0), value(x1)})},
                            {"Z", array({value(z0), value(z1)})},
                            {"Y", array({value(top), value(top)})}});

@@ -220,19 +220,14 @@ Value schedule(const Value& route_value) {
         if (is_text(kind, {"normal_step", "slab_boost"})) {
             bool owned = std::any_of(route_events.begin(), route_events.end(), [&](const Value& e_value) {
                 const Object& e = fields(e_value);
-                if (!json_equal(get_or_null(e, "role"), text("step")) || !json_equal(at(e, "offset"), at(c, "input")) ||
-                    !json_equal(at(e, "plane"), at(c, "plane")))
-                    return false;
-                const Array& event_boxes = items(at(e, "boxes"));
-                for (const auto& b : items(at(c, "boxes")))
-                    if (contains(event_boxes, b)) return true;
-                return false;
+                return json_equal(get_or_null(e, "role"), text("step")) && json_equal(at(e, "offset"), at(c, "input")) &&
+                       json_equal(at(e, "plane"), at(c, "plane")) && json_equal(get_or_null(e, "face"), get_or_null(c, "face"));
             });
             if (owned) continue;
         }
         scene_contacts.push_back(object({{"state", integer_value(as_int(at(c, "input")) + 1)}, {"axis", integer_value(1)},
                                          {"direction", integer_value(-1)}, {"plane", at(c, "plane")},
-                                         {"boxes", at(c, "boxes")}, {"movementCase", kind}}));
+                                         {"face", get_or_null(c, "face")}, {"movementCase", kind}}));
     }
     std::vector<bool> ladder(ticks + 1, false), sneak(ticks, false);
     if (const Value* flags = get(profile, "ladderTicks")) {

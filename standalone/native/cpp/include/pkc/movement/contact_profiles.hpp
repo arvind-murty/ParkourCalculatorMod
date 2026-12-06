@@ -24,8 +24,8 @@ std::pair<double, double> wall_heights(const Array& region, const std::string& a
 std::vector<Face> ceiling_options(const Array& solids);
 // Every ceiling opportunity within `horizon`.
 Array ceiling_opportunities(const Array& solids, std::int64_t horizon);
-// The ceiling sequence of `option` along the schedule from input `start`.
-Array ceiling_sequence(const Object& schedule, const Face& option, std::int64_t start = 0);
+// The ceiling sequence of `option` (one of `solids`' ceiling options) along the schedule from input `start`.
+Array ceiling_sequence(const Array& solids, const Object& schedule, const Face& option, std::int64_t start = 0);
 
 // The contact profile between the two tops through `events`: null when it does not hold.
 struct ContactProfileOptions {

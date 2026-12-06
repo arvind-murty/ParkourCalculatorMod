@@ -15,16 +15,21 @@ landing uses a top, a ceiling hit an underside. Faces are built once per scene o
 as `contact_options` below. Each holds:
 
 - `name`, unique in the scene; `id`, `surface:<geometry key of axis, sign, plane, cover>`;
-- `axis`, `sign`, `plane` and the sorted member solids (with their raw `boxes`, used only by exact collision);
-- `cover`: the face's connected component in tangent rectangles `[u0, v0, u1, v1]` (X: Y, Z; Y: X, Z; Z: X, Y),
-  clipped by every solid that crosses the plane, not eroded;
-- `regions`: the cover less the solver clearance (`kSolverMargin`) on its horizontal tangent axes. The cover's union
+- `axis`, `sign`, `plane` and the sorted member solids (building data: the table, block tops and reports read them);
+- `cover`: the face's connected component, clipped by every solid that crosses the plane and not eroded, as its
+  maximal rectangles `[u0, v0, u1, v1]` in tangent coordinates (X: Y, Z; Y: X, Z; Z: X, Y). They may overlap; a
+  point strictly inside the face is strictly inside one of them (split into disjoint strips, a point on the line
+  between two strips would be strictly inside neither);
+- `regions`: the cover less the solver clearance (`kSolverMargin`) on its horizontal tangent axes, as disjoint
+  strips: they are the placement options, and overlapping options would solve one position twice. The cover's union
   is eroded, so the seam between touching members stays inside one region and every edge keeps the clearance, one a
   neighbour clips included (every solve constraint stays that far inside what it plans). A side face's vertical extent
   is not eroded. A face too narrow to stand inside has empty `regions` and is still a face;
-- `closed` (side faces): per cover rectangle, whether its lower and upper height edges are closed. An edge where
-  another block hides the face is closed (feet exactly there are at the face's height); a member's own bottom or top
-  is open.
+- `closed`: per cover rectangle, whether each of its `[u0, v0, u1, v1]` edges is closed. An edge where another block
+  hides the face is closed (a point exactly there touches the face: feet on a block at the height of a wall resting
+  beside it, or pressed against that wall over the block's top); a member's own edge is open (feet on a block's top
+  are not at its sides' height, nor beside it on its top). An own edge and a hidden edge facing the same way never
+  share a line: they differ by the half-width or the body height.
 
 Coplanar faces merge when their player-space rectangles are less than the minimum free width (0.012) apart, so flush
 neighbours of one height share one top. A top cut fully across by a block resting on it is two faces with the same
@@ -36,8 +41,8 @@ of that name, `#1`, `#2`, ... on every one of them, ordered by plane, then the c
 (`b0#1`, `b0#2`). Block ids contain no space, `+` or `#` (the scene input refuses them), so names never collide.
 
 Lookups: `faces(axis, sign)` (every face), `contact_faces(axis, sign)` (those with `regions`, which the generators
-offer), `face(name)`, `find_face(name)`, `face_by_id(id)`, `faces_of(solid, axis, sign)` and `block_id(solid)`.
-`faces_value()` serializes the table (members as block ids) for reports.
+offer), `face(name)`, `find_face(name)`, `face_by_id(id)` and `block_top(block)` (the top of a block the scene input
+declares: an anchor, the start or the goal). `faces_value()` serializes the table (members as block ids) for reports.
 
 ## Edges, sides and walls
 
@@ -53,23 +58,45 @@ The solver reads a face's geometry from the table only (blocks are read in the s
   its edge). Walk-offs use it for open sides and for whether a cover fills its bounding box.
 - `SceneGeometry::touching_faces(face)`: faces whose covers touch in player space (encounter groups grow through them).
 - `contact_region(face, rectangle)`: a cover rectangle as the feet positions whose body reaches the plane.
+- `overlaps(face, region)`: whether a region of tangent coordinates (a point, or a swept rectangle) touches the face:
+  on each axis it overlaps a cover rectangle's open interval or meets a closed edge (all edges open: Minecraft's
+  strict box overlap). `cover_rectangle(face, u, v)`: the lowest index of the rectangles holding a point.
 Lines and lengths closer than `kEdgeTolerance` (0.006, the table's touching gap) are one: player-space coordinates of
 different blocks differ by float noise.
 
 `contact_options(axis, sign, clearance, members)` is the table's algorithm over chosen member solids, kept for ladder
 geometry, which has no face table.
 
+## Collision on faces
+
+The scene check ([static_collision.cpp](../../native/cpp/src/scene/static_collision.cpp)) replays a candidate on the
+face table: the player is its feet point and an obstacle is a face's cover, so the body is never expanded and no block
+box is read. Per tick it moves the point Y, then X, then Z; each move stops at the nearest face facing against it, at
+or ahead of the point, that `overlaps` the point, and the point then lies exactly on that face's plane. A step rise
+moves the region of the whole horizontal move. The point is inside an obstacle when the nearest top or underside above
+it holding its (x, z) is a top and none is at its height (standing on a top or with the head at an underside is
+outside): the start check and the sneak edge test. Minecraft's rules otherwise stay: the step-up alternatives, sneak
+edge steps, ladder carry and the scene bounds (each query region's body inside them).
+
+A scene contact names its face. Each generation type keeps its existing check, on faces: a landing's, ceiling hit's or
+wall contact's last clip on its axis is on its face; a step ends on its face (a cover rectangle holds the final
+point); a movement case (normal step, slab boost, blip, blip-up, the corner cases and grind) stepped, a horizontal clip
+that triggered the step is on a side face along one of its face's edges, at that edge, and the stepped height is the
+case's plane. A wall, ceiling, landing or step contact naming a face of another axis, side or plane is invalid. Ladder
+geometry has no face table: its contacts carry their blocks' boxes and keep the blocks' check (the clip point in front
+of one of the boxes, expanded, on the contact's plane). A collision in the reply names the face it met and the cover
+rectangle holding where the move stopped; the repair tree keys its hits by them.
+
 ## Solve scope
 
-A solve scope's `modeledFaces` names faces; omitted, it models every solid. Given, its `solidIndices` (read only by
-exact collision) are the named faces' members, contact checks keep only checks on named faces, and every selected
-contact before `through` must name one.
+A solve scope's `modeledFaces` names faces; omitted, it models every face. Given, the scene check collides only with
+the named faces, contact checks keep only checks on named faces, and every selected contact before `through` must name
+one. A complete solve models every face.
 
-## Members, not a merged box
+## Faces, not a merged box
 
-Movement events name their face from the table (`face`; a flight case also its lower landing's `lowerFace`) and,
-with full-scene checks, carry the member `boxes` of a contact for exact collision; a merged face is never passed as a
-fictitious AABB or through an arbitrary first member. Plane-only dedup does not preserve coverage, so combination keys
-include the face and regions. A point-player physical face and its player-expanded contact domain are not
-interchangeable: body expansion can bridge a physical gap between two faces, and nearby solids can clip the
-player-valid region further.
+Movement events name their face from the table (`face`; a flight case also its lower landing's `lowerFace`); a merged
+face is never passed as a fictitious AABB or through an arbitrary first member. Plane-only dedup does not preserve
+coverage, so combination keys include the face and regions. A point-player physical face and its player-expanded
+contact domain are not interchangeable: body expansion can bridge a physical gap between two faces, and nearby solids
+can clip the player-valid region further.
