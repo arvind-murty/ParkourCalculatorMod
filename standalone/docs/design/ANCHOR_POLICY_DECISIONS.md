@@ -284,7 +284,7 @@ Consecutive anchor pairs whose encounters are
 near each other form one group. `encounter_groups(scene, names)`
 (`search/anchors/policy`, stored in the guide plan's `groups`) starts at a pair's
 end face and grows over faces of any direction whose cover touches a member face's
-in player space (`SceneGeometry::touching_faces`). A face joins
+in player space (`Face::touching`). A face joins
 when some landing face of the chain can hit it (`reach` in its
 [face table](OBSTACLE_RELEVANCE.md)), and every member extends the chain; the kinds
 only label members: top faces a landing face can land on (`landing`) become

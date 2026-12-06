@@ -821,7 +821,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate,
         const Face& face = gate.geometry().face(name);
         for (std::int64_t xdir : {-1, 1})
             for (std::int64_t zdir : {-1, 1})
-                for (const Corner& corner : convex_corners(context, face, xdir, zdir, top))
+                for (const Corner& corner : convex_corners(face, xdir, zdir, top))
                     for (double u : corner_ledges(context, corner, xdir, top)) {
                         VerticalContact cancel;
                         cancel.movement_case = MovementCase::corner_jump_cancel;

@@ -38,10 +38,29 @@ struct ContactOption {
     std::vector<Rect> regions;
 };
 
+// Lines and lengths closer than this are one: the face table's touching gap (half the narrowest free gap it keeps).
+// Player-space coordinates of different blocks differ by float noise (4 - 0.3f against 3.4 + 0.3f).
+inline constexpr double kEdgeTolerance = .006;
+
+struct Face;
+
+// One straight piece of the boundary of a top or underside's cover, facing ±x or ±z: the line `coordinate` on `axis`
+// (0 X, 2 Z), from `lo` to `hi` along the other horizontal axis. A table face's edges also hold the side faces along
+// them, in table order: `sides` face the edge's way on its line with a cover rectangle overlapping it (at any height:
+// a block above can hide a side's top, as a roof over a step); `walls` face back across it on its line, overlapping
+// it (blocked() keeps those at a height).
+struct Edge {
+    int axis = 0;
+    std::int64_t sign = 0;
+    double coordinate{}, lo{}, hi{};
+    std::vector<const Face*> sides, walls;
+};
+
 // One face of the scene's face table: a connected player-space contact face in one direction, clipped by every solid.
 // Names are unique per scene: the member blocks' ids, sorted and joined by '+', then " under" (Y-) or " X+", " X-",
 // " Z+", " Z-" for sides (none for tops), then "#1", "#2", ... when one direction has several faces of that name (a
-// top cut fully across), ordered by plane, then the cover's lowest world X, Z and Y.
+// top cut fully across), ordered by plane, then the cover's lowest world X, Z and Y. The table builds the properties
+// after `closed` once; they point into the table, which never changes.
 struct Face {
     std::string name;
     std::string id;                     // "surface:<geometry key of axis, sign, plane, cover>"
@@ -57,22 +76,16 @@ struct Face {
     // Each cover rectangle's [u0, v0, u1, v1] edge: closed where another block hides the face beyond the edge (a point
     // exactly there touches the face: feet on b5 at the height of b6 above it), open at a member's own edge.
     std::vector<std::array<bool, 4>> closed;
+    std::vector<Edge> edges;              // a top or underside's: edges(face) with its sides and walls
+    std::vector<const Face*> touching;    // the faces, of any direction, whose cover touches this one's (player space)
 };
 
-// Lines and lengths closer than this are one: the face table's touching gap (half the narrowest free gap it keeps).
-// Player-space coordinates of different blocks differ by float noise (4 - 0.3f against 3.4 + 0.3f).
-inline constexpr double kEdgeTolerance = .006;
-
-// One straight piece of the boundary of a top or underside's cover, facing ±x or ±z: the line `coordinate` on `axis`
-// (0 X, 2 Z), from `lo` to `hi` along the other horizontal axis.
-struct Edge {
-    int axis = 0;
-    std::int64_t sign = 0;
-    double coordinate{}, lo{}, hi{};
-};
-
-// The boundary of a top or underside's cover as maximal edges, ordered by axis, sign, coordinate, then lo.
+// The boundary of a top or underside's cover as maximal edges, ordered by axis, sign, coordinate, then lo (no sides or
+// walls: the table adds them).
 std::vector<Edge> edges(const Face& face);
+// The parts of a table edge walled off for feet at `y`: its walls with a cover rectangle at that height (at_height),
+// as sorted disjoint [lo, hi] intervals along the edge.
+std::vector<std::array<double, 2>> blocked(const Edge& edge, double y);
 
 // Whether feet in [y_lo, y_hi] are at the height of a side face's cover rectangle: a closed edge counts (where another
 // block hides the face, feet exactly at the edge are at its height: a player on b5 moving into b6 above it), an open
@@ -125,21 +138,13 @@ public:
     const Face& goal_face(const Scene& scene) const;
     std::vector<Face> all_faces() const;  // every face, by direction (X-, X+, Y-, Y+, Z-, Z+), as reports list them
     std::string table_id() const;         // "faces:" + the digest of all_faces: the geometry frames and goals name
-    // The side faces along an edge of a top or underside `face`: facing the edge's sign on its line, with a cover
-    // rectangle overlapping the edge (at any height: a block above can hide a side's top, as a roof over a step).
-    std::vector<const Face*> sides(const Face& face, const Edge& edge) const;
-    // The parts of an edge walled off for feet at `y`: side faces facing back across it on its line with a cover
-    // rectangle at that height (at_height), as sorted disjoint [lo, hi] intervals along the edge.
-    std::vector<std::array<double, 2>> blocked(const Edge& edge, double y) const;
-    // The faces, of any direction, whose cover touches `face`'s in player space (within the narrowest free gap).
-    std::vector<const Face*> touching_faces(const Face& face) const;
-
     // The members' contact options on `axis` facing `sign`, their regions shrunk by `clearance`.
     std::vector<ContactOption> contact_options(int axis, std::int64_t sign, double clearance,
                                                std::vector<std::int64_t> members) const;
 
 private:
     void build_faces();
+    void build_properties();  // each face's edges with their sides and walls, and its touching faces
 
     std::vector<NumBox> boxes_;
     std::vector<std::string> block_ids_;

@@ -4,6 +4,7 @@
 #include <cmath>
 #include <map>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -16,6 +17,7 @@
 #include "pkc/spatial/regions.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/block_table.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 
@@ -25,6 +27,7 @@ namespace {
 using test::faces_of;
 using test::json;
 using test::json_eq;
+using test::key;
 
 using Ids = std::vector<std::int64_t>;
 
@@ -206,9 +209,9 @@ const Edge& edge_of(const std::vector<Edge>& all, int axis, std::int64_t sign, d
     throw std::out_of_range("no such edge");
 }
 
-std::vector<std::string> side_names(const SceneGeometry& geometry, const Face& face, const Edge& edge) {
+std::vector<std::string> side_names(const Edge& edge) {
     std::vector<std::string> out;
-    for (const Face* f : geometry.sides(face, edge)) out.push_back(f->name);
+    for (const Face* f : edge.sides) out.push_back(f->name);
     return out;
 }
 
@@ -228,58 +231,138 @@ TEST(FaceEdgeTests, ASingleTopANotchedTopAndAnLShapedMergedTop) {
 TEST(FaceEdgeTests, SidesFollowTheEdgeAndASeamIsNone) {
     const SceneGeometry flush = named(json("[[0, 0, 0, 3, 1, 1], [3, 0, 0, 4, 1, 1]]"));
     const Face& top = flush.face("b0+b1");
-    const std::vector<Edge> all = edges(top);
+    const std::vector<Edge>& all = top.edges;
     EXPECT_EQ(4u, all.size());  // no edge at the seam
-    EXPECT_EQ(std::vector<std::string>{"b1 X+"}, side_names(flush, top, edge_of(all, 0, 1, 4.3)));
-    EXPECT_EQ(std::vector<std::string>{"b0+b1 Z-"}, side_names(flush, top, edge_of(all, 2, -1, -0.3)));
+    EXPECT_EQ(std::vector<std::string>{"b1 X+"}, side_names(edge_of(all, 0, 1, 4.3)));
+    EXPECT_EQ(std::vector<std::string>{"b0+b1 Z-"}, side_names(edge_of(all, 2, -1, -0.3)));
     // A taller neighbour cuts A's top: its edge beside the neighbour is no side but a wall, and the merged X+ side
     // reaches A's top only along A's edge.
     const SceneGeometry cut(test::boxes_of(json("[[0, 0, 0, 2, 1, 1], [1, 0, 1, 2, 2, 2]]")), {"A", "C"});
     const Face& a = cut.face("A");
-    const std::vector<Edge> a_edges = edges(a);
+    const std::vector<Edge>& a_edges = a.edges;
     const Edge& east = edge_of(a_edges, 0, 1, 2.3);
     EXPECT_NEAR(0.7, east.hi, 1e-6);
-    EXPECT_EQ(std::vector<std::string>{"A+C X+"}, side_names(cut, a, east));
+    EXPECT_EQ(std::vector<std::string>{"A+C X+"}, side_names(east));
     const Edge& notch = edge_of(a_edges, 0, 1, 0.7);
-    EXPECT_TRUE(side_names(cut, a, notch).empty());
+    EXPECT_TRUE(side_names(notch).empty());
     // An underside's sides.
     const SceneGeometry roof = named(json("[[0, 3, 0, 1, 4, 1]]"));
     const Face& under = roof.face("b0 under");
-    EXPECT_EQ(std::vector<std::string>{"b0 X-"}, side_names(roof, under, edge_of(edges(under), 0, -1, -0.3)));
+    EXPECT_EQ(std::vector<std::string>{"b0 X-"}, side_names(edge_of(under.edges, 0, -1, -0.3)));
 }
 
 TEST(FaceEdgeTests, WallsAtTheFeetBlockAnEdge) {
-    auto covered = [](const SceneGeometry& g, const Edge& e, double y) {
-        const auto parts = g.blocked(e, y);
+    auto covered = [](const Edge& e, double y) {
+        const auto parts = blocked(e, y);
         return parts.size() == 1 && parts[0][0] <= e.lo + 1e-6 && parts[0][1] >= e.hi - 1e-6;
     };
     // A block resting on the launch top along its +z edge: its side is hidden below the top's plane (a closed edge),
     // and still walls the edge at the feet.
     const SceneGeometry resting(test::boxes_of(json("[[0, 0, 0, 3, 1, 3], [0, 1, 2, 3, 2, 3]]")), {"A", "C"});
-    EXPECT_TRUE(covered(resting, edge_of(edges(resting.face("A")), 2, 1, 1.7), 1.));
+    EXPECT_TRUE(covered(edge_of(resting.face("A").edges, 2, 1, 1.7), 1.));
     // A taller neighbour on the edge's line walls it; one the player fits beneath does not; a lone top's edge is open.
     const SceneGeometry tall(test::boxes_of(json("[[0, 0, 0, 1, 1, 1], [1.6, 0, 0, 2.6, 3, 1]]")), {"A", "T"});
-    EXPECT_TRUE(covered(tall, edge_of(edges(tall.face("A")), 0, 1, 1.3), 1.));
+    EXPECT_TRUE(covered(edge_of(tall.face("A").edges, 0, 1, 1.3), 1.));
     const SceneGeometry high(test::boxes_of(json("[[0, 0, 0, 1, 1, 1], [1.6, 2.9, 0, 2.6, 3.5, 1]]")), {"A", "D"});
-    EXPECT_TRUE(high.blocked(edge_of(edges(high.face("A")), 0, 1, 1.3), 1.).empty());
+    EXPECT_TRUE(blocked(edge_of(high.face("A").edges, 0, 1, 1.3), 1.).empty());
     const SceneGeometry lone = named(json("[[0, 0, 0, 1, 1, 1]]"));
-    EXPECT_TRUE(lone.blocked(edge_of(edges(lone.face("b0")), 0, 1, 1.3), 1.).empty());
+    EXPECT_TRUE(blocked(edge_of(lone.face("b0").edges, 0, 1, 1.3), 1.).empty());
     // Physical-anchors' b7 top, cut at a corner by the taller b6: both edges of the cut are walled at its plane, so the
     // top fills its bounding box for a walk-off.
     const SceneGeometry real(test::boxes_of(json("[[730, 0, -1095, 731, 20, -1094], [729, 0, -1095, 730, 7, -1093]]")),
                              {"b6", "b7"});
     const Face& b7 = real.face("b7");
-    EXPECT_TRUE(covered(real, edge_of(edges(b7), 0, 1, 729.7), 7.));
-    EXPECT_TRUE(covered(real, edge_of(edges(b7), 2, -1, -1093.7), 7.));
+    EXPECT_TRUE(covered(edge_of(b7.edges, 0, 1, 729.7), 7.));
+    EXPECT_TRUE(covered(edge_of(b7.edges, 2, -1, -1093.7), 7.));
 }
 
 TEST(FaceEdgeTests, AFaceTouchesItsOwnSidesAndANeighboursFaces) {
     const SceneGeometry geometry = named(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 2, 1]]"));
     std::vector<std::string> touched;
-    for (const Face* f : geometry.touching_faces(geometry.face("b0"))) touched.push_back(f->name);
+    for (const Face* f : geometry.face("b0").touching) touched.push_back(f->name);
     std::sort(touched.begin(), touched.end());
     // b0's own sides (the Z sides merged with b1's) and b1's X- side above b0's top; b1's top is a block higher.
     EXPECT_EQ((std::vector<std::string>{"b0 X-", "b0+b1 Z+", "b0+b1 Z-", "b1 X-"}), touched);
+}
+
+// The stored properties against a scan of the whole table, as the table computed them per call before it stored them.
+std::vector<const Face*> scanned_along(const SceneGeometry& g, const Edge& edge, std::int64_t sign) {
+    std::vector<const Face*> out;
+    for (const Face& side : g.faces(edge.axis, sign)) {
+        if (std::fabs(side.plane - edge.coordinate) > kEdgeTolerance) continue;
+        for (std::size_t k = 0; k < side.cover.size(); ++k) {
+            const auto [y0, y1, h0, h1] = side_extent(side, k);
+            if (std::min(h1, edge.hi) - std::max(h0, edge.lo) > kEdgeTolerance) {
+                out.push_back(&side);
+                break;
+            }
+        }
+    }
+    return out;
+}
+
+std::vector<const Face*> scanned_touching(const SceneGeometry& g, const Face& face) {
+    const double gap = .006;  // half the narrowest free gap the table keeps (.012)
+    auto sheets = [](const Face& f) {
+        static const int kTangent[3][2] = {{1, 2}, {0, 2}, {0, 1}};
+        std::vector<std::array<double, 6>> out;
+        for (const Rect& r : f.cover) {
+            std::array<double, 6> s{};
+            s[f.axis] = s[f.axis + 3] = f.plane;
+            s[kTangent[f.axis][0]] = r[0];
+            s[kTangent[f.axis][1]] = r[1];
+            s[kTangent[f.axis][0] + 3] = r[2];
+            s[kTangent[f.axis][1] + 3] = r[3];
+            out.push_back(s);
+        }
+        return out;
+    };
+    std::vector<const Face*> out;
+    for (const Face& other : g.all_faces()) {
+        const Face& stored = g.face(other.name);
+        if (&stored == &face) continue;
+        bool touches = false;
+        for (const auto& a : sheets(face))
+            for (const auto& b : sheets(stored)) {
+                bool near = true;
+                for (int k = 0; k < 3; ++k) near = near && std::max(a[k], b[k]) - std::min(a[k + 3], b[k + 3]) < gap;
+                touches = touches || near;
+            }
+        if (touches) out.push_back(&stored);
+    }
+    return out;
+}
+
+void expect_stored_properties(const SceneGeometry& g) {
+    for (const Face& listed : g.all_faces()) {
+        const Face& face = g.face(listed.name);
+        SCOPED_TRACE(face.name);
+        EXPECT_EQ(scanned_touching(g, face), face.touching);
+        if (face.axis != 1) {
+            EXPECT_TRUE(face.edges.empty());
+            continue;
+        }
+        const std::vector<Edge> plain = edges(face);
+        ASSERT_EQ(plain.size(), face.edges.size());
+        for (std::size_t i = 0; i < plain.size(); ++i) {
+            const Edge& e = face.edges[i];
+            EXPECT_EQ(std::make_tuple(plain[i].axis, plain[i].sign, plain[i].coordinate, plain[i].lo, plain[i].hi),
+                      std::make_tuple(e.axis, e.sign, e.coordinate, e.lo, e.hi));
+            EXPECT_EQ(scanned_along(g, e, e.sign), e.sides);
+            EXPECT_EQ(scanned_along(g, e, -e.sign), e.walls);
+        }
+    }
+}
+
+TEST(FaceEdgeTests, StoredPropertiesMatchAScanOfTheTable) {
+    const Scene real11 = prepare_scene(key(test::standalone_json("cases/real11/extended-anchors.json"), "request"));
+    expect_stored_properties(scene_geometry(real11));
+    test::Random rng(20261118);
+    for (int index = 0; index < 20; ++index) {
+        SCOPED_TRACE(index);
+        const Scene scene = prepare_scene(test::random_box_request(rng));
+        expect_stored_properties(scene_geometry(scene));
+    }
 }
 
 }  // namespace

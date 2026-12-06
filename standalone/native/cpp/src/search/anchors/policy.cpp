@@ -577,7 +577,7 @@ std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& nam
     // The faces, of any direction, whose cover touches `name`'s.
     const auto neighbours = [&](const std::string& name) {
         std::set<std::string> out;
-        for (const Face* f : geometry.touching_faces(face_of(name))) out.insert(f->name);
+        for (const Face* f : face_of(name).touching) out.insert(f->name);
         return out;
     };
     std::vector<EncounterGroup> groups;

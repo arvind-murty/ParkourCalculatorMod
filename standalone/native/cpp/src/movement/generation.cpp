@@ -87,11 +87,10 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
 }
 
 // The edges of `face` facing (axis, sign) with a side exposed at feet height `y`.
-std::vector<Edge> exposed_edges(const GenerationContext& context, const Face& face, Axis axis, std::int64_t sign,
-                                double y) {
+std::vector<Edge> exposed_edges(const Face& face, Axis axis, std::int64_t sign, double y) {
     std::vector<Edge> out;
-    for (const Edge& e : edges(face))
-        if (e.axis == (axis == Axis::x ? 0 : 2) && e.sign == sign && exposed(context, face, e, y)) out.push_back(e);
+    for (const Edge& e : face.edges)
+        if (e.axis == (axis == Axis::x ? 0 : 2) && e.sign == sign && exposed(face, e, y)) out.push_back(e);
     return out;
 }
 
@@ -136,7 +135,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                 if (sequence_allowed(event_of(MovementCase::blip, higher.plane), concat(lower_rows, top), name))
                     for (Axis axis : {Axis::x, Axis::z})
                         for (std::int64_t sign : {-1, 1})
-                            for (const Edge& edge : exposed_edges(context, higher, axis, sign, y))
+                            for (const Edge& edge : exposed_edges(higher, axis, sign, y))
                                 options.push_back({outside_row(edge, landing, "blip:wall_avoid")});
                 for (const auto& rows : options) {
                     if (!made.insert({MovementCase::blip, concat(rows, top)}).second) continue;
@@ -170,7 +169,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             if (c == MovementCase::blip_up) {
                 for (Axis axis : {Axis::x, Axis::z})
                     for (std::int64_t sign : {-1, 1}) {
-                        const std::vector<Edge> sides = exposed_edges(context, higher, axis, sign, y);
+                        const std::vector<Edge> sides = exposed_edges(higher, axis, sign, y);
                         if (sides.empty() || !entered(axis, sign)) continue;
                         for (const Edge& edge : sides)
                             for (const auto& [top, regions] : tops)
@@ -179,7 +178,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             } else {
                 for (std::int64_t xdir : {-1, 1})
                     for (std::int64_t zdir : {-1, 1}) {
-                        const std::vector<Corner> corners = convex_corners(context, higher, xdir, zdir, y);
+                        const std::vector<Corner> corners = convex_corners(higher, xdir, zdir, y);
                         if (corners.empty() || !entered(Axis::x, -xdir)) continue;
                         for (const Corner& corner : corners) {
                             if (context.observe_corner_rows) context.observe_corner_rows();
@@ -259,7 +258,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                 const auto clearances = ceiling_clearances(context, y0, face.plane, jumping);
                 for (Axis axis : {Axis::x, Axis::z})
                     for (std::int64_t direction : {-1, 1}) {
-                        const std::vector<Edge> sides = exposed_edges(context, face, axis, -direction, y0);
+                        const std::vector<Edge> sides = exposed_edges(face, axis, -direction, y0);
                         if (sides.empty() || entry_backward(context, axis, -direction, bounding, label(name, c)))
                             continue;
                         for (const Edge& edge : sides)
@@ -286,7 +285,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                     for (std::int64_t zdir : {-1, 1}) {
                         // corner_rows enter across the X side facing -xdir; the Z side is only passed.
                         std::vector<Corner> corners;
-                        for (const Corner& corner : convex_corners(context, face, xdir, zdir, y0))
+                        for (const Corner& corner : convex_corners(face, xdir, zdir, y0))
                             if (!corner_ledges(context, corner, xdir, y0).empty()) corners.push_back(corner);
                         if (corners.empty() || entry_backward(context, Axis::x, -xdir, bounding,
                                                               label(name, MovementCase::corner_jump_cancel)))
@@ -388,7 +387,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
         std::set<std::tuple<int, std::int64_t, double>> sides;
         for (Axis axis : {Axis::x, Axis::z})
             for (std::int64_t sign : {-1, 1}) {
-                const std::vector<Edge> entered = exposed_edges(context, *option, axis, sign, option->plane);
+                const std::vector<Edge> entered = exposed_edges(*option, axis, sign, option->plane);
                 if (entered.empty() || entry_backward(context, axis, sign, bounding, label(owner, "grind"))) continue;
                 for (const Edge& edge : entered) {
                     const ConstraintRow row = outside_row(edge, 0, "grind:outside");

@@ -31,8 +31,8 @@ double clamped(const Face& face, double y) {
 
 // Whether a side along `edge` has a cover rectangle at height `y` meeting the line `along` == `at` (closed), or, with
 // no `at`, overlapping the edge.
-bool side_at(const SceneGeometry& geometry, const Face& face, const Edge& edge, double y, std::optional<double> at) {
-    for (const Face* side : geometry.sides(face, edge))
+bool side_at(const Edge& edge, double y, std::optional<double> at) {
+    for (const Face* side : edge.sides)
         for (std::size_t k = 0; k < side->cover.size(); ++k) {
             const auto [y0, y1, h0, h1] = side_extent(*side, k);
             if (!(y0 <= y && y < y1)) continue;
@@ -56,15 +56,11 @@ ConstraintRow outside_row(const Edge& edge, std::int64_t state, const std::strin
                          coordinate_mode(horizontal_axis(edge.axis)), name, rhs, state};
 }
 
-bool exposed(const GenerationContext& context, const Face& face, const Edge& edge, double y) {
-    return side_at(context_geometry(context), face, edge, clamped(face, y), std::nullopt);
-}
+bool exposed(const Face& face, const Edge& edge, double y) { return side_at(edge, clamped(face, y), std::nullopt); }
 
-std::vector<Corner> convex_corners(const GenerationContext& context, const Face& face, std::int64_t x_direction,
-                                   std::int64_t z_escape, double y) {
-    const SceneGeometry& geometry = context_geometry(context);
+std::vector<Corner> convex_corners(const Face& face, std::int64_t x_direction, std::int64_t z_escape, double y) {
     y = clamped(face, y);
-    const std::vector<Edge> all = edges(face);
+    const std::vector<Edge>& all = face.edges;
     std::vector<Corner> out;
     for (const Edge& x : all) {
         if (x.axis != 0 || x.sign != -x_direction) continue;
@@ -73,7 +69,7 @@ std::vector<Corner> convex_corners(const GenerationContext& context, const Face&
             if (z.axis != 2 || z.sign != z_escape || std::fabs(z.coordinate - z_at) > kEdgeTolerance) continue;
             // The Z edge runs from the corner into the face, away from the X edge's outside.
             if (std::fabs((x_direction > 0 ? z.lo : z.hi) - x.coordinate) > kEdgeTolerance) continue;
-            if (side_at(geometry, face, x, y, z.coordinate) && side_at(geometry, face, z, y, x.coordinate))
+            if (side_at(x, y, z.coordinate) && side_at(z, y, x.coordinate))
                 out.push_back({x, z});
         }
     }
@@ -128,8 +124,8 @@ std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationConte
         if (!reachable) continue;
         std::vector<ConstraintRow> rows;
         std::set<std::tuple<int, std::int64_t, double>> sides;
-        for (const Edge& edge : edges(option))
-            if (exposed(context, option, edge, option.plane)) {
+        for (const Edge& edge : option.edges)
+            if (exposed(option, edge, option.plane)) {
                 ConstraintRow row = outside_row(edge, 0, "ceiling_clear:" + option.name);
                 if (sides.insert({edge.axis, edge.sign, row.rhs}).second) rows.push_back(std::move(row));
             }

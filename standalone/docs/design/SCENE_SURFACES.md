@@ -50,17 +50,19 @@ writes every field but the members: a name already joins its blocks' ids), and `
 
 ## Edges, sides and walls
 
-The solver reads a face's geometry from the table only (blocks are read in the scene input and while building it):
-- `edges(face)`: a top's or underside's cover boundary as maximal straight edges facing ±x/±z. A seam between flush
-  members is no edge; a neighbour's cut is one.
-- `SceneGeometry::sides(face, edge)`: the side faces facing the edge's way on its line whose cover overlaps it. Steps,
-  blips, grinds and take-off ceilings test a side exposed at the feet (a cover rectangle spanning that height, just
-  inside the face's plane); a convex corner is an X edge and a Z edge meeting at a cover vertex, each with a side there
-  at that height. A side's run (corner tangent rows, corner ledges) is its edge.
-- `SceneGeometry::blocked(edge, y)`: the parts of an edge walled off for feet at `y`, by side faces facing back across it
-  whose cover rectangle is at that height (`at_height`: a closed height edge counts, so a block resting on a top walls
-  its edge). Walk-offs use it for open sides and for whether a cover fills its bounding box.
-- `SceneGeometry::touching_faces(face)`: faces whose covers touch in player space (encounter groups grow through them).
+The solver reads a face's geometry from the table only (blocks are read in the scene input and while building it).
+The table stores each face's properties once, when it is built, and they point into it:
+- `Face::edges`: a top's or underside's cover boundary as maximal straight edges facing ±x/±z (`edges(face)` builds
+  them). A seam between flush members is no edge; a neighbour's cut is one.
+- `Edge::sides`: the side faces facing the edge's way on its line whose cover overlaps it. Steps, blips, grinds and
+  take-off ceilings test a side exposed at the feet (a cover rectangle spanning that height, just inside the face's
+  plane); a convex corner is an X edge and a Z edge meeting at a cover vertex, each with a side there at that height.
+  A side's run (corner tangent rows, corner ledges) is its edge.
+- `Edge::walls` and `blocked(edge, y)`: the side faces facing back across the edge on its line, and the parts of the
+  edge they wall off for feet at `y` (a cover rectangle at that height, `at_height`: a closed height edge counts, so a
+  block resting on a top walls its edge). Walk-offs use it for open sides and for whether a cover fills its bounding
+  box.
+- `Face::touching`: faces whose covers touch in player space (encounter groups grow through them).
 - `contact_region(face, rectangle)`: a cover rectangle as the feet positions whose body reaches the plane.
 - `overlaps(face, region)`: whether a region of tangent coordinates (a point, or a swept rectangle) touches the face:
   on each axis it overlaps a cover rectangle's open interval or meets a closed edge (all edges open: Minecraft's

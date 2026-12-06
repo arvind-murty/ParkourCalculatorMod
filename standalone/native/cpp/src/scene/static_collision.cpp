@@ -311,17 +311,16 @@ bool on_boxes(const SceneContact& contact, int axis, const Vector& at) {
 
 // Whether a horizontal clip that triggered the step was on the side along an edge of the case's face, at that edge:
 // a case's existing "the step was triggered by one of its blocks", on faces.
-bool triggered_by(const StaticScene& scene, const Face& face, const std::vector<Clip>& triggers) {
-    const std::vector<Edge> all = edges(face);
+bool triggered_by(const Face& face, const std::vector<Clip>& triggers) {
     for (const Clip& c : triggers) {
         if (c.axis == 1) continue;
         const std::int64_t sign = c.requested > 0 ? -1 : 1;  // the side's outward normal, against the move
         const double along = c.axis == 0 ? c.at[2] : c.at[0];
-        for (const Edge& edge : all) {
+        for (const Edge& edge : face.edges) {
             if (edge.axis != c.axis || edge.sign != sign || along < edge.lo - kEdgeTolerance ||
                 along > edge.hi + kEdgeTolerance)
                 continue;
-            for (const Face* side : scene.geometry().sides(face, edge))
+            for (const Face* side : edge.sides)
                 if (side == c.face) return true;
         }
     }
@@ -349,7 +348,7 @@ bool contact_mismatch(const StaticScene& scene, const std::vector<const SceneCon
         const double plane = event.plane;
         const Face* face = face_of(scene, event);
         if (event.movement_case) {
-            if (!hit.stepped || (face && !triggered_by(scene, *face, hit.step_triggers)) || axis != 1 ||
+            if (!hit.stepped || (face && !triggered_by(*face, hit.step_triggers)) || axis != 1 ||
                 std::abs(hit.position[1] - plane) > kReplayTolerance)
                 return true;
             continue;

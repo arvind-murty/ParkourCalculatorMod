@@ -38,10 +38,10 @@ Region bounding(const std::vector<Region>& rs) {
 }
 
 // The parts of an edge not walled off at feet height `y`.
-std::vector<std::array<double, 2>> open_parts(const SceneGeometry& geometry, const Edge& edge, double y) {
+std::vector<std::array<double, 2>> open_parts(const Edge& edge, double y) {
     std::vector<std::array<double, 2>> out;
     double from = edge.lo;
-    for (const auto& [lo, hi] : geometry.blocked(edge, y)) {
+    for (const auto& [lo, hi] : blocked(edge, y)) {
         if (lo - from > kEdgeTolerance) out.push_back({from, lo});
         from = std::max(from, hi);
     }
@@ -165,9 +165,9 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     };
     // A launch face that does not fill its bounding box leaves no single rectangle to step off; unless every edge of
     // the cover inside the box is walled off at the feet (a taller face cut the cover there), there is no walk-off.
-    const std::vector<Edge> launch_edges = edges(*launch);
+    const std::vector<Edge>& launch_edges = launch->edges;
     for (const Edge& e : launch_edges)
-        if (!on_boundary(e) && !open_parts(geometry, e, y0).empty()) return std::nullopt;
+        if (!on_boundary(e) && !open_parts(e, y0).empty()) return std::nullopt;
     const SpaceBox& state = envelopes.states.at(cut);
     const std::vector<ConstraintRow> rows = avoid_contact_rows(cut, "walk_off", launch->name, region,
                                                                (0. + state.x[0] + state.x[1]) / 2,
@@ -192,7 +192,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     // A side of the region is open where an edge of the cover on it is not walled off at the feet.
     std::set<LeaveFace> open_faces;
     for (const Edge& e : launch_edges)
-        if (on_boundary(e) && !open_parts(geometry, e, y0).empty())
+        if (on_boundary(e) && !open_parts(e, y0).empty())
             open_faces.insert({e.axis == 0 ? Axis::x : Axis::z, static_cast<int>(e.sign)});
     std::vector<LeaveFace> chosen;
     for (const auto& faces : leave.sets) {
