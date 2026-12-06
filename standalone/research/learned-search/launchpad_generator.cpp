@@ -54,8 +54,6 @@ bool in_standing_room(const Box& landing, const Box& other) {
     return footprints_overlap(landing, other) && overlap(landing.y1, landing.y1 + kStandingRoom, other.y0, other.y1);
 }
 
-pkc::Num num(double v) { return v == std::floor(v) ? pkc::whole(static_cast<std::int64_t>(v)) : pkc::flt(v); }
-
 bool mentions(const pkc::Value& field, const std::string& block) {
     if (!std::holds_alternative<std::string>(field.data)) return false;
     const std::string& names = pkc::as_text(field);
@@ -271,7 +269,7 @@ CaseSpec launchpad_case(const std::vector<Placed>& course, const std::string& go
     double x0 = 0, z0 = 0, x1 = 0, z1 = 0, top = 0;
     for (const auto& p : course) {
         const Box& b = p.box;
-        spec.blocks.push_back({p.id, {pkc::Box{num(b.x0), num(b.y0), num(b.z0), num(b.x1), num(b.y1), num(b.z1)}}});
+        spec.blocks.push_back({p.id, {pkc::Box{b.x0, b.y0, b.z0, b.x1, b.y1, b.z1}}});
         x0 = std::min(x0, b.x0), z0 = std::min(z0, b.z0), x1 = std::max(x1, b.x1), z1 = std::max(z1, b.z1);
         top = std::max(top, b.y1);
     }
@@ -280,11 +278,11 @@ CaseSpec launchpad_case(const std::vector<Placed>& course, const std::string& go
     if (anchored)
         for (std::size_t i = 1; i < course.size(); ++i)
             if (course[i].landing && course[i].id != goal) spec.anchors.push_back(course[i].id);
-    spec.position = {pkc::flt(.5), pkc::whole(1), pkc::flt(.5)};
-    spec.velocity = {pkc::whole(0), pkc::flt(-0.0784000015258789), pkc::whole(0)};
-    spec.yaw = pkc::whole(0);
-    spec.geometry_bounds = {num(std::floor(x0) - 8), pkc::whole(-200), num(std::floor(z0) - 8),
-                            num(std::ceil(x1) + 8), num(std::max(24., std::ceil(top) + 8)), num(std::ceil(z1) + 8)};
+    spec.position = {.5, 1, .5};
+    spec.velocity = {0, -0.0784000015258789, 0};
+    spec.yaw = 0;
+    spec.geometry_bounds = {std::floor(x0) - 8, -200, std::floor(z0) - 8,
+                            std::ceil(x1) + 8, std::max(24., std::ceil(top) + 8), std::ceil(z1) + 8};
     spec.objective_axis = last_heading.x != 0 ? "X" : "Z";
     spec.objective_sense = (last_heading.x + last_heading.z) > 0 ? "MAX" : "MIN";
     spec.movement_types = settings.movement_types;

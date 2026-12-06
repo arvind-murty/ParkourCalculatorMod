@@ -1,5 +1,6 @@
 #include "make_case.hpp"
 
+#include <cmath>
 #include <fstream>
 #include <stdexcept>
 
@@ -19,10 +20,15 @@ using pkc::text;
 
 namespace {
 
+// A whole number as a JSON integer, as the case files write them.
+Value number(double value) {
+    return value == std::floor(value) ? integer_value(static_cast<std::int64_t>(value)) : real(value);
+}
+
 template <std::size_t N>
-Value numbers(const std::array<pkc::Num, N>& values) {
+Value numbers(const std::array<double, N>& values) {
     Array items;
-    for (const auto& num : values) items.push_back(pkc::value(num));
+    for (const double value : values) items.push_back(number(value));
     return array(std::move(items));
 }
 
@@ -47,7 +53,7 @@ Value make_case(const CaseSpec& spec) {
         {"geometryBounds", numbers(spec.geometry_bounds)},
         {"initial", object({{"position", numbers(spec.position)},
                             {"velocity", numbers(spec.velocity)},
-                            {"yaw", pkc::value(spec.yaw)}})},
+                            {"yaw", number(spec.yaw)}})},
         {"startBlock", text(spec.start)},
         {"goalBlock", text(spec.goal)},
         {"blocks", array(std::move(blocks))},

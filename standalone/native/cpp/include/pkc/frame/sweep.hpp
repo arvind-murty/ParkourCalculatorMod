@@ -10,17 +10,17 @@
 #include <vector>
 
 #include "pkc/frame/natural_jump.hpp"
-#include "pkc/scene/static_collision.hpp"
 
 namespace pkc::frame {
 
 // A failed scene check of a jump. With a face it hit that face's cover rectangle on the move from state `tick` to
 // tick + 1 of the jump's own positions, moving along `axis`; `corners` are the ends of that rectangle at the jump's
-// feet height ([x, z], face_corners). Without a face the check failed without hitting anything.
+// feet height ([x, z], face_corners). Without a face the check failed without hitting anything. The reason is the
+// scene check's, or the caller's own name for a failure it sets aside.
 struct SweepHit {
     std::optional<std::string> face;
     std::optional<std::int64_t> rectangle, tick, axis;
-    SceneCheckReason reason = SceneCheckReason::scene_collision;
+    std::string reason;
     std::vector<std::array<double, 2>> corners;
 };
 
@@ -31,7 +31,7 @@ struct SweepOption {
     std::optional<std::int64_t> fit_tick;
     double distance{};
     std::optional<SweepHit> hit;
-    std::optional<SceneCheckReason> scene_reason;
+    std::optional<std::string> scene_reason;
 };
 
 enum class SweepTrigger { obstacle, landing, best_fit };

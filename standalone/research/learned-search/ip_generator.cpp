@@ -8,9 +8,6 @@
 
 namespace learned_search {
 
-using pkc::flt;
-using pkc::whole;
-
 std::uint64_t Rng::next() {
     std::uint64_t z = (state_ += 0x9e3779b97f4a7c15ULL);
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
@@ -58,8 +55,9 @@ bool covers(const CourseBlock& b, std::int64_t x, std::int64_t z) {
 }
 
 pkc::Box box(const CourseBlock& b) {
-    return {whole(std::min(b.x, last_x(b))), whole(b.y), whole(std::min(b.z, last_z(b))),
-            whole(std::max(b.x, last_x(b)) + 1), whole(b.y + 1), whole(std::max(b.z, last_z(b)) + 1)};
+    auto d = [](std::int64_t v) { return static_cast<double>(v); };
+    return {d(std::min(b.x, last_x(b))), d(b.y), d(std::min(b.z, last_z(b))),
+            d(std::max(b.x, last_x(b)) + 1), d(b.y + 1), d(std::max(b.z, last_z(b)) + 1)};
 }
 
 }  // namespace
@@ -103,22 +101,22 @@ CaseSpec course_case(const std::vector<CourseBlock>& course, bool anchored, cons
     for (std::size_t i = 0; i < course.size(); ++i) {
         pkc::Box b = box(course[i]);
         spec.blocks.push_back({"b" + std::to_string(i + 1), {b}});
-        x0 = std::min<std::int64_t>(x0, b[0].value);
-        z0 = std::min<std::int64_t>(z0, b[2].value);
-        x1 = std::max<std::int64_t>(x1, b[3].value);
-        z1 = std::max<std::int64_t>(z1, b[5].value);
-        top = std::max<std::int64_t>(top, b[4].value);
+        x0 = std::min<std::int64_t>(x0, static_cast<std::int64_t>(b[0]));
+        z0 = std::min<std::int64_t>(z0, static_cast<std::int64_t>(b[2]));
+        x1 = std::max<std::int64_t>(x1, static_cast<std::int64_t>(b[3]));
+        z1 = std::max<std::int64_t>(z1, static_cast<std::int64_t>(b[5]));
+        top = std::max<std::int64_t>(top, static_cast<std::int64_t>(b[4]));
     }
     spec.start = spec.blocks.front().id;
     spec.goal = spec.blocks.back().id;
     if (anchored)
         for (std::size_t i = 1; i + 1 < spec.blocks.size(); ++i) spec.anchors.push_back(spec.blocks[i].id);
     const CourseBlock& start = course.front();
-    spec.position = {flt(start.x + .5), whole(start.y + 1), flt(start.z + .5)};
-    spec.velocity = {whole(0), flt(-0.0784000015258789), whole(0)};
-    spec.yaw = whole(0);
-    spec.geometry_bounds = {whole(x0 - 8), whole(-200), whole(z0 - 8), whole(x1 + 8), whole(std::max<std::int64_t>(24, top + 8)),
-                            whole(z1 + 8)};
+    spec.position = {start.x + .5, static_cast<double>(start.y + 1), start.z + .5};
+    spec.velocity = {0, -0.0784000015258789, 0};
+    spec.yaw = 0;
+    spec.geometry_bounds = {static_cast<double>(x0 - 8), -200, static_cast<double>(z0 - 8), static_cast<double>(x1 + 8),
+                            static_cast<double>(std::max<std::int64_t>(24, top + 8)), static_cast<double>(z1 + 8)};
     Heading last = course.back().heading;
     spec.objective_axis = last.x != 0 ? "X" : "Z";
     spec.objective_sense = (last.x + last.z) > 0 ? "MAX" : "MIN";

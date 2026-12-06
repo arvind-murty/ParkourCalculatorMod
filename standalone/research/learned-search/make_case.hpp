@@ -22,9 +22,9 @@ struct CaseSpec {
     std::string start;
     std::string goal;  // also the terminal landing block
     std::vector<std::string> anchors;  // empty: one open span from start to goal
-    std::array<pkc::Num, 3> position;
-    std::array<pkc::Num, 3> velocity;
-    pkc::Num yaw;
+    std::array<double, 3> position;
+    std::array<double, 3> velocity;
+    double yaw;
     pkc::Box geometry_bounds;
     std::string objective_axis = "Z";
     std::string objective_sense = "MAX";
