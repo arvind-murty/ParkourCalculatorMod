@@ -11,6 +11,8 @@
 #include <set>
 #include <string>
 
+#include "../codec.hpp"
+#include "../program_records.hpp"
 #include "../value_ops.hpp"
 #include "pkc/vertical.hpp"
 
@@ -36,7 +38,7 @@ const Array& box_bounds(const Value* values, const std::string& name) {
     return box;
 }
 
-std::int64_t int_of(const Value& value) {  // type(value) is int
+std::int64_t int_of(const Value& value) {
     auto* i = std::get_if<std::int64_t>(&value.data);
     if (!i) fail("Climbable cells require integer X/Y/Z");
     return *i;
@@ -74,7 +76,7 @@ double unordered(std::int64_t key) {
     return value;
 }
 
-// _first: least finite double satisfying a predicate monotone in its argument.
+// Least finite double satisfying a predicate monotone in its argument.
 std::optional<double> first(const std::function<bool(double)>& predicate, double guess) {
     if (predicate(guess) && !predicate(std::nextafter(guess, -INFINITY))) return guess;
     if (!predicate(guess) && predicate(std::nextafter(guess, INFINITY))) return std::nextafter(guess, INFINITY);
@@ -210,35 +212,56 @@ std::pair<double, double> support_center_interval(double lo, double hi) {
     return {*start, last};
 }
 
-Value route_footprints(const Value& blocks_value, bool standing) {
-    if (!is_list(blocks_value) || items(blocks_value).size() < 2) fail("Supply a route of support blocks");
-    Array footprints;
-    for (const auto& block_value : items(blocks_value)) {
-        const Object& block = fields(block_value);
-        const Value* bounds = standing ? get(block, "standingBounds") : nullptr;
-        if (bounds && is_null(*bounds)) bounds = nullptr;
-        if (!bounds) {
-            const Value* center = get(block, "centerBounds");
-            if (center && !is_null(*center)) {
-                Array values;
-                for (const auto& v : items(*center)) values.push_back(real(as_float(v)));
-                footprints.push_back(array(std::move(values)));
-                continue;
-            }
+std::vector<Region> route_footprints(const std::vector<RouteBlock>& blocks, bool standing) {
+    if (blocks.size() < 2) fail("Supply a route of support blocks");
+    std::vector<Region> footprints;
+    for (const RouteBlock& block : blocks) {
+        const std::optional<Region>& standing_bounds = standing ? block.standing_bounds : std::nullopt;
+        if (!standing_bounds && block.center_bounds) {
+            Region& center = footprints.emplace_back();
+            for (int i = 0; i < 4; ++i) center[i] = (*block.center_bounds)[i];
+            continue;
         }
-        const Array& b = items(bounds ? *bounds : at(block, "bounds"));
-        if (b.size() != 4) fail("Wrong number of support bounds");
-        auto x = support_center_interval(as_float(b[0]), as_float(b[1]));
-        auto z = support_center_interval(as_float(b[2]), as_float(b[3]));
-        footprints.push_back(array({real(x.first), real(x.second), real(z.first), real(z.second)}));
+        if (!standing_bounds && !block.bounds) fail("A support needs its bounds");
+        const Region& b = standing_bounds ? *standing_bounds : *block.bounds;
+        auto x = support_center_interval(b[0], b[1]);
+        auto z = support_center_interval(b[2], b[3]);
+        footprints.push_back({x.first, x.second, z.first, z.second});
     }
-    return array(std::move(footprints));
+    return footprints;
 }
 
-std::array<Num, 6> expanded_box(const Box& box) {
-    const Num half_width = flt(kHalfWidth), body_height = flt(f32(1.8));  // BODY_HEIGHT
-    return {sub(box[0], half_width), sub(box[1], body_height), sub(box[2], half_width),
-            add(box[3], half_width), box[4], add(box[5], half_width)};
+Value route_footprints(const Value& blocks_value, bool standing) {
+    if (!is_list(blocks_value)) fail("Supply a route of support blocks");
+    const auto region = [](const Object& block, const char* key) -> std::optional<Region> {
+        const Value* listed = get(block, key);
+        if (!listed || is_null(*listed)) return std::nullopt;
+        if (items(*listed).size() != 4) fail("Wrong number of support bounds");
+        Region out{};
+        for (int i = 0; i < 4; ++i) out[i] = as_float(items(*listed)[i]);
+        return out;
+    };
+    std::vector<RouteBlock> blocks;
+    for (const auto& block_value : items(blocks_value)) {
+        const Object& block = fields(block_value);
+        RouteBlock& parsed = blocks.emplace_back();
+        parsed.bounds = region(block, "bounds");
+        parsed.center_bounds = region(block, "centerBounds");
+        parsed.standing_bounds = region(block, "standingBounds");
+    }
+    return codec::encode(route_footprints(blocks, standing));
+}
+
+std::array<double, 6> expanded_box(const Box& box) {
+    const double half_width = kHalfWidth, body_height = f32(1.8);  // BODY_HEIGHT
+    return {box[0] - half_width, box[1] - body_height, box[2] - half_width,
+            box[3] + half_width, box[4], box[5] + half_width};
+}
+
+bool same_box(const Box& a, const Box& b) {
+    for (std::size_t i = 0; i < a.size(); ++i)
+        if (a[i] != b[i]) return false;
+    return true;
 }
 
 }  // namespace pkc

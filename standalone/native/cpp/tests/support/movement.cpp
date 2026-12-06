@@ -4,6 +4,10 @@
 #include <memory>
 
 #include "pkc/vertical.hpp"
+#include "codec.hpp"
+#include "program_records.hpp"
+#include "scene/records.hpp"
+#include "schema.hpp"
 #include "search/application_internal.hpp"
 #include "support/values.hpp"
 
@@ -20,7 +24,7 @@ Program scalar_program(const Value& scalar) {
     const Object& s = fields(scalar);
     Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
         "contactEvents": [], "caseEvents": [], "positionConstraints": [], "generatedUnits": [],
-        "composition": "movement_program", "landingPhase": "post"})"));
+        "landingPhase": "post"})"));
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
@@ -36,9 +40,13 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = 40;
-    c.threshold = Num{0., false};
+    c.threshold = 0.;
     c.gate = &gate;
     return c;
+}
+
+std::vector<LegProfile> leg_profiles(const Value& profiles) {
+    return codec::from_value<std::vector<LegProfile>>(profiles, "profiles");
 }
 
 Value stepping_fixture(const std::string& name) {
@@ -49,23 +57,23 @@ Value stepping_fixture(const std::string& name) {
     return name == "corner_blip" ? object(with(fields(data), "case", text("corner_blip"))) : data;
 }
 
-std::vector<Program> landing_programs(const Value& scene, const std::string& kind, const std::string& goal,
-                                      const std::optional<std::set<std::string>>& cases) {
+std::vector<Program> landing_programs(const Scene& scene, MovementType kind, const std::string& goal,
+                                      const std::optional<std::set<MovementCase>>& cases) {
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
     const auto context = [&](const Program& program) {
         GenerationContext c;
         c.program = std::make_shared<const Program>(program);
         c.state = boundary_state(program);
         c.max_inputs = 40;
-        c.threshold = Num{0., false};
+        c.threshold = 0.;
         c.scene = generation_scene;
         return c;
     };
     const auto landed = [&](const std::optional<Program>& p) {
-        return p && p->profile.grounded.back() && p->terminal_support.value && *p->terminal_support.value == goal;
+        return p && p->profile.grounded.back() && p->terminal_support && *p->terminal_support == goal;
     };
-    const Value empty = pkc::empty_program(key(scene, "initial"), 0.);
-    const Program root = program_from_value(object(with(fields(empty), "terminalSupport", key(scene, "startBlock"))));
+    Program root = pkc::empty_program(scene.initial, 0.);
+    root.terminal_support = scene.start_block;
     std::vector<Program> result;
     GenerationContext first_context = context(root);
     first_context.cases = cases;
@@ -75,13 +83,62 @@ std::vector<Program> landing_programs(const Value& scene, const std::string& kin
         if (landed(first)) {
             result.push_back(*first);
         } else if (!first->profile.grounded.back()) {
-            for (const MovementChoice& c : generate_choices("normal", context(*first))) {
+            for (const MovementChoice& c : generate_choices(MovementType::normal, context(*first))) {
                 const std::optional<Program> p = append_choice(*first, c, 60);
                 if (landed(p)) result.push_back(*p);
             }
         }
     }
     return result;
+}
+
+namespace {
+
+std::vector<MovementUnit> units_of(const Array& units) {
+    return codec::from_value<std::vector<MovementUnit>>(array(units), "units");
+}
+Array listed(const std::vector<MovementUnit>& units) {
+    Array out;
+    for (const MovementUnit& u : units) out.push_back(codec::encode(u));
+    return out;
+}
+
+}  // namespace
+
+Value merged(const Value& base, const Value& given) {
+    if (!is_object(base) || !is_object(given)) return given;
+    Object out = fields(base);
+    for (const auto& [name, v] : fields(given)) {
+        const Value* prior = get(out, name);
+        put(out, name, prior ? merged(*prior, v) : v);
+    }
+    return object(std::move(out));
+}
+
+LadderSchedule schedule_of(const Value& schedule) {
+    return codec::from_value<LadderSchedule>(merged(codec::encode(LadderSchedule{}), schedule), "schedule");
+}
+
+Array ladder_units(const Object& schedule, const Value& region) {
+    return listed(pkc::ladder_units(schedule_of(object(schedule)),
+                                    is_null(region) ? std::nullopt : std::optional(as_text(region))));
+}
+Array movement_program(std::int64_t ticks, const Array& events) {
+    std::vector<LadderEvent> completed;
+    for (const Value& event : events)
+        completed.push_back(codec::from_value<LadderEvent>(merged(codec::encode(LadderEvent{}), event), "event"));
+    return listed(pkc::movement_program(ticks, completed));
+}
+UnitMasks compile_units(std::int64_t ticks, const Array& units) { return pkc::compile_units(ticks, units_of(units)); }
+Array overlay_program(const Array& units, const Array& templates) {
+    return listed(pkc::overlay_program(units_of(units), units_of(templates)));
+}
+Value shifted_unit(const Value& unit, std::int64_t offset) {
+    return codec::encode(pkc::shifted_unit(codec::from_value<MovementUnit>(unit, "unit"), offset));
+}
+bool exit_matches(const std::string& kind, double y, const Object& region) {
+    return pkc::exit_matches(codec::from_value<LadderExitKind>(text(kind), "exitKind"), y,
+                             num(at(region, "minY")), num(at(region, "maxY")));
 }
 
 }  // namespace pkc::test

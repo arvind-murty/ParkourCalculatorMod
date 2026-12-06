@@ -1,5 +1,4 @@
-// Free rectangles and the scene geometry's contact faces and clusters. Coordinates keep their
-// integer and real kinds (canonical digests tell 1 from 1.0), since contact options are named by a key over them.
+// Free rectangles and the scene geometry's contact faces and clusters.
 #include "pkc/spatial/surfaces.hpp"
 
 #include <algorithm>
@@ -25,18 +24,13 @@ const int kTangentAxes[3][2] = {{1, 2}, {0, 2}, {0, 1}};
 
 bool thin(double width) { return width < kMinFreeWidth / 2; }
 
-Num number_of(const Value& v) {
-    if (auto* i = std::get_if<std::int64_t>(&v.data)) return whole(*i);
-    return flt(std::get<double>(v.data));
-}
+double max_of(double a, double b) { return b > a ? b : a; }  // `a` on ties
+double min_of(double a, double b) { return b < a ? b : a; }  // `a` on ties
 
-Num max_of(const Num& a, const Num& b) { return b.value > a.value ? b : a; }  // `a` on ties
-Num min_of(const Num& a, const Num& b) { return b.value < a.value ? b : a; }  // `a` on ties
-
-NumBox embed(const Rect& r) { return {r[0], flt(0.0), r[1], r[2], flt(0.0), r[3]}; }
+NumBox embed(const Rect& r) { return {r[0], 0.0, r[1], r[2], 0.0, r[3]}; }
 Rect project(const NumBox& b) { return {b[0], b[2], b[3], b[5]}; }
 
-std::vector<Rect> cover(const std::vector<Rect>& rectangles) {  // _cover
+std::vector<Rect> cover(const std::vector<Rect>& rectangles) {
     std::vector<NumBox> embedded;
     for (const auto& r : rectangles) embedded.push_back(embed(r));
     std::vector<Rect> out;
@@ -47,22 +41,22 @@ std::vector<Rect> cover(const std::vector<Rect>& rectangles) {  // _cover
 std::optional<Rect> overlap(const Rect& a, const Rect& b, bool positive_area = true) {
     Rect r{max_of(a[0], b[0]), max_of(a[1], b[1]), min_of(a[2], b[2]), min_of(a[3], b[3])};
     if (positive_area) {
-        if (r[0].value < r[2].value && r[1].value < r[3].value) return r;
-    } else if (r[0].value <= r[2].value && r[1].value <= r[3].value) {
+        if (r[0] < r[2] && r[1] < r[3]) return r;
+    } else if (r[0] <= r[2] && r[1] <= r[3]) {
         return r;
     }
     return std::nullopt;
 }
 
-bool adjacent(const Rect& a, const Rect& b) {  // _adjacent
-    double gap_u = std::max(a[0].value, b[0].value) - std::min(a[2].value, b[2].value);
-    double gap_v = std::max(a[1].value, b[1].value) - std::min(a[3].value, b[3].value);
+bool adjacent(const Rect& a, const Rect& b) {
+    double gap_u = std::max(a[0], b[0]) - std::min(a[2], b[2]);
+    double gap_v = std::max(a[1], b[1]) - std::min(a[3], b[3]);
     return gap_u < kMinFreeWidth && gap_v < kMinFreeWidth && (gap_u < 0 || gap_v < 0);
 }
 
 using Fragment = std::pair<std::int64_t, Rect>;  // (owner solid, rect)
 
-// _components: edge-connected fragment groups as (cover, owners in first-seen order).
+// Edge-connected fragment groups as (cover, owners in first-seen order).
 std::vector<std::pair<std::vector<Rect>, std::vector<std::int64_t>>> components(const std::vector<Fragment>& fragments) {
     std::set<std::size_t> pending;
     for (std::size_t i = 0; i < fragments.size(); ++i) pending.insert(i);
@@ -94,20 +88,20 @@ std::vector<std::pair<std::vector<Rect>, std::vector<std::int64_t>>> components(
     return result;
 }
 
-std::vector<Rect> maximal_rectangles(const std::vector<Rect>& cover_rects) {  // _maximal_rectangles
-    std::vector<Num> u_values, v_values;
+std::vector<Rect> maximal_rectangles(const std::vector<Rect>& cover_rects) {
+    std::vector<double> u_values, v_values;
     for (const auto& r : cover_rects) u_values.push_back(r[0]);
     for (const auto& r : cover_rects) u_values.push_back(r[2]);
     for (const auto& r : cover_rects) v_values.push_back(r[1]);
     for (const auto& r : cover_rects) v_values.push_back(r[3]);
-    const std::vector<Num> us = sorted_set(u_values), vs = sorted_set(v_values);
+    const std::vector<double> us = sorted_set(u_values), vs = sorted_set(v_values);
     const std::size_t nu = us.size(), nv = vs.size();
     std::vector<std::vector<bool>> filled(nu ? nu - 1 : 0, std::vector<bool>(nv ? nv - 1 : 0, false));
     for (std::size_t i = 0; i + 1 < nu; ++i)
         for (std::size_t j = 0; j + 1 < nv; ++j) {
-            const double mu = (us[i].value + us[i + 1].value) / 2, mv = (vs[j].value + vs[j + 1].value) / 2;
+            const double mu = (us[i] + us[i + 1]) / 2, mv = (vs[j] + vs[j + 1]) / 2;
             filled[i][j] = std::any_of(cover_rects.begin(), cover_rects.end(), [&](const Rect& r) {
-                return r[0].value <= mu && mu <= r[2].value && r[1].value <= mv && mv <= r[3].value;
+                return r[0] <= mu && mu <= r[2] && r[1] <= mv && mv <= r[3];
             });
         }
     auto runs = [&](std::size_t i0, std::size_t i1) {
@@ -142,59 +136,53 @@ std::vector<Rect> maximal_rectangles(const std::vector<Rect>& cover_rects) {  //
     return result;
 }
 
-std::vector<Rect> erode(const std::vector<Rect>& cover_rects, const std::array<Num, 2>& shrink) {  // _erode
+std::vector<Rect> erode(const std::vector<Rect>& cover_rects, const std::array<double, 2>& shrink) {
     std::vector<Rect> pieces;
     for (const auto& r : maximal_rectangles(cover_rects)) {
-        Rect piece{add(r[0], shrink[0]), add(r[1], shrink[1]), sub(r[2], shrink[0]), sub(r[3], shrink[1])};
-        if (piece[0].value < piece[2].value && piece[1].value < piece[3].value) pieces.push_back(piece);
+        Rect piece{r[0] + shrink[0], r[1] + shrink[1], r[2] - shrink[0], r[3] - shrink[1]};
+        if (piece[0] < piece[2] && piece[1] < piece[3]) pieces.push_back(piece);
     }
     return cover(pieces);
 }
 
 Value rect_value(const Rect& r) { return array({value(r[0]), value(r[1]), value(r[2]), value(r[3])}); }
 
-Value ints(const std::vector<std::int64_t>& values) {
-    Array out;
-    for (auto v : values) out.push_back(integer_value(v));
-    return array(std::move(out));
-}
-
 }  // namespace
 
 std::vector<Rect> free_rectangles(const std::vector<NumBox>& boxes) {
-    std::vector<Num> edge_values;
+    std::vector<double> edge_values;
     for (const auto& b : boxes) {
         edge_values.push_back(b[0]);
         edge_values.push_back(b[3]);
     }
-    std::vector<Num> xs{flt(-INFINITY)};
-    for (const Num& x : sorted_set(edge_values)) xs.push_back(x);
-    xs.push_back(flt(INFINITY));
+    std::vector<double> xs{-INFINITY};
+    for (double x : sorted_set(edge_values)) xs.push_back(x);
+    xs.push_back(INFINITY);
     auto empty = [&](double x0, double x1, double z0, double z1) {
         return std::none_of(boxes.begin(), boxes.end(), [&](const NumBox& b) {
-            return b[0].value < x1 && x0 < b[3].value && b[2].value < z1 && z0 < b[5].value;
+            return b[0] < x1 && x0 < b[3] && b[2] < z1 && z0 < b[5];
         });
     };
     std::vector<Rect> result;
     for (std::size_t i = 0; i < xs.size(); ++i)
         for (std::size_t j = i + 1; j < xs.size(); ++j) {
-            const Num xa = xs[i], xb = xs[j];
-            if (thin(xb.value - xa.value)) continue;
-            std::vector<std::array<Num, 2>> spans;
+            const double xa = xs[i], xb = xs[j];
+            if (thin(xb - xa)) continue;
+            std::vector<std::array<double, 2>> spans;
             for (const auto& b : boxes)
-                if (b[0].value < xb.value && xa.value < b[3].value) spans.push_back({b[2], b[5]});
-            std::stable_sort(spans.begin(), spans.end(), value_less<2>);
-            Num start = flt(-INFINITY);
-            std::vector<std::array<Num, 2>> free;
+                if (b[0] < xb && xa < b[3]) spans.push_back({b[2], b[5]});
+            std::stable_sort(spans.begin(), spans.end());
+            double start = -INFINITY;
+            std::vector<std::array<double, 2>> free;
             for (const auto& [lo, hi] : spans) {
-                if (lo.value > start.value) free.push_back({start, lo});
+                if (lo > start) free.push_back({start, lo});
                 start = max_of(start, hi);
             }
-            free.push_back({start, flt(INFINITY)});
+            free.push_back({start, INFINITY});
             for (const auto& [za, zb] : free) {
-                if (thin(zb.value - za.value)) continue;
-                if ((i > 0 && empty(xs[i - 1].value, xb.value, za.value, zb.value)) ||
-                    (j < xs.size() - 1 && empty(xa.value, xs[j + 1].value, za.value, zb.value)))
+                if (thin(zb - za)) continue;
+                if ((i > 0 && empty(xs[i - 1], xb, za, zb)) ||
+                    (j < xs.size() - 1 && empty(xa, xs[j + 1], za, zb)))
                     continue;
                 result.push_back({xa, za, xb, zb});
             }
@@ -202,41 +190,26 @@ std::vector<Rect> free_rectangles(const std::vector<NumBox>& boxes) {
     return result;
 }
 
-Value free_rectangles(const Value& boxes_value) {
-    std::vector<NumBox> boxes;
-    for (const auto& b : items(boxes_value)) {
-        NumBox box;
-        for (int i = 0; i < 6; ++i) box[i] = number_of(items(b)[i]);
-        boxes.push_back(box);
-    }
-    Array out;
-    for (const auto& r : free_rectangles(boxes)) out.push_back(rect_value(r));
-    return array(std::move(out));
-}
-
-SceneGeometry::SceneGeometry(const Value& solids) {
-    for (const auto& solid : items(solids)) {
-        const Array& s = items(solid);
-        boxes_.push_back({sub(number_of(s[0]), flt(kHalfWidth)), sub(number_of(s[1]), flt(kBodyHeight)),
-                          sub(number_of(s[2]), flt(kHalfWidth)), add(number_of(s[3]), flt(kHalfWidth)),
-                          number_of(s[4]), add(number_of(s[5]), flt(kHalfWidth))});
-    }
+SceneGeometry::SceneGeometry(const std::vector<Box>& solids) {
+    for (const Box& s : solids)
+        boxes_.push_back({s[0] - kHalfWidth, s[1] - kBodyHeight, s[2] - kHalfWidth,
+                          s[3] + kHalfWidth, s[4], s[5] + kHalfWidth});
 }
 
 std::vector<std::int64_t> SceneGeometry::touching(std::int64_t index, const std::vector<std::int64_t>& indices) const {
-    // near(): every box overlapping the reach rectangle.
+    // Every box overlapping the reach rectangle.
     const NumBox& box = boxes_[index];
     const double reach = kMinFreeWidth / 2;
-    const double x0 = box[0].value - reach, z0 = box[2].value - reach, x1 = box[3].value + reach,
-                 z1 = box[5].value + reach;
+    const double x0 = box[0] - reach, z0 = box[2] - reach, x1 = box[3] + reach,
+                 z1 = box[5] + reach;
     std::vector<std::int64_t> result;
     for (std::int64_t b = 0; b < static_cast<std::int64_t>(boxes_.size()); ++b) {
         const NumBox& other = boxes_[b];
-        if (!(other[0].value <= x1 && x0 <= other[3].value && other[2].value <= z1 && z0 <= other[5].value)) continue;
+        if (!(other[0] <= x1 && x0 <= other[3] && other[2] <= z1 && z0 <= other[5])) continue;
         if (b == index || !std::binary_search(indices.begin(), indices.end(), b)) continue;
         bool touches = true;
         for (int k = 0; k < 3; ++k)
-            touches = touches && thin(std::max(box[k].value, other[k].value) - std::min(box[k + 3].value, other[k + 3].value));
+            touches = touches && thin(std::max(box[k], other[k]) - std::min(box[k + 3], other[k + 3]));
         if (touches) result.push_back(b);
     }
     return result;
@@ -269,39 +242,30 @@ std::vector<std::vector<std::int64_t>> SceneGeometry::cluster_groups(std::vector
     return result;
 }
 
-Value SceneGeometry::sides(const std::vector<std::int64_t>& members, const std::vector<std::int64_t>& active) const {
+std::vector<ClusterSide> SceneGeometry::sides(const std::vector<std::int64_t>& members,
+                                              const std::vector<std::int64_t>& active) const {
     std::vector<NumBox> boxes;
     for (auto k : active) boxes.push_back(boxes_[members[k]]);
-    struct Bound {
-        std::string axis;
-        std::int64_t direction;
-        Num plane;
-        std::vector<std::int64_t> owners;
-    };
-    auto bound_less = [](const Bound& a, const Bound& b) {
+    auto bound_less = [](const SideBound& a, const SideBound& b) {
         if (a.axis != b.axis) return a.axis < b.axis;
         if (a.direction != b.direction) return a.direction < b.direction;
-        if (a.plane.value != b.plane.value) return a.plane.value < b.plane.value;
+        if (a.plane != b.plane) return a.plane < b.plane;
         return a.owners < b.owners;
     };
-    struct SideRow {
-        std::vector<Bound> bounds;
-        Rect region;
-    };
-    std::vector<SideRow> sides;
+    std::vector<ClusterSide> sides;
     for (const Rect& region : free_rectangles(boxes)) {
-        std::vector<Bound> bounds;
-        const std::tuple<const char*, int, std::int64_t, Num> edges[4] = {
-            {"X", 3, 1, region[0]}, {"X", 0, -1, region[2]}, {"Z", 5, 1, region[1]}, {"Z", 2, -1, region[3]}};
+        std::vector<SideBound> bounds;
+        const std::tuple<Axis, int, std::int64_t, double> edges[4] = {
+            {Axis::x, 3, 1, region[0]}, {Axis::x, 0, -1, region[2]}, {Axis::z, 5, 1, region[1]}, {Axis::z, 2, -1, region[3]}};
         for (const auto& [axis, edge, direction, plane] : edges) {
-            if (std::isinf(plane.value)) continue;
-            const bool x = std::string(axis) == "X";
+            if (std::isinf(plane)) continue;
+            const bool x = axis == Axis::x;
             const int other[4] = {x ? 2 : 0, x ? 5 : 3, x ? 1 : 0, x ? 3 : 2};
             std::vector<std::int64_t> owners;
             for (std::size_t n = 0; n < active.size(); ++n) {
                 const NumBox& b = boxes[n];
-                if (b[edge].value == plane.value && b[other[0]].value <= region[other[3]].value &&
-                    region[other[2]].value <= b[other[1]].value)
+                if (b[edge] == plane && b[other[0]] <= region[other[3]] &&
+                    region[other[2]] <= b[other[1]])
                     owners.push_back(members[active[n]]);
             }
             bounds.push_back({axis, direction, plane, owners});
@@ -309,40 +273,30 @@ Value SceneGeometry::sides(const std::vector<std::int64_t>& members, const std::
         std::stable_sort(bounds.begin(), bounds.end(), bound_less);
         sides.push_back({bounds, region});
     }
-    std::stable_sort(sides.begin(), sides.end(), [](const SideRow& a, const SideRow& b) {
+    std::stable_sort(sides.begin(), sides.end(), [](const ClusterSide& a, const ClusterSide& b) {
         // sides sorted by bounds: (axis, direction, plane) tuples compared in order
         for (std::size_t i = 0; i < std::min(a.bounds.size(), b.bounds.size()); ++i) {
-            const Bound &x = a.bounds[i], &y = b.bounds[i];
+            const SideBound &x = a.bounds[i], &y = b.bounds[i];
             if (x.axis != y.axis) return x.axis < y.axis;
             if (x.direction != y.direction) return x.direction < y.direction;
-            if (x.plane.value != y.plane.value) return x.plane.value < y.plane.value;
+            if (x.plane != y.plane) return x.plane < y.plane;
         }
         return a.bounds.size() < b.bounds.size();
     });
-    Array out;
-    for (const auto& side : sides) {
-        Array bounds, owners;
-        for (const auto& b : side.bounds) {
-            bounds.push_back(array({text(b.axis), integer_value(b.direction), value(b.plane)}));
-            owners.push_back(ints(b.owners));
-        }
-        out.push_back(array({array(std::move(bounds)), array(std::move(owners)), rect_value(side.region)}));
-    }
-    return array(std::move(out));
+    return sides;
 }
 
-Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& clearance_value,
-                                     std::vector<std::int64_t> members) const {
-    const Num clearance = number_of(clearance_value);
+std::vector<ContactOption> SceneGeometry::contact_options(int axis, std::int64_t sign, double clearance,
+                                                          std::vector<std::int64_t> members) const {
     std::sort(members.begin(), members.end());
     const int u = kTangentAxes[axis][0], v = kTangentAxes[axis][1];
     // dicts keyed by plane value, keeping the first key object seen
-    std::vector<Num> planes;
+    std::vector<double> planes;
     std::vector<std::vector<Fragment>> buckets;
     std::vector<std::vector<Rect>> faces;
-    auto slot = [&](const Num& plane) {
+    auto slot = [&](double plane) {
         for (std::size_t k = 0; k < planes.size(); ++k)
-            if (planes[k].value == plane.value) return k;
+            if (planes[k] == plane) return k;
         planes.push_back(plane);
         buckets.emplace_back();
         faces.emplace_back();
@@ -351,33 +305,33 @@ Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& c
     for (auto i : members) {
         const NumBox& box = boxes_[i];
         const Rect rect{box[u], box[v], box[u + 3], box[v + 3]};
-        const Num plane = box[sign < 0 ? axis : axis + 3];
+        const double plane = box[sign < 0 ? axis : axis + 3];
         const std::size_t k = slot(plane);
         faces[k].push_back(rect);
         std::vector<NumBox> pieces{embed(rect)};
         for (const NumBox& other : boxes_) {
             const Rect cut{other[u], other[v], other[u + 3], other[v + 3]};
-            if (!(other[axis].value < plane.value && plane.value < other[axis + 3].value) || !overlap(rect, cut))
+            if (!(other[axis] < plane && plane < other[axis + 3]) || !overlap(rect, cut))
                 continue;
-            const NumBox cutter{cut[0], flt(-1.0), cut[1], cut[2], flt(1.0), cut[3]};
+            const NumBox cutter{cut[0], -1.0, cut[1], cut[2], 1.0, cut[3]};
             std::vector<NumBox> next;
             for (const auto& piece : pieces)
                 for (const auto& b : subtract_open(piece, cutter))
-                    if (b[0].value < b[3].value && b[2].value < b[5].value) next.push_back(b);
+                    if (b[0] < b[3] && b[2] < b[5]) next.push_back(b);
             pieces = std::move(next);
         }
         std::vector<Rect> projected;
         for (const auto& b : pieces) projected.push_back(project(b));
         for (const auto& r : cover(projected)) buckets[k].emplace_back(i, r);
     }
-    const std::array<Num, 2> shrink{u == 1 ? whole(0) : clearance, v == 1 ? whole(0) : clearance};
+    const std::array<double, 2> shrink{u == 1 ? 0. : clearance, v == 1 ? 0. : clearance};
     std::vector<std::size_t> order(planes.size());
     std::iota(order.begin(), order.end(), 0);
     std::stable_sort(order.begin(), order.end(),
-                     [&](std::size_t a, std::size_t b) { return planes[a].value < planes[b].value; });
-    Array result;
+                     [&](std::size_t a, std::size_t b) { return planes[a] < planes[b]; });
+    std::vector<ContactOption> result;
     for (std::size_t k : order) {
-        const Num& plane = planes[k];
+        double plane = planes[k];
         const std::vector<Rect> inner = erode(cover(faces[k]), shrink);
         for (const auto& [component_cover, contributors] : components(buckets[k])) {
             std::vector<Rect> overlaps;
@@ -388,22 +342,21 @@ Value SceneGeometry::contact_options(int axis, std::int64_t sign, const Value& c
             if (regions.empty()) continue;
             std::vector<std::int64_t> owners = contributors;
             std::sort(owners.begin(), owners.end());
-            Array cover_values, region_values;
+            Array cover_values;
             for (const auto& r : component_cover) cover_values.push_back(rect_value(r));
-            for (const auto& r : regions) region_values.push_back(rect_value(r));
             const std::string key = geometry_key(array({integer_value(axis), integer_value(sign), value(plane),
                                                         array(cover_values)}));
-            result.push_back(array({text("surface:" + key), value(plane), ints(owners), array(std::move(region_values))}));
+            result.push_back({"surface:" + key, plane, std::move(owners), regions});
         }
     }
-    return array(std::move(result));
+    return result;
 }
 
 std::vector<std::int64_t> SceneGeometry::near(double x0, double z0, double x1, double z1) const {
     std::vector<std::int64_t> found;
     for (std::size_t i = 0; i < boxes_.size(); ++i) {
         const NumBox& b = boxes_[i];
-        if (b[0].value <= x1 && x0 <= b[3].value && b[2].value <= z1 && z0 <= b[5].value)
+        if (b[0] <= x1 && x0 <= b[3] && b[2] <= z1 && z0 <= b[5])
             found.push_back(static_cast<std::int64_t>(i));
     }
     return found;

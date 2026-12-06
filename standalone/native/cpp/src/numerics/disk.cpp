@@ -9,7 +9,7 @@
 #include <chrono>
 #include <cmath>
 #include <map>
-#include <set>
+#include <tuple>
 #include <optional>
 #include <string_view>
 #include <string>
@@ -21,43 +21,20 @@ extern "C" {
 
 #include "../angles.hpp"
 #include "../schema.hpp"
+#include "records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/post_alarm.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/work.hpp"
+#include "records.hpp"
 
 namespace pkc {
 namespace {
 
-const int kModelVersion = 1;
 const double kTol = 1e-9;
 const double kInfeasibilityTol = 1e-8;
 const double kSeedTilt = 1e-4;
-
-bool is_int(const Value& value) { return std::holds_alternative<std::int64_t>(value.data); }
-bool is_one(const Value& value, std::string_view expected) {
-    auto* held = std::get_if<std::string>(&value.data);
-    return held && *held == expected;
-}
-
-// The text of a row, the sort key of the deduplicated rows.
-std::string row_text(const Value& value) {
-    if (auto* s = std::get_if<std::string>(&value.data)) return "'" + *s + "'";
-    if (is_null(value)) return "None";
-    if (auto* b = std::get_if<bool>(&value.data)) return *b ? "True" : "False";
-    if (auto* i = std::get_if<std::int64_t>(&value.data)) return std::to_string(*i);
-    return float_text(std::get<double>(value.data));
-}
-
-std::string row_key(const Array& row) {
-    std::string out = "(";
-    for (std::size_t i = 0; i < row.size(); ++i) out += (i ? ", " : "") + row_text(row[i]);
-    return out + ")";
-}
-
-// -x keeping its kind: -0 of an integer is 0, of a real -0.0.
-double negated(const Num& x) { return x.integral ? static_cast<double>(-static_cast<std::int64_t>(x.value)) : -x.value; }
 
 struct Block {  // rows, columns, values, rhs
     std::vector<std::size_t> rows, columns;
@@ -98,87 +75,76 @@ struct DiskProblem::Solver {
 
 namespace {
 
-// _cost: the minimized cost vector, the world offset and the sign recovering the score (cost@x is sign*(score-offset)).
+// Minimized cost vector, world offset and sign recovering the score (cost * x = sign * (score - offset)).
 struct Cost {
     std::vector<double> cost;
     double offset = 0., sign = 0.;
 };
 
-Cost cost_of(const Value* objective_value, std::int64_t n, std::size_t columns,
-             const std::function<std::size_t(int, std::int64_t)>& pos, const std::vector<Num>& position) {
+Cost cost_of(const DiskObjective* objective, std::int64_t n, std::size_t columns,
+             const std::function<std::size_t(int, std::int64_t)>& pos, const std::array<double, 2>& position) {
     Cost out{std::vector<double>(columns, 0.)};
-    if (!objective_value || is_null(*objective_value)) return out;
-    const Object& objective = fields(*objective_value);
-    const std::int64_t tick = as_int(at(objective, "tick"));
+    if (!objective) return out;
+    const std::int64_t tick = objective->tick;
     if (tick < 0 || tick > n) return out;
-    out.sign = as_text(at(objective, "sense")) == "MAX" ? -1. : 1.;
-    const Value& custom = get_or_null(objective, "customYaw");
-    if (!is_null(custom)) {
-        const double angle = radians(num(custom).value);
+    out.sign = objective->sense.value() == ObjectiveSense::maximize ? -1. : 1.;
+    if (objective->custom_yaw) {
+        const double angle = radians(*objective->custom_yaw);
         const double weights[2] = {-std::sin(angle), std::cos(angle)};
-        const bool motion = is_one(get_or_null(objective, "type"), "MOTION") && tick > 0;
-        out.offset = motion ? 0. : weights[0] * position[0].value + weights[1] * position[1].value;
+        const bool motion = objective->type == NumericalObjectiveKind::motion && tick > 0;
+        out.offset = motion ? 0. : weights[0] * position[0] + weights[1] * position[1];
         for (int axis = 0; axis < 2; ++axis) {
             out.cost[pos(axis, tick)] += out.sign * weights[axis];
             if (motion) out.cost[pos(axis, tick - 1)] -= out.sign * weights[axis];
         }
     } else {
-        const int axis = as_text(at(objective, "axis")) == "X" ? 0 : 1;
+        const int axis = objective->axis.value() == Axis::x ? 0 : 1;
         out.cost[pos(axis, tick)] = out.sign;
-        out.offset = position[axis].value;
+        out.offset = position[axis];
     }
     return out;
 }
 
 }  // namespace
 
-DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned max_iter,
+DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned max_iter,
                          const std::vector<DiskCut>& cuts, const std::optional<DiskLevel>& level)
     : solver_(std::make_unique<Solver>()) {
     const double started = seconds_now();
-    const Object& content = fields(content_value);
-    const std::int64_t n = as_int(at(content, "ticks"));
+    const std::int64_t n = content.ticks;
     const std::size_t width = 3 * n + 2;
     std::function<std::size_t(int, std::int64_t)> pos = [&](int axis, std::int64_t t) { return axis * width + t; };
     auto vel = [&](int axis, std::int64_t t) { return axis * width + n + 1 + t; };
     auto control = [&](int axis, std::int64_t t) { return axis * width + 2 * (n + 1) + t; };
     Block equalities, inequalities;
-    const std::vector<Num> position = [&] {
-        std::vector<Num> out;
-        for (const auto& v : items(at(content, "position"))) out.push_back(num(v));
-        return out;
-    }();
-    std::map<std::pair<std::int64_t, std::int64_t>, const Object*> contacts;
-    for (const auto& c : items(at(content, "contacts")))
-        contacts[{as_int(at(fields(c), "state")), as_int(at(fields(c), "axis"))}] = &fields(c);
-    const Value& initial = at(content, "initialIntervals");
-    const Array& velocity = items(at(content, "velocity"));
-    const Array& friction = items(at(content, "friction"));
+    const std::array<double, 2>& position = content.position;
+    std::map<std::pair<std::int64_t, std::int64_t>, const HorizontalContact*> contacts;
+    for (const HorizontalContact& c : content.contacts) contacts[{c.state, c.axis}] = &c;
+    const auto& initial = content.initial_intervals;
     for (int axis = 0; axis < 2; ++axis) {
-        if (is_null(initial)) {
+        if (!initial) {
             equalities.row({{pos(axis, 0), 1.}}, 0.);
-            equalities.row({{vel(axis, 0), 1.}}, num(velocity[axis]).value);
+            equalities.row({{vel(axis, 0), 1.}}, content.velocity[axis]);
         } else {
             // Interval starts are absolute; positions are offsets from `position`.
-            const Array& bounds = items(initial);
-            auto bound = [&](int which) { return num(items(bounds[which])[axis]); };
-            const Num origin = position[axis];
-            inequalities.row({{pos(axis, 0), -1.}}, sub(origin, bound(0)).value);
-            inequalities.row({{pos(axis, 0), 1.}}, sub(bound(1), origin).value);
-            inequalities.row({{vel(axis, 0), -1.}}, negated(bound(2)));
-            inequalities.row({{vel(axis, 0), 1.}}, bound(3).value);
+            auto bound = [&](int which) { return (*initial)[which][axis]; };
+            const double origin = position[axis];
+            inequalities.row({{pos(axis, 0), -1.}}, origin - bound(0));
+            inequalities.row({{pos(axis, 0), 1.}}, bound(1) - origin);
+            inequalities.row({{vel(axis, 0), -1.}}, -bound(2));
+            inequalities.row({{vel(axis, 0), 1.}}, bound(3));
         }
         for (std::int64_t t = 0; t < n; ++t) {
             auto found = contacts.find({t + 1, axis});
             if (found == contacts.end()) {
                 equalities.row({{pos(axis, t + 1), 1.}, {pos(axis, t), -1.}, {vel(axis, t), -1.}, {control(axis, t), -1.}},
                                0.);
-                const Num f = num(friction[t]);
-                equalities.row({{vel(axis, t + 1), 1.}, {vel(axis, t), negated(f)}, {control(axis, t), negated(f)}}, 0.);
+                const double f = content.friction[t];
+                equalities.row({{vel(axis, t + 1), 1.}, {vel(axis, t), -f}, {control(axis, t), -f}}, 0.);
             } else {
-                const Object& contact = *found->second;
-                const double plane = sub(num(at(contact, "plane")), position[axis]).value;
-                const double d = num(at(contact, "direction")).value;
+                const HorizontalContact& contact = *found->second;
+                const double plane = contact.plane - position[axis];
+                const double d = contact.direction;
                 equalities.row({{pos(axis, t + 1), 1.}}, plane);
                 equalities.row({{vel(axis, t + 1), 1.}}, 0.);
                 inequalities.row({{pos(axis, t), d}}, d * plane);
@@ -186,32 +152,28 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
             }
         }
     }
-    for (const auto& row_value : items(at(content, "rows"))) {
-        const Array& row = items(row_value);
-        const int axis = as_text(row[0]) == "X" ? 0 : 1;
-        const std::int64_t t = as_int(row[1]);
+    for (const auto& [mode, t, t2, op, cmp, rhs] : content.rows) {
+        const int axis = mode == ConstraintMode::x ? 0 : 1;
         std::vector<std::pair<std::size_t, double>> entries{{pos(axis, t), 1.}};
-        Num offset = position[axis];
-        if (!is_null(row[2])) {
-            const double sign = as_text(row[3]) == "MINUS" ? -1. : 1.;
-            const std::size_t column = pos(axis, as_int(row[2]));
+        double offset = position[axis];
+        if (t2) {
+            const double sign = op == RowOperation::minus ? -1. : 1.;
+            const std::size_t column = pos(axis, *t2);
             auto same = std::find_if(entries.begin(), entries.end(), [&](const auto& e) { return e.first == column; });
             if (same != entries.end()) {
                 same->second = same->second + sign;
             } else {
                 entries.emplace_back(column, 0. + sign);
             }
-            offset = add(offset, flt(sign * position[axis].value));
+            offset = offset + sign * position[axis];
         }
-        const std::string& cmp = as_text(row[4]);
-        const Num rhs = num(row[5]);
-        if (cmp == "EQ") {
-            equalities.row(entries, sub(rhs, offset).value);
-        } else if (cmp == "LE") {
-            inequalities.row(entries, sub(rhs, offset).value);
+        if (cmp == Comparison::equal) {
+            equalities.row(entries, rhs - offset);
+        } else if (cmp == Comparison::less_equal) {
+            inequalities.row(entries, rhs - offset);
         } else {
             for (auto& entry : entries) entry.second = -entry.second;
-            inequalities.row(entries, sub(offset, rhs).value);
+            inequalities.row(entries, offset - rhs);
         }
     }
     for (const DiskCut& cut : cuts)
@@ -219,7 +181,7 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
     const std::size_t columns = 2 * width;
     if (level) {
         const Cost weights = cost_of(&level->objective, n, columns, pos, position);
-        const bool maximized = as_text(at(fields(level->objective), "sense")) == "MAX";
+        const bool maximized = level->objective.sense.value() == ObjectiveSense::maximize;
         std::vector<std::pair<std::size_t, double>> entries;
         for (std::size_t i = 0; i < columns; ++i)
             if (weights.cost[i] != 0.) entries.emplace_back(i, maximized ? -weights.sign * weights.cost[i]
@@ -227,9 +189,8 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
         inequalities.row(entries, maximized ? weights.offset - level->value : level->value - weights.offset);
     }
     Block disks;
-    const Array& magnitudes = items(at(content, "magnitude"));
     for (std::int64_t t = 0; t < n; ++t) {
-        disks.rhs.insert(disks.rhs.end(), {num(magnitudes[t]).value + kDiskAllowance, 0., 0.});
+        disks.rhs.insert(disks.rhs.end(), {content.magnitude[t] + kDiskAllowance, 0., 0.});
         for (int axis = 0; axis < 2; ++axis) {
             disks.rows.push_back(3 * t + 1 + axis);
             disks.columns.push_back(control(axis, t));
@@ -257,7 +218,7 @@ DiskProblem::DiskProblem(const Value& content_value, double time_limit, unsigned
         }
         colptr[c + 1] = rowval.size();
     }
-    Cost objective = cost_of(get(content, "objective"), n, columns, pos, position);
+    Cost objective = cost_of(content.objective ? &*content.objective : nullptr, n, columns, pos, position);
     cost_ = std::move(objective.cost);
     offset_ = objective.offset;
     sense_ = objective.sign;
@@ -313,72 +274,59 @@ std::optional<Controls> DiskProblem::solve_controls() {
     return controls;
 }
 
-std::string disk_outcome(const std::string& status, bool finite) {
-    if ((status == "Solved" || status == "AlmostSolved") && finite) return "feasible";
+bool disk_limit(const std::string& status) { return status == "MaxIterations" || status == "MaxTime"; }
+
+DiskOutcome disk_outcome(const std::string& status, bool finite) {
+    if ((status == "Solved" || status == "AlmostSolved") && finite) return DiskOutcome::feasible;
     // Every status but a limit is a verdict: no undecided result reaches IPOPT.
-    return status == "MaxIterations" || status == "MaxTime" ? "limit" : "infeasible";
+    return disk_limit(status) ? DiskOutcome::limit : DiskOutcome::infeasible;
 }
 
-Value DiskProblem::run() {
+DiskDecision DiskProblem::run() {
     const double started = seconds_now();
     clarabel_DefaultSolver_f64_solve(solver_->solver);
     const double finished = seconds_now();
     const ClarabelDefaultSolution_f64 solution = clarabel_DefaultSolver_f64_solution(solver_->solver);
     const std::string status = status_name(solution.status);
     const bool finite = std::all_of(solution.x, solution.x + solution.x_length, [](double v) { return std::isfinite(v); });
-    Value controls{nullptr}, score{nullptr};
-    const std::string outcome = disk_outcome(status, finite);
-    if (outcome == "feasible") {
-        Array rows;
-        for (const auto& tick : columns_) rows.push_back(array({real(solution.x[tick[0]]), real(solution.x[tick[1]])}));
-        controls = array(std::move(rows));
+    DiskDecision out;
+    out.status = status;
+    out.outcome = disk_outcome(status, finite);
+    if (out.outcome == DiskOutcome::feasible) {
+        std::vector<std::array<double, 2>>& controls = out.controls.emplace();
+        for (const auto& tick : columns_) controls.push_back({solution.x[tick[0]], solution.x[tick[1]]});
         if (sense_ != 0) {
             double dot = 0.;
             for (std::size_t i = 0; i < cost_.size(); ++i) dot += cost_[i] * solution.x[i];
-            score = real(offset_ + sense_ * dot);
+            out.objective = {offset_ + sense_ * dot};
         }
     }
-    return object({{"status", text(status)},
-                   {"outcome", text(outcome)},
-                   {"controls", controls},
-                   {"objective", score},
-                   {"iterations", integer_value(static_cast<std::int64_t>(solution.iterations))},
-                   {"solveSeconds", real(finished - started)}});
+    out.iterations = static_cast<std::int64_t>(solution.iterations);
+    out.solve_seconds = finished - started;
+    return out;
 }
 
-Value disk_spec(const Value& problem_value, const Value& extra_rows, const Value* objective_value, bool strict) {
-    const Object& problem = fields(problem_value);
-    const Value* threshold = get(problem, "threshold");
-    if (threshold && !json_equal(*threshold, integer_value(0))) return {nullptr};
-    if (const Value* ladder = get(problem, "ladderTicks"))
-        for (const auto& flag : items(*ladder))
-            if (is_truthy(flag)) return {nullptr};
-    if (get(problem, "inertiaPattern")) return {nullptr};
-    const std::int64_t n = as_int(at(problem, "ticks"));
-    auto in_range = [&](const Value& t) { return is_int(t) && as_int(t) >= 0 && as_int(t) <= n; };
-    std::vector<std::pair<std::string, Array>> rows;  // (the row's text, row)
-    std::set<std::string> seen;  // drops a row equal to an earlier one (1 == 1.0)
-    auto identity = [](const Array& row) {
-        std::string out;
-        for (const auto& v : row) {
-            double number;
-            out += numeric(v, number) && !std::holds_alternative<bool>(v.data) ? float_text(number + 0.0) : row_text(v);
-            out += '\x1f';
-        }
-        return out;
-    };
-    auto collect = [&](const Value& source) -> bool {
-        for (const auto& r_value : items(source)) {
-            const Object& r = fields(r_value);
-            const Value* t1 = get(r, "t1");
-            const Value& t = t1 ? *t1 : get_or_null(r, "offset");
-            const Value& t2 = get_or_null(r, "t2");
-            const Value& mode = get_or_null(r, "mode");
-            if (is_one(mode, "X") || is_one(mode, "Z")) {
-                if (in_range(t) && (is_null(t2) || in_range(t2))) {
-                    const Value* op = get(r, "op");
-                    Array row{mode, t, t2, op ? *op : text("PLUS"), at(r, "cmp"), at(r, "rhs")};
-                    if (seen.insert(identity(row)).second) rows.emplace_back(row_key(row), std::move(row));
+namespace {
+
+// `own` is a problem's objective, which wins over `objective_value`.
+std::optional<DiskSpec> spec(const Model& model, const NumericalObjective* own,
+                             const std::vector<ConstraintRow>& extra_rows, const Objective* objective, bool strict) {
+    if (model.threshold != 0) return std::nullopt;
+    if (model.ladder_ticks)
+        for (bool flag : *model.ladder_ticks)
+            if (flag) return std::nullopt;
+    if (model.inertia_pattern) return std::nullopt;
+    const std::int64_t n = model.ticks;
+    auto in_range = [&](const std::optional<std::int64_t>& t) { return t && *t >= 0 && *t <= n; };
+    // (mode, state, t2, op, cmp, rhs) to the first row's rhs: sorted, and a row equal to an earlier one is dropped.
+    using Key = std::tuple<ConstraintMode, std::int64_t, std::optional<std::int64_t>, RowOperation, Comparison, double>;
+    std::map<Key, double> rows;
+    auto collect = [&](const std::vector<ConstraintRow>& source) -> bool {
+        for (const ConstraintRow& r : source) {
+            const std::optional<std::int64_t> t = r.t1 ? r.t1 : r.offset;
+            if (r.mode == ConstraintMode::x || r.mode == ConstraintMode::z) {
+                if (in_range(t) && (!r.t2 || in_range(r.t2))) {
+                    rows.try_emplace({r.mode, *t, r.t2, r.op.value_or(RowOperation::plus), r.cmp, r.rhs}, r.rhs);
                     continue;
                 }
             }
@@ -386,89 +334,89 @@ Value disk_spec(const Value& problem_value, const Value& extra_rows, const Value
         }
         return true;
     };
-    const Value* walls = get(problem, "walls");
-    if ((walls && !collect(*walls)) || !collect(extra_rows)) return {nullptr};
-    std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    Array sorted;
-    for (auto& row : rows) sorted.push_back(array(std::move(row.second)));
-    Object result;
-    for (const char* key : {"ticks", "position", "velocity", "magnitude", "friction"})
-        result.emplace_back(key, at(problem, key));
-    const Value* contacts = get(problem, "contacts");
-    const Value* intervals = get(problem, "initialIntervals");
-    result.emplace_back("version", integer_value(kModelVersion));
-    result.emplace_back("rows", array(std::move(sorted)));
-    result.emplace_back("contacts", contacts ? *contacts : array({}));
-    result.emplace_back("initialIntervals", intervals ? *intervals : Value{nullptr});
-    const Value& own = get_or_null(problem, "objective");
-    std::optional<Object> objective;
-    if (!is_null(own) && !is_one(get_or_null(problem, "objectiveMode"), "constant_zero")) {
-        objective = fields(own);
-    } else if (objective_value && !is_null(*objective_value)) {
-        objective = with(fields(*objective_value), "tick", integer_value(n));
+    if (!collect(model.walls) || !collect(extra_rows)) return std::nullopt;
+    DiskSpec out;
+    out.ticks = n;
+    out.position = {model.position[0], model.position[1]};
+    out.velocity = {model.velocity[0], model.velocity[1]};
+    out.magnitude = model.magnitude;
+    out.friction = model.friction;
+    for (const auto& [key, rhs] : rows) {
+        const auto& [mode, t, t2, op, cmp, _] = key;
+        out.rows.emplace_back(mode, t, std::optional<std::int64_t>{t2}, op, cmp, rhs);
     }
-    if (objective) {
-        Object selected;
-        for (const char* key : {"tick", "axis", "sense", "customYaw", "type"})
-            selected.emplace_back(key, get_or_null(*objective, key));
-        result.emplace_back("objective", object(std::move(selected)));
+    out.contacts = model.contacts;
+    out.initial_intervals = {model.initial_intervals};
+    if (own) {
+        out.objective = DiskObjective{own->tick, {own->axis}, {own->sense}, {own->custom_yaw}, {own->type}};
+    } else if (objective) {
+        out.objective = DiskObjective{n, {objective->axis}, {objective->sense}, {objective->custom_yaw}, {}};
     }
-    return object(std::move(result));
+    return out;
 }
 
-Value disk_deficits(const Value& problem, const Value& controls) {
-    const Array& magnitudes = items(at(fields(problem), "magnitude"));
-    const Array& rows = items(controls);
-    Array values;
-    double peak = 0.;
-    std::size_t count = std::min(magnitudes.size(), rows.size());
-    std::vector<double> shortfall;
+}  // namespace
+
+std::optional<DiskSpec> disk_spec(const Model& model, const std::vector<ConstraintRow>& extra_rows,
+                                  const Objective* objective, bool strict) {
+    return spec(model, nullptr, extra_rows, objective, strict);
+}
+
+std::optional<DiskSpec> disk_spec(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
+                                  const Objective* objective, bool strict) {
+    return spec(problem, problem.objective_mode == ObjectiveMode::constant_zero ? nullptr : &problem.objective,
+                extra_rows, objective, strict);
+}
+
+Controls controls_of(const std::vector<std::array<double, 2>>& points) {
+    Controls out;
+    for (const auto& [x, z] : points) out.push_back({x, z});
+    return out;
+}
+
+DiskDeficits disk_deficits(const Model& model, const Controls& controls) {
+    const std::vector<double>& magnitudes = model.magnitude;
+    DiskDeficits out;
+    const std::size_t count = std::min(magnitudes.size(), controls.size());
     for (std::size_t t = 0; t < count; ++t) {
-        const double m = num(magnitudes[t]).value;
-        const Array& c = items(rows[t]);
+        const double m = magnitudes[t];
         double value = 0.;
         if (m > 0) {
-            const double gap = m - std::hypot(num(c[0]).value, num(c[1]).value);
-            value = (gap > 0. ? gap : 0.) / m;  // max(0., gap) keeps 0. unless gap is larger
+            const double gap = m - std::hypot(controls[t][0], controls[t][1]);
+            value = (gap > 0. ? gap : 0.) / m;  // keep 0 unless gap is positive
         }
-        shortfall.push_back(value);
-        values.push_back(real(value));
+        out.values.push_back(value);
     }
-    Value tick{nullptr};
-    if (!shortfall.empty()) {
-        peak = shortfall[0];
-        for (double v : shortfall)
-            if (v > peak) peak = v;
-        tick = integer_value(std::find(shortfall.begin(), shortfall.end(), peak) - shortfall.begin());
+    if (!out.values.empty()) {
+        out.peak = out.values[0];
+        for (double v : out.values)
+            if (v > out.peak) out.peak = v;
+        out.tick = std::find(out.values.begin(), out.values.end(), out.peak) - out.values.begin();
     }
-    return array({real(peak), array(std::move(values)), tick});
+    return out;
 }
 
-Value ipopt_seed(const Value& yaw) {
-    Array out;
-    for (const auto& y : items(yaw)) out.push_back(real(num(y).value + degrees(kSeedTilt)));
-    return array(std::move(out));
+std::vector<double> ipopt_seed(const std::vector<double>& yaw) {
+    std::vector<double> out;
+    for (double y : yaw) out.push_back(y + degrees(kSeedTilt));
+    return out;
 }
 
-Value alarm_ticks(const Value& problem, const Value& shortfall, double fraction) {
-    const Object& p = fields(problem);
-    const Value* vertical = get(p, "vertical");
-    const Value* jumps = vertical && is_truthy(*vertical) ? get(fields(*vertical), "jumpVelocity") : nullptr;
-    const bool known = jumps && is_truthy(*jumps);
-    Array out;
-    const Array& values = items(shortfall);
-    for (std::size_t t = 0; t < values.size(); ++t)
-        if (num(values[t]).value > fraction && known && !is_null(items(*jumps)[t]))
-            out.push_back(integer_value(static_cast<std::int64_t>(t)));
-    return array(std::move(out));
+std::vector<std::int64_t> alarm_ticks(const Model& model, const std::vector<double>& shortfall, double fraction) {
+    const std::vector<std::optional<double>>* jumps = model.vertical ? &model.vertical->jump_velocity : nullptr;
+    const bool known = jumps && !jumps->empty();
+    std::vector<std::int64_t> out;
+    for (std::size_t t = 0; t < shortfall.size(); ++t)
+        if (shortfall[t] > fraction && known && (*jumps)[t]) out.push_back(static_cast<std::int64_t>(t));
+    return out;
 }
 
 namespace {
 
 struct DecidedCache {
-    std::list<std::pair<std::string, Value>> order;  // insertion order, at most 1024
-    std::unordered_map<std::string, std::list<std::pair<std::string, Value>>::iterator> index;
-    std::map<std::string, Object> stats{{"screen", {}}, {"candidate", {}}};
+    std::list<std::pair<std::string, DiskDecision>> order;  // insertion order, at most 1024
+    std::unordered_map<std::string, std::list<std::pair<std::string, DiskDecision>>::iterator> index;
+    DiskStats stats{{"screen", {}}, {"candidate", {}}};
 };
 
 DecidedCache& decided() {
@@ -476,67 +424,63 @@ DecidedCache& decided() {
     return cache;
 }
 
-void bump(Object& counter, const std::string& name) {  // collections.Counter()[name] += 1
-    for (auto& [k, v] : counter)
-        if (k == name) {
-            v = integer_value(as_int(v) + 1);
-            return;
-        }
-    counter.emplace_back(name, integer_value(1));
-}
-
-// _attempt: one run, its verdict and its built problem (null after an exception).
-std::pair<Value, std::shared_ptr<DiskProblem>> attempt(const Value& content, double time_limit, unsigned max_iter,
-                                                       const std::vector<DiskCut>& cuts,
-                                                       const std::optional<DiskLevel>& level) {
+// One run, its verdict and its built problem (null after an exception).
+std::pair<DiskDecision, std::shared_ptr<DiskProblem>> attempt(const DiskSpec& content, double time_limit,
+                                                              unsigned max_iter, const std::vector<DiskCut>& cuts,
+                                                              const std::optional<DiskLevel>& level) {
     try {
         auto built = std::make_shared<DiskProblem>(content, time_limit, max_iter, cuts, level);
-        Object result = fields(built->run());
-        result.emplace_back("assemblySeconds", real(built->assembly_seconds));
-        result.emplace_back("setupSeconds", real(built->setup_seconds));
-        return {object(std::move(result)), built};
+        DiskDecision result = built->run();
+        result.assembly_seconds = built->assembly_seconds;
+        result.setup_seconds = built->setup_seconds;
+        return {std::move(result), built};
     } catch (const std::exception& error) {
-        return {object({{"status", text("exception")}, {"outcome", text("infeasible")}, {"controls", Value{nullptr}},
-                        {"objective", Value{nullptr}}, {"iterations", integer_value(0)},
-                        {"message", text(error.what())}}),
-                nullptr};
+        DiskDecision failed;
+        failed.status = "exception";
+        failed.outcome = DiskOutcome::infeasible;
+        failed.message = error.what();
+        return {std::move(failed), nullptr};
     }
 }
 
 }  // namespace
 
-std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const Value& content, double seconds,
-                                                           const DiskLimits& limits, const std::vector<DiskCut>& cuts,
-                                                           const std::optional<DiskLevel>& level) {
+std::pair<DiskDecision, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec& content, double seconds,
+                                                                  const DiskLimits& limits,
+                                                                  const std::vector<DiskCut>& cuts,
+                                                                  const std::optional<DiskLevel>& level) {
     auto result = attempt(content, std::min(limits.cap, seconds), limits.max_iter, cuts, level);
-    if (as_text(at(fields(result.first), "outcome")) == "limit") {
+    if (result.first.outcome == DiskOutcome::limit) {
         result = attempt(content, std::min(limits.retry_cap, seconds), limits.retry_max_iter, cuts, level);
-        Object retry = with(fields(result.first), "retried", boolean(true));
-        if (as_text(at(retry, "outcome")) == "limit") put(retry, "outcome", text("infeasible"));
-        result.first = object(std::move(retry));
+        result.first.retried = true;
+        if (result.first.outcome == DiskOutcome::limit) result.first.outcome = DiskOutcome::infeasible;
     }
     return result;
 }
 
-Value disk_cached_solve(const Value& content, double seconds, const std::string& kind, const DiskLimits& limits) {
+DiskDecision disk_cached_solve(const DiskSpec& content, double seconds, const std::string& kind,
+                               const DiskLimits& limits) {
     DecidedCache& cache = decided();
-    const std::string encoded = dumps(content, true, false);
-    Object& stats = cache.stats[kind];
+    const std::string encoded = digest(codec::encode(content));
+    OrderedMap<std::int64_t>& stats = cache.stats[kind];
     if (auto hit = cache.index.find(encoded); hit != cache.index.end()) {
-        bump(stats, "cacheHits");
-        return object(with(fields(hit->second->second), "cached", boolean(true)));
+        ++stats["cacheHits"];
+        DiskDecision hit_result = hit->second->second;
+        hit_result.cached = true;
+        return hit_result;
     }
-    bump(stats, "solved");
-    const Value result = disk_decide(content, seconds, limits).first;
-    if (get(fields(result), "retried")) bump(stats, "retried");
-    bump(stats, as_text(at(fields(result), "outcome")));
+    ++stats["solved"];
+    DiskDecision result = disk_decide(content, seconds, limits).first;
+    if (result.retried) ++stats["retried"];
+    ++stats[std::string(codec::enum_name(result.outcome))];
     cache.order.emplace_back(encoded, result);
     cache.index[encoded] = std::prev(cache.order.end());
     while (cache.order.size() > 1024) {
         cache.index.erase(cache.order.front().first);
         cache.order.pop_front();
     }
-    return object(with(fields(result), "cached", boolean(false)));
+    result.cached = false;
+    return result;
 }
 
 void disk_clear_decided() {
@@ -545,228 +489,239 @@ void disk_clear_decided() {
     cache.index.clear();
 }
 
-Value disk_stats() {
-    Object out;
-    for (const auto& [kind, counter] : decided().stats) out.emplace_back(kind, object(counter));
-    return object(std::move(out));
-}
+DiskStats disk_stats() { return decided().stats; }
 
-Value disk_screen(const Value& model, const Value& extra_rows, const Value* objective, const DiskLimits& limits) {
-    const Value content = disk_spec(model, extra_rows, objective, false);
-    if (is_null(content) ||
-        (items(at(fields(content), "rows")).empty() && !is_truthy(get_or_null(fields(content), "contacts"))))
-        return Value{nullptr};
-    const Value result = disk_cached_solve(content, limits.retry_cap, "screen", limits);
-    const Object& r = fields(result);
-    Object checked{{"outcome", at(r, "outcome")}, {"status", at(r, "status")}};
-    if (as_text(at(r, "outcome")) == "infeasible") {
-        checked.emplace_back("proof", object({{"reason", text("disk_control_relaxation_infeasible")},
-                                              {"relaxation", text("acceleration_disk")}, {"status", at(r, "status")}}));
+namespace {
+
+std::optional<DiskScreen> screen(const std::optional<DiskSpec>& content, const DiskLimits& limits) {
+    if (!content || (content->rows.empty() && content->contacts.empty())) return std::nullopt;
+    const DiskDecision result = disk_cached_solve(*content, limits.retry_cap, "screen", limits);
+    DiskScreen checked{result.outcome, result.status, std::nullopt};
+    if (result.outcome == DiskOutcome::infeasible) {
+        checked.proof.emplace();
+        checked.proof->status = result.status;
     }
-    return object(std::move(checked));
+    return checked;
 }
 
-Value decided_result(const Value& problem, double started, const char* status, const Value& candidate,
-                     const std::string& termination, const Value& solver_status, const Value& relaxed) {
-    const Object& p = fields(problem);
-    const double elapsed = seconds_now() - started;
-    return object({{"version", integer_value(1)}, {"status", text(status)}, {"feasible", boolean(!is_null(candidate))},
-                   {"candidate", candidate}, {"objectiveMode", at(p, "objectiveMode")},
-                   {"problemHash", text(fingerprint(problem))}, {"elapsedSeconds", real(elapsed)},
-                   {"firstFeasibleSeconds", is_null(candidate) ? kNull : real(seconds_now() - started)},
-                   {"problem", object({{"ticks", at(p, "ticks")},
-                                       {"constraints", integer_value(static_cast<std::int64_t>(items(at(p, "walls")).size()))},
-                                       {"contacts", integer_value(static_cast<std::int64_t>(items(at(p, "contacts")).size()))},
-                                       {"threshold", at(p, "threshold")}, {"objective", at(p, "objective")},
-                                       {"source", get_or_null(p, "source")}})},
-                   {"termination", text(termination)}, {"workerStatus", solver_status},
-                   {"workerLaunched", boolean(false)}, {"error", kNull}, {"tolerance", real(kReplayTolerance)},
-                   {"phases", array({})}, {"backend", text("clarabel")}, {"disk", relaxed},
-                   {"diagnostics", object({{"rejectedCandidates", integer_value(0)}, {"lastRejection", kNull},
-                                           {"stderr", array({})}})}});
+}  // namespace
+
+std::optional<DiskScreen> disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows,
+                                      const Objective* objective, const DiskLimits& limits) {
+    return screen(disk_spec(model, extra_rows, objective, false), limits);
+}
+
+std::optional<DiskScreen> disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
+                                      const Objective* objective, const DiskLimits& limits) {
+    return screen(disk_spec(problem, extra_rows, objective, false), limits);
+}
+
+NumericalResult decided_result(const Problem& problem, double started, NumericalStatus status,
+                               const std::optional<Candidate>& candidate, NumericalTermination termination,
+                               const std::optional<std::string>& solver_status,
+                               const std::optional<DiskRecord>& relaxed) {
+    NumericalResult result;
+    result.status = status;
+    result.feasible = candidate.has_value();
+    result.candidate = candidate;
+    result.objective_mode = problem.objective_mode;
+    result.problem_hash = fingerprint(problem);
+    result.elapsed_seconds = seconds_now() - started;
+    if (candidate) result.first_feasible_seconds = seconds_now() - started;
+    result.problem = problem_summary(problem);
+    result.termination = termination;
+    result.worker_status = solver_status;
+    result.tolerance = kReplayTolerance;
+    result.backend = DiagnosticBackend::clarabel;
+    result.disk = relaxed;
+    return result;
 }
 
 namespace {
 
-const std::string& termination_of(const Value& result) { return as_text(at(fields(result), "termination")); }
-bool feasible(const Value& result) { return as_text(at(fields(result), "status")) == "feasible"; }
+bool feasible(const NumericalResult& result) { return result.status == NumericalStatus::feasible; }
 
-// RelaxedDispatch.confirm: answer an alarmed request with the post-alarm pipeline (no IPOPT), or re-solve it with
-// IPOPT; the outcome governs it.
-Value confirm(const Value& problem, const Value& relaxed_candidate, const Object& relaxed, double seconds,
-              const std::function<void(const Value&)>& on_incumbent, const RelaxedServices& services) {
+// Answer an alarmed request with the post-alarm pipeline (no IPOPT), or re-solve it with IPOPT; the outcome governs
+// it.
+NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candidate, const DiskRecord& relaxed,
+                        double seconds, const std::function<void(const Candidate&)>& on_incumbent,
+                        const RelaxedServices& services) {
     const std::string key = fingerprint(problem);
-    const Value* stored = services.answer("confirmation", key);
+    const NumericalResult* stored = services.answer("confirmation", key);
     const bool cached = stored != nullptr;
     if (services.pipeline) {
-        Value result;
+        NumericalResult result;
         if (cached) {
-            Object hit = fields(*stored);
-            put(hit, "confirmation", object(with(with(fields(at(hit, "confirmation")), "cached", boolean(true)),
-                                                 "clarabelSolves", integer_value(0))));
-            result = object(std::move(hit));
+            result = *stored;
+            result.confirmation->cached = true;
+            result.confirmation->clarabel_solves = 0;
         } else {
-            result = post_alarm_run(problem, relaxed_candidate, object(relaxed), seconds, services);
+            result = post_alarm_run(problem, relaxed_candidate, relaxed, seconds, services);
             // Decided: an answer, a sector certificate, or no answer after every step; a deadline is not.
-            if (feasible(result) || termination_of(result) == "quadrant_infeasible" ||
-                termination_of(result) == "post_alarm_none")
+            if (feasible(result) || result.termination == NumericalTermination::quadrant_infeasible ||
+                result.termination == NumericalTermination::post_alarm_none)
                 services.remember("confirmation", key, result);
         }
-        if (feasible(result) && on_incumbent) on_incumbent(at(fields(result), "candidate"));
+        if (feasible(result) && on_incumbent) on_incumbent(*result.candidate);
         return result;
     }
-    Value result;
+    NumericalResult result;
     if (cached) {
-        result = object(with(fields(*stored), "workerLaunched", boolean(false)));
+        result = *stored;
+        result.worker_launched = false;
     } else {
         // Assumption (measured, research/disk-relaxation/README.md): the disk directions are the most accurate
         // single-attempt seed. The request's fallback stays.
-        result = services.full(object(with(fields(problem), "yaw", ipopt_seed(at(fields(relaxed_candidate), "yaw")))),
-                               seconds, false, {});
-        const Object& r = fields(result);
-        const std::string& status = as_text(at(r, "status"));
-        if (status == "feasible" || (status == "unknown" && as_text(at(r, "termination")) == "worker_finished"))
+        Problem seeded = problem;
+        seeded.yaw = ipopt_seed(relaxed_candidate.yaw);
+        result = services.full(seeded, seconds, false, {});
+        if (result.status == NumericalStatus::feasible ||
+            (result.status == NumericalStatus::unknown &&
+             result.termination == NumericalTermination::worker_finished))
             services.remember("confirmation", key, result);
     }
-    const Value& disk_objective = at(fields(relaxed_candidate), "objective");
-    Object confirmation = {{"peak", at(relaxed, "peakRelativeDeficit")}, {"tick", at(relaxed, "peakTick")},
-                           {"cached", boolean(cached)}, {"diskObjective", disk_objective},
-                           {"ipoptObjective", kNull}, {"gap", kNull}, {"material", boolean(false)}};
-    const Object& r = fields(result);
-    if (as_text(at(r, "status")) == "feasible") {
-        const Value& ipopt_objective = at(fields(at(r, "candidate")), "objective");
-        const double sense = as_text(at(fields(at(fields(problem), "objective")), "sense")) == "MAX" ? 1 : -1;
-        const double gap = sense * (num(disk_objective).value - num(ipopt_objective).value);
-        put(confirmation, "ipoptObjective", ipopt_objective);
-        put(confirmation, "gap", real(gap));
-        put(confirmation, "material", boolean(gap > services.material_gap));
-        if (on_incumbent) on_incumbent(at(r, "candidate"));
+    Confirmation confirmation;
+    confirmation.peak = relaxed.peak_relative_deficit.value();
+    confirmation.tick = relaxed.peak_tick.value();
+    confirmation.cached = cached;
+    confirmation.disk_objective = relaxed_candidate.objective;
+    if (feasible(result)) {
+        double ipopt_objective = result.candidate->objective;
+        const double sense = problem.objective.sense == ObjectiveSense::maximize ? 1 : -1;
+        const double gap = sense * (relaxed_candidate.objective - ipopt_objective);
+        confirmation.ipopt_objective = ipopt_objective;
+        confirmation.gap = gap;
+        confirmation.material = gap > services.material_gap;
+        if (on_incumbent) on_incumbent(*result.candidate);
     }
-    return object(with(with(with(r, "backend", text("ipopt")), "disk", object(relaxed)), "confirmation",
-                       object(std::move(confirmation))));
+    result.backend = DiagnosticBackend::ipopt;
+    result.disk = relaxed;
+    result.confirmation = std::move(confirmation);
+    return result;
 }
 
-// _full_strength: the relaxed point itself when it is full strength, else the post-alarm pipeline's answer, then one
+// Use the relaxed point itself when it is full strength, else the post-alarm pipeline's answer, then one
 // IPOPT polish from the answer's exact facings (the SEED_TILT turn moves validated points out of IPOPT's tolerance),
 // keeping the better; without an answer or a sector certificate, IPOPT from the turned disk facings
 // (research/post-alarm/README.md#full-strength-acceptance-and-frame-end-re-solves).
-Value full_strength(const Value& problem, const Value& relaxed_candidate, const Object& relaxed, double started,
-                    double seconds, const RelaxedServices& services) {
-    const Object& relaxed_point = fields(relaxed_candidate);
-    Object record{{"method", text("direct")}, {"pushObjective", kNull}, {"ipoptObjective", kNull},
-                  {"ipoptCalls", integer_value(0)}, {"clarabelSolves", integer_value(0)}, {"cached", boolean(false)}};
-    Value answer{nullptr};
-    std::string termination = "disk_finished";
-    if (num(items(disk_deficits(problem, at(relaxed_point, "controls")))[0]).value < kPostAlarmFull) {
-        Value checked = validate(problem, post_alarm_facings(problem, at(relaxed_point, "controls")));
-        if (is_truthy(at(fields(checked), "feasible"))) answer = checked;
+NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_point, const DiskRecord& relaxed,
+                              double started, double seconds, const RelaxedServices& services) {
+    FrameEndRecord record;
+    std::optional<Candidate> answer;
+    NumericalTermination termination = NumericalTermination::disk_finished;
+    const Controls controls = controls_of(relaxed_point.controls.value());
+    if (disk_deficits(problem, controls).peak < kPostAlarmFull) {
+        Candidate checked = validate(problem, post_alarm_facings(problem, controls));
+        if (checked.feasible) answer = std::move(checked);
     }
-    if (is_null(answer)) {
-        const Value pushed = post_alarm_run(problem, relaxed_candidate, object(relaxed),
-                                            std::max(.001, started + seconds - seconds_now()), services);
-        const Object& p = fields(pushed);
-        const Object& confirmation = fields(at(p, "confirmation"));
-        put(record, "method", at(confirmation, "method"));
-        put(record, "clarabelSolves", at(confirmation, "clarabelSolves"));
-        if (as_text(at(p, "status")) == "cancelled" || termination_of(pushed) == "quadrant_infeasible")
-            return object(with(p, "frameEnd", object(std::move(record))));
-        answer = at(p, "candidate");
-        termination = termination_of(pushed);
+    if (!answer) {
+        NumericalResult pushed = post_alarm_run(problem, relaxed_point, relaxed,
+                                                std::max(.001, started + seconds - seconds_now()), services);
+        record.method = pushed.confirmation->method.value();
+        record.clarabel_solves = pushed.confirmation->clarabel_solves.value();
+        if (pushed.status == NumericalStatus::cancelled ||
+            pushed.termination == NumericalTermination::quadrant_infeasible) {
+            pushed.frame_end = std::move(record);
+            return pushed;
+        }
+        answer = pushed.candidate;
+        termination = pushed.termination;
     }
-    Object request;
-    if (!is_null(answer)) {
-        put(record, "pushObjective", at(fields(answer), "objective"));
-        for (const auto& [k, v] : with(fields(problem), "yaw", at(fields(answer), "yaw")))
-            if (k != "fallbackYaw") request.emplace_back(k, v);
+    Problem request = problem;
+    if (answer) {
+        record.push_objective = answer->objective;
+        request.yaw = answer->yaw;
+        request.fallback_yaw.reset();
     } else {
-        request = with(fields(problem), "yaw", ipopt_seed(at(relaxed_point, "yaw")));
+        request.yaw = ipopt_seed(relaxed_point.yaw);
     }
-    const Value ipopt_value =
-        services.full(object(std::move(request)), std::max(.001, started + seconds - seconds_now()), false, {});
-    const Object& ipopt = fields(ipopt_value);
-    const Value& launched = get_or_null(ipopt, "workerLaunched");
-    put(record, "ipoptCalls", integer_value(std::holds_alternative<bool>(launched.data) && std::get<bool>(launched.data)));
-    const std::string& status = as_text(at(ipopt, "status"));
-    if (status == "feasible") put(record, "ipoptObjective", at(fields(at(ipopt, "candidate")), "objective"));
-    const double sense = as_text(at(fields(at(fields(problem), "objective")), "sense")) == "MAX" ? 1 : -1;
-    if (is_null(answer) || status == "cancelled" ||
-        (status == "feasible" && sense * num(at(fields(at(ipopt, "candidate")), "objective")).value >
-                                     sense * num(at(fields(answer), "objective")).value))
-        return object(with(with(with(ipopt, "backend", text("ipopt")), "disk", object(relaxed)), "frameEnd",
-                           object(std::move(record))));
-    const Value result = decided_result(problem, started, "feasible", answer, termination, at(relaxed, "status"),
-                                        object(relaxed));
-    return object(with(with(fields(result), "workerLaunched", launched), "frameEnd", object(std::move(record))));
+    NumericalResult ipopt = services.full(request, std::max(.001, started + seconds - seconds_now()), false, {});
+    record.ipopt_calls = ipopt.worker_launched;
+    if (feasible(ipopt)) record.ipopt_objective = ipopt.candidate->objective;
+    const double sense = problem.objective.sense == ObjectiveSense::maximize ? 1 : -1;
+    if (!answer || ipopt.status == NumericalStatus::cancelled ||
+        (feasible(ipopt) && sense * ipopt.candidate->objective > sense * answer->objective)) {
+        ipopt.backend = DiagnosticBackend::ipopt;
+        ipopt.disk = relaxed;
+        ipopt.frame_end = std::move(record);
+        return ipopt;
+    }
+    NumericalResult result =
+        decided_result(problem, started, NumericalStatus::feasible, answer, termination, relaxed.status, relaxed);
+    result.worker_launched = ipopt.worker_launched;
+    result.frame_end = std::move(record);
+    return result;
 }
 
-// RelaxedDispatch._frame_end: full_strength's answer for a validated relaxed point, cached when decided like a
-// confirmation.
-Value frame_end(const Value& problem, const Value& relaxed_candidate, const Object& relaxed, double started,
-                double seconds, const std::function<void(const Value&)>& on_incumbent,
-                const RelaxedServices& services) {
+// Cache and return full_strength's answer for a validated relaxed point, like a confirmation.
+NumericalResult frame_end(const Problem& problem, const Candidate& relaxed_candidate, const DiskRecord& relaxed,
+                          double started, double seconds, const std::function<void(const Candidate&)>& on_incumbent,
+                          const RelaxedServices& services) {
     const std::string key = fingerprint(problem);
-    Value result;
-    if (const Value* stored = services.answer("frameEnd", key)) {
-        Object hit = with(fields(*stored), "workerLaunched", boolean(false));
-        put(hit, "frameEnd", object(with(with(with(fields(at(hit, "frameEnd")), "cached", boolean(true)), "ipoptCalls",
-                                              integer_value(0)),
-                                         "clarabelSolves", integer_value(0))));
-        result = object(std::move(hit));
+    NumericalResult result;
+    if (const NumericalResult* stored = services.answer("frameEnd", key)) {
+        result = *stored;
+        result.worker_launched = false;
+        result.frame_end->cached = true;
+        result.frame_end->ipopt_calls = 0;
+        result.frame_end->clarabel_solves = 0;
     } else {
         result = full_strength(problem, relaxed_candidate, relaxed, started, seconds, services);
-        if (feasible(result) || termination_of(result) == "quadrant_infeasible" ||
-            termination_of(result) == "worker_finished")
+        if (feasible(result) || result.termination == NumericalTermination::quadrant_infeasible ||
+            result.termination == NumericalTermination::worker_finished)
             services.remember("frameEnd", key, result);
     }
-    if (feasible(result) && on_incumbent) on_incumbent(at(fields(result), "candidate"));
+    if (feasible(result) && on_incumbent) on_incumbent(*result.candidate);
     return result;
 }
 
 }  // namespace
 
-Value relaxed_dispatch(const Value& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
-                       const std::function<void(const Value& candidate)>& on_incumbent,
-                       const RelaxedServices& services) {
-    auto full = [&](const char* reason) {
-        return object(with(with(fields(services.full(problem, seconds, stop_on_feasible, on_incumbent)), "backend",
-                                text("ipopt")),
-                           "fallback", text(reason)));
+NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
+                                 const std::function<void(const Candidate& candidate)>& on_incumbent,
+                                 const RelaxedServices& services) {
+    auto full = [&](RelaxedFallback reason) {
+        NumericalResult result = services.full(problem, seconds, stop_on_feasible, on_incumbent);
+        result.backend = DiagnosticBackend::ipopt;
+        result.fallback = reason;
+        return result;
     };
-    const Value content = disk_spec(problem, array({}), nullptr, true);
-    if (is_null(content)) return full("unsupported");
+    const std::optional<DiskSpec> content = disk_spec(problem, {}, nullptr, true);
+    if (!content) return full(RelaxedFallback::unsupported);
     const double started = seconds_now();
     if (services.cancelled && services.cancelled())
-        return decided_result(problem, started, "cancelled", kNull, "cancelled", kNull, kNull);
-    const Value solved_value = services.candidate_solve ? services.candidate_solve(content, seconds)
-                                                        : disk_cached_solve(content, seconds, "candidate", services.limits);
-    const Object& solved = fields(solved_value);
-    Object relaxed;
-    for (const char* key : {"status", "outcome", "iterations", "cached"}) relaxed.emplace_back(key, at(solved, key));
-    const std::string& outcome = as_text(at(solved, "outcome"));
-    if (outcome == "infeasible")
-        return decided_result(problem, started, "unknown", kNull, "disk_finished", at(solved, "status"),
-                              object(std::move(relaxed)));
-    Object candidate = fields(validate_controls(problem, at(solved, "controls")));
+        return decided_result(problem, started, NumericalStatus::cancelled, std::nullopt,
+                              NumericalTermination::cancelled, std::nullopt, std::nullopt);
+    const DiskDecision solved = services.candidate_solve
+                                    ? services.candidate_solve(*content, seconds)
+                                    : disk_cached_solve(*content, seconds, "candidate", services.limits);
+    DiskRecord relaxed;
+    relaxed.status = solved.status;
+    relaxed.outcome = solved.outcome;
+    relaxed.iterations = solved.iterations;
+    relaxed.cached = solved.cached.value();
+    const std::string& solver_status = solved.status;
+    if (solved.outcome == DiskOutcome::infeasible)
+        return decided_result(problem, started, NumericalStatus::unknown, std::nullopt,
+                              NumericalTermination::disk_finished, solver_status, relaxed);
+    Candidate candidate = validate_controls(problem, solved.controls.value());
     // The replay only fails a solved point by numerical error; it is not worth an IPOPT call (user, 2026-11-23).
-    if (!is_truthy(at(candidate, "feasible")))
-        return decided_result(problem, started, "unknown", kNull, "disk_rejected", at(solved, "status"),
-                              object(std::move(relaxed)));
-    const Value deficit_value = disk_deficits(problem, at(solved, "controls"));
-    const Array& deficit = items(deficit_value);
-    const Value alarmed = alarm_ticks(problem, deficit.at(1), services.alarm_fraction);
-    put(relaxed, "peakRelativeDeficit", deficit.at(0));
-    put(relaxed, "peakTick", deficit.at(2));
-    put(relaxed, "alarmTicks", alarmed);
-    put(relaxed, "objective", at(solved, "objective"));
-    put(candidate, "model", text("relaxed_disk"));
-    const Value candidate_value = object(std::move(candidate));
+    if (!candidate.feasible)
+        return decided_result(problem, started, NumericalStatus::unknown, std::nullopt,
+                              NumericalTermination::disk_rejected, solver_status, relaxed);
+    const DiskDeficits deficits = disk_deficits(problem, controls_of(solved.controls.value()));
+    relaxed.peak_relative_deficit = deficits.peak;
+    relaxed.peak_tick = {deficits.tick};
+    relaxed.alarm_ticks = alarm_ticks(problem, deficits.values, services.alarm_fraction);
+    relaxed.objective = solved.objective;
+    candidate.model = CandidateModel::relaxed_disk;
     if (mode == DispatchMode::full_strength)
-        return frame_end(problem, candidate_value, relaxed, started, seconds, on_incumbent, services);
-    if (mode == DispatchMode::confirmed && !items(alarmed).empty() && !stop_on_feasible)
-        return confirm(problem, candidate_value, relaxed, seconds, on_incumbent, services);
-    if (on_incumbent) on_incumbent(candidate_value);
-    return decided_result(problem, started, "feasible", candidate_value, "disk_finished", at(solved, "status"),
-                          object(std::move(relaxed)));
+        return frame_end(problem, candidate, relaxed, started, seconds, on_incumbent, services);
+    if (mode == DispatchMode::confirmed && !relaxed.alarm_ticks->empty() && !stop_on_feasible)
+        return confirm(problem, candidate, relaxed, seconds, on_incumbent, services);
+    if (on_incumbent) on_incumbent(candidate);
+    return decided_result(problem, started, NumericalStatus::feasible, candidate, NumericalTermination::disk_finished,
+                          solver_status, relaxed);
 }
 
 }  // namespace pkc

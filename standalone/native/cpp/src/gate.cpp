@@ -1,97 +1,89 @@
-// The interaction gate's preparation build. Values that reach the output keep integer and real kinds (canonical digests tell 1 from 1.0),
-// so arithmetic on them uses Num.
+// The interaction gate's preparation build.
 #include "pkc/gate.hpp"
 #include "gate_internal.hpp"
 
 #include "pkc/scene/route.hpp"
+#include "pkc/movement/contact_combinations.hpp"
+#include "pkc/movement/ladder/events.hpp"
 #include "pkc/validation/vertical.hpp"
+#include "codec.hpp"
+#include "scene/records.hpp"
 #include "schema.hpp"
 
 namespace pkc {
+namespace {
 
-Value compile_program(const Value& scene_value, const Program& program, bool require_complete) {
-    const Object& scene = fields(scene_value);
+// The program's one leg, from the start support to the goal support.
+LegProfile leg_profile(const Scene& scene, const Program& program) {
+    return {program.profile, scene.start_block + "@0", scene.goal_block + "@1", ProfileKind::movement};
+}
+
+}  // namespace
+
+Route compile_program(const Scene& scene, const Program& program, bool require_complete) {
     if (!program.profile.duration) fail("An empty prefix is not a complete movement route");
-    const std::string& goal = as_text(at(scene, "goalBlock"));
-    if (require_complete && (!program.profile.grounded.back() || !program.terminal_support.value ||
-                             *program.terminal_support.value != goal))
+    const std::string& goal = scene.goal_block;
+    if (require_complete && (!program.profile.grounded.back() || !program.terminal_support ||
+                             *program.terminal_support != goal))
         fail("An open prefix is not a completed goal route");
     if (!program.ladder_events.empty())
         throw Unsupported("a ladder program is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
-    // the one-leg route from the start support to the goal support
-    const std::string& start_id = as_text(at(scene, "startBlock"));
-    Array blocks;
+    Route route;
     std::size_t index = 0;
-    for (const std::string* id : {&start_id, &goal}) {
-        const Object* found = nullptr;  // the last block with the id
-        for (const auto& block : items(at(scene, "blocks")))
-            if (json_equal(at(fields(block), "id"), text(*id))) found = &fields(block);
-        if (!found) fail("Unknown block '" + *id + "'");
-        blocks.push_back(object({{"id", text(*id + "@" + std::to_string(index++))},
-                                 {"bounds", at(*found, "bounds")},
-                                 {"top", at(*found, "top")}}));
+    for (const std::string* id : {&scene.start_block, &goal}) {
+        const Support& found = support_named(scene, *id);
+        RouteBlock block;
+        block.id = *id + "@" + std::to_string(index++);
+        block.bounds = found.bounds;
+        block.top = found.top;
+        route.blocks.push_back(std::move(block));
     }
-    Object profile = fields(to_value(program.profile));
-    put(profile, "sourceBlock", at(fields(blocks[0]), "id"));
-    put(profile, "targetBlock", at(fields(blocks[1]), "id"));
-    put(profile, "profileKind", text("movement"));
-    Object route = {{"version", integer_value(1)},
-                    {"initial", at(scene, "initial")},
-                    {"blocks", array(blocks)},
-                    {"inputs", at(scene, "inputs")},
-                    {"objective", at(scene, "objective")},
-                    {"airtimes", array({integer_value(program.profile.duration)})},
-                    {"kinds", array({text("movement")})},
-                    {"landingPhases", array({text(program.profile.landing_phase)})},
-                    {"contactEntries", array({kNull})},
-                    {"walkOffExits", array({kNull})},
-                    {"maxTotalRunTicks", at(scene, "maxTotalRunTicks")},
-                    {"runBounds", array({array({integer_value(0), at(scene, "maxRunTicksPerJump")})})}};
-    route = fields(prepare_route(object(std::move(route))));
-    put(route, "profileDerivation",
-        object({{"kind", text("selected_height_profiles")}, {"suppliedAirtimes", boolean(false)},
-                {"verticalModel", text("parkour_solver.physics.vertical")}, {"solidSideFaces", boolean(false)}}));
-    put(route, "sharedMovement", boolean(true));
-    put(route, "ceilingEvents", array({}));
-    put(route, "verticalProfiles", array({object(profile)}));
-    put(route, "ladderEvents", array({}));
-    Array contact_events;
-    for (const auto& event : items(at(profile, "contactEvents")))
-        contact_events.push_back(object(with(fields(event), "leg", integer_value(0))));
-    put(route, "contactEvents", array(std::move(contact_events)));
-    // compile_program's edits to the compiled route
-    put(route, "maxTotalRunTicks", integer_value(0));
-    put(route, "runBounds", array({array({integer_value(0), integer_value(0)})}));
-    if (!require_complete) put(route, "terminalSupportRequired", boolean(false));
-    if (program.threshold) put(route, "physicsThreshold", value(*program.threshold));
-    if (program.guide_seed_yaw) {
-        Array yaw;
-        for (const auto& v : *program.guide_seed_yaw) yaw.push_back(value(v));
-        put(route, "warmYaw", array(std::move(yaw)));
-    }
-    return object({{"status", text("derived")},
-                   {"route", object(std::move(route))},
-                   {"profiles", array({object(std::move(profile))})}});
+    route.initial = scene.initial;
+    route.inputs = scene.inputs;
+    route.objective = scene.objective;
+    route.airtimes = {program.profile.duration};
+    route.kinds = {RouteKind::movement};
+    route.landing_phases = {program.profile.landing_phase};
+    route.contact_entries.resize(1);
+    route.walk_off_exits.resize(1);
+    route.run_bounds = {{{0, 0}}};
+    route.profile_derivation =
+        ProfileDerivation{DerivationKind::selected_height_profiles, false, "pkc/vertical", false};
+    route.shared_movement = true;
+    route.vertical_profiles = std::vector<LegProfile>{leg_profile(scene, program)};
+    route.contact_events = program.profile.contact_events;
+    for (ContactEvent& event : route.contact_events) event.leg = 0;
+    if (!require_complete) route.terminal_support_required = false;
+    route.physics_threshold = program.threshold;
+    route.warm_yaw = program.guide_seed_yaw;
+    if (program.profile.duration < 1 || program.profile.duration > 200)
+        fail("airtime is out of range");
+    if (program.threshold && *program.threshold < 0) fail("physicsThreshold must be nonnegative");
+    validate_route_start(route);
+    validate_contact_events(route.contact_events, route.airtimes, true);
+    route.movement_units = route_movement_units(route);
+    return route;
 }
 
-std::optional<Value> gate_prepare(const Value& scene_value, const Program& program, bool require_complete) {
-    const Value compiled_value = compile_program(scene_value, program, require_complete);
-    const Object& compiled = fields(compiled_value);
-    Object profile = fields(items(at(compiled, "profiles")).at(0));
-    // InteractionGate.prepare's build
-    Object route = fields(prepare_route(at(compiled, "route")));
-    Object plan = fields(schedule(object(route), {0}));
-    Object vertical = fields(validate_vertical_schedule(object(route), array({object(profile)}), object(plan)));
-    if (!std::get<bool>(at(vertical, "feasible").data)) return std::nullopt;
-    Object plan_vertical = fields(at(vertical, "vertical"));
-    put(plan_vertical, "referencePosition", at(vertical, "y"));
-    put(plan_vertical, "referenceVelocity", at(vertical, "vy"));
-    put(plan, "vertical", object(std::move(plan_vertical)));
-    return object({{"route", object(std::move(route))},
-                   {"profiles", array({object(std::move(profile))})},
-                   {"plan", object(std::move(plan))},
-                   {"vertical", object(std::move(vertical))}});
+std::optional<Preparation> gate_prepare(const Scene& scene, const Program& program, bool require_complete) {
+    Route route = compile_program(scene, program, require_complete);
+    std::vector<LegProfile> profiles = *route.vertical_profiles;
+    Plan plan = schedule(route, {0});
+    VerticalCheck vertical = validate_vertical_schedule(route, profiles, plan);
+    if (!vertical.feasible) return std::nullopt;
+    plan.vertical = with_reference(vertical);
+    return Preparation{"", std::move(route), std::move(profiles), std::move(plan), std::move(vertical)};
+}
+
+Value to_value(const Preparation& p) {
+    Object out;
+    if (!p.key.empty()) out.emplace_back("key", text(p.key));
+    out.emplace_back("route", to_value(p.route));
+    out.emplace_back("profiles", codec::encode(p.profiles));
+    out.emplace_back("plan", to_value(p.plan));
+    out.emplace_back("vertical", to_value(p.vertical));
+    return object(std::move(out));
 }
 
 }  // namespace pkc

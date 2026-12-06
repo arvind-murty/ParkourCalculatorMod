@@ -1,0 +1,131 @@
+// Search transitions and opt-in candidate/fate records; JSON encoding belongs to their writers.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include "pkc/program.hpp"
+#include "pkc/reachability/viability.hpp"
+#include "pkc/screen.hpp"
+#include "pkc/search/exclusions.hpp"
+#include "pkc/search/ordered_route.hpp"
+
+namespace pkc {
+
+enum class SearchEventKind {
+    accepted, arrival_seen, backtrack, candidate_exclusion, choose, descendant_failed, dispatch, duplicate,
+    emitted, expanded, frame_end_confirmed, frame_end_rejected, frame_root, generated_batch, hard_jump_latched,
+    held_same_face, held_side, incumbent, invalid, limit_drop, node_solved, open, policy_rejected,
+    policy_rejected_at_take, preparation_deferral, queued, released, reserve_retired, restore_alternative,
+    restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, side_settled
+};
+enum class MinimumRunRole { base, move, scan };
+enum class RecordLimit { inputs, interactions };
+enum class SideSettlement { held, queued };
+
+// The gate's program proof, a bound's exclusion proof, or a dead airborne prefix.
+using ScreenProof = std::variant<ProgramProof, ExclusionProof, Viability>;
+
+// Room ahead along the guide leg against a same-face jump's travel: fits when room exceeds kSameFaceFitFactor of
+// the jump. A held fit adds the face's name and landing ticks.
+struct SameFaceFit {
+    double room{}, jump{};
+    bool fits = false;
+    std::optional<std::string> face;
+    std::optional<std::int64_t> total;
+};
+
+struct ExpansionRule {
+    MovementType type = MovementType::normal;
+    std::int64_t ordinal = 0;
+};
+struct MinimumRunRule {
+    MinimumRunRole role = MinimumRunRole::base;
+    std::int64_t level = 0;
+    std::optional<EntryKey> entry;
+};
+using CandidateRule = std::variant<ExpansionRule, MinimumRunRule>;
+
+struct RecordedMovement {
+    MovementType type = MovementType::normal;
+    std::vector<MovementCase> cases;
+    std::int64_t ticks = 0, run_ticks = 0;
+    bool jump = false;
+    std::optional<std::string> support, target;
+    std::optional<AxisSide> side;
+};
+
+struct CandidateEvent {
+    std::int64_t frame = 0;
+    std::optional<std::string> candidate, physics_id, node;
+    std::string parent_node;
+    std::int64_t parent_ticks = 0;
+    CandidateRule rule;
+    RecordedMovement movement;
+    SearchEventKind fate = SearchEventKind::accepted;
+    std::optional<std::string> move_key;
+    std::optional<ScreenProof> proof, unused_extension_proof;
+    std::optional<std::string> reserve, full_move_key;
+    std::optional<std::optional<SameFaceFit>> fit;
+};
+
+struct FrameParent {  // a frame's or discovery's parent
+    std::int64_t frame = 0;
+    std::string candidate;
+};
+
+// The semantic fields mirrored from a saved transition into its candidate's later fate.
+struct TransitionDetails {
+    std::optional<NodeStatus> status;  // a scored record's solve status or a solved node's status
+    std::optional<std::string> span;
+    std::optional<Termination> termination;
+    std::optional<std::optional<std::int64_t>> arrival;
+    std::optional<double> objective;
+    std::optional<std::int64_t> count, inputs, revision;
+    std::optional<bool> exhausted, refinement, cached_witness;
+    std::optional<GoalSpec> goal;
+    std::optional<std::optional<FrameParent>> parent;
+    std::optional<PriorityKey> key;
+    std::optional<Recovery> recovery;
+};
+
+struct Transition : TransitionDetails {
+    SearchEventKind kind = SearchEventKind::open;
+    std::int64_t frame = 0, depth = 0, session = 0;
+    double elapsed_seconds{};
+    std::optional<std::string> candidate;
+    std::optional<ExclusionProof> proof;
+};
+
+struct RecordedAlternative {
+    std::string candidate;
+    std::optional<std::string> node;
+};
+
+struct FateEvent : TransitionDetails {
+    SearchEventKind fate = SearchEventKind::accepted;
+    std::string candidate;
+    std::optional<std::int64_t> frame, child;
+    std::optional<std::optional<std::string>> node, decision;
+    std::optional<std::string> record, source;
+    std::optional<ExclusionProof> proof;
+    std::optional<RecordLimit> limit;
+    std::optional<SideSettlement> outcome;
+    std::optional<MinimumRunSearch> reserve;
+    // Absent: no query field; present null: the node table has no query, emitted as {}.
+    std::optional<std::optional<NodeFeasibility>> query;
+    std::optional<std::vector<RecordedAlternative>> alternatives;
+};
+
+using SearchEvent = std::variant<CandidateEvent, FateEvent>;
+
+// Fields recorded at dispatch or filtering that the saved transition does not keep.
+struct TransitionRecordExtras {
+    std::optional<std::string> candidate, source;
+    std::optional<ExclusionProof> proof;
+};
+
+}  // namespace pkc

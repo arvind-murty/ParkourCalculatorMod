@@ -1,4 +1,4 @@
-// Solve policies, node identity, meaningful choices, solve outcomes and when a solve is due.
+// Solve policies, node identity and candidate keys, meaningful choices, solve outcomes and when a solve is due.
 #include "pkc/search/feasibility.hpp"
 
 #include <algorithm>
@@ -7,25 +7,32 @@
 #include "pkc/canonical.hpp"
 #include "pkc/search/repair.hpp"
 #include "../schema.hpp"
+#include "result_records.hpp"
 #include "../value_ops.hpp"
 
 namespace pkc {
 
-std::string node_identity(const Program& program, const Value& context) {
+std::string node_identity(const Program& program, const std::optional<DecisionPolicy>& context) {
+    return digest(object({{"version", integer_value(1)},
+                          {"program", text(candidate_key(program))},
+                          {"context", decision_policy_key(context)}}));
+}
+
+std::string candidate_key(const Program& program) {
     // Repair cursors, warm yaws, observations and mutable queue state do not identify a physical node.
     Program physical = program;
     physical.repair_state.reset();
-    return digest(object({{"version", integer_value(1)}, {"program", text(program_search_key(physical))}, {"context", context}}));
+    return program_search_key(physical);
 }
 
 bool meaningful_choice(const MovementChoice& choice) {
     const Profile& p = choice.profile;
     if (std::find(p.jump.begin(), p.jump.end(), true) != p.jump.end() || !p.case_events.empty()) return true;
     return std::any_of(p.contact_events.begin(), p.contact_events.end(),
-                       [&](const ContactEvent& e) { return e.axis != "Y" || !p.grounded.at(e.offset); });
+                       [&](const ContactEvent& e) { return e.axis != Axis::y || !p.grounded.at(e.offset); });
 }
 
-Value policy_spec(const Value& value, bool first_witness) {
+SolvePolicy policy_spec(const Value& value, bool first_witness) {
     Object defaults{{"version", integer_value(1)}, {"purpose", text(first_witness ? "anchor" : "terminal")},
                     {"stopOnFeasible", boolean(first_witness)}, {"rankEqualCost", boolean(!first_witness)},
                     {"oracleRejection", boolean(false)}, {"numerical", text("ipopt")}};
@@ -34,70 +41,56 @@ Value policy_spec(const Value& value, bool first_witness) {
             if (!get(defaults, key)) fail("Unknown solve policy field");
         for (const auto& [key, field] : fields(value)) put(defaults, key, field);
     }
-    auto one_of = [&](const char* key, std::initializer_list<const char*> names) {
-        return std::any_of(names.begin(), names.end(), [&](const char* n) { return json_equal(at(defaults, key), text(n)); });
-    };
-    if (!json_equal(at(defaults, "version"), integer_value(1)) || !one_of("purpose", {"node", "anchor", "terminal"}) ||
-        !one_of("numerical", {"ipopt", "relaxed", "relaxed_pipeline", "full_strength"}))
-        fail("Unsupported solve policy");
+    if (!json_equal(at(defaults, "version"), integer_value(1))) fail("Unsupported solve policy");
     for (const char* key : {"stopOnFeasible", "rankEqualCost", "oracleRejection"})
         if (!std::holds_alternative<bool>(at(defaults, key).data)) fail("Solve policy flags must be boolean");
-    if (json_equal(at(defaults, "purpose"), text("terminal")) && std::get<bool>(at(defaults, "stopOnFeasible").data))
+    SolvePolicy out = codec::from_value<SolvePolicy>(object(std::move(defaults)), "solve policy");
+    if (out.purpose == PolicyPurpose::terminal && out.stop_on_feasible)
         fail("Terminal optimization cannot stop at the first feasible seed");
-    return object(std::move(defaults));
+    return out;
 }
 
-bool solve_due(const Value& program_value, std::int64_t interval) {
-    const Object& program = fields(program_value);
-    const Value* depth = get(program, "decisionDepth");
-    const Value* solved = get(program, "lastSolvedDepth");
-    return (depth ? as_int(*depth) : 0) - (solved ? as_int(*solved) : 0) >= interval;
+bool solve_due(const SearchNotes& notes, std::int64_t interval) {
+    return notes.decision_depth.value_or(0) - notes.last_solved_depth.value_or(0) >= interval;
 }
 
-Value outcome(const Value& result_value, const std::string& model, const Value& policy) {
-    const Object& result = fields(result_value);
-    const Value* repair_value = get(result, "repairState");
-    const Object& repair = repair_value ? fields(*repair_value) : Object{};
-    const Value* completed = get(repair, "completed");
-    const Array complete = completed ? items(*completed) : Array{};
-    const Value& generation = get_or_null(repair, "constraintGeneration");
+NodeFeasibility outcome(const SolveResult& result, const std::string& model, const SolvePolicy& policy) {
+    const RepairState empty;
+    const RepairState& repair = result.repair_state ? *result.repair_state : empty;
+    const std::vector<CompletedBranch>& complete = repair.completed;
+    const std::shared_ptr<const ConstraintVariants::State>& generation = repair.constraint_generation;
     // An unresolved branch is infeasible: logged in repairState, never retried (user, 2026-11-23).
     std::set<std::string> unresolved;
-    if (const Value* listed = get(repair, "unresolved"))
-        for (const Value& b : items(*listed)) {
-            const Object& branch = fields(b);
-            unresolved.insert(branch_key(items(at(branch, "rows")), items(at(branch, "passages")), items(at(branch, "hits"))));
-        }
-    const bool settled = !is_truthy(get_or_null(repair, "pending")) && !is_truthy(get_or_null(repair, "repairSources")) &&
-                         !is_truthy(get_or_null(repair, "inFlight"));
-    const bool generated = is_null(generation) || is_truthy(get_or_null(fields(generation), "exhausted"));
-    auto rejected = [](const Value& c) {
-        return is_truthy(get_or_null(fields(c), "oracleRejected")) || is_truthy(get_or_null(fields(c), "proven"));
+    for (const RepairBranch& branch : repair.unresolved)
+        unresolved.insert(branch_key(branch.rows));
+    const bool settled = repair.pending.empty() && repair.repair_sources.empty() && !repair.in_flight;
+    const bool generated = !generation || generation->exhausted;
+    auto rejected = [](const CompletedBranch& c) {
+        return c.oracle_rejected.value_or(false) || c.proven.value_or(false);
     };
-    std::string status;
-    if (!is_null(get_or_null(result, "best"))) {
-        status = "feasible";
-    } else if (json_equal(get_or_null(result, "status"), text("error"))) {
-        status = "error";
-    } else if (is_truthy(at(fields(policy), "oracleRejection")) && (!complete.empty() || !unresolved.empty()) && settled &&
-               generated && std::all_of(complete.begin(), complete.end(), [&](const Value& c) {
-                   return rejected(c) || unresolved.count(as_text(at(fields(c), "branch")));
+    NodeStatus status = NodeStatus::suspended;
+    if (result.best) {
+        status = NodeStatus::feasible;
+    } else if (result.status == NumericalStatus::error) {
+        status = NodeStatus::error;
+    } else if (policy.oracle_rejection && (!complete.empty() || !unresolved.empty()) && settled &&
+               generated && std::all_of(complete.begin(), complete.end(), [&](const CompletedBranch& c) {
+                   return rejected(c) || unresolved.count(c.branch);
                })) {
-        status = "oracle_rejected";
+        status = NodeStatus::oracle_rejected;
     } else if ((!complete.empty() || !unresolved.empty() ||
-                (!is_null(generation) && is_truthy(get_or_null(fields(generation), "exhausted")))) &&
+                (generation && generation->exhausted)) &&
                settled && generated) {
         // Exhausting repair/physical alternatives is a backtrack, not a numerical infeasibility label for this node or
         // its ancestors. A fully screened-out generator can exhaust before emitting any solve.
-        status = "exhausted";
+        status = NodeStatus::exhausted;
     } else {
-        status = "suspended";
+        status = NodeStatus::suspended;
     }
-    Array alternatives;
-    for (const auto& c : complete)
-        if (rejected(c)) alternatives.push_back(at(fields(c), "branch"));
-    return object({{"version", integer_value(1)}, {"status", text(status)}, {"model", text(model)}, {"policy", policy},
-                   {"termination", get_or_null(result, "termination")}, {"rejectedAlternatives", array(std::move(alternatives))}});
+    std::vector<std::string> alternatives;
+    for (const CompletedBranch& c : complete)
+        if (rejected(c)) alternatives.push_back(c.branch);
+    return {1, status, model, policy, result.termination, std::move(alternatives)};
 }
 
 }  // namespace pkc

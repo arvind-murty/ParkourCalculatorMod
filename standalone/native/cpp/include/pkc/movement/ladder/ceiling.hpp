@@ -1,21 +1,30 @@
-// Ladder ceiling ownership, on JSON values.
+// Ladder ceiling ownership: a ceiling hit during a climb that goes on climbing belongs to the climb.
 #pragma once
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "pkc/movement/contact_combinations.hpp"
-#include "pkc/value.hpp"
+#include "pkc/program.hpp"
 
 namespace pkc {
 
-// own_ceiling_contacts(contacts, units) -> (contacts, units).
-std::pair<Array, Array> own_ceiling_contacts(const Array& contacts, const Array& units);
-// predict_ceiling_sequences(schedule, option, start=start, end=end).
-Array predict_ceiling_sequences(const Object& schedule, const FaceOption& option, std::int64_t start,
-                                std::optional<std::int64_t> end);
-// own_schedule_ceilings(schedule, region_id): the schedule itself when it has no ceiling contact.
-Value own_schedule_ceilings(const Value& schedule, const Value& region_id);
+// The contacts and units with each ceiling contact a climbing unit owns marked as its ladder ceiling and added to its
+// effects (a climb's own ceiling effect at that tick is replaced); a ladder ceiling without a climbing owner, or one
+// not followed by a climb, throws std::invalid_argument.
+std::pair<std::vector<ContactEvent>, std::vector<MovementUnit>> own_ceiling_contacts(
+    std::vector<ContactEvent> contacts, std::vector<MovementUnit> units);
+// The ceiling sequences `option` predicts along a trace of `ticks` inputs over [start, end): the whole sequence, then
+// each of its prefixes; with a ladder schedule's units, a ceiling a climb owns without climbing on is skipped.
+std::vector<std::vector<ContactEvent>> predict_ceiling_sequences(std::int64_t ticks, const Trace& trace,
+                                                                  const std::vector<bool>& ladder,
+                                                                  const std::vector<MovementUnit>& phases,
+                                                                  const FaceOption& option, std::int64_t start,
+                                                                  std::optional<std::int64_t> end);
+// The schedule with its ceiling contacts owned (and its ladder ceiling events listed); unchanged without a ceiling.
+LadderSchedule own_schedule_ceilings(LadderSchedule schedule, const std::optional<std::string>& region_id);
 
 }  // namespace pkc

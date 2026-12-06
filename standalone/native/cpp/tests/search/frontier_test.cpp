@@ -18,8 +18,11 @@
 
 #include <gtest/gtest.h>
 
+#include "search/dfs_state_records.hpp"
+
 #include "pkc/canonical.hpp"
 #include "pkc/movement/contact_combinations.hpp"
+#include "pkc/search/repair.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/settings.hpp"
@@ -32,6 +35,7 @@
 #include "pkc/search/dfs_state.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
+#include "search/exclusion_records.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 
@@ -42,28 +46,43 @@ using test::json;
 using test::key;
 using test::json_eq;
 
-Value node(const Value& name) { return object({{"decisionNode", name}}); }
-Value node(const char* name) { return node(text(name)); }
+// A marker program: only its decision node (null: a null node) is set.
+Program node(const Value& name) {
+    Program p;
+    p.notes.decision_node =
+        std::optional<std::string>{is_null(name) ? std::nullopt : std::optional<std::string>(as_text(name))};
+    return p;
+}
+Program node(const char* name) { return node(text(name)); }
 
-Value programs(const std::vector<Value>& items) { return array(Array(items.begin(), items.end())); }
+// The decision nodes of the programs, the part of a marker the restore tests compare.
+Value programs(const std::vector<Program>& items) {
+    Array out;
+    for (const Program& p : items)
+        out.push_back(p.notes.decision_node && *p.notes.decision_node ? text(**p.notes.decision_node)
+                                                                            : Value{nullptr});
+    return array(out);
+}
 
-HeldAlternative held(std::vector<Value> programs, std::optional<std::vector<Nullable<std::string>>> watch = std::nullopt) {
+using Watch = std::vector<std::optional<std::string>>;
+
+HeldAlternative held(std::vector<Program> programs, std::optional<Watch> watch = std::nullopt) {
     HeldAlternative h;
     h.programs = std::move(programs);
     h.watch = std::move(watch);
     return h;
 }
 
-Nullable<std::string> named(const char* name) { return Nullable<std::string>{std::string(name)}; }
+std::optional<std::string> named(const char* name) { return std::optional<std::string>{std::string(name)}; }
 
-OrderedMap<Nullable<std::string>> parents(std::initializer_list<std::pair<const char*, const char*>> rows) {
-    OrderedMap<Nullable<std::string>> out;
-    for (const auto& [child, parent] : rows) out[child] = parent ? named(parent) : Nullable<std::string>{};
+OrderedMap<std::optional<std::string>> parents(std::initializer_list<std::pair<const char*, const char*>> rows) {
+    OrderedMap<std::optional<std::string>> out;
+    for (const auto& [child, parent] : rows) out[child] = parent ? named(parent) : std::optional<std::string>{};
     return out;
 }
 
 // A continuation with nothing pending, ready or in flight, holding `decision_parents` and `alternatives`.
-Continuation state(OrderedMap<Nullable<std::string>> decision_parents, OrderedMap<HeldAlternative> alternatives) {
+Continuation state(OrderedMap<std::optional<std::string>> decision_parents, OrderedMap<HeldAlternative> alternatives) {
     Continuation s;
     s.succeeded_nodes.emplace();
     s.decision_parents = std::move(decision_parents);
@@ -71,7 +90,7 @@ Continuation state(OrderedMap<Nullable<std::string>> decision_parents, OrderedMa
     return s;
 }
 
-bool restore(Continuation& s, const std::vector<Value>& extra_live = {}) { return restore_alternatives(s, extra_live, {}); }
+bool restore(Continuation& s, const std::vector<Program>& extra_live = {}) { return restore_alternatives(s, extra_live, {}); }
 
 Value value_of(const HeldAlternative& h) {
     Array restored;
@@ -79,7 +98,7 @@ Value value_of(const HeldAlternative& h) {
     Object out{{"programs", programs(h.programs)}, {"restored", array(restored)}, {"next", integer_value(h.next)}};
     if (h.watch) {
         Array watch;
-        for (const auto& w : *h.watch) watch.push_back(w.value ? text(*w.value) : kNull);
+        for (const auto& w : *h.watch) watch.push_back(w ? text(*w) : kNull);
         out.emplace_back("watch", array(watch));
     }
     if (h.side) {
@@ -93,7 +112,7 @@ Value value_of(const HeldAlternative& h) {
 using test::saved_and_resumed;
 
 // take_first(items, key) is the frontier's take with `key` as its priority hook; nothing else of the frontier runs.
-Frontier taking(Generation& generation, std::function<Value(const Value& program, const std::string& identity)> priority) {
+Frontier taking(Generation& generation, PriorityHook priority) {
     FrontierOptions options;
     options.scene = test::flat_scene();
     options.settings = movement_settings(options.scene);
@@ -102,29 +121,35 @@ Frontier taking(Generation& generation, std::function<Value(const Value& program
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 
+// A take test's item: T and J in the decision depths, its id as its node, a copy marked as its search parent.
+Program item(std::int64_t T, std::int64_t J, const char* id, bool copy = false) {
+    Program p = node(id);
+    p.notes.decision_depth = T;
+    p.notes.last_solved_depth = J;
+    if (copy) p.notes.search_parent = "copy";
+    return p;
+}
+
 TEST(FrontierTests, TakePopsTheSmallestKeyWithListOrderBreakingTies) {
     Generation generation;
-    Frontier frontier = taking(generation, [](const Value& p, const std::string& identity) {
-        return array({key(p, "T"), integer_value(-std::get<std::int64_t>(key(p, "J").data)), text(identity)});
+    Frontier frontier = taking(generation, [](const Program& p, const std::string& identity) {
+        return PriorityKey{*p.notes.decision_depth, -*p.notes.last_solved_depth, 0, identity};
     });
-    const std::vector<std::pair<Value, Value>> cases{
-        {json(R"([{"T": 3, "J": 1, "id": "a"}, {"T": 2, "J": 1, "id": "z"}, {"T": 2, "J": 2, "id": "y"},
-                  {"T": 2, "J": 2, "id": "b"}])"),
-         text("y")},
-        {json(R"([{"T": 5, "J": 0, "id": "q"}, {"T": 4, "J": 0, "id": "p"}])"), text("p")},
-        {json(R"([{"T": 1, "J": 0, "id": "same"}, {"T": 1, "J": 0, "id": "same", "copy": true}])"), kNull}};
-    for (const auto& [listed, expected] : cases) {
-        const Array& all = items(listed);
-        std::vector<Value> queue(all.begin(), all.end());
-        const Value taken = frontier.take(queue);
+    const std::vector<std::pair<std::vector<Program>, Value>> cases{
+        {{item(3, 1, "a"), item(2, 1, "z"), item(2, 2, "y"), item(2, 2, "b")}, text("y")},
+        {{item(5, 0, "q"), item(4, 0, "p")}, text("p")},
+        {{item(1, 0, "same"), item(1, 0, "same", true)}, kNull}};
+    for (const auto& [all, expected] : cases) {
+        std::vector<Program> queue = all;
+        const Program taken = frontier.take(queue);
         std::optional<std::size_t> wanted;
         for (std::size_t i = 0; i < all.size() && !wanted; ++i)
-            if (is_null(expected) ? i == 0 : json_equal(key(all[i], "id"), expected)) wanted = i;
+            if (is_null(expected) ? i == 0 : json_equal(items(programs({all[i]})).at(0), expected)) wanted = i;
         ASSERT_TRUE(wanted.has_value());
         // The item is matched by value, which no other item in its list shares.
         for (std::size_t i = 0; i < all.size(); ++i)
-            if (i != *wanted) ASSERT_FALSE(json_equal(all[i], all[*wanted]));
-        EXPECT_TRUE(json_eq(all[*wanted], taken));
+            if (i != *wanted) ASSERT_FALSE(json_equal(to_value(all[i]), to_value(all[*wanted])));
+        EXPECT_TRUE(json_eq(to_value(all[*wanted]), to_value(taken)));
         EXPECT_EQ(all.size() - 1, queue.size());
     }
 }
@@ -166,7 +191,7 @@ TEST(FrontierTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
 TEST(FrontierTests, WatchedAlternativesWaitForEveryWatchedBranch) {
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
-        alternatives["R"] = held({node("R")}, std::vector<Nullable<std::string>>{named("o1"), named("o2")});
+        alternatives["R"] = held({node("R")}, std::vector<std::optional<std::string>>{named("o1"), named("o2")});
         return state(parents({{"R", "P"}, {"o1", "P"}, {"o2", "P"}, {"c", "o2"}}), std::move(alternatives));
     };
     Continuation s = fresh();
@@ -189,7 +214,7 @@ TEST(FrontierTests, AnUnreleasedReserveKeepsItsNodeFromBeingExhausted) {
     // The search passes its reserves as markers at the node that reserved them (user, 2026-11-24).
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
-        alternatives["hop"] = held({node("hop")}, std::vector<Nullable<std::string>>{named("N")});
+        alternatives["hop"] = held({node("hop")}, std::vector<std::optional<std::string>>{named("N")});
         return state(parents({{"N", "P"}, {"c", "N"}}), std::move(alternatives));
     };
     Continuation s = fresh();
@@ -203,14 +228,16 @@ TEST(FrontierTests, AnUnreleasedReserveKeepsItsNodeFromBeingExhausted) {
 
 TEST(FrontierTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
     const auto timed = [](const char* name, std::int64_t T) {
-        return object({{"decisionNode", text(name)}, {"T", integer_value(T)}});
+        Program p = node(name);
+        p.notes.decision_depth = T;  // the priority's T
+        return p;
     };
     OrderedMap<HeldAlternative> alternatives;
-    alternatives["long"] = held({timed("long", 12)}, std::vector<Nullable<std::string>>{named("P")});
-    alternatives["short"] = held({timed("short", 2)}, std::vector<Nullable<std::string>>{named("P")});
+    alternatives["long"] = held({timed("long", 12)}, std::vector<std::optional<std::string>>{named("P")});
+    alternatives["short"] = held({timed("short", 2)}, std::vector<std::optional<std::string>>{named("P")});
     Continuation s = state(parents({{"long", "P"}, {"short", "P"}}), std::move(alternatives));
-    EXPECT_TRUE(restore_alternatives(s, {}, [](const Value& p, const std::string& identity) {
-        return array({key(p, "T"), text(identity)});
+    EXPECT_TRUE(restore_alternatives(s, {}, [](const Program& p, const std::string& identity) {
+        return PriorityKey{*p.notes.decision_depth, 0, 0, identity};
     }));
     EXPECT_TRUE(json_eq(programs({timed("short", 2)}), programs(s.pending)));
 }
@@ -218,7 +245,7 @@ TEST(FrontierTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
 TEST(FrontierTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
-        alternatives["hop"] = held({node("hop")}, std::vector<Nullable<std::string>>{named(kFrameStart)});
+        alternatives["hop"] = held({node("hop")}, std::vector<std::optional<std::string>>{named(kFrameStart)});
         return state(parents({{"c", nullptr}}), std::move(alternatives));
     };
     Continuation s = fresh();
@@ -246,10 +273,10 @@ using test::local_counts;
 using test::number;
 
 // The frontier's default seed: the empty program at the scene's initial state on the start block.
-Value root(const Value& scene) {
-    Object r = fields(empty_program(key(scene, "initial"), 0.));
-    put(r, "terminalSupport", key(scene, "startBlock"));
-    return object(r);
+Program root(const Scene& scene) {
+    Object r = fields(to_value(empty_program(scene.initial, 0.)));
+    put(r, "terminalSupport", text(scene.start_block));
+    return program_from_value(object(r));
 }
 
 // flat_scene with maxPrefixes=limit, maxInputs=60, policy context {version 1, span 0} and
@@ -261,26 +288,26 @@ struct AnchorFrontier {
     Generation generation;
     std::optional<Frontier> source;
 
-    AnchorFrontier(std::function<Value(Value&, OrderedMap<Value>&)> evaluate,
+    AnchorFrontier(std::function<NodeEvaluation(Program&, OrderedMap<NodeEntry>&)> evaluate,
                    const std::optional<Continuation>& continuation = std::nullopt, std::int64_t limit = 15,
                    bool latched = false)
         : run(flat_scene()) {
         run.evaluate = std::move(evaluate);
-        run.caps = fields(json(R"({"maxTotalRunTicks": 2})"));
+        run.caps.max_total_run_ticks = 2.;
         run.latched = latched;
-        run.eligible = [this](Value& p) { return run.node_eligible(p); };
-        run.policy_context = json(R"({"version": 1, "span": 0})");
+        run.eligible = [this](Program& p) { return run.node_eligible(p); };
+        run.policy_context = DecisionPolicy{};
         run.seconds = 3;
         if (continuation) generation.report.emplace().continuation = *continuation;
-        Object cfg = fields(movement_settings(run.scene));
-        put(cfg, "maxPrefixes", integer_value(limit));
-        put(cfg, "maxInputs", integer_value(60));
-        source.emplace(run.frontier(generation, object(cfg), {root(run.scene)}));
+        MovementSettings cfg = movement_settings(run.scene);
+        cfg.max_prefixes = limit;
+        cfg.domain.max_inputs = 60;
+        source.emplace(run.frontier(generation, cfg, {root(run.scene)}));
     }
 
-    std::vector<Value> list() {  // every program, closing the frontier also when it throws
-        std::vector<Value> out;
-        while (std::optional<Value> p = source->next()) out.push_back(*p);
+    std::vector<Program> list() {  // every program, closing the frontier also when it throws
+        std::vector<Program> out;
+        while (std::optional<Program> p = source->next()) out.push_back(*p);
         source->close();
         return out;
     }
@@ -288,33 +315,35 @@ struct AnchorFrontier {
     const Continuation& state() const { return generation.report.value().continuation; }
 };
 
-Value feasible(Value& p) { return object({{"status", text("feasible")}, {"program", p}}); }
+NodeEvaluation evaluation(NodeStatus status, const Program& p, std::vector<Program> alternatives = {}) {
+    return NodeEvaluation{status, p, std::move(alternatives), std::nullopt, true};
+}
+
+NodeEvaluation feasible(Program& p) { return evaluation(NodeStatus::feasible, p); }
+
+Value parent_of(const Program& p) {
+    const auto& parent = p.notes.decision_parent;
+    return parent && *parent ? text(**parent) : Value{nullptr};
+}
 
 TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejected) {
     std::vector<Value> calls;
     AnchorFrontier source(
-        [&calls](Value& p, OrderedMap<Value>&) -> Value {
-            calls.push_back(key(p, "decisionParent"));
+        [&calls](Program& p, OrderedMap<NodeEntry>&) {
+            calls.push_back(parent_of(p));
             if (calls.size() == 1) {
-                Object held = fields(p);
-                erase(held, "needsNodeSolve");
+                Program held = p;
+                held.notes.needs_node_solve.reset();
                 // A held alternative differs from the winner in its retained rows.
-                Object profile = fields(key(p, "profile"));
-                Array rows = items(key(key(p, "profile"), "positionConstraints"));
-                rows.push_back(json(R"({"mode": "X", "t1": 1, "cmp": "GE", "rhs": -1e6, "name": "held"})"));
-                put(profile, "positionConstraints", array(rows));
-                if (const Value* owners = get(profile, "constraintOwners")) {
-                    Array o = items(*owners);
-                    o.push_back(integer_value(0));
-                    put(profile, "constraintOwners", array(o));
-                }
-                put(held, "profile", object(profile));
-                put(held, "decisionNode", text("held:0"));
-                put(held, "alternativeOf", key(p, "decisionNode"));
-                return object({{"status", text("feasible")}, {"program", p}, {"alternatives", array({object(held)})}});
+                held.profile.position_constraints.push_back(
+                    ConstraintRow{Comparison::greater_equal, ConstraintMode::x, "held", -1e6, 1});
+                if (held.profile.constraint_owners) held.profile.constraint_owners->push_back(0);
+                held.notes.decision_node = std::optional<std::string>{"held:0"};
+                held.notes.alternative_of = **p.notes.decision_node;
+                return evaluation(NodeStatus::feasible, p, {held});
             }
-            return object({{"status", text(test::is(key(p, "decisionParent"), "held:0") ? "feasible" : "oracle_rejected")},
-                           {"program", p}});
+            return evaluation(test::is(parent_of(p), "held:0") ? NodeStatus::feasible : NodeStatus::oracle_rejected,
+                              p);
         },
         std::nullopt, 30);
     source.list();
@@ -330,61 +359,65 @@ TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejec
 }
 
 TEST(FrontierTests, MultipleSameBlockJumpsGeneratedAndNoSolveForRunTicks) {
-    std::vector<Value> calls;
+    std::vector<Program> calls;
     AnchorFrontier source(
-        [&calls](Value& p, OrderedMap<Value>&) {
+        [&calls](Program& p, OrderedMap<NodeEntry>&) {
             calls.push_back(p);
             return feasible(p);
         },
         std::nullopt, 30);
-    const std::vector<Value> programs = source.list();
+    const std::vector<Program> programs = source.list();
     ASSERT_FALSE(calls.empty());
     bool hop = false;
-    for (const Value& p : calls) hop = hop || local_counts(p).J >= 2;
+    for (const Program& p : calls) hop = hop || local_counts(p).J >= 2;
     EXPECT_TRUE(hop);
     EXPECT_FALSE(programs.empty());
     // Run ticks can construct longer preparations but never dispatch by themselves.
-    for (const Value& p : calls) EXPECT_GE(local_counts(p).J, 1);
-    for (const Value& p : calls) EXPECT_GE(as_int(key(p, "decisionDepth")), 1);
+    for (const Program& p : calls) EXPECT_GE(local_counts(p).J, 1);
+    for (const Program& p : calls) EXPECT_GE(p.notes.decision_depth.value(), 1);
 }
 
 TEST(FrontierTests, EveryPrunedChildNamesTheNodeWhoseExpansionGeneratedIt) {
     std::set<std::string> expanded{dumps(kNull, false, true)};
     AnchorFrontier source(
-        [&expanded](Value& p, OrderedMap<Value>&) {
-            expanded.insert(dumps(key(p, "decisionNode"), false, true));
+        [&expanded](Program& p, OrderedMap<NodeEntry>&) {
+            expanded.insert(dumps(items(programs({p})).at(0), false, true));
             return feasible(p);
         },
         std::nullopt, 30);
     source.list();
     const Continuation& state = source.state();
     std::vector<Value> rejected;
-    for (const Value& x : state.exclusions)
-        if (test::is(key(key(x, "proof"), "reason"), "search_policy")) rejected.push_back(x);
+    for (const FrontierExclusion& x : state.exclusions) {
+        const auto* proof = std::get_if<ProgramProof>(&x.proof);
+        if (proof && proof->reason == ProofReason::search_policy) rejected.push_back(codec::encode(x));
+    }
     // A fixed filter (at most two run ticks) rejects children only as they are generated; the root has no decision node.
     EXPECT_EQ(static_cast<std::int64_t>(rejected.size()), state.policy_rejections);
     EXPECT_FALSE(rejected.empty());
-    for (const Value& x : state.exclusions) EXPECT_TRUE(expanded.count(dumps(key(x, "node"), false, true))) << dumps(x, false, true);
+    for (const FrontierExclusion& x : state.exclusions) {
+        const Value encoded = codec::encode(x);
+        EXPECT_TRUE(expanded.count(dumps(get_or_null(fields(encoded), "node"), false, true)))
+            << dumps(encoded, false, true);
+    }
 }
 
 TEST(FrontierTests, RejectedChildPreservesParentAndOtherChildren) {
     std::vector<Value> queried;
     AnchorFrontier source(
-        [&queried](Value& p, OrderedMap<Value>&) {
-            queried.push_back(array({key(p, "decisionNode"), key(p, "decisionParent")}));
-            return object({{"status", text("oracle_rejected")}, {"program", p}});
+        [&queried](Program& p, OrderedMap<NodeEntry>&) {
+            queried.push_back(array({items(programs({p})).at(0), parent_of(p)}));
+            return evaluation(NodeStatus::oracle_rejected, p);
         },
         std::nullopt, 4);
-    const std::vector<Value> programs = source.list();
+    const std::vector<Program> emitted = source.list();
     EXPECT_GT(queried.size(), 1u);
-    EXPECT_FALSE(programs.empty()) << "Rejected local-hop child swallowed the direct goal sibling";
-    const std::vector<Value>& pending = source.state().pending;
-    if (!pending.empty()) EXPECT_EQ(nullptr, get(fields(pending[0]), "status"));
+    EXPECT_FALSE(emitted.empty()) << "Rejected local-hop child swallowed the direct goal sibling";
 }
 
 TEST(FrontierTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSource) {
-    std::vector<Value> calls;
-    const auto evaluate = [&calls](Value& p, OrderedMap<Value>&) {
+    std::vector<Program> calls;
+    const auto evaluate = [&calls](Program& p, OrderedMap<NodeEntry>&) {
         calls.push_back(p);
         return feasible(p);
     };
@@ -392,7 +425,7 @@ TEST(FrontierTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSource) {
     std::int64_t first_rejections = 0;
     {
         AnchorFrontier source(evaluate);
-        const std::optional<Value> first = source.source->next();
+        const std::optional<Program> first = source.source->next();
         source.source->close();
         ASSERT_TRUE(first.has_value());
         EXPECT_EQ(1, local_counts(*first).J);
@@ -401,36 +434,39 @@ TEST(FrontierTests, LearnedLatchAndResumeKeepSourceSetupHopsInTheActualSource) {
     }
     AnchorFrontier resumed(evaluate, saved, 30, true);
     // The resumed run applies the latch: its frame holds it and its filter rejects more children.
-    ASSERT_NE(nullptr, get(fields(resumed.run.node_search().frame.hard_latches), "start→goal"));
-    const std::vector<Value> programs = resumed.list();
+    ASSERT_EQ(1u, resumed.run.node_search().frame.hard_latches.count("start→goal"));
+    const std::vector<Program> emitted = resumed.list();
     EXPECT_GT(resumed.state().policy_rejections, first_rejections);
     bool hop = false;
-    for (const Value& p : programs) hop = hop || local_counts(p).J >= 2;
+    for (const Program& p : emitted) hop = hop || local_counts(p).J >= 2;
     EXPECT_TRUE(hop);
     bool start_hop = false;
-    for (const Value& p : calls) start_hop = start_hop || (test::is(key(p, "terminalSupport"), "start") && local_counts(p).J >= 1);
+    for (const Program& p : calls) start_hop = start_hop || (p.terminal_support == "start" && local_counts(p).J >= 1);
     EXPECT_TRUE(start_hop);
 }
 
 TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     std::vector<Value> calls;
-    AnchorFrontier source([&calls](Value& p, OrderedMap<Value>&) {
-        calls.push_back(key(p, "decisionNode"));
-        p = object(with(fields(p), "repairState", json(R"({"marker": "unfinished"})")));
-        return object({{"status", text("suspended")}, {"program", p}});
+    AnchorFrontier source([&calls](Program& p, OrderedMap<NodeEntry>&) {
+        calls.push_back(items(programs({p})).at(0));
+        auto marked = std::make_shared<RepairState>();
+        marked->context.emplace();
+        marked->context->route.blocks.emplace_back().id = "unfinished";
+        p.repair_state = marked;
+        return evaluation(NodeStatus::suspended, p);
     });
     source.list();
     const Continuation saved = test::saved_and_resumed(source.state());
     ASSERT_TRUE(saved.node_in_flight.has_value());
-    EXPECT_TRUE(json_eq(text("unfinished"), key(key(*saved.node_in_flight, "repairState"), "marker")));
+    EXPECT_EQ("unfinished", saved.node_in_flight->repair_state->context.value().route.blocks.at(0).id);
     ASSERT_FALSE(calls.empty());
     std::size_t resumed_calls = 0;
     AnchorFrontier resumed(
-        [&calls, &resumed_calls](Value& p, OrderedMap<Value>&) {
+        [&calls, &resumed_calls](Program& p, OrderedMap<NodeEntry>&) {
             ++resumed_calls;
-            EXPECT_TRUE(json_eq(calls[0], key(p, "decisionNode")));
-            EXPECT_TRUE(json_eq(text("unfinished"), key(key(p, "repairState"), "marker")));
-            return object({{"status", text("suspended")}, {"program", p}});
+            EXPECT_TRUE(json_eq(calls[0], items(programs({p})).at(0)));
+            EXPECT_EQ("unfinished", p.repair_state->context.value().route.blocks.at(0).id);
+            return evaluation(NodeStatus::suspended, p);
         },
         saved);
     resumed.list();
@@ -438,78 +474,67 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
 }
 
 TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFutureRows) {
-    const Value s = flat_scene();
-    Object root = fields(empty_program(key(s, "initial"), 0.));
+    const Scene s = flat_scene();
+    Object root = fields(to_value(empty_program(s.initial, 0.)));
     put(root, "terminalSupport", text("start"));
-    Value goal{nullptr};
-    for (const Value& b : items(key(s, "blocks")))
-        if (as_text(key(b, "id")) == "goal") {
-            goal = b;
-            break;
-        }
-    ASSERT_FALSE(is_null(goal));
-    const Value solids = key(key(s, "collisionScene"), "solids");
-    const Array& box = items(items(solids).at(static_cast<std::size_t>(as_int(key(goal, "solidIndex")))));
-    Box typed;
-    for (std::size_t i = 0; i < 6; ++i) typed[i] = num(box.at(i));
-    const Value expanded = expanded_face(box, 1, Num{1e-6, false});
-    const Array& face = items(expanded);
-    Region region;
-    for (std::size_t i = 0; i < 4; ++i) region[i] = num(face.at(i));
+    const Box& typed = s.collision_scene.value().solids.at(support_named(s, "goal").solid_index.value());
+    const Region region = expanded_face(typed, 1, 1e-6);
     GenerationContext threshold;
-    threshold.threshold = Num{0., false};
+    threshold.threshold = 0.;
     ChoiceParts parts;
-    parts.vertical = {VerticalContact{12, -1, Num{1., false}, std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
+    parts.vertical = {VerticalContact{12, -1, 1., std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
     ContactEvent finite;
     finite.offset = 11;
-    finite.axis = "Y";
+    finite.axis = Axis::y;
     finite.direction = -1;
     finite.boxes = std::vector<Box>{typed};
-    finite.surface = Nullable<std::string>{};
+    finite.surface = std::optional<std::string>{};
     finite.regions = std::vector<Region>{region};
     parts.finite = {finite};
-    parts.constraints = {PositionConstraint{"GE", "X", std::string("future-owned"), Num{100., false}, 13, std::nullopt}};
+    parts.constraints = {
+        ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::string("future-owned"), 100., 13}};
     std::optional<MovementChoice> choice =
-        event_choice(threshold, "normal", boundary_state(program_from_value(object(root))), 13, true, parts);
+        event_choice(threshold, MovementType::normal, boundary_state(program_from_value(object(root))),
+                     13, true, parts);
     ASSERT_TRUE(choice.has_value());
     // The future row belongs to a later event, not the achieved landing.
     choice->profile.constraint_owners = std::vector<std::int64_t>{13};
     FrontierRun run(s);
     bool generated = false;  // the generator yields `choice` once across every call
-    run.choices = [&](const std::string&, const GenerationContext&) {
+    run.choices = [&](MovementType, const GenerationContext&) {
         if (generated) return std::vector<MovementChoice>{};
         generated = true;
         return std::vector<MovementChoice>{*choice};
     };
-    run.evaluate = [](Value&, OrderedMap<Value>&) -> Value {
+    run.evaluate = [](Program&, OrderedMap<NodeEntry>&) -> NodeEvaluation {
         ADD_FAILURE() << "Arrival should use mandatory anchor solve";
         throw std::runtime_error("Arrival should use mandatory anchor solve");
     };
     Generation generation;
-    Frontier source = run.frontier(generation, movement_settings(s), {object(root)});
-    const std::optional<Value> p = source.next();
+    Frontier source = run.frontier(generation, movement_settings(s), {program_from_value(object(root))});
+    const std::optional<Program> p = source.next();
     source.close();
     ASSERT_TRUE(p.has_value());
-    EXPECT_TRUE(json_eq(integer_value(12), key(key(*p, "profile"), "duration")));
-    EXPECT_TRUE(json_eq(text("goal"), key(*p, "terminalSupport")));
-    EXPECT_TRUE(json_eq(json("[]"), key(key(*p, "profile"), "positionConstraints")));
+    EXPECT_EQ(12, p->profile.duration);
+    EXPECT_EQ(std::optional<std::string>("goal"), p->terminal_support);
+    EXPECT_TRUE(p->profile.position_constraints.empty());
 }
 
 // The side a step or slab boost enters by, from its last keep-outside row (nullopt: none).
 std::optional<std::string> side(const Program& p) {
-    const PositionConstraint* last = nullptr;
-    for (const PositionConstraint& r : p.profile.position_constraints)
+    const ConstraintRow* last = nullptr;
+    for (const ConstraintRow& r : p.profile.position_constraints)
         if (r.name == std::string("case:outside")) last = &r;
     if (!last) return std::nullopt;
-    return last->mode + (last->cmp == "LE" ? "-" : "+");
+    return std::string(codec::enum_name(last->mode)) + (last->cmp == Comparison::less_equal ? "-" : "+");
 }
-std::optional<std::string> side(const Value& p) { return side(program_from_value(p)); }
 
 // SideVariantFrontierTests.held: the sides of the held side alternatives not yet restored, sorted.
 Value held_sides(const Continuation& state) {
     std::vector<std::string> out;
     for (const auto& [node, h] : state.alternatives.value().items)
-        if (h.side && !h.next) out.push_back(as_text(key(key(h.programs.at(0), "sideVariant"), "side")));
+        if (h.side && !h.next)
+            out.emplace_back(codec::enum_name(h.programs.at(0).notes.side_variant.value().side));
     std::sort(out.begin(), out.end());
     Array list;
     for (const std::string& s : out) list.push_back(text(s));
@@ -536,7 +561,7 @@ enum class Live { none, forwards, alternatives };  // which held programs stay l
 struct SideOptions {  // side_frontier's arguments
     std::string name;
     std::map<std::string, std::string> outcomes;
-    std::string movement_case = "slab_boost";
+    MovementCase movement_case = MovementCase::slab_boost;
     Live live = Live::none;
     std::function<Value(const Program&)> screen;
     std::optional<std::string> drop;
@@ -548,8 +573,8 @@ struct SideOptions {  // side_frontier's arguments
 struct SideRun {
     Array log;
     Continuation state;
-    std::vector<Value> emitted;
-    std::string termination;
+    std::vector<Program> emitted;
+    Termination termination = Termination::running;
 };
 
 // The fixture's request with the decision start state moved: from the fixture's own start the real gate drops the
@@ -569,37 +594,37 @@ Value moved_request(const std::string& name, const Value& request) {
 // taken.
 SideRun side_frontier(const SideOptions& o) {
     const Value raw = test::fixture("movement/side-variants/" + o.name + ".json");
-    const Value s = prepare_scene(moved_request(o.name, key(raw, "request")));
-    const std::string start_block = as_text(key(s, "startBlock"));
-    Object start_value = fields(empty_program(key(s, "initial"), 0.));
+    const Scene s = prepare_scene(moved_request(o.name, key(raw, "request")));
+    const std::string start_block = s.start_block;
+    Object start_value = fields(to_value(empty_program(s.initial, 0.)));
     put(start_value, "terminalSupport", text(start_block));
     const Program start = program_from_value(object(start_value));
     GenerationContext context;
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.max_inputs = 40;
-    context.threshold = Num{0., false};
+    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> root;
-    for (const MovementChoice& choice : generate_choices("normal", context)) {
+    for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         if (choice.profile.duration != 1 || std::find(choice.profile.jump.begin(), choice.profile.jump.end(), true) != choice.profile.jump.end())
             continue;
         std::optional<Program> child = append_choice(start, choice, 40);
-        if (child && child->terminal_support.value == start_block) {
+        if (child && child->terminal_support == start_block) {
             root = std::move(child);
             break;
         }
     }
     if (!root) throw std::runtime_error("no one-tick root child");
-    const Array& position = items(key(key(s, "initial"), "position"));
+    const Array position = items(key(to_value(s.initial), "position"));
     Object root_value = fields(to_value(*root));
     put(root_value, "decisionPoint", array({position.at(0), position.at(2)}));
     std::map<std::string, int> taken;
     const auto keep = [&o, &taken](const Program& p) {
-        std::vector<std::string> cases;
+        std::vector<MovementCase> cases;
         for (const CaseEvent& e : p.profile.case_events) cases.push_back(e.movement_case);
         const bool ok = (p.profile.duration == 1 && cases.empty()) ||
-                        (p.profile.duration == 2 && cases == std::vector<std::string>{o.movement_case});
+                        (p.profile.duration == 2 && cases == std::vector<MovementCase>{o.movement_case});
         if (ok && o.drop && side(p) == o.drop) {
             // Accepted when generated, dropped when taken from the queue.
             return ++taken[*o.drop] == 1;
@@ -607,7 +632,7 @@ SideRun side_frontier(const SideOptions& o) {
         return ok;
     };
     SideRun out;
-    Array forwards, alternatives;
+    std::vector<Program> forwards, alternatives;
     FrontierRun run(s);
     run.screen = [&o, &keep](Program& p) -> Value {
         if (o.screen) {
@@ -616,63 +641,65 @@ SideRun side_frontier(const SideOptions& o) {
         }
         return keep(p) ? Value{nullptr} : object({{"reason", text("search_policy")}});
     };
-    run.eligible = [&keep](Value& p) { return keep(program_from_value(p)); };
-    run.evaluate = [&](Value& p, OrderedMap<Value>&) -> Value {
-        const Value* given = get(fields(p), "sideVariant");
-        const Value tag = given ? *given : json("{}");
-        const Value* alternative_of = get(fields(p), "alternativeOf");
-        const bool alternative = alternative_of && is_truthy(*alternative_of);
-        const Value tag_side = get_or_null(fields(tag), "side");
+    run.eligible = [&keep](Program& p) { return keep(p); };
+    run.evaluate = [&](Program& p, OrderedMap<NodeEntry>&) {
+        const bool alternative = p.notes.alternative_of && !p.notes.alternative_of->empty();
+        const Value tag_side = p.notes.side_variant ? codec::encode(p.notes.side_variant->side) : kNull;
         out.log.push_back(alternative ? text("alternative") : tag_side);
         // The evaluated program comes back without its tag, as branch_program returns it.
-        Object stripped = fields(p);
-        erase(stripped, "sideVariant");
-        const Value program = object(stripped);
+        Program program = p;
+        program.notes.side_variant.reset();
         if (alternative) alternatives.push_back(program);
         std::string status = "slack";
         if (!is_null(tag_side))
             if (auto found = o.outcomes.find(as_text(tag_side)); found != o.outcomes.end()) status = found->second;
-        const bool forward = is_truthy(get_or_null(fields(tag), "forward"));
+        const std::optional<SideVariant>& tag = p.notes.side_variant;
+        const bool forward = tag && tag->forward;
         if (forward) {
             // The tag carries the forward's own keep-outside row, shifted onto the child's take-off.
-            Array first_rows;
-            for (const Value& r : items(key(key(p, "profile"), "positionConstraints")))
-                if (json_eq(integer_value(1), key(r, "t1"))) first_rows.push_back(r);
             bool found = false;
-            for (const Value& r : first_rows) found = found || json_eq(key(tag, "row"), r);
-            EXPECT_TRUE(found) << dumps(key(tag, "row"), false, true);
+            for (const ConstraintRow& r : p.profile.position_constraints)
+                found = found || (r.t1 == 1 && json_eq(to_value(tag->row), to_value(r)));
+            EXPECT_TRUE(found) << dumps(to_value(tag->row), false, true);
             forwards.push_back(program);
         }
-        if (status != "slack" && status != "tight") return object({{"status", text(status)}, {"program", program}});
-        Array held;
+        auto side_of = [](const std::string& s) { return s == "tight" ? SideOutcome::tight : SideOutcome::slack; };
+        auto node_of = [](const std::string& s) {
+            return s == "oracle_rejected" ? NodeStatus::oracle_rejected : NodeStatus::exhausted;
+        };
+        if (status != "slack" && status != "tight")
+            return NodeEvaluation{node_of(status), program, {}, std::nullopt, false};
+        std::vector<Program> held;
         if (o.alternative && forward) {
-            Object h = fields(program);
-            put(h, "decisionNode", text(digest(array({key(p, "decisionNode"), text("alternative"), integer_value(0)}))));
-            put(h, "alternativeOf", key(p, "decisionNode"));
-            put(h, "needsNodeSolve", boolean(true));
-            held.push_back(object(h));
+            const std::string node = **p.notes.decision_node;
+            Program h = program;
+            h.notes.decision_node =
+                std::optional<std::string>{digest(array({text(node), text("alternative"), integer_value(0)}))};
+            h.notes.alternative_of = node;
+            h.notes.needs_node_solve = true;
+            held.push_back(std::move(h));
         }
-        Object result{{"status", text("feasible")}, {"program", program}, {"alternatives", array(held)}};
-        if (forward) result.emplace_back("sideOutcome", text(status));
-        return object(result);
+        NodeEvaluation result{NodeStatus::feasible, program, std::move(held), std::nullopt, false};
+        if (forward) result.side_outcome = side_of(status);
+        return result;
     };
     run.live = [&o, &forwards, &alternatives] {
-        if (o.live == Live::alternatives) return std::vector<Value>(alternatives.begin(), alternatives.end());
-        if (o.live == Live::forwards) return std::vector<Value>(forwards.begin(), forwards.end());
-        return std::vector<Value>{};
+        if (o.live == Live::alternatives) return alternatives;
+        if (o.live == Live::forwards) return forwards;
+        return std::vector<Program>{};
     };
     const Array& leg = items(key(key(raw, "sideVariant"), "leg"));
     const double x = number(position.at(0)), y = number(position.at(1)), z = number(position.at(2));
-    run.guide_points = {array({real(x), real(y), real(z)}),
-                        array({real(x + number(leg.at(0))), real(y), real(z + number(leg.at(1)))})};
-    run.policy_context = json(R"({"version": 1, "span": 0})");
+    run.guide_points = {GuidePoint{x, y, z},
+                        GuidePoint{x + number(leg.at(0)), y, z + number(leg.at(1))}};
+    run.policy_context = DecisionPolicy{};
     run.seconds = 20;
-    Object cfg = fields(movement_settings(s));
-    put(cfg, "maxPrefixes", integer_value(o.max_prefixes));
+    MovementSettings cfg = movement_settings(s);
+    cfg.max_prefixes = o.max_prefixes;
     Generation generation;
     if (o.continuation) generation.report.emplace().continuation = *o.continuation;
-    Frontier source = run.frontier(generation, object(cfg), {object(root_value)});
-    while (std::optional<Value> p = source.next()) out.emitted.push_back(*p);
+    Frontier source = run.frontier(generation, cfg, {program_from_value(object(root_value))});
+    while (std::optional<Program> p = source.next()) out.emitted.push_back(*p);
     source.close();
     out.state = generation.report.value().continuation;
     out.termination = generation.report.value().termination;
@@ -693,7 +720,8 @@ TEST(SideVariantFrontierTests, ASlackForwardHoldsItsSidesUntilItsBranchDies) {
     EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
     ASSERT_TRUE(r.state.side_variants.has_value());
     std::map<std::string, Value> record;
-    for (const Value& v : *r.state.side_variants) record[as_text(key(v, "side"))] = v;
+    for (const SideVariantRecord& v : *r.state.side_variants)
+        record[std::string(codec::enum_name(v.side))] = codec::encode(v);
     Array names;
     for (const auto& [name, v] : record) names.push_back(text(name));
     EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), array(names)));
@@ -725,10 +753,11 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
         ASSERT_FALSE(r.log.empty());
         EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                           array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
-        std::set<std::string> outcomes;
-        for (const Value& v : r.state.side_variants.value())
-            for (const auto& [node, o2] : fields(key(v, "outcomes"))) outcomes.insert(as_text(o2));
-        EXPECT_EQ(std::set<std::string>{std::string(outcome) == "tight" ? "tight" : "failed"}, outcomes);
+        std::set<SideOutcome> outcomes;
+        for (const SideVariantRecord& v : r.state.side_variants.value())
+            for (const auto& [node, o2] : v.outcomes.value().items) outcomes.insert(o2);
+        EXPECT_EQ((std::set<SideOutcome>{std::string(outcome) == "tight" ? SideOutcome::tight : SideOutcome::failed}),
+                  outcomes);
     }
     // Dropped by the search policy when taken from the queue: never solved, it failed.
     SideOptions o = corridor_long();
@@ -772,11 +801,8 @@ TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuc
     again.continuation = saved;
     EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(again).log)));
     std::set<std::string> nodes;
-    for (const Value& v : saved.side_variants.value())
-        for (const Value& f : items(key(v, "forwards"))) {
-            if (items(f).size() != 2) throw std::invalid_argument("expected [node, side]");
-            nodes.insert(as_text(items(f).at(0)));
-        }
+    for (const SideVariantRecord& v : saved.side_variants.value())
+        for (const SideForward& f : v.forwards) nodes.insert(std::get<0>(f).value());
     ASSERT_EQ(1u, nodes.size());  // forward, = {...}
     ASSERT_TRUE(saved.succeeded_nodes.has_value());
     saved.succeeded_nodes->push_back(*nodes.begin());
@@ -791,9 +817,9 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
         // The X sides of the slab boost are generated before its Z- forward: stop the expansion there once.
         if (side(p) == std::optional<std::string>("Z-")) {
             if (p.profile.case_events.empty()) throw std::out_of_range("empty list");
-            if (p.profile.case_events.back().movement_case == "slab_boost" && !stopped) {
+            if (p.profile.case_events.back().movement_case == MovementCase::slab_boost && !stopped) {
                 stopped = true;
-                throw Timeout("deadline");
+                throw Timeout(Termination::deadline);
             }
         }
         return Value{nullptr};
@@ -803,21 +829,21 @@ TEST(SideVariantFrontierTests, ASideHeldMidExpansionSurvivesAResume) {
     o.live = Live::forwards;
     SideRun r = side_frontier(o);
     ASSERT_TRUE(stopped);  // the screen interrupted the expansion
-    EXPECT_EQ("deadline", r.termination);
+    EXPECT_EQ(Termination::deadline, r.termination);
     EXPECT_TRUE(json_eq(json("[]"), array(r.log)));
     // The stepping batch commits nothing when its screen throws, so the expansion stays at the stepping type's cursor 0 with no sides.
-    ASSERT_TRUE(r.state.expansion.value.has_value());
-    EXPECT_EQ(1, r.state.expansion.value->kind);
-    EXPECT_EQ(0, r.state.expansion.value->cursor);
-    EXPECT_FALSE(r.state.expansion.value->sides.has_value());
+    ASSERT_TRUE(r.state.expansion.has_value());
+    EXPECT_EQ(1, r.state.expansion->kind);
+    EXPECT_EQ(0, r.state.expansion->cursor);
+    EXPECT_FALSE(r.state.expansion->sides.has_value());
     o.continuation = test::saved_and_resumed(r.state);
     r = side_frontier(o);
     EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
 }
 
-Value sides(const std::vector<Value>& programs) {  // the programs' sides, sorted, skipping programs without one
+Value sides(const std::vector<Program>& programs) {  // the programs' sides, sorted, skipping programs without one
     Array out;
-    for (const Value& p : programs)
+    for (const Program& p : programs)
         if (std::optional<std::string> s = side(p)) out.push_back(text(*s));
     return sorted_texts(out);
 }
@@ -831,17 +857,19 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     ASSERT_EQ(1u, r.state.side_reserves->size());
     const SideReserve& reserve = r.state.side_reserves->at(0);
     Object outcomes;
-    for (const auto& [node, v] : reserve.outcomes.items) outcomes.emplace_back(node, v);
+    for (const auto& [node, v] : reserve.outcomes.items) outcomes.emplace_back(node, codec::encode(v));
     EXPECT_TRUE(json_eq(json(R"([["Z-"], ["X+", "X-"], {}])"), array({sides(r.state.pending), sides(reserve.programs), object(outcomes)})));
     // A screened forward leaves its sides queued.
     o = corridor_long();
     o.live = Live::forwards;
-    o.screen = [](const Program& p) { return side(p) == std::optional<std::string>("Z-") ? json(R"({"reason": "off"})") : Value{nullptr}; };
+    o.screen = [](const Program& p) {
+        return side(p) == std::optional<std::string>("Z-") ? json(R"({"reason": "no_program"})") : Value{nullptr};
+    };
     EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(o).log)));
     // forward-goal: a normal step onto the goal is complete, has no node solve, and is emitted with its sides.
     o = SideOptions();
     o.name = "forward-goal";
-    o.movement_case = "normal_step";
+    o.movement_case = MovementCase::normal_step;
     o.live = Live::forwards;
     r = side_frontier(o);
     ASSERT_TRUE(r.state.side_reserves.has_value());
@@ -850,16 +878,18 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     EXPECT_TRUE(r.state.side_reserves->empty());
 }
 
-Value decision(const char* node, const char* parent) {
-    return object({{"decisionNode", text(node)}, {"decisionParent", text(parent)}});
+Program decision(const char* node, const char* parent) {
+    Program p = pkc::node(node);
+    p.notes.decision_parent = std::optional<std::string>{std::string(parent)};
+    return p;
 }
 
 // Decision P kept a forward and its side after k run ticks and reserved run count k + 1 ('run'); the side was then
 // held behind the slack forward ('held').
 Continuation side_state() {
     OrderedMap<HeldAlternative> alternatives;
-    alternatives["run"] = held({decision("run", "P")}, std::vector<Nullable<std::string>>{named("forward"), named("side")});
-    HeldAlternative side_held = held({decision("side", "P")}, std::vector<Nullable<std::string>>{named("forward")});
+    alternatives["run"] = held({decision("run", "P")}, Watch{named("forward"), named("side")});
+    HeldAlternative side_held = held({decision("side", "P")}, Watch{named("forward")});
     side_held.side = std::vector<std::string>{"forward"};
     alternatives["held"] = std::move(side_held);
     Continuation s = state(parents({{"forward", "P"}, {"side", "P"}, {"run", "P"}, {"child", "forward"}}), std::move(alternatives));
@@ -867,11 +897,7 @@ Continuation side_state() {
     return s;
 }
 
-Value decision_nodes(const std::vector<Value>& programs) {
-    Array out;
-    for (const Value& p : programs) out.push_back(key(p, "decisionNode"));
-    return array(out);
-}
+Value decision_nodes(const std::vector<Program>& items) { return programs(items); }
 
 TEST(SideVariantFrontierTests, AHeldSideKeepsARunTickReserveWatchingItWaiting) {
     Continuation s = side_state();
@@ -889,7 +915,7 @@ TEST(SideVariantFrontierTests, AHeldSideKeepsARunTickReserveWatchingItWaiting) {
     s = side_state();
     SideReserve reserve;
     reserve.programs = {decision("side", "P")};
-    reserve.forwards = {json(R"(["forward", "Z-"])")};
+    reserve.forwards = {SideForward{std::optional<std::string>{"forward"}, AxisSide::z_minus}};
     s.side_reserves = std::vector<SideReserve>{reserve};
     std::vector<std::pair<std::string, HeldAlternative>>& entries = s.alternatives->items;
     entries.erase(std::remove_if(entries.begin(), entries.end(), [](const auto& e) { return e.first == "held"; }), entries.end());

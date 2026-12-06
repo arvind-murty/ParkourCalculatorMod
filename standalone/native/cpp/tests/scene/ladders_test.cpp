@@ -1,5 +1,6 @@
 #include "pkc/scene/ladders.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <fstream>
 #include <functional>
@@ -28,6 +29,7 @@
 #include "pkc/validation/numerical.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/movement.hpp"
 #include "support/compiler.hpp"
 #include "support/ladder.hpp"
 #include "support/values.hpp"
@@ -55,13 +57,13 @@ using test::airborne_case;
 // ---- ladder geometry
 
 TEST(LadderGeometryTests, ColumnsPreserveHolesAndSignedFrontSideChannels) {
-    const Value columns = ladder_columns(json("[[0, 0, 0], [0, 1, 0], [0, 3, 0], [1, 1, 0]]"));
+    const Value columns = test::ladder_columns(json("[[0, 0, 0], [0, 1, 0], [0, 3, 0], [1, 1, 0]]"));
     Array heights;
     for (const Value& c : items(columns)) heights.push_back(array({key(c, "minY"), key(c, "maxY")}));
     EXPECT_TRUE(json_eq(json("[[0, 2], [3, 4], [1, 2]]"), array(heights)));
-    const Value walls = climb_walls(items(columns).at(0), json("[[1, 0, 0, 2, 4, 1]]"));
+    const Value walls = test::climb_walls(items(columns).at(0), json("[[1, 0, 0, 2, 4, 1]]"));
     EXPECT_EQ(1u, items(walls).size());
-    const Value channels = entry_channels(items(columns).at(0), items(walls).at(0));
+    const Value channels = test::entry_channels(items(columns).at(0), items(walls).at(0));
     Array labels;
     for (const Value& c : items(channels)) labels.push_back(array({key(c, "family"), key(c, "axis"), key(c, "direction")}));
     EXPECT_TRUE(json_eq(json(R"([["front", "X", -1], ["side", "Z", -1], ["side", "Z", 1]])"), array(labels)));
@@ -71,7 +73,7 @@ TEST(LadderGeometryTests, ColumnsPreserveHolesAndSignedFrontSideChannels) {
 
 std::pair<Value, Value> falling_context() {
     const Value column = json(R"({"id": "vines", "x": 0, "z": 0, "minY": 0, "maxY": 5})");
-    const Value contexts = movement_contexts(column, json("[]"), true);
+    const Value contexts = test::movement_contexts(column, json("[]"), true);
     return {column, items(contexts).at(0)};
 }
 
@@ -79,19 +81,19 @@ TEST(HangingVineTests, FallingRegionDoesNotRequireAWallOrHideRealWallChoices) {
     const auto [column, fall] = falling_context();
     EXPECT_TRUE(json_eq(text("fall_only"), key(fall, "mode")));
     EXPECT_TRUE(json_eq(json("[]"), key(fall, "parts")));
-    const Value choices = movement_contexts(column, json("[[1, 0, 0, 2, 5, 1]]"), true);
+    const Value choices = test::movement_contexts(column, json("[[1, 0, 0, 2, 5, 1]]"), true);
     bool wall = false;
     for (const Value& c : items(choices))
         wall = wall || (!json_equal(get_or_null(fields(c), "mode"), text("fall_only")) && is_truthy(key(c, "parts")));
     EXPECT_TRUE(wall);
     ASSERT_FALSE(items(choices).empty());  // choices[-1]
     EXPECT_TRUE(json_eq(fall, items(choices).back()));
-    EXPECT_TRUE(json_eq(json("[]"), movement_contexts(column, json("[]"), false)));
+    EXPECT_TRUE(json_eq(json("[]"), test::movement_contexts(column, json("[]"), false)));
 }
 
 TEST(HangingVineTests, AllFourHorizontalEntryFacesRemainAvailable) {
     const auto [column, fall] = falling_context();
-    const Value faces = entry_channels(column, fall);
+    const Value faces = test::entry_channels(column, fall);
     std::set<std::pair<std::string, std::int64_t>> sides;
     std::set<std::string> channels;
     for (const Value& f : items(faces)) {
@@ -106,7 +108,7 @@ TEST(HangingVineTests, WallFreeGenerationKeepsAllSneakMasksWithoutPhantomClimbin
     const Value request = json(R"({"version": 1, "initial": {"position": 1.2, "velocity": -0.8}, "region": {"minY": 0, "maxY": 5},
         "entries": [{"family": "side", "firstCandidateState": 0}], "finishAtExit": true,
         "exitKinds": ["side"], "exitStates": [2], "maxInputs": 2, "entryDelay": 0, "allowPrimaryClimb": false})");
-    const Value generated = generate_ladder_schedules(request);
+    const Value generated = test::generate_ladder_schedules(request);
     const Value& schedules = key(generated, "schedules");
     std::set<std::vector<bool>> masks;
     for (const Value& s : items(schedules)) {
@@ -130,25 +132,32 @@ TEST(HangingVineTests, WallFreeGenerationKeepsAllSneakMasksWithoutPhantomClimbin
     const Value& still = first_where(schedules, [](const Value& s) { return !any_of(key(s, "sneak")); });
     const Array& position = items(key(key(still, "trace"), "position"));
     ASSERT_FALSE(position.empty());  // position[-1]
-    EXPECT_TRUE(almost_equal(num(position.back()).value, .9));
-    EXPECT_THROW(generate_ladder_schedules(object(with(fields(request), "allowPrimaryClimb", integer_value(1)))),
+    EXPECT_TRUE(almost_equal(num(position.back()), .9));
+    EXPECT_THROW(test::generate_ladder_schedules(object(with(fields(request), "allowPrimaryClimb", integer_value(1)))),
                  std::invalid_argument);
 }
 
 TEST(HangingVineTests, ASeparatelySelectedRealContactCanStillRefreshClimbing) {
-    Object cfg = fields(json(R"({"ticks": 8, "entryState": 1, "exitState": 6, "exitKind": "side", "allowPrimaryClimb": false,
-                                 "contactEvents": [{"axis": "Z", "offset": 2}]})"));
-    const Array choices = generate_unit_programs(cfg);
+    UnitContext cfg;
+    cfg.ticks = 8;
+    cfg.entry_state = 1;
+    cfg.exit_state = 6;
+    cfg.exit_kind = LadderExitKind::side;
+    cfg.allow_primary_climb = false;
+    cfg.contact_events.emplace_back();
+    cfg.contact_events[0].axis = Axis::z;
+    cfg.contact_events[0].offset = 2;
+    const std::vector<UnitVariant> choices = generate_unit_programs(cfg);
     EXPECT_FALSE(choices.empty());
     bool no_hits = true, refreshed = true;
-    for (const Value& c : choices) {
-        no_hits = no_hits && !any_of(key(c, "hit"));
-        refreshed = refreshed && compile_units(8, items(key(c, "units"))).hit.at(2);
+    for (const UnitVariant& c : choices) {
+        no_hits = no_hits && std::find(c.hit.begin(), c.hit.end(), true) == c.hit.end();
+        refreshed = refreshed && compile_units(8, c.units).hit.at(2);
     }
     EXPECT_TRUE(no_hits);
     EXPECT_TRUE(refreshed);
-    put(cfg, "contactEvents", json("[]"));
-    put(cfg, "exitKind", text("top"));
+    cfg.contact_events.clear();
+    cfg.exit_kind = LadderExitKind::top;
     EXPECT_TRUE(generate_unit_programs(cfg).empty());
 }
 
@@ -157,8 +166,8 @@ TEST(HangingVineTests, FallingConstraintsDoNotCreateAWallPlaneOrCollision) {
     const Value s = json(R"({"entryState": 1, "exitState": 3, "exitKind": "side", "hit": [false, false, false, false],
                              "ladderTicks": [false, true, true, false, false],
                              "trace": {"position": [1.2, 1.1, 1.0, 0.9, 0.8]}})");
-    const Value channels = entry_channels(column, fall);
-    const Value result = schedule_constraints(s, column, fall, items(channels).at(0),
+    const Value channels = test::entry_channels(column, fall);
+    const Value result = test::schedule_constraints(s, column, fall, items(channels).at(0),
                                               json(R"({"axis": "Z", "direction": 1, "plane": 1})"), integer_value(0));
     const Array& parts = items(result);
     ASSERT_EQ(3u, parts.size());  // rows, hits, scene = ...
@@ -170,7 +179,7 @@ TEST(HangingVineTests, FallingConstraintsDoNotCreateAWallPlaneOrCollision) {
     Object hit_first = fields(s);
     put(hit_first, "hit", json("[true, false, false, false]"));
     try {
-        schedule_constraints(object(hit_first), column, fall, items(channels).at(0), kNull, integer_value(0));
+        test::schedule_constraints(object(hit_first), column, fall, items(channels).at(0), kNull, integer_value(0));
         ADD_FAILURE() << "no std::invalid_argument thrown";
     } catch (const std::invalid_argument& error) {
         EXPECT_NE(std::string::npos, std::string(error.what()).find("finite wall")) << error.what();
@@ -179,17 +188,17 @@ TEST(HangingVineTests, FallingConstraintsDoNotCreateAWallPlaneOrCollision) {
 
 TEST(HangingVineTests, AppendCanAddAWallFreeFallingRegionToAnAirbornePrefix) {
     const Airborne c = airborne_case();
-    const Value prefix = open_program(items(key(c.program, "ladderEvents")).at(0));
+    const Value prefix = test::open_program(items(key(c.program, "ladderEvents")).at(0));
     const Value column = key(items(c.episodes).at(1), "column");
-    const Value contexts = movement_contexts(column, json("[]"), true);
+    const Value contexts = test::movement_contexts(column, json("[]"), true);
     const Value fall = items(contexts).at(0);
     AppendOptions options;
-    options.toward = json("[0.5, 2.5]");
+    options.toward = {0.5, 2.5};
     options.max_inputs = 48;
     options.max_entry = 6;
     options.max_programs = 16;
     options.max_contact_variants = 0;
-    const Value result = append_ladder_programs(prefix, column, fall, options, {});
+    const Value result = test::append_ladder_programs(prefix, column, fall, options, {});
     EXPECT_TRUE(is_truthy(key(result, "programs")));
     const std::size_t cut = static_cast<std::size_t>(as_int(key(key(prefix, "profile"), "duration"))) + 1;
     for (const Value& p : items(key(result, "programs"))) {
@@ -210,14 +219,16 @@ TEST(HangingVineTests, AppendCanAddAWallFreeFallingRegionToAnAirbornePrefix) {
 TEST(HangingVineIntegrationTests, SavedWallFreeCandidateRevalidatesScalarPhysicsAndScene) {
     const Value e = read_json(fixture_path("contact-combinations/hanging-vines.json"));
     EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded(as_text(key(e, "fixture")))));
-    const Value problem = prepare_problem(key(e, "problem"));
-    const Value candidate = validate(problem, key(key(e, "candidate"), "yaw"));
+    const Problem prepared = prepare_problem(key(e, "problem"));
+    const Value problem = to_value(prepared);
+    const Value candidate = to_value(validate(prepared, nums(key(key(e, "candidate"), "yaw"))));
     EXPECT_TRUE(is_truthy(key(candidate, "feasible")));
     for (const char* field : {"positions", "velocity", "y", "vy", "onGround"})
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), field), key(candidate, field))) << field;
     const Object vertical{{"vertical", key(problem, "vertical")}, {"y", key(candidate, "y")}, {"vy", key(candidate, "vy")},
                           {"onGround", key(candidate, "onGround")}};
-    EXPECT_TRUE(is_truthy(key(check_geometry(key(e, "geometry"), fields(key(e, "plan")), fields(key(e, "candidate")), vertical,
+    EXPECT_TRUE(is_truthy(key(test::geometry_check(key(e, "geometry"), test::evidence_plan(key(e, "plan")),
+                                                   fields(key(e, "candidate")), vertical,
                                              compiler(), 5),
                               "feasible")));
 }

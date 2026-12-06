@@ -59,7 +59,7 @@ No profile of where the C++ solver spends its time is recorded; take one before 
 | File | What to look at without changing behavior |
 | --- | --- |
 | `canonical`, `search/identity` | `digest` (owned by `canonical`; a replacement must keep its exact bytes, since search order breaks ties on it), `solve_scope`, `solve_identity`: repeated canonical serialization. |
-| `program`, `gate` | `program_search_key` (owners and repair hash), `compile_program`: repeated serialization of immutable content. `program_physics_key` resumes the parent's per-state chain. |
+| `program`, `gate` | `program_search_key` (a digest over owners and the repair state), `compile_program`: repeated serialization of immutable content. `program_physics_key` resumes the parent's per-state chain. |
 | `reachability/service`, `search/application_internal.hpp` | `Gate::prepare` key construction (scene and program physics key), which costs even on a cache hit. |
 | `search/engine` | `evaluate_program`: scope, coefficients, replay, solve identity, variants, validation. |
 | `constraints/variants` | Repeated canonical row sets and cursor records. |
@@ -74,7 +74,7 @@ No profile of where the C++ solver spends its time is recorded; take one before 
    pure cache or copy optimization needs no physical or search policy bump.
 2. Physical keys exclude descriptive metadata; search keys keep constraint owners,
    committed horizon, interactions, scope and sometimes repair state.
-   `candidate_key` (`search/dfs`) excludes repair state. Keep the contracts distinct.
+   `candidate_key` (`search/feasibility`) excludes repair state. Keep the contracts distinct.
 3. Solve identity covers initial state, modeled geometry, input policy, program,
    objective, validation scope and coefficients, plus the caller's solve intent,
    node query and assembly context. Different `stopOnFeasible`, oracle behavior or

@@ -9,6 +9,11 @@
 #include <limits>
 #include <stdexcept>
 
+#include "../spatial/event_route_records.hpp"
+#include "../work_records.hpp"
+#include "application_records.hpp"
+#include "anchors/guide_records.hpp"
+#include "result_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
@@ -20,6 +25,7 @@
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/settings.hpp"
+#include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/solver.hpp"
@@ -61,112 +67,77 @@ const char* const kRetiredSettings[] = {"fair_parents", "beam_width", "unknown_s
                                         "score_call_limit", "final_call_limit", "spatial_seconds", "spatial_calls",
                                         "spatial_candidates", "spatial_prefixes"};
 
-Value list_of(const Array& values) { return array(values); }
-
 }  // namespace
 
 // ---- movement and bounds helpers
 
 // The empty program at a scene's vector initial state.
-Value empty_program(const Value& initial_value, double threshold) {
-    const Object& initial = fields(initial_value);
-    const Array &position = items(at(initial, "position")), &velocity = items(at(initial, "velocity"));
-    const Value* ground = get(initial, "onGround");
-    const Value* hit = get(initial, "previousHorizontalCollision");
-    const Value scalar = object({{"position", position.at(1)},
-                                 {"velocity", velocity.at(1)},
-                                 {"onGround", ground ? *ground : boolean(true)},
-                                 {"previousHorizontalCollision", hit ? *hit : boolean(false)}});
-    const Object& s = fields(scalar);
-    Object profile{{"duration", integer_value(0)},
-                   {"position", array({at(s, "position")})},
-                   {"velocity", array({at(s, "velocity")})},
-                   {"grounded", array({at(s, "onGround")})},
-                   {"jump", array({})},
-                   {"sneak", array({})},
-                   {"ladderTicks", array({boolean(false)})},
-                   {"contacts", array({})},
-                   {"contactEvents", array({})},
-                   {"caseEvents", array({})},
-                   {"positionConstraints", array({})},
-                   {"generatedUnits", array({})},
-                   {"composition", text("movement_program")},
-                   {"landingPhase", text("post")}};
-    Object program{{"initial", scalar},
-                   {"profile", object(std::move(profile))},
-                   {"ladderEvents", array({})},
-                   {"movementUnits", array({})},
-                   {"terminal", text("open")},
-                   {"terminalSupport", kNull},
-                   {"interactions", integer_value(0)},
-                   {"trace", kNull}};
-    if (threshold != .005) put(program, "threshold", real(threshold));
-    return object(std::move(program));
+Program empty_program(const SceneInitial& initial, double threshold) {
+    Program program;
+    program.initial = {initial.on_ground.value_or(true), initial.position[1],
+                       initial.previous_horizontal_collision.value_or(false), initial.velocity[1]};
+    program.profile.position = {program.initial.position};
+    program.profile.velocity = {program.initial.velocity};
+    program.profile.grounded = {program.initial.on_ground};
+    program.profile.ladder_ticks = {false};
+    program.profile.landing_phase = LandingPhase::post;
+    program.terminal = ProgramTerminal::open;
+    // Omitting the default preserves the root's saved form.
+    if (threshold != .005) program.threshold = threshold;
+    return program;
 }
 
 namespace {
 
-ScalarState scalar_state(const Value& program) {
-    const Object& initial = fields(at(fields(program), "initial"));
-    return ScalarState{is_truthy(at(initial, "onGround")), num(at(initial, "position")),
-                       is_truthy(at(initial, "previousHorizontalCollision")), num(at(initial, "velocity"))};
-}
-
 // The scene's motion bound, from a sampled coefficient compile.
-Value motion_bound(const Value& scene, Compiler& compiler, double seconds) {
-    const Value sample_value = compiler.compile(
-        object(with(fields(scene), "sharedMovement", boolean(true))),
-        object({{"grounded", array({boolean(true), boolean(true), boolean(false)})},
-                {"jump", array({boolean(false), boolean(true), boolean(false)})}}),
-        seconds);
-    const Object& sample = fields(sample_value);
-    const Array &magnitude = items(at(sample, "magnitude")), &friction = items(at(sample, "friction"));
-    const Array& velocity = items(at(fields(at(fields(scene), "initial")), "velocity"));
+MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds) {
+    CoefficientRequest request{{true, true, false}, {false, true, false}, scene.inputs, true, {}, std::nullopt, false};
+    const Coefficients sample = compiler.compile(request, seconds);
+    const std::vector<double>& magnitude = sample.magnitude;
+    const std::array<double, 3>& velocity = scene.initial.velocity;
     double carried = -INFINITY, largest = -INFINITY;
-    for (std::size_t i = 0; i < std::min(magnitude.size(), friction.size()); ++i) {
-        const double m = num(magnitude[i]).value, f = num(friction[i]).value;
+    for (std::size_t i = 0; i < std::min(magnitude.size(), sample.friction.size()); ++i) {
+        const double m = magnitude[i], f = sample.friction[i];
         carried = std::max(carried, f * m / (1 - f));
     }
-    for (const Value& m : magnitude) largest = std::max(largest, num(m).value);
-    const double speed = std::max(std::hypot(num(velocity.at(0)).value, num(velocity.at(2)).value), carried);
-    return object({{"storedSpeedNorm", real(speed + 1e-8)},
-                   {"movementAfterSupportCheck", real(speed + largest + 1e-8)},
-                   {"groundMagnitude", magnitude.at(0)}});
+    for (double m : magnitude) largest = std::max(largest, m);
+    const double speed = std::max(std::hypot(velocity[0], velocity[2]), carried);
+    return {speed + 1e-8, speed + largest + 1e-8, magnitude.at(0)};
 }
 
 // An ordinary jump's landed flight: its duration, per-state Y position, carry and ground flag,
 // and the target contact.
 struct OrdinaryJump {
     std::int64_t duration = 0;
-    std::vector<Num> positions, velocities;
+    std::vector<double> positions, velocities;
     std::vector<bool> grounded;
     std::vector<VerticalContactRow> contacts;
 };
 
 // The ordinary jump from `source_top` to `target_top`, or nullopt when it never lands.
-std::optional<OrdinaryJump> ordinary_jump(const Num& source_top, const Num& target_top, const Num& threshold) {
+std::optional<OrdinaryJump> ordinary_jump(double source_top, double target_top, double threshold) {
     constexpr std::int64_t kMaxInputs = 200;
-    std::vector<std::optional<Num>> jumps(kMaxInputs);
-    jumps[0] = flt(kJumpVelocity);
+    std::vector<std::optional<double>> jumps(kMaxInputs);
+    jumps[0] = kJumpVelocity;
     const std::vector<bool> sneak(kMaxInputs, false);
     OrdinaryJump out;
     std::vector<VerticalContactRow>& contacts = out.contacts;
-    Num y = source_top, vy = flt(rest_carry());
+    double y = source_top, vy = rest_carry();
     bool ground = true;
     out.positions = {y};
     out.velocities = {vy};
     out.grounded = {ground};
     for (std::int64_t tick = 0; tick < kMaxInputs; ++tick) {
-        Array failures;
+        std::vector<VerticalFailure> failures;
         StepResult step = vertical_step(contacts, jumps, sneak, threshold, tick, y, vy, false, ground, 0, &failures);
-        if (step.carry.value < 0 && y.value >= target_top.value && step.proposed.value <= target_top.value) {
-            contacts = {VerticalContactRow{tick + 1, -1, target_top}};
-            failures = Array{};
+        if (step.carry < 0 && y >= target_top && step.proposed <= target_top) {
+            contacts = {VerticalContactRow{tick + 1, -1, target_top, false, {}, {}, {}, {}}};
+            failures.clear();
             step = vertical_step(contacts, jumps, sneak, threshold, tick, y, vy, false, ground, 0, &failures);
         }
         if (!failures.empty())
             throw std::invalid_argument("The existing vertical model rejected the derived profile: " +
-                                        dumps(array(failures), false, false));
+                                        dumps(codec::encode(failures), false, false));
         vy = vertical_carry(step.carry, false, false);
         y = step.proposed;
         ground = step.ground;
@@ -184,328 +155,202 @@ std::optional<OrdinaryJump> ordinary_jump(const Num& source_top, const Num& targ
 }  // namespace
 
 // The ordinary jump's duration and positions, or nullopt when it never lands.
-std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(const Num& source_top,
-                                                                                  const Num& target_top,
-                                                                                  const Num& threshold) {
+std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profile(double source_top,
+                                                                                  double target_top,
+                                                                                  double threshold) {
     const std::optional<OrdinaryJump> jump = ordinary_jump(source_top, target_top, threshold);
     if (!jump) return std::nullopt;
     std::vector<double> positions;
-    for (const Num& y : jump->positions) positions.push_back(y.value);
+    for (double y : jump->positions) positions.push_back(y);
     return std::make_pair(jump->duration, std::move(positions));
 }
 
-Value ordinary_jump_profile_value(const Num& source_top, const Num& target_top, const Num& threshold) {
+std::optional<Profile> ordinary_jump_program_profile(double source_top, double target_top,
+                                                     double threshold) {
     const std::optional<OrdinaryJump> jump = ordinary_jump(source_top, target_top, threshold);
-    if (!jump) return kNull;
-    Array positions, velocities, grounded, contacts, jumps{boolean(true)};
-    for (const Num& y : jump->positions) positions.push_back(value(y));
-    for (const Num& vy : jump->velocities) velocities.push_back(value(vy));
-    for (bool g : jump->grounded) grounded.push_back(boolean(g));
-    for (const VerticalContactRow& c : jump->contacts)
-        contacts.push_back(object({{"state", integer_value(c.state)}, {"plane", value(c.plane)},
-                                   {"direction", integer_value(c.direction)}}));
-    for (std::int64_t tick = 1; tick < jump->duration; ++tick) jumps.push_back(boolean(false));
-    return object({{"duration", integer_value(jump->duration)}, {"landingPhase", text("pre")},
-                   {"position", array(std::move(positions))}, {"velocity", array(std::move(velocities))},
-                   {"grounded", array(std::move(grounded))}, {"contacts", array(std::move(contacts))},
-                   {"jump", array(std::move(jumps))}});
-}
-
-// One interaction query without a session or budget.
-Value query_interaction(const Value& request_value, const Value& context) {
-    const Object& request = fields(request_value);
-    const std::string& role = as_text(at(request, "role"));
-    if (role != "required_contact" && role != "unwanted_contact" && role != "approach_prerequisite")
-        throw std::invalid_argument("Unknown interaction role");
-    const Array& windows = items(at(request, "windows"));
-    for (const Value& w : windows) {
-        const Object& window = fields(w);
-        const auto* tick = std::get_if<std::int64_t>(&at(window, "tick").data);
-        const std::string& phase = as_text(at(window, "phase"));
-        if (!tick || *tick < 0 || (phase != "Y" && phase != "X" && phase != "Z"))
-            throw std::invalid_argument("Interaction windows require nonnegative ticks and Y/X/Z phases");
-    }
-    const std::string context_key = interaction_context_key(context);
-    const std::string key = digest(object({{"policy", integer_value(kProofPolicy)},
-                                           {"context", text(context_key)},
-                                           {"request", request_value}}));
-    const Value& envelope = get_or_null(fields(context), "envelopes");
-    const Value* interior_value = get(request, "interior");
-    const bool interior = interior_value ? is_truthy(*interior_value) : role == "unwanted_contact";
-    Array phases;
-    std::string status = "unknown", reason = "unknown_motion_family";
-    if (!is_null(envelope) && !windows.empty()) {
-        Box box;
-        const Array& raw = items(at(request, "box"));
-        for (std::size_t i = 0; i < 6; ++i) box[i] = num(raw.at(i));
-        Array bounds;
-        for (const Num& n : expanded_box(box)) bounds.push_back(value(n));
-        bool all = true;
-        for (const Value& w : windows) {
-            const Object& window = fields(w);
-            const std::int64_t tick = as_int(at(window, "tick"));
-            if (tick >= static_cast<std::int64_t>(items(at(fields(envelope), "phases")).size())) {
-                phases.push_back(object(with(with(window, "ruledOut", boolean(false)), "reason",
-                                             text("window_outside_context"))));
-                all = false;
-                continue;
-            }
-            const Value region = object({{"tick", integer_value(tick)},
-                                         {"phase", at(window, "phase")},
-                                         {"bounds", array(bounds)},
-                                         {"interior", boolean(interior)}});
-            const Value interaction = object({{"alternatives", array({object({{"regions", array({region})}})})}});
-            Object checked = fields(interaction_reachability(envelope, interaction));
-            for (const auto& [k, v] : window) put(checked, k, v);
-            all = all && is_truthy(at(checked, "ruledOut"));
-            phases.push_back(object(std::move(checked)));
-        }
-        status = all ? "absent" : "not_ruled_out";
-        reason = all ? "all_scoped_phases_excluded" : "interaction_retained";
-    }
-    return object({{"policy", integer_value(kProofPolicy)},
-                   {"id", text(key)},
-                   {"context", text(context_key)},
-                   {"role", text(role)},
-                   {"ruledOut", boolean(status == "absent")},
-                   {"status", text(status)},
-                   {"reason", text(reason)},
-                   {"phases", array(std::move(phases))},
-                   {"owner", get_or_null(request, "owner")},
-                   {"interior", boolean(interior)},
-                   {"invalidation", text("exact_context_only")}});
+    if (!jump) return std::nullopt;
+    Profile p;
+    p.duration = jump->duration;
+    p.position = jump->positions;
+    p.velocity = jump->velocities;
+    p.grounded = jump->grounded;
+    p.jump.assign(static_cast<std::size_t>(jump->duration), false);
+    p.jump.at(0) = true;
+    p.sneak.assign(static_cast<std::size_t>(jump->duration), false);
+    p.ladder_ticks.assign(static_cast<std::size_t>(jump->duration) + 1, false);
+    for (const VerticalContactRow& c : jump->contacts) p.contacts.push_back({c.state, c.direction, c.plane});
+    p.landing_phase = LandingPhase::pre;
+    return p;
 }
 
 namespace {
 
-// The flight bound's state covers of guide `name`.
-Array state_covers(const Object& guides, const std::string& name, const Object& motion) {
-    const Value* covers = get(fields(at(guides, "covers")), name);
-    if (!covers || items(*covers).empty()) return {};
+// The flight bound's state covers of guide `name`: its landing covers, grown by the movement after a support check
+// when they were taken before it.
+std::vector<NumBox> state_covers(const GuidePlan& guides, const std::string& name, const MotionBound& motion) {
+    const std::vector<NumBox>* covers = guides.covers.find(name);
+    if (!covers || covers->empty()) return {};
     double pad = 0.;
-    const Value* phase = get(guides, "coverPhase");
-    if (!phase || as_text(*phase) != "post") {
-        if (phase) {
-            const Value* after = get(motion, "movementAfterSupportCheck");
-            pad = after ? num(*after).value : 0.;
-            if (!std::isfinite(pad) || pad <= 0) return {};
-        }
+    if (guides.cover_phase != CoverPhase::post) {
+        pad = motion.movement_after_support_check ? *motion.movement_after_support_check : 0.;
+        if (!std::isfinite(pad) || pad <= 0) return {};
     }
-    Array out;
-    for (const Value& b : items(*covers)) {
-        const Array& box = items(b);
-        out.push_back(array({real(num(box[0]).value - pad), box[1], real(num(box[2]).value - pad),
-                             real(num(box[3]).value + pad), box[4], real(num(box[5]).value + pad)}));
-    }
+    std::vector<NumBox> out;
+    for (const NumBox& box : *covers)
+        out.push_back({box[0] - pad, box[1], box[2] - pad, box[3] + pad, box[4],
+                       box[5] + pad});
     return out;
 }
 
 }  // namespace
 
 // The transfer-time bound from anchor `source` to `target` (threshold 0).
-Value transfer_bound(const Value& scene_value, const Object& guides, const std::string& source, const std::string& target,
-                     const Object& motion, Gate& gate, const std::function<void()>& check) {
-    const Object& scene = fields(scene_value);
-    const Value* a = nullptr;
-    const Value* b = nullptr;
-    for (const Value& block : items(at(scene, "blocks"))) {
-        const std::string& id = as_text(at(fields(block), "id"));
-        if (id == source) a = &block;
-        if (id == target) b = &block;
+TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source,
+                             const std::string& target, const MotionBound& motion, Gate& gate,
+                             const std::function<void()>& check) {
+    const Support* a = nullptr;
+    const Support* b = nullptr;
+    for (const Support& block : scene.blocks) {  // the last block of each id
+        if (block.id == source) a = &block;
+        if (block.id == target) b = &block;
     }
     if (!a || !b) throw std::out_of_range("transfer bound block");
-    const Object &from = fields(*a), &to = fields(*b);
-    const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
-    Object record{{"version", integer_value(1)},
-                  {"source", text(source)},
-                  {"target", text(target)},
-                  {"sourceTop", at(from, "top")},
-                  {"sourceBox", solids.at(static_cast<std::size_t>(as_int(at(from, "solidIndex"))))},
-                  {"threshold", real(0.)},
-                  {"assumption", text("hard_transfer_without_stepping")},
-                  {"ticks", integer_value(0)},
-                  {"status", text("unknown")},
-                  {"proofIds", array({})},
-                  {"ceilings", array({})}};
-    const auto with_reason = [&](const char* reason) { return object(with(record, "reason", text(reason))); };
-    const auto profile = ordinary_jump_profile(num(at(from, "top")), num(at(to, "top")), flt(0.));
-    if (!profile) return with_reason("no_ordinary_profile");
+    const Support &from = *a, &to = *b;
+    const std::vector<Box>& solids = scene.collision_scene.value().solids;
+    TransferBound record;
+    record.source = source;
+    record.target = target;
+    record.source_top = from.top;
+    record.source_box = solids.at(static_cast<std::size_t>(from.solid_index.value()));
+    record.threshold = 0.;
+    const auto with_reason = [&](TransferBoundReason reason) {
+        record.reason = reason;
+        return record;
+    };
+    const auto profile = ordinary_jump_profile(from.top, to.top, 0.);
+    if (!profile) return with_reason(TransferBoundReason::no_ordinary_profile);
     const auto& [duration, positions] = *profile;
-    put(record, "ordinaryTicks", integer_value(duration));
+    record.ordinary_ticks = duration;
     const double body = f32(1.8);  // the player's height
     struct Possible {
         std::int64_t solid;
-        Value box;
+        Box box{};
         std::int64_t tick;
     };
     std::vector<Possible> possible;
     for (std::size_t i = 0; i < solids.size(); ++i) {
         if (check) check();
-        const double plane = num(items(solids[i]).at(1)).value - body;
+        const double plane = solids[i][1] - body;
         for (std::int64_t t = 0; t + 1 < duration; ++t)
             if (positions[t] <= plane && plane < positions[t + 1]) {
                 possible.push_back({static_cast<std::int64_t>(i), solids[i], t});
                 break;
             }
     }
-    bool ceilings = true;
-    if (const Value* search = get(scene, "movementSearch")) {
-        if (const Value* types = get(fields(*search), "types")) {
-            ceilings = false;
-            for (const Value& t : items(*types)) ceilings = ceilings || as_text(t) == "ceiling";
-        }
-    }
-    const Value* hits = get(scene, "ceilingHits");
-    if (!ceilings || (hits && !is_truthy(*hits))) {
+    const std::vector<MovementType> types = movement_settings(scene).domain.types;
+    const bool ceilings = std::find(types.begin(), types.end(), MovementType::ceiling) != types.end();
+    if (!ceilings || !scene.ceiling_hits.value_or(true)) {
         possible.clear();
-        put(record, "ceilingDomain", text("disabled"));
+        record.ceiling_domain = CeilingDomain::disabled;
     }
     if (possible.empty()) {
-        put(record, "ticks", integer_value(duration));
-        put(record, "status", text("bounded"));
-        return with_reason("no_shortening_ceiling_height_window");
+        record.ticks = duration;
+        record.status = TransferBoundStatus::bounded;
+        return with_reason(TransferBoundReason::no_shortening_ceiling_height_window);
     }
-    const Array covers = state_covers(guides, source, motion);
-    const Value* speed_value = get(motion, "storedSpeedNorm");
-    if (covers.empty() || !speed_value || is_null(*speed_value) || !std::isfinite(num(*speed_value).value))
-        return with_reason("unknown_launch_enclosure");
-    const double speed = num(*speed_value).value;
-    Array ceiling_records, proof_ids;
-    for (const Value& cover_value : covers) {
+    const std::vector<NumBox> covers = state_covers(guides, source, motion);
+    if (covers.empty() || !motion.stored_speed_norm || !std::isfinite(*motion.stored_speed_norm))
+        return with_reason(TransferBoundReason::unknown_launch_enclosure);
+    const double speed = *motion.stored_speed_norm;
+    for (const NumBox& cover : covers) {
         if (check) check();
-        const Array& cover = items(cover_value);
-        const Array& bounds = items(at(from, "bounds"));
-        Object initial = fields(at(scene, "initial"));
-        put(initial, "position", array({real((num(bounds[0]).value + num(bounds[1]).value) / 2), at(from, "top"),
-                                        real((num(bounds[2]).value + num(bounds[3]).value) / 2)}));
-        put(initial, "velocity", array({real(0.), real(rest_carry()), real(0.)}));
-        const Value initial_value = object(std::move(initial));
-        Object family = scene;
-        put(family, "initial", initial_value);
-        put(family, "startBlock", text(source));
-        put(family, "goalBlock", text(target));
-        const Value family_scene = object(std::move(family));
-        const Value prefix_value = object(with(fields(empty_program(initial_value, 0.)), "terminalSupport", text(source)));
+        const Region& bounds = from.bounds;
+        Scene family_scene = scene;
+        family_scene.initial.position = {(bounds[0] + bounds[1]) / 2, from.top,
+                                         (bounds[2] + bounds[3]) / 2};
+        family_scene.initial.velocity = {0., rest_carry(), 0.};
+        family_scene.start_block = source;
+        family_scene.goal_block = target;
+        Program prefix = empty_program(family_scene.initial, 0.);
+        prefix.terminal_support = source;
         GenerationContext context;
-        context.program = std::make_shared<const Program>(program_from_value(prefix_value));
-        context.state = scalar_state(prefix_value);
+        context.state = prefix.initial;
+        context.program = std::make_shared<const Program>(std::move(prefix));
         context.max_inputs = duration;
-        context.threshold = flt(0.);
+        context.threshold = 0.;
         const std::optional<MovementChoice> choice =
-            event_choice(context, "normal", context.state, duration, true, ChoiceParts{});
-        if (!choice) return with_reason("unknown_scalar_approach");
+            event_choice(context, MovementType::normal, context.state, duration, true, ChoiceParts{});
+        if (!choice) return with_reason(TransferBoundReason::unknown_scalar_approach);
         const std::optional<Program> program = append_choice(*context.program, *choice);
         if (!program) throw std::invalid_argument("append_choice rejected the transfer's ordinary jump");
-        const Value prepared = gate.prepare(to_value(*program), family_scene, false);
-        if (is_null(prepared)) return with_reason("unknown_scalar_approach");
-        const Object& p = fields(prepared);
-        const Value intervals = array({array({cover[0], cover[2]}), array({cover[3], cover[5]}),
-                                       array({real(-speed), real(-speed)}), array({real(speed), real(speed)})});
-        const Value analysis = gate.analyze_open(at(p, "route"), at(p, "plan"), at(p, "vertical"), intervals);
-        const Value context_value = object({{"envelopes", at(fields(analysis), "envelopes")}});
+        const std::shared_ptr<const Preparation> prepared = gate.prepare(*program, family_scene, false);
+        if (!prepared) return with_reason(TransferBoundReason::unknown_scalar_approach);
+        const auto analysis = gate.analyze_open(*prepared, {{{cover[0], cover[2]},
+                                                             {cover[3], cover[5]},
+                                                             {-speed, -speed},
+                                                             {speed, speed}}});
         for (const Possible& c : possible) {
             if (check) check();
-            const Value request = object(
-                {{"box", c.box},
-                 {"role", text("approach_prerequisite")},
-                 {"interior", boolean(false)},
-                 {"owner", integer_value(c.solid)},
-                 {"windows", array({object({{"tick", integer_value(c.tick)}, {"phase", text("Y")}})})}});
-            const Value proof = query_interaction(request, context_value);
-            const Object& q = fields(proof);
-            ceiling_records.push_back(object({{"solid", integer_value(c.solid)},
-                                              {"input", integer_value(c.tick)},
-                                              {"status", at(q, "status")},
-                                              {"proof", at(q, "id")}}));
-            proof_ids.push_back(at(q, "id"));
-            put(record, "ceilings", list_of(ceiling_records));
-            put(record, "proofIds", list_of(proof_ids));
-            if (as_text(at(q, "status")) != "absent") return with_reason("shortening_ceiling_not_excluded");
+            const InteractionProof proof = query_interaction(
+                {c.box, InteractionRole::approach_prerequisite, false, c.solid, {{c.tick, MovementPhase::y}}},
+                analysis->envelopes, interaction_context_key(analysis->envelopes));
+            record.ceilings.push_back({c.solid, c.tick, proof.status, proof.id});
+            record.proof_ids.push_back(proof.id);
+            if (proof.status != InteractionStatus::absent)
+                return with_reason(TransferBoundReason::shortening_ceiling_not_excluded);
         }
     }
-    put(record, "ticks", integer_value(duration));
-    put(record, "status", text("bounded"));
-    put(record, "reason", text("shortening_ceilings_unreachable"));
-    return object(std::move(record));
+    record.ticks = duration;
+    record.status = TransferBoundStatus::bounded;
+    return with_reason(TransferBoundReason::shortening_ceilings_unreachable);
 }
 
 namespace {
 
 // The transfer-time bounds of the guide plan, continuing from the `saved` records (threshold 0).
-Value transfer_bounds(const Value& scene, const Value& guides_value, const Value& motion, Gate& gate, const Value& saved,
-                      const std::function<void()>& check) {
-    Object out = is_null(saved) ? Object{} : fields(saved);
-    const Object& guides = fields(guides_value);
-    const Array& anchors = items(at(guides, "anchors"));
+TransferBounds transfer_bounds(const Scene& scene, const GuidePlan& guides, const MotionBound& motion, Gate& gate,
+                               const TransferBounds& saved, const std::function<void()>& check) {
+    TransferBounds out = saved;
+    const std::vector<std::string>& anchors = guides.anchors;
     for (std::size_t i = 0; i + 1 < anchors.size(); ++i) {
-        const std::string &source = as_text(anchors[i]), &target = as_text(anchors[i + 1]);
+        const std::string &source = anchors[i], &target = anchors[i + 1];
         const std::string key = source + "→" + target;
-        if (get(out, key)) continue;
+        if (out.contains(key)) continue;
         if (check) check();
-        Object result = fields(transfer_bound(scene, guides, source, target, fields(motion), gate, check));
-        put(result, "id", text("transfer-time:" + digest(object(result))));
-        out.emplace_back(key, object(std::move(result)));
+        TransferBound result = transfer_bound(scene, guides, source, target, motion, gate, check);
+        result.id = content_id("transfer-time", codec::encode(result));
+        out.items.emplace_back(key, std::move(result));
     }
-    return object(std::move(out));
+    return out;
 }
 
 }  // namespace
 
 // The summary of the decision observations.
-Value turns_summary(const Value& observations) {
-    Object result;
-    const Value* decisions = get(fields(observations), "decisions");
-    if (!decisions) return object({});
-    struct Group {
-        std::int64_t ordinary = 0, turnaround = 0, replay_flips = 0;
-        Num selected = whole(0), solver_seconds = flt(0.), wrapper_calls = whole(0), worker_launches = whole(0),
-            feasible_seed_returns = whole(0);
-        Object outcomes;
-        Array raw, shifted;
-    };
-    std::vector<std::pair<std::string, Group>> groups;
-    const auto metric = [](const Object& query, const char* name) {
-        const Value* metrics = get(query, "metrics");
-        const Value* v = metrics ? get(fields(*metrics), name) : nullptr;
-        return v ? num(*v) : whole(0);
-    };
-    for (const auto& [_, e_value] : fields(*decisions)) {
-        const Object& e = fields(e_value);
-        const std::string key = std::to_string(as_int(at(e, "span")));
-        auto found = std::find_if(groups.begin(), groups.end(), [&](const auto& g) { return g.first == key; });
-        if (found == groups.end()) found = groups.insert(groups.end(), {key, Group{}});
-        Group& g = found->second;
-        (as_text(at(e, "mode")) == "turnaround" ? g.turnaround : g.ordinary) += 1;
-        if (const Value* selected = get(e, "selected")) g.selected = add(g.selected, num(*selected));
-        for (const Value& d : items(at(e, "distances"))) {
-            g.raw.push_back(at(fields(d), "rawDistance"));
-            g.shifted.push_back(at(fields(d), "shiftedDistance"));
+TurnsSummary turns_summary(const Observations& observations) {
+    TurnsSummary result;
+    for (const auto& [_, e] : observations.decisions.items) {
+        SpanTurns& g = result[std::to_string(e.span)];
+        (e.mode == ComparisonMode::turnaround ? g.turnaround : g.ordinary) += 1;
+        if (e.selected) g.selected += *e.selected;
+        for (const TurnDistance& d : e.distances) {
+            g.raw_distances.push_back(d.raw_distance);
+            g.shifted_distances.push_back(d.shifted_distance);
         }
-        for (const Value& q_value : items(at(e, "queries"))) {
-            const Object& q = fields(q_value);
-            const std::string& status = as_text(at(q, "status"));
-            const Value* seen = get(g.outcomes, status);
-            put(g.outcomes, status, integer_value(seen ? as_int(*seen) + 1 : 1));
-            g.solver_seconds = add(g.solver_seconds, num(at(q, "elapsedSeconds")));
-            g.wrapper_calls = add(g.wrapper_calls, metric(q, "solverCalls"));
-            g.worker_launches = add(g.worker_launches, metric(q, "workerLaunches"));
-            g.feasible_seed_returns = add(g.feasible_seed_returns, metric(q, "feasibleSeedReturns"));
+        for (const ObservationQuery& q : e.queries) {
+            ++g.outcomes[std::string(codec::enum_name(q.status))];
+            g.solver_seconds = g.solver_seconds + q.elapsed_seconds;
+            const auto metric = [&q](const char* name) {
+                const std::int64_t* n = q.metrics.counts.find(name);
+                return n ? *n : 0;
+            };
+            g.wrapper_calls += metric("solverCalls");
+            g.worker_launches += metric("workerLaunches");
+            g.feasible_seed_returns += metric("feasibleSeedReturns");
         }
-        for (const Value& r : items(at(e, "replays"))) g.replay_flips += is_truthy(at(fields(r), "wouldFlip"));
+        for (const ObservationReplay& r : e.replays) g.replay_flips += r.would_flip;
     }
-    for (auto& [key, g] : groups)
-        result.emplace_back(key, object({{"ordinary", integer_value(g.ordinary)},
-                                         {"turnaround", integer_value(g.turnaround)},
-                                         {"outcomes", object(std::move(g.outcomes))},
-                                         {"solverSeconds", value(g.solver_seconds)},
-                                         {"rawDistances", array(std::move(g.raw))},
-                                         {"shiftedDistances", array(std::move(g.shifted))},
-                                         {"replayFlips", integer_value(g.replay_flips)},
-                                         {"selected", value(g.selected)},
-                                         {"wrapperCalls", value(g.wrapper_calls)},
-                                         {"workerLaunches", value(g.worker_launches)},
-                                         {"feasibleSeedReturns", value(g.feasible_seed_returns)}}));
-    return object(std::move(result));
+    return result;
 }
 
 namespace {
@@ -519,23 +364,26 @@ struct WorkOnlyMode {
     ~WorkOnlyMode() { set_work_only(previous); }
 };
 
-Value replay_witness(const Value& scene, const Value& best, Compiler& compiler);  // defined with the public one
+WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler& compiler);  // with the public one
 
 }  // namespace
 
-// RouteDomain.from_dict(value)'s checks on a saved domain.
-void check_route_domain(const Value& domain) {
-    const Object& d = fields(domain);
-    if (!json_equal(get_or_null(d, "schema"), integer_value(1))) throw std::invalid_argument("Incompatible event domain schema");
-    const Value& identity = get_or_null(d, "domainId");
-    if (!json_equal(identity, text(geometry_key(without_key(domain, "domainId")))))
-        throw std::invalid_argument("Event domain content does not match domainId");
+MovementSettings event_movement_settings(const Scene& scene) {
+    MovementSettings cfg = movement_settings(scene);
+    std::vector<MovementType>& types = cfg.domain.types;
+    types.erase(std::remove_if(types.begin(), types.end(),
+                               [](MovementType t) {
+                                   return t != MovementType::normal && t != MovementType::ceiling &&
+                                          t != MovementType::stepping;
+                               }),
+                types.end());
+    return cfg;
 }
 
 namespace {
 
 // A node solve's services: the scoped work, the relaxed dispatch on the gate's core and the core's analysis.
-NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>& work, const std::string& numerical,
+NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>& work, NumericalBackend numerical,
                          double seconds) {
     const double now = seconds_now();
     auto scoped = std::make_shared<ScopedWork>(work, std::min(work->deadline.value_or(INFINITY), now + seconds));
@@ -546,11 +394,12 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
     h.solve = run.counted.hooks();
     h.solve.solve = run.full_solve();
     h.solve.work_check = [scoped] { scoped->check(); };
-    h.solve.work_proposal = [scoped](const Value&) { scoped->proposal(); };
-    h.solve.work_before_solve = [scoped](const Value&) { scoped->before_solve(); };
-    h.solve.work_accepted = [scoped](const Value&) { scoped->accepted(); };
+    h.solve.work_proposal = [scoped](const Problem&) { scoped->proposal(); };
+    h.solve.work_before_solve = [scoped](const Problem&) { scoped->before_solve(); };
+    h.solve.work_accepted = [scoped] { scoped->accepted(); };
     h.solve.cancelled = [&run] { return run.cancelled(); };
-    if (numerical == "relaxed" || numerical == "relaxed_pipeline" || numerical == "full_strength") {
+    if (numerical == NumericalBackend::relaxed || numerical == NumericalBackend::relaxed_pipeline ||
+        numerical == NumericalBackend::full_strength) {
         RelaxedServices relaxed;
         relaxed.full = run.full_solve();
         relaxed.cancelled = [&run] { return run.cancelled(); };
@@ -558,22 +407,23 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         relaxed.answer = [core](const std::string& kind, const std::string& fingerprint) {
             return core->answer(kind, fingerprint);
         };
-        relaxed.remember = [core](const std::string& kind, const std::string& fingerprint, const Value& result) {
+        relaxed.remember = [core](const std::string& kind, const std::string& fingerprint,
+                                  const NumericalResult& result) {
             core->remember_answer(kind, fingerprint, result);
         };
-        relaxed.pipeline = numerical == "relaxed_pipeline";
+        relaxed.pipeline = numerical == NumericalBackend::relaxed_pipeline;
         if (run.options.alarm_fraction) relaxed.alarm_fraction = *run.options.alarm_fraction;
         const auto& observer = run.options.request_observer;
         const auto entry = [relaxed, &observer](DispatchMode mode, const char* name) -> NumericalSolve {
-            return [relaxed, &observer, mode, name](const Value& problem, double s, bool stop_on_feasible,
-                                                    const std::function<void(const Value&)>& on_incumbent) {
+            return [relaxed, &observer, mode, name](const Problem& problem, double s, bool stop_on_feasible,
+                                                    const std::function<void(const Candidate&)>& on_incumbent) {
                 if (observer) observer(name, problem, s, stop_on_feasible, nullptr);
-                Value result = relaxed_dispatch(problem, s, stop_on_feasible, mode, on_incumbent, relaxed);
+                NumericalResult result = relaxed_dispatch(problem, s, stop_on_feasible, mode, on_incumbent, relaxed);
                 if (observer) observer(name, problem, s, stop_on_feasible, &result);
                 return result;
             };
         };
-        if (numerical == "full_strength") {
+        if (numerical == NumericalBackend::full_strength) {
             h.numerical = entry(DispatchMode::full_strength, "full_strength");
         } else {
             h.numerical = entry(DispatchMode::solve, "solve");
@@ -581,191 +431,141 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         }
     }
     std::shared_ptr<InteractionGate> core = gate.core;
-    h.analyze_model = [core](const Value& route, const Value& plan, const Value& vertical, const Value& scope) {
-        return core->analyze_model(route, plan, vertical, scope);
+    h.analyze_model = [core](const Route& route, const Plan& plan, const VerticalCheck& vertical,
+                             const SolveScope& scope) {
+        return core->analyze_model(route, plan, vertical, &scope);
     };
-    h.reachable_faces = [core](const std::string& face) {
-        const FaceTable& table = core->reachable_faces(face);
-        Array solids;
-        for (std::int64_t solid : table.solids) solids.push_back(Value{solid});
-        return object({{"ticks", table.ticks ? Value{*table.ticks} : kNull}, {"solids", array(std::move(solids))}});
-    };
+    h.reachable_faces = [core](const std::string& face) -> const FaceTable& { return core->reachable_faces(face); };
     h.check_generation = [&run, scoped, deadline] {  // cancellation, work and deadline
-        if (run.cancelled()) throw Timeout("cancelled");
+        if (run.cancelled()) throw Timeout(Termination::cancelled);
         scoped->check();
-        if (deadline && seconds_now() >= *deadline) throw Timeout("constraint_generation_deadline");
+        if (deadline && seconds_now() >= *deadline) throw Timeout(Termination::constraint_generation_deadline);
     };
-    h.record_counts = [work, scoped](const Value& counts) {
+    h.record_counts = [work, scoped](const WorkCounts& counts) {
         work->update(counts);
         scoped->local.update(counts);
     };
-    h.accepted = [work](const Value&) { work->accepted(); };
+    h.accepted = [work] { work->accepted(); };
     h.work_summary = [scoped] { return scoped->local.summary(); };
     h.observe_variants = run.options.observe_variants;
     h.observe_repair = run.options.observe_repair;
     return out;
 }
 
-Value frames_of(const Object& state) {  // frames + stack + goalQueue, in that order
-    Array out;
-    for (const char* group : {"frames", "stack", "goalQueue"})
-        if (const Value* frames = get(state, group))
-            for (const Value& f : items(*frames)) out.push_back(f);
-    return array(std::move(out));
-}
-
 struct Session {
-    Value scene, cfg, motion, data, graph, anchor_policy, guide_plan, checkpoint_identity, initial_jump_inputs;
-    Object caps;
+    Scene scene;
+    MovementSettings cfg;
+    std::optional<CheckpointIdentity> checkpoint_identity;
+    MotionBound motion;
+    AnchorPolicy anchor_policy;
+    GuidePlan guide_plan;
+    RouteDomain data;
+    EventGraph graph;
+    SearchCaps caps;
     std::int64_t event_audits = 0, required_event_rejections = 0;  // the adapter's counts
     double deadline = 0, started = 0, candidate_seconds = 1, score_seconds = 30;
     std::int64_t batch_size = 24;
     bool minimum_run_pruning = true;
-    std::string numerical_backend;
-    Object request;
+    NumericalBackend numerical_backend = NumericalBackend::ipopt;
 };
 
-// The anchor DFS for one session of the event search.
-Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work, const Value& resume_state,
-                   const Value& outer_state) {
-    const Object& scene = fields(s.scene);
-    Object seed = fields(empty_program(at(scene, "initial"), 0.));
-    put(seed, "terminalSupport", at(scene, "startBlock"));
-    const Value seed_value = object(std::move(seed));
-    Array roots;
-    if (!is_null(resume_state)) {
-        const Value* saved = get(fields(resume_state), "initialRoots");
-        roots = saved ? items(*saved) : Array{seed_value};
-    } else {
-        roots = {seed_value};
-    }
-    const Value& seed_initial = at(fields(seed_value), "initial");
+struct GoalSearch {
+    DfsState state;
+    SessionSummary summary;
+};
+
+bool same_initial(const ScalarState& a, const ScalarState& b) {
+    return a.on_ground == b.on_ground && a.position == b.position &&
+           a.previous_horizontal_collision == b.previous_horizontal_collision && a.velocity == b.velocity;
+}
+
+bool same_initial(const SceneInitial& a, const SceneInitial& b) {
+    for (std::size_t axis = 0; axis < a.position.size(); ++axis)
+        if (a.position[axis] != b.position[axis] || a.velocity[axis] != b.velocity[axis])
+            return false;
+    return a.yaw == b.yaw && a.on_ground == b.on_ground &&
+           a.previous_horizontal_collision == b.previous_horizontal_collision;
+}
+
+// The corridor the event search runs the anchor DFS under: the domain's, with no request or guide.
+EventCorridor search_corridor(const RouteDomain& data) {
+    EventCorridor corridor;
+    corridor.domain_id = data.domain_id.value();
+    return corridor;
+}
+
+// The anchor DFS for one session of the event search, resuming `resume` (the last session's state) when given.
+GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work,
+                        const std::optional<DfsState>& resume, const EventSearchSnapshot& outer_state) {
+    Program seed = empty_program(s.scene.initial, 0.);
+    seed.terminal_support = s.scene.start_block;
+    const std::vector<Program> roots = resume ? resume->initial_roots : std::vector<Program>{seed};
     if (roots.empty()) throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
-    for (const Value& p : roots) {
-        const Value* threshold = get(fields(p), "threshold");
-        if (!json_equal(at(fields(p), "initial"), seed_initial) || (threshold ? num(*threshold).value : .005) != 0.)
+    for (const Program& p : roots)
+        if (!same_initial(p.initial, seed.initial) || p.threshold.value_or(.005) != 0.)
             throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
-    }
     auto anchors = std::make_shared<AnchorScene>(s.scene);
-    for (const Value& p : roots) {
-        const Program typed = program_from_value(p);
-        bool accepted = anchors->within_caps(s.request, typed);
-        if (accepted) {
-            const Value label = comparison_label(typed, 0, std::nullopt, "", "ordinary", {}, {});
-            const Object& c = fields(label);
-            if (!is_null(at(c, "J"))) {
-                for (const auto& [name, field] : {std::pair<const char*, const char*>{"maxTotalRunTicks", "R"},
-                                                  std::pair<const char*, const char*>{"maxJumps", "J"}})
-                    if (const Value* cap = get(s.request, name))
-                        accepted = accepted && !(num(at(c, field)).value > num(*cap).value);
-            }
-        }
-        if (accepted && !is_null(s.initial_jump_inputs)) {  // InitialJumpDomain(program)
-            const Object& profile = fields(at(fields(p), "profile"));
-            const Array &jump = items(at(profile, "jump")), &grounded = items(at(profile, "grounded"));
-            std::optional<std::int64_t> first;
-            for (std::size_t t = 0; t < jump.size(); ++t)
-                if (is_truthy(jump[t]) && is_truthy(grounded[t])) {
-                    first = static_cast<std::int64_t>(t);
-                    break;
-                }
-            const Array& inputs = items(s.initial_jump_inputs);
-            if (first) {
-                accepted = contains(inputs, integer_value(*first));
-            } else {
-                std::int64_t latest = 0;
-                for (const Value& t : inputs) latest = std::max(latest, as_int(t));
-                accepted = as_int(at(profile, "duration")) <= latest;
-            }
-        }
-        if (!accepted) throw std::invalid_argument("DFS roots violate the decision domain");
-    }
-    const Value corridor = object({{"kind", text("event_guidance")},
-                                   {"schema", integer_value(1)},
-                                   {"domainId", at(fields(s.data), "domainId")},
-                                   {"request", text("")},
-                                   {"guide", text("")}});
-    Object domain = fields(s.cfg);
-    for (const char* key : {"maxPrefixes", "maxQueuedPrefixes", "maxChoicesPerType", "expansionsPerProposal"})
-        erase(domain, key);
+    for (const Program& p : roots)
+        if (!within_caps(s.caps, p)) throw std::invalid_argument("DFS roots violate the decision domain");
     Array root_keys;
-    for (const Value& p : roots) root_keys.push_back(text(program_search_key(program_from_value(p))));
-    const Value policy_settings = semantic_settings(s.anchor_policy);
+    for (const Program& p : roots) root_keys.push_back(text(program_search_key(p)));
     const std::string context = digest(object({
         {"version", integer_value(8)},
         {"kind", text("ordered_goal_dfs")},
         {"movementGenerationPolicy", integer_value(17)},
         {"constraintGenerationPolicy", integer_value(kGenerationPolicy)},
-        {"scene", without_key(s.scene, "movementSearch")},
-        {"domain", object(domain)},
+        {"scene", scene_without_search(s.scene)},
+        {"domain", codec::encode(s.cfg.domain)},
         {"roots", array(root_keys)},
         {"goals", array({})},
         {"terminal", kNull},
-        {"corridor", corridor},
-        {"filter", s.checkpoint_identity},
-        {"physics", s.motion},
+        {"corridor", codec::encode(search_corridor(s.data))},
+        {"filter", codec::encode(s.checkpoint_identity)},
+        {"physics", codec::encode(s.motion)},
         {"eventStagePolicy", integer_value(4)},
-        {"anchorPolicy", policy_settings},
-        {"guidePlan", at(fields(s.guide_plan), "id")},
+        {"anchorPolicy", semantic_settings(s.anchor_policy)},
+        {"guidePlan", text(s.guide_plan.id)},
         {"minimumRunPolicy", s.minimum_run_pruning ? integer_value(kMinimumRunPolicy) : kNull},
         {"comparisonPolicy", integer_value(kComparisonPolicy)},
-        {"numericalBackend", text(s.numerical_backend)},
+        {"numericalBackend", codec::encode(s.numerical_backend)},
         {"routeStagePolicy", integer_value(2)},
         {"routeCommitPolicy", integer_value(1)},
         {"routeProposalPolicy", integer_value(1)},
         {"frameEndPolicy", integer_value(1)},
         {"queuePolicy", integer_value(1)},
     }));
-    Object state;
-    if (!is_null(resume_state)) {
-        state = fields(resume_state);
-        const Value* version = get(state, "version");
-        if (!version || !json_equal(*version, integer_value(8)) || !json_equal(get_or_null(state, "kind"), text("ordered_goal_dfs")) ||
-            !json_equal(get_or_null(state, "context"), text(context)))
+    DfsState state;
+    if (resume) {
+        state = *resume;
+        if (state.version != 8 || state.context != context)
             throw std::invalid_argument("Incompatible DFS continuation; old checkpoint queues require explicit reconstruction");
     } else {
-        state = Object{{"version", integer_value(8)},     {"kind", text("ordered_goal_dfs")},
-                       {"context", text(context)},        {"initialRoots", array(roots)},
-                       {"stack", array({})},              {"suspended", array({})},
-                       {"frames", array({})},             {"transitions", array({})},
-                       {"windows", array({})},            {"finalAttempts", array({})},
-                       {"best", kNull},                   {"cumulativeCalls", integer_value(0)},
-                       {"session", integer_value(0)},     {"expanded", integer_value(0)},
-                       {"nextFrame", integer_value(0)}};
+        state.version = 8;
+        state.context = context;
+        state.initial_roots = roots;
     }
-    get_or_insert(state, "goalQueue", array({}));
-    get_or_insert(state, "goalOwners", object({}));
-    get_or_insert(state, "discovery", object({}));
-    get_or_insert(state, "hardLatches", object({}));
-    get_or_insert(state, "latchRevision", integer_value(0));
-    get_or_insert(state, "nodeResults", object({}));
-    const Value observability = at(fields(s.anchor_policy), "observability");
-    get_or_insert(state, "observations", object({{"enabled", observability}, {"decisions", object({})}}));
-    put(state, "observations", object(with(fields(at(state, "observations")), "enabled", observability)));
-    put(state, "session", integer_value(as_int(at(state, "session")) + 1));
-    const std::int64_t prior_calls = as_int(at(state, "cumulativeCalls")),
-                       initial_expanded = as_int(at(state, "expanded"));
+    state.observations.enabled = s.anchor_policy.observability;
+    ++state.session;
+    const std::int64_t prior_calls = state.cumulative_calls, initial_expanded = state.expanded;
     if (!run.core) run.core = std::make_shared<InteractionGate>(s.scene);
     Gate gate(run.core, run.gate_cache, run.counted, s.candidate_seconds);
-    get_or_insert(state, "timeBoundExclusions", array({}));
-    get_or_insert(state, "minimumRunExclusions", array({}));
 
-    auto adapter = std::make_shared<AnchorAdapter>(s.data, s.graph, s.anchor_policy, s.guide_plan, policy_settings, anchors);
-    const Value scene_value = s.scene;
+    auto adapter = std::make_shared<AnchorAdapter>(s.data, s.graph, s.anchor_policy, s.guide_plan, anchors);
+    const Scene scene_value = s.scene;
     DfsHooks h;
     h.monotonic = [] { return seconds_now(); };
     h.cancelled = [&run] { return run.cancelled(); };
-    h.progress = run.options.save_progress && run.options.store;
+    h.progress = run.options.save_progress && run.options.make_saver;
     if (h.progress) {
-        run.saver = std::make_shared<SearchSaver>(run.options.store, run.options.metadata, outer_state, run.windows);
+        run.saver = run.options.make_saver(outer_state, run.windows);
         if (const auto& observe = run.options.observe_publication) {
             const std::shared_ptr<SearchSaver> saver = run.saver;
             const auto saved = [saver, observe, outer_state](const char* hook, bool progress) {
                 return [saver, observe, outer_state, hook, progress](const Snapshot& state) {
                     if (progress)
-                        saver->progress(state->state, state->repair);
+                        saver->progress(*state);
                     else
-                        saver->save(state->state, state->repair);
+                        saver->save(*state);
                     observe(hook, outer_state, *state);
                 };
             };
@@ -779,20 +579,22 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     h.check = [work] { work->check(); };
     h.solver_calls = [work] { return work->counts("solverCalls"); };
     h.count = [work](const std::string& name, std::int64_t by) { work->count(name, by); };
-    h.accepted = [work](const Value&) { work->accepted(); };
-    h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
-    h.transfer_bounds = [&s, &gate, work](const Value& saved) {
+    h.accepted = [work] { work->accepted(); };
+    h.termination = [work] { return work->termination; };
+    h.transfer_bounds = [&s, &gate, work](const TransferBounds& saved) {
         return transfer_bounds(s.scene, s.guide_plan, s.motion, gate, saved, [work] { work->check(); });
     };
-    h.prepare = [&gate, scene_value](const Value& program) { return gate.prepare(program, scene_value, false); };
-    h.prepare_leg = [&gate, scene_value](const Value& program, const Value& landing) {
-        return gate.prepare(program, object(with(fields(scene_value), "goalBlock", landing)), true);
+    h.prepare = [&gate, scene_value](const Program& program) { return gate.prepare(program, scene_value, false); };
+    h.prepare_leg = [&gate, scene_value](const Program& program, const std::string& landing) {
+        Scene leg = scene_value;
+        leg.goal_block = landing;
+        return gate.prepare(program, leg, true);
     };
-    h.begin_solve = [&run, &gate, &s, work](const Value&) {
+    h.begin_solve = [&run, &gate, &s, work](const Program&) {
         return solve_services(run, gate, work, s.numerical_backend,
                               std::max(.001, std::min(s.score_seconds, s.deadline - seconds_now())));
     };
-    h.begin_leg = [&run, &gate, work](const Value&, const std::string& numerical, double seconds, bool own_work) {
+    h.begin_leg = [&run, &gate, work](const Program&, NumericalBackend numerical, double seconds, bool own_work) {
         // A frame-end re-solve runs on its own work, outside the run's deadline and call budget.
         return solve_services(run, gate, own_work ? std::make_shared<SearchWork>() : work, numerical, seconds);
     };
@@ -803,11 +605,9 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     o.motion = s.motion;
     o.guide_plan = s.guide_plan;
     o.anchor_policy = s.anchor_policy;
-    o.policy_settings = policy_settings;
-    o.domain_id = at(fields(s.data), "domainId");
-    o.roots = std::vector<Value>(roots.begin(), roots.end());
-    o.task_block = as_text(at(fields(at(fields(s.data), "task")), "block"));
-    o.initial_jump_inputs = s.initial_jump_inputs;
+    o.domain_id = s.data.domain_id.value();
+    o.roots = roots;
+    o.task_block = s.data.task.value().block;
     o.caps = s.caps;
     o.minimum_run_pruning = s.minimum_run_pruning;
     o.deadline = s.deadline;
@@ -820,9 +620,8 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     o.initial_expanded = initial_expanded;
     o.comparison_policy = kComparisonPolicy;
     o.records = run.options.records;
-    DfsSearch search(dfs_state_from_value(object(std::move(state))), std::move(o), std::move(h), run.core, anchors,
-                     adapter);
-    std::string termination;
+    DfsSearch search(std::move(state), std::move(o), std::move(h), run.core, anchors, adapter);
+    Ending ending;
     struct Counts {  // the adapter summary's counts, added however the run ends
         Session& s;
         const AnchorAdapter& adapter;
@@ -833,363 +632,313 @@ Value search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work
     };
     {
         Counts counts{s, *adapter};
-        termination = search.run();
+        ending = search.run();
     }
-    const Value final_state = search.state();
-    const Object& f = fields(final_state);
-    Object adapter_summary{{"eventAudits", integer_value(s.event_audits)},
-                           {"requiredEventRejections", integer_value(s.required_event_rejections)},
-                           {"backend", text("anchor_goals_v1")},
-                           {"domainId", at(fields(s.data), "domainId")},
-                           {"filtering", text("physical_constraints_and_required_events")},
-                           {"coverage", at(fields(s.data), "coverage")},
-                           {"anchorPolicy", s.anchor_policy},
-                           {"guidePlan", s.guide_plan},
-                           {"visitScope", text("acyclic_owners_with_current_owner_hops")}};
-    Array generations;
-    const Value frames = frames_of(f);
-    for (const Value& frame : items(frames)) generations.push_back(at(fields(frame), "generation"));
-    const Value& best = at(f, "best");
-    const std::string status = !is_null(best)            ? "feasible"
-                               : termination == "cancelled" ? "cancelled"
-                               : termination == "error"     ? "error"
-                                                            : "unknown";
-    const std::int64_t expanded = as_int(at(f, "expanded"));
-    return object({{"status", text(status)},
-                   {"termination", text(termination)},
-                   {"best", best},
-                   {"windows", at(f, "windows")},
-                   {"finalAttempts", at(f, "finalAttempts")},
-                   {"corridor", corridor},
-                   {"routeGeneration", kNull},
-                   {"adapter", object(std::move(adapter_summary))},
-                   {"movementGeneration", array(std::move(generations))},
-                   {"expandedPrefixes", integer_value(expanded - initial_expanded)},
-                   {"totalExpandedPrefixes", integer_value(expanded)},
-                   {"work", work->summary()},
-                   {"compiler", run.counted.summary()},
-                   {"elapsedSeconds", real(seconds_now() - s.started)},
-                   {"threshold", real(0.)},
-                   {"order", text("goal_arrival_depth_first")},
-                   {"comparisonPolicy", text("goal_arrival_dfs")},
-                   {"objectiveOptimalityProven", boolean(false)},
-                   {"minimumTicksProven", boolean(false)},
-                   {"searchState", final_state},
-                   {"resume", object({{"exact", boolean(as_int(at(f, "session")) > 1)}, {"session", at(f, "session")}})},
-                   {"interactionGate", gate.summary()},
-                   {"viability", object({{"checked", integer_value(search.viability_checked())},
-                                         {"excluded", integer_value(search.viability_excluded())}})},
-                   {"minimumRunPruning",
-                    object({{"enabled", boolean(s.minimum_run_pruning)},
-                            {"version", integer_value(kMinimumRunPolicy)},
-                            {"excluded", integer_value(static_cast<std::int64_t>(items(at(f, "minimumRunExclusions")).size()))},
-                            {"scope", text("protected_hard_anchor_ticks")},
-                            {"comparisonPolicy", integer_value(kComparisonPolicy)},
-                            {"certifiedDominance", boolean(false)}})}});
+    GoalSearch out{search.state(), {}};
+    out.summary.ending = ending;
+    out.summary.expanded = out.state.expanded - initial_expanded;
+    out.summary.interaction_gate = gate.summary();
+    out.summary.viability_checked = search.viability_checked();
+    out.summary.viability_excluded = search.viability_excluded();
+    return out;
 }
 
-// The event search's discovery settings.
-Object discovery_settings(const Value& settings) {
-    Object limits{{"version", integer_value(1)},
-                  {"maxGraphExpansions", integer_value(5000)},
-                  {"maxGuideMaterializations", integer_value(50)}};
-    if (!is_null(settings)) {
-        for (const auto& [key, value] : fields(settings)) {
-            if (!get(limits, key)) throw std::invalid_argument("Unsupported discoverySettings field");
-            put(limits, key, value);
-        }
-    }
-    const auto* version = std::get_if<std::int64_t>(&at(limits, "version").data);
-    if (!version || *version != 1) throw std::invalid_argument("Unsupported discoverySettings version");
-    for (const char* key : {"maxGraphExpansions", "maxGuideMaterializations"}) {
-        const auto* n = std::get_if<std::int64_t>(&at(limits, key).data);
-        if (!n || *n < 1) throw std::invalid_argument("Discovery work limits must be positive integers");
-    }
+// The last session's part of the event search's report, from its final DFS state `dfs`.
+Object session_report(const EventSearchState& state, const SessionSummary& last, const EventTotals& totals,
+                      const Settings& settings) {
+    const DfsState& dfs = *state.dfs;
+    const RouteDomain& data = state.domain;
+    const Value adapter_summary = object({{"eventAudits", integer_value(totals.event_audits)},
+                                          {"requiredEventRejections", integer_value(totals.required_event_rejections)},
+                                          {"backend", text("anchor_goals_v1")},
+                                          {"domainId", text(data.domain_id.value())},
+                                          {"filtering", text("physical_constraints_and_required_events")},
+                                          {"coverage", codec::encode(data.coverage)},
+                                          {"anchorPolicy", codec::encode(state.anchor_policy.value())},
+                                          {"guidePlan", codec::encode(state.guide_plan.value())},
+                                          {"visitScope", text("acyclic_owners_with_current_owner_hops")}});
+    std::vector<Generation> generations;
+    for (const auto* group : {&dfs.frames, &dfs.stack, &dfs.goal_queue})
+        for (const std::shared_ptr<Frame>& frame : *group) generations.push_back(frame->generation);
+    return Object{{"windows", codec::encode(dfs.windows)},
+                  {"finalAttempts", codec::encode(dfs.final_attempts)},
+                  {"corridor", codec::encode(search_corridor(data))},
+                  {"adapter", adapter_summary},
+                  {"movementGeneration", codec::encode(generations)},
+                  {"totalExpandedPrefixes", integer_value(dfs.expanded)},
+                  {"threshold", real(0.)},
+                  {"order", text("goal_arrival_depth_first")},
+                  {"comparisonPolicy", text("goal_arrival_dfs")},
+                  {"interactionGate", codec::encode(last.interaction_gate)},
+                  {"viability", object({{"checked", integer_value(last.viability_checked)},
+                                        {"excluded", integer_value(last.viability_excluded)}})},
+                  {"minimumRunPruning",
+                   object({{"enabled", boolean(settings.minimum_run_pruning)},
+                           {"version", integer_value(kMinimumRunPolicy)},
+                           {"excluded", integer_value(static_cast<std::int64_t>(dfs.minimum_run_exclusions.size()))},
+                           {"scope", text("protected_hard_anchor_ticks")},
+                           {"comparisonPolicy", integer_value(kComparisonPolicy)},
+                           {"certifiedDominance", boolean(false)}})}};
+}
+
+// The request's discoverySettings: version 1 and positive limits.
+DiscoveryLimits discovery_settings(const Value& settings) {
+    DiscoveryLimits limits;
+    if (is_null(settings)) return limits;
+    const Object& given = fields(settings);
+    for (const auto& [key, _] : given)
+        if (key != "version" && key != "maxGraphExpansions" && key != "maxGuideMaterializations")
+            throw std::invalid_argument("Unsupported discoverySettings field");
+    const auto integer_or = [&given](const char* key, std::int64_t fallback) -> std::optional<std::int64_t> {
+        const Value* value = get(given, key);
+        if (!value) return fallback;
+        const auto* n = std::get_if<std::int64_t>(&value->data);
+        return n ? std::optional<std::int64_t>(*n) : std::nullopt;
+    };
+    if (integer_or("version", 1) != 1) throw std::invalid_argument("Unsupported discoverySettings version");
+    limits.max_graph_expansions = integer_or("maxGraphExpansions", limits.max_graph_expansions).value_or(0);
+    limits.max_guide_materializations =
+        integer_or("maxGuideMaterializations", limits.max_guide_materializations).value_or(0);
+    if (limits.max_graph_expansions < 1 || limits.max_guide_materializations < 1)
+        throw std::invalid_argument("Discovery work limits must be positive integers");
     return limits;
 }
 
-std::int64_t max_index(const Array& frames) {
+std::int64_t max_index(const std::vector<std::shared_ptr<Frame>>& frames) {
     std::int64_t out = -1;
-    for (const Value& f : frames) out = std::max(out, as_int(at(fields(f), "index")));
+    for (const std::shared_ptr<Frame>& f : frames) out = std::max(out, f->index);
     return out;
 }
 
 // One between-search save of the event state: a full save with no repair.
-void save_state(Run& run, const Object& state) {
-    const Value& dfs = at(state, "dfs");
-    if (is_null(dfs)) throw std::logic_error("a between-search save follows a search");
-    SearchSaver saver(run.options.store, run.options.metadata, object(with(state, "dfs", kNull)), run.windows);
-    saver.save(dfs, RepairTargets{});
-    run.windows = saver.windows();
+void save_state(Run& run, const EventSearchState& state) {
+    if (!state.dfs) throw std::logic_error("a between-search save follows a search");
+    const auto saver = run.options.make_saver(encode_event_search_snapshot(state), run.windows);
+    saver->save(*encode_search_snapshot(*state.dfs, RepairTargets{}));
+    run.windows = saver->windows();
+}
+
+// The event search's report: the last session's part, when a session ran, and the search's totals.
+Value event_report(const EventSearchResult& search, const Settings& settings) {
+    const EventSearchState& state = search.state;
+    const EventTotals& totals = search.totals;
+    const DfsState* dfs = state.dfs ? &*state.dfs : nullptr;
+    Object report = search.last ? session_report(state, *search.last, totals, settings) : Object{};
+    const NumericalStatus status = state.best ? NumericalStatus::feasible
+                                   : totals.ending.termination == Termination::cancelled ? NumericalStatus::cancelled
+                                                                                         : NumericalStatus::unknown;
+    put(report, "status", codec::encode(status));
+    put(report, "termination", codec::encode(totals.ending.termination));
+    if (totals.ending.message) put(report, "message", text(*totals.ending.message));
+    put(report, "best", codec::encode(state.best));
+    put(report, "searchState", codec::encode(state));
+    put(report, "task", codec::encode(state.task));
+    WorkCounts work;
+    for (const char* k : kNumericalCounts) work[k] = 0;
+    for (const auto& [name, n] : totals.numerical.items) work[name] = n;
+    work["solverCalls"] = totals.calls;
+    work["maxSolverCalls"] = settings.max_solver_calls;
+    put(report, "work", codec::encode(work));
+    put(report, "expandedPrefixes", integer_value(totals.expanded));
+    put(report, "elapsedSeconds", real(search.elapsed_seconds));
+    put(report, "compiler", codec::encode(search.compiler));
+    const char* backend = dfs ? "anchor_goals_v1" : "event_goals_v1";
+    put(report, "backend", text(backend));
+    put(report, "routeAttempts", codec::encode(totals.allocations));
+    std::int64_t work_units = 0;
+    if (dfs)
+        for (const auto& [_, owners] : dfs->goal_owners.items) work_units += static_cast<std::int64_t>(owners.size());
+    put(report, "routeWorkUnits", integer_value(work_units));
+    put(report, "coverageProven", boolean(false));
+    put(report, "objectiveOptimalityProven", boolean(false));
+    put(report, "minimumTicksProven", boolean(false));
+    put(report, "resume", object({{"exact", boolean(search.resumed)}, {"session", integer_value(state.sessions)}}));
+    if (dfs) {
+        std::int64_t restorations = 0;
+        for (const MinimumRunExclusion& r : dfs->minimum_run_exclusions) restorations += r.restored.value_or(false);
+        std::int64_t unresolved = 0;
+        for (const auto* group : {&dfs->frames, &dfs->stack, &dfs->suspended, &dfs->goal_queue})
+            for (const std::shared_ptr<Frame>& frame : *group) {
+                std::vector<const Program*> programs;
+                for (const std::shared_ptr<Record>& r : frame->records) programs.push_back(r->program.get());
+                const Continuation* continuation = frame->generation.continuation();
+                if (continuation && continuation->nodes)
+                    for (const auto& [_, n] : continuation->nodes->items) programs.push_back(&n.program.value());
+                for (const Program* p : programs)
+                    if (p->repair_state) unresolved += static_cast<std::int64_t>(p->repair_state->unresolved.size());
+            }
+        put(report, "anchorSearch",
+            object({{"policy", codec::encode(state.anchor_policy.value())},
+                    {"guidePlan", codec::encode(state.guide_plan.value())},
+                    {"hardLatches", codec::encode(dfs->hard_latches)},
+                    {"latchRevision", integer_value(dfs->latch_revision)},
+                    {"transferTimeBounds", codec::encode(dfs->transfer_time_bounds.value_or(TransferBounds{}))},
+                    {"comparisonWork", dfs->comparison_work ? codec::encode(*dfs->comparison_work) : object({})},
+                    {"comparisonPolicy", integer_value(kComparisonPolicy)},
+                    {"nodes", codec::encode(dfs->node_results)},
+                    {"observations", codec::encode(turns_summary(dfs->observations))},
+                    {"runDeferrals", integer_value(static_cast<std::int64_t>(dfs->minimum_run_exclusions.size()))},
+                    {"runRestorations", integer_value(restorations)},
+                    {"unresolvedBranches", integer_value(unresolved)}}));
+    }
+    put(report, "routeGeneration",
+        object({{"backend", text(backend)},
+                {"events", integer_value(static_cast<std::int64_t>(state.graph.events.size()))},
+                {"expansions", integer_value(totals.used_expansions)},
+                {"materializations", integer_value(totals.used_materializations)},
+                {"coverage", codec::encode(state.domain.coverage)},
+                {"completeEnumeration", boolean(false)}}));
+    return object(std::move(report));
 }
 
 // The event route search over the request's sessions.
-Value search_event_routes(Run& run, const Value& fixture_request, const Value& task_goal, const Value& discovery,
-                          const Value& anchor_search, const Settings& settings, const Value& initial_jump_inputs,
-                          const Value& checkpoint_identity) {
+EventSearchResult search_event_routes(Run& run, const SearchTask& input, const Settings& settings,
+                          const std::optional<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now(), deadline = started + settings.seconds;
-    const Object limits = discovery_settings(discovery);
-    Value request_value = fixture_request;  // a resumed run's is the saved effectiveRequest
-    Value scene = prepare_scene(request_value);
-    const Value task = goal_spec(scene, task_goal);
-    if (as_text(at(fields(task), "kind")) != "landing")
-        throw std::invalid_argument("Anchor search requires a finite physical landing task");
-    const Value anchor_policy =
-        anchor_settings(is_null(anchor_search) || !is_truthy(anchor_search) ? object({}) : anchor_search, scene);
-    Object cfg = fields(movement_settings(scene));
-    Array types;
-    for (const Value& t : items(at(cfg, "types")))
-        if (as_text(t) == "normal" || as_text(t) == "ceiling" || as_text(t) == "stepping") types.push_back(t);
-    put(cfg, "types", array(std::move(types)));
-    const Value cfg_value = object(cfg);
-    scene = object(with(fields(scene), "movementSearch", cfg_value));
-    Object domain_settings = cfg;
-    for (const char* key : {"maxPrefixes", "maxQueuedPrefixes", "maxChoicesPerType", "expansionsPerProposal"})
-        erase(domain_settings, key);
+    const DiscoveryLimits& limits = settings.discovery;
+    Scene scene = input.scene;
+    const GoalSpec& task = input.goal;
+    const AnchorPolicy& anchor_policy = settings.anchor_policy;
+    const MovementSettings cfg = event_movement_settings(scene);
+    // The resolved settings replace the declared ones, so every later reader sees them whole.
+    const MovementSearch resolved = movement_search(cfg);
+    scene.movement_search = resolved;
     const std::string context = digest(object({{"policy", integer_value(5)},
                                                {"comparisonPolicy", integer_value(kComparisonPolicy)},
                                                {"anchorPolicy", semantic_settings(anchor_policy)},
                                                {"constraintPolicy", integer_value(16)},
                                                {"numericalPolicy", integer_value(1)},
-                                               {"scene", without_key(scene, "movementSearch")},
-                                               {"task", task},
+                                               {"scene", scene_without_search(scene)},
+                                               {"task", codec::encode(task)},
                                                {"roots", kNull},
-                                               {"filter", checkpoint_identity},
+                                               {"filter", codec::encode(checkpoint_identity)},
                                                {"minimumRuns", boolean(settings.minimum_run_pruning)},
-                                               {"domain", object(std::move(domain_settings))},
-                                               {"postAlarm", text(settings.post_alarm)}}));
-    const Value& saved = run.options.resume_state;
-    if (!is_null(saved)) {
-        const Object& s = fields(saved);
-        if (!json_equal(get_or_null(s, "schema"), integer_value(2)) ||
-            !json_equal(get_or_null(s, "kind"), text("event_route_search")) ||
-            !json_equal(get_or_null(s, "context"), text(context)))
+                                               {"domain", codec::encode(cfg.domain)},
+                                               {"postAlarm", codec::encode(settings.post_alarm)}}));
+    std::optional<EventSearchState> saved;
+    if (run.options.load_resume_state) saved = run.options.load_resume_state();
+    if (saved) {
+        if (saved->schema != 3 || saved->context != context)
             throw std::invalid_argument(
                 "Incompatible automatic event continuation; cell-walk/schema6 states require their source-era runner");
     }
-    Value data;
-    Object state;
-    if (!is_null(saved)) {
-        state = fields(saved);
-        data = at(state, "domain");
-        check_route_domain(data);
-        request_value = at(state, "effectiveRequest");
-        scene = object(with(fields(prepare_scene(request_value)), "movementSearch", cfg_value));
+    EventSearchState state;
+    if (saved) {
+        check_route_domain(saved->domain);
+        state = std::move(*saved);
+        scene = state.task.scene;
+        scene.movement_search = resolved;
     } else {
-        data = build_route_domain(scene, task, deadline - seconds_now(), 20000, kMovementTypes);
-        state = Object{{"schema", integer_value(2)},
-                       {"kind", text("event_route_search")},
-                       {"context", text(context)},
-                       {"domain", data},
-                       {"graph", build_event_graph(data)},
-                       {"dfs", kNull},
-                       {"initialRoots", kNull},
-                       {"effectiveRequest", request_value},
-                       {"best", kNull},
-                       {"sessions", integer_value(0)},
-                       {"allocations", array({})}};
+        state.context = context;
+        state.domain =
+            build_route_domain(scene, std::optional<GoalSpec>{task}, deadline - seconds_now(), 20000, kMovementTypes);
+        state.graph = build_event_graph(state.domain);
+        state.task = input;
     }
-    put(state, "sessions", integer_value(as_int(at(state, "sessions")) + 1));
-    if (!is_null(saved)) {
-        const Value& dfs = at(state, "dfs");
-        const Value& dfs_best = is_null(dfs) ? kNull : get_or_null(fields(dfs), "best");
-        const Value saved_best = is_truthy(dfs_best) ? dfs_best : get_or_null(state, "best");
-        if (is_truthy(saved_best)) {
-            if (!is_truthy(at(fields(replay_witness(scene, saved_best, run.counted)), "passed")))
+    ++state.sessions;
+    if (saved) {
+        const std::optional<Incumbent> saved_best =
+            state.dfs && state.dfs->best ? state.dfs->best : state.best;
+        if (saved_best) {
+            if (!replay_witness(scene, saved_best->witness, run.counted).passed)
                 throw std::invalid_argument("Saved automatic incumbent no longer passes independent replay");
-            put(state, "best", saved_best);
+            state.best = saved_best;
         }
     }
-    Value motion = get_or_null(state, "motion");
-    if (is_null(motion)) {
-        motion = motion_bound(scene, run.counted,
-                              std::max(.001, std::min(settings.candidate_seconds, deadline - seconds_now())));
-        put(state, "motion", motion);
-    }
+    if (!state.motion)
+        state.motion = motion_bound(scene, run.counted,
+                                    std::max(.001, std::min(settings.candidate_seconds, deadline - seconds_now())));
+    const RouteDomain& data = state.domain;
     // The anchor adapter's guide plan, with its encounter groups over the domain's scene.
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups
-    Object guide_plan = fields(build_guides(data, anchor_policy));
+    GuidePlan guide_plan = build_guides(data, anchor_policy);
     {
-        const Value& domain_scene = at(fields(data), "scene");
+        const Scene& domain_scene = data.scene;
         InteractionGate tables(domain_scene);  // its face tables only
-        std::vector<std::string> names;
-        for (const Value& n : items(at(guide_plan, "anchors"))) names.push_back(as_text(n));
-        put(guide_plan, "groups", encounter_groups(domain_scene, names, tables, AnchorScene(domain_scene)));
+        guide_plan.groups = encounter_groups(domain_scene, guide_plan.anchors, tables, AnchorScene(domain_scene));
     }
-    const Value guide_plan_value = object(std::move(guide_plan));
-    put(state, "anchorPolicy", anchor_policy);
-    put(state, "guidePlan", guide_plan_value);
+    state.anchor_policy = anchor_policy;
+    state.guide_plan = guide_plan;
 
     Session s;
     s.scene = scene;
-    s.motion = motion;
+    s.motion = *state.motion;
     s.data = data;
-    s.graph = at(state, "graph");
+    s.graph = state.graph;
     s.anchor_policy = anchor_policy;
-    s.guide_plan = guide_plan_value;
+    s.guide_plan = std::move(guide_plan);
     s.checkpoint_identity = checkpoint_identity;
-    s.initial_jump_inputs = initial_jump_inputs;
-    s.request = fields(request_value);
-    for (const char* key : {"maxJumps", "maxTotalRunTicks", "maxRunTicksPerJump"})
-        if (const Value* cap = get(s.request, key)) s.caps.emplace_back(key, *cap);
-    s.caps.emplace_back("initialJumpInputs", initial_jump_inputs);
+    s.caps = state.task.caps;
     s.deadline = deadline;
     s.started = started;
     s.candidate_seconds = settings.candidate_seconds;
     s.score_seconds = settings.seconds;
     s.batch_size = settings.max_candidates;
     s.minimum_run_pruning = settings.minimum_run_pruning;
-    s.numerical_backend = settings.post_alarm == "ipopt" ? "relaxed" : "relaxed_pipeline";
+    s.numerical_backend =
+        settings.post_alarm == PostAlarm::ipopt ? NumericalBackend::relaxed : NumericalBackend::relaxed_pipeline;
 
-    const bool progress = run.options.save_progress && run.options.store;
-    const std::int64_t max_prefixes = as_int(at(cfg, "maxPrefixes"));
-    std::int64_t calls = 0, expanded = 0, used_expansions = 0, used_materializations = 0;
-    Array allocations;
-    std::vector<std::pair<std::string, std::int64_t>> numerical;
-    std::string termination = "exhausted";
-    Value last;
-    while (seconds_now() < deadline && calls < settings.max_solver_calls && expanded < max_prefixes) {
+    const bool progress = run.options.save_progress && run.options.make_saver;
+    const std::int64_t max_prefixes = cfg.max_prefixes;
+    EventTotals totals;
+    std::optional<SessionSummary> last;
+    while (seconds_now() < deadline && totals.calls < settings.max_solver_calls && totals.expanded < max_prefixes) {
         if (run.cancelled()) {
-            termination = "cancelled";
+            totals.ending = {Termination::cancelled, std::nullopt};
             break;
         }
-        auto work = std::make_shared<SearchWork>(settings.max_solver_calls - calls, deadline);
-        const Value dfs_before = at(state, "dfs");
-        const std::int64_t before_depth = is_null(dfs_before) ? -1 : max_index(items(at(fields(dfs_before), "stack")));
-        const std::int64_t before_frames = is_null(dfs_before) ? 0 : as_int(at(fields(dfs_before), "nextFrame"));
-        s.cfg = object(with(cfg, "maxPrefixes", integer_value(max_prefixes - expanded)));
-        last = search_goals(run, s, work, dfs_before, object(with(state, "dfs", kNull)));
-        if (run.saver) run.windows = run.saver->windows();  // SearchCheckpoint.sync()
-        const Object& l = fields(last);
-        put(state, "dfs", at(l, "searchState"));
-        put(state, "best", at(l, "best"));
-        const Object& dfs = fields(at(state, "dfs"));
-        const Object& discovery_work = fields(at(dfs, "discoveryWork"));
-        used_expansions += as_int(at(discovery_work, "expansions"));
-        used_materializations += as_int(at(discovery_work, "materializations"));
-        const Object& session_work = fields(at(l, "work"));
-        const Value* session_calls = get(session_work, "solverCalls");
-        const std::int64_t made = session_calls ? as_int(*session_calls) : 0;
-        calls += made;
-        const std::int64_t session_expanded = as_int(at(l, "expandedPrefixes"));
-        expanded += session_expanded;
-        for (const auto& [name, n] : session_work) {
+        auto work = std::make_shared<SearchWork>(settings.max_solver_calls - totals.calls, deadline);
+        const std::int64_t before_depth = state.dfs ? max_index(state.dfs->stack) : -1;
+        const std::int64_t before_frames = state.dfs ? state.dfs->next_frame : 0;
+        s.cfg = cfg;
+        s.cfg.max_prefixes = max_prefixes - totals.expanded;
+        const EventSearchSnapshot outer_state = encode_event_search_snapshot(state);
+        GoalSearch session = search_goals(run, s, work, state.dfs, outer_state);
+        if (run.saver) run.windows = run.saver->windows();  // the saver's stored windows carry over
+        state.dfs = std::move(session.state);
+        last = std::move(session.summary);
+        state.best = state.dfs->best;
+        const DiscoveryWork& discovery_work = state.dfs->discovery_work.value();
+        totals.used_expansions += discovery_work.expansions;
+        totals.used_materializations += discovery_work.materializations;
+        const WorkSummary session_work = work->summary();
+        const std::int64_t* session_calls = session_work.counts.find("solverCalls");
+        const std::int64_t made = session_calls ? *session_calls : 0;
+        totals.calls += made;
+        totals.expanded += last->expanded;
+        for (const auto& [name, n] : session_work.counts.items) {
             bool counted = name.rfind("relaxedFallback:", 0) == 0;
             for (const char* k : kNumericalCounts) counted = counted || name == k;
-            if (!counted) continue;
-            const std::string& key = name;
-            auto found = std::find_if(numerical.begin(), numerical.end(), [&](const auto& e) { return e.first == key; });
-            if (found == numerical.end()) numerical.emplace_back(name, as_int(n));
-            else found->second += as_int(n);
+            if (counted) totals.numerical[name] += n;
         }
-        const std::int64_t after_depth = max_index(items(at(dfs, "stack")));
-        const Value allocation = object({{"calls", integer_value(made)},
-                                         {"expanded", integer_value(session_expanded)},
-                                         {"termination", at(l, "termination")},
-                                         {"beforeDepth", integer_value(before_depth)},
-                                         {"afterDepth", integer_value(after_depth)},
-                                         {"advanced", boolean(after_depth > before_depth)}});
-        allocations.push_back(allocation);
-        Array recorded = items(at(state, "allocations"));
-        recorded.push_back(allocation);
-        put(state, "allocations", array(std::move(recorded)));
+        const std::int64_t after_depth = max_index(state.dfs->stack);
+        const RouteAllocation allocation{made, last->expanded, last->ending.termination,
+                                         before_depth, after_depth, after_depth > before_depth};
+        totals.allocations.push_back(allocation);
+        state.allocations.push_back(allocation);
         if (progress) save_state(run, state);
-        termination = as_text(at(l, "termination"));
-        if (termination == "error" || termination == "cancelled") break;
-        const Object& now_dfs = fields(at(state, "dfs"));
-        const bool active = !items(at(now_dfs, "stack")).empty() || !items(at(now_dfs, "goalQueue")).empty();
+        totals.ending = last->ending;
+        const Termination ended = totals.ending.termination;
+        if (ended == Termination::error || ended == Termination::cancelled) break;
+        const DfsState& dfs = *state.dfs;
+        const bool active = !dfs.stack.empty() || !dfs.goal_queue.empty();
         bool open = false;
-        for (const auto& [_, d] : fields(at(now_dfs, "discovery"))) open = open || !is_truthy(at(fields(d), "exhausted"));
-        const bool discoverable = open && used_expansions < as_int(at(limits, "maxGraphExpansions")) &&
-                                  used_materializations < as_int(at(limits, "maxGuideMaterializations"));
+        for (const auto& [_, d] : dfs.discovery.items) open = open || !d.exhausted;
+        const bool discoverable = open && totals.used_expansions < limits.max_graph_expansions &&
+                                  totals.used_materializations < limits.max_guide_materializations;
         if (!active && !discoverable) break;
-        if (!made && !session_expanded && as_int(at(now_dfs, "nextFrame")) == before_frames && !active) break;
+        if (!made && !last->expanded && dfs.next_frame == before_frames && !active) break;
     }
-    if (seconds_now() >= deadline) termination = "deadline";
-    else if (calls >= settings.max_solver_calls) termination = "numerical_call_limit";
-    else if (expanded >= max_prefixes) termination = "prefix_limit";
-    Object report = is_null(last) ? Object{} : fields(last);
-    const Value& best = at(state, "best");
-    put(report, "status", text(!is_null(best) ? "feasible" : termination == "cancelled" ? "cancelled" : "unknown"));
-    put(report, "termination", text(termination));
-    put(report, "best", best);
-    put(report, "searchState", object(state));
-    put(report, "effectiveRequest", request_value);
-    put(report, "taskGoal", task);
-    Object work;
-    for (const char* k : kNumericalCounts) work.emplace_back(k, integer_value(0));
-    for (const auto& [name, n] : numerical) put(work, name, integer_value(n));
-    put(work, "solverCalls", integer_value(calls));
-    put(work, "maxSolverCalls", integer_value(settings.max_solver_calls));
-    put(report, "work", object(std::move(work)));
-    put(report, "expandedPrefixes", integer_value(expanded));
-    put(report, "elapsedSeconds", real(seconds_now() - started));
-    put(report, "compiler", run.counted.summary());
-    put(report, "backend", text("event_goals_v1"));
-    const Object& domain = fields(data);
-    Object route_generation{{"backend", text("event_goals_v1")},
-                            {"events", integer_value(static_cast<std::int64_t>(items(at(fields(s.graph), "events")).size()))},
-                            {"expansions", integer_value(used_expansions)},
-                            {"materializations", integer_value(used_materializations)},
-                            {"coverage", at(domain, "coverage")},
-                            {"completeEnumeration", boolean(false)}};
-    put(report, "routeAttempts", array(allocations));
-    const Value& dfs_value = at(state, "dfs");
-    std::int64_t work_units = 0;
-    if (!is_null(dfs_value))
-        for (const auto& [_, owners] : fields(at(fields(dfs_value), "goalOwners")))
-            work_units += static_cast<std::int64_t>(items(owners).size());
-    put(report, "routeWorkUnits", integer_value(work_units));
-    put(report, "coverageProven", boolean(false));
-    put(report, "objectiveOptimalityProven", boolean(false));
-    put(report, "minimumTicksProven", boolean(false));
-    put(report, "resume", object({{"exact", boolean(!is_null(saved))}, {"session", at(state, "sessions")}}));
-    if (!is_null(dfs_value)) {
-        const Object& dfs = fields(dfs_value);
-        std::int64_t restorations = 0;
-        for (const Value& r : items(at(dfs, "minimumRunExclusions")))
-            restorations += is_truthy(get_or_null(fields(r), "restored"));
-        std::int64_t unresolved = 0;
-        for (const char* group : {"frames", "stack", "suspended", "goalQueue"}) {
-            const Value* frames = get(dfs, group);
-            if (!frames) continue;
-            for (const Value& frame : items(*frames)) {
-                const Object& fr = fields(frame);
-                std::vector<const Value*> programs;
-                for (const Value& r : items(at(fr, "records"))) programs.push_back(&at(fields(r), "program"));
-                const Value* continuation = get(fields(at(fr, "generation")), "continuation");
-                if (continuation)
-                    if (const Value* nodes = get(fields(*continuation), "nodes"))
-                        for (const auto& [_, n] : fields(*nodes)) programs.push_back(&at(fields(n), "program"));
-                for (const Value* p : programs) {
-                    const Value& repair = get_or_null(fields(*p), "repairState");
-                    if (!is_truthy(repair)) continue;
-                    if (const Value* u = get(fields(repair), "unresolved"))
-                        unresolved += static_cast<std::int64_t>(items(*u).size());
-                }
-            }
-        }
-        const Value* bounds = get(dfs, "transferTimeBounds");
-        const Value* comparison = get(dfs, "comparisonWork");
-        put(report, "anchorSearch",
-            object({{"policy", anchor_policy},
-                    {"guidePlan", guide_plan_value},
-                    {"hardLatches", at(dfs, "hardLatches")},
-                    {"latchRevision", at(dfs, "latchRevision")},
-                    {"transferTimeBounds", bounds ? *bounds : object({})},
-                    {"comparisonWork", comparison ? *comparison : object({})},
-                    {"comparisonPolicy", integer_value(kComparisonPolicy)},
-                    {"nodes", at(dfs, "nodeResults")},
-                    {"observations", turns_summary(at(dfs, "observations"))},
-                    {"runDeferrals", integer_value(static_cast<std::int64_t>(items(at(dfs, "minimumRunExclusions")).size()))},
-                    {"runRestorations", integer_value(restorations)},
-                    {"unresolvedBranches", integer_value(unresolved)}}));
-        put(report, "backend", text("anchor_goals_v1"));
-        put(route_generation, "backend", text("anchor_goals_v1"));
-    }
-    put(report, "routeGeneration", object(std::move(route_generation)));
+    if (seconds_now() >= deadline) totals.ending = {Termination::deadline, std::nullopt};
+    else if (totals.calls >= settings.max_solver_calls)
+        totals.ending = {Termination::numerical_call_limit, std::nullopt};
+    else if (totals.expanded >= max_prefixes) totals.ending = {Termination::prefix_limit, std::nullopt};
+    totals.event_audits = s.event_audits;
+    totals.required_event_rejections = s.required_event_rejections;
+    const double elapsed = seconds_now() - started;
+    const CompilerSummary compiler = run.counted.summary();
     if (progress) save_state(run, state);
-    return object(std::move(report));
+    return {std::move(state), std::move(last), std::move(totals), compiler, elapsed, saved.has_value()};
 }
 
 Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
@@ -1201,9 +950,9 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
     if (options.max_solver_calls) put(given, "max_solver_calls", integer_value(*options.max_solver_calls));
     for (const auto& [key, value] : given) {
         if (key == "seconds") {
-            out.seconds = number(value, key).value;
+            out.seconds = number(value, key);
         } else if (key == "candidate_seconds") {
-            out.candidate_seconds = number(value, key).value;
+            out.candidate_seconds = number(value, key);
         } else if (key == "max_solver_calls") {
             out.max_solver_calls = integer(value, key, 1, 100000);
         } else if (key == "max_candidates") {
@@ -1213,9 +962,7 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
             if (!flag) throw std::invalid_argument("minimum_run_pruning must be boolean");
             out.minimum_run_pruning = *flag;
         } else if (key == "post_alarm") {
-            out.post_alarm = as_text(value);
-            if (out.post_alarm != "ipopt" && out.post_alarm != "pipeline")
-                throw std::invalid_argument("post_alarm must be ipopt or pipeline");
+            out.post_alarm = codec::from_value<PostAlarm>(value, "post_alarm");
         } else if (key == "work_only") {
             const auto* flag = std::get_if<bool>(&value.data);
             if (!flag) throw std::invalid_argument("work_only must be boolean");
@@ -1232,52 +979,87 @@ Settings task_settings(const Value& fixture, const SolveCaseOptions& options) {
 
 }  // namespace
 
-// The checkpoint route search for a run with an initial-jump domain.
-Value find_checkpoint_route(Run& run, const Value& request_value, const Value& fixture, const Settings& settings,
-                            const Value& initial_jump_inputs, const Value& checkpoint_identity) {
-    const double started = seconds_now();
+SearchTask prepare_search_task(const Value& fixture_value) {
+    const Object& fixture = fields(fixture_value);
+    const Value& request_value = at(fixture, "request");
     const Object& request = fields(request_value);
+    Scene scene = prepare_scene(request_value);
     if (const Value* hits = get(request, "maxWallHits"); hits && is_truthy(*hits))
         throw std::invalid_argument("Intentional wall-hit experiments are excluded");
-    const Value scene = prepare_scene(object(with(request, "maxWallHits", integer_value(0))));
-    const Object& s = fields(scene);
-    if (as_text(at(s, "sceneModel")) != "collision_boxes" || is_truthy(get_or_null(s, "climbableCells")) ||
-        is_truthy(get_or_null(s, "maxWallHits")))
+    if (scene.scene_model != SceneModel::collision_boxes || (scene.climbable_cells && !scene.climbable_cells->empty()))
         throw std::invalid_argument("Checkpoint search requires non-ladder collision geometry with maxWallHits=0");
-    if (const Value* search = get(request, "movementSearch"))
-        if (const Value* types = get(fields(*search), "types"))
-            for (const Value& t : items(*types))
-                if (as_text(t) != "normal" && as_text(t) != "ceiling" && as_text(t) != "stepping")
-                    throw std::invalid_argument("Select only normal, ceiling and stepping movement types");
+    if (scene.movement_search && scene.movement_search->types)
+        for (MovementType t : *scene.movement_search->types)
+            if (t != MovementType::normal && t != MovementType::ceiling && t != MovementType::stepping)
+                throw std::invalid_argument("Select only normal, ceiling and stepping movement types");
+    GoalSpec goal = goal_spec(scene, get_or_null(fixture, "terminalGoal"));
+    SearchCaps caps = search_caps(request);
+    if (const Value* given = get(fixture, "initialJumpInputs"); given && !is_null(*given)) {
+        const std::int64_t max_inputs = movement_settings(scene).domain.max_inputs;
+        std::vector<std::int64_t>& sorted = caps.initial_jump_inputs.emplace();
+        for (const Value& t : items(*given)) {
+            const auto* n = std::get_if<std::int64_t>(&t.data);
+            if (!n || *n < 0 || *n >= max_inputs)
+                throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
+            if (std::find(sorted.begin(), sorted.end(), *n) == sorted.end()) sorted.push_back(*n);
+        }
+        if (sorted.empty()) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
+        std::sort(sorted.begin(), sorted.end());
+    }
+    return {std::move(scene), std::move(goal), std::move(caps)};
+}
+
+Settings prepare_search_settings(const Value& fixture_value, const SolveCaseOptions& options, const SearchTask& task) {
+    Settings out = task_settings(fixture_value, options);
+    const Object& fixture = fields(fixture_value);
+    out.discovery = discovery_settings(get_or_null(fixture, "discoverySettings"));
+    const Value& anchors = get_or_null(fixture, "anchorSearch");
+    out.anchor_policy = anchor_settings(is_truthy(anchors) ? anchors : object({}), task.scene);
+    return out;
+}
+
+Value to_value(const CaseSearchResult& result, const Settings& settings) {
+    if (const auto* search = std::get_if<EventSearchResult>(&result)) return event_report(*search, settings);
+    const auto& stopped = std::get<InterruptedSearchResult>(result);
+    const bool cancelled = stopped.ending.termination == Termination::cancelled;
+    Object report{{"status", codec::encode(cancelled ? NumericalStatus::cancelled : NumericalStatus::unknown)},
+                  {"termination", codec::encode(stopped.ending.termination)},
+                  {"best", kNull},
+                  {"windows", array({})},
+                  {"finalAttempts", array({})},
+                  {"routeGeneration", kNull},
+                  {"expandedPrefixes", integer_value(0)},
+                  {"movementGeneration", array({})},
+                  {"work", codec::encode(stopped.work)},
+                  {"compiler", codec::encode(stopped.compiler)},
+                  {"elapsedSeconds", real(stopped.elapsed_seconds)},
+                  {"threshold", real(0.)},
+                  {"objectiveOptimalityProven", boolean(false)},
+                  {"minimumTicksProven", boolean(false)}};
+    if (stopped.ending.message) put(report, "message", text(*stopped.ending.message));
+    return object(std::move(report));
+}
+
+// The checkpoint route search for a run with an initial-jump domain.
+CaseSearchResult find_checkpoint_route(Run& run, const SearchTask& task, const Settings& settings,
+                            const std::optional<CheckpointIdentity>& checkpoint_identity) {
+    const double started = seconds_now();
     SearchWork work(settings.max_solver_calls, started + settings.seconds);
-    const auto unfinished = [&](const std::string& reason) {
-        return object({{"status", text(reason == "cancelled" ? "cancelled" : "unknown")},
-                       {"termination", text(reason)},
-                       {"best", kNull},
-                       {"windows", array({})},
-                       {"finalAttempts", array({})},
-                       {"routeGeneration", kNull},
-                       {"expandedPrefixes", integer_value(0)},
-                       {"movementGeneration", array({})},
-                       {"work", work.summary()},
-                       {"compiler", Compiler(true).summary()},
-                       {"elapsedSeconds", real(seconds_now() - started)},
-                       {"threshold", real(0.)},
-                       {"objectiveOptimalityProven", boolean(false)},
-                       {"minimumTicksProven", boolean(false)}});
+    const auto unfinished = [&](Ending ending) {
+        return InterruptedSearchResult{std::move(ending), work.summary(), Compiler(true).summary(),
+                                       seconds_now() - started};
     };
-    if (run.cancelled()) return unfinished("cancelled");
-    const Object& f = fields(fixture);
+    if (run.cancelled()) return unfinished({Termination::cancelled, std::nullopt});
     const WorkOnlyMode mode(settings.work_only);
     try {
-        return search_event_routes(run, request_value, get_or_null(f, "terminalGoal"), get_or_null(f, "discoverySettings"),
-                                   get_or_null(f, "anchorSearch"), settings, initial_jump_inputs, checkpoint_identity);
+        return search_event_routes(run, task, settings, checkpoint_identity);
     } catch (const Timeout& error) {
-        return unfinished(error.what());
+        return unfinished({error.termination, error.message});
     }
 }
 
-Value transfer_bounds(const Value& scene, const Value& guides, const Value& motion, const Value& saved) {
+TransferBounds transfer_bounds(const Scene& scene, const GuidePlan& guides, const MotionBound& motion,
+                               const TransferBounds& saved) {
     Compiler compiler(true);
     GateCache cache;
     Gate gate(std::make_shared<InteractionGate>(scene), cache, compiler, 1);
@@ -1286,153 +1068,100 @@ Value transfer_bounds(const Value& scene, const Value& guides, const Value& moti
 
 namespace {
 
+// Whether two point sequences hold the same values.
+bool same_points(const std::vector<std::array<double, 2>>& a, const std::vector<std::array<double, 2>>& b) {
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](const auto& p, const auto& q) {
+        return p[0] == q[0] && p[1] == q[1];
+    });
+}
+
 // The best candidate's witness replayed on the scene.
-Value replay_witness(const Value& scene_value, const Value& best_value, Compiler& compiler) {
+WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler& compiler) {
     const SolveHooks hooks = compiler.hooks();
-    const Object &scene = fields(scene_value), &best = fields(best_value);
-    const Value route_value = prepare_route(at(best, "route"));
-    const Object& route = fields(route_value);
-    if (!json_equal(at(route, "initial"), at(scene, "initial")))
+    const Route& route = best.route.value();
+    if (!same_initial(route.initial, scene.initial))
         throw std::invalid_argument("Replay changed the original initial state");
-    Object plan = fields(schedule(route_value, {0}));
-    const Value vertical_value = validate_vertical_schedule(route_value, at(best, "profiles"), object(plan));
-    const Object& vertical = fields(vertical_value);
-    if (!is_truthy(at(vertical, "feasible")))
-        return object({{"passed", boolean(false)}, {"reason", text("vertical_replay")}});
-    put(plan, "vertical", at(vertical, "vertical"));
-    const Value plan_value = object(plan);
+    Plan scheduled = schedule(route, {0});
+    const VerticalCheck check = validate_vertical_schedule(route, best.profiles.value(), scheduled);
+    WitnessReplay out;
+    if (!check.feasible) {
+        out.reason = WitnessReplayReason::vertical_replay;
+        return out;
+    }
+    scheduled.vertical = check.vertical;
     // A work-only run replays without the compile and scene-check budgets, as it solves without them.
     const double seconds = work_only() ? INFINITY : 5;
-    Object request = fields(compiler.compile(route_value, plan_value, seconds));
-    const Object& initial = fields(at(scene, "initial"));
-    const Value* objective = get(route, "guideObjective");
-    const Value* threshold = get(route, "physicsThreshold");
-    const Object& candidate_in = fields(at(best, "candidate"));
-    put(request, "version", integer_value(1));
-    put(request, "ticks", at(plan, "ticks"));
-    put(request, "position", every_other(at(initial, "position")));
-    put(request, "velocity", every_other(at(initial, "velocity")));
-    put(request, "yaw", at(candidate_in, "yaw"));
-    put(request, "threshold", threshold ? *threshold : real(.005));
-    put(request, "walls", at(plan, "walls"));
-    put(request, "contacts", at(plan, "contacts"));
-    put(request, "objective", object(with(fields(objective ? *objective : at(route, "objective")), "tick", at(plan, "ticks"))));
-    const Value problem_value = prepare_problem(object(std::move(request)));
-    const Object& problem = fields(problem_value);
-    const Value& model = get_or_null(candidate_in, "model");
-    Object candidate;
-    if (!is_null(model) && as_text(model) == "relaxed_disk") {
-        // A relaxed search witness replays its own acceleration vectors.
-        candidate = fields(validate_controls(problem_value, at(candidate_in, "controls")));
-        Array raw;
-        const Array &velocity = items(at(candidate, "velocity")), &controls = items(at(candidate, "controls"));
-        for (std::size_t t = 0; t < std::min(velocity.size(), controls.size()); ++t) {
-            const Array &v = items(velocity[t]), &a = items(controls[t]);
-            Array row;
-            for (std::size_t i = 0; i < std::min(v.size(), a.size()); ++i) row.push_back(value(add(num(v[i]), num(a[i]))));
-            raw.push_back(array(std::move(row)));
-        }
-        put(candidate, "rawMovement", array(std::move(raw)));
-    } else {
-        candidate = fields(validate(problem_value, at(problem, "yaw")));
-        const double limit = num(at(problem, "threshold")).value;
-        const Array &velocity = items(at(candidate, "velocity")), &yaw = items(at(problem, "yaw")),
-                    &base = items(at(problem, "base")), &magnitude = items(at(problem, "magnitude"));
-        Array raw;
-        for (std::size_t t = 0; t < yaw.size(); ++t) {
-            const double angle = num(base[t]).value + num(yaw[t]).value * (M_PI / 180.0);
-            const double q[2] = {std::cos(angle), std::sin(angle)};
-            const Array& v = items(velocity[t]);
-            Array row;
-            for (std::size_t i = 0; i < 2; ++i) {
-                const Num kept = std::fabs(num(v[i]).value) >= limit ? num(v[i]) : whole(0);
-                row.push_back(value(add(kept, mul(num(magnitude[t]), flt(q[i])))));
-            }
-            raw.push_back(array(std::move(row)));
-        }
-        put(candidate, "rawMovement", array(std::move(raw)));
-    }
+    const Candidate& witness = best.candidate;
+    Problem problem =
+        plan_problem(route, scheduled, compiler.compile(coefficient_request(route, scheduled), seconds), scene.initial);
+    problem.vertical = check.vertical;
+    problem.yaw = witness.yaw;
+    // A relaxed search witness replays its own acceleration vectors.
+    Candidate replayed = witness.model == CandidateModel::relaxed_disk
+                             ? validate_controls(problem, witness.controls.value())
+                             : validate(problem, problem.yaw);
+    replayed.raw_movement = raw_movement(problem, replayed);
     bool support = true;
-    const Array& blocks = items(at(route, "blocks"));
-    const Array& positions = items(at(candidate, "positions"));
-    for (const Value& check : items(at(plan, "supportChecks"))) {
-        const Array& c = items(check);
-        const Array& at_tick = items(positions.at(static_cast<std::size_t>(as_int(c.at(0)))));
-        support = support && supports(fields(blocks.at(static_cast<std::size_t>(as_int(c.at(1))))),
-                                      num(at_tick.at(0)).value, num(at_tick.at(1)).value, as_text(c.at(2)));
+    for (const auto& [tick, block, kind] : scheduled.support_checks) {
+        const std::array<double, 2>& at_tick = replayed.positions.at(static_cast<std::size_t>(tick));
+        support = supports(route.blocks.at(static_cast<std::size_t>(block)), at_tick[0], at_tick[1], kind);
         if (!support) break;
     }
-    put(candidate, "friction", at(problem, "friction"));
-    const Value checked = check_geometry(at(scene, "collisionScene"), plan, candidate, vertical, hooks, seconds);
-    const bool same = json_equal(at(candidate, "positions"), at(candidate_in, "positions")) &&
-                      json_equal(at(candidate, "velocity"), at(candidate_in, "velocity"));
-    const bool feasible = is_truthy(at(candidate, "feasible"));
-    return object({{"passed", boolean(feasible && support && is_truthy(at(fields(checked), "feasible")) && same)},
-                   {"scalarFeasible", at(candidate, "feasible")},
-                   {"supports", boolean(support)},
-                   {"geometry", checked},
-                   {"exactHorizontalReplay", boolean(same)},
-                   {"ticks", at(plan, "ticks")},
-                   {"threshold", at(problem, "threshold")},
-                   {"objective", at(candidate, "objective")},
-                   {"objectiveHasY", boolean(false)},
-                   {"model", model}});
+    replayed.friction = problem.friction;
+    out.geometry = check_geometry(scene.collision_scene.value(), scheduled, replayed, check, hooks, seconds);
+    const bool same =
+        same_points(replayed.positions, witness.positions) && same_points(replayed.velocity, witness.velocity);
+    out.passed = replayed.feasible && support && out.geometry->feasible && same;
+    out.scalar_feasible = replayed.feasible;
+    out.supports = support;
+    out.exact_horizontal_replay = same;
+    out.ticks = scheduled.ticks;
+    out.threshold = problem.threshold;
+    out.objective = replayed.objective;
+    out.objective_has_y = false;
+    out.model = {witness.model};
+    return out;
 }
 
 }  // namespace
 
-Value replay_witness(const Value& scene_value, const Value& best_value) {
+WitnessReplay replay_witness(const Scene& scene, const RouteBest& best) {
     Compiler compiler(false);
-    return replay_witness(scene_value, best_value, compiler);
+    return replay_witness(scene, best, compiler);
 }
 
 Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const Object& fixture = fields(fixture_value);
     if (get(fixture, "spatialSettings"))
         throw std::invalid_argument("Legacy spatialSettings is not event discovery; use discoverySettings version1");
-    const Value& request = at(fixture, "request");
-    const Value cfg = movement_settings(prepare_scene(request));
-    const std::int64_t max_inputs = as_int(at(fields(cfg), "maxInputs"));
-    // The initial-jump domain from the fixture's initialJumpInputs.
-    Value inputs = get_or_null(fixture, "initialJumpInputs");
-    if (!is_null(inputs)) {
-        std::vector<std::int64_t> sorted;
-        for (const Value& t : items(inputs)) {
-            const auto* n = std::get_if<std::int64_t>(&t.data);
-            if (!n || *n < 0 || *n >= max_inputs) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
-            if (std::find(sorted.begin(), sorted.end(), *n) == sorted.end()) sorted.push_back(*n);
-        }
-        if (sorted.empty()) throw std::invalid_argument("Initial jump inputs must fit the solve horizon");
-        std::sort(sorted.begin(), sorted.end());
-        Array out;
-        for (std::int64_t t : sorted) out.push_back(integer_value(t));
-        inputs = array(std::move(out));
-    }
-    const Value identity = object({{"initialJumpInputs", inputs}, {"searchHorizon", integer_value(max_inputs)}});
-    const Settings settings = task_settings(fixture_value, options);
+    const SearchTask task = prepare_search_task(fixture_value);
+    const std::int64_t max_inputs = movement_settings(task.scene).domain.max_inputs;
+    const CheckpointIdentity identity{{task.caps.initial_jump_inputs}, max_inputs};
+    const Settings settings = prepare_search_settings(fixture_value, options, task);
     if (options.records)
-        options.records->write(is_null(options.resume_state)
+        options.records->write(!options.load_resume_state
                                    ? object({{"event", text("header")}, {"version", integer_value(1)},
                                              {"implementation", text("native")}, {"case", text(digest(fixture_value))},
                                              {"workOnly", boolean(settings.work_only)}})
                                    : object({{"event", text("resume")}}));
     Run run{options};
-    const Value result = find_checkpoint_route(run, request, fixture_value, settings, inputs, identity);
-    Array validation;
-    const Object& r = fields(result);
-    if (!is_null(at(r, "best"))) {
+    const CaseSearchResult result = find_checkpoint_route(run, task, settings, {identity});
+    std::vector<WitnessReplay> validation;
+    const auto* search = std::get_if<EventSearchResult>(&result);
+    if (search && search->state.best) {
         const WorkOnlyMode mode(settings.work_only);  // the run's mode, which its search restored
-        const Value checked = replay_witness(prepare_scene(at(r, "effectiveRequest")), at(r, "best"));
+        const WitnessReplay checked = replay_witness(search->state.task.scene, search->state.best->witness);
         validation.push_back(checked);
-        if (!is_truthy(at(fields(checked), "passed")))
+        if (!checked.passed)
             throw std::runtime_error("Automatic route incumbent failed independent physical replay");
     }
-    const Value validation_value = array(std::move(validation));
-    if (options.store) {
-        SearchSaver saver(options.store, options.metadata, kNull, run.windows);
-        saver.finish(result, validation_value);
+    const Value result_value = to_value(result, settings);
+    const Value validation_value = codec::encode(validation);
+    if (options.make_saver) {
+        const auto saver = options.make_saver(EventSearchSnapshot{}, run.windows);
+        saver->finish(result_value, validation_value);
     }
-    return object({{"result", result}, {"validation", validation_value}});
+    return object({{"result", result_value}, {"validation", validation_value}});
 }
 
 }  // namespace pkc

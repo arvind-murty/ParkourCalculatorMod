@@ -12,7 +12,7 @@
 
 namespace pkc {
 
-// sneak_patterns(ticks, eligible, first_clamped): seeds first, then every subset by size, as a lazy stream.
+// Seeds first, then every subset by size, as a lazy stream.
 class SneakPatterns {
 public:
     SneakPatterns(std::int64_t ticks, std::vector<std::int64_t> eligible, std::optional<std::int64_t> first_clamped)
@@ -43,11 +43,11 @@ public:
 private:
     void start() {
         started_ = true;
-        integer(integer_value(ticks_), "ticks", 1, 200);
-        for (const std::int64_t tick : eligible_) integer(integer_value(tick), "Sneak input", 0, ticks_ - 1);
+        check_range(ticks_, "ticks", 1, 200);
+        for (const std::int64_t tick : eligible_) check_range(tick, "Sneak input", 0, ticks_ - 1);
         if (std::set<std::int64_t>(eligible_.begin(), eligible_.end()).size() != eligible_.size())
             fail("Duplicate Sneak input");
-        if (first_clamped_) integer(integer_value(*first_clamped_), "first clamped input", 0, ticks_ - 1);
+        if (first_clamped_) check_range(*first_clamped_, "first clamped input", 0, ticks_ - 1);
         ordered_ = eligible_;
         std::sort(ordered_.rbegin(), ordered_.rend());
         const bool clamped = first_clamped_ && std::count(ordered_.begin(), ordered_.end(), *first_clamped_);

@@ -22,6 +22,7 @@
 #include "pkc/scene/normalize.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/ladder.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -66,13 +67,13 @@ AirborneCase airborne_case() {
     put(request, "initial", object({{"position", json("[0.6, 1, -0.2]")},
                                     {"velocity", array({real(.1), real(kRestCarry), real(.3)})}}));
     put(request, "climbableCells", array(cells));
-    const Value scene = prepare_scene(object(request));
-    const Value columns = ladder_columns(array(cells));
-    const Value collision = key(scene, "collisionScene");
+    const Scene scene = prepare_scene(object(request));
+    const Value columns = test::ladder_columns(array(cells));
+    const Value collision = to_value(scene.collision_scene.value());
     const Value solids = key(collision, "solids");
     Array walls;
     for (const Value& c : items(columns)) {
-        const Value candidates = climb_walls(c, solids);
+        const Value candidates = test::climb_walls(c, solids);
         walls.push_back(first_where(candidates, [](const Value& w) {
             return as_text(key(w, "axis")) == "X" && as_int(key(w, "direction")) == 1;
         }));
@@ -85,11 +86,11 @@ AirborneCase airborne_case() {
     for (const Leg& leg : {Leg{0, 1, 6, 0, 5}, Leg{1, 11, 25, 10, 24}}) {
         const Value& col = items(columns).at(leg.index);
         const Value& wall = walls.at(leg.index);
-        const Value channels = entry_channels(col, wall);
+        const Value channels = test::entry_channels(col, wall);
         const Value face = first_where(channels, [](const Value& f) {
             return as_text(key(f, "family")) == "side" && as_int(key(f, "direction")) == -1;
         });
-        const Value exits = exit_faces(col, json("[0.7, 2.5]"));
+        const Value exits = test::exit_faces(col, json("[0.7, 2.5]"));
         const Value exit_face = first_where(exits, [](const Value& f) {
             return as_text(key(f, "axis")) == "Z" && as_int(key(f, "direction")) == 1;
         });
@@ -101,8 +102,8 @@ AirborneCase airborne_case() {
     }
     EpisodeOptions options;
     options.max_inputs = 60;
-    const Value program = compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
-    return {scene, array(episodes), program};
+    const Value program = test::compose_ladder_episodes(integer_value(1), integer_value(3), array(episodes), options);
+    return {to_value(scene), array(episodes), program};
 }
 
 Value ceiling(double x0, double y0, double z0, double x1, double y1, double z1) {
@@ -111,12 +112,12 @@ Value ceiling(double x0, double y0, double z0, double x1, double y1, double z1) 
 
 Value pool(const Value& request, const Array& solids, const Array& schedules, std::int64_t max_variants,
            std::int64_t max_events = 3) {
-    return mixed_schedule_pool(request, solids, schedules, max_variants, max_events, ContactStops{});
+    return test::mixed_schedule_pool(request, solids, schedules, max_variants, max_events, ContactStops{});
 }
 
 Value variants(const Array& solids, std::int64_t horizon, std::int64_t max_variants, std::int64_t max_events = 3,
                const Array& existing = {}, const ContactStops& stops = {}) {
-    return contact_variants(solids, horizon, {}, 0, std::nullopt, existing, max_variants, max_events, stops);
+    return test::contact_variants(solids, horizon, {}, 0, std::nullopt, existing, max_variants, max_events, stops);
 }
 
 using test::number;
@@ -137,7 +138,7 @@ bool almost_equal(double a, double b) { return std::abs(a - b) < 0.5e-7; }
 
 TEST(MovementContactTests, CeilingRegeneratesExitTimeInsteadOfRequiringOldExitToWork) {
     const Value request = small_request();
-    const Value generated = generate_ladder_schedules(request);
+    const Value generated = test::generate_ladder_schedules(request);
     const Value baseline = key(generated, "schedules");
     EXPECT_TRUE(std::any_of(items(baseline).begin(), items(baseline).end(),
                             [](const Value& s) { return json_eq(json("2"), key(s, "exitState")); }));
@@ -165,7 +166,7 @@ TEST(MovementContactTests, ContactAssistedEntryIsGeneratedEvenWithoutABaselineSc
     entries.at(0) = with_field(entries.at(0), "firstCandidateState", integer_value(1));
     put(request, "entries", array(entries));
     const Value r = object(request);
-    const Value generated = generate_ladder_schedules(r);
+    const Value generated = test::generate_ladder_schedules(r);
     EXPECT_TRUE(json_eq(json("[]"), key(generated, "schedules")));
     const Value c = ceiling(-1, .95 + kBodyHeight, -1, 2, 3.5, 2);
     const Value mixed = pool(r, {c}, {}, 16);
@@ -186,7 +187,7 @@ TEST(MovementContactTests, RepeatedCeilingClipsDuringClimbingAreGeneratedAsOneSe
     put(request, "exitKinds", json(R"(["side"])"));
     put(request, "exitStates", json("[5]"));
     const Value r = object(request);
-    const Value generated = generate_ladder_schedules(r);
+    const Value generated = test::generate_ladder_schedules(r);
     const Value baseline = key(generated, "schedules");
     const Value c = ceiling(-1, .95 + kBodyHeight, -1, 2, 3.5, 2);
     const Value mixed = pool(r, {c}, items(baseline), 16, 2);
@@ -207,7 +208,7 @@ TEST(MovementContactTests, RepeatedCeilingClipsDuringClimbingAreGeneratedAsOneSe
 
 TEST(MovementContactTests, SmallSharedMaskBudgetCanEmitAValidRegeneratedSchedule) {
     const Value request = with_field(small_request(), "maxMaskWork", integer_value(128));
-    const Value generated = generate_ladder_schedules(request);
+    const Value generated = test::generate_ladder_schedules(request);
     const Value baseline = key(generated, "schedules");
     const Value c = ceiling(-1, .95 + kBodyHeight, -1, 2, 3.5, 2);
     const Value mixed = pool(request, {c}, items(baseline), 8);
@@ -248,12 +249,13 @@ TEST(MovementContactTests, SameConsecutiveAndIndependentContactsPreserveAllAxisT
         const int index = a == "X" ? 0 : a == "Y" ? 1 : 2;
         events.push_back(object({{"leg", integer_value(0)}, {"offset", integer_value(t)}, {"axis", text(a)},
                                  {"plane", integer_value(0)}, {"direction", integer_value(1)}, {"boxes", array({box})},
-                                 {"surface", kNull}, {"regions", array({expanded_face(items(box), index, flt(1e-6))})}}));
+                                 {"surface", kNull},
+                                 {"regions", array({test::face_region(items(box), index, 1e-6)})}}));
     }
     auto has_pair = [&](bool independent) {  // some combination of at most two events has two
-        ContactCombinations combinations(events, 2, 1000, {}, {}, independent);
         bool found = false;
-        while (std::optional<Array> chosen = combinations.next()) found = found || chosen->size() == 2;
+        for (const Array& chosen : test::contact_combinations(events, 2, 1000, {}, independent))
+            found = found || chosen.size() == 2;
         return found;
     };
     EXPECT_FALSE(has_pair(false));
@@ -263,8 +265,8 @@ TEST(MovementContactTests, SameConsecutiveAndIndependentContactsPreserveAllAxisT
 TEST(MovementContactTests, FinalAirSeedPreservesOriginalStateAndNeverInsertsAnotherJump) {
     const AirborneCase airborne = airborne_case();
     const Value events = key(airborne.program, "ladderEvents");
-    const Value start = open_program(items(events).at(0));
-    const Value seed = program_seed(start, 40);
+    const Value start = test::open_program(items(events).at(0));
+    const Value seed = test::program_seed(start, 40);
     const Value trace = key(seed, "trace"), start_trace = key(start, "trace");
     EXPECT_TRUE(json_eq(key(start_trace, "position"), prefix(key(trace, "position"), 7)));
     EXPECT_TRUE(json_eq(key(start_trace, "velocity"), prefix(key(trace, "velocity"), 7)));
@@ -280,9 +282,9 @@ TEST(MovementContactTests, FinalAirSeedPreservesOriginalStateAndNeverInsertsAnot
 
 TEST(MovementContactTests, FinalAirContactRecomputesLandingWithoutMovingEarlierAnchors) {
     const AirborneCase airborne = airborne_case();
-    const Value start = recompose(airborne.program, airborne.episodes, kNull, 48, kNull, kNull);
+    const Value start = test::recompose(airborne.program, airborne.episodes, kNull, 48, kNull, kNull);
     const Value c = ceiling(.1, 3.07 + kBodyHeight, 2, 2, 5.2, 3);
-    const Value finished = finish_programs(start, integer_value(3), {c}, 48, 8, 3, ContactStops{});
+    const Value finished = test::finish_programs(start, integer_value(3), {c}, 48, 8, 3, ContactStops{});
     const Value choices = key(finished, "programs");
     const Value& changed = first_where(choices, [](const Value& x) {
         const Value profile = key(x, "profile");
@@ -303,7 +305,7 @@ TEST(MovementContactTests, ExistingContactsAreRetainedAndConflictingNormalsAreNo
     const Value box = json("[0, 0, 0, 1, 1, 1]");
     const Value event = object({{"leg", integer_value(0)}, {"offset", integer_value(0)}, {"axis", text("X")},
                                 {"plane", real(-.3)}, {"direction", integer_value(1)}, {"boxes", array({box})},
-                                {"surface", kNull}, {"regions", array({expanded_face(items(box), 0, flt(1e-6))})},
+                                {"surface", kNull}, {"regions", array({test::face_region(items(box), 0, 1e-6)})},
                                 {"role", text("contact")}});
     const Value result = variants({box}, 2, 64, 3, {event});
     const Value all = key(result, "variants");

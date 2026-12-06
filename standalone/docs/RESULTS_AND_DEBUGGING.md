@@ -37,7 +37,7 @@ Inspect `solveScope`, `solveIdentity`, `best.validationScope`, `fullSceneValidat
 
 ## Report layout and safe inspection
 
-A finished report holds `result` and `validation` (the independent replays of the incumbent). `result` carries `status` (`feasible`, `cancelled` or `unknown`), `termination`, `best`, `work` and the continuation in `result.searchState`; a progress save may not yet contain a final `result`. Inner `repairState` has `attemptLog`, `contactLog`, constraint generation and pending/inFlight/completed/unresolved state. The solve entry (`native/cpp/src/search/application.cpp`) assembles the report; read it for the exact schema.
+A finished report holds `result` and `validation` (the independent replays of the incumbent). `result` carries `status` (`feasible`, `cancelled` or `unknown`), `termination` (with `message` naming the budget when a component's own time budget ended the search), `best`, `work` and the continuation in `result.searchState`; a progress save may not yet contain a final `result`. Inner `repairState` has `attemptLog`, `contactLog` (each entry's `termination` is its route search's; `reason` says why the repair set a solved branch aside: a candidate filter or geometry check, or an obstacle hit), constraint generation and pending/inFlight/completed/unresolved state. The solve entry (`native/cpp/src/search/application.cpp`) assembles the report; read it for the exact schema.
 
 Read large files selectively:
 

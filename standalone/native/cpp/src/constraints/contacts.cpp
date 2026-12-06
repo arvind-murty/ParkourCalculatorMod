@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "../codec.hpp"
 #include "../schema.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/vertical.hpp"
@@ -18,195 +19,144 @@
 namespace pkc {
 namespace {
 
-Box box_of(const Value& value) {
-    const Array& b = items(value);
-    Box box;
-    for (std::size_t i = 0; i < 6; ++i) box[i] = num(b.at(i));
-    return box;
-}
-
 // Whether the envelopes rule out the collision box at `tick` in `phases`.
-bool ruled_out(const Value& envelopes, const Value& solid, std::int64_t tick, const std::vector<const char*>& phases) {
-    Array bounds;
-    for (const Num& n : expanded_box(box_of(solid))) bounds.push_back(value(n));
-    Array alternatives;
-    for (const char* phase : phases)
-        alternatives.push_back(object({{"regions", array({object({{"tick", integer_value(tick)},
-                                                                    {"phase", text(phase)},
-                                                                    {"bounds", array(bounds)},
-                                                                    {"interior", boolean(false)}})})}}));
-    return is_truthy(at(fields(interaction_reachability(envelopes, object({{"alternatives", array(alternatives)}}))),
-                        "ruledOut"));
+bool ruled_out(const Envelopes& envelopes, const Box& solid, std::int64_t tick,
+               const std::vector<MovementPhase>& phases) {
+    const Interaction interaction = phase_alternatives(tick, expanded_box(solid), phases, false);
+    return interaction_reachability(envelopes, interaction).ruled_out;
 }
 
-double n(const Value& v) { return num(v).value; }
-
-Array bounding(const std::vector<Array>& rs) {
-    Num x0 = num(rs[0][0]), z0 = num(rs[0][1]), x1 = num(rs[0][2]), z1 = num(rs[0][3]);
-    for (const auto& r : rs) {  // min()/max() keep the first of equal values
-        if (n(r[0]) < x0.value) x0 = num(r[0]);
-        if (n(r[1]) < z0.value) z0 = num(r[1]);
-        if (n(r[2]) > x1.value) x1 = num(r[2]);
-        if (n(r[3]) > z1.value) z1 = num(r[3]);
+Region bounding(const std::vector<Region>& rs) {
+    Region out = rs[0];
+    for (const Region& r : rs) {  // keep the first of equal values
+        if (r[0] < out[0]) out[0] = r[0];
+        if (r[1] < out[1]) out[1] = r[1];
+        if (r[2] > out[2]) out[2] = r[2];
+        if (r[3] > out[3]) out[3] = r[3];
     }
-    return {value(x0), value(z0), value(x1), value(z1)};
+    return out;
 }
 
 }  // namespace
 
-Array exposed_tops(const SceneGeometry& geometry, const Object& block) {
-    Array out;
-    const Value options = geometry.contact_options(1, 1, real(0.), {as_int(at(block, "solidIndex"))});
-    for (const auto& row : items(options))
-        for (const auto& r : items(items(row)[3])) out.push_back(r);
+std::vector<Region> exposed_tops(const SceneGeometry& geometry, const Support& block) {
+    std::vector<Region> out;
+    for (const ContactOption& option : geometry.contact_options(1, 1, 0., {block.solid_index.value()}))
+        for (const Rect& r : option.regions) out.push_back({r[0], r[1], r[2], r[3]});
     return out;
 }
 
-Array avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason, const std::string& block_id,
-                         const Array& region, double x, double z) {
+std::vector<ConstraintRow> avoid_contact_rows(std::int64_t leg, std::int64_t offset, const std::string& reason,
+                                              const std::string& block_id, const Region& region, double x, double z) {
     const double clearance = kSolverMargin;
-    std::vector<std::pair<double, Value>> rows;
-    const std::tuple<const char*, double, double, double> axes[] = {{"X", x, n(region[0]), n(region[2])},
-                                                                    {"Z", z, n(region[1]), n(region[3])}};
+    std::vector<std::pair<double, ConstraintRow>> rows;
+    const std::tuple<ConstraintMode, double, double, double> axes[] = {{ConstraintMode::x, x, region[0], region[2]},
+                                                                    {ConstraintMode::z, z, region[1], region[3]}};
     for (const auto& [axis, coordinate, lo, hi] : axes)
-        for (const auto& [cmp, edge] : {std::pair<const char*, double>{"LE", lo - clearance}, {"GE", hi + clearance}})
-            rows.emplace_back(std::fabs(coordinate - edge),
-                              object({{"leg", integer_value(leg)}, {"offset", integer_value(offset)},
-                                      {"mode", text(axis)}, {"cmp", text(cmp)}, {"rhs", real(edge)},
-                                      {"name", text(reason + ":" + block_id)}}));
+        for (const auto& [cmp, edge] : {std::pair{Comparison::less_equal, lo - clearance},
+                                       {Comparison::greater_equal, hi + clearance}}) {
+            ConstraintRow row{cmp, axis, reason + ":" + block_id, edge};
+            row.leg = leg;
+            row.offset = offset;
+            rows.emplace_back(std::fabs(coordinate - edge), std::move(row));
+        }
     std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    Array out;
+    std::vector<ConstraintRow> out;
     for (auto& [_, row] : rows) out.push_back(std::move(row));
     return out;
 }
 
-Array floor_checks(const Value& scene_value, const std::vector<std::string>& block_ids, const Array& profiles,
-                   const Value* envelopes) {
-    const Object& scene = fields(scene_value);
-    const Array& blocks = items(at(scene, "blocks"));
-    const Value* collision = get(scene, "collisionScene");
-    static const Array kEmpty;
-    const Array& solids = collision ? items(at(fields(*collision), "solids")) : kEmpty;
+std::vector<ContactCheck> floor_checks(const Scene& scene, const std::vector<std::string>& block_ids,
+                                       const std::vector<LegProfile>& profiles, const Envelopes* envelopes) {
+    const std::optional<CollisionScene>& collision = scene.collision_scene;
     std::optional<SceneGeometry> geometry;
-    auto tops = [&](const Object& block) -> Array {
+    auto tops = [&](const Support& block) -> std::vector<Region> {
         if (!collision) {
-            const auto b = center_bounds(block);
-            return {array({real(b[0].value), real(b[2].value), real(b[1].value), real(b[3].value)})};
+            const Region b = center_bounds(block);
+            return {{b[0], b[2], b[1], b[3]}};
         }
-        if (!geometry) geometry.emplace(at(fields(*collision), "solids"));
+        if (!geometry) geometry.emplace(collision->solids);
         return exposed_tops(*geometry, block);
     };
-    auto block_by_id = [&](const std::string& id) -> const Object& {
-        const Object* found = nullptr;  // the last block with the id
-        for (const auto& b : blocks)
-            if (as_text(at(fields(b), "id")) == id) found = &fields(b);
-        if (!found) fail("Unknown block '" + id + "'");
-        return *found;
+    // Looked up only where used: only collision scenes have solids.
+    auto solid_of = [&](const Support& block) -> const Box& {
+        return collision->solids.at(block.solid_index.value());
+    };
+    auto has_solid = [](const std::vector<Box>& boxes, const Box& solid) {
+        return std::any_of(boxes.begin(), boxes.end(), [&](const Box& b) { return same_box(b, solid); });
     };
     // block_interaction is pure, so the cheap height and step tests run before it; the checks are the same.
-    Array checks;
+    std::vector<ContactCheck> checks;
     for (std::size_t leg = 0; leg < profiles.size(); ++leg) {
-        const Object& profile = fields(profiles[leg]);
+        const LegProfile& leg_profile = profiles[leg];
+        const Profile& profile = leg_profile.profile;
         const std::string& target_id = block_ids.at(leg + 1);
-        const double target_top = n(at(block_by_id(target_id), "top"));
-        const std::int64_t duration = as_int(at(profile, "duration"));
-        auto listed_or = [&](const char* key, std::size_t size, bool first) {
-            if (const Value* list = get(profile, key)) return items(*list);
-            Array out(size, boolean(false));
-            if (first && size) out[0] = boolean(true);
-            return out;
-        };
-        const Array jump = listed_or("jump", duration, true);
-        const Array sneak = listed_or("sneak", duration, false);
-        const Array ladder = listed_or("ladderTicks", duration + 1, false);
-        const Value* threshold_value = get(profile, "threshold");
-        const Value threshold = threshold_value ? *threshold_value : real(.005);
-        Array jump_velocity;
-        std::vector<std::optional<Num>> jumps;
-        std::vector<bool> sneaking;
-        for (const auto& j : jump) {
-            jump_velocity.push_back(is_truthy(j) ? real(kJumpVelocity) : kNull);
-            jumps.push_back(is_truthy(j) ? std::optional<Num>(flt(kJumpVelocity)) : std::nullopt);
-        }
-        for (const auto& s : sneak) sneaking.push_back(is_truthy(s));
-        const Object config{{"threshold", threshold}, {"jumpVelocity", array(jump_velocity)}, {"sneak", array(sneak)}};
-        const Array& position = items(at(profile, "position"));
-        const Array& velocity = items(at(profile, "velocity"));
-        const Value* contact_events = get(profile, "contactEvents");
-        const Value* case_events = get(profile, "caseEvents");
-        auto emit = [&](std::int64_t offset, const Value& block, const char* reason) {
-            for (const auto& region : tops(fields(block)))
-                checks.push_back(object({{"leg", integer_value(static_cast<std::int64_t>(leg))},
-                                         {"offset", integer_value(offset)}, {"block", block}, {"region", region},
-                                         {"reason", text(reason)}}));
+        const double target_top = support_named(scene, target_id).top;
+        const std::int64_t duration = profile.duration;
+        const double threshold = profile.threshold.value_or(.005);
+        std::vector<std::optional<double>> jumps;
+        for (bool j : profile.jump) jumps.push_back(j ? std::optional<double>(kJumpVelocity) : std::nullopt);
+        auto emit = [&](std::int64_t offset, const Support& block, ContactCheckReason reason) {
+            for (const Region& region : tops(block))
+                checks.push_back({static_cast<std::int64_t>(leg), offset, block, region, reason});
         };
         for (std::int64_t offset = 0; offset < duration; ++offset) {
-            const double y = n(position.at(offset)), next_y = n(position.at(offset + 1));
-            if (n(vertical_move(config, offset, velocity.at(offset), is_truthy(ladder.at(offset)))) >= 0) continue;
-            for (const auto& b : blocks) {
-                const Object& block = fields(b);
-                const Value& top = at(block, "top");
-                // Looked up only where used: solidIndex is read lazily.
-                auto solid = [&]() -> const Value& { return solids.at(as_int(at(block, "solidIndex"))); };
-                if (!(next_y <= n(top) && n(top) <= y) || (offset + 1 == duration && n(top) == target_top)) continue;
+            const auto t = static_cast<std::size_t>(offset);
+            const double y = profile.position.at(t), next_y = profile.position.at(t + 1);
+            const std::optional<double> jump = jumps.at(t) ? std::optional<double>{*jumps[t]} : std::optional<double>{};
+            if (vertical_move(threshold, jump, profile.sneak.at(t), profile.velocity.at(t), profile.ladder_ticks.at(t))
+                     >= 0)
+                continue;
+            for (const Support& block : scene.blocks) {
+                const double top = block.top;
+                if (!(next_y <= top && top <= y) || (offset + 1 == duration && top == target_top)) continue;
                 bool planned_floor = false;
-                if (contact_events)
-                    for (const auto& e : items(*contact_events)) {
-                        const Object& event = fields(e);
-                        const Value& role = get_or_null(event, "role");
-                        planned_floor |= as_int(at(event, "offset")) == offset &&
-                                         (json_equal(role, text("landing")) || json_equal(role, text("step"))) &&
-                                         json_equal(at(event, "plane"), top) && contains(items(at(event, "boxes")), solid());
-                    }
-                if (planned_floor || (envelopes && ruled_out(*envelopes, solid(), offset, {"Y"}))) continue;
-                emit(offset, b, "earlier_floor");
+                for (const ContactEvent& event : profile.contact_events)
+                    planned_floor |=
+                        event.offset == offset &&
+                        (event.role == ContactRole::landing || event.role == ContactRole::step) &&
+                        event.plane.value() == top && has_solid(event.boxes.value(), solid_of(block));
+                if (planned_floor || (envelopes && ruled_out(*envelopes, solid_of(block), offset, {MovementPhase::y}))) continue;
+                emit(offset, block, ContactCheckReason::earlier_floor);
             }
         }
-        const Value& kind = get_or_null(profile, "profileKind");
-        for (const auto& b : blocks) {
-            const Object& block = fields(b);
-            auto solid = [&]() -> const Value& { return solids.at(as_int(at(block, "solidIndex"))); };
-            bool selected_step = (json_equal(kind, text("stair")) || json_equal(kind, text("step"))) &&
-                                 as_text(at(block, "id")) == target_id;
-            if (case_events)
-                for (const auto& e : items(*case_events)) {
-                    const Object& event = fields(e);
-                    const Value& movement_case = at(event, "case");
-                    selected_step |= json_equal(at(event, "input"), integer_value(0)) &&
-                                     (json_equal(movement_case, text("normal_step")) ||
-                                      json_equal(movement_case, text("slab_boost"))) &&
-                                     contains(items(at(event, "boxes")), solid());
-                }
+        const std::optional<ProfileKind> kind = leg_profile.profile_kind;
+        for (const Support& block : scene.blocks) {
+            bool selected_step =
+                (kind == ProfileKind::stair || kind == ProfileKind::step) && block.id == target_id;
+            for (const CaseEvent& event : profile.case_events)
+                selected_step |= event.input == 0 &&
+                                 (event.movement_case == MovementCase::normal_step ||
+                                  event.movement_case == MovementCase::slab_boost) &&
+                                 has_solid(event.boxes, solid_of(block));
             if (selected_step) continue;
-            VerticalContactRow row{1, -1, num(at(block, "top"))};
-            row.step = true;
-            Array failures;
-            vertical_step({row}, jumps, sneaking, num(threshold), 0, num(position.at(0)), num(velocity.at(0)), false,
-                          true, 0, &failures);
-            if (!failures.empty() || (envelopes && ruled_out(*envelopes, solid(), 0, {"Y", "X", "Z"}))) continue;
-            emit(1, b, "unplanned_stair");
+            VerticalContactRow row{1, -1, block.top, true, {}, {}, {}, {}};
+            const bool stair_fails = vertical_step({row}, jumps, profile.sneak, threshold, 0, profile.position.at(0),
+                                                   profile.velocity.at(0), false, true, 0)
+                                         .failed;
+            if (stair_fails || (envelopes && ruled_out(*envelopes, solid_of(block), 0,
+                                                     {MovementPhase::y, MovementPhase::x, MovementPhase::z}))) continue;
+            emit(1, block, ContactCheckReason::unplanned_stair);
         }
     }
     return checks;
 }
 
-std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometry& geometry, const Program& program,
-                                    std::int64_t cut, const Value& envelopes, const Value& landing_boxes) {
+std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
+                                           std::int64_t cut, const Envelopes& envelopes,
+                                           const std::vector<Box>& landing_boxes) {
     const Profile& profile = program.profile;
     if (!profile.grounded.at(cut) || profile.ladder_ticks.at(cut)) return std::nullopt;
-    const Object& scene = fields(scene_value);
-    const double y0 = profile.position.at(cut).value;
-    const Array& solids = items(at(fields(at(scene, "collisionScene")), "solids"));
-    std::vector<const Object*> feet;
-    for (const auto& b : items(at(scene, "blocks"))) {
-        const Object& block = fields(b);
-        if (std::fabs(n(at(block, "top")) - y0) < 1e-7 &&
-            !ruled_out(envelopes, solids.at(as_int(at(block, "solidIndex"))), cut, {"Y"}))
+    const double y0 = profile.position.at(cut);
+    const std::vector<Box>& solids = scene.collision_scene.value().solids;
+    std::vector<const Support*> feet;
+    for (const Support& block : scene.blocks)
+        if (std::fabs(block.top - y0) < 1e-7 &&
+            !ruled_out(envelopes, solids.at(block.solid_index.value()), cut, {MovementPhase::y}))
             feet.push_back(&block);
-    }
-    std::vector<std::pair<const Object*, Array>> regions;
-    for (const Object* b : feet)
-        for (const auto& r : exposed_tops(geometry, *b)) regions.emplace_back(b, items(r));
+    std::vector<std::pair<const Support*, Region>> regions;
+    for (const Support* b : feet)
+        for (const Region& r : exposed_tops(geometry, *b)) regions.emplace_back(b, r);
     std::vector<std::size_t> parent(regions.size());
     for (std::size_t i = 0; i < parent.size(); ++i) parent[i] = i;
     auto root = [&](std::size_t i) {
@@ -215,9 +165,9 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
     };
     for (std::size_t i = 0; i < regions.size(); ++i)
         for (std::size_t j = 0; j < i; ++j) {
-            const Array &a = regions[i].second, &b = regions[j].second;
-            const double dx = std::min(n(a[2]), n(b[2])) - std::max(n(a[0]), n(b[0]));
-            const double dz = std::min(n(a[3]), n(b[3])) - std::max(n(a[1]), n(b[1]));
+            const Region &a = regions[i].second, &b = regions[j].second;
+            const double dx = std::min(a[2], b[2]) - std::max(a[0], b[0]);
+            const double dz = std::min(a[3], b[3]) - std::max(a[1], b[1]);
             if (dx >= -1e-9 && dz >= -1e-9 && std::max(dx, dz) > 1e-9) parent[root(i)] = root(j);
         }
     std::vector<std::pair<std::size_t, std::vector<std::size_t>>> groups;  // in first-seen order
@@ -233,96 +183,87 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
     std::set<std::int64_t> launch;
     if (cut) {
         for (const auto& e : profile.contact_events)
-            if (e.offset == cut - 1 && (e.role == "landing" || e.role == "step") && e.boxes)
+            if (e.offset == cut - 1 && (e.role == ContactRole::landing || e.role == ContactRole::step) && e.boxes)
                 for (std::size_t i = 0; i < solids.size(); ++i) {
-                    const Array& solid = items(solids[i]);
+                    const Box& solid = solids[i];
                     for (const auto& box : *e.boxes) {
                         bool equal = true;
-                        for (std::size_t k = 0; k < 6; ++k) equal = equal && n(solid[k]) == box[k].value;
+                        for (std::size_t k = 0; k < 6; ++k) equal = equal && solid[k] == box[k];
                         if (equal) launch.insert(static_cast<std::int64_t>(i));
                     }
                 }
     } else {
-        const Array& position = items(at(fields(at(scene, "initial")), "position"));
-        for (const Object* b : feet)
-            if (supports(*b, n(position[0]), n(position[2]))) launch.insert(as_int(at(*b, "solidIndex")));
-        std::vector<Array> start;
+        const std::array<double, 3>& position = scene.initial.position;
+        for (const Support* b : feet)
+            if (supports(*b, position[0], position[2])) launch.insert(*b->solid_index);
+        std::vector<Region> start;
         for (const auto& [b, r] : regions)
-            if (launch.count(as_int(at(*b, "solidIndex")))) start.push_back(r);
-        if (!start.empty()) {
-            Array sorted;
-            for (auto s : launch) sorted.push_back(integer_value(s));
-            return object({{"solids", array(sorted)}, {"region", array(bounding(start))},
-                           {"diagonal", boolean(false)}, {"options", array({})}});
-        }
+            if (launch.count(*b->solid_index)) start.push_back(r);
+        if (!start.empty()) return WalkOffFaces{{launch.begin(), launch.end()}, bounding(start), false, {}};
     }
     std::vector<const std::vector<std::size_t>*> held;
     for (const auto& [_, g] : groups) {
         bool holds = launch.empty();
-        for (auto i : g) holds = holds || launch.count(as_int(at(*regions[i].first, "solidIndex")));
+        for (auto i : g) holds = holds || launch.count(*regions[i].first->solid_index);
         if (holds) held.push_back(&g);
     }
     if (held.size() != 1) return std::nullopt;
-    std::vector<Array> pieces;
-    std::map<std::string, const Object*> blocks;  // sorted ids, as the '+'-joined name lists them
+    std::vector<Region> pieces;
+    std::map<std::string, const Support*> blocks;  // sorted ids, as the '+'-joined name lists them
     for (auto i : *held[0]) {
         pieces.push_back(regions[i].second);
-        blocks.emplace(as_text(at(*regions[i].first, "id")), regions[i].first);
+        blocks.emplace(regions[i].first->id, regions[i].first);
     }
-    const Array region = bounding(pieces);
-    const double r0 = n(region[0]), r1 = n(region[1]), r2 = n(region[2]), r3 = n(region[3]);
+    const Region region = bounding(pieces);
+    const double r0 = region[0], r1 = region[1], r2 = region[2], r3 = region[3];
     std::vector<NumBox> free_input;
-    for (const auto& p : pieces) free_input.push_back({num(p[0]), flt(0.), num(p[1]), num(p[2]), flt(1.), num(p[3])});
+    for (const Region& p : pieces) free_input.push_back({p[0], 0., p[1], p[2], 1., p[3]});
     for (auto i : geometry.near(r0, r1, r2, r3)) {
         const NumBox& b = geometry.boxes()[i];
-        if (b[1].value < y0 && y0 < b[4].value + 1e-6) free_input.push_back(b);
+        if (b[1] < y0 && y0 < b[4] + 1e-6) free_input.push_back(b);
     }
     for (const Rect& f : free_rectangles(free_input))
-        if (std::min(f[2].value, r2) - std::max(f[0].value, r0) > 1e-9 &&
-            std::min(f[3].value, r3) - std::max(f[1].value, r1) > 1e-9)
+        if (std::min(f[2], r2) - std::max(f[0], r0) > 1e-9 &&
+            std::min(f[3], r3) - std::max(f[1], r1) > 1e-9)
             return std::nullopt;
     std::set<std::int64_t> members;
-    for (const auto& [_, b] : blocks) members.insert(as_int(at(*b, "solidIndex")));
-    const Array& states = items(at(fields(envelopes), "states"));
-    const Object& state = fields(states.at(cut));
-    const Array &sx = items(at(state, "X")), &sz = items(at(state, "Z"));
+    for (const auto& [_, b] : blocks) members.insert(*b->solid_index);
+    const SpaceBox& state = envelopes.states.at(cut);
     std::string id;
     for (const auto& [name, _] : blocks) id += (id.empty() ? "" : "+") + name;
-    const Array rows = avoid_contact_rows(0, cut, "walk_off", id, region, (0. + n(sx[0]) + n(sx[1])) / 2,
-                                          (0. + n(sz[0]) + n(sz[1])) / 2);
-    std::map<std::pair<std::string, int>, Value> face;
-    for (const auto& row : rows) {
-        const Object& r = fields(row);
-        face[{as_text(at(r, "mode")), as_text(at(r, "cmp")) == "GE" ? 1 : -1}] = row;
-    }
+    const std::vector<ConstraintRow> rows =
+        avoid_contact_rows(0, cut, "walk_off", id, region, (0. + state.x[0] + state.x[1]) / 2,
+                           (0. + state.z[0] + state.z[1]) / 2);
+    std::map<std::pair<Axis, int>, ConstraintRow> face;
+    for (const auto& row : rows)
+        face[{row.mode == ConstraintMode::x ? Axis::x : Axis::z, row.cmp == Comparison::greater_equal ? 1 : -1}] = row;
     double low[2] = {INFINITY, INFINITY}, high[2] = {-INFINITY, -INFINITY};
     for (auto i : members) {
-        const Array& box = items(solids.at(i));
-        low[0] = std::min(low[0], n(box[0]));
-        low[1] = std::min(low[1], n(box[2]));
-        high[0] = std::max(high[0], n(box[3]));
-        high[1] = std::max(high[1], n(box[5]));
+        const Box& box = solids.at(i);
+        low[0] = std::min(low[0], box[0]);
+        low[1] = std::min(low[1], box[2]);
+        high[0] = std::max(high[0], box[3]);
+        high[1] = std::max(high[1], box[5]);
     }
     int beyond[2] = {0, 0};
     double displacement[2] = {0., 0.};
-    if (!is_null(landing_boxes) && !items(landing_boxes).empty())
+    if (!landing_boxes.empty())
         for (int k = 0; k < 2; ++k) {
             double lo = INFINITY, hi = -INFINITY;
-            for (const auto& b : items(landing_boxes)) {
-                lo = std::min(lo, n(items(b)[2 * k]));
-                hi = std::max(hi, n(items(b)[2 * k + 3]));
+            for (const Box& b : landing_boxes) {
+                lo = std::min(lo, b[2 * k]);
+                hi = std::max(hi, b[2 * k + 3]);
             }
             beyond[k] = lo >= high[k] ? 1 : hi <= low[k] ? -1 : 0;
             displacement[k] = (lo + hi) / 2 - (low[k] + high[k]) / 2;
         }
-    using Face = std::pair<std::string, int>;
-    const char* xz[2] = {"X", "Z"};
+    using Face = std::pair<Axis, int>;
+    const Axis xz[2] = {Axis::x, Axis::z};
     std::vector<std::vector<Face>> sets;
     if (beyond[0] == 0 && beyond[1] == 0) {
         std::vector<Face> all;
         for (const auto& row : rows) {  // in the face's row order
-            const Object& r = fields(row);
-            Face f{as_text(at(r, "mode")), as_text(at(r, "cmp")) == "GE" ? 1 : -1};
+            Face f{row.mode == ConstraintMode::x ? Axis::x : Axis::z, row.cmp == Comparison::greater_equal ? 1 : -1};
             if (std::find(all.begin(), all.end(), f) == all.end()) all.push_back(f);
         }
         sets = {all};
@@ -347,24 +288,18 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
     std::vector<std::int64_t> active;  // the cluster's members active in [y0 - 1e-6, y0]
     for (std::size_t k = 0; k < cluster.size(); ++k) {
         const NumBox& b = geometry.boxes()[cluster[k]];
-        if (b[1].value < y0 && y0 - 1e-6 < b[4].value) active.push_back(static_cast<std::int64_t>(k));
+        if (b[1] < y0 && y0 - 1e-6 < b[4]) active.push_back(static_cast<std::int64_t>(k));
     }
-    std::map<Face, double> edge{{{"X", -1}, r0}, {{"X", 1}, r2}, {{"Z", -1}, r1}, {{"Z", 1}, r3}};
+    std::map<Face, double> edge{{{Axis::x, -1}, r0}, {{Axis::x, 1}, r2}, {{Axis::z, -1}, r1}, {{Axis::z, 1}, r3}};
     std::set<Face> open_faces;
-    const Value sides = geometry.sides(cluster, active);
-    for (const auto& side : items(sides)) {
-        const Array& bounds = items(items(side)[0]);
-        const Array& owners = items(items(side)[1]);
-        for (std::size_t b = 0; b < bounds.size() && b < owners.size(); ++b) {
-            const Array& bound = items(bounds[b]);
-            Face f{as_text(bound[0]), static_cast<int>(as_int(bound[1]))};
+    for (const ClusterSide& side : geometry.sides(cluster, active))
+        for (const SideBound& bound : side.bounds) {
+            Face f{bound.axis, static_cast<int>(bound.direction)};
             auto e = edge.find(f);
-            if (e == edge.end() || std::fabs(n(bound[2]) - e->second) >= 1e-9) continue;
-            bool owned = false;
-            for (const auto& o : items(owners[b])) owned = owned || members.count(as_int(o));
-            if (owned) open_faces.insert(f);
+            if (e == edge.end() || std::fabs(bound.plane - e->second) >= 1e-9) continue;
+            if (std::any_of(bound.owners.begin(), bound.owners.end(), [&](std::int64_t o) { return members.count(o); }))
+                open_faces.insert(f);
         }
-    }
     std::vector<Face> chosen;
     for (const auto& faces : sets) {
         std::vector<Face> open;
@@ -375,14 +310,11 @@ std::optional<Value> walk_off_faces(const Value& scene_value, const SceneGeometr
             break;
         }
     }
-    Array options;
+    std::vector<ConstraintRow> options;
     for (const auto& f : chosen)
-        if (!is_truthy(at(fields(interaction_reachability(envelopes, array({face.at(f)}))), "ruledOut")))
+        if (!interaction_reachability(envelopes, Interaction{{face.at(f)}, {}, {}}).ruled_out)
             options.push_back(face.at(f));
-    Array sorted;
-    for (auto s : members) sorted.push_back(integer_value(s));
-    return object({{"solids", array(sorted)}, {"region", array(region)},
-                   {"diagonal", boolean(beyond[0] != 0 && beyond[1] != 0)}, {"options", array(options)}});
+    return WalkOffFaces{{members.begin(), members.end()}, region, beyond[0] != 0 && beyond[1] != 0, options};
 }
 
 }  // namespace pkc

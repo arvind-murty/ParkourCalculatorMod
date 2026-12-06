@@ -8,6 +8,8 @@
 #include <stdexcept>
 #include <system_error>
 
+#include "value_ops.hpp"
+
 namespace pkc {
 namespace {
 
@@ -358,7 +360,15 @@ std::string dumps_indented(const Value& value, int indent) {
     return out;
 }
 
+
 std::string digest(const Value& value) { return sha256_hex(canonical_json(value)); }
+
+std::string content_id(const char* prefix, const Value& record) {
+    Object without_id;
+    for (const auto& [k, v] : fields(record))
+        if (k != "id") without_id.emplace_back(k, v);
+    return std::string(prefix) + ":" + digest(object(std::move(without_id)));
+}
 
 std::string sha256_hex(std::string_view data) {
     static const char* hex = "0123456789abcdef";

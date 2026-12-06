@@ -25,35 +25,19 @@ using test::json_eq;
 
 using test::scene_for;
 
-Value task_scene(const Value& solids_value, const std::vector<std::string>& owners = {},
+Scene task_scene(const Value& solids_value, const std::vector<std::string>& owners = {},
                  const Value& bounds = json("[-5, -5, -5, 6, 6, 6]")) {
-    const Array& solids = items(solids_value);
-    const Value base = scene_for(solids, bounds);
-    Object scene = fields(base);
-    Array blocks;
-    for (std::size_t i = 0; i < solids.size(); ++i) {
-        Object block = fields(items(at(scene, "blocks")).at(i));
-        if (i < owners.size()) put(block, "sourceBlock", text(owners[i]));
-        const Array& box = items(solids[i]);
-        put(block, "top", box.at(4));
-        put(block, "bounds", array({box.at(0), box.at(3), box.at(2), box.at(5)}));
-        blocks.push_back(object(block));
-    }
-    put(scene, "blocks", array(blocks));
-    put(scene, "initial", json(R"({"position": [0.5, 1, 0.5]})"));
-    put(scene, "startBlock", text("0"));
-    put(scene, "goalBlock", text(std::to_string(solids.size() - 1)));
-    return object(scene);
+    Scene scene = scene_for(items(solids_value), bounds);
+    for (std::size_t i = 0; i < owners.size() && i < scene.blocks.size(); ++i) scene.blocks[i].source_block = owners[i];
+    scene.initial.position = {.5, 1., .5};
+    scene.start_block = "0";
+    scene.goal_block = std::to_string(scene.blocks.size() - 1);
+    return scene;
 }
 
 using test::box_of;
+using test::boxes_of;
 using test::value_of;
-
-std::vector<NumBox> boxes_of(const Value& rows) {
-    std::vector<NumBox> out;
-    for (const Value& row : items(rows)) out.push_back(box_of(row));
-    return out;
-}
 
 Value cover_value(const std::vector<NumBox>& cover) {
     Array out;
@@ -65,9 +49,9 @@ Value cover(const Value& boxes) { return cover_value(canonical_cover(boxes_of(bo
 
 using test::contains_point;
 
-bool any_contains(const Value& boxes, const std::array<double, 3>& point) {
-    for (const Value& b : items(boxes))
-        if (contains_point(box_of(b), point)) return true;
+bool any_contains(const std::vector<NumBox>& cover, const std::array<double, 3>& point) {
+    for (const NumBox& box : cover)
+        if (contains_point(box, point)) return true;
     return false;
 }
 
@@ -75,7 +59,7 @@ using test::Cell;
 using test::cells;
 using test::locate;
 
-Value decomposed(const Value& scene, bool refine_support = true) {
+Decomposition decomposed(const Scene& scene, bool refine_support = true) {
     return decompose(scene, 20000, std::nullopt, refine_support);
 }
 
@@ -84,9 +68,9 @@ TEST(RouteRegionTests, CanonicalUnionDiscardsEncodingSeamsButKeepsHoleAndConcavi
     EXPECT_TRUE(json_eq(cover(whole), cover(split)));
     const Value lshape = json("[[0, 1, 0, 1, 1, 3], [1, 1, 0, 3, 1, 1]]");
     const Value l_cover = cover(lshape);
-    EXPECT_FALSE(any_contains(l_cover, {2, 1, 2}));
+    EXPECT_FALSE(any_contains(boxes_of(l_cover), {2, 1, 2}));
     const Value ring = json("[[0, 1, 0, 3, 1, 1], [0, 1, 2, 3, 1, 3], [0, 1, 1, 1, 1, 2], [2, 1, 1, 3, 1, 2]]");
-    EXPECT_FALSE(any_contains(cover(ring), {1.5, 1, 1.5}));
+    EXPECT_FALSE(any_contains(boxes_of(cover(ring)), {1.5, 1, 1.5}));
     const Value reversed = array(Array(items(lshape).rbegin(), items(lshape).rend()));
     EXPECT_TRUE(json_eq(l_cover, cover(reversed)));
 }
@@ -106,55 +90,50 @@ TEST(RouteRegionTests, LinesPointsAndSliversAreDroppedButExactDoublesKept) {
 TEST(RouteRegionTests, SupportBesideAFlushWallIsOneRectangle) {
     // Real11's B5 under B6: the zero-width line where the player's box meets
     // B5's top beside B6's east face is not a second landing rectangle.
-    const Value scene = task_scene(json("[[730, 0, -1096, 731, 6, -1095], [730, 0, -1095, 731, 20, -1094]]"), {},
+    const Scene scene = task_scene(json("[[730, 0, -1096, 731, 6, -1095], [730, 0, -1095, 731, 20, -1094]]"), {},
                                    json("[720, -5, -1105, 740, 30, -1085]"));
-    const Value supports = support_components(decomposed(scene));
-    std::vector<Value> low;
-    for (const Value& s : items(supports))
-        if (json_eq(json("6"), items(s).at(2))) low.push_back(s);
+    const std::vector<SupportComponent> supports = support_components(decomposed(scene));
+    std::vector<const SupportComponent*> low;
+    for (const SupportComponent& s : supports)
+        if (json_eq(json("6"), value(s.height))) low.push_back(&s);
     ASSERT_EQ(1u, low.size());
-    EXPECT_EQ(1u, items(items(low[0]).at(3)).size());
+    EXPECT_EQ(1u, low[0]->cover.size());
 }
 
 TEST(RouteRegionTests, LocalRefinementPreservesFreeVolumeBoundariesAndResidualAir) {
-    const Value scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [2, 0, 1, 3, 2, 2]]"));
-    const Value before = decomposed(scene, false), after = decomposed(scene);
-    auto volume = [](const Value& d) {
+    const Scene scene = task_scene(json("[[0, 0, 0, 1, 1, 1], [2, 0, 1, 3, 2, 2]]"));
+    const Decomposition before = decomposed(scene, false), after = decomposed(scene);
+    auto volume = [](const Decomposition& d) {
         double total = 0;
         for (const Cell& c : cells(d))
             if (c.dimension == 3)
-                total += (c.bounds[3].value - c.bounds[0].value) * (c.bounds[4].value - c.bounds[1].value) *
-                         (c.bounds[5].value - c.bounds[2].value);
+                total += (c.bounds[3] - c.bounds[0]) * (c.bounds[4] - c.bounds[1]) *
+                         (c.bounds[5] - c.bounds[2]);
         return total;
     };
     // Equal to 7 decimal places.
     EXPECT_LT(std::abs(volume(before) - volume(after)), 0.5e-7);
     const std::vector<Cell> before_cells = cells(before), after_cells = cells(after);
     EXPECT_GT(after_cells.size(), before_cells.size());
-    const NumBox bounds = box_of(key(before, "bounds"));
+    const NumBox& bounds = before.bounds;
     test::Random rng(18);
     std::vector<std::array<double, 3>> points;
     for (int i = 0; i < 1000; ++i) {
         std::array<double, 3> point;
-        for (int a = 0; a < 3; ++a) point[a] = rng.uniform(bounds[a].value, bounds[a + 3].value);
+        for (int a = 0; a < 3; ++a) point[a] = rng.uniform(bounds[a], bounds[a + 3]);
         points.push_back(point);
     }
     for (const Cell& c : before_cells)
         for (int x = 0; x < 2; ++x)
             for (int y = 0; y < 2; ++y)
                 for (int z = 0; z < 2; ++z)
-                    points.push_back({c.bounds[0 + 3 * x].value, c.bounds[1 + 3 * y].value, c.bounds[2 + 3 * z].value});
+                    points.push_back({c.bounds[0 + 3 * x], c.bounds[1 + 3 * y], c.bounds[2 + 3 * z]});
     for (const auto& point : points)
         EXPECT_EQ(locate(before, point).empty(), locate(after, point).empty())
             << point[0] << ", " << point[1] << ", " << point[2];
-    std::map<std::int64_t, std::vector<std::int64_t>> parent_cells;
-    for (const Value& row : items(key(after, "parents"))) {
-        std::vector<std::int64_t> ids;
-        for (const Value& id : items(items(row).at(1))) ids.push_back(as_int(id));
-        parent_cells[as_int(items(row).at(0))] = ids;
-    }
+    ASSERT_EQ(after_cells.size(), after.parents.size());
     for (std::size_t id = 0; id < after_cells.size(); ++id) {
-        const std::vector<std::int64_t>& parents = parent_cells.at(static_cast<std::int64_t>(id));
+        const std::vector<std::int64_t>& parents = after.parents[id];
         EXPECT_FALSE(parents.empty());
         for (std::int64_t p : parents) {
             const auto overlap = intersection(after_cells[id].bounds, before_cells.at(static_cast<std::size_t>(p)).bounds);
@@ -167,41 +146,41 @@ TEST(RouteRegionTests, LocalRefinementPreservesFreeVolumeBoundariesAndResidualAi
             EXPECT_TRUE(!overlap || dimension(*overlap) < 3);
         }
     // Above-footprint pieces and broad residual cells both survive.
-    const Value collision = key(scene, "collisionScene");
+    const Value collision = to_value(scene.collision_scene.value());
     const NumBox support_box = expanded_box(box_of(items(key(collision, "solids")).at(0)));
     EXPECT_TRUE(std::any_of(after_cells.begin(), after_cells.end(), [&](const Cell& c) {
-        return c.bounds[0].value == support_box[0].value && c.bounds[3].value == support_box[3].value &&
-               c.bounds[1].value == 1;
+        return c.bounds[0] == support_box[0] && c.bounds[3] == support_box[3] &&
+               c.bounds[1] == 1;
     }));
     EXPECT_FALSE(locate(after, {4, 3, 4}).empty());
 }
 
 TEST(RouteRegionTests, ExposedComponentKeysSurviveSameOwnerBoxSplit) {
-    const Value whole = task_scene(json("[[0, 0, 0, 2, 1, 1]]"), {"floor"});
-    const Value split = task_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1]]"), {"floor", "floor"});
-    const Value a = support_components(decomposed(whole)), b = support_components(decomposed(split));
-    auto key_cover = [](const Value& supports) {
+    const Scene whole = task_scene(json("[[0, 0, 0, 2, 1, 1]]"), {"floor"});
+    const Scene split = task_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1]]"), {"floor", "floor"});
+    const auto a = support_components(decomposed(whole)), b = support_components(decomposed(split));
+    auto key_cover = [](const std::vector<SupportComponent>& supports) {
         Array out;
-        for (const Value& s : items(supports)) out.push_back(array({items(s).at(0), items(s).at(3)}));
+        for (const SupportComponent& s : supports) out.push_back(array({text(s.key), key(to_value(s), "cover")}));
         return array(out);
     };
     EXPECT_TRUE(json_eq(key_cover(a), key_cover(b)));
-    ASSERT_FALSE(items(b).empty());
-    EXPECT_TRUE(json_eq(json("[0, 1]"), items(items(b).at(0)).at(5)));
+    ASSERT_FALSE(b.empty());
+    EXPECT_EQ((std::vector<std::int64_t>{0, 1}), b.at(0).solids);
 }
 
 TEST(RouteRegionTests, CoveredTopNotSupportAndDisconnectedSameOwnerStaysSeparate) {
-    const Value scene = task_scene(json("[[0, 0, 0, 2, 1, 2], [0, 1, 0, 1, 3, 1], [4, 0, 0, 5, 1, 1]]"),
+    const Scene scene = task_scene(json("[[0, 0, 0, 2, 1, 2], [0, 1, 0, 1, 3, 1], [4, 0, 0, 5, 1, 1]]"),
                                    {"floor", "obstacle", "floor"}, json("[-5, -5, -5, 8, 7, 6]"));
-    const Value surfaces = support_components(decomposed(scene));
-    std::vector<Value> floors;
-    for (const Value& s : items(surfaces))
-        if (as_text(items(s).at(1)) == "floor") floors.push_back(s);
+    const std::vector<SupportComponent> surfaces = support_components(decomposed(scene));
+    std::vector<const SupportComponent*> floors;
+    for (const SupportComponent& s : surfaces)
+        if (s.owner == "floor") floors.push_back(&s);
     EXPECT_EQ(2u, floors.size());
     EXPECT_FALSE(std::any_of(floors.begin(), floors.end(),
-                             [](const Value& s) { return any_contains(items(s).at(3), {.5, 1, .5}); }));
+                             [](const SupportComponent* s) { return any_contains(s->cover, {.5, 1, .5}); }));
     EXPECT_TRUE(std::any_of(floors.begin(), floors.end(),
-                            [](const Value& s) { return any_contains(items(s).at(3), {1.8, 1, 1.8}); }));
+                            [](const SupportComponent* s) { return any_contains(s->cover, {1.8, 1, 1.8}); }));
 }
 
 }  // namespace

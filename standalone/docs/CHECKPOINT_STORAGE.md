@@ -17,8 +17,25 @@ report.
   full checkpoint.
 - Storage has its own format version 1, independent of the DFS state schema; resume compatibility is the search's
   context check ([architecture](ARCHITECTURE.md#persistence-and-identity)).
+- Route provenance is discarded at import and does not enter repair contexts or affect resume compatibility.
 
 ## What is stored
+
+Repair contexts are typed records of the stable route, geometry, scope, objective, policy and probe constraints.
+Supported added constraints and extensions of the same vertical profile can reuse repair work; exact resume
+requires an unchanged context. Checkpoints encode the same fields the compatibility check reads.
+New stable route fields must also enter the repair context so resume cannot ignore them.
+
+The solve entry loads an owning `EventSearchState` through `SolveCaseOptions::load_resume_state`. The CLI decodes
+the checkpoint at that boundary for each invocation; the search takes the loaded state by move. Reusing a loader
+therefore does not share mutable DFS frames between runs. The spatial domain owner checks its typed schema and
+recomputes its content digest.
+
+State schema 3 stores a typed `SearchTask`: the prepared `Scene`, `GoalSpec` and optional `SearchCaps`. The input
+boundary prepares these once, preserving explicitly supplied caps before scene defaults are applied. Resume loads
+the task directly; replay reads its scene. The report's `task` uses the same codec as the saved state. The raw
+`effectiveRequest` and separate `taskGoal` fields are removed. Report rendering maps each collision solid to its
+prepared support ID through `solidIndex`.
 
 Archived windows are stored once; repeated programs, long seen-key strings, witnesses and diagnostics share stored
 content. The runtime still keeps audit history in memory: the store removes repeated stored content and serialization
@@ -40,6 +57,16 @@ build/native/cpp/pkc_report runs/run.json.gz --output runs/run-export.json
 The export expands shared copies again. Scripts that read `gzip`/`json` directly should consume an export.
 
 ## Code and callback contract
+
+DFS constructs checkpoint paths from typed string keys and integer indices. The I/O owner encodes those paths
+and freezes each published DFS state before the live search continues. The same I/O owner encodes the outer
+event-search snapshot with a null DFS field, without changing or copying the live DFS graph. The saver accepts
+these frozen snapshots for full saves and repair patches.
+
+`SolveCaseOptions::make_saver` creates each session's saver from its frozen outer snapshot and stored window keys.
+The CLI binds the output store and report metadata through `search_saver_factory`; the search carries neither
+raw fixture metadata nor the store separately. An empty factory writes no report, while `save_progress` controls
+transition and repair publications. The final report is saved whenever the factory is present.
 
 | File | Responsibility |
 | --- | --- |

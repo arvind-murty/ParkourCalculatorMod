@@ -26,6 +26,8 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/frontier.hpp"
 #include "search/application_internal.hpp"
+#include "search/exclusion_records.hpp"
+#include "search/result_records.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 
@@ -55,7 +57,7 @@ Value request(const char* bounds, const char* initial, const Array& blocks, cons
 
 const char* const kRunning = R"({"position": [0.5, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90})";
 
-// step_scene(): the goal is one block higher than the start: only a jump reaches it.
+// The goal is one block higher than the start: only a jump reaches it.
 Value step_request() {
     return request("[-10, -5, -10, 20, 12, 10]", kRunning,
                    {block("start", box({-2, 0, -2, 3, 1, 2})), block("goal", box({5, 1, -1, 6, 2, 1}))},
@@ -71,9 +73,9 @@ Value with_block(const Value& raw, const char* id, const Value& b) {  // the req
 
 // step_scene() with the goal at x 3.5: with the real gate the jump-now from rest lands on the goal (at x 5 it needs
 // six run ticks).
-Value step35() { return prepare_scene(with_block(step_request(), "goal", box({3.5, 1, -1, 4.5, 2, 1}))); }
+Scene step35() { return prepare_scene(with_block(step_request(), "goal", box({3.5, 1, -1, 4.5, 2, 1}))); }
 
-// ceiling_scene(low, lid, ledge): from start (top 2) low is a run-off whose roof underside is 2 above it (a grind
+// From start (top 2) low is a run-off whose roof underside is 2 above it (a grind
 // from low); goal is a jump.
 Value ceiling_request(double low, std::optional<double> lid = std::nullopt, std::optional<double> ledge = std::nullopt) {
     Array blocks{block("start", box({0, 1, 0, 2, 2, 2})), block("low", box({2, low - 1, 0, 3, low, 4})),
@@ -86,12 +88,12 @@ Value ceiling_request(double low, std::optional<double> lid = std::nullopt, std:
 
 // ceiling_scene(-2., lid, ledge) with the goal at x 3.5 and the start moving at .25: with the real gate the jump-now
 // reaches the goal.
-Value ceil35(std::optional<double> lid = std::nullopt, std::optional<double> ledge = std::nullopt) {
+Scene ceil35(std::optional<double> lid = std::nullopt, std::optional<double> ledge = std::nullopt) {
     const Value raw = with_block(ceiling_request(-2., lid, ledge), "goal", box({3.5, 2, 0, 4.5, 3, 2}));
     return prepare_scene(test::replaced(raw, {"initial", "velocity", "0"}, real(.25)));
 }
 
-// covered_scene(lid): lid covers all of start (top 2), so start's jumps hit it; low is flush with start and half a
+// Lid covers all of start (top 2), so start's jumps hit it; low is flush with start and half a
 // block lower.
 Value covered_request(double lid) {
     return request("[-10, -8, -10, 20, 12, 10]", R"({"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})",
@@ -100,10 +102,10 @@ Value covered_request(double lid) {
                    R"({"types": ["normal", "ceiling"], "maxInputs": 40})");
 }
 
-// step_up_scene(goal): slab is half a block above start and flush with it: a walking step-up, or a slab boost.
+// Slab is half a block above start and flush with it: a walking step-up, or a slab boost.
 // Moved two blocks toward the start (start ends at x 1, slab 1..2, goal at x 4): with the real gate the first-tick
 // step onto the slab only exists there.
-Value stepup2(double goal = 2) {
+Scene stepup2(double goal = 2) {
     return prepare_scene(request("[-10, -5, -10, 20, 12, 10]", kRunning,
                                  {block("start", box({-2, 0, -2, 1, 1, 2})), block("slab", box({1, 0, -2, 2, 1.5, 2})),
                                   block("goal", box({4, goal - 1, -1, 5, goal, 1}))},
@@ -118,72 +120,74 @@ struct Options {  // MinimumRunTickTests.frontier's keyword arguments
     Screen screen;
     Policy policy = Policy::ground;
     std::optional<Continuation> continuation;
-    std::vector<Value> live;
+    std::vector<Program> live;
     bool keep_emitted = false;
-    std::optional<std::vector<Value>> initial;
-    Array guide;  // a guide leg, which gives the same-face fit
-    std::function<std::optional<Value>(const Object& label, bool jumping)> answer_query;
+    std::optional<std::vector<Program>> initial;
+    std::vector<GuidePoint> guide;  // a guide leg, which gives the same-face fit
+    std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
     std::function<void(const Value& event)> record;  // the search records' sink
 };
 
 struct Outcome {
-    std::vector<Value> emitted;
+    std::vector<Program> emitted;
     Continuation state;
-    std::string termination;
+    Termination termination = Termination::running;
 };
 
 // The DFS's root annotations (dfs_search.cpp generate): native ordinary decisions read the decision's point.
-Value annotated(const Value& program, const Value& scene, bool turnaround) {
-    Object r = fields(program);
-    const Array& position = items(key(key(scene, "initial"), "position"));
-    const Array& velocity = items(key(key(scene, "initial"), "velocity"));
-    const std::int64_t n = as_int(key(key(program, "profile"), "duration"));
-    get_or_insert(r, "decisionPoint", array({position.at(0), position.at(2)}));
-    get_or_insert(r, "decisionVelocity", array({velocity.at(0), velocity.at(2)}));
-    get_or_insert(r, "decisionPointTick", integer_value(n));
-    get_or_insert(r, "decisionPointSource", text(n ? "validated_anchor" : "original_initial"));
-    if (turnaround) put(r, "decisionTurnaround", boolean(true));
-    return object(r);
+Program annotated(Program program, const Scene& scene, bool turnaround) {
+    SearchNotes& notes = program.notes;
+    const std::int64_t n = program.profile.duration;
+    const auto& initial = scene.initial;
+    if (!notes.decision_point) notes.decision_point = std::vector<double>{initial.position[0], initial.position[2]};
+    if (!notes.decision_velocity)
+        notes.decision_velocity = std::vector<double>{initial.velocity[0], initial.velocity[2]};
+    if (!notes.decision_point_tick) notes.decision_point_tick = n;
+    if (!notes.decision_point_source) notes.decision_point_source = n ? "validated_anchor" : "original_initial";
+    if (turnaround) notes.decision_turnaround = true;
+    return program;
 }
 
 // MinimumRunTickTests.frontier: maxPrefixes 1, a 20 s deadline, policy context {version 1, span 0}, every node
 // feasible, no program filter; the run policy's ordinary decision is a program on the ground.
-Outcome frontier(const Value& scene, const Options& o = {}) {
+Outcome frontier(const Scene& scene, const Options& o = {}) {
     FrontierRun run(scene);
     if (o.screen) run.screen = [&o](Program& p) { return o.screen(p); };
-    run.evaluate = [](Value& p, OrderedMap<Value>&) { return object({{"status", text("feasible")}, {"program", p}}); };
-    run.policy_context = json(R"({"version": 1, "span": 0})");
+    run.evaluate = [](Program& p, OrderedMap<NodeEntry>&) {
+        return NodeEvaluation{NodeStatus::feasible, p, {}, std::nullopt, true};
+    };
+    run.policy_context = DecisionPolicy{};
     run.seconds = 20;
     run.guide_points = o.guide;
     run.gate.answer_query = o.answer_query;
     run.record = o.record;
     if (o.policy == Policy::ground)
-        run.ordinary = [](const Value& p) { return boundary_state(program_from_value(p)).on_ground; };
+        run.ordinary = [](const Program& p) { return boundary_state(p).on_ground; };
     if (o.policy == Policy::turnaround)  // the DFS's hook
-        run.ordinary = [](const Value& p) {
-            return boundary_state(program_from_value(p)).on_ground && !is_truthy(get_or_null(fields(p), "decisionTurnaround"));
+        run.ordinary = [](const Program& p) {
+            return boundary_state(p).on_ground && !p.notes.decision_turnaround.value_or(false);
         };
     Outcome out;
     run.live = [&o, &out] {
-        std::vector<Value> live = o.live;
+        std::vector<Program> live = o.live;
         if (o.keep_emitted) live.insert(live.end(), out.emitted.begin(), out.emitted.end());
         return live;
     };
-    std::vector<Value> initial;
+    std::vector<Program> initial;
     if (o.initial) {
         initial = *o.initial;
     } else {
-        Object root = fields(empty_program(key(scene, "initial"), 0.));
-        put(root, "terminalSupport", key(scene, "startBlock"));
-        initial = {object(root)};
+        Object root = fields(to_value(empty_program(scene.initial, 0.)));
+        put(root, "terminalSupport", text(scene.start_block));
+        initial = {program_from_value(object(root))};
     }
-    for (Value& p : initial) p = annotated(p, scene, o.policy == Policy::turnaround);
-    Object cfg = fields(movement_settings(scene));
-    put(cfg, "maxPrefixes", integer_value(1));
+    for (Program& p : initial) p = annotated(p, scene, o.policy == Policy::turnaround);
+    MovementSettings cfg = movement_settings(scene);
+    cfg.max_prefixes = 1;
     Generation generation;
     if (o.continuation) generation.report.emplace().continuation = *o.continuation;
-    Frontier source = run.frontier(generation, object(cfg), initial);
-    while (std::optional<Value> p = source.next()) out.emitted.push_back(*p);
+    Frontier source = run.frontier(generation, cfg, initial);
+    while (std::optional<Program> p = source.next()) out.emitted.push_back(*p);
     source.close();
     out.state = generation.report.value().continuation;
     out.termination = generation.report.value().termination;
@@ -196,17 +200,12 @@ Options screened(Screen screen) {
     return o;
 }
 
-std::string support(const Program& p) { return p.terminal_support.value.value_or(""); }
-std::string support(const Value& p) {
-    const Value& s = get_or_null(fields(p), "terminalSupport");
-    return is_null(s) ? "" : as_text(s);
-}
+std::string support(const Program& p) { return p.terminal_support.value_or(""); }
 bool grounded_end(const Program& p) {
     if (p.profile.grounded.empty()) throw std::out_of_range("empty list");
     return p.profile.grounded.back();
 }
-bool grounded_end(const Value& p) { return grounded_end(program_from_value(p)); }
-std::int64_t duration(const Value& p) { return as_int(key(key(p, "profile"), "duration")); }
+std::int64_t duration(const Program& p) { return p.profile.duration; }
 bool any_jump(const Program& p) { return std::find(p.profile.jump.begin(), p.profile.jump.end(), true) != p.profile.jump.end(); }
 
 Value ints(std::vector<std::int64_t> values) {
@@ -216,9 +215,9 @@ Value ints(std::vector<std::int64_t> values) {
     return array(out);
 }
 
-Value runs(const std::vector<Value>& programs) {  // the programs' R counts, sorted
+Value runs(const std::vector<Program>& programs) {  // the programs' R counts, sorted
     std::vector<std::int64_t> out;
-    for (const Value& p : programs) out.push_back(local_counts(p).R);
+    for (const Program& p : programs) out.push_back(local_counts(p).R);
     return ints(out);
 }
 
@@ -228,11 +227,23 @@ std::string sort_text(const Value& v) {  // a reserve member's sort text
     return dumps(v, false, true);
 }
 
+// A continuation's minimum-run log, as the solve report writes it.
+std::vector<Value> logs(const Continuation& state) {
+    std::vector<Value> out;
+    for (const MinimumRunLog& r : state.minimum_run_candidates.value()) out.push_back(codec::encode(r));
+    return out;
+}
+
+// A program's held minimum-run search, as its checkpoint writes it; null without one.
+Value search_of(const Program& p) {
+    return p.notes.minimum_run_search ? codec::encode(*p.notes.minimum_run_search) : kNull;
+}
+
 // Waiting reserves registered for the root decision (its node is null): (kind, entry key or scan target, start).
 Value reserves(const Continuation& state, const Value& node = kNull) {
     std::vector<std::pair<std::string, Value>> found;
     for (const auto& [name, h] : state.alternatives.value().items) {
-        const Value search = get_or_null(fields(h.programs.at(0)), "minimumRunSearch");
+        const Value search = search_of(h.programs.at(0));
         if (!is_truthy(search) || !json_eq(node, key(search, "node")) || h.next >= static_cast<std::int64_t>(h.programs.size()))
             continue;
         Array held;
@@ -263,7 +274,7 @@ bool contains(const Value& list, const Value& item) {  // item in list
 
 Value candidates(const Continuation& state, const Value& outcome = kNull, const Value& search_key = kNull) {
     Array out;
-    for (const Value& r : state.minimum_run_candidates.value())
+    for (const Value& r : logs(state))
         if (is_null(key(r, "node")) && (is_null(outcome) || json_eq(outcome, key(r, "outcome"))) &&
             (is_null(search_key) || json_eq(search_key, key(r, "key"))))
             out.push_back(array({key(r, "key"), key(r, "k"), key(r, "outcome")}));
@@ -272,16 +283,16 @@ Value candidates(const Continuation& state, const Value& outcome = kNull, const 
 
 Value with_key(const Continuation& state, const char* search_key) {  // [r for r in minimumRunCandidates if key == ...]
     Array out;
-    for (const Value& r : state.minimum_run_candidates.value())
+    for (const Value& r : logs(state))
         if (test::is(key(r, "key"), search_key)) out.push_back(r);
     return array(out);
 }
 
 // The saved state with every pending program that `dead` selects removed: their branches died.
-Continuation without(const Continuation& state, const std::function<bool(const Value&)>& dead) {
+Continuation without(const Continuation& state, const std::function<bool(const Program&)>& dead) {
     Continuation saved = test::saved_and_resumed(state);
-    std::vector<Value> pending;
-    for (const Value& p : saved.pending)
+    std::vector<Program> pending;
+    for (const Program& p : saved.pending)
         if (!dead(p)) pending.push_back(p);
     saved.pending = pending;
     return saved;
@@ -290,25 +301,25 @@ Continuation without(const Continuation& state, const std::function<bool(const V
 // A screen that rules out goal arrivals with fewer than `minimum` run ticks.
 Screen late(std::int64_t minimum) {
     return [minimum](const Program& p) {
-        return support(p) == "goal" && local_counts(p).R < minimum ? json(R"({"reason": "late"})") : Value{nullptr};
+        return support(p) == "goal" && local_counts(p).R < minimum ? json(R"({"reason": "no_program"})")
+                                                                   : Value{nullptr};
     };
 }
 
 // {block: duration} of the earliest landing on each block among the generators' choices after program that pass
 // screen, with no gate: the scene's own geometry.
-std::map<std::string, std::int64_t> landings(const Value& s, const Value& program_value, const Screen& screen = {}) {
-    const Program program = program_from_value(program_value);
-    const Value settings = movement_settings(s);
-    const std::int64_t max_inputs = as_int(key(settings, "maxInputs"));
+std::map<std::string, std::int64_t> landings(const Scene& s, const Program& program, const Screen& screen = {}) {
+    const MovementDomain domain = movement_settings(s).domain;
+    const std::int64_t max_inputs = domain.max_inputs;
     GenerationContext context;
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
-    context.threshold = Num{0., false};
+    context.threshold = 0.;
     context.max_inputs = max_inputs - program.profile.duration;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::map<std::string, std::int64_t> found;
-    for (const Value& kind : items(key(settings, "types")))
-        for (const MovementChoice& choice : generate_choices(as_text(kind), context)) {
+    for (MovementType kind : domain.types)
+        for (const MovementChoice& choice : generate_choices(kind, context)) {
             const std::optional<Program> child = append_choice(program, choice, max_inputs);
             if (child && grounded_end(*child) && !support(*child).empty() && (!screen || is_null(screen(*child)))) {
                 auto [it, fresh] = found.emplace(support(*child), child->profile.duration);
@@ -320,19 +331,18 @@ std::map<std::string, std::int64_t> landings(const Value& s, const Value& progra
 
 bool hits(const Program& p) {
     for (const ContactEvent& e : p.profile.contact_events)
-        if (e.role == std::string("ceiling")) return true;
+        if (e.role == ContactRole::ceiling) return true;
     return false;
 }
-bool hits(const Value& p) { return hits(program_from_value(p)); }
 
 std::int64_t min_of(const std::vector<std::int64_t>& values) {  // fails on an empty list
     if (values.empty()) throw std::invalid_argument("no values");
     return *std::min_element(values.begin(), values.end());
 }
 
-std::vector<std::int64_t> durations(const std::vector<Value>& programs, const std::function<bool(const Value&)>& keep) {
+std::vector<std::int64_t> durations(const std::vector<Program>& programs, const std::function<bool(const Program&)>& keep) {
     std::vector<std::int64_t> out;
-    for (const Value& p : programs)
+    for (const Program& p : programs)
         if (keep(p)) out.push_back(duration(p));
     return out;
 }
@@ -342,45 +352,57 @@ const Value& only(const Value& list) {  // (x,) = list
     return items(list).at(0);
 }
 
+// The program's decision node (null: none) and its minimum-run search (null: none).
+Value node_value(const Program& p) {
+    return p.notes.decision_node && *p.notes.decision_node ? text(**p.notes.decision_node) : kNull;
+}
+
+Array to_values(const std::vector<Program>& programs) {
+    Array out;
+    for (const Program& p : programs) out.push_back(to_value(p));
+    return out;
+}
+
 // The one program whose decisionNode is `node`.
-Value only_node(const std::vector<Value>& programs, const Value& node) {
-    Array found;
-    for (const Value& p : programs)
-        if (json_eq(node, get_or_null(fields(p), "decisionNode"))) found.push_back(p);
-    return only(array(found));
+Program only_node(const std::vector<Program>& programs, const Value& node) {
+    std::vector<Program> found;
+    for (const Program& p : programs)
+        if (json_eq(node, node_value(p))) found.push_back(p);
+    if (found.size() != 1) throw std::invalid_argument("expected exactly one, got " + std::to_string(found.size()));
+    return found[0];
 }
 
 TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     // pad and rest make one face. Landings on start and goal are screened out, so the only jump-now landings are on
     // the launch face and there is no N: run counts are scanned instead.
-    const Value s = prepare_scene(request(
+    const Scene s = prepare_scene(request(
         "[-10, -5, -10, 20, 12, 10]", R"({"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})",
         {block("start", box({0, 0, 0, 1, 1, 1})), block("pad", box({2, 0, 0, 3, 1, 1})), block("rest", box({3, 0, 0, 4, 1, 1})),
          block("goal", box({12, 0, 0, 13, 1, 1}))},
         R"({"types": ["normal"], "maxInputs": 40})"));
-    Object root_value = fields(empty_program(key(s, "initial"), 0.));
+    Object root_value = fields(to_value(empty_program(s.initial, 0.)));
     put(root_value, "terminalSupport", text("start"));
     const Program root = program_from_value(object(root_value));
     GenerationContext context;
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
-    context.threshold = Num{0., false};
+    context.threshold = 0.;
     context.max_inputs = 40;
     context.scene = std::make_shared<const GenerationScene>(s);
-    std::optional<Value> decision;
-    for (const MovementChoice& c : generate_choices("normal", context)) {
+    std::optional<Program> decision;
+    for (const MovementChoice& c : generate_choices(MovementType::normal, context)) {
         const std::optional<Program> child = append_choice(root, c, 40);
         if (child && grounded_end(*child) && support(*child) == "pad+rest") {
-            decision = to_value(*child);
+            decision = *child;
             break;
         }
     }
     ASSERT_TRUE(decision.has_value());
     EXPECT_TRUE(landings(s, *decision).count("pad+rest"));
     Options o = screened([](const Program& p) {
-        return support(p) == "start" || support(p) == "goal" ? json(R"({"reason": "off"})") : Value{nullptr};
+        return support(p) == "start" || support(p) == "goal" ? json(R"({"reason": "no_program"})") : Value{nullptr};
     });
-    o.initial = std::vector<Value>{*decision};
+    o.initial = std::vector<Program>{*decision};
     const Outcome r = frontier(s, o);
     std::set<std::string> kinds;
     const Value found = candidates(r.state);
@@ -393,15 +415,15 @@ TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
 
 // The frontier's search records leave the search unchanged and reconcile with its counters.
 TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounters) {
-    const Value s = step35();
+    const Scene s = step35();
     Options o = screened(late(3));  // screens the early run counts, so the minimum-run search scans past them
     const Outcome off = frontier(s, o);
     std::vector<Value> events;
     o.record = [&events](const Value& event) { events.push_back(event); };
     const Outcome on = frontier(s, o);
-    EXPECT_TRUE(test::identical(array(off.emitted), array(on.emitted)));
-    EXPECT_TRUE(test::identical(array(off.state.pending), array(on.state.pending)));
-    EXPECT_TRUE(test::identical(array(off.state.exclusions), array(on.state.exclusions)));
+    EXPECT_TRUE(test::identical(codec::encode(off.emitted), codec::encode(on.emitted)));
+    EXPECT_TRUE(test::identical(codec::encode(off.state.pending), codec::encode(on.state.pending)));
+    EXPECT_TRUE(test::identical(codec::encode(off.state.exclusions), codec::encode(on.state.exclusions)));
     EXPECT_EQ(off.state.seen, on.state.seen);
     std::map<std::string, std::int64_t> fates, sources;
     for (const Value& event : events) {
@@ -420,12 +442,12 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
 }
 
 TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
-    const Value s = step35();
+    const Scene s = step35();
     Outcome r = frontier(s);
     EXPECT_TRUE(json_eq(json("[[0], [0]]"), array({runs(r.emitted), runs(r.state.pending)})));
     // The test's arrival exists: a jump-now onto the goal (one jump, no run tick).
     bool arrival = false;
-    for (const Value& p : r.emitted) arrival = arrival || (support(p) == "goal" && local_counts(p).J == 1 && local_counts(p).R == 0);
+    for (const Program& p : r.emitted) arrival = arrival || (support(p) == "goal" && local_counts(p).J == 1 && local_counts(p).R == 0);
     EXPECT_TRUE(arrival);
     // N is the jump-now arrival; a run-up jump cannot beat it and the next anchor is never widened past.
     EXPECT_TRUE(json_eq(json("[[], []]"), array({reserves(r.state), candidates(r.state)})));
@@ -436,14 +458,15 @@ TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
 }
 
 TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBranchOfItsDecision) {
-    const Value s = step35();
+    const Scene s = step35();
     // A guide leg toward the goal gives the real fit.
-    const Array guide{json("[0.5, 1, 0.5]"), json("[4, 2, 0]")};
+    const std::vector<GuidePoint> guide{GuidePoint{.5, 1., .5},
+                                        GuidePoint{4., 2., 0.}};
     const char* search_key = R"(["same_face", "start"])";
-    const auto hops = [](const std::vector<Value>& programs) {
+    const auto hops = [](const std::vector<Program>& programs) {
         Array out;
-        for (const Value& p : programs)
-            if (support(p) == "start" && local_counts(p).J) out.push_back(key(p, "decisionNode"));
+        for (const Program& p : programs)
+            if (support(p) == "start" && local_counts(p).J) out.push_back(node_value(p));
         return array(out);
     };
     EXPECT_FALSE(items(hops(frontier(s).state.pending)).empty());
@@ -465,13 +488,15 @@ TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBr
     r = frontier(s, o);
     EXPECT_TRUE(json_eq(json("[3]"), runs(r.emitted)));
     Array scans;
-    for (const Value& p : r.state.pending)
-        scans.push_back(array({key(key(p, "minimumRunSearch"), "kind"), key(key(p, "minimumRunSearch"), "start")}));
+    for (const Program& p : r.state.pending)
+        scans.push_back(array({key(search_of(p), "kind"), key(search_of(p), "start")}));
     EXPECT_TRUE(json_eq(json(R"([["scan", 4]])"), array(scans)));
     // With nothing else below its decision it is held all the same and comes back at the next restore.
-    o.screen = [](const Program& p) { return support(p) == "start" ? Value{nullptr} : json(R"({"reason": "elsewhere"})"); };
+    o.screen = [](const Program& p) {
+        return support(p) == "start" ? Value{nullptr} : json(R"({"reason": "no_program"})");
+    };
     r = frontier(s, o);
-    EXPECT_TRUE(json_eq(array({json("[]"), key(entry, "nodes")}), array({array(Array(r.emitted.begin(), r.emitted.end())), hops(r.state.pending)})));
+    EXPECT_TRUE(json_eq(array({json("[]"), key(entry, "nodes")}), array({array(to_values(r.emitted)), hops(r.state.pending)})));
     Array outcomes;
     const Value entries = with_key(r.state, search_key);
     for (const Value& e : items(entries)) outcomes.push_back(key(e, "outcome"));
@@ -479,7 +504,7 @@ TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBr
 }
 
 TEST(MinimumRunTickTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRestoredWhenItDies) {
-    const Value s = step35();
+    const Scene s = step35();
     const Outcome r = frontier(s, screened(late(3)));
     EXPECT_TRUE(json_eq(json("[3]"), runs(r.emitted)));
     EXPECT_TRUE(json_eq(json("[0]"), runs(r.state.pending)));
@@ -497,7 +522,7 @@ TEST(MinimumRunTickTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRest
     const Outcome alive = frontier(s, o);
     EXPECT_TRUE(json_eq(json(R"([["scan", "next", 4]])"), reserves(alive.state)));
     EXPECT_FALSE(alive.emitted.empty());
-    for (const Value& p : alive.emitted) EXPECT_EQ(2, local_counts(p).J);
+    for (const Program& p : alive.emitted) EXPECT_EQ(2, local_counts(p).J);
     o.live.clear();
     const Outcome again = frontier(s, o);
     EXPECT_TRUE(json_eq(json("[4]"), runs(again.emitted)));
@@ -506,14 +531,16 @@ TEST(MinimumRunTickTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRest
 
 TEST(MinimumRunTickTests, ScanCountsAWalkOffInputAsARunTick) {
     // goal is flush with start and one lower; with every jump screened out there is no N and the scan keeps a run-off.
-    const Value s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
+    const Scene s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
                                           {block("start", box({-2, 0, -2, 1, 1, 2})), block("goal", box({1, -1, -2, 4, 0, 2}))},
                                           R"({"types": ["normal"], "maxInputs": 30})"));
-    const Outcome r = frontier(s, screened([](const Program& p) { return any_jump(p) ? json(R"({"reason": "jump"})") : Value{nullptr}; }));
+    const Outcome r = frontier(s, screened([](const Program& p) {
+                                   return any_jump(p) ? json(R"({"reason": "no_program"})") : Value{nullptr};
+                               }));
     const Value scan = only(with_key(r.state, R"(["scan", "next"])"));
-    std::vector<Value> all = r.emitted;
+    std::vector<Program> all = r.emitted;
     all.insert(all.end(), r.state.pending.begin(), r.state.pending.end());
-    const Value child = only_node(all, items(key(scan, "nodes")).at(0));
+    const Program child = only_node(all, items(key(scan, "nodes")).at(0));
     const test::Counts c = local_counts(child);
     EXPECT_EQ(0, c.J);
     EXPECT_TRUE(json_eq(array({integer_value(c.R), integer_value(c.A), integer_value(duration(child))}),
@@ -521,17 +548,17 @@ TEST(MinimumRunTickTests, ScanCountsAWalkOffInputAsARunTick) {
 }
 
 TEST(MinimumRunTickTests, NoRunOptionOrReservePastTheCap) {
-    const Value s = prepare_scene(step_request());
+    const Scene s = prepare_scene(step_request());
     const std::int64_t cap = max_advantageous_run_ticks();
     Outcome r = frontier(s, screened(late(cap + 1)));
-    EXPECT_TRUE(json_eq(json("[[], [0], []]"), array({array(Array(r.emitted.begin(), r.emitted.end())), runs(r.state.pending), reserves(r.state)})));
+    EXPECT_TRUE(json_eq(json("[[], [0], []]"), array({array(to_values(r.emitted)), runs(r.state.pending), reserves(r.state)})));
     r = frontier(s, screened(late(cap)));
     EXPECT_TRUE(json_eq(array({array({integer_value(cap)}), json("[]")}), array({runs(r.emitted), reserves(r.state)})));
 }
 
-Value search_keys(const std::vector<Value>& programs) {  // the programs' search keys, sorted
+Value search_keys(const std::vector<Program>& programs) {  // the programs' search keys, sorted
     std::vector<std::string> keys;
-    for (const Value& p : programs) keys.push_back(program_search_key(program_from_value(p)));
+    for (const Program& p : programs) keys.push_back(program_search_key(p));
     std::sort(keys.begin(), keys.end());
     Array out;
     for (const std::string& k : keys) out.push_back(text(k));
@@ -539,7 +566,7 @@ Value search_keys(const std::vector<Value>& programs) {  // the programs' search
 }
 
 TEST(MinimumRunTickTests, TurnaroundDecisionGeneratesRunTicksAsBefore) {
-    const Value s = step35();
+    const Scene s = step35();
     // The run policy stays but no decision is ordinary: the DFS's hook on a root annotated as a turnaround decision.
     Options turnaround;
     turnaround.policy = Policy::turnaround;
@@ -559,31 +586,31 @@ TEST(MinimumRunTickTests, TurnaroundDecisionGeneratesRunTicksAsBefore) {
 TEST(MinimumRunTickTests, RunoffOntoTheBlockNLandsOnIsQueuedWhenItLandsFirst) {
     // middle is flush with start and one lower; jumping now lands on it (N) slower than running off it,
     // although the run-off plus the jump to goal takes longer than N.
-    const Value s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
+    const Scene s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
                                           {block("start", box({-2, 0, -2, 1, 1, 2})), block("middle", box({1, -1, -2, 4, 0, 2})),
                                            block("goal", box({6, -1, -1, 7, 0, 1}))},
                                           R"({"types": ["normal"], "maxInputs": 30})"));
     const Outcome r = frontier(s);
     const std::int64_t jumped =
-        min_of(durations(r.state.pending, [](const Value& p) { return support(p) == "middle" && local_counts(p).J; }));
+        min_of(durations(r.state.pending, [](const Program& p) { return support(p) == "middle" && local_counts(p).J; }));
     const std::vector<std::int64_t> runoffs =
-        durations(r.state.pending, [](const Value& p) { return support(p) == "middle" && !local_counts(p).J; });
+        durations(r.state.pending, [](const Program& p) { return support(p) == "middle" && !local_counts(p).J; });
     EXPECT_FALSE(runoffs.empty());
     ASSERT_FALSE(runoffs.empty());
     EXPECT_LT(*std::max_element(runoffs.begin(), runoffs.end()), jumped);
     // Without a reachability gate in this test a run-off onto goal is built too; middle is the point.
     Array kept;
-    for (const Value& rec : *r.state.minimum_run_candidates)
+    for (const Value& rec : logs(r.state))
         if (test::is(key(rec, "outcome"), "kept")) kept.push_back(array({key(rec, "key"), key(rec, "N")}));
     EXPECT_TRUE(contains(array(kept), array({text(R"(["landing", "middle"])"), integer_value(jumped)})));
 }
 
 TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
-    const Value s = ceil35();
+    const Scene s = ceil35();
     const Value search_key = text(R"(["landing", "low"])");
     const auto lands = [](const Continuation& state, bool jump) {
         std::vector<std::pair<std::int64_t, std::int64_t>> found;
-        for (const Value& p : state.pending)
+        for (const Program& p : state.pending)
             if (support(p) == "low" && bool(local_counts(p).J) == jump) found.emplace_back(local_counts(p).R, duration(p));
         std::sort(found.begin(), found.end());
         Array out;
@@ -591,7 +618,7 @@ TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
         return array(out);
     };
     Outcome r = frontier(s);
-    const std::int64_t N = min_of(durations(r.emitted, [](const Value&) { return true; }));
+    const std::int64_t N = min_of(durations(r.emitted, [](const Program&) { return true; }));
     const std::int64_t jumped = as_int(items(only(lands(r.state, true))).at(1));
     // Falling onto deep low takes longer than N but less than jumping onto it. With the real gate the walk-off from this
     // start takes the record's k run ticks.
@@ -607,16 +634,19 @@ TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
     EXPECT_TRUE(json_eq(json("[]"), reserves(r.state)));
     // When no run-off lands on low before a jump would, none is queued and nothing is held.
     r = frontier(s, screened([](const Program& p) {
-        return support(p) == "low" && !local_counts(p).J ? json(R"({"reason": "late"})") : Value{nullptr};
+        return support(p) == "low" && !local_counts(p).J ? json(R"({"reason": "no_program"})") : Value{nullptr};
     }));
     EXPECT_TRUE(json_eq(array({json("[]"), array({array({search_key, kNull, text("unreached")})}), json("[]")}),
                       array({lands(r.state, false), candidates(r.state, kNull, search_key), reserves(r.state)})));
     // A block no jump-now reaches is not run off onto either. The gate's query hook rules out the jumping queries on
     // low.
     Options o;
-    o.answer_query = [](const Object& label, bool jumping) -> std::optional<Value> {
-        const Value* owner = get(label, "owner");
-        if (jumping && owner && test::is(*owner, "low")) return json(R"({"ruledOut": true})");
+    o.answer_query = [](const GateLabel& label, bool jumping) -> std::optional<ReachVerdict> {
+        if (jumping && label.owner == "low") {
+            ReachVerdict out;
+            out.ruled_out = true;
+            return out;
+        }
         return std::nullopt;
     };
     r = frontier(s, o);
@@ -624,18 +654,19 @@ TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
 }
 
 TEST(MinimumRunTickTests, RunStepIsOneBranchOfOneOrTwoRunTicks) {
-    const Value s = stepup2();
+    const Scene s = stepup2();
     const Value search_key = text(R"(["step", "slab"])");
     const auto steps = [](const Continuation& state) {
         std::set<std::int64_t> found;
-        for (const Value& p : state.pending)
+        for (const Program& p : state.pending)
             if (support(p) == "slab" && !local_counts(p).J) found.insert(local_counts(p).R);
         return ints(std::vector<std::int64_t>(found.begin(), found.end()));
     };
     const auto early = [](std::int64_t minimum) -> Screen {
         return [minimum](const Program& p) {
-            return support(p) == "slab" && !local_counts(p).J && local_counts(p).R < minimum ? json(R"({"reason": "early"})")
-                                                                                              : Value{nullptr};
+            return support(p) == "slab" && !local_counts(p).J && local_counts(p).R < minimum
+                       ? json(R"({"reason": "no_program"})")
+                       : Value{nullptr};
         };
     };
     // The first-tick step (R 1) is taken; the step after one run tick (R 2) only when it fails; never later.
@@ -658,16 +689,16 @@ TEST(MinimumRunTickTests, RunStepIsOneBranchOfOneOrTwoRunTicks) {
 TEST(MinimumRunTickTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksToN) {
     // lid's underside is .5 above head height over start: a ceiling jump now, or after run ticks. low is
     // too deep for its run-off to beat N.
-    const Value s = ceil35(4.3);
-    const auto airborne = [](const Value& p) { return !grounded_end(p); };
+    const Scene s = ceil35(4.3);
+    const auto airborne = [](const Program& p) { return !grounded_end(p); };
     Outcome r = frontier(s);
-    const std::int64_t N = min_of(durations(r.emitted, [](const Value&) { return true; }));
+    const std::int64_t N = min_of(durations(r.emitted, [](const Program&) { return true; }));
     const Value lid = text(R"(["ceiling", "lid"])");
     EXPECT_TRUE(json_eq(array({array({lid, integer_value(1), text("dominated")})}), candidates(r.state, kNull, lid)));
     EXPECT_TRUE(contains(reserves(r.state), array({text("dominated"), lid, integer_value(1)})));
-    for (const Value& p : r.state.pending) EXPECT_FALSE(local_counts(p).R && !grounded_end(p));
+    for (const Program& p : r.state.pending) EXPECT_FALSE(local_counts(p).R && !grounded_end(p));
     std::optional<std::int64_t> A;
-    for (const Value& rec : *r.state.minimum_run_candidates)
+    for (const Value& rec : logs(r.state))
         if (json_eq(lid, key(rec, "key"))) {
             A = as_int(key(rec, "A"));
             break;
@@ -693,13 +724,14 @@ TEST(MinimumRunTickTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksTo
 TEST(MinimumRunTickTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
     // The slab boost's choice stops at its jump tick; it lands on slab on the next input. goal is out of jump
     // reach, so that landing is N.
-    const Value s = stepup2(3);
+    const Scene s = stepup2(3);
     const Outcome r = frontier(s);
-    std::optional<Value> boost;
-    for (const Value& p : r.state.pending) {
-        const Program typed = program_from_value(p);
+    std::optional<Program> boost;
+    for (const Program& p : r.state.pending) {
+        const Program& typed = p;
         bool slab_boost = false;
-        for (const CaseEvent& e : typed.profile.case_events) slab_boost = slab_boost || e.movement_case == "slab_boost";
+        for (const CaseEvent& e : typed.profile.case_events)
+            slab_boost = slab_boost || e.movement_case == MovementCase::slab_boost;
         if (!grounded_end(typed) && !local_counts(typed).R && slab_boost) {
             boost = p;
             break;
@@ -709,33 +741,33 @@ TEST(MinimumRunTickTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
     EXPECT_EQ(2, landings(s, *boost).at("slab"));
     Array widen;
     for (const auto& [name, h] : r.state.alternatives.value().items) {
-        const Value search = key(h.programs.at(0), "minimumRunSearch");
+        const Value search = search_of(h.programs.at(0));
         if (test::is(key(search, "kind"), "widen")) widen.push_back(search);
     }
     const Value w = only(array(widen));
     EXPECT_TRUE(json_eq(integer_value(2), key(w, "lower")));
     EXPECT_TRUE(contains(key(w, "landings"),
-                         object({{"ticks", integer_value(2)}, {"owner", text("slab")}, {"node", key(*boost, "decisionNode")}})));
+                         object({{"ticks", integer_value(2)}, {"owner", text("slab")}, {"node", node_value(*boost)}})));
     // No run-up jump fits under N = 2; only the walking step-up is built.
     Array all;
-    for (const Value& rec : *r.state.minimum_run_candidates) all.push_back(array({key(rec, "key"), key(rec, "outcome")}));
+    for (const Value& rec : logs(r.state)) all.push_back(array({key(rec, "key"), key(rec, "outcome")}));
     EXPECT_TRUE(json_eq(json(R"([["[\"step\", \"slab\"]", "kept"]])"), array(all)));
 }
 
 TEST(MinimumRunTickTests, ACeilingJumpBeatsWithItsBuiltLandingNotTheTable) {
     // The table puts a lid hit's landing on ledge, the highest top start reaches; with ledge screened out the
     // built hits land back on start, later, and the jump-now hit no longer beats its run-up.
-    const Value s = ceil35(4.3, 2.4);
+    const Scene s = ceil35(4.3, 2.4);
     const char* lid = R"(["ceiling", "lid"])";
     Outcome r = frontier(s);
     const Value table = only(with_key(r.state, lid));
     EXPECT_TRUE(json_eq(json(R"([1, "dominated"])"), array({key(table, "k"), key(table, "outcome")})));
     const Screen unledged = [](const Program& p) {
-        return grounded_end(p) && support(p) == "ledge" ? json(R"({"reason": "ledge"})") : Value{nullptr};
+        return grounded_end(p) && support(p) == "ledge" ? json(R"({"reason": "no_program"})") : Value{nullptr};
     };
     r = frontier(s, screened(unledged));
     const Value kept = only(with_key(r.state, lid));
-    const Value child = only_node(r.state.pending, items(key(kept, "nodes")).at(0));
+    const Program child = only_node(r.state.pending, items(key(kept, "nodes")).at(0));
     std::vector<std::int64_t> ticks;
     for (const auto& [block_name, t] : landings(s, child, unledged)) ticks.push_back(t);
     const std::int64_t landed = min_of(ticks);
@@ -747,14 +779,15 @@ TEST(MinimumRunTickTests, ACeilingJumpBeatsWithItsBuiltLandingNotTheTable) {
 TEST(MinimumRunTickTests, WithoutNAScanCountsACeilingJumpByItsLanding) {
     // Every landing off start without a ceiling hit, or without a run tick, is screened out: no jump-now
     // child lands elsewhere, and only a hit after a run tick reaches low.
-    const Value s = prepare_scene(covered_request(4.3));
+    const Scene s = prepare_scene(covered_request(4.3));
     const Screen screen = [](const Program& p) {
-        return grounded_end(p) && support(p) != "start" && (!hits(p) || local_counts(p).R < 1) ? json(R"({"reason": "late"})")
-                                                                                               : Value{nullptr};
+        return grounded_end(p) && support(p) != "start" && (!hits(p) || local_counts(p).R < 1)
+                   ? json(R"({"reason": "no_program"})")
+                   : Value{nullptr};
     };
     const Outcome r = frontier(s, screened(screen));
     const Value scan = only(with_key(r.state, R"(["scan", "block"])"));
-    const Value child = only_node(r.state.pending, items(key(scan, "nodes")).at(0));
+    const Program child = only_node(r.state.pending, items(key(scan, "nodes")).at(0));
     EXPECT_TRUE(hits(child) && !grounded_end(child));
     EXPECT_TRUE(json_eq(array({integer_value(1), integer_value(landings(s, child, screen).at("low"))}),
                       array({key(scan, "k"), key(scan, "N")})));
@@ -764,25 +797,25 @@ TEST(MinimumRunTickTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
     // A jump-now lid hit lands on low before the unhit jump would; a run-off must land before it.
     // Started at x 1.2 moving at .25: with the real gate a run-off from x 1 at rest lands on low too late for any run
     // count.
-    const Value s =
+    const Scene s =
         prepare_scene(test::replaced(test::replaced(covered_request(4.3), {"initial", "position", "0"}, real(1.2)),
                                      {"initial", "velocity", "0"}, real(.25)));
     const char* search_key = R"(["landing", "low"])";
-    const std::vector<Value> pending = frontier(s).state.pending;
-    std::optional<Value> hit;
-    for (const Value& p : pending)
+    const std::vector<Program> pending = frontier(s).state.pending;
+    std::optional<Program> hit;
+    for (const Program& p : pending)
         if (hits(p) && !local_counts(p).R) {
             hit = p;
             break;
         }
     ASSERT_TRUE(hit.has_value());
     const std::int64_t bound = landings(s, *hit).at("low");
-    const std::int64_t unhit = min_of(durations(pending, [](const Value& p) { return support(p) == "low" && local_counts(p).J; }));
+    const std::int64_t unhit = min_of(durations(pending, [](const Program& p) { return support(p) == "low" && local_counts(p).J; }));
     EXPECT_LT(bound, unhit);
     const auto runoffs = [](std::int64_t minimum) -> Screen {
         return [minimum](const Program& p) {
             return grounded_end(p) && support(p) == "low" && !local_counts(p).J && local_counts(p).R < minimum
-                       ? json(R"({"reason": "early"})")
+                       ? json(R"({"reason": "no_program"})")
                        : Value{nullptr};
         };
     };
@@ -802,58 +835,59 @@ TEST(MinimumRunTickTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
 TEST(MinimumRunTickTests, WhenNBlockDiesNWidensToTheNextLanding) {
     // a is a quick landing, b a slow one; goal needs three run ticks (screen), so it only fits under b's N.
     // The goal sits at x 3.5: with the real gate the three-run-tick jump reaches it there, not at x 5.
-    const Value s = prepare_scene(request("[-10, -5, -10, 20, 12, 10]", kRunning,
+    const Scene s = prepare_scene(request("[-10, -5, -10, 20, 12, 10]", kRunning,
                                           {block("start", box({-2, 0, -2, 3, 1, 2})), block("goal", box({3.5, 1, -1, 4.5, 2, 1})),
                                            block("a", box({0, 0, 2, 1, 1.5, 3})), block("b", box({0, -2, -4, 1, -1, -3}))},
                                           R"({"types": ["normal"], "maxInputs": 40})"));
     // N comes from the jump-now landings only.
     const auto landing = [](const Continuation& state, const char* name) {
-        return min_of(durations(state.pending, [name](const Value& p) { return support(p) == name && local_counts(p).J; }));
+        return min_of(durations(state.pending, [name](const Program& p) { return support(p) == name && local_counts(p).J; }));
     };
     Outcome r = frontier(s, screened(late(3)));
     const Value goal = text(R"(["anchor", "goal"])");
-    EXPECT_TRUE(json_eq(json("[[], []]"), array({array(Array(r.emitted.begin(), r.emitted.end())), candidates(r.state, kNull, goal)})));
+    EXPECT_TRUE(json_eq(json("[[], []]"), array({array(to_values(r.emitted)), candidates(r.state, kNull, goal)})));
     EXPECT_TRUE(contains(reserves(r.state), json(R"(["widen", null, null])")));
     const std::int64_t na = landing(r.state, "a"), nb = landing(r.state, "b");
     Options o = screened(late(3));
-    o.continuation = without(r.state, [](const Value& p) { return support(p) == "a"; });
+    o.continuation = without(r.state, [](const Program& p) { return support(p) == "a"; });
     r = frontier(s, o);
     EXPECT_TRUE(json_eq(json("[3]"), runs(r.emitted)));
     Array widened;
-    for (const Value& rec : *r.state.minimum_run_candidates)
+    for (const Value& rec : logs(r.state))
         if (test::is(key(rec, "outcome"), "kept") && json_eq(goal, key(rec, "key")))
             widened.push_back(array({key(rec, "key"), key(rec, "k"), key(rec, "lower"), key(rec, "N"), key(rec, "round")}));
     EXPECT_TRUE(json_eq(array({array({goal, integer_value(3), integer_value(na), integer_value(nb), integer_value(1)})}), array(widened)));
 }
 
 TEST(MinimumRunTickTests, DeadlineInsideTheMinimumRunStepRedoesItOnResume) {
-    const Value s = step35();
+    const Scene s = step35();
     const Screen late3 = late(3);
     const Outcome whole = frontier(s, screened(late3));
     const Outcome interrupted = frontier(s, screened([&late3](const Program& p) {
-        if (local_counts(p).R >= 2) throw Timeout("deadline");
+        if (local_counts(p).R >= 2) throw Timeout(Termination::deadline);
         return late3(p);
     }));
     EXPECT_TRUE(json_eq(json(R"(["deadline", [], [0], []])"),
-                      array({text(interrupted.termination), array(Array(interrupted.emitted.begin(), interrupted.emitted.end())),
+                      array({codec::encode(interrupted.termination), array(to_values(interrupted.emitted)),
                              runs(interrupted.state.pending), reserves(interrupted.state)})));
-    ASSERT_TRUE(interrupted.state.expansion.value.has_value());
+    ASSERT_TRUE(interrupted.state.expansion.has_value());
     // The minimum-run step runs after the expansion's types (kind == types.size()), from cursor 0.
-    EXPECT_EQ(static_cast<std::int64_t>(items(key(movement_settings(s), "types")).size()), interrupted.state.expansion.value->kind);
-    EXPECT_EQ(0, interrupted.state.expansion.value->cursor);
+    EXPECT_EQ(static_cast<std::int64_t>(movement_settings(s).domain.types.size()),
+              interrupted.state.expansion->kind);
+    EXPECT_EQ(0, interrupted.state.expansion->cursor);
     // The resumed call also expands one more queued program; arrivals stay alive so no reserve fires.
     Options o = screened(late3);
     o.continuation = test::saved_and_resumed(interrupted.state);
     o.keep_emitted = true;
     const Outcome rest = frontier(s, o);
-    std::vector<Value> first_jumps;
-    for (const Value& p : rest.emitted)
+    std::vector<Program> first_jumps;
+    for (const Program& p : rest.emitted)
         if (local_counts(p).J == 1) first_jumps.push_back(p);
     EXPECT_TRUE(json_eq(search_keys(whole.emitted), search_keys(first_jumps)));
     EXPECT_TRUE(json_eq(reserves(whole.state), reserves(rest.state)));
     const auto root = [](const Continuation& state) {
         Array out;
-        for (const Value& rec : state.minimum_run_candidates.value())
+        for (const Value& rec : logs(state))
             if (is_null(key(rec, "node"))) out.push_back(rec);
         return array(out);
     };

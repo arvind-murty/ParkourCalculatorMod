@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include "pkc/scene/route.hpp"
 #include "pkc/value.hpp"
 #include "value_ops.hpp"
 
@@ -37,6 +38,8 @@ testing::AssertionResult identical(const Value& expected, const Value& actual);
 // Archived contact and case events get `boxes` (and contacts
 // `surface`/`regions`), profiles their `duration` name; returned as a converted copy.
 Value current_events(const Value& node);
+// A saved block's rectangles as a route block; other keys (a scene support's provenance) are ignored.
+RouteBlock route_block(const Value& block);
 using Named = std::vector<std::pair<std::string, Value>>;  // named blocks in order
 // A box-scene request from `initial` with `velocity` and `yaw` over the named blocks.
 Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks);
@@ -49,6 +52,9 @@ std::string file_sha256(const std::string& path);  // lowercase hex
 Value replaced(const Value& root, const std::vector<std::string>& path, std::size_t depth, const Value& replacement);
 Value replaced(const Value& root, const std::vector<std::string>& path, const Value& replacement);
 Value head(const Value& list, std::size_t n);  // the first n items
+Value every_other(const Value& vector3);       // [x, z] of [x, y, z]
+// expanded_face of a fixture box as a fixture region.
+Value face_region(const Array& box, int axis, double clearance);
 // The first item that matches, failing when none does.
 const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match);
 bool any_of(const Value& list);                      // any item is truthy

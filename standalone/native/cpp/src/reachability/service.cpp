@@ -6,6 +6,10 @@
 #include <ctime>
 #include <limits>
 
+#include "../codec.hpp"
+#include "../coefficient_records.hpp"
+#include "../envelope_records.hpp"
+#include "../program_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
@@ -25,19 +29,12 @@ namespace {
 
 const double kBodyHeight = f32(1.8);  // the player's height
 
-Value scene_without_search(const Value& scene) {
-    Object kept;
-    for (const auto& [k, v] : fields(scene))
-        if (k != "movementSearch") kept.emplace_back(k, v);
-    return object(std::move(kept));
-}
-
-// walk_off_tick(program): the last run-off walk-off tick without a carried face selection, else nullopt.
+// Last run-off walk-off tick without a carried face selection, or nullopt.
 std::optional<std::int64_t> walk_off_tick(const Program& program) {
     const Profile& p = program.profile;
     std::optional<std::int64_t> cut;
     for (std::int64_t c = p.duration - 1; c >= 0; --c)
-        if (p.grounded[c] && !p.jump[c] && !p.ladder_ticks[c] && p.position[c + 1].value < p.position[c].value) {
+        if (p.grounded[c] && !p.jump[c] && !p.ladder_ticks[c] && p.position[c + 1] < p.position[c]) {
             cut = c;
             break;
         }
@@ -47,61 +44,43 @@ std::optional<std::int64_t> walk_off_tick(const Program& program) {
     return cut;
 }
 
-Value boxes_value(const std::vector<Box>& boxes) {
-    Array out;
-    for (const auto& box : boxes) {
-        Array b;
-        for (const Num& n : box) b.push_back(value(n));
-        out.push_back(array(std::move(b)));
-    }
-    return array(std::move(out));
-}
-
-// landing_boxes(program, cut): the boxes a run-off from `cut` first lands on, or null.
-Value landing_boxes(const Program& program, std::int64_t cut) {
-    std::optional<std::pair<std::int64_t, Value>> first;  // the earliest tick, the first of equal ticks
+// The boxes a run-off from `cut` first lands on; none without a landing.
+std::vector<Box> landing_boxes(const Program& program, std::int64_t cut) {
+    std::optional<std::pair<std::int64_t, const std::vector<Box>*>> first;  // the earliest tick, the first of equals
     for (const auto& e : program.profile.contact_events)
-        if (e.offset >= cut && (e.role == "landing" || e.role == "step") && e.boxes && (!first || e.offset < first->first))
-            first = {e.offset, boxes_value(*e.boxes)};
+        if (e.offset >= cut && (e.role == ContactRole::landing || e.role == ContactRole::step) && e.boxes &&
+            (!first || e.offset < first->first))
+            first = {e.offset, &*e.boxes};
     for (const auto& e : program.profile.case_events)
         if (e.input >= cut && e.lower_boxes && (!first || e.input < first->first))
-            first = {e.input, boxes_value(*e.lower_boxes)};
-    return first ? first->second : Value{nullptr};
+            first = {e.input, &*e.lower_boxes};
+    return first ? *first->second : std::vector<Box>{};
 }
 
-// The coefficients of a preparation {route, plan, ...}: the gate's coefficient compiler seam, or
-// compile_coefficients of its coefficient request.
-Value compiled(const std::function<Value(const Value&, const Value&)>& compiler, const Value& prepared,
-               const Value& request) {
-    if (!compiler) return compile_coefficients(request);
-    const Object& p = fields(prepared);
-    return compiler(at(p, "route"), at(p, "plan"));
+// The coefficients of a coefficient request: the gate's coefficient compiler seam, or compile_coefficients.
+Coefficients compiled(const std::function<Coefficients(const CoefficientRequest&)>& compiler,
+                      const CoefficientRequest& request) {
+    return compiler ? compiler(request) : compile_coefficients(request);
 }
 
 }  // namespace
 
-const std::set<std::string>& FaceTable::of(const std::string& kind) const {
-    if (kind == "blocks") return blocks;
-    if (kind == "landing") return landing;
-    if (kind == "stepping") return stepping;
-    if (kind == "ceiling") return ceiling;
-    fail("Unknown face table kind: " + kind);
+const std::set<std::string>& FaceTable::of(FaceTableKind kind) const {
+    if (kind == FaceTableKind::blocks) return blocks;
+    if (kind == FaceTableKind::landing) return landing;
+    if (kind == FaceTableKind::stepping) return stepping;
+    return ceiling;
 }
 
-InteractionGate::InteractionGate(Value scene)
+InteractionGate::InteractionGate(Scene scene)
     : scene_(std::move(scene)),
-      scene_json_(canonical_json(scene_without_search(scene_))),
-      geometry_(at(fields(at(fields(scene_), "collisionScene")), "solids")),
+      scene_digest_(digest(scene_without_search(scene_))),
+      geometry_(scene_.collision_scene.value().solids),
       top_faces_(scene_contact_options(scene_, geometry_, 1, 1)),
       owners_(solid_owners(scene_)) {}
 
 void InteractionGate::count(const std::string& metric, std::int64_t by) {
-    for (auto& [k, v] : metrics_)
-        if (k == metric) {
-            v = integer_value(as_int(v) + by);
-            return;
-        }
-    metrics_.emplace_back(metric, integer_value(by));
+    metrics_.counts[metric] += by;
 }
 
 template <class T>
@@ -125,66 +104,63 @@ std::shared_ptr<const T> InteractionGate::cached(const std::string& key, const s
     return value;
 }
 
-const Value* InteractionGate::answer(const std::string& kind, const std::string& fingerprint) const {
+const NumericalResult* InteractionGate::answer(const std::string& kind, const std::string& fingerprint) const {
     auto found = index_.find(kind + ":" + fingerprint);
     if (found == index_.end()) return nullptr;
-    return std::any_cast<const std::shared_ptr<const Value>&>(found->second->second).get();
+    return std::any_cast<const std::shared_ptr<const NumericalResult>&>(found->second->second).get();
 }
 
-void InteractionGate::remember_answer(const std::string& kind, const std::string& fingerprint, const Value& result) {
+void InteractionGate::remember_answer(const std::string& kind, const std::string& fingerprint,
+                                      const NumericalResult& result) {
     const std::string key = kind + ":" + fingerprint;
-    cache_.emplace_back(key, std::make_shared<const Value>(result));
+    cache_.emplace_back(key, std::make_shared<const NumericalResult>(result));
     index_[key] = std::prev(cache_.end());
 }
 
 const FaceTable& InteractionGate::reachable_faces(const std::optional<std::string>& name) {
     if (auto found = face_tables_.find(name); found != face_tables_.end()) return found->second;
     const std::clock_t started = std::clock();
-    const Array& blocks = items(at(fields(scene_), "blocks"));
     double lowest = std::numeric_limits<double>::infinity();
     std::map<std::int64_t, std::vector<std::string>> by_solid;
     std::map<std::string, double> tops;
     std::map<std::string, std::int64_t> solid_of;
-    for (const auto& b : blocks) {
-        const Object& block = fields(b);
-        const std::string& id = as_text(at(block, "id"));
-        const double top = num(at(block, "top")).value;
+    for (const Support& block : scene_.blocks) {
+        const std::string& id = block.id;
+        const double top = block.top;
         lowest = std::min(lowest, top);
-        by_solid[as_int(at(block, "solidIndex"))].push_back(id);
+        by_solid[*block.solid_index].push_back(id);
         tops[id] = top;
-        solid_of[id] = as_int(at(block, "solidIndex"));
+        solid_of[id] = *block.solid_index;
     }
     FaceTable table;
     std::vector<std::pair<std::string, double>> primaries;
     const std::set<std::string> owners = face_owners(top_faces_, owners_, name);
     auto near = [&](const NumBox& box, double radius) {
-        const double foot[4] = {box[0].value, box[2].value, box[3].value, box[5].value};
+        const double foot[4] = {box[0], box[2], box[3], box[5]};
         std::vector<std::int64_t> found;
         for (auto i : geometry_.near(foot[0] - radius, foot[1] - radius, foot[2] + radius, foot[3] + radius)) {
             const NumBox& other = geometry_.boxes()[i];
-            const double dx = std::max({0., other[0].value - foot[2], foot[0] - other[3].value});
-            const double dz = std::max({0., other[2].value - foot[3], foot[1] - other[5].value});
+            const double dx = std::max({0., other[0] - foot[2], foot[0] - other[3]});
+            const double dz = std::max({0., other[2] - foot[3], foot[1] - other[5]});
             if (std::hypot(dx, dz) <= radius) found.push_back(i);
         }
         return found;
     };
-    for (const auto& b : blocks) {
-        const Object& block = fields(b);
-        const Value* source = get(block, "sourceBlock");
-        if (!owners.count(as_text(source ? *source : at(block, "id")))) continue;
-        const std::string& id = as_text(at(block, "id"));
+    for (const Support& block : scene_.blocks) {
+        if (!owners.count(block.source_block.value_or(block.id))) continue;
+        const std::string& id = block.id;
         table.blocks.insert(id);
-        const double feet = num(at(block, "top")).value;
+        const double feet = block.top;
         auto trace = jump_traces_.find(feet);
         if (trace == jump_traces_.end()) {
-            const ScalarState state{true, num(at(block, "top")), false, Num{-kGravity * kYDrag, false}};
-            trace = jump_traces_.emplace(feet, replay(state, 200, true, {}, {}, Num{0., false})).first;
+            const ScalarState state{true, block.top, false, -kGravity * kYDrag};
+            trace = jump_traces_.emplace(feet, replay(state, 200, true, {}, {}, 0.)).first;
         }
         const auto descent = first_descent(trace->second, lowest);
         const std::int64_t flight = descent ? *descent + 1 : 200;
         table.ticks = table.ticks ? std::min(*table.ticks, flight) : flight;
-        for (auto i : near(geometry_.boxes()[as_int(at(block, "solidIndex"))], .4 + .7 + .4 * (flight - 1))) {
-            const double bottom = geometry_.boxes()[i][1].value + kBodyHeight;
+        for (auto i : near(geometry_.boxes()[*block.solid_index], .4 + .7 + .4 * (flight - 1))) {
+            const double bottom = geometry_.boxes()[i][1] + kBodyHeight;
             if (bottom > feet + kBodyHeight + jump_rise()) continue;
             auto names = by_solid.find(i);
             if (names == by_solid.end()) continue;
@@ -207,24 +183,17 @@ const FaceTable& InteractionGate::reachable_faces(const std::optional<std::strin
     for (const auto& n : table.ceiling) table.ceiling_solids.insert(solid_of[n]);
     count("blockTableBuilds");  // reports and profiling read these metric names
     double seconds = static_cast<double>(std::clock() - started) / CLOCKS_PER_SEC;
-    bool found = false;
-    for (auto& [k, v] : metrics_)
-        if (k == "blockTableSeconds") {
-            v = real(num(v).value + seconds);
-            found = true;
-        }
-    if (!found) metrics_.emplace_back("blockTableSeconds", real(0. + seconds));
+    metrics_.block_table_seconds = metrics_.block_table_seconds.value_or(0.) + seconds;
     return face_tables_.emplace(name, std::move(table)).first->second;
 }
 
 // Keyed by physics, so the cached route's warmYaw is the seed of the program that built it; a caller that solves
-// from the route sets the asking program's own, as InteractionGate.prepare does.
+// from the route sets the asking program's own, as the search's gate session does.
 std::shared_ptr<const GatePrepared> InteractionGate::prepared(const std::shared_ptr<const Program>& program,
                                                               bool require_complete) {
     const std::string physics = program_physics_key(*program);
-    // The digest of {complete, program, scene}, with the scene's canonical JSON computed once.
-    const std::string key = sha256_hex(std::string("{\"complete\": ") + (require_complete ? "true" : "false") +
-                                       ", \"program\": \"" + physics + "\", \"scene\": " + scene_json_ + "}");
+    const std::string key =
+        digest(array({boolean(require_complete), text(physics), text(scene_digest_)}));  // complete, program, scene
     return cached<GatePrepared>("prepared:" + key, "preparation", [&]() -> std::shared_ptr<const GatePrepared> {
         auto result = gate_prepare(scene_, *program, require_complete);
         if (!result) return nullptr;
@@ -240,161 +209,148 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
     const std::shared_ptr<const Program>& program) {
     auto prepared = this->prepared(program);
     if (!prepared) return {nullptr, nullptr};
-    const Value parent = program->parent_ticks ? integer_value(*program->parent_ticks) : Value{nullptr};
-    // analysis_key: interaction_context_key over the preparation it models.
-    const std::string key = digest(object({{"policy", integer_value(kProofPolicy)},
-                                           {"context", object({{"prepared", text(prepared->key)},
-                                                               {"openTerminal", boolean(true)},
-                                                               {"scope", Value{nullptr}},
-                                                               {"initialIntervals", Value{nullptr}},
-                                                               {"parentTicks", parent}})}}));
+    // The proof policy, the preparation it models and the parent's ticks.
+    const std::string key = digest(array({integer_value(kProofPolicy), text(prepared->key),
+                                          codec::encode(program->parent_ticks)}));
     return {prepared, cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
-        const Value request = coefficient_request(prepared->result);
-        auto coefficient = cached<Value>("coefficients:" + digest(request), "coefficient",
-                                         [&]() -> std::shared_ptr<const Value> {
-            return std::make_shared<const Value>(compiled(coefficient_compiler, prepared->result, request));
+        const CoefficientRequest request = coefficient_request(prepared->result.route, prepared->result.plan);
+        auto coefficients = cached<Coefficients>("coefficients:" + digest(codec::encode(request)), "coefficient",
+                                                 [&]() -> std::shared_ptr<const Coefficients> {
+            return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
         });
         return std::make_shared<const GateAnalysis>(analyze_prepared(
-            prepared->result, *coefficient, true,
+            prepared->result, *coefficients, true,
             program->parent_ticks ? std::optional<std::int64_t>(*program->parent_ticks) : std::nullopt, key));
     })};
 }
 
-Value InteractionGate::analyze_model(const Value& route, const Value& plan, const Value& vertical,
-                                     const Value& scope) {
-    const Value prepared = object({{"route", route}, {"plan", plan}, {"vertical", vertical}});
-    const Value request = coefficient_request(prepared);
-    auto coefficient = cached<Value>("coefficients:" + digest(request), "coefficient",
-                                     [&]() -> std::shared_ptr<const Value> {
-        return std::make_shared<const Value>(compiled(coefficient_compiler, prepared, request));
+std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& route, const Plan& plan,
+                                                                   const VerticalCheck& vertical,
+                                                                   const SolveScope* scope) {
+    const Preparation prepared{"", route, {}, plan, vertical};
+    const CoefficientRequest request = coefficient_request(route, plan);
+    auto coefficients = cached<Coefficients>("coefficients:" + digest(codec::encode(request)), "coefficient",
+                                             [&]() -> std::shared_ptr<const Coefficients> {
+        return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
     });
-    const Value model = analysis_model(prepared, *coefficient, false);
-    const Value& y = at(fields(vertical), "y");
-    const std::string key = interaction_context_key(
-        object({{"model", model}, {"y", y}, {"scope", scope}, {"parentTicks", kNull}}));
-    return *cached<Value>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const Value> {
-        Object envelopes = fields(reachable_envelopes(model, y, std::nullopt));
-        envelopes.emplace_back("model", model);  // the analysis result carries its model in the envelopes
-        envelopes.emplace_back("modelKey", text(digest(*coefficient)));
-        return std::make_shared<const Value>(object({{"key", text(key)}, {"model", model},
-                                                     {"envelopes", object(std::move(envelopes))},
-                                                     {"coefficient", *coefficient}, {"y", y}}));
+    const Model model = analysis_model(prepared, *coefficients, false);
+    const std::vector<double>& y = vertical.y;
+    const std::string key = interaction_context_key(model, y, scope);
+    return cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
+        Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
+        envelopes.model = model;  // the analysis result carries its model in the envelopes
+        envelopes.model_key = digest(codec::encode(*coefficients));
+        return std::make_shared<const GateAnalysis>(GateAnalysis{key, model, std::move(envelopes), *coefficients, y});
     });
 }
 
-Value InteractionGate::required(const std::shared_ptr<const Program>& program) {
+std::optional<ProgramProof> InteractionGate::required(const std::shared_ptr<const Program>& program) {
     auto analysis = this->analysis(program);
-    if (!analysis) return object({{"reason", text("vertical_schedule")}});
+    if (!analysis) {
+        ProgramProof out;
+        out.reason = ProofReason::vertical_schedule;
+        return out;
+    }
     return required_proof(*analysis, *program);
 }
 
-const Value& InteractionGate::remember(const std::string& key, const std::function<Value()>& build) {
+template <class T>
+const T& InteractionGate::remember(const std::string& key, const std::function<T()>& build) {
     auto found = approach_index_.find(key);
     if (found == approach_index_.end()) {
-        Value value = build();
-        approaches_.emplace_back(key, std::move(value));
+        approaches_.emplace_back(key, build());
         found = approach_index_.emplace(key, std::prev(approaches_.end())).first;
         while (approaches_.size() > 512) {
             approach_index_.erase(approaches_.front().first);
             approaches_.pop_front();
         }
     }
-    return found->second->second;
+    return std::any_cast<const T&>(found->second->second);
 }
 
-Value InteractionGate::approach(const GenerationContext& context, std::int64_t tick, bool jumping) {
+std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationContext& context, std::int64_t tick,
+                                                           bool jumping) {
     if (!context.prefix_key)
-        context.prefix_key = program_physics_key(*context.program) + "/" + float_text(context.threshold.value);
+        context.prefix_key = program_physics_key(*context.program) + "/" + float_text(context.threshold);
     const std::string prefix = *context.prefix_key + (jumping ? "/jump/" : "/run/");
+    using Approach = std::shared_ptr<const Envelopes>;
     auto approach_at = [&](std::int64_t inputs) {
-        return remember(prefix + std::to_string(inputs), [&]() -> Value {
+        return remember<Approach>(prefix + std::to_string(inputs), [&]() -> Approach {
             count("approachBuilds");
-            auto choice = approach_choice ? approach_choice(context, inputs, jumping)
-                                          : event_choice(context, "normal", context.state, inputs, jumping, {});
-            if (!choice) return Value{nullptr};
+            auto choice = approach_choice
+                              ? approach_choice(context, inputs, jumping)
+                              : event_choice(context, MovementType::normal, context.state, inputs, jumping, {});
+            if (!choice) return nullptr;
             auto child = append_choice(*context.program, *choice);
-            if (!child) return Value{nullptr};
+            if (!child) return nullptr;
             auto analysis = this->analysis(std::make_shared<const Program>(std::move(*child)));
-            return analysis ? analysis->envelopes : Value{nullptr};
+            return analysis ? Approach(analysis, &analysis->envelopes) : nullptr;  // shares the analysis's lifetime
         });
     };
-    const std::int64_t horizon = as_int(remember(prefix + "horizon/" + std::to_string(context.max_inputs), [&] {
+    const std::int64_t horizon = remember<std::int64_t>(prefix + "horizon/" + std::to_string(context.max_inputs), [&] {
         double lowest = std::numeric_limits<double>::infinity();
-        for (const auto& b : items(at(fields(scene_), "blocks"))) lowest = std::min(lowest, num(at(fields(b), "top")).value);
+        for (const Support& b : scene_.blocks) lowest = std::min(lowest, b.top);
         std::optional<std::int64_t> landing;
         for (const auto& a : approaches(context))
             if (a.jumping == jumping) {
                 landing = first_descent(a.trace, lowest);
                 break;
             }
-        return integer_value(landing ? std::min(*landing + 2, context.max_inputs) : context.max_inputs);
-    }));
-    Value envelope = tick < horizon ? approach_at(horizon) : Value{nullptr};
-    if (is_null(envelope)) {
+        return landing ? std::min(*landing + 2, context.max_inputs) : context.max_inputs;
+    });
+    Approach envelope = tick < horizon ? approach_at(horizon) : nullptr;
+    if (!envelope) {
         count("approachFallbacks");
         envelope = approach_at(tick + 1);
     }
     return envelope;
 }
 
-Array InteractionGate::query_many(const GenerationContext& context, const std::vector<Array>& bounds,
-                                  std::int64_t tick, const Object& label, bool jumping,
-                                  const std::vector<std::string>& phases) {
+std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& context, const std::vector<Box>& bounds,
+                                                      std::int64_t tick, const GateLabel& label, bool jumping,
+                                                      const std::vector<MovementPhase>& phases) {
     if (answer_query)
-        if (std::optional<Value> proof = answer_query(label, jumping)) return Array(bounds.size(), *proof);
+        if (std::optional<ReachVerdict> proof = answer_query(label, jumping))
+            return std::vector<ReachVerdict>(bounds.size(), *proof);
     struct Prepared {
-        Value envelope;
-        Array box;
+        std::shared_ptr<const Envelopes> envelope;
+        Region horizontal{};
         std::int64_t at;
     };
     std::vector<Prepared> prepared;
-    Array requests;
+    std::vector<Interaction> requests;
     const double inf = std::numeric_limits<double>::infinity();
     for (const auto& given : bounds) {
-        Value envelope = approach(context, tick, jumping);
-        Array box = given;
-        box[1] = real(-inf);
-        box[4] = real(inf);
+        std::shared_ptr<const Envelopes> envelope = approach(context, tick, jumping);
         const std::int64_t at = context.program->profile.duration + tick;
-        Array alternatives;
-        for (const auto& phase : phases)
-            alternatives.push_back(object({{"regions", array({object({{"tick", integer_value(at)},
-                                                                        {"phase", text(phase)},
-                                                                        {"bounds", array(box)}})})}}));
-        requests.push_back(object({{"alternatives", array(std::move(alternatives))}}));
-        prepared.push_back({std::move(envelope), std::move(box), at});
+        Box box = given;  // the given box at every height
+        box[1] = -inf;
+        box[4] = inf;
+        requests.push_back(phase_alternatives(at, box, phases, false));
+        prepared.push_back({std::move(envelope), {given[0], given[2], given[3], given[5]}, at});
     }
-    auto same = [](const Value& a, const Value& b) {
-        if (is_null(a) || is_null(b)) return is_null(a) && is_null(b);
-        return &fields(a) == &fields(b);
-    };
-    Array proofs;
+    std::vector<ReachVerdict> proofs;
     std::size_t index = 0;
     while (index < prepared.size()) {
-        const Value& envelope = prepared[index].envelope;
+        const std::shared_ptr<const Envelopes>& envelope = prepared[index].envelope;
         std::size_t end = index + 1;
-        while (end < prepared.size() && same(prepared[end].envelope, envelope)) ++end;
-        Array checked;
-        if (is_null(envelope)) {
-            for (std::size_t i = index; i < end; ++i)
-                checked.push_back(object({{"ruledOut", boolean(false)}, {"reason", text("unknown_approach")}}));
+        while (end < prepared.size() && prepared[end].envelope == envelope) ++end;
+        std::vector<ReachVerdict> checked;
+        if (!envelope) {
+            ReachVerdict v;
+            v.reason = ProofReason::unknown_approach;
+            checked.assign(end - index, v);
         } else {
-            checked = items(interaction_reachability_many(
-                envelope, array(Array(requests.begin() + index, requests.begin() + end))));
+            checked = interaction_reachability_many(
+                *envelope, std::vector<Interaction>(requests.begin() + index, requests.begin() + end));
         }
         for (std::size_t i = index; i < end; ++i) {
-            const Value& proof = checked[i - index];
-            if (!is_null(prepared[i].envelope)) {
+            const ReachVerdict& proof = checked[i - index];
+            if (prepared[i].envelope) {
                 ++this->checked;
-                if (is_truthy(at(fields(proof), "ruledOut"))) {
-                    const Array& box = prepared[i].box;
-                    Object exclusion = label;
-                    exclusion.emplace_back("frame", context.frame_id);
-                    exclusion.emplace_back("horizontal", array({box[0], box[2], box[3], box[5]}));
-                    exclusion.emplace_back("input", integer_value(prepared[i].at));
-                    exclusion.emplace_back("proof", proof);
-                    exclusions.push_back(object(std::move(exclusion)));
-                }
+                if (proof.ruled_out)
+                    exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id},
+                                          prepared[i].horizontal, prepared[i].at, proof, std::nullopt});
             }
             proofs.push_back(proof);
         }
@@ -403,138 +359,145 @@ Array InteractionGate::query_many(const GenerationContext& context, const std::v
     return proofs;
 }
 
-bool InteractionGate::walk_off(const GenerationContext& context, const Value& landing_boxes, const Object& label) {
+bool InteractionGate::walk_off(const GenerationContext& context, const std::vector<Box>& landing_boxes,
+                               const GateLabel& label) {
     if (answer_query)
-        if (std::optional<Value> proof = answer_query(label, false)) return !is_truthy(at(fields(*proof), "ruledOut"));
-    const Value envelope = approach(context, 0, false);
-    if (is_null(envelope)) return true;
+        if (std::optional<ReachVerdict> proof = answer_query(label, false)) return !proof->ruled_out;
+    const std::shared_ptr<const Envelopes> envelope = approach(context, 0, false);
+    if (!envelope) return true;
     const std::int64_t cut = context.program->profile.duration;
-    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, envelope, landing_boxes);
+    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing_boxes);
     ++checked;
-    if (!faces || !items(at(fields(*faces), "options")).empty()) return true;
-    Object exclusion = label;
-    exclusion.emplace_back("frame", context.frame_id);
-    exclusion.emplace_back("horizontal", at(fields(*faces), "region"));
-    exclusion.emplace_back("input", integer_value(cut));
-    exclusion.emplace_back("proof", object({{"ruledOut", boolean(true)}, {"reason", text("launch_support_not_left")},
-                                            {"tick", integer_value(cut)}, {"solids", at(fields(*faces), "solids")}}));
-    exclusions.push_back(object(std::move(exclusion)));
+    if (!faces || !faces->options.empty()) return true;
+    ReachVerdict proof;
+    proof.ruled_out = true;
+    proof.reason = ProofReason::launch_support_not_left;
+    proof.tick = cut;
+    proof.solids = faces->solids;
+    exclusions.push_back(
+        {label.owner, label.role, std::nullopt, {context.frame_id}, faces->region, cut, proof, std::nullopt});
     return false;
 }
 
-Value InteractionGate::sequence(const GenerationContext& context, const MovementChoice& choice) {
+std::optional<ProgramProof> InteractionGate::sequence(const GenerationContext& context,
+                                                      const MovementChoice& choice) {
     context.budget();
     auto program = append_choice(*context.program, choice);
     count("sequenceChecks");
-    const Value proof = program ? required(std::make_shared<const Program>(std::move(*program)))
-                                : object({{"reason", text("composition_rejected")}});
-    if (is_truthy(proof)) {
+    std::optional<ProgramProof> proof;
+    if (program) {
+        proof = required(std::make_shared<const Program>(std::move(*program)));
+    } else {
+        ProgramProof rejected;
+        rejected.reason = ProofReason::composition_rejected;
+        proof = std::move(rejected);
+    }
+    if (proof) {
         count("sequenceExclusions");
-        const Value profile = to_value(choice.profile);
-        exclusions.push_back(object({{"reason", text("joint_prerequisites_unreachable")},
-                                     {"proof", proof},
-                                     {"frame", context.frame_id},
-                                     {"input", integer_value(context.program->profile.duration)},
-                                     {"cases", at(fields(profile), "caseEvents")}}));
+        exclusions.push_back({std::nullopt, std::nullopt, GateExclusionReason::joint_prerequisites_unreachable,
+                              {context.frame_id},
+                              std::nullopt, context.program->profile.duration, *proof, choice.profile.case_events});
     }
     return proof;
 }
 
-Value InteractionGate::relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
-                                  const Value& objective, const Array& rows) {
+std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
+                                                      const GateAnalysis& analysis, const Objective& objective,
+                                                      const std::vector<ConstraintRow>& rows) {
     auto prepared = this->prepared(program);
-    Object route = fields(at(fields(prepared->result), "route"));
-    put(route, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}}));
-    put(route, "guideObjective", objective);
-    Array constraints = items(at(route, "constraints"));
-    constraints.insert(constraints.end(), rows.begin(), rows.end());
-    put(route, "constraints", array(std::move(constraints)));
+    Route route = prepared->result.route;
+    route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
+    route.guide_objective = objective;
+    route.constraints.insert(route.constraints.end(), rows.begin(), rows.end());
     // derive_footprints with the table compiler: its footprints are route_footprints'.
-    Array blocks = items(at(route, "blocks"));
-    const Value footprints = route_footprints(array(blocks), false);
+    const std::vector<Region> footprints = route_footprints(route.blocks, false);
     bool standing = false;
-    for (std::size_t i = 0; i < blocks.size(); ++i) {
-        Object block = fields(blocks[i]);
-        standing = standing || get(block, "standingBounds");
-        put(block, "_derivedFootprint", items(footprints).at(i));
-        blocks[i] = object(std::move(block));
+    for (std::size_t i = 0; i < route.blocks.size(); ++i) {
+        standing = standing || route.blocks[i].standing_bounds;
+        route.blocks[i].derived_footprint = footprints.at(i);
     }
     if (standing) {
-        const Value standing_footprints = route_footprints(array(blocks), true);
-        for (std::size_t i = 0; i < blocks.size(); ++i)
-            blocks[i] = object(with(fields(blocks[i]), "_derivedStandingFootprint", items(standing_footprints).at(i)));
+        const std::vector<Region> standing_footprints = route_footprints(route.blocks, true);
+        for (std::size_t i = 0; i < route.blocks.size(); ++i)
+            route.blocks[i].derived_standing_footprint = standing_footprints.at(i);
     }
-    put(route, "blocks", array(std::move(blocks)));
-    const Value route_value = object(std::move(route));
-    Object plan = fields(schedule(route_value, {0}));
-    put(plan, "vertical", at(fields(at(fields(prepared->result), "plan")), "vertical"));
-    const Value problem = numerical_problem(route_value, object(std::move(plan)), analysis.coefficient, nullptr);
-    return disk_screen(problem, array({}), nullptr, DiskLimits{});
+    Plan plan = schedule(route, {0});
+    plan.vertical = prepared->result.plan.vertical;
+    return disk_screen(numerical_problem(route, plan, analysis.coefficients, nullptr), {}, nullptr, DiskLimits{});
 }
 
-std::pair<Value, Value> InteractionGate::check_program(const std::shared_ptr<const Program>& program,
-                                                       const Value& given_objective) {
+std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::check_program(
+    const std::shared_ptr<const Program>& program, const std::optional<Objective>& given_objective) {
     auto analysis = this->analysis(program);
-    if (!analysis) return {object({{"reason", text("vertical_schedule")}}), Value{nullptr}};
-    const Value objective = is_null(given_objective) ? at(fields(scene_), "objective") : given_objective;
+    if (!analysis) {
+        ProgramProof out;
+        out.reason = ProofReason::vertical_schedule;
+        return {out, std::nullopt};
+    }
+    const Objective objective = given_objective.value_or(scene_.objective);
     const auto cut = walk_off_tick(*program);
-    const std::string key = "screen:" + analysis->key + ":" + digest(objective) + ":" +
-                            (cut ? std::to_string(*cut) : std::string("None"));
-    const bool wall_hits = is_truthy(get_or_null(fields(scene_), "maxWallHits"));
-    auto relax = [&](const Array& rows) {
+    const std::string key =
+        "screen:" + digest(array({text(analysis->key), to_value(objective), codec::encode(cut)}));
+    const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
+    // The disk relaxation's proof when the screen with `rows` is infeasible; `checked` tells whether it ran.
+    auto relax = [&](const std::vector<ConstraintRow>& rows, bool* checked = nullptr) -> std::optional<ProgramProof> {
         count("relaxationChecks");
-        return relaxation(program, *analysis, objective, rows);
+        const std::optional<DiskScreen> screen = relaxation(program, *analysis, objective, rows);
+        if (checked) *checked = screen.has_value();
+        if (!screen || !screen->proof) return std::nullopt;
+        ProgramProof proof;
+        proof.reason = screen->proof->reason;
+        proof.relaxation = screen->proof->relaxation;
+        proof.status = screen->proof->status;
+        return proof;
     };
-    auto infeasible = [](const Value& checked) {
-        return !is_null(checked) && as_text(at(fields(checked), "outcome")) == "infeasible";
-    };
-    using Verdict = std::pair<Value, Value>;
+    using Verdict = std::pair<std::optional<ProgramProof>, std::optional<WalkOff>>;
     auto verdict = cached<Verdict>(key, "screen", [&]() -> std::shared_ptr<const Verdict> {
-        auto made = [](Value proof, Value selection) {
+        auto made = [](std::optional<ProgramProof> proof, std::optional<WalkOff> selection = std::nullopt) {
             return std::make_shared<const Verdict>(std::move(proof), std::move(selection));
         };
-        Value proof = required(program);
-        if (is_truthy(proof)) return made(proof, Value{nullptr});
-        std::optional<Value> faces;
-        if (cut) faces = walk_off_faces(scene_, geometry_, *program, *cut, analysis->envelopes, landing_boxes(*program, *cut));
-        if (!faces) {
-            if (wall_hits) return made(Value{nullptr}, Value{nullptr});
-            const Value checked = relax({});
-            return made(infeasible(checked) ? at(fields(checked), "proof") : Value{nullptr}, Value{nullptr});
+        if (std::optional<ProgramProof> proof = required(program)) return made(std::move(proof));
+        std::optional<WalkOffFaces> faces;
+        if (cut)
+            faces = walk_off_faces(scene_, geometry_, *program, *cut, analysis->envelopes,
+                                   landing_boxes(*program, *cut));
+        if (!faces) return made(wall_hits ? std::nullopt : relax({}));
+        const WalkOffFaces& f = *faces;
+        if (f.options.empty()) {
+            ProgramProof proof;
+            proof.reason = ProofReason::launch_support_not_left;
+            proof.input = *cut;
+            proof.solids = f.solids;
+            return made(std::move(proof));
         }
-        const Object& f = fields(*faces);
-        if (items(at(f, "options")).empty())
-            return made(object({{"reason", text("launch_support_not_left")}, {"input", integer_value(*cut)},
-                                {"solids", at(f, "solids")}}),
-                        Value{nullptr});
-        Array kept;
-        proof = Value{nullptr};
-        for (const auto& row : items(at(f, "options"))) {
-            const Value checked = wall_hits ? Value{nullptr} : relax({row});
-            if (infeasible(checked)) {
-                proof = at(fields(checked), "proof");
+        std::vector<ConstraintRow> kept;
+        std::optional<ProgramProof> proof;
+        for (const ConstraintRow& row : f.options) {
+            bool checked = false;
+            std::optional<ProgramProof> excluded = wall_hits ? std::nullopt : relax({row}, &checked);
+            if (excluded) {
+                proof = std::move(excluded);
                 continue;
             }
             kept.push_back(row);
             // Without the relaxed screen (wall hits, or outside its class) every open reachable face goes to the
             // node solve; restricting where the screen runs widens what reaches this fallback.
-            if (!is_null(checked) && !is_truthy(at(f, "diagonal"))) break;
+            if (checked && !f.diagonal) break;
         }
-        if (kept.empty()) return made(proof, Value{nullptr});
-        return made(Value{nullptr}, object({{"offset", integer_value(*cut)}, {"solids", at(f, "solids")},
-                                            {"options", array(std::move(kept))}}));
+        if (kept.empty()) return made(std::move(proof));
+        return made(std::nullopt, WalkOff{*cut, kept, f.solids});
     });
     return *verdict;
 }
 
-std::vector<FaceOption> candidate_faces(const GenerationContext& context, const std::string& kind) {
+std::vector<FaceOption> candidate_faces(const GenerationContext& context, FaceTableKind kind) {
     if (!context.launch_face) return context_top_faces(context);
     InteractionGate* gate = context.gate;
     if (!gate) return context_top_faces(context);
     const std::set<std::string>& kept = gate->reachable_faces(*context.launch_face).of(kind);
     std::set<std::int64_t> solids;
-    for (const auto& b : items(at(fields(gate->scene()), "blocks")))
-        if (kept.count(as_text(at(fields(b), "id")))) solids.insert(as_int(at(fields(b), "solidIndex")));
+    for (const Support& b : gate->scene().blocks)
+        if (kept.count(b.id)) solids.insert(*b.solid_index);
     std::vector<FaceOption> out;
     for (const auto& f : gate->top_faces())
         if (std::any_of(f.members.begin(), f.members.end(), [&](std::int64_t m) { return solids.count(m); }))
@@ -542,96 +505,81 @@ std::vector<FaceOption> candidate_faces(const GenerationContext& context, const 
     return out;
 }
 
-bool candidate_option(const GenerationContext& context, const FaceOption& option, const std::string& kind) {
+bool candidate_option(const GenerationContext& context, const FaceOption& option, CandidateSolids kind) {
     if (!context.launch_face) return true;
     InteractionGate* gate = context.gate;
     if (!gate) return true;
     const FaceTable& table = gate->reachable_faces(*context.launch_face);
-    const std::set<std::int64_t>& solids = kind == "ceilingSolids" ? table.ceiling_solids : table.solids;
+    const std::set<std::int64_t>& solids =
+        kind == CandidateSolids::ceiling_solids ? table.ceiling_solids : table.solids;
     return std::any_of(option.members.begin(), option.members.end(), [&](std::int64_t m) { return solids.count(m); });
 }
 
-std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Array>& bounds,
-                                      std::int64_t tick, const Object& label, bool jumping,
-                                      const std::vector<std::string>& phases) {
+std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
+                                      std::int64_t tick, const GateLabel& label, bool jumping,
+                                      const std::vector<MovementPhase>& phases) {
     if (bounds.empty()) return {};
     InteractionGate* gate = context.gate;
     if (!gate) return std::vector<bool>(bounds.size(), true);
     std::vector<bool> out;
-    for (const auto& proof : gate->query_many(context, bounds, tick, label, jumping, phases))
-        out.push_back(!is_truthy(at(fields(proof), "ruledOut")));
+    for (const ReachVerdict& proof : gate->query_many(context, bounds, tick, label, jumping, phases))
+        out.push_back(!proof.ruled_out);
     return out;
 }
 
-bool interaction_allowed(const GenerationContext& context, const Value& box, std::int64_t tick, const Object& label,
+bool interaction_allowed(const GenerationContext& context, const Box& box, std::int64_t tick, const GateLabel& label,
                          bool jumping) {
-    const Array& raw = items(box);
-    Box typed;
-    for (std::size_t i = 0; i < 6; ++i) typed[i] = num(raw.at(i));
-    Array expanded;
-    for (const Num& n : expanded_box(typed)) expanded.push_back(value(n));
-    return bounds_allowed_many(context, {expanded}, tick, label, jumping, {"Y", "X", "Z"})[0];
+    return bounds_allowed_many(context, {expanded_box(box)}, tick, label, jumping,
+                               {MovementPhase::y, MovementPhase::x, MovementPhase::z})[0];
 }
 
-bool behind_decision(const GenerationContext& context, const Array& region, std::int64_t tick, bool jumping,
-                     const Object& label) {
+bool behind_decision(const GenerationContext& context, const Region& region, std::int64_t tick, bool jumping,
+                     const GateLabel& label) {
     if (!context.forward) return false;
     const Forward& forward = *context.forward;
     InteractionGate* gate = context.gate;
     const std::int64_t at_tick = context.program->profile.duration + tick;
-    const Value envelope = gate ? gate->approach(context, tick, jumping) : Value{nullptr};
-    const Object* reach = nullptr;
-    if (!is_null(envelope)) {
-        const Array& states = items(at(fields(envelope), "states"));
-        if (at_tick < static_cast<std::int64_t>(states.size())) reach = &fields(states[at_tick]);
-    }
-    double x0 = num(region[0]).value, z0 = num(region[1]).value, x1 = num(region[2]).value, z1 = num(region[3]).value;
+    const std::shared_ptr<const Envelopes> envelope = gate ? gate->approach(context, tick, jumping) : nullptr;
+    const SpaceBox* reach = nullptr;
+    if (envelope && at_tick < static_cast<std::int64_t>(envelope->states.size())) reach = &envelope->states[at_tick];
+    double x0 = region[0], z0 = region[1], x1 = region[2], z1 = region[3];
     if (reach) {
-        const Array &rx = items(at(*reach, "X")), &rz = items(at(*reach, "Z"));
-        x0 = std::max(x0, num(rx[0]).value);
-        x1 = std::min(x1, num(rx[1]).value);
-        z0 = std::max(z0, num(rz[0]).value);
-        z1 = std::min(z1, num(rz[1]).value);
+        x0 = std::max(x0, reach->x[0]);
+        x1 = std::min(x1, reach->x[1]);
+        z0 = std::max(z0, reach->z[0]);
+        z1 = std::min(z1, reach->z[1]);
         if (x0 > x1 || z0 > z1) return false;
     }
-    // max((need, side)) over the disallowed moves: the larger need, then the larger side name.
-    std::optional<std::pair<double, std::string>> worst;
-    for (const std::string axis : {"X", "Z"})
+    // Order disallowed moves by larger need, then larger side name.
+    std::optional<std::pair<double, AxisSide>> worst;
+    for (Axis axis : {Axis::x, Axis::z})
         for (std::int64_t sign : {-1, 1}) {
             if (forward.allowed.count({axis, sign})) continue;
-            const double point = forward.point[axis == "X" ? 0 : 1];
-            const double need = sign < 0 ? point - (axis == "X" ? x1 : z1) : (axis == "X" ? x0 : z0) - point;
-            std::pair<double, std::string> candidate{need, axis + (sign > 0 ? "+" : "-")};
+            const double point = forward.point[axis == Axis::x ? 0 : 1];
+            const double need = sign < 0 ? point - (axis == Axis::x ? x1 : z1) : (axis == Axis::x ? x0 : z0) - point;
+            std::pair<double, AxisSide> candidate{need, axis_side(axis, sign)};
             if (!worst || candidate > *worst) worst = std::move(candidate);
         }
-    if (worst->first <= forward.margin.value) return false;
+    if (worst->first <= forward.margin) return false;
     if (!gate) return true;
-    Object exclusion = label;
-    exclusion.emplace_back("frame", context.frame_id);
-    exclusion.emplace_back("horizontal", array(region));
-    exclusion.emplace_back("input", integer_value(at_tick));
-    exclusion.emplace_back("proof", object({{"reason", text("behind_decision_point")}, {"side", text(worst->second)},
-                                            {"need", real(worst->first)}, {"margin", value(forward.margin)}}));
-    gate->exclusions.push_back(object(std::move(exclusion)));
+    const GuideProof proof{GuideReason::behind_decision_point, worst->second, worst->first, forward.margin};
+    gate->exclusions.push_back(
+        {label.owner, label.role, std::nullopt, {context.frame_id}, region, at_tick, proof, std::nullopt});
     return true;
 }
 
-bool entry_backward(const GenerationContext& context, const std::string& axis, std::int64_t sign, const Array& region,
-                    const Object& label) {
+bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t sign, const Region& region,
+                    const GateLabel& label) {
     if (!context.forward || context.forward->allowed.count({axis, -sign})) return false;
     InteractionGate* gate = context.gate;
     if (!gate) return true;
-    Object exclusion = label;
-    exclusion.emplace_back("frame", context.frame_id);
-    exclusion.emplace_back("horizontal", array(region));
-    exclusion.emplace_back("input", integer_value(context.program->profile.duration));
-    exclusion.emplace_back("proof", object({{"reason", text("entry_against_guide")},
-                                            {"side", text(axis + (sign > 0 ? "+" : "-"))}}));
-    gate->exclusions.push_back(object(std::move(exclusion)));
+    const GuideProof proof{GuideReason::entry_against_guide, axis_side(axis, sign), std::nullopt, std::nullopt};
+    gate->exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id}, region,
+                                context.program->profile.duration, proof, std::nullopt});
     return true;
 }
 
-bool walk_off_allowed(const GenerationContext& context, const Value& landing_boxes, const Object& label) {
+bool walk_off_allowed(const GenerationContext& context, const std::vector<Box>& landing_boxes, const GateLabel& label) {
     InteractionGate* gate = context.gate;
     return !gate || gate->walk_off(context, landing_boxes, label);
 }

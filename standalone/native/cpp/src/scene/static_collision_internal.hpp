@@ -6,6 +6,7 @@
 #include <set>
 #include <vector>
 
+#include "pkc/scene/scene.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -30,14 +31,17 @@ struct Motion {
 // scene/static_collision.StaticScene(scene): the validated supplied collision scene.
 class StaticScene {
 public:
-    explicit StaticScene(const Value* value);
+    explicit StaticScene(const Value* value);  // a sceneCheck message's scene
+    explicit StaticScene(const CollisionScene& scene);
     bool ladder(const Vector& position) const;
     std::vector<Aabb> collisions(const Aabb& area) const;
     Aabb start_box(const Vector& p) const;
-    const Aabb* member(const Value& value) const;  // _member
+    const Aabb* member(const Box& box) const;  // the scene's solid equal to `box`, if any
     Motion move(const Aabb& original, const Vector& velocity, bool grounded, bool sneak) const;
 
 private:
+    void check();  // the step height and solid bounds, shared by both constructors
+
     Aabb bounds_{};
     double step_height_ = 0.;
     std::vector<Aabb> solids_;
