@@ -82,11 +82,6 @@ enum class RepairCheckReason { candidate_filter, enumerated_obstacle_hit, repair
 // Why the repair loop's audit rejected a point without conflicts.
 using PointRejection = std::variant<RepairCheckReason, AnchorFilterReason>;
 
-// Whether a verdict's optional guide is committed (it never is yet).
-enum class GuideCommitment { uncommitted };
-// What a verdict's event check rests on.
-enum class EventValidation { exact_node_prior_anchors_only };
-
 struct FilterVerdict {
     bool accepted = false;
     std::optional<AnchorFilterReason> reason;
@@ -94,8 +89,6 @@ struct FilterVerdict {
     std::optional<std::int64_t> reached;
     std::optional<std::vector<std::int64_t>> ticks;
     std::optional<bool> required_events_satisfied, task_satisfied;
-    std::optional<GuideCommitment> guide_classification;
-    std::optional<EventValidation> validation;
     std::optional<std::vector<ObservedVisit>> observed_events;
     std::optional<std::vector<std::vector<ConstraintRow>>> alternatives;
 };

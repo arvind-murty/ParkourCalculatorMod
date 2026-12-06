@@ -25,12 +25,11 @@ FilterVerdict audit_verdict(const Audit& a) {  // a failed audit's verdict
 }
 
 // An accepted verdict on the required events.
-FilterVerdict events_verdict(bool required, bool task, EventValidation validation) {
+FilterVerdict events_verdict(bool required, bool task) {
     FilterVerdict verdict;
     verdict.accepted = true;
     verdict.required_events_satisfied = required;
     verdict.task_satisfied = task;
-    verdict.validation = validation;
     verdict.alternatives.emplace();
     return verdict;
 }
@@ -128,9 +127,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
     const std::int64_t required = node_query ? cursor.anchor_index : std::min(cursor.group_end + 1, anchors);
     const Audit prior = scene_->audit(program, anchor_policy_.anchors, required);
     if (prior.reason || node_query) {
-        const FilterVerdict verdict = prior.reason ? audit_verdict(prior)
-                                                   : events_verdict(true, false,
-                                                                    EventValidation::exact_node_prior_anchors_only);
+        const FilterVerdict verdict = prior.reason ? audit_verdict(prior) : events_verdict(true, false);
         return [verdict](const Plan&, const pkc::Candidate&, const VerticalCheck&) { return verdict; };
     }
     // The required event: the program visits the goal face after the parents' end (its rows hold the position on
@@ -149,7 +146,6 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         if (!required) verdict.reason = AnchorFilterReason::required_event_not_observed;
         verdict.required_events_satisfied = required;
         verdict.task_satisfied = required && terminal;
-        verdict.guide_classification = GuideCommitment::uncommitted;
         verdict.observed_events = visited;
         verdict.alternatives.emplace();
         return verdict;
