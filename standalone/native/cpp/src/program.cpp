@@ -542,7 +542,7 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     const Profile &old = program.profile, &tail = choice.profile;
     const std::int64_t cut = old.duration, size = tail.duration;
     if (size < 1 || size > 200) pkc::fail("movement choice duration is out of range");
-    if (cut + size > std::min<std::int64_t>(max_inputs, 200)) return std::nullopt;
+    if (cut + size > std::min(max_inputs, kMaxInputs)) return std::nullopt;
     if (tail.ladder_ticks.empty()) pkc::fail("movement choice ladderTicks is empty");
     if (!same_state(choice.initial, boundary_state(program, tail.ladder_ticks[0])))
         pkc::fail("Movement choice consumes a different scalar boundary state");

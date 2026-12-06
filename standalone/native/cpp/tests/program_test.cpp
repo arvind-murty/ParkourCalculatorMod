@@ -13,6 +13,8 @@
 #include <gtest/gtest.h>
 
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/normal.hpp"
+#include "pkc/movement/settings.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "program_internal.hpp"
@@ -282,6 +284,38 @@ TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
         variants[key.substr(0, key.find("|row:"))].insert(key);
     }
     EXPECT_TRUE(std::any_of(variants.begin(), variants.end(), [](const auto& v) { return v.second.size() > 1; }));
+}
+
+TEST(InputHorizonTests, ProgramsComposeUpToTheInputHorizonMaximum) {
+    Object request = fields(boxes_request(json("[0.5, 1, 0.5]"), json("[0, -0.0784000015258789, 0]"), 0,
+                                          {{"start", json("[-5, 0, -5, 5, 1, 5]")}, {"goal", json("[10, 0, 0, 11, 1, 1]")}}));
+    put(request, "movementSearch", json(R"({"maxInputs": 400})"));
+    const Scene scene = prepare_scene(object(request));
+    EXPECT_EQ(movement_settings(scene).domain.max_inputs, kMaxInputs);
+    put(request, "movementSearch", json(R"({"maxInputs": 401})"));
+    EXPECT_THROW(movement_settings(prepare_scene(object(request))), std::invalid_argument);
+
+    GenerationContext context;
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    const auto floor_choice = [&](const Program& program, std::int64_t ticks) {
+        context.state = boundary_state(program);
+        ChoiceParts parts;
+        for (std::int64_t t = 0; t < ticks; ++t) parts.vertical.push_back(VerticalContact{t + 1, -1, 1.});
+        parts.support = "start";
+        return event_choice(context, MovementType::normal, context.state, ticks, false, std::move(parts));
+    };
+    Program program = empty_program(scene.initial, 0.);
+    for (std::int64_t i = 0; i < kMaxInputs / 50; ++i) {
+        const std::optional<MovementChoice> choice = floor_choice(program, 50);
+        ASSERT_TRUE(choice);
+        const std::optional<Program> child = append_choice(program, *choice);
+        ASSERT_TRUE(child);
+        program = *child;
+    }
+    EXPECT_EQ(program.profile.duration, kMaxInputs);
+    const std::optional<MovementChoice> one_more = floor_choice(program, 1);
+    ASSERT_TRUE(one_more);
+    EXPECT_FALSE(append_choice(program, *one_more));
 }
 
 }  // namespace
