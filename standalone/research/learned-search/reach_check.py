@@ -59,12 +59,12 @@ def main(binary, out_path, *roots):
                         continue
                     routes += 1
                     path = []
-                    # Stepping cases (blips, slab boosts) put the player on their block without a landing entry; a
-                    # grind names its ceiling instead.
+                    # Stepping cases (blips, slab boosts) put the player on their face without a landing entry; a
+                    # grind names its ceiling instead. A top face is named by its blocks ("b4+b5"), each in one node.
                     touches = r['movement']['landings'] + [c for c in r['movement']['cases']
-                                                           if c.get('block') and c.get('case') != 'grind']
+                                                           if c.get('face') and c.get('case') != 'grind']
                     for landing in sorted(touches, key=lambda t: t['tick']):
-                        n = plan['node'].get(landing['block'])
+                        n = plan['node'].get(landing['face'].split(' ')[0].split('+')[0])
                         if n is not None and (not path or path[-1] != n):
                             path.append(n)
                     for a, b in zip(path, path[1:]):

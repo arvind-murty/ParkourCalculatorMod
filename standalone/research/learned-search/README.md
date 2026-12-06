@@ -48,7 +48,7 @@ landing two cells back and to one side). Movement types `normal`, `stepping` and
 
 A template's gap is its difficulty dial: bisected (4 probes, 1/16 grid) with the anchored solve of the course so far,
 then placed at the found edge less a sampled margin (0 to 8/16). The placed hop's witness must use the technique
-(`technique_used`, read from `routes.json`: a ceiling hit on the hop's ceiling, a passage or side row at the wall, a
+(`technique_used`, read from `routes.json`: a ceiling hit on the hop's ceiling, a wall hit or side row at the wall, a
 stepping case on the landing, three ticks on a momentum runway or two jumps from it); otherwise the widest passing
 probe whose witness did is placed, else the template is redrawn (up to four times, then the course ends). Per seed:
 `map.json`, `map-open.json`, `proposals.jsonl` (every probe) and `solves/`. `launchpad_batch.sh OUT FIRST LAST [JOBS]

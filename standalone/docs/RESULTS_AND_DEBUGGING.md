@@ -85,16 +85,16 @@ writes these files to its output directory:
 | `provenance.json`, `profile.json`, `bookkeeping.json` | Source revision and hashes, fixture, interpreter; timing buckets. |
 
 `report.md` names routes by what they do, never by hash: route `F.N` is route N of
-frame F, grouped under its movement (jump ticks, the blocks it starts on, lands on
+frame F, grouped under its movement (jump ticks, the faces it starts on, lands on
 and runs across, ceiling hits, wall touches and named cases), and each route lists
-the obstacles it passes with the sides taken (for example `B5+B6+B7: Z- then X-`; an obstacle is a
-cluster of touching blocks, and a corner side reads `X+Z+`).
+the obstacles it passes with the sides taken (for example `B6+B7 Z-: Z- then X-`; an obstacle is a
+face the route hits, named by its blocks and side, a top face by its blocks alone, and a corner side reads `X+Z+`).
 Each partial route in `report.md` and `routes.json` has:
 
 - its parent route, the constraint rows inherited from the parent's solved route
   (what `retain_prefix` copies) and whether its starting facings were seeded from it;
 - the choices the movement generators ruled out by reachability before building them
-  (the `InteractionGate` exclusions, tagged with the frame and the generator's block and
+  (the `InteractionGate` exclusions, tagged with the frame and the generator's face and
   contact kind): the choice, the player-centre area checked, the ticks, the check, how
   often it was ruled out and the first reason; a frame whose generators built nothing
   still gets this section;
@@ -125,10 +125,10 @@ reserve or alternative sits under the node that held it. The tree opens with the
 counts: nodes by outcome, prefixes generated, ruled out by the screens, rejected by
 the search policy (when generated or when taken from the queue), expanded and left
 unexpanded. An outline follows, nesting each node under its parent with its inputs and
-its own movement in words: run ticks on a block, jumps, walk-offs, the obstacle sides it
-keeps to (`keeps to the Z- side of B6+B7, then the X+ side of B6`; a side bounded on two
-axes names both faces, `the Z- side of B13B and the Z+ side of B6+B7`, the free space
-between them), ceiling hits, grinds with the side of the box they enter from, step cases,
+its own movement in words: run ticks on a face, jumps, walk-offs, the obstacle sides it
+keeps to (`keeps to the Z+ side of B6 Z+, then the X+ side of B6 Z+`; a side bounded on two
+axes names both, `the X+ side of B6 Z+ and the Z+ side of B6 Z+`, the corner space
+past them), ceiling hits, grinds with the side of the block they enter from, step cases,
 and landings. A landing input ends an airtime, so the ground inputs after it
 are run ticks. A node can start on a landing input, after a two-tick jump. Each node then
 gets a section with its outcome, the same repair detail as a route (obstacle checks,

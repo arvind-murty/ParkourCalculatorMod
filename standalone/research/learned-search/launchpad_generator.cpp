@@ -54,9 +54,10 @@ bool in_standing_room(const Box& landing, const Box& other) {
     return footprints_overlap(landing, other) && overlap(landing.y1, landing.y1 + kStandingRoom, other.y0, other.y1);
 }
 
+// Whether a face name ("b5+b6 X+", "b3 under", a top face "b4+b5") includes the block.
 bool mentions(const pkc::Value& field, const std::string& block) {
     if (!std::holds_alternative<std::string>(field.data)) return false;
-    const std::string& names = pkc::as_text(field);
+    const std::string names = pkc::as_text(field).substr(0, pkc::as_text(field).find(' '));
     std::size_t at = 0;
     while (at <= names.size()) {
         std::size_t end = names.find('+', at);
@@ -195,13 +196,13 @@ bool technique_used(const HopSpec& spec, const Built& built, const pkc::Value& r
         const pkc::Value& tick = pkc::at(e, "tick");
         if (!std::holds_alternative<std::int64_t>(tick.data)) continue;
         std::int64_t t = std::get<std::int64_t>(tick.data);
-        const std::string& block = pkc::as_text(pkc::at(e, "block"));
-        if (block == built.landing && first_on_landing < 0) first_on_landing = t;
-        if (block == built.runway) {
+        const pkc::Value& face = pkc::at(e, "face");
+        if (mentions(face, built.landing) && first_on_landing < 0) first_on_landing = t;
+        if (mentions(face, built.runway)) {
             ++runway_ticks;
             if (first_on_runway < 0) first_on_runway = t;
         }
-        if (block == launch && first_on_launch < 0) first_on_launch = t;
+        if (mentions(face, launch) && first_on_launch < 0) first_on_launch = t;
     }
     if (first_on_landing < 0) return false;
     switch (spec.technique) {
@@ -218,13 +219,11 @@ bool technique_used(const HopSpec& spec, const Built& built, const pkc::Value& r
         }
         case Technique::HeadHitter:
             for (const auto& c : pkc::items(pkc::at(m, "ceilings")))
-                if (mentions(pkc::at(pkc::fields(c), "block"), built.ceiling)) return true;
+                if (mentions(pkc::at(pkc::fields(c), "face"), built.ceiling)) return true;
             return false;
         case Technique::Neo: {
-            for (const auto& p : pkc::items(pkc::at(r, "passages")))
-                if (mentions(pkc::at(pkc::fields(p), "block"), built.wall)) return true;
             // A route that goes around the wall keeps the player's centre past one of its side faces: an accepted
-            // row [alternative, tick, axis, LE|GE, value] on the axis across the heading at that face +- 0.3.
+            // row on the axis across the heading at that face +- 0.3.
             const Box* wall = nullptr;
             for (const auto& b : built.blocks)
                 if (b.id == built.wall) wall = &b.box;
@@ -233,22 +232,22 @@ bool technique_used(const HopSpec& spec, const Built& built, const pkc::Value& r
             const pkc::Value& rows = pkc::at(r, "acceptedAlternative");
             if (!pkc::is_null(rows))
                 for (const auto& row : pkc::items(rows)) {
-                    const pkc::Array& v = pkc::items(row);
+                    const pkc::Object& v = pkc::fields(row);
                     double value = 0;
-                    if (v.size() < 5 || pkc::as_text(v[2]) != side_axis || !pkc::numeric(v[4], value)) continue;
-                    const std::string& cmp = pkc::as_text(v[3]);
+                    if (pkc::as_text(pkc::at(v, "mode")) != side_axis || !pkc::numeric(pkc::at(v, "rhs"), value)) continue;
+                    const std::string& cmp = pkc::as_text(pkc::at(v, "cmp"));
                     if ((cmp == "LE" && std::abs(value - low) < .01) || (cmp == "GE" && std::abs(value - high) < .01)) return true;
                 }
             for (const auto& w : pkc::items(pkc::at(m, "walls")))
-                if (mentions(pkc::at(pkc::fields(w), "block"), built.wall)) return true;
+                if (mentions(pkc::at(pkc::fields(w), "face"), built.wall)) return true;
             return false;
         }
         case Technique::Stepping:
             for (const auto& c : pkc::items(pkc::at(m, "cases"))) {
                 const pkc::Object& e = pkc::fields(c);
-                const pkc::Value* block = pkc::get(e, "block");
+                const pkc::Value* face = pkc::get(e, "face");
                 const pkc::Value& tick = pkc::at(e, "tick");
-                bool here = block ? mentions(*block, built.landing)
+                bool here = face ? mentions(*face, built.landing)
                                   : std::holds_alternative<std::int64_t>(tick.data) &&
                                         std::get<std::int64_t>(tick.data) >= first_on_launch;
                 if (here) return true;
