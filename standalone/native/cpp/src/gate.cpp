@@ -63,7 +63,7 @@ Route compile_program(const Scene& scene, const SceneGeometry& geometry, const P
     if (!require_complete) route.terminal_support_required = false;
     route.physics_threshold = program.threshold;
     route.warm_yaw = program.guide_seed_yaw;
-    if (program.profile.duration < 1 || program.profile.duration > 200) fail("duration is out of range");
+    if (program.profile.duration < 1 || program.profile.duration > kMaxInputs) fail("duration is out of range");
     if (program.threshold && *program.threshold < 0) fail("physicsThreshold must be nonnegative");
     validate_route_start(route);
     validate_contact_events(route.contact_events, program.profile.duration, true);
