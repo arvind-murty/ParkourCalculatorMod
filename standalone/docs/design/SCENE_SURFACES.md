@@ -84,6 +84,17 @@ it holding its (x, z) is a top and none is at its height (standing on a top or w
 outside): the start check and the sneak edge test. Minecraft's rules otherwise stay: the step-up alternatives, sneak
 edge steps, ladder carry and the scene bounds (each query region's body inside them).
 
+Each tick's moves collide only with the reachable faces of the launch face, the top the current flight left
+([obstacle relevance](OBSTACLE_RELEVANCE.md): `reach` by direction, trusting the per-tick speed limits): the top
+under a grounded start (a cover rectangle holds the start point at its plane), then each top a move ends on (its last
+downward Y clip). A move whose own Y move lands on another top is redone with that top's reachable faces added: an
+air step in that move rises at most 0.6 above the landing tick's start, and when that is above the launch face's
+jump peak the start lies within 0.6 of the flight's apex, where a tick falls at most 0.30, so the lower top's reach
+(its plane plus the jump rise) covers it. Without a launch face (an airborne start, and from a ladder tick to the next
+landing) a tick collides with every face. An airborne tick past the launch table's `flight` throws: no flight in its
+reach lasts longer. The start check and the sneak edge probe read every face: the nearest face above a point can be a
+top far above the jump's peak.
+
 A scene contact names its face. Each generation type keeps its existing check, on faces: a landing's, ceiling hit's or
 wall contact's last clip on its axis is on its face; a step ends on its face (a cover rectangle holds the final
 point); a movement case (normal step, slab boost, blip, blip-up, the corner cases and grind) stepped, a horizontal clip

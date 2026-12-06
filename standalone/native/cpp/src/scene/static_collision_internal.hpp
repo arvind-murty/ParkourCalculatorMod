@@ -30,34 +30,41 @@ struct Motion {
     std::vector<Clip> clips, step_triggers;
 };
 
+// Faces by direction, 2 * axis + (sign > 0), each in table order: the faces a move collides with.
+using FaceLists = std::array<std::vector<const Face*>, 6>;
+
 // scene/static_collision.StaticScene(scene): the validated supplied collision scene, colliding the player's feet point
-// with the faces of `geometry`.
+// with faces of `geometry`: every face, or a launch face's reachable faces (FaceTable::reach_faces).
 class StaticScene {
 public:
     // A sceneCheck message's scene.
     StaticScene(const SceneGeometry& geometry, const Value* scene);
     StaticScene(const SceneGeometry& geometry, const CollisionScene& scene);
     const SceneGeometry& geometry() const { return geometry_; }
+    const FaceLists& every_face() const { return faces_; }
     bool ladder(const Vector& position) const;
     // Whether the feet point is inside an obstacle: the nearest horizontal face above it holding its (x, z) is a top
     // and none is at its height (standing on a top or with the head at an underside is outside).
     bool inside(const Vector& p) const;
     Vector start(const Vector& p) const;  // the start point, inside the bounds and outside every obstacle
-    Motion move(const Vector& point, const Vector& velocity, bool grounded, bool sneak) const;
+    // A top at the feet' height holding their (x, z) on its closed cover, the first in table order; null when none.
+    const Face* top_under(const Vector& p) const;
+    Motion move(const Vector& point, const Vector& velocity, bool grounded, bool sneak, const FaceLists& faces) const;
 
 private:
     // The step height and the faces, shared by both constructors.
     void check();
-    void check_bounds(const Aabb& region) const;  // the player's body over `region` lies inside the bounds
-    bool occupied(const Aabb& point) const;        // a bounds-checked inside test
-    // Moves `region` (a single value on `axis`) by `value` along `axis`, stopped by the nearest face it meets: then it
-    // lies exactly on that face's plane (adding the shortened move could round past it). Returns the move made.
-    double clip(Aabb& region, double value, int axis, std::vector<Clip>* clips) const;
+    void check_bounds(const Aabb& region) const;                   // the player's body over `region` lies inside
+    bool occupied(const Aabb& point) const;                        // a bounds-checked inside test
+    // Moves `region` (a single value on `axis`) by `value` along `axis`, stopped by the nearest face of `faces` it
+    // meets: then it lies exactly on that face's plane (adding the shortened move could round past it). Returns the
+    // move made.
+    double clip(Aabb& region, double value, int axis, const FaceLists& faces, std::vector<Clip>* clips) const;
 
     const SceneGeometry& geometry_;
     Aabb bounds_{};
     double step_height_ = 0.;
-    std::array<std::vector<const Face*>, 6> faces_;  // the faces by direction: 2 * axis + (sign > 0)
+    FaceLists faces_;  // every face
     std::set<Cell> ladders_;
 };
 
