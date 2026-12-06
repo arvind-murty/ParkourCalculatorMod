@@ -146,7 +146,6 @@ std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffect
         turnaround ? ComparisonMode::turnaround : ComparisonMode::ordinary);
     label.comparison_context = f.comparison_context_id;
     label.basis = complete ? ComparisonBasis::anchor_arrival : ComparisonBasis::open_prefix;
-    label.scope = std::optional<ScopeRequest>{program.solve_scope};
     label.milestone = f.goal_face;
     label.landing_phase = program.profile.landing_phase;
     label.validated = false;

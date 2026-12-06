@@ -88,12 +88,6 @@ geometry has no face table: its contacts carry their blocks' boxes and keep the 
 of one of the boxes, expanded, on the contact's plane). A collision in the reply names the face it met and the cover
 rectangle holding where the move stopped; the repair tree keys its hits by them.
 
-## Solve scope
-
-A solve scope's `modeledFaces` names faces; omitted, it models every face. Given, the scene check collides only with
-the named faces, contact checks keep only checks on named faces, and every selected contact before `through` must name
-one. A complete solve models every face.
-
 ## Faces, not a merged box
 
 Movement events name their face from the table (`face`; a flight case also its lower landing's `lowerFace`); a merged

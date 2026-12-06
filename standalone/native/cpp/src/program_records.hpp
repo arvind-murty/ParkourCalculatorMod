@@ -39,8 +39,6 @@ struct TextCodec<EntryKey> {
 };
 
 PKC_RECORD(SideVariant);
-PKC_RECORD(ScopeRequest);
-PKC_RECORD(SolveScope);
 
 template <>
 struct EnumNames<Axis> {
@@ -89,12 +87,6 @@ template <>
 struct EnumNames<RouteRowPhase> {
     inline static constexpr std::array<std::pair<RouteRowPhase, std::string_view>, 2> values{{
         {RouteRowPhase::departure, "departure"}, {RouteRowPhase::run, "run"}}};
-};
-
-template <>
-struct EnumNames<SolvePurpose> {
-    inline static constexpr std::array<std::pair<SolvePurpose, std::string_view>, 2> values{{
-        {SolvePurpose::preliminary, "preliminary"}, {SolvePurpose::complete, "complete"}}};
 };
 
 template <>
@@ -295,21 +287,6 @@ void describe(R& r, V& v, RestoredRun*) {
 }
 
 template <class R, class V>
-void describe(R& s, V& v, ScopeRequest*) {
-    v.opt("purpose", s.purpose);
-    v.opt("modeledFaces", s.modeled_faces);
-    v.opt("through", s.through);
-}
-
-template <class R, class V>
-void describe(R& s, V& v, SolveScope*) {
-    v.req("version", s.version);
-    v.req("purpose", s.purpose);
-    v.req("through", s.through);
-    v.req("modeledFaces", s.modeled_faces);
-}
-
-template <class R, class V>
 void describe(R& s, V& v, ScalarState*) {
     v.req("onGround", s.on_ground);
     v.req("position", s.position);
@@ -501,7 +478,6 @@ void describe(R& p, V& v, Program*) {
     v.opt("settledThrough", p.settled_through);
     v.opt("walkOffs", p.walk_offs);
     v.opt("repairState", p.repair_state);
-    v.opt("solveScope", p.solve_scope);
     v.opt("parentTicks", p.parent_ticks);
     v.opt("prefixChain", p.prefix_chain);
     // The notes follow the order the search sets them in.

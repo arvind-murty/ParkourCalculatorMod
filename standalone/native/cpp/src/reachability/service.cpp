@@ -226,8 +226,7 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
 }
 
 std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& route, const Plan& plan,
-                                                                   const VerticalCheck& vertical,
-                                                                   const SolveScope* scope) {
+                                                                   const VerticalCheck& vertical) {
     const Preparation prepared{"", route, {}, plan, vertical};
     const CoefficientRequest request = coefficient_request(route, plan);
     auto coefficients = cached<Coefficients>("coefficients:" + digest(codec::encode(request)), "coefficient",
@@ -236,7 +235,7 @@ std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& 
     });
     const Model model = analysis_model(prepared, *coefficients);
     const std::vector<double>& y = vertical.y;
-    const std::string key = interaction_context_key(model, y, scope);
+    const std::string key = interaction_context_key(model, y);
     return cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
         Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
         envelopes.model = model;  // the analysis result carries its model in the envelopes

@@ -91,7 +91,4 @@ parent's queue. The solve entry checks the saved state's versions and context di
 checkpoint from another version is refused ([checkpoint storage](CHECKPOINT_STORAGE.md)). IPOPT's internal state is
 not saved.
 
-The shared scope model carries its purpose, horizon and selected solids. Gate and interaction cache keys take
-that typed scope; its purpose is `preliminary` or `complete` at the input/output boundary.
-
 The search does not prove global dynamic reachability or optimal time.

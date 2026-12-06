@@ -131,9 +131,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         const FilterVerdict verdict = prior.reason ? audit_verdict(prior)
                                                    : events_verdict(true, false,
                                                                     EventValidation::exact_node_prior_anchors_only);
-        return [verdict](const Plan&, const pkc::Candidate&, const VerticalCheck&, const SolveScope&) {
-            return verdict;
-        };
+        return [verdict](const Plan&, const pkc::Candidate&, const VerticalCheck&) { return verdict; };
     }
     // The required event: the program visits the goal face after the parents' end (its rows hold the position on
     // the face's regions).
@@ -142,13 +140,7 @@ AnchorAdapter::Candidate AnchorAdapter::candidate(const Program& program, const 
         if (face == request.goal.face && tick > request.after_tick) visited.push_back({tick, face});
     const bool observed = !visited.empty();
     const bool terminal = request.terminal;
-    return [this, visited, observed, terminal](const Plan&, const pkc::Candidate&, const VerticalCheck&,
-                                               const SolveScope& scope) {
-        if (scope.purpose == SolvePurpose::preliminary) {
-            FilterVerdict verdict = events_verdict(false, false, EventValidation::preliminary_required_event_omitted);
-            verdict.guide_classification = GuideCommitment::unknown;
-            return verdict;
-        }
+    return [this, visited, observed, terminal](const Plan&, const pkc::Candidate&, const VerticalCheck&) {
         ++event_audits_;
         const bool required = observed;
         required_event_rejections_ += !required;

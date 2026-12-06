@@ -14,16 +14,6 @@ bool known(const ComparisonLabel& label) {
     return label.J && label.R && label.A && label.tick_cost;
 }
 
-// The label's scope; a missing and a null scope compare equal.
-const ScopeRequest* scope_of(const ComparisonLabel& label) {
-    return label.scope ? &*label.scope : nullptr;
-}
-
-bool same_scope(const ScopeRequest* a, const ScopeRequest* b) {
-    if (!a || !b) return a == b;
-    return a->purpose == b->purpose && a->modeled_faces == b->modeled_faces && a->through == b->through;
-}
-
 // Contract: docs/design/TIME_PROGRESS_FRONTIER.md#contract
 std::vector<ProtectionReason> count_protections(const ComparisonLabel& candidate, const ComparisonLabel& peer) {
     std::vector<ProtectionReason> reasons;
@@ -96,7 +86,6 @@ ComparisonDecision compare_candidates(const ComparisonLabel& candidate, const Co
     if (!peer) return result;
     const bool compatible = available && known(*peer) && peer->validated.value_or(false) &&
                             candidate.mode == peer->mode && candidate.comparison_context == peer->comparison_context &&
-                            same_scope(scope_of(candidate), scope_of(*peer)) &&
                             candidate.milestone == peer->milestone && candidate.landing_phase == peer->landing_phase;
     if (!compatible) {
         result.action = ComparisonAction::keep_incomparable;

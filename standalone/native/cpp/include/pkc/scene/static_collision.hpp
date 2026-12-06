@@ -19,8 +19,7 @@ namespace pkc {
 
 // A replay to check on a collision scene: the expected X/Y/Z position of each state, the movement each tick requests,
 // the expected ground of each state and the contacts the plan expects. The full replay adds the sneak and ladder
-// inputs, the velocity after each tick and the friction that produced it. `modeled_faces` names the faces the replay
-// collides with (all of them when unset).
+// inputs, the velocity after each tick and the friction that produced it.
 struct SceneCheckRequest {
     std::vector<std::array<double, 3>> positions, movement;
     std::vector<bool> expected_ground;
@@ -28,7 +27,6 @@ struct SceneCheckRequest {
     std::optional<std::vector<bool>> sneak, ladder_ticks;
     std::optional<std::vector<std::array<double, 3>>> velocities;
     std::optional<std::vector<double>> friction;
-    std::optional<std::vector<std::string>> modeled_faces;
 };
 
 // A clip the replay hit: the face of the table that stopped the move, its cover rectangle holding the stop, the axis

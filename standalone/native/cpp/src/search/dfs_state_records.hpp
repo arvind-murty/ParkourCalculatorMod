@@ -237,7 +237,6 @@ void describe(R& r, V& v, Record*) {
     v.req("goalKey", r.goal_key);
     v.req("evaluations", r.evaluations);
     v.req("tried", r.tried);
-    v.req("solveScope", r.solve_scope);
     v.req("solveIdentity", r.solve_identity);
     v.req("numericalAttempts", r.numerical_attempts);
     v.req("contactAttempts", r.contact_attempts);
@@ -248,7 +247,6 @@ void describe(R& r, V& v, Record*) {
     v.req("complete", r.complete);
     v.opt("witness", r.witness);
     v.opt("child", r.child);
-    v.opt("guidanceWitness", r.guidance_witness);
     v.opt("transferStructure", r.transfer_structure);
     v.opt("earlierTransfers", r.earlier_transfers);
     v.opt("refinementSession", r.refinement_session);

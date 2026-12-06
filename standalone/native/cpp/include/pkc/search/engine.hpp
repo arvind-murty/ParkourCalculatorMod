@@ -1,4 +1,4 @@
-// One node solve after the gate's preparation, from its solve scope on, for routes the repair loop covers (no
+// One node solve after the gate's preparation, for routes the repair loop covers (no
 // passages, wall hits or ladder events). The gate, the adapter's candidate check, the relaxed dispatch and the work
 // budget come in as EvaluateHooks, which the solve entry (search/application.hpp) fills.
 #pragma once
@@ -24,11 +24,11 @@ class ConstraintVariants;
 struct EvaluateHooks {
     SolveHooks solve;                   // compiler, numerical solve, the node's ScopedWork, cancellation
     NumericalSolve numerical, confirm;  // relaxed dispatch solve and confirmation; empty for IPOPT
-    // The gate's model analysis of the route's plan under the solve scope.
+    // The gate's model analysis of the route's plan.
     std::function<std::shared_ptr<const GateAnalysis>(const Route& route, const Plan& plan,
-                                                      const VerticalCheck& vertical, const SolveScope& scope)>
+                                                      const VerticalCheck& vertical)>
         analyze_model;
-    // The adapter's partial candidate check, scoped to `scope` and bound to the program
+    // The adapter's partial candidate check, bound to the program
     CandidateCheck candidate;
     std::function<void()> check_generation;  // the variants' cancellation, work and deadline check
     std::function<void(const std::shared_ptr<const RepairState>& state)> on_progress;  // may be empty

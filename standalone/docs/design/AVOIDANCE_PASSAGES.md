@@ -213,8 +213,8 @@ side is a fixed row in effect; a diagonal tie's two sides branch.
 Floor checks (`constraints/contacts` `floor_checks`) are per top face: an
 `earlier_floor` check when a descending move crosses the face's plane unplanned, an
 `unplanned_stair` check when input 0 could step onto it, one `{offset, face, region,
-reason}` per cover rectangle. The root keeps a check when its face is modeled by the
-solve scope; its rows (`avoid_contact_rows`) are named `<reason>:<face>`. These items never join the hit faces or the switch
+reason}` per cover rectangle. The root keeps every check; its rows (`avoid_contact_rows`) are named
+`<reason>:<face>`. These items never join the hit faces or the switch
 climb, and choose their exact rows (`kind='walk_off'`).
 
 ## The repair tree

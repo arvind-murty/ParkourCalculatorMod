@@ -92,9 +92,9 @@ public:
     std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> analyzed(
         const std::shared_ptr<const Program>& program);
     std::optional<ProgramProof> required(const std::shared_ptr<const Program>& program);
-    // The analysis of a node solve's own route, keyed by its model and scope; nullptr scope is unscoped.
+    // The analysis of a node solve's own route, keyed by its model.
     std::shared_ptr<const GateAnalysis> analyze_model(const Route& route, const Plan& plan,
-                                                      const VerticalCheck& vertical, const SolveScope* scope);
+                                                      const VerticalCheck& vertical);
     // The approach envelopes at `tick`, or null when unknown.
     std::shared_ptr<const Envelopes> approach(const GenerationContext& context, std::int64_t tick, bool jumping);
     // One verdict per box of `bounds` at `tick`.

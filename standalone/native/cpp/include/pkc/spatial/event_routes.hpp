@@ -101,10 +101,10 @@ struct EventGraph {
 // Where an episode or passage comes from: observed on the program, the selected model's (a passage), or not placed on
 // a known surface.
 enum class Observation { observed_program, selected_model, unknown };
-// Whether an event route's optional guide is committed (it never is yet), or unknown for a preliminary solve.
-enum class GuideCommitment { uncommitted, unknown };
+// Whether an event route's optional guide is committed (it never is yet).
+enum class GuideCommitment { uncommitted };
 // What a route's or a filter verdict's event check rests on.
-enum class EventValidation { exact_node_prior_anchors_only, fixed_model_evidence, preliminary_required_event_omitted };
+enum class EventValidation { exact_node_prior_anchors_only, fixed_model_evidence };
 
 // A program's landing (support_visit) or named contact (named_contact).
 struct SupportEpisode {

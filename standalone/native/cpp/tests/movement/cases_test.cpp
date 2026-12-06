@@ -726,7 +726,7 @@ TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
     const Value under = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                  "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]})");
     const SceneGeometry under_faces = face_table(under);
-    const StaticScene scene(under_faces, &under, nullptr);
+    const StaticScene scene(under_faces, &under);
     for (const auto& [z, top] : {std::pair{.5, false}, std::pair{1.5, true}}) {
         const Motion move = scene.move(scene.start({1.6, 1., z}), {.3, .42, 0.}, true, false);
         EXPECT_EQ(top, move.position[1] == 1.5) << z;
@@ -736,7 +736,7 @@ TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
     const Value cleared_spec = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                         "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 1], [1, 3.3, 0, 2, 4, 2]]})");
     const SceneGeometry corner_faces = face_table(corner_spec), cleared_faces = face_table(cleared_spec);
-    const StaticScene corner_scene(corner_faces, &corner_spec, nullptr), cleared(cleared_faces, &cleared_spec, nullptr);
+    const StaticScene corner_scene(corner_faces, &corner_spec), cleared(cleared_faces, &cleared_spec);
     for (const auto& [s, cancelled] : {std::pair{&corner_scene, false}, std::pair{&cleared, true}}) {
         const Motion move = s->move(s->start({1.6, 1., 1.1}), {.3, .42, .25}, true, false);
         EXPECT_EQ((std::pair{cancelled, cancelled}), (std::pair{move.stepped, move.position[1] == 1.}));

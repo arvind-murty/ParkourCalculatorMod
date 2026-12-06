@@ -97,8 +97,7 @@ std::size_t direction(int axis, std::int64_t sign) { return static_cast<std::siz
 
 }  // namespace
 
-StaticScene::StaticScene(const SceneGeometry& geometry, const Value* value, const std::vector<std::string>* modeled)
-    : geometry_(geometry) {
+StaticScene::StaticScene(const SceneGeometry& geometry, const Value* value) : geometry_(geometry) {
     if (!value || !is_object(*value)) fail("Expected a collision scene object");
     const Object& scene = fields(*value);
     for (const auto& entry : scene)
@@ -123,32 +122,27 @@ StaticScene::StaticScene(const SceneGeometry& geometry, const Value* value, cons
             if (!(0 < slip && slip <= 1)) fail("Invalid slipperiness");
             cell_of(get(fields(surface), "cell"));
         }
-    check(boxes, modeled);
+    check(boxes);
 }
 
-StaticScene::StaticScene(const SceneGeometry& geometry, const CollisionScene& scene,
-                         const std::vector<std::string>* modeled)
-    : geometry_(geometry) {
+StaticScene::StaticScene(const SceneGeometry& geometry, const CollisionScene& scene) : geometry_(geometry) {
     if (scene.version != 1 || scene.profile != "minecraft-1.8.9") fail("Expected scene version 1, minecraft-1.8.9");
     bounds_ = box_of(scene.bounds);
     step_height_ = f32(scene.step_height);
     std::vector<Aabb> boxes;
     for (const Box& solid : scene.solids) boxes.push_back(box_of(solid));
     if (scene.ladders) ladders_.insert(scene.ladders->begin(), scene.ladders->end());
-    check(boxes, modeled);
+    check(boxes);
 }
 
-void StaticScene::check(const std::vector<Aabb>& solids, const std::vector<std::string>* modeled) {
+void StaticScene::check(const std::vector<Aabb>& solids) {
     if (step_height_ != 0. && step_height_ != kStepHeight) fail("stepHeight must be 0 or the widened float 0.6F");
     // The solids are scene input: validated here, collided with through the face table built from them.
     for (const Aabb& box : solids)
         if (!contains_box(bounds_, box)) fail("Solid outside scene bounds");
-    const std::set<std::string> names = modeled ? std::set<std::string>(modeled->begin(), modeled->end())
-                                                : std::set<std::string>{};
     for (int axis = 0; axis < 3; ++axis)
         for (std::int64_t sign : {-1, 1})
-            for (const Face& face : geometry_.faces(axis, sign))
-                if (!modeled || names.count(face.name)) faces_[direction(axis, sign)].push_back(&face);
+            for (const Face& face : geometry_.faces(axis, sign)) faces_[direction(axis, sign)].push_back(&face);
 }
 
 bool StaticScene::ladder(const Vector& position) const {
@@ -477,20 +471,14 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
 
 SceneCheck check_scene(const SceneGeometry& geometry, const CollisionScene& scene, const SceneCheckRequest& request,
                        std::optional<double> seconds) {
-    const auto& modeled = request.modeled_faces;
-    return replay(StaticScene(geometry, scene, modeled ? &*modeled : nullptr), request, seconds);
+    return replay(StaticScene(geometry, scene), request, seconds);
 }
 
 Value to_value(const SceneCheck& check) { return codec::encode(check); }
 
 Value check_scene(const SceneGeometry& geometry, const Value& request_value, std::optional<double> seconds) {
     const Object& message = fields(request_value);
-    std::optional<std::vector<std::string>> modeled;
-    if (const Value* names = get(message, "modeledFaces"); names && !is_null(*names)) {
-        modeled.emplace();
-        for (const Value& name : items(*names)) modeled->push_back(as_text(name));
-    }
-    const StaticScene scene(geometry, get(message, "scene"), modeled ? &*modeled : nullptr);
+    const StaticScene scene(geometry, get(message, "scene"));
     const Value* positions = get(message, "positions");
     const Value* movement = get(message, "movement");
     const Value* ground = get(message, "expectedGround");

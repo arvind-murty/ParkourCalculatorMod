@@ -169,7 +169,7 @@ public:
         Model model = analysis_model(prepared, coefficients);
         model.initial_intervals = intervals;
         const std::vector<double>& y = prepared.vertical.y;
-        const std::string key = interaction_context_key(model, y, nullptr);
+        const std::string key = interaction_context_key(model, y);
         return cached<GateAnalysis>("analysis\x1f" + key, "analysis", [&] {
             Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
             envelopes.model = model;  // the analysis result carries its model in the envelopes

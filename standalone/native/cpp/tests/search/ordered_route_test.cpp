@@ -261,7 +261,7 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         const RouteProfile profile = codec::from_value<RouteProfile>(key(best, "profile"), "profile");
         const VerticalCheck vertical = validate_vertical_schedule(route, profile.profile, typed_plan);
         EXPECT_TRUE(check_geometry(scene_geometry(scene), scene.collision_scene.value(), typed_plan,
-                                   candidate_from_value(candidate), vertical, compiler, 3, nullptr)
+                                   candidate_from_value(candidate), vertical, compiler, 3)
                         .feasible);
         bool f_wall = false;
         for (const ConstraintRow& w : problem.walls) f_wall = f_wall || w.mode == ConstraintMode::facing;

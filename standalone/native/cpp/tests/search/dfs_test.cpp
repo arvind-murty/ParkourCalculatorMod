@@ -265,7 +265,7 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
 
 Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, const Value& repair) {
     Object result{{"status", text("feasible")}, {"termination", text("search_exhausted")}, {"best", best},
-                  {"work", object({{"solverCalls", integer_value(requests)}})}, {"fullSceneValidated", boolean(true)},
+                  {"work", object({{"solverCalls", integer_value(requests)}})},
                   {"nodeFeasibility", object({{"status", text("feasible")}, {"model", text(std::to_string(n))}})}};
     if (!is_null(repair)) put(result, "repairState", repair);
     return object(std::move(result));
@@ -356,8 +356,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
             const Value physical = t.final ? t.final(p, options, best) : best;
             return object({{"status", text(is_null(physical) ? "unknown" : "feasible")},
                            {"termination", text("search_exhausted")},
-                           {"best", physical}, {"work", json(R"({"workerLaunches": 1})")},
-                           {"fullSceneValidated", boolean(!is_null(physical))}});
+                           {"best", physical}, {"work", json(R"({"workerLaunches": 1})")}});
         }
         for (std::int64_t i = 0; i < t.requests_per_evaluation; ++i) {
             work->before_solve();
@@ -664,7 +663,7 @@ Tree recovery_tree(const Recovery& rule) {
                        {"termination", text("search_exhausted")},
                        {"best", best},
                        {"nodeFeasibility", object({{"status", text(feasibility)}, {"model", text(std::to_string(n))}})},
-                       {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(!rejected)},
+                       {"work", json(R"({"solverCalls": 1})")},
                        {"repairState", object(std::move(repair))}});
     };
     return t;
@@ -780,7 +779,7 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
                        {"termination", text("search_exhausted")},
                        {"best", best},
                        {"nodeFeasibility", object({{"status", text(feasibility)}, {"model", text(std::to_string(n))}})},
-                       {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(!rejected)},
+                       {"work", json(R"({"solverCalls": 1})")},
                        {"repairState", object(std::move(repair))}});
     };
     return t;
@@ -2165,7 +2164,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
                                    {"profile", key(p, "profile")},
                                    {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         return object({{"status", text("feasible")}, {"termination", text("search_exhausted")}, {"best", best},
-                       {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(true)}});
+                       {"work", json(R"({"solverCalls": 1})")}});
     };
     auto published = std::make_shared<std::vector<std::string>>();
     t.on_progress = [published, cancel = t.cancel](const Value& state) {

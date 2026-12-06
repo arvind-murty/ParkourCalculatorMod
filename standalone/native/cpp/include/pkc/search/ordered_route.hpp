@@ -96,9 +96,9 @@ struct FilterVerdict {
     std::optional<std::vector<std::vector<ConstraintRow>>> alternatives;
 };
 
-// A candidate check on a solved point's plan, candidate and vertical schedule, under a solve scope.
-using CandidateCheck = std::function<FilterVerdict(const Plan& plan, const Candidate& candidate,
-                                                   const VerticalCheck& vertical, const SolveScope& scope)>;
+// A candidate check on a solved point's plan, candidate and vertical schedule.
+using CandidateCheck =
+    std::function<FilterVerdict(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical)>;
 
 // A route search's witness: the route's candidate and the plan it solved. The repair loop adds the branch it solved
 // and the checks it passed (repair.cpp enrich_point), and marks a point of the half the guide point did not favour
@@ -123,7 +123,6 @@ struct RouteBest {
     std::optional<std::vector<Passage>> selected_interactions;
     std::optional<std::vector<std::vector<Passage>>> selected_interaction_alternatives;
     std::optional<FilterVerdict> corridor_check;
-    std::optional<SolveScope> validation_scope;
 };
 
 // A support check a solved candidate failed: the state, the block index and the check's kind.
@@ -276,12 +275,10 @@ struct SolveResult {
     // The node solve's (engine.cpp evaluate_prepared).
     std::optional<OrderedMap<double>> timings;  // seconds by phase
     std::optional<WorkSummary> work;
-    std::optional<SolveScope> solve_scope;
     std::optional<std::string> solve_identity;
     std::optional<SolvePolicy> solve_policy;
     std::optional<ObjectiveMode> objective_mode;
     std::optional<NodeFeasibility> node_feasibility;
-    std::optional<bool> full_scene_validated;
     std::optional<SolveReachability> reachability;
 };
 

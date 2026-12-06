@@ -105,8 +105,7 @@ struct VariantInputs {
     VariantProfile profile;
     std::vector<Box> solids;          // the collision scene's
     std::vector<std::string> owners;  // each solid's block id, in solid order: names the face table
-    std::int64_t through = 0;         // the modeled prefix of ticks and its faces
-    std::vector<std::string> modeled_faces;
+    std::int64_t through = 0;         // the program's ticks: the generator's horizon
     Envelopes envelopes;
     std::vector<ContactCheck> checks;
     std::vector<WalkOff> walk_offs;
@@ -197,7 +196,7 @@ Obstacle obstacle_key(const VariantProfile& profile, std::int64_t through, const
 
 // The key of the interaction context of `envelopes`: interaction proofs on the same envelopes share it.
 std::string interaction_context_key(const Envelopes& envelopes);
-// The key of a gate analysis of `model` with the vertical positions `y`; nullptr scope is unscoped.
-std::string interaction_context_key(const Model& model, const std::vector<double>& y, const SolveScope* scope);
+// The key of a gate analysis of `model` with the vertical positions `y`.
+std::string interaction_context_key(const Model& model, const std::vector<double>& y);
 
 }  // namespace pkc

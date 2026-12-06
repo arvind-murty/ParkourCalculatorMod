@@ -76,9 +76,8 @@ bool operator==(const WayPastFamily& a, const WayPastFamily& b) {
 
 std::string interaction_context_key(const Envelopes& envelopes) { return context_key(to_value(envelopes)); }
 
-std::string interaction_context_key(const Model& model, const std::vector<double>& y, const SolveScope* scope) {
-    return context_key(object({{"model", to_value(model)}, {"y", codec::encode(y)},
-                               {"scope", scope ? codec::encode(*scope) : kNull}}));
+std::string interaction_context_key(const Model& model, const std::vector<double>& y) {
+    return context_key(object({{"model", to_value(model)}, {"y", codec::encode(y)}}));
 }
 
 std::unique_ptr<ConstraintVariants::State> variant_state_from_value(const Value& state) {
@@ -99,7 +98,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                          {"route", to_value(routed)},
                          {"profile", codec::encode(profile)},
                          {"through", integer_value(through_)},
-                         {"modeledFaces", codec::encode(inputs_.modeled_faces)},
                          {"checks", codec::encode(inputs_.checks)},
                          {"solids", codec::encode(inputs_.solids)},
                          {"envelope", text(interaction_context_key(inputs_.envelopes))},
@@ -163,12 +161,9 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                 item.hit_position = o.position;
                 items_out.push_back(std::move(item));
             }
-    const std::vector<std::string>& modeled = inputs_.modeled_faces;
     for (const ContactCheck& check : inputs_.checks) {
         const std::int64_t offset = check.offset;
-        if (repair_node || std::find(modeled.begin(), modeled.end(), check.face) == modeled.end() ||
-            !(inputs_.settled <= offset && offset <= through_))
-            continue;
+        if (repair_node || !(inputs_.settled <= offset && offset <= through_)) continue;
         VariantItem item;
         item.contact_check = check;
         item.identity = CheckIdentity{check.face, offset};

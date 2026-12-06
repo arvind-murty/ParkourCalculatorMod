@@ -253,7 +253,6 @@ void describe(R& b, V& v, RouteBest*) {
     v.opt("selectedInteractions", b.selected_interactions);
     v.opt("selectedInteractionAlternatives", b.selected_interaction_alternatives);
     v.opt("corridorCheck", b.corridor_check);
-    v.opt("validationScope", b.validation_scope);
 }
 
 template <class R, class V>
@@ -275,12 +274,10 @@ void describe(R& r, V& v, SolveResult*) {
     v.opt("repairResume", r.repair_resume);
     v.opt("timings", r.timings);
     v.opt("work", r.work);
-    v.opt("solveScope", r.solve_scope);
     v.opt("solveIdentity", r.solve_identity);
     v.opt("solvePolicy", r.solve_policy);
     v.opt("objectiveMode", r.objective_mode);
     v.opt("nodeFeasibility", r.node_feasibility);
-    v.opt("fullSceneValidated", r.full_scene_validated);
     v.opt("reachability", r.reachability);
 }
 
@@ -439,7 +436,6 @@ void describe(R& c, V& v, CompletedBranch*) {
 template <class R, class V>
 void describe(R& s, V& v, RepairScope*) {
     v.req("solveIdentity", s.solve_identity);
-    v.req("scope", s.scope);
     v.req("solvePolicy", s.solve_policy);
     v.req("assemblyVersion", s.assembly_version);
 }

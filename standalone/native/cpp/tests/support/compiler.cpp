@@ -60,7 +60,7 @@ Value geometry_check(const Value& geometry, const Object& plan, const Object& ca
     const std::optional<SceneGeometry> own = faces ? std::nullopt : std::optional(face_table(geometry));
     return to_value(check_geometry(faces ? *faces : *own, codec::from_value<CollisionScene>(geometry, "geometry"),
                                    plan_from_value(object(plan)), candidate_from_value(object(candidate)), check, hooks,
-                                   seconds, nullptr));
+                                   seconds));
 }
 
 Object evidence_plan(const Value& plan) { return with(fields(plan), "movementUnits", array({})); }

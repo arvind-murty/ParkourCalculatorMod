@@ -434,9 +434,8 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         }
     }
     std::shared_ptr<InteractionGate> core = gate.core;
-    h.analyze_model = [core](const Route& route, const Plan& plan, const VerticalCheck& vertical,
-                             const SolveScope& scope) {
-        return core->analyze_model(route, plan, vertical, &scope);
+    h.analyze_model = [core](const Route& route, const Plan& plan, const VerticalCheck& vertical) {
+        return core->analyze_model(route, plan, vertical);
     };
     h.check_generation = [&run, scoped, deadline] {  // cancellation, work and deadline
         if (run.cancelled()) throw Timeout(Termination::cancelled);
@@ -1111,7 +1110,7 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     }
     replayed.friction = problem.friction;
     out.geometry =
-        check_geometry(geometry, scene.collision_scene.value(), scheduled, replayed, check, hooks, seconds, nullptr);
+        check_geometry(geometry, scene.collision_scene.value(), scheduled, replayed, check, hooks, seconds);
     const bool same =
         same_points(replayed.positions, witness.positions) && same_points(replayed.velocity, witness.velocity);
     out.passed = replayed.feasible && support && out.geometry->feasible && same;

@@ -31,12 +31,12 @@ struct Motion {
 };
 
 // scene/static_collision.StaticScene(scene): the validated supplied collision scene, colliding the player's feet point
-// with the faces of `geometry` (the modeled ones when `modeled` lists face names).
+// with the faces of `geometry`.
 class StaticScene {
 public:
     // A sceneCheck message's scene.
-    StaticScene(const SceneGeometry& geometry, const Value* scene, const std::vector<std::string>* modeled);
-    StaticScene(const SceneGeometry& geometry, const CollisionScene& scene, const std::vector<std::string>* modeled);
+    StaticScene(const SceneGeometry& geometry, const Value* scene);
+    StaticScene(const SceneGeometry& geometry, const CollisionScene& scene);
     const SceneGeometry& geometry() const { return geometry_; }
     bool ladder(const Vector& position) const;
     // Whether the feet point is inside an obstacle: the nearest horizontal face above it holding its (x, z) is a top
@@ -46,8 +46,8 @@ public:
     Motion move(const Vector& point, const Vector& velocity, bool grounded, bool sneak) const;
 
 private:
-    // The step height and solid bounds, and the modeled faces, shared by both constructors.
-    void check(const std::vector<Aabb>& solids, const std::vector<std::string>* modeled);
+    // The step height and solid bounds, and the faces, shared by both constructors.
+    void check(const std::vector<Aabb>& solids);
     void check_bounds(const Aabb& region) const;  // the player's body over `region` lies inside the bounds
     bool occupied(const Aabb& point) const;        // a bounds-checked inside test
     // Moves `region` (a single value on `axis`) by `value` along `axis`, stopped by the nearest face it meets: then it
@@ -57,7 +57,7 @@ private:
     const SceneGeometry& geometry_;
     Aabb bounds_{};
     double step_height_ = 0.;
-    std::array<std::vector<const Face*>, 6> faces_;  // the modeled faces by direction: 2 * axis + (sign > 0)
+    std::array<std::vector<const Face*>, 6> faces_;  // the faces by direction: 2 * axis + (sign > 0)
     std::set<Cell> ladders_;
 };
 

@@ -230,7 +230,7 @@ std::vector<BlockageUsage> blockage_usage(const std::vector<Passage>& passages) 
 // The candidate's geometry check on the scene.
 SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geometry, const Plan& plan,
                           const Candidate& candidate, const VerticalCheck& vertical, const SolveHooks& hooks,
-                          double seconds, const std::vector<std::string>* modeled) {
+                          double seconds) {
     const std::int64_t ticks = plan.ticks;
     const std::vector<std::array<double, 2>>& xz = candidate.positions;
     const std::vector<double>&y = vertical.y, &vy = vertical.vy;
@@ -266,7 +266,6 @@ SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geom
     if (!candidate.friction) fail("A geometry check needs the candidate's friction");
     request.friction.emplace();
     for (double f : *candidate.friction) request.friction->push_back(f);
-    if (modeled) request.modeled_faces = *modeled;
     SceneCheck checked = hooks.check_scene(faces, geometry, request, seconds);
     if (!checked.feasible && checked.clips && !checked.clips->empty()) {
         const SceneClip& clip = checked.clips->front();
@@ -452,7 +451,6 @@ private:
     bool expand();
     ConstraintVariants& instance(double seconds);
     VariantProfile plan_profile(const Plan& plan, const VerticalCheck& vertical) const;
-    std::int64_t plan_through(const Plan& plan) const;
     const SceneGeometry& scene();
     SolveResult best_result_fields() const;  // best_result with its aliased attempt lists materialized
     // The best result with its termination (with the budget's message, or an error), its attempts and contact attempts,
@@ -834,13 +832,9 @@ const SceneGeometry& RepairLoop::scene() {
     return *scene_;
 }
 
-// The scene check of a point: on the whole scene, or on the validation scope's faces through its tick.
 SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
                                    double seconds) {
-    if (!o_.validation_scope)
-        return check_geometry(scene(), *o_.geometry, plan, candidate, vertical, hooks_, seconds, nullptr);
-    const auto [p, c, v] = validation_prefix(plan, candidate, vertical, o_.validation_scope->through);
-    return check_geometry(scene(), *o_.geometry, p, c, v, hooks_, seconds, &o_.validation_scope->modeled_faces);
+    return check_geometry(scene(), *o_.geometry, plan, candidate, vertical, hooks_, seconds);
 }
 
 PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch) {
@@ -1038,7 +1032,7 @@ bool RepairLoop::record_hit(const RouteBest& best, const PointAudit& checked, co
     const std::array<double, 3>& position = collision.position.value();
     const Obstacle hit = source_ ? source_->obstacle_key(face.name, tick, position)
                                  : obstacle_key(plan_profile(best.plan, checked.vertical.value()),
-                                                plan_through(best.plan), face.name, tick, position);
+                                                best.plan.ticks, face.name, tick, position);
     const HitPathEntry entry{hit.begin, hit.face, hit.tick, rectangle};
     const std::vector<HitPathEntry> path = b.meta ? b.meta->path : std::vector<HitPathEntry>{};
     const std::string key = branch_key(b.rows);
@@ -1191,10 +1185,6 @@ VariantProfile RepairLoop::plan_profile(const Plan& plan, const VerticalCheck& v
     return profile;
 }
 
-std::int64_t RepairLoop::plan_through(const Plan& plan) const {
-    return o_.validation_scope ? o_.validation_scope->through : plan.ticks;
-}
-
 std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const HitPoint& record,
                                                          std::unique_ptr<ConstraintVariants::State> state,
                                                          double seconds) {
@@ -1217,8 +1207,7 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const HitPoint& record,
     inputs.owners = o_.solid_blocks.value();
     inputs.envelopes = reachable_envelopes(analysed, vertical.y, std::nullopt);
     inputs.envelopes.model = analysed;
-    inputs.through = plan_through(typed_plan);
-    if (o_.validation_scope) inputs.modeled_faces = o_.validation_scope->modeled_faces;
+    inputs.through = ticks;
     inputs.reference = {record.candidate.value().positions};
     inputs.objective = inputs.route.guide_objective.value_or(inputs.route.objective);
     inputs.guide_point = inputs.route.guide_point;

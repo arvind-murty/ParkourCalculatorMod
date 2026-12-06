@@ -45,16 +45,15 @@ struct EnumNames<Attachment> {
 
 template <>
 struct EnumNames<GuideCommitment> {
-    inline static constexpr std::array<std::pair<GuideCommitment, std::string_view>, 2> values{{
-        {GuideCommitment::uncommitted, "uncommitted"}, {GuideCommitment::unknown, "unknown"}}};
+    inline static constexpr std::array<std::pair<GuideCommitment, std::string_view>, 1> values{{
+        {GuideCommitment::uncommitted, "uncommitted"}}};
 };
 
 template <>
 struct EnumNames<EventValidation> {
-    inline static constexpr std::array<std::pair<EventValidation, std::string_view>, 3> values{{
+    inline static constexpr std::array<std::pair<EventValidation, std::string_view>, 2> values{{
         {EventValidation::exact_node_prior_anchors_only, "exact_node_prior_anchors_only"},
-        {EventValidation::fixed_model_evidence, "fixed_model_evidence"},
-        {EventValidation::preliminary_required_event_omitted, "preliminary_required_event_omitted"}}};
+        {EventValidation::fixed_model_evidence, "fixed_model_evidence"}}};
 };
 
 PKC_RECORD(SurfaceGroup);

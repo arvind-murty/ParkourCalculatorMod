@@ -28,7 +28,6 @@
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/frontier.hpp"
-#include "pkc/search/identity.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "constraints/variant_records.hpp"
 #include "constraints/variant_state.hpp"
@@ -240,57 +239,7 @@ Program falling(Program p) {
     return p;
 }
 
-TEST(ScopeAndViabilityTests, CompleteScopeCannotSilentlyOmitABlock) {
-    const Scene scene = flat_scene();
-    const std::vector<Program> found = programs(scene, 2);
-    ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
-    Program p = found[0];
-    const std::vector<std::string> start{"start"};  // the start block's top face
-    p.solve_scope = ScopeRequest{SolvePurpose::complete, start, std::nullopt};
-    EXPECT_THROW(solve_scope(scene, p), std::invalid_argument);
-    p.solve_scope->purpose = SolvePurpose::preliminary;
-    EXPECT_EQ(start, solve_scope(scene, p).modeled_faces);
-    p.solve_scope->modeled_faces = std::vector<std::string>{"nowhere"};
-    EXPECT_THROW(solve_scope(scene, p), std::invalid_argument);
-}
-
-TEST(ScopeAndViabilityTests, AMergedFaceIsOneModeledFaceAndAnOmittedScopeModelsEveryFace) {
-    // `next` sits flush against the start block at its height: their tops merge into one face; `buried` lies under it.
-    Object request = flat_request();
-    Array blocks = items(at(request, "blocks"));
-    blocks.push_back(json(R"({"id": "next", "boxes": [[3, 0, -2, 4, 1, 2]]})"));
-    blocks.push_back(json(R"({"id": "buried", "boxes": [[0, -0.5, 0, 0.25, -0.25, 0.25]]})"));
-    put(request, "blocks", array(blocks));
-    const Scene scene = prepare_scene(object(request));
-    const std::vector<Program> found = programs(scene, 2);
-    ASSERT_FALSE(found.empty());
-    Program p = found[0];
-    p.solve_scope = ScopeRequest{SolvePurpose::preliminary, std::vector<std::string>{"next+start"}, std::nullopt};
-    EXPECT_EQ(std::vector<std::string>{"next+start"}, solve_scope(scene, p).modeled_faces);
-    const SceneGeometry geometry = scene_geometry(scene);
-    std::set<std::string> names;
-    for (int axis = 0; axis < 3; ++axis)
-        for (std::int64_t sign : {-1, 1})
-            for (const Face& f : geometry.faces(axis, sign)) names.insert(f.name);
-    p.solve_scope = ScopeRequest{SolvePurpose::complete, std::nullopt, std::nullopt};
-    EXPECT_EQ(std::vector<std::string>(names.begin(), names.end()), solve_scope(scene, p).modeled_faces);
-}
-
-TEST(ScopeAndViabilityTests, SelectedContactMustBelongToTheModeledScope) {
-    const Scene scene = flat_scene();
-    const std::vector<Program> found = programs(scene, 2);
-    ASSERT_FALSE(found.empty());
-    Program p = found[0];
-    p.solve_scope = ScopeRequest{SolvePurpose::preliminary, std::vector<std::string>{"start"}, std::nullopt};
-    ContactEvent contact;
-    contact.face = "start";
-    p.profile.contact_events.push_back(contact);
-    EXPECT_NO_THROW(solve_scope(scene, p));
-    p.profile.contact_events.back().face = "goal";
-    EXPECT_THROW(solve_scope(scene, p), std::invalid_argument);
-}
-
-TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired) {
+TEST(ViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired) {
     Scene scene = flat_scene();
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
@@ -306,7 +255,7 @@ TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired
     EXPECT_FALSE(prefix_viability(scene_geometry(lower), lower, p, {"goal"}, 20, std::nullopt).dead);
 }
 
-TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
+TEST(ViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
     const Scene scene = flat_scene();
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
