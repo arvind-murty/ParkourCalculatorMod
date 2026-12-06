@@ -1,5 +1,4 @@
-// The anchor DFS's search state, typed where the loop or its frontier owns it. Subtrees other units own (programs,
-// solver results and witnesses, adapter goals and cursors) stay Values. Some objects sit in two places (a closed frame
+// The anchor DFS's typed search state. Some objects sit in two places (a closed frame
 // in `frames` and `suspended`, a final record in a frame's records and `finalAttempts`, a record's child in the
 // incumbent) and are mutated through either path; shared_ptr members keep that sharing within a session. Decoding,
 // like a JSON round trip, shares nothing.
@@ -11,85 +10,99 @@
 #include <string>
 #include <vector>
 
+#include "pkc/search/ordered_route.hpp"
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
+#include "pkc/search/anchors/adapter.hpp"
+#include "pkc/search/exclusions.hpp"
 #include "pkc/search/frontier.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-using SharedValue = std::shared_ptr<Value>;  // a program more than one place holds
-
-struct FrameParent {  // a frame's or discovery's parent
-    std::int64_t frame = 0;
-    std::string candidate;
-};
+using SharedProgram = std::shared_ptr<Program>;  // a program more than one place holds
 
 struct InFlight {  // a frame's in-flight program
     std::string id;
-    SharedValue program;
+    SharedProgram program;
 };
 
 struct Evaluation {  // a record's evaluation row
     std::int64_t session = 0;
-    Value work;
+    std::optional<WorkSummary> work;
+};
+
+enum class FrameEndStatus { confirmed, failed };
+enum class FramePhase { generate, score, select };
+enum class DfsStateKind { ordered_goal_dfs };
+
+// A chosen record's frame-end re-solve: its solve's termination and full-strength records, the IPOPT calls it made,
+// its seconds, and whether it confirmed the record ("confirmed") or failed it ("failed").
+struct FrameEndCheck {
+    Termination termination = Termination::search_exhausted;
+    std::vector<FrameEndRecord> attempts;
+    std::int64_t ipopt_calls = 0;
+    double seconds{};
+    FrameEndStatus status = FrameEndStatus::failed;
 };
 
 struct Record {  // a frame's scored candidate (score, variant_record)
     std::string id;
-    SharedValue program;
-    std::string status;
-    Nullable<std::string> termination;
-    Value node_feasibility;
-    std::string objective_mode;
-    Nullable<std::int64_t> arrival;
-    Nullable<Num> value;
-    Value work, goal, goal_key;
+    SharedProgram program;
+    NumericalStatus status = NumericalStatus::unknown;
+    std::optional<Termination> termination;
+    std::optional<NodeFeasibility> node_feasibility;
+    ObjectiveMode objective_mode = ObjectiveMode::configured;
+    std::optional<std::int64_t> arrival;
+    std::optional<double> value;
+    std::optional<WorkSummary> work;
+    FaceGoal goal;
+    std::optional<std::string> goal_key;
     std::vector<Evaluation> evaluations;
     bool tried = false;
-    Value solve_scope, solve_identity, numerical_attempts, contact_attempts;
+    std::optional<SolveScope> solve_scope;
+    std::optional<std::string> solve_identity;
+    std::vector<RouteAttempt> numerical_attempts;
+    std::vector<ContactAttempt> contact_attempts;
     std::string candidate_key;
-    Value score_context_key, guide_id;
+    std::string score_context_key, guide_id;
     std::int64_t ticks = 0;
     bool complete = false;
-    std::optional<Value> witness;
-    std::optional<SharedValue> child;
-    std::optional<Value> guidance_witness, transfer_structure, earlier_transfers;
-    std::optional<Nullable<std::int64_t>> refinement_session;
-    std::optional<Value> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
+    std::optional<RouteBest> witness;
+    std::optional<SharedProgram> child;
+    std::optional<RouteBest> guidance_witness;
+    std::optional<TransferStructure> transfer_structure;
+    std::optional<OrderedMap<TransferStructure>> earlier_transfers;  // the group's other pairs
+    std::optional<std::int64_t> refinement_session;
+    std::optional<ExclusionProof> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
     std::optional<std::string> variant_of;
     std::optional<std::int64_t> restored_fallbacks;
-    std::optional<Value> frame_end;  // the frame-end re-solve's record once it ran
+    std::optional<FrameEndCheck> frame_end;  // once it ran
 };
 
 struct Frame {  // make_frame
     std::int64_t id = 0, index = 0;
-    std::vector<Value> parents;
-    Nullable<FrameParent> parent;
-    Value goal;
-    std::string phase;
+    std::vector<Program> parents;
+    std::optional<FrameParent> parent;
+    FaceGoal goal;
+    FramePhase phase = FramePhase::generate;
     Generation generation;
-    std::vector<SharedValue> ready;
+    std::vector<SharedProgram> ready;
     std::vector<std::shared_ptr<Record>> records;
-    Nullable<InFlight> in_flight;
+    std::optional<InFlight> in_flight;
     bool source_exhausted = false;
     std::int64_t batches = 0;
-    Value goal_request, semantic_cursor;
+    GoalRequest goal_request;
+    AnchorCursor semantic_cursor;
     std::string owner;
-    std::optional<Value> guide, score_context_key;
+    std::optional<StageGuide> guide;
+    std::optional<std::string> score_context_key;
     std::optional<std::string> comparison_context_id;
-    std::optional<Value> tick_peers;  // the peer index assess reads
+    std::optional<TickPeers> tick_peers;  // the peer index assess reads
     std::optional<std::int64_t> tick_peer_revision;
-    std::optional<Value> recovery_failure;
+    std::optional<Recovery> recovery_failure;
     std::optional<bool> validated_finish;
     std::optional<std::vector<std::string>> failed_candidates;
-};
-
-struct Transition {  // transition(kind, frame, **fields); each kind adds its own fields
-    std::string kind;
-    std::int64_t frame = 0, depth = 0, session = 0;
-    Num elapsed_seconds;
-    Object annotations;
 };
 
 struct WindowCheckpoint {
@@ -102,7 +115,7 @@ struct Retention {
 
 struct Window {  // a frame's saved siblings when it opens a child
     WindowCheckpoint checkpoint;
-    Value goal;
+    FaceGoal goal;
     std::int64_t frame = 0;
     std::vector<Record> candidates;  // copies
     std::vector<std::string> retained, deferred;
@@ -115,16 +128,16 @@ struct HardLatch {  // the state's hard latch of one pair
     std::int64_t version = 0, revision = 0;
     std::string candidate;
     std::int64_t frame = 0;
-    Value model;
+    std::optional<std::string> model;  // the latching solve's identity
     std::int64_t inputs = 0;
-    Value transfer_structure;
+    TransferStructure transfer_structure;
 };
 
-struct NodeResult {  // the node solve's query keys with parent, depth and kind
-    Nullable<std::string> parent;
+struct NodeResult {  // a decision node's verdict with its parent, depth and kind
+    std::optional<std::string> parent;
     std::int64_t depth = 0;
-    std::optional<std::string> kind;
-    Object annotations;
+    std::optional<PolicyPurpose> kind;  // a frame record's (anchor or terminal); absent for a decision node
+    NodeFeasibility verdict;
 };
 
 struct QueryService {  // an observation's service (observability/turns.hpp)
@@ -133,34 +146,38 @@ struct QueryService {  // an observation's service (observability/turns.hpp)
     std::int64_t comparison_policy = 0;
 };
 
+enum class ObservationKind { anchor, node };
+
 struct ObservationQuery {
-    Value model;
-    std::string status;
-    Num elapsed_seconds;
-    Value metrics;
+    std::string model;  // the solve identity, or the candidate's when the solve had none
+    NodeStatus status = NodeStatus::suspended;
+    double elapsed_seconds{};
+    WorkSummary metrics;
     QueryService service;
 };
 
 struct ObservationReplay {
-    Value model, point, distances;
+    std::string model;
+    std::vector<double> point;
+    std::vector<TurnDistance> distances;
     bool would_flip = false;
 };
 
 struct ObservationDecision {  // an observation's event
     std::string id;
-    Nullable<std::string> parent;
+    std::optional<std::string> parent;
     std::int64_t depth = 0, last_solved_depth = 0, point_tick = 0;
     std::string point_source;
     std::int64_t version = 0;  // the classify label's fields
-    Value guide;
+    std::string guide;
     std::int64_t span = 0;
-    Value point;
+    std::vector<double> point;
     bool is_turnaround = false;
-    Value distances;
-    Value counts;
-    std::string mode;
-    Value key;
-    std::string kind;
+    std::vector<TurnDistance> distances;
+    ComparisonCounts counts;
+    ComparisonMode mode = ComparisonMode::ordinary;
+    PriorityKey key;
+    ObservationKind kind = ObservationKind::node;
     std::vector<ObservationQuery> queries;
     std::vector<ObservationReplay> replays;
     std::optional<std::int64_t> selected;
@@ -171,31 +188,12 @@ struct Observations {
     OrderedMap<ObservationDecision> decisions;
 };
 
-struct TimeBoundExclusion {
-    std::string id;
-    Value proof;
-};
-
-struct MinimumRunExclusion {  // run_bound's deferral, and its restoration
-    std::int64_t frame = 0;
-    std::string candidate;
-    Value proof, program;
-    std::int64_t span = 0;
-    Value decision;
-    bool is_turnaround = false;
-    std::int64_t latch_revision = 0;
-    std::optional<bool> restored;
-    std::optional<Value> recovery;
-    std::optional<bool> retired;
-    std::optional<Value> restoration_exclusion;
-};
-
 struct Discovery {  // the state's discovery of one owner
     std::string owner;
     std::int64_t index = 0;
-    std::vector<Value> parents;
-    Nullable<FrameParent> parent;
-    Value cursor, continuation;
+    std::vector<Program> parents;
+    std::optional<FrameParent> parent;
+    AnchorCursor cursor;
     bool exhausted = false;
 };
 
@@ -207,21 +205,22 @@ struct ComparisonWork {
     std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0;
 };
 
-struct Incumbent {  // a final record's witness copy holding the record's child as its movement program
-    SharedValue movement_program;
-    Value face_ids;  // the start and goal faces
-    Object annotations;  // the witness's keys
+struct Incumbent {  // a final record's witness, flat beside the record's child as its movement program
+    SharedProgram movement_program;
+    std::vector<std::string> face_ids;  // the scene's start and goal faces
+    RouteBest witness;
 };
 
 struct DfsState {
     std::int64_t version = 0;
-    std::string kind, context;
-    std::vector<Value> initial_roots;
+    DfsStateKind kind = DfsStateKind::ordered_goal_dfs;
+    std::string context;
+    std::vector<Program> initial_roots;
     std::vector<std::shared_ptr<Frame>> stack, suspended, frames;
     std::vector<Transition> transitions;
     std::vector<Window> windows;
     std::vector<std::shared_ptr<Record>> final_attempts;
-    Nullable<Incumbent> best;
+    std::optional<Incumbent> best;
     std::int64_t cumulative_calls = 0, session = 0, expanded = 0, next_frame = 0;
     std::vector<std::shared_ptr<Frame>> goal_queue;
     OrderedMap<std::vector<std::int64_t>> goal_owners;
@@ -234,17 +233,16 @@ struct DfsState {
     std::vector<MinimumRunExclusion> minimum_run_exclusions;
     std::optional<DiscoveryWork> discovery_work;  // set when a session's loop starts
     std::optional<ComparisonWork> comparison_work;
-    std::optional<OrderedMap<Value>> comparison_decisions;
+    std::optional<OrderedMap<ComparisonDecision>> comparison_decisions;  // by "frame:candidate"
     std::optional<std::string> pending_goal_owner;
-    std::optional<Value> transfer_time_bounds;
-    std::optional<Num> first_full_solution_seconds;
+    std::optional<TransferBounds> transfer_time_bounds;
+    std::optional<double> first_full_solution_seconds;
 };
 
 DfsState dfs_state_from_value(const Value& value);
 Value to_value(const DfsState& state);
 Value to_value(const Incumbent& incumbent);
 Value to_value(const HardLatch& latch);
-MinimumRunExclusion minimum_run_exclusion_from_value(const Value& value);
 Value to_value(const ObservationQuery& query);
 Value to_value(const ObservationReplay& replay);
 

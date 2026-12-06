@@ -24,7 +24,7 @@ Program empty_program(const Value& initial, bool zero_threshold = true);
 std::vector<std::vector<MovementChoice>> generated(const Program& program, InteractionGate& gate,
                                                    const std::optional<std::string>& face);
 std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& gate);
-std::vector<std::pair<Value, std::vector<Program>>> real11_inputs();
+std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs();
 // A random box request drawn from `rng`.
 Value random_box_request(Random& rng);
 

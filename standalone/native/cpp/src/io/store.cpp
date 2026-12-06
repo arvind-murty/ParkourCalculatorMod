@@ -136,7 +136,7 @@ std::string read_file(const std::string& path) {
     return std::string(std::istreambuf_iterator<char>(in), {});
 }
 
-// _atomic_json(path, value): the bytes (gzipped for a .gz path) to `<path>.tmp`, then renamed over `path`.
+// Writes data atomically (gzipped for a .gz path) to `<path>.tmp`, then renames over `path`.
 void atomic_write(const std::string& path, const std::string& data) {
     const std::string temporary = path + ".tmp";
     {

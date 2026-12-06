@@ -6,75 +6,152 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <vector>
 
+#include "pkc/ordered_map.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-// A JSON number that remembers whether it is an integer or a real, because
-// canonical identity encodes 1 and 1.0 differently. Index fields use int64.
-struct Num {
-    double value = 0.;
-    bool integral = false;
+struct RepairState;  // search/repair.hpp
+struct ComparisonDecision;  // search/comparison.hpp
+
+enum class SolvePurpose { preliminary, complete };
+
+// Keep lexical order for ordered collections; ladder_ceiling is an owned effect, not a generator.
+enum class MovementType { ceiling, ladder_ceiling, ladder_climb, ladder_fall, normal, stepping };
+// How a comparison label counts tick cost: run ticks, or a turnaround's air ticks (search/comparison.hpp).
+enum class ComparisonMode { ordinary, turnaround };
+// Whether a program's end is still open or has landed (the frontier emits landed programs).
+enum class ProgramTerminal { landed, open };
+enum class ContactRole { ceiling, climb, contact, landing, reversal, step };
+enum class ContactEffect { ladder_ceiling };
+enum class MovementCase {
+    blip,
+    blip_up,
+    ceiling_hit,
+    corner_blip,
+    corner_blip_up,
+    corner_jump_cancel,
+    grind,
+    normal_step,
+    slab_boost,
+};
+enum class TraceStatus { invalid, landed, simulated };
+enum class ClimbWallMode { fall_only };
+enum class LadderEntryFamily { front, side };
+enum class LadderExitKind { bottom, side, top };
+enum class LadderTerminal { airborne, landed };
+enum class MinimumRunSearchKind { dominated, next, scan, widen };
+
+// The scope a program asks its solves to model: their purpose (preliminary or complete), the faces and the prefix of
+// ticks; a field left out takes the full program's.
+struct ScopeRequest {
+    std::optional<SolvePurpose> purpose;
+    std::optional<std::vector<std::string>> modeled_faces;
+    std::optional<std::int64_t> through;
 };
 
-// A key that is present but may be JSON null; std::optional fields mark keys
-// that may be absent.
-template <class T>
-struct Nullable {
-    std::optional<T> value;
+// The checked scope of a numerical model, shared by search, constraints and reachability.
+struct SolveScope {
+    std::int64_t version = 1;
+    SolvePurpose purpose = SolvePurpose::complete;
+    std::int64_t through = 0;
+    std::vector<std::string> modeled_faces;
 };
 
-using Box = std::array<Num, 6>;     // min x, y, z, max x, y, z
-using Region = std::array<Num, 4>;  // tangent rectangle
+
+using Box = std::array<double, 6>;     // min x, y, z, max x, y, z
+using Region = std::array<double, 4>;  // tangent rectangle
 using Anchors = std::map<std::string, std::int64_t>;
 
 struct ScalarState {  // program initial state, boundary_state()
     bool on_ground = false;
-    Num position;
+    double position{};
     bool previous_horizontal_collision = false;
-    Num velocity;
+    double velocity{};
 };
 
-struct PositionConstraint {  // profile.positionConstraints rows and walk-off/region-choice options, addressed by state
-    std::string cmp, mode;
+// Ordered by their wire names so sorted row keys retain their existing order.
+enum class Comparison { equal, greater_equal, less_equal };
+enum class RowOperation { minus, plus };
+enum class RouteRowPhase { departure, run };
+enum class Axis { x, y, z };
+using Move = std::pair<Axis, std::int64_t>;
+// A horizontal axis and sign, named X+, X-, Z+, Z- and declared in their order: sorts and ties follow the names.
+enum class AxisSide { x_plus, x_minus, z_plus, z_minus };
+AxisSide axis_side(Axis axis, std::int64_t sign);  // x or z
+enum class ConstraintMode { dxz, dzx, facing, x, y, z };
+enum class MovementPhase { x, y, z, state };
+enum class LandingPhase { post, pre };
+
+constexpr ConstraintMode coordinate_mode(Axis axis) {
+    return axis == Axis::x ? ConstraintMode::x : axis == Axis::y ? ConstraintMode::y : ConstraintMode::z;
+}
+
+constexpr MovementPhase movement_phase(Axis axis) {
+    return axis == Axis::x ? MovementPhase::x : axis == Axis::y ? MovementPhase::y : MovementPhase::z;
+}
+
+// One constraint row: `mode` (a coordinate X, Y or Z, the facing F, or DXZ/DZX, the |dX| - |dZ| difference between
+// two states and its reverse) compared by `cmp` (GE, LE or EQ) with `rhs`. A scheduled row is addressed by state t1,
+// or by t1 op t2 (op PLUS or MINUS) for a relative row; a route row by leg and input offset, with the phase (departure
+// or run) it binds in.
+struct ConstraintRow {
+    Comparison cmp = Comparison::equal;
+    ConstraintMode mode = ConstraintMode::x;
     std::optional<std::string> name;
-    Num rhs;
-    std::int64_t t1 = 0;
-    std::optional<std::int64_t> t2;
+    double rhs{};
+    std::optional<std::int64_t> t1{}, t2{};
+    std::optional<RowOperation> op{};
+    std::optional<std::int64_t> leg{}, offset{};
+    std::optional<RouteRowPhase> phase{};
 };
+// Every field; rhs by value (0.0 == -0.0). The order is any fixed one, for sets and maps of rows.
+bool operator==(const ConstraintRow& a, const ConstraintRow& b);
+bool operator<(const ConstraintRow& a, const ConstraintRow& b);
 
 struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     std::int64_t state = 0, direction = 0;
-    Num plane;
-    std::optional<std::string> movement_case;  // key "case"
-    std::optional<Num> clearance, lower_height, higher_height;
+    double plane{};
+    std::optional<MovementCase> movement_case{};  // key "case"
+    std::optional<double> clearance{}, lower_height{}, higher_height{};
+    std::optional<bool> step{};  // a prescribed step (a recorded capture's or a step event's)
 };
 
-struct ContactEvent {  // profile.contactEvents
-    std::string axis;
+struct ContactEvent {  // profile and route contactEvents
+    Axis axis = Axis::x;
     std::int64_t direction = 0, offset = 0;
     std::optional<std::int64_t> state, solid_index;  // state: ladder-ceiling contacts
-    std::optional<Num> plane;
-    std::optional<Box> box;
+    std::optional<double> plane;
+    std::optional<Box> box;  // an authored single box; validation turns it into boxes and regions
     std::optional<std::vector<Box>> boxes;  // ladder geometry only (it has no face table)
     std::optional<std::vector<Region>> regions;
-    // block_id, solid_index: ladder and wall-hit events only
-    std::optional<std::string> role, block_id, effect, owner_region, owner_type, successor_type;
     // The face table's name of the contacted face; a ladder geometry face's surface id (it has no face table).
     std::optional<std::string> face;
+    // block_id, solid_index: ladder and wall-hit events only
+    std::optional<ContactRole> role;
+    std::optional<std::string> block_id;
+    std::optional<ContactEffect> effect;
+    std::optional<std::string> owner_region;
+    std::optional<MovementType> owner_type, successor_type;
+    // The event's avoidance: input offsets kept off the face, and rows by state before and after it.
+    std::optional<std::vector<std::int64_t>> avoid_offsets;
+    std::optional<std::vector<ConstraintRow>> avoid_before, avoid_after;
 };
 
 struct CaseEvent {  // profile.caseEvents
-    std::string type, movement_case;  // key "case"
+    MovementType type = MovementType::normal;
+    MovementCase movement_case = MovementCase::normal_step;  // key "case"
     std::int64_t input = 0;
-    Num plane;
+    double plane{};
     Anchors anchors;
-    std::optional<Num> clearance, lower_height, higher_height;
+    std::optional<double> clearance, lower_height, higher_height;
     std::optional<std::string> face, lower_face;  // the face table's names of the case's face and its lower face
 };
 
@@ -82,91 +159,298 @@ struct CaseEvent {  // profile.caseEvents
 // windows; a unit's effects are the case units it overlaps, shaped like units
 // plus their contact geometry.
 struct MovementUnit {
-    std::string type;
+    MovementType type = MovementType::normal;
     std::int64_t start = 0, end = 0;
     std::optional<std::vector<std::int64_t>> grounded_inputs, jump_inputs, sneak_inputs, hit_inputs, hit_window,
         occupied_states, stop_inputs, additional_occupied_states;
-    std::optional<std::string> movement_case, region, successor_type;  // movement_case: key "case"
+    std::optional<MovementCase> movement_case;  // key "case"
+    std::optional<MovementType> successor_type;
+    std::optional<std::string> region;  // a ladder unit's region id, null for one generated without it
     std::optional<Anchors> anchors;
-    std::optional<Num> plane;
+    std::optional<double> plane;
     std::optional<std::vector<Box>> boxes;
     std::optional<std::vector<Region>> regions;
-    std::optional<Nullable<std::string>> surface;
+    std::optional<std::string> surface;
     std::optional<std::vector<MovementUnit>> effects;
 };
 
 struct RegionChoice {
     std::int64_t offset = 0;
     std::string face;
-    std::vector<std::vector<PositionConstraint>> options;
+    std::vector<std::vector<ConstraintRow>> options;
 };
 
 struct WalkOff {
     std::int64_t offset = 0;
-    std::vector<PositionConstraint> options;
+    std::vector<ConstraintRow> options;
     std::string face;  // the launch face
 };
 
 struct Profile {
     std::int64_t duration = 0;
-    std::vector<Num> position, velocity;
+    std::vector<double> position, velocity;
     std::vector<bool> grounded, jump, sneak, ladder_ticks;
     std::vector<VerticalContact> contacts;
     std::vector<ContactEvent> contact_events;
     std::vector<CaseEvent> case_events;
-    std::vector<PositionConstraint> position_constraints;
+    std::vector<ConstraintRow> position_constraints;
     std::optional<std::vector<std::int64_t>> constraint_owners;
     std::vector<MovementUnit> generated_units;
     std::optional<std::vector<RegionChoice>> region_choices;
-    std::string composition, landing_phase;
-    std::optional<Num> threshold;
+    LandingPhase landing_phase = LandingPhase::pre;
+    std::optional<double> threshold;
+};
+
+enum class VerticalFailureReason {
+    invalid_movement_case,
+    invalid_step,
+    jump_requires_ground,
+    missed_vertical_contact,
+    occupied_y_outside_region
+};
+
+// A vertical step's failure: the state and why, with the invalid movement case or how far a missed contact was short.
+struct VerticalFailure {
+    std::int64_t state = 0;
+    VerticalFailureReason reason = VerticalFailureReason::invalid_step;
+    std::optional<MovementCase> movement_case;  // key "case"
+    std::optional<double> short_by;
 };
 
 struct TraceResume {
     bool on_ground = false, on_ladder = false, previous_horizontal_collision = false;
-    Num position, velocity;
+    double position{}, velocity{};
 };
 
 struct VerticalTrace {
     std::vector<VerticalContact> contacts;
-    std::vector<Nullable<Num>> jump_velocity;
+    std::vector<std::optional<double>> jump_velocity;
     std::vector<bool> sneak;
     bool on_ground = false, previous_horizontal_collision = false;
-    Num position, velocity, threshold;
+    double position{}, velocity{}, threshold{};
     std::string profile;
 };
 
 struct Trace {  // trace_ladder_schedule output
-    std::string status;
+    TraceStatus status = TraceStatus::invalid;
     std::int64_t ticks = 0;
-    std::vector<Num> position, velocity, movement;
+    std::vector<double> position, velocity, movement;
     std::vector<bool> on_ground, ladder_ticks, hit, sneak, climb_refreshed;
-    std::vector<Value> failures;
+    std::vector<VerticalFailure> failures;
     TraceResume resume;
     VerticalTrace vertical;
 };
+
+using ClimbWindow = std::array<std::int64_t, 2>;  // [first, end)
+
+// A ladder column (one cell wide) or region: its X/Z span [x, maxX) by [z, maxZ) (a column's maxX and maxZ are
+// absent: one cell) and its heights [minY, maxY); a region that is not one box lists its rectangular volumes. Ids are
+// tuple texts such as "(1, 2, 3)".
+struct LadderRegion {
+    std::string id;
+    std::int64_t x = 0, z = 0, min_y = 0, max_y = 0;
+    std::optional<std::int64_t> max_x, max_z;
+    std::optional<std::vector<LadderRegion>> volumes;
+};
+
+// A solid of a climb wall, by its index among the scene's solids.
+struct WallPart {
+    std::int64_t solid_index = 0;
+    Box box{};
+};
+
+// A wall a climb presses against: the plane on `axis` faced from `direction`, and the solids in it. The fall-only
+// context (mode "fall_only") has no parts.
+struct ClimbWall {
+    std::optional<ClimbWallMode> mode;
+    Axis axis = Axis::x;
+    std::int64_t direction = 0;
+    double plane{};
+    std::vector<WallPart> parts;
+};
+
+// A face of a ladder region a schedule enters through (with its family, front or side, and channel name) or leaves
+// through: the plane on `axis` crossed moving in `direction`.
+struct LadderFace {
+    std::optional<LadderEntryFamily> family;
+    std::optional<std::string> channel;
+    Axis axis = Axis::x;
+    std::int64_t direction = 0;
+    double plane{};
+};
+
+// A ladder schedule: its entry (face family and channel, state and delay), its exit state and kind, its ticks and
+// contact events, its climb hits, sneaks and ladder ticks, its vertical trace and the inputs around the ladder. A
+// generated schedule adds whether the primary climb was allowed, the first climb hit's lower bound, its climb window
+// (null when the hits set it), stops and stop flags, its movement units and whether it ends airborne or landed; an
+// episode's schedule may carry its window and generated units; one owning a ceiling lists its ladder ceiling events;
+// a program's event bounds its constraints to [constraintStart, constraintEnd) and may pick the ladder corridor per
+// state and the wall corridor per climb tick.
+struct LadderSchedule {
+    LadderEntryFamily entry_family = LadderEntryFamily::front;
+    std::string entry_channel;
+    std::int64_t entry_state = 0, entry_delay = 0, exit_state = 0;
+    LadderExitKind exit_kind = LadderExitKind::side;
+    std::int64_t ticks = 0;
+    std::vector<ContactEvent> contact_events;
+    std::vector<bool> hit, sneak, ladder_ticks;
+    Trace trace;
+    std::int64_t post_exit_ticks = 0, first_clamped_input = 0, exit_input = 0;
+    std::optional<std::int64_t> last_climb_eligible_input;
+    std::optional<bool> allow_primary_climb;
+    std::optional<std::int64_t> first_hit_lower_bound;
+    std::optional<ClimbWindow> climb_window;
+    std::optional<std::vector<std::int64_t>> stop_inputs;
+    std::optional<bool> beginning_stop, end_stop;
+    std::optional<std::vector<MovementUnit>> movement_units, generated_units;
+    std::optional<LadderTerminal> terminal;  // airborne or landed
+    std::optional<std::vector<ContactEvent>> ladder_ceiling_events;
+    std::optional<std::int64_t> constraint_start, constraint_end;
+    std::optional<OrderedMap<std::int64_t>> corridor_choices, face_corridor_choices;  // by decimal state / tick
+};
+
+// A ladder schedule on its region and wall, entered and left through the given faces, on its route leg when it has
+// one.
+struct LadderEvent {
+    std::optional<std::int64_t> leg;
+    LadderSchedule schedule;
+    LadderRegion column;
+    ClimbWall wall;
+    LadderFace entry_face, exit_face;
+};
+
+// The reserve a frame restored: a restored run is never bounded again in its frame.
+struct RestoredRun {
+    std::int64_t frame = 0;
+    std::string candidate;
+};
+
+// The kind of a minimum-run target: an anchor or ceiling jump, an advantageous case (grind, slab boost, corner jump
+// cancel), a run-off landing or step-up, a same-face jump, or a scan.
+enum class EntryKind { anchor, ceiling, corner_jump_cancel, grind, landing, same_face, scan, slab_boost, step };
+
+// A minimum-run target: its kind and the face, owners or scan target it names (none for a slab boost or corner cancel
+// on no face). Saved as the JSON list text ["kind", "name"] (null name when absent).
+struct EntryKey {
+    EntryKind kind = EntryKind::anchor;
+    std::optional<std::string> name;
+};
+bool operator==(const EntryKey& a, const EntryKey& b);
+bool operator!=(const EntryKey& a, const EntryKey& b);
+bool operator<(const EntryKey& a, const EntryKey& b);
+
+// An advantageous move from a launch toward the next owner (search/node.hpp advantageous_candidates): its key, its
+// fastest airtime, the face a run-off or step-up reaches (null for a jump), and a run-off's tick limit.
+struct AdvantageousEntry {
+    EntryKey key;
+    std::int64_t airtime = 0;  // key "A"
+    std::optional<std::string> via;
+    std::optional<std::int64_t> limit;
+};
+
+// A run that reached an advantageous target: its key, its total ticks and airtime, and the decision nodes reaching it.
+struct KeptRun {
+    EntryKey key;
+    std::int64_t total = 0, airtime = 0;
+    std::vector<std::optional<std::string>> nodes;
+};
+
+// A face a queued child lands on later, by the child's decision node.
+struct LandedOwner {
+    std::string owner;
+    std::optional<std::string> node;
+};
+
+// An ordinary decision's landing on another face: its ticks after the decision and its owner, with the child's
+// decision node once it is queued.
+struct ExpansionLanding {
+    std::int64_t ticks = 0;
+    std::string owner;
+    std::optional<std::string> node;
+};
+
+// A dominated advantageous entry held for later, and the run count it resumes from.
+struct HeldEntry {
+    AdvantageousEntry entry;
+    std::int64_t start = 0;
+};
+
+// A held minimum-run search at a decision node, and the state its kind resumes from: the next run count of an entry
+// (next), the dominated entries (dominated), a scan for a target past dead owners (scan), or a widened round past
+// the blocking owner (widen).
+// What a scan looks for: the next owner, or any other block past the dead owners.
+enum class ScanTarget { block, next };
+
+struct MinimumRunSearch {
+    std::optional<std::string> node;
+    MinimumRunSearchKind kind = MinimumRunSearchKind::next;
+    std::optional<AdvantageousEntry> entry;
+    std::optional<std::vector<HeldEntry>> entries;
+    std::optional<ScanTarget> target;
+    std::optional<std::vector<std::string>> dead;
+    std::optional<std::vector<ExpansionLanding>> landings;
+    std::optional<std::int64_t> start, landing_limit, lower;  // landing_limit: key "N"
+    std::optional<std::vector<KeptRun>> kept;
+    std::optional<std::vector<LandedOwner>> landed;
+    std::int64_t round = 0;
+};
+
+// A side of a normal step or slab boost move entered from several sides: the move's key (the first 16 hex digits of
+// its rows' hash), whether this side is forward at the decision point, its keep-outside row, the movement case and
+// face, and the side (the row's axis and sign).
+struct SideVariant {
+    std::string key;
+    bool forward = false;
+    ConstraintRow row;
+    MovementCase movement_case = MovementCase::normal_step;  // key "case"
+    std::string face;
+    AxisSide side = AxisSide::x_plus;
+};
+
+// The search's bookkeeping on a program (search/node.cpp, search/dfs*.cpp): the decision node it belongs to and what
+// the search learned about it.
+struct SearchNotes {
+    std::optional<std::vector<double>> decision_point, decision_velocity;  // X and Z at the decision
+    std::optional<std::string> decision_point_source;
+    std::optional<std::int64_t> decision_point_tick;
+    std::optional<bool> decision_turnaround, priority_turnaround;
+    std::optional<std::int64_t> owned_endpoint;  // the duration of the arrival this program owns
+    // The deferral decision and what it was assessed under: frame, peer index and latch revisions, label id and mode.
+    using ComparisonCacheToken = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::string, ComparisonMode>;
+    std::optional<ComparisonCacheToken> comparison_cache_token;
+    std::shared_ptr<const ComparisonDecision> comparison_decision;
+    std::optional<std::int64_t> decision_depth, last_solved_depth;
+    std::optional<std::optional<std::string>> decision_parent, decision_node;
+    std::optional<bool> needs_node_solve;
+    std::optional<std::string> search_parent, alternative_of;
+    std::optional<MinimumRunSearch> minimum_run_search;
+    std::optional<SideVariant> side_variant;
+    std::optional<RestoredRun> restored_run;
+};
+
+// A program's hash chain over its states through `state`: [state, hex sha256].
+using ChainAnchor = std::tuple<std::int64_t, std::string>;
 
 struct Program {
     ScalarState initial;
     Profile profile;
     std::vector<MovementUnit> movement_units;
-    std::vector<Value> ladder_events;  // ladder schedules stay opaque until a unit computes on them
-    std::string terminal;
-    Nullable<std::string> terminal_support;
+    std::vector<LadderEvent> ladder_events;
+    ProgramTerminal terminal = ProgramTerminal::open;
+    std::optional<std::string> terminal_support;
     std::int64_t interactions = 0;
-    Nullable<Trace> trace;
+    std::optional<Trace> trace;
     // Keys append_choice carries into a child.
-    std::optional<Num> threshold;
-    std::optional<std::vector<Num>> guide_seed_yaw;
+    std::optional<double> threshold;
+    std::optional<std::vector<double>> guide_seed_yaw;
     std::optional<std::int64_t> committed_through, settled_through;
     std::optional<std::vector<WalkOff>> walk_offs;
-    std::optional<Value> repair_state, solve_scope;
-    // Keys append_choice sets: the parent's duration and its prefix chain ([state, hex], or null).
+    std::shared_ptr<const RepairState> repair_state;  // the last solve's repair loop state; may be null
+    std::optional<ScopeRequest> solve_scope;
+    // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).
     std::optional<std::int64_t> parent_ticks;
-    std::optional<Value> prefix_chain;
-    // Search-layer keys (decision, comparison and repair bookkeeping) that
-    // search/ adds to programs; carried unchanged until search/ is native.
-    Object annotations;
+    std::optional<ChainAnchor> prefix_chain;
+    SearchNotes notes;
 };
 
 struct MovementChoice {  // movement_choice() output, consumed by append_choice
@@ -174,11 +458,11 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     std::vector<MovementUnit> units;
     ScalarState initial;
     Profile profile;
-    std::vector<Value> ladder_events;
-    Nullable<std::string> terminal_support;
+    std::vector<LadderEvent> ladder_events;
+    std::optional<std::string> terminal_support;
     bool interaction = false;
     // The side-variant tag on a normal step's or slab boost's side; append_choice ignores it.
-    std::optional<Value> side_variant;
+    std::optional<SideVariant> side_variant;
 };
 
 // Throw std::invalid_argument naming the offending path.
@@ -189,9 +473,12 @@ Value to_value(const MovementChoice& choice);
 Value to_value(const Profile& profile);
 Value to_value(const ContactEvent& event);
 Value to_value(const CaseEvent& event);
+Value to_value(const ConstraintRow& row);
+Value to_value(const std::vector<ConstraintRow>& rows);
 
 // Typed records from their JSON lists (strict, as program_from_value), for builders that assemble them as JSON.
-std::vector<PositionConstraint> position_constraints_from_value(const Value& value);
+std::vector<ConstraintRow> constraint_rows_from_value(const Value& value);
+std::vector<VerticalContact> vertical_contacts_from_value(const Value& value);
 std::vector<ContactEvent> contact_events_from_value(const Value& value);
 std::vector<CaseEvent> case_events_from_value(const Value& value);
 std::vector<RegionChoice> region_choices_from_value(const Value& value);
@@ -207,11 +494,11 @@ struct Unsupported : std::logic_error {
 std::optional<Program> append_choice(const Program& program, const MovementChoice& choice,
                                      std::int64_t max_inputs = 200);
 
-// The hex key of the program's physics: its profile chain, duration, composition, landing phase, threshold and
-// terminal support.
+// The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);
 
-// The program's search identity, and its prefix ending at state `ticks`.
+// The program's search identity (a digest of its physics key, constraint owners, commitment, scope and repair state),
+// and its prefix ending at state `ticks`.
 std::string program_search_key(const Program& program);
 Program truncate_program(const Program& program, std::int64_t ticks);
 
@@ -223,15 +510,19 @@ std::string move_key(const Program& parent, const Program& child);
 // The vertical state at the program's end, as it continues on or off a ladder.
 ScalarState boundary_state(const Program& program, bool on_ladder = false);
 
+// The profile of a trace with its contact and case events, rows, units, landing phase and region choices.
+Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
+                         std::vector<ConstraintRow> constraints, std::vector<MovementUnit> units,
+                         LandingPhase landing_phase, std::vector<RegionChoice> region_choices);
 // The movement units of a typed profile.
 std::vector<MovementUnit> profile_units(const Profile& profile);
 
 // A movement choice without given units or ladder events (the open generators' form): nullopt for an invalid
 // trace.
-std::optional<MovementChoice> movement_choice(const std::string& kind, const ScalarState& initial, const Trace& trace,
+std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
-                                              std::vector<PositionConstraint> constraints,
-                                              std::optional<std::string> support, const std::string& landing_phase,
+                                              std::vector<ConstraintRow> constraints,
+                                              std::optional<std::string> support, LandingPhase landing_phase,
                                               std::vector<RegionChoice> region_choices);
 
 }  // namespace pkc

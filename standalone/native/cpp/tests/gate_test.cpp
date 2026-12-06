@@ -15,6 +15,14 @@ using test::identical;
 using test::json;
 using test::key;
 
+// gate_prepare on the scene's own face table.
+std::optional<Preparation> prepare(const Scene& scene, const Program& program, bool complete) {
+    return gate_prepare(scene, scene_geometry(scene), program, complete);
+}
+std::optional<Preparation> prepare(const Value& scene, const Program& program, bool complete) {
+    return prepare(scene_from_value(scene), program, complete);
+}
+
 // The gate's preparation build returns exactly the recorded preparation (without its key).
 TEST(GatePreparationTests, Real11PrefixesPrepareAsRecorded) {
     const Value g = expected("gate");
@@ -23,9 +31,10 @@ TEST(GatePreparationTests, Real11PrefixesPrepareAsRecorded) {
         for (const Value& node : items(key(scene, "nodes"))) {
             const Value* build = get(fields(node), "build");
             if (!build) continue;
-            const std::optional<Value> prepared = gate_prepare(key(scene, "scene"), scene_geometry(key(scene, "scene")), program_from_value(key(node, "program")), false);
+            const std::optional<Preparation> prepared =
+                prepare(key(scene, "scene"), program_from_value(key(node, "program")), false);
             ASSERT_TRUE(prepared.has_value());
-            EXPECT_TRUE(identical(*build, *prepared));
+            EXPECT_TRUE(identical(*build, to_value(*prepared)));
             ++checked;
         }
     EXPECT_GT(checked, 0);
@@ -38,7 +47,7 @@ TEST(GatePreparationTests, CompleteRoutesAndErrorsCarryOver) {
     const Value& prefix = key(items(key(entry, "nodes")).at(0), "program");
     const auto raises = [&](const Value& program, bool complete, const char* message) {
         try {
-            gate_prepare(key(entry, "scene"), scene_geometry(key(entry, "scene")), program_from_value(program), complete);
+            prepare(key(entry, "scene"), program_from_value(program), complete);
             ADD_FAILURE() << "no error";
         } catch (const std::invalid_argument& error) {
             EXPECT_TRUE(std::regex_search(error.what(), std::regex(message))) << error.what();
@@ -54,14 +63,27 @@ TEST(GatePreparationTests, ALadderProgramIsRefused) {
     const Value g = expected("gate");
     const Value& entry = items(key(g, "scenes")).at(1);
     const Value& prefix = key(items(key(entry, "nodes")).at(0), "program");
-    ASSERT_TRUE(gate_prepare(key(entry, "scene"), scene_geometry(key(entry, "scene")), program_from_value(prefix), false).has_value());
-    const Value ladder = object(with(fields(prefix), "ladderEvents", json(R"([{"offset": 0}])")));
+    ASSERT_TRUE(prepare(key(entry, "scene"), program_from_value(prefix), false).has_value());
+    Program ladder = program_from_value(prefix);
+    ladder.ladder_events.emplace_back();
     try {
-        gate_prepare(key(entry, "scene"), scene_geometry(key(entry, "scene")), program_from_value(ladder), false);
+        prepare(key(entry, "scene"), ladder, false);
         ADD_FAILURE() << "no Unsupported";
     } catch (const Unsupported& error) {
         EXPECT_NE(std::string(error.what()).find("deprecated"), std::string::npos) << error.what();
     }
+}
+
+TEST(GatePreparationTests, CompiledRoutesStillRequireTheInitialStartSupport) {
+    const Value g = expected("gate");
+    const Value& entry = items(key(g, "scenes")).at(1);
+    const Program prefix = program_from_value(key(items(key(entry, "nodes")).at(0), "program"));
+    Scene scene = scene_from_value(key(entry, "scene"));
+    scene.initial.position[1] = scene.initial.position[1] + 1.;
+    EXPECT_THROW(prepare(scene, prefix, false), std::invalid_argument);
+    scene = scene_from_value(key(entry, "scene"));
+    scene.initial.position[0] = support_named(scene, scene.start_block).bounds[1] + 1.;
+    EXPECT_THROW(prepare(scene, prefix, false), std::invalid_argument);
 }
 
 }  // namespace

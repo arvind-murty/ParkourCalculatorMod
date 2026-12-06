@@ -5,7 +5,7 @@
 #include <set>
 
 #include "../schema.hpp"
-#include "pkc/movement/contact_combinations.hpp"
+#include "candidate_records.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/vertical.hpp"
@@ -13,97 +13,68 @@
 namespace pkc {
 namespace {
 
-Value slice(const Array& values, std::int64_t first, std::int64_t end) {  // values[first:end]
+// Whether values[first, end) (clamped) equals `expected` value by value.
+bool slice_equals(const std::vector<double>& values, std::int64_t first, std::int64_t end,
+                  const std::vector<double>& expected) {
     const auto size = static_cast<std::int64_t>(values.size());
     first = std::min(std::max(first, std::int64_t{0}), size);
     end = std::min(std::max(end, first), size);
-    return array(Array(values.begin() + first, values.begin() + end));
-}
-
-bool is_program(const Object& profile) {
-    const Value* composition = get(profile, "composition");
-    return composition && std::holds_alternative<std::string>(composition->data) &&
-           as_text(*composition) == "movement_program";
+    return std::equal(values.begin() + first, values.begin() + end, expected.begin(), expected.end(),
+                      [](double a, double b) { return a == b; });
 }
 
 }  // namespace
 
-Value validate_vertical_schedule(const Value& route_value, const Value& profile_value, const Value& plan_value) {
-    const Object& route = fields(route_value);
-    const Object& profile = fields(profile_value);
-    const Object& plan = fields(plan_value);
-    const std::int64_t n = as_int(at(plan, "ticks"));
-    Array tagged;
-    for (const auto& c : items(at(profile, "contacts")))
-        tagged.push_back(object(with(fields(c), "axis", integer_value(1))));
-    if (const Value* extra = get(plan, "verticalContacts"))
-        tagged.insert(tagged.end(), items(*extra).begin(), items(*extra).end());
-    Array untagged;
-    for (const auto& c : merge_contacts(tagged, false)) {
-        Object fields_without_axis = fields(c);
-        erase(fields_without_axis, "axis");
-        untagged.push_back(object(std::move(fields_without_axis)));
-    }
-    const Object& initial = fields(at(route, "initial"));
-    Array jumps;
-    for (const auto& j : items(at(plan, "jump"))) jumps.push_back(is_truthy(j) ? real(kJumpVelocity) : Value{nullptr});
-    const Value* sneak = get(plan, "sneak");
-    const Value* threshold = get(route, "physicsThreshold");
-    Object vertical{{"profile", text("minecraft-1.8.9")},
-                    {"position", items(at(initial, "position"))[1]},
-                    {"velocity", items(at(initial, "velocity"))[1]},
-                    {"onGround", boolean(true)},
-                    {"previousHorizontalCollision", boolean(false)},
-                    {"threshold", threshold ? *threshold : real(.005)},
-                    {"jumpVelocity", array(std::move(jumps))},
-                    {"sneak", sneak ? *sneak : array(Array(n, boolean(false)))},
-                    {"contacts", array(std::move(untagged))}};
+VerticalCheck validate_vertical_schedule(const Route& route, const Profile& profile, const Plan& plan) {
+    const std::int64_t n = plan.ticks;
+    std::vector<VerticalContact> contacts = profile.contacts;
+    if (plan.vertical_contacts)
+        contacts.insert(contacts.end(), plan.vertical_contacts->begin(), plan.vertical_contacts->end());
+    std::vector<VerticalContact> merged = merge_vertical_contacts(contacts);
+    VerticalSetup vertical;
+    vertical.profile = "minecraft-1.8.9";
+    vertical.position = route.initial.position[1];
+    vertical.velocity = route.initial.velocity[1];
+    vertical.threshold = route.physics_threshold.value_or(.005);
+    for (bool j : plan.jump) vertical.jump_velocity.push_back(j ? std::optional<double>(kJumpVelocity) : std::nullopt);
+    vertical.sneak = plan.sneak.value_or(std::vector<bool>(n, false));
+    vertical.contacts = std::move(merged);
     std::set<std::int64_t> hit_states;
-    if (const Value* hits = get(plan, "contacts"))
-        for (const auto& c : items(*hits)) hit_states.insert(as_int(at(fields(c), "state")));
+    for (const HorizontalContact& c : plan.contacts) hit_states.insert(c.state);
+    const auto ticks = static_cast<std::size_t>(n);
+    Problem problem;
+    problem.ticks = n;
+    problem.position = problem.velocity = {0., 0.};
+    problem.magnitude = std::vector<double>(ticks, .1);
+    problem.friction = problem.base = problem.yaw = std::vector<double>(ticks, 0.);
     double x = 0.;
-    Array synthetic_hits;
     for (std::int64_t t = 0; t < n; ++t) {
         const bool hit = hit_states.count(t + 1);
         x += hit ? .05 : .1;
-        if (hit)
-            synthetic_hits.push_back(object({{"state", integer_value(t + 1)}, {"axis", integer_value(0)},
-                                             {"direction", integer_value(1)}, {"plane", real(x)}}));
+        if (hit) problem.contacts.push_back({t + 1, 0, x, 1.});
     }
-    const Value* ladder = get(plan, "ladderTicks");
-    const Value vertical_value = object(vertical);
-    const Value problem = prepare_problem(object({
-        {"version", integer_value(1)},
-        {"ticks", integer_value(n)},
-        {"position", array({integer_value(0), integer_value(0)})},
-        {"velocity", array({integer_value(0), integer_value(0)})},
-        {"magnitude", array(Array(n, real(.1)))},
-        {"friction", array(Array(n, integer_value(0)))},
-        {"base", array(Array(n, integer_value(0)))},
-        {"yaw", array(Array(n, integer_value(0)))},
-        {"contacts", array(std::move(synthetic_hits))},
-        {"ladderTicks", ladder ? *ladder : array(Array(n + 1, boolean(false)))},
-        {"objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(n)}})},
-        {"vertical", vertical_value},
-    }));
-    const Value checked_value = validate(problem, at(fields(problem), "yaw"));
-    const Object& checked = fields(checked_value);
-    // A movement program fixes its own terminal ground and its whole vertical trace.
-    const bool program = is_program(profile);
-    const bool terminal_ground = !program || is_truthy(items(at(profile, "grounded")).back());
-    const Array& y = items(at(checked, "y"));
-    const Array& vy = items(at(checked, "vy"));
-    const bool matched = !program || (json_equal(slice(y, 0, n + 1), at(profile, "position")) &&
-                                      json_equal(slice(vy, 0, n + 1), at(profile, "velocity")));
-    Array expected_ground = items(at(plan, "grounded"));
-    expected_ground.push_back(boolean(terminal_ground));
-    const bool feasible = matched && is_truthy(at(checked, "feasible")) &&
-                          json_equal(at(checked, "onGround"), array(std::move(expected_ground)));
-    return object({{"feasible", boolean(feasible)},
-                   {"vertical", vertical_value},
-                   {"y", at(checked, "y")},
-                   {"vy", at(checked, "vy")},
-                   {"onGround", at(checked, "onGround")}});
+    problem.ladder_ticks = plan.ladder_ticks.value_or(std::vector<bool>(ticks + 1, false));
+    problem.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt, n, NumericalObjectiveKind::position, {}};
+    problem.vertical = vertical;
+    Candidate checked = validate(problem, problem.yaw);
+    // The movement program fixes its own terminal ground and its whole vertical trace.
+    std::vector<double> y = checked.y.value(), vy = checked.vy.value();
+    std::vector<bool> on_ground = checked.on_ground.value();
+    const bool matched =
+        slice_equals(y, 0, n + 1, profile.position) && slice_equals(vy, 0, n + 1, profile.velocity);
+    std::vector<bool> grounded = plan.grounded;
+    grounded.push_back(profile.grounded.back());
+    const bool feasible = matched && checked.feasible && on_ground == grounded;
+    return VerticalCheck{feasible, std::move(vertical), std::move(y), std::move(vy), std::move(on_ground)};
+}
+
+Value to_value(const VerticalCheck& check) { return codec::encode(check); }
+
+VerticalSetup with_reference(const VerticalCheck& check) {
+    VerticalSetup setup = check.vertical;
+    setup.reference_position = check.y;
+    setup.reference_velocity = check.vy;
+    return setup;
 }
 
 }  // namespace pkc

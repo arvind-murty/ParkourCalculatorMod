@@ -19,7 +19,8 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/repair.hpp"
 #include "pkc/work.hpp"
-#include "search/application_internal.hpp"
+#include "search/application_records.hpp"
+#include "support/repair.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
 
@@ -42,19 +43,21 @@ using test::expect_invalid;
 
 TEST(OptionKeyTests, SignedZeroAndNonpreferredExactTimingsRemainDistinct) {
     auto owner = option_source();
-    const Value row = json(R"({"mode": "Z", "t1": 1, "cmp": "GE", "rhs": -0.0})");
-    EXPECT_NE(owner->effective_key({row}), owner->effective_key({object(with(fields(row), "rhs", real(0.)))}));
+    const ConstraintRow row{Comparison::greater_equal, ConstraintMode::z, {}, -0.0, 1};
+    ConstraintRow positive = row;
+    positive.rhs = 0.;
+    EXPECT_NE(owner->effective_key({row}), owner->effective_key({positive}));
     const std::vector<Value> options = drain(*owner);
     EXPECT_GT(options.size(), 1u);
     std::set<std::string> keys;
-    for (const Value& o : options) keys.insert(owner->effective_key(items(key(o, "rows"))));
+    for (const Value& o : options) keys.insert(owner->effective_key(constraint_rows_from_value(key(o, "rows"))));
     EXPECT_EQ(options.size(), keys.size());
 }
 
 // The analyze calls an owner has made so far: each one counts an analysis hit or miss right after its check().
 std::int64_t analyses(ConstraintVariants& owner) {
     std::int64_t total = 0;
-    for (const auto& [name, count] : owner.mutable_state().metrics)
+    for (const auto& [name, count] : owner.mutable_state().metrics.items)
         if (name == "analysisHits" || name == "analysisMisses") total += count;
     return total;
 }
@@ -75,10 +78,10 @@ TEST(OptionKeyTests, InterruptedAnalysisKeepsSelectedUnprocessedChild) {
     const std::size_t interrupted_call = static_cast<std::size_t>(second - seen.begin());  // 1-based index of that check
     std::size_t calls = 0;
     auto owner = option_source(4, kNull, [&] {
-        if (++calls == interrupted_call) throw Timeout("analysis interrupted");
+        if (++calls == interrupted_call) throw Timeout(Termination::deadline);
     });
     EXPECT_THROW(owner->next(), Timeout);
-    const Value state = owner->state();
+    const Value state = codec::encode(owner->state());
     ASSERT_FALSE(items(key(state, "pending")).empty());
     EXPECT_NE(nullptr, get(fields(items(key(state, "pending")).back()), "selected"));
     const Value saved = round_trip(state);
@@ -91,20 +94,20 @@ TEST(OptionKeyTests, EveryBudgetBoundaryRestoresIdenticalUnfinishedAlternatives)
         SCOPED_TRACE(allowance);
         int calls = 0;
         auto owner = option_source(4, kNull, [&] {
-            if (++calls > allowance) throw Timeout("global budget");
+            if (++calls > allowance) throw Timeout(Termination::deadline);
         });
         std::vector<Value> actual;
         try {
-            while (auto v = owner->next()) actual.push_back(*v);
+            while (auto v = owner->next()) actual.push_back(codec::encode(*v));
         } catch (const Timeout&) {
         }
-        for (const Value& v : drain(*option_source(4, round_trip(owner->state())))) actual.push_back(v);
+        for (const Value& v : drain(*option_source(4, round_trip(codec::encode(owner->state()))))) actual.push_back(v);
         EXPECT_TRUE(json_eq(list_of(expected), list_of(actual)));
     }
 }
 
 TEST(OptionKeyTests, OldRawFaceCursorsAreExplicitlyRejected) {
-    const Value saved = object(with(fields(option_source()->state()), "version", integer_value(2)));
+    const Value saved = object(with(fields(codec::encode(option_source()->state())), "version", integer_value(2)));
     expect_invalid([&] { option_source(4, saved); }, "Incompatible constraint-generation");
 }
 
@@ -116,22 +119,25 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
         auto work = std::make_shared<SearchWork>(count);
         SolveHooks hooks;
         hooks.work_check = [work] { work->check(); };
-        hooks.work_accepted = [work](const Value&) { work->accepted(); };
+        hooks.work_accepted = [work] { work->accepted(); };
         RepairOptions o;
         o.seconds = 30;
         o.candidate_seconds = .1;
         o.retries = 0;
-        o.resume_state = state;
+        o.resume_state = test::repair_state(state);
         o.oracle_rejection = true;
-        o.route_search = [&](const Value& request, const SolveHooks&, const RouteSearch&, bool) {
+        o.route_search = [&](const Route& request_route, const SolveHooks&, const RouteSearch&, bool) {
+            const Value request = to_value(request_route);
             work->before_solve();
             requests.push_back(dumps(key(request, "constraints"), true, false));
-            return json(R"({"status": "unknown", "best": null, "termination": "done", "attempts": [{"diagnostics": [{
-                "status": "unknown", "termination": "worker_finished", "workerStatus": "Infeasible_Problem_Detected"}]}]})");
+            return test::solve_result(json(R"({"status": "unknown", "best": null, "termination": "search_exhausted",
+                "attempts": [{
+                "diagnostics": [{"status": "unknown", "termination": "worker_finished",
+                                 "workerStatus": "Infeasible_Problem_Detected"}]}]})"));
         };
-        const Value route = json(R"({"constraints": [], "passages": [], "hitEvents": [],
+        const Value route = json(R"({"constraints": [],
             "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
-        return solve_contact_branches(route, json("{}"), json("[]"), hooks, o, variants);
+        return to_value(solve_contact_branches(test::repair_route(route), RouteProfile{}, {}, hooks, o, variants));
     };
     const Value first = invoke(generated.get(), 140, kNull);
     EXPECT_EQ(140u, requests.size());
@@ -146,7 +152,7 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
 }
 
 // The normalization context's envelopes.
-Value context_envelopes() {
+Envelopes context_envelopes() {
     return envelopes(json(R"({"ticks": 3, "position": [0.0, 0.0], "velocity": [0.0, 0.0], "magnitude": [1.0, 1.0, 1.0],
                               "friction": [0.9, 0.9, 0.9], "walls": []})"),
                      reals({1., 1., 1., 1.}));
@@ -157,16 +163,31 @@ Value context_envelopes() {
 std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kNull, std::function<void()> check = {},
                                                          std::function<void(const Value&)> observe_option = {}) {
     VariantInputs inputs;
-    inputs.route = json(R"({"passageCaps": {"horizontal": 2, "vertical": 2, "total": 3}})");
-    inputs.profile = object({{"position", reals({1., 1., 1., 1.})}});
-    inputs.geometry = json(R"({"solids": [[1.0, 0.0, -0.2, 2.0, 3.0, 0.2]]})");
-    inputs.owners = json(R"(["w0"])");
+    inputs.solids = codec::from_value<std::vector<Box>>(json("[[1.0, 0.0, -0.2, 2.0, 3.0, 0.2]]"), "solids");
+    inputs.owners = {"w0"};
     inputs.envelopes = context_envelopes();
-    inputs.scope = json(R"({"through": 3, "solidIndices": [0]})");
+    inputs.through = 3;
     inputs.check = std::move(check);
-    inputs.observe_option = std::move(observe_option);
+    if (observe_option)
+        inputs.observe_option = [observe = std::move(observe_option)](const VariantItem& item) {
+            observe(to_value(item));
+        };
     inputs.refine = true;  // the screens these expectations were derived with
-    return std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{{0, "w0 X-"}}, state);
+    return std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{{0, "w0 X-"}},
+                                                variant_state_from_value(state));
+}
+
+// The envelopes with phase 0's X window widened: X [-1000., 1000.] and Y [-inf, inf].
+Envelopes widened(Envelopes envelope) {
+    SpaceBox& x = envelope.phases.at(0).x;
+    x.x = {-1000., 1000.};
+    x.y = {-INFINITY, INFINITY};
+    return envelope;
+}
+
+// query_interaction in the envelopes' own context, as the transfer bound asks it.
+InteractionProof query(const InteractionQuery& request, const Envelopes& envelopes) {
+    return query_interaction(request, envelopes, interaction_context_key(envelopes));
 }
 
 Value ruled_out_flags(const Value& proofs) {
@@ -180,7 +201,8 @@ Value ruled_out_flags(const Value& proofs) {
 std::unique_ptr<ConstraintVariants> staged(const Value& alternatives, const Value& suffix,
                                            std::function<void(const Value&)> observe_option = {}) {
     auto owner = normalization_source(kNull, {}, std::move(observe_option));
-    owner->mutable_state().items = {object({{"rows", alternatives}}), object({{"rows", array({suffix})}})};
+    owner->mutable_state().items = codec::from_value<std::vector<VariantItem>>(
+        array({object({{"rows", alternatives}}), object({{"rows", array({suffix})}})}), "items");
     return owner;
 }
 
@@ -209,7 +231,7 @@ TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingN
         const Value* rows = get(fields(item), "rows");
         if (rows && json_equal(*rows, downstream_rows)) ++downstream;
     });
-    ASSERT_TRUE(json_eq(downstream_rows, key(owner->mutable_state().items.at(1), "rows")));
+    ASSERT_TRUE(json_eq(downstream_rows, key(to_value(owner->mutable_state().items.at(1)), "rows")));
     const std::vector<Value> result = drain(*owner);
     ASSERT_EQ(1u, result.size());
     EXPECT_EQ(2, downstream);  // One option, then exhaustion; never the bad prefix.
@@ -217,7 +239,7 @@ TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingN
     for (const Value& r : items(key(result[0], "rows"))) seen.push_back(array({key(r, "mode"), key(r, "t1"), key(r, "rhs")}));
     const Array expected = items(json(R"([["X", 1, -0.1], ["Z", 1, 0.2]])"));
     EXPECT_TRUE(same_set(expected, seen)) << canonical_json(array(seen));
-    const Value state = owner->state();
+    const Value state = codec::encode(owner->state());
     const Value exclusions = key(state, "screenExclusions");
     EXPECT_TRUE(std::any_of(items(exclusions).begin(), items(exclusions).end(), [](const Value& x) {
         return json_equal(key(key(x, "proof"), "reason"), text("norm_reach_contradiction"));
@@ -233,10 +255,10 @@ TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingN
     int expanded = 0;
     auto restored = staged(array({rows}), suffix, [&](const Value&) { ++expanded; });
     ASSERT_TRUE(json_eq(array({object({{"rows", array({rows})}}), object({{"rows", array({suffix})}})}),
-                      array(restored->mutable_state().items)));
+                        codec::encode(restored->mutable_state().items)));
     VariantNode legacy;
     legacy.item = 1;
-    legacy.rows = items(rows);
+    legacy.rows = constraint_rows_from_value(rows);
     legacy.cursor.emplace();
     legacy.cursor->index = 0;
     restored->mutable_state().pending = {legacy};
@@ -247,57 +269,50 @@ TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingN
 }
 
 TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenceProof) {
-    const Value context = object({{"envelopes", context_envelopes()}});
-    // A block [-0.5, 0, -0.5, 0.5, 1, 0.5] in player space.
-    const Value request = json(R"({"bounds": [-0.8, -1.8, -0.8, 0.8, 1.0, 0.8], "role": "unwanted_contact",
-                                   "windows": [{"tick": 0, "phase": "Y"}]})");
-    EXPECT_TRUE(json_eq(json(R"("absent")"), key(query_interaction(request, context), "status")));
-    const Value contact = query_interaction(object(with(fields(request), "role", text("required_contact"))), context);
-    EXPECT_TRUE(json_eq(json(R"("not_ruled_out")"), key(contact, "status")));
+    const Envelopes context = context_envelopes();
+    InteractionQuery request = codec::from_value<InteractionQuery>(
+        json(R"({"box": [-0.5, 0.0, -0.5, 0.5, 1.0, 0.5], "role": "unwanted_contact",
+                 "windows": [{"tick": 0, "phase": "Y"}]})"),
+        "request");
+    EXPECT_EQ(InteractionStatus::absent, query(request, context).status);
+    request.role = InteractionRole::required_contact;
+    EXPECT_EQ(InteractionStatus::not_ruled_out, query(request, context).status);
 }
 
 TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLaterBoundMutations) {
-    Value envelope = context_envelopes();
-    const Value queries = json(R"([{"regions": [{"tick": 0, "phase": "X", "bounds": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0]}]},
-                                   [{"mode": "X", "t1": 0, "cmp": "GE", "rhs": 100.0}], {}])");
-    const Value before = array({envelope, queries});
-    auto singly = [&](const Value& e) {
-        Array out;
-        for (const Value& q : items(queries)) out.push_back(interaction_reachability(e, q));
-        return array(out);
+    Envelopes envelope = context_envelopes();
+    const Box far{1., 50., 0., 2., 51., 1.};
+    const std::vector<Interaction> queries{
+        {{}, {{0, MovementPhase::x, far, false}}, {}},
+        {{ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::nullopt, 100., 0}}, {}, {}},
+        {}};
+    const Value before = to_value(envelope);
+    auto singly = [&](const Envelopes& e) {
+        std::vector<ReachVerdict> out;
+        for (const Interaction& q : queries) out.push_back(interaction_reachability(e, q));
+        return codec::encode(out);
     };
-    const Value first = interaction_reachability_many(envelope, queries);
+    const Value first = codec::encode(interaction_reachability_many(envelope, queries));
     EXPECT_TRUE(json_eq(singly(envelope), first));
     EXPECT_TRUE(json_eq(json("[true, true, false]"), ruled_out_flags(first)));
-    EXPECT_TRUE(json_eq(before, array({envelope, queries})));
-    // Phase 0's X window: X [-1000., 1000.] and Y [-inf, inf], on a copy.
-    Array phases = items(key(envelope, "phases"));
-    const Value x = object(with(with(fields(key(phases[0], "X")), "X", reals({-1000., 1000.})), "Y",
-                                reals({-INFINITY, INFINITY})));
-    phases[0] = object(with(fields(phases[0]), "X", x));
-    envelope = object(with(fields(envelope), "phases", array(phases)));
-    const Value second = interaction_reachability_many(envelope, queries);
+    EXPECT_TRUE(json_eq(before, to_value(envelope)));
+    envelope = widened(envelope);
+    const Value second = codec::encode(interaction_reachability_many(envelope, queries));
     EXPECT_TRUE(json_eq(singly(envelope), second));
     EXPECT_TRUE(json_eq(json("[false, true, false]"), ruled_out_flags(second)));
-    EXPECT_TRUE(json_eq(json("[]"), interaction_reachability_many(envelope, json("[]"))));
+    EXPECT_TRUE(interaction_reachability_many(envelope, {}).empty());
 }
 
-// The context envelopes with phase 0's X window widened: X [-1000., 1000.] and Y [-inf, inf], on a copy.
-Value widened(const Value& envelope) {
-    Array phases = items(key(envelope, "phases"));
-    const Value x = object(with(with(fields(key(phases[0], "X")), "X", reals({-1000., 1000.})), "Y",
-                                reals({-INFINITY, INFINITY})));
-    phases[0] = object(with(fields(phases[0]), "X", x));
-    return object(with(fields(envelope), "phases", array(phases)));
-}
 
 TEST(InteractionNormalizationTests, ContextAndProbeUncertaintyInvalidateProofs) {
-    const Value request = json(R"({"bounds": [0.7, 48.2, -0.3, 2.3, 51.0, 1.3], "role": "approach_prerequisite",
-                                   "windows": [{"tick": 0, "phase": "X"}]})");
-    const Value a = query_interaction(request, object({{"envelopes", context_envelopes()}}));
-    const Value b = query_interaction(request, object({{"envelopes", widened(context_envelopes())}}));
-    EXPECT_FALSE(json_equal(key(a, "context"), key(b, "context")));
-    EXPECT_TRUE(json_eq(json(R"("not_ruled_out")"), key(b, "status")));
+    const InteractionQuery request = codec::from_value<InteractionQuery>(
+        json(R"({"box": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0], "role": "approach_prerequisite",
+                 "windows": [{"tick": 0, "phase": "X"}]})"),
+        "request");
+    const InteractionProof a = query(request, context_envelopes());
+    const InteractionProof b = query(request, widened(context_envelopes()));
+    EXPECT_NE(a.context, b.context);
+    EXPECT_EQ(InteractionStatus::not_ruled_out, b.status);
 }
 
 TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExactly) {
@@ -307,25 +322,26 @@ TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExact
         SCOPED_TRACE(allowance);
         int counter = 0;
         auto current = normalization_source(kNull, [&] {
-            if (++counter > allowance) throw Timeout("allocation");
+            if (++counter > allowance) throw Timeout(Termination::deadline);
         });
         std::vector<Value> actual;
         try {
             for (std::size_t i = 0; i < expected.size(); ++i) {
                 auto v = current->next();
                 if (!v) throw std::logic_error("not found");  // the owner is exhausted
-                actual.push_back(*v);
+                actual.push_back(codec::encode(*v));
             }
         } catch (const Timeout&) {
         }
-        auto restored = normalization_source(round_trip(current->state()));
+        auto restored = normalization_source(round_trip(codec::encode(current->state())));
         for (const Value& v : drain(*restored, expected.size() - actual.size())) actual.push_back(v);
         EXPECT_TRUE(json_eq(list_of(expected), list_of(actual)));
     }
 }
 
 TEST(InteractionNormalizationTests, OldOrChangedConstraintStateIsExplicitlyRejected) {
-    const Value saved = object(with(fields(normalization_source()->state()), "version", integer_value(1)));
+    const Value current = codec::encode(normalization_source()->state());
+    const Value saved = object(with(fields(current), "version", integer_value(1)));
     expect_invalid([&] { normalization_source(saved); }, "Incompatible constraint");
 }
 

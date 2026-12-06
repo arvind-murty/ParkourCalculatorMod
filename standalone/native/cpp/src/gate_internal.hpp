@@ -1,14 +1,14 @@
 // Pieces of gate.cpp that the C++ tests reach.
 #pragma once
 
-#include "pkc/program.hpp"
+#include "pkc/scene/route.hpp"
 #include "pkc/spatial/surfaces.hpp"
-#include "pkc/value.hpp"
 
 namespace pkc {
 
-// The program's prepared route and profile on `scene`: {status, route, profile}.
-Value compile_program(const Value& scene_value, const SceneGeometry& geometry, const Program& program,
+// A checked scene's program compiled to its route from the start face to the goal face, including the selected
+// vertical profile.
+Route compile_program(const Scene& scene, const SceneGeometry& geometry, const Program& program,
                       bool require_complete);
 
 }  // namespace pkc

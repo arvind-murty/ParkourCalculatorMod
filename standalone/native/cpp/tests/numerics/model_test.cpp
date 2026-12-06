@@ -30,13 +30,27 @@ Value updated(const Value& row, std::initializer_list<std::pair<const char*, Val
     return object(out);
 }
 
-Value check(const Object& request, const Value& yaw) { return validate(prepare_problem(object(request)), yaw); }
+Value check(const Object& request, const Value& yaw) {
+    return to_value(validate(prepare_problem(object(request)), nums(yaw)));
+}
 
 using test::number;
 const Value& at2(const Value& rows, std::size_t i, std::size_t j) { return items(items(rows)[i])[j]; }
 using test::almost_equal;
 
 // ---- ModelTests
+
+TEST(ModelTests, ExternalProvenanceDoesNotEnterTheProblemOrFingerprint) {
+    Object request = problem();
+    const Problem original = prepare_problem(object(request));
+    put(request, "source", json(R"({"startTick": 136, "description": "capture"})"));
+    const Problem imported = prepare_problem(object(request));
+    EXPECT_TRUE(json_eq(to_value(original), to_value(imported)));
+    EXPECT_EQ(fingerprint(original), fingerprint(imported));
+    EXPECT_TRUE(get(request, "source"));
+    put(request, "unknownSetting", boolean(true));
+    EXPECT_THROW(prepare_problem(object(request)), std::invalid_argument);
+}
 
 TEST(ModelTests, ContinuousCarryAndInertiaAreDistinct) {
     Object request = problem();
@@ -119,13 +133,13 @@ TEST(ModelTests, CustomMotionObjectiveUsesDisplacement) {
 }
 
 TEST(ModelTests, NonfiniteAndWrongSizeCandidatesAreRejected) {
-    const Value request = prepare_problem(object(problem()));
+    const Problem request = prepare_problem(object(problem()));
     const Value yaws[] = {json("[0]"), array({integer_value(0), real(NAN)}), array({integer_value(0), real(INFINITY)}),
                           json("[0, true]")};
     for (std::size_t i = 0; i < 4; ++i) {
         const Value& yaw = yaws[i];
         SCOPED_TRACE("yaw " + std::to_string(i));
-        EXPECT_THROW(validate(request, yaw), std::invalid_argument);
+        EXPECT_THROW(to_value(validate(request, nums(yaw))), std::invalid_argument);
     }
 }
 
@@ -147,16 +161,15 @@ TEST(ModelTests, MalformedRequestsFailBeforeStartingWorker) {
 TEST(ModelTests, PrepareCopiesRequestAndHashExcludesExecutionSettings) {
     const Value original = object(problem());
     const Value snapshot = object(problem());
-    const Value ready = prepare_problem(original);
+    const Problem ready = prepare_problem(original);
     EXPECT_TRUE(json_eq(snapshot, original));
-    Object other = fields(ready);
+    Object other = fields(to_value(ready));
     const Value settings = json(R"({"seconds": 8, "yaw": [20, 30], "fallbackYaw": [10, 15],
                                      "stopOnFeasible": true, "warmYaw": [20]})");
     for (const auto& [name, value] : fields(settings)) put(other, name, value);
-    prepare_problem(object(other));
-    EXPECT_EQ(fingerprint(ready), fingerprint(object(other)));
+    EXPECT_EQ(fingerprint(ready), fingerprint(prepare_problem(object(other))));
     put(other, "threshold", real(0.005));
-    EXPECT_NE(fingerprint(ready), fingerprint(object(other)));
+    EXPECT_NE(fingerprint(ready), fingerprint(prepare_problem(object(other))));
 }
 
 // ---- LadderModelTests

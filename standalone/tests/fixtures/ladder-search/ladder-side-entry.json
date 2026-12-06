@@ -986,13 +986,7 @@
       "axis": "X",
       "sense": "MAX"
     },
-    "supportClearance": 1e-06,
     "constraints": [],
-    "passageCaps": {
-      "horizontal": 2,
-      "vertical": 2,
-      "total": 3
-    },
     "passages": [],
     "hitEvents": [],
     "ceilingEvents": [],
@@ -1300,7 +1294,7 @@
     },
     "sharedMovement": true,
     "profile": {
-      "airtime": 13,
+      "duration": 13,
       "landingPhase": "pre",
       "position": [
         1,
@@ -1405,11 +1399,16 @@
       ],
       "sourceBlock": "start@0",
       "targetBlock": "wall@1",
-      "profileKind": "ladder"
-    }
+      "profileKind": "ladder",
+      "contactEvents": [],
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
+    },
+    "contactEvents": []
   },
   "profile": {
-    "airtime": 13,
+    "duration": 13,
     "landingPhase": "pre",
     "position": [
       1,
@@ -1514,7 +1513,11 @@
     ],
     "sourceBlock": "start@0",
     "targetBlock": "wall@1",
-    "profileKind": "ladder"
+    "profileKind": "ladder",
+    "contactEvents": [],
+    "caseEvents": [],
+    "positionConstraints": [],
+    "generatedUnits": []
   },
   "plan": {
     "ticks": 13,
@@ -2094,7 +2097,6 @@
         "name": "ladder:finite_face"
       }
     ],
-    "passageFailures": [],
     "contacts": [
       {
         "state": 4,
@@ -2145,13 +2147,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2159,13 +2163,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2173,13 +2179,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2187,13 +2195,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2201,13 +2211,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2215,13 +2227,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2229,13 +2243,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       }
     ],

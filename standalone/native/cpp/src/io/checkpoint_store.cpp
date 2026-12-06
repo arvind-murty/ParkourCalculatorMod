@@ -27,7 +27,7 @@ bool short_text(const Value& value) {
     return !s || code_points(*s) < kChunkBytes;
 }
 
-// flat(item): a scalar (a short string), or a container of at most 16 such scalars.
+// A scalar (a short string), or a container of at most 16 such scalars.
 bool flat(const Value& item) {
     if (!is_container(item)) return short_text(item);
     std::size_t size = 0;

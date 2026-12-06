@@ -4,8 +4,10 @@
 #include <array>
 #include <cstdint>
 #include <set>
+#include <string>
 #include <vector>
 
+#include "pkc/scene/scene.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
@@ -32,7 +34,9 @@ struct Motion {
 // with the faces of `geometry` (the modeled ones when `modeled` lists face names).
 class StaticScene {
 public:
-    StaticScene(const SceneGeometry& geometry, const Value* scene, const Value* modeled);
+    // A sceneCheck message's scene.
+    StaticScene(const SceneGeometry& geometry, const Value* scene, const std::vector<std::string>* modeled);
+    StaticScene(const SceneGeometry& geometry, const CollisionScene& scene, const std::vector<std::string>* modeled);
     const SceneGeometry& geometry() const { return geometry_; }
     bool ladder(const Vector& position) const;
     // Whether the feet point is inside an obstacle: the nearest horizontal face above it holding its (x, z) is a top
@@ -42,6 +46,8 @@ public:
     Motion move(const Vector& point, const Vector& velocity, bool grounded, bool sneak) const;
 
 private:
+    // The step height and solid bounds, and the modeled faces, shared by both constructors.
+    void check(const std::vector<Aabb>& solids, const std::vector<std::string>* modeled);
     void check_bounds(const Aabb& region) const;  // the player's body over `region` lies inside the bounds
     bool occupied(const Aabb& point) const;        // a bounds-checked inside test
     // Moves `region` (a single value on `axis`) by `value` along `axis`, stopped by the nearest face it meets: then it

@@ -1,5 +1,6 @@
 #include "pkc/scene/static_collision.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <stdexcept>
@@ -26,7 +27,6 @@ const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
 using test::deadline_after;
 using test::check_budget;
-using test::compile;
 using test::scene_check;
 
 bool feasible(const Value& checked) { return is_truthy(key(checked, "feasible")); }
@@ -47,23 +47,23 @@ Value box_scene(const Value& solids) {
     return object(scene);
 }
 
+// A shared-movement request over `ticks` airborne ticks, sprinting in, with sprint held and force45.
+CoefficientRequest airborne_request(std::size_t ticks) {
+    CoefficientRequest request{std::vector<bool>(ticks, false), std::vector<bool>(ticks, false),
+                               InputPolicy{.98, 0., true, true, true}, true, {}, {}, false};
+    return request;
+}
+
 TEST(SharedContactTests, HitCancelsSprintWithCarriedAirFactor) {
-    const Value route = json(R"({"sharedMovement": true, "inputs": {"forward": 0.98, "strafe": 0, "sprint": true,
-                                 "incomingSprint": true, "force45": true}})");
-    Object plan = fields(json(R"({"grounded": [false, false, false, false, false], "jump": [false, false, false, false, false],
-                                  "sceneContacts": [{"state": 1, "axis": 0}]})"));
-    const Value compiled = compile(route, object(plan), 5);
-    const Value movement = key(compiled, "movement");
-    EXPECT_TRUE(json_eq(json("[true, false, true, true, true]"), key(movement, "sprinting")));
-    EXPECT_TRUE(json_eq(json("[true, true, false, true, true]"), key(movement, "airSprinting")));
-    const Value magnitude = key(compiled, "magnitude");
-    EXPECT_LT(num(items(magnitude).at(2)).value, num(items(magnitude).at(1)).value);
-    put(plan, "sceneContacts", array({}));
-    const Value avoided = compile(route, object(plan), 5);
-    const Value avoided_movement = key(avoided, "movement");
-    bool all = true;
-    for (const Value& s : items(key(avoided_movement, "sprinting"))) all = all && is_truthy(s);
-    EXPECT_TRUE(all);
+    CoefficientRequest request = airborne_request(5);
+    request.contacts = {{1, 0}};
+    const Coefficients compiled = compile_coefficients(request);
+    EXPECT_EQ((std::vector<bool>{true, false, true, true, true}), compiled.movement.value().sprinting);
+    EXPECT_EQ((std::vector<bool>{true, true, false, true, true}), compiled.movement.value().air_sprinting);
+    EXPECT_LT(compiled.magnitude.at(2), compiled.magnitude.at(1));
+    request.contacts.clear();
+    const std::vector<bool> sprinting = compile_coefficients(request).movement.value().sprinting;
+    EXPECT_TRUE(std::all_of(sprinting.begin(), sprinting.end(), [](bool s) { return s; }));
 }
 
 // A grounded route that runs past its face's player-space edge is rejected by the replay's per-tick ground check, so the
@@ -166,10 +166,6 @@ TEST(SharedContactTests, AStartOnAFaceIsOutsideAndOneInsideIsRejected) {
 
 using test::almost_equal;
 using test::replaced;
-using test::coefficient_request;
-
-// The coefficient compile of a route and plan.
-Value compile(const Value& route, const Value& plan) { return compile_coefficients(coefficient_request(route, plan)); }
 
 // The compiler's scene check (5 s budget) with `contract`, on the scene's face table (solid i named "s<i>").
 Value check(const Value& scene, const Value& positions, const Value& movement, const Value& ground,
@@ -186,16 +182,14 @@ Value check(const Value& scene, const Value& positions, const Value& movement, c
 // ---- ladder scene checks and the ladder coefficient compile; tests/coefficients_test.cpp holds the recorded replies.
 
 TEST(LadderBridgeTests, SharedCompilerRealizesSneakAndRepeatedWallSprintLoss) {
-    const Value route = json(R"({"sharedMovement": true, "inputs": {"forward": 0.98, "strafe": 0, "sprint": true,
-                                 "incomingSprint": true, "force45": true}})");
-    const Value plan = json(R"({"grounded": [false, false, false, false], "jump": [false, false, false, false],
-                                "sneak": [false, true, false, false], "ladderTicks": [true, true, true, true, true],
-                                "sceneContacts": [{"state": 1, "axis": 0}, {"state": 2, "axis": 0}, {"state": 3, "axis": 0}]})");
-    const Value result = compile(route, plan);
-    const Value movement = key(result, "movement");
-    EXPECT_TRUE(almost_equal(num(items(key(movement, "moveForward")).at(1)).value, .3 * .98));
-    EXPECT_TRUE(json_eq(json("[true, false, false, false]"), key(movement, "sprinting")));
-    EXPECT_TRUE(json_eq(json("[true, true, false, false]"), key(movement, "airSprinting")));
+    CoefficientRequest request = airborne_request(4);
+    request.sneak = {false, true, false, false};
+    for (int state : {1, 2, 3})
+        request.contacts.push_back({state, 0});
+    const CompiledMovement movement = compile_coefficients(request).movement.value();
+    EXPECT_TRUE(almost_equal(movement.move_forward.at(1), .3 * .98));
+    EXPECT_EQ((std::vector<bool>{true, false, false, false}), movement.sprinting);
+    EXPECT_EQ((std::vector<bool>{true, true, false, false}), movement.air_sprinting);
 }
 
 TEST(LadderBridgeTests, SceneChecksOccupancySneakAndActualClimbVelocity) {

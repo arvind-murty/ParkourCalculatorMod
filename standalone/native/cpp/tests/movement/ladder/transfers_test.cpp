@@ -33,6 +33,7 @@
 #include "pkc/numerics/solver.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/route.hpp"
+#include "support/movement.hpp"
 #include "support/compiler.hpp"
 #include "support/ladder.hpp"
 #include "tools/executable.hpp"
@@ -53,7 +54,6 @@ using test::recorded;
 using test::fixture_path;
 using test::file_sha256;
 using test::worker;
-using test::coefficient_request;
 using test::compiler;
 
 
@@ -85,8 +85,9 @@ TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullSc
         SCOPED_TRACE(name);
         const Value e = read_json(fixture_path("contact-combinations/" + name + ".json"));
         EXPECT_EQ(as_text(key(e, "fixtureSha256")), file_sha256(recorded(as_text(key(e, "fixture")))));
-        const Value p = prepare_problem(key(e, "problem"));
-        const Value c = validate(p, key(key(e, "candidate"), "yaw"));
+        const Problem prepared = prepare_problem(key(e, "problem"));
+        const Value p = to_value(prepared);
+        const Value c = to_value(validate(prepared, nums(key(key(e, "candidate"), "yaw"))));
         EXPECT_TRUE(is_truthy(key(c, "feasible")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "positions"), key(c, "positions")));
         EXPECT_TRUE(json_eq(key(key(e, "candidate"), "velocity"), key(c, "velocity")));
@@ -101,9 +102,9 @@ TEST(LongLadderChainTests, SavedColdThreeAndPrescribedFiveClimbsRevalidateFullSc
         EXPECT_EQ(1, count_true(key(key(e, "plan"), "jump")));
         const Object vertical{{"vertical", key(p, "vertical")}, {"y", key(c, "y")}, {"vy", key(c, "vy")},
                               {"onGround", key(c, "onGround")}};
-        EXPECT_TRUE(is_truthy(key(check_geometry(test::face_table(key(e, "geometry")), key(e, "geometry"),
-                                                 fields(key(e, "plan")), fields(key(e, "candidate")), vertical, compiler(), 5,
-                                                 kNull),
+        EXPECT_TRUE(is_truthy(key(test::geometry_check(key(e, "geometry"), test::evidence_plan(key(e, "plan")),
+                                                       fields(key(e, "candidate")),
+                                                 vertical, compiler(), 5),
                                   "feasible")));
     }
 }
@@ -120,11 +121,11 @@ TEST(MovementCompositionTests, DirectTransferSeamPreservesBothRegionsAndEntryHit
                                 {"ticks", integer_value(8)}, {"hit", array(hit)}, {"sneak", array(Array(8, boolean(false)))}});
         events.push_back(object({{"schedule", s}, {"column", object({{"id", text(region)}})}}));
     }
-    const Array units = movement_program(8, events);
+    const Array units = test::movement_program(8, events);
     Array spans;
     for (const Value& u : units) spans.push_back(array({key(u, "start"), key(u, "end")}));
     EXPECT_TRUE(json_eq(json("[[0, 2], [2, 6], [6, 8]]"), array(spans)));
-    const UnitMasks masks = compile_units(8, units);
+    const UnitMasks masks = test::compile_units(8, units);
     EXPECT_EQ((std::vector<bool>{false, true, true, true, true, true, false, false, false}), masks.ladder_ticks);
     EXPECT_EQ((std::vector<bool>{true, true, true, true, true, false, false, false}), masks.hit);
 }
@@ -134,10 +135,10 @@ TEST(MovementCompositionTests, EndpointStopsKeepTheirUnitAndChangeActualYCarry) 
     Object request = fields(fixture);
     put(request, "finishAtExit", boolean(true));
     put(request, "maxSchedules", integer_value(2000));
-    const Value generated = generate_ladder_schedules(object(request));
+    const Value generated = test::generate_ladder_schedules(object(request));
     std::vector<std::pair<std::pair<bool, bool>, Value>> variants;  // first-insertion key order, last value wins
     for (const Value& s : items(key(generated, "schedules"))) {
-        if (!json_equal(key(s, "climbWindow"), json("[0, 6]"))) continue;
+        if (!json_equal(get_or_null(fields(s), "climbWindow"), json("[0, 6]"))) continue;
         bool sneaking = false;
         for (const Value& v : items(key(s, "sneak"))) sneaking = sneaking || is_truthy(v);
         if (sneaking) continue;
@@ -168,7 +169,7 @@ TEST(MovementCompositionTests, EndpointStopsKeepTheirUnitAndChangeActualYCarry) 
         EXPECT_TRUE(json_eq(real(kRestCarry), items(key(key(s, "trace"), "velocity")).at(0)));
         EXPECT_TRUE(json_eq(key(s, "stopInputs"), key(items(key(s, "movementUnits")).at(0), "stopInputs")));
         if (k != std::pair{false, false})
-            EXPECT_LT(num(last(key(key(s, "trace"), "position"))).value, num(last(key(key(baseline, "trace"), "position"))).value);
+            EXPECT_LT(num(last(key(key(s, "trace"), "position"))), num(last(key(key(baseline, "trace"), "position"))));
         if (k.second) {
             EXPECT_FALSE(is_truthy(items(key(key(s, "trace"), "climbRefreshed")).at(5)));
             EXPECT_FALSE(json_equal(items(key(key(s, "trace"), "velocity")).at(6), items(key(key(baseline, "trace"), "velocity")).at(6)));
@@ -183,13 +184,13 @@ TEST(MovementCompositionTests, ActualExtraWallContactCannotRestartClimbing) {
         event = replaced(event, {"schedule", "hit", std::to_string(t)}, boolean(false));
         event = replaced(event, {"schedule", "trace", "climbRefreshed", std::to_string(t)}, boolean(false));
     }
-    EXPECT_THROW(movement_program(as_int(key(key(event, "schedule"), "ticks")), {event}), std::invalid_argument);
+    EXPECT_THROW(test::movement_program(as_int(key(key(event, "schedule"), "ticks")), {event}), std::invalid_argument);
 }
 
 // iter_chain_programs' result as chain_programs returns it: the report with the programs sorted by duration (stable).
 Value chain_programs(const Value& first, const Array& regions, const Value& target, const ChainOptions& options,
                      const ContactStops& stops) {
-    const Value result = iter_chain_programs(first, regions, {}, target, options, stops);
+    const Value result = test::iter_chain_programs(first, regions, {}, target, options, stops);
     Array programs = items(key(result, "programs"));
     std::stable_sort(programs.begin(), programs.end(), [](const Value& a, const Value& b) {
         return as_int(key(key(a, "profile"), "duration")) < as_int(key(key(b, "profile"), "duration"));
@@ -231,22 +232,27 @@ TEST(MovementCompositionTests, ChainQueueCanExtendThroughFiveAirbornePrefixes) {
     EpisodeOptions compose;
     compose.max_inputs = 100;
     for (std::size_t n = 1; n <= 5; ++n) {
-        prefixes.push_back(compose_ladder_episodes(integer_value(20), kNull, head(episodes, n), compose));
+        prefixes.push_back(test::compose_ladder_episodes(integer_value(20), kNull, head(episodes, n), compose));
         ASSERT_FALSE(is_null(prefixes.back())) << n;
     }
     Array columns;
     for (const Value& e : items(episodes)) columns.push_back(key(e, "column"));
-    for (const Value& column : columns)
-        ASSERT_EQ(1u, items(movement_contexts(column, json("[]"), true)).size()) << canonical_json(key(column, "id"));
+    for (const Value& column : columns) {
+        const Value contexts = test::movement_contexts(column, json("[]"), true);
+        ASSERT_EQ(1u, items(contexts).size()) << canonical_json(key(column, "id"));
+    }
     const Value first = items(key(prefixes[0], "ladderEvents")).at(0);
     ChainOptions options;
     options.max_inputs = 100;
     options.max_interactions = 5;
-    options.append_programs = [&](const Value& prefix, const Value& column, const Value&, const AppendOptions&,
-                                  const ContactStops&) {
-        const std::size_t n = items(key(prefix, "episodes")).size();
-        const bool next = json_equal(key(column, "id"), key(columns.at(n), "id"));
-        return object({{"programs", next ? array({prefixes.at(n)}) : json("[]")}, {"generated", integer_value(1)}});
+    options.append_programs = [&](const LadderComposition& prefix, const LadderRegion& column, const ClimbWall&,
+                                  const AppendOptions&, const ContactStops&) {
+        const std::size_t n = prefix.episodes.size();
+        LadderExtensions out;
+        out.generated = 1;
+        if (column.id == as_text(key(columns.at(n), "id")))
+            out.programs.push_back(test::composition_of(prefixes.at(n)));
+        return out;
     };
     const Value r = chain_programs(first, columns, json(R"({"top": 8, "bounds": [-1, 1, 9, 15]})"), options, {});
     const auto five = [](const Value& p) { return items(key(p, "episodes")).size() == 5; };
@@ -261,14 +267,14 @@ TEST(MovementCompositionTests, ChainQueueCanExtendThroughFiveAirbornePrefixes) {
 
 TEST(MovementCompositionTests, AppendReoptimizesACompletePrefixInsteadOfRequiringAFloor) {
     const Airborne c = airborne_case();
-    const Value prefix = open_program(items(key(c.program, "ladderEvents")).at(0));
+    const Value prefix = test::open_program(items(key(c.program, "ladderEvents")).at(0));
     const Value& second = items(c.episodes).at(1);
     AppendOptions options;
-    options.toward = json("[0.7, 2.5]");
+    options.toward = {0.7, 2.5};
     options.max_inputs = 48;
     options.max_entry = 6;
     options.max_programs = 64;
-    const Value result = append_ladder_programs(prefix, key(second, "column"), key(second, "wall"), options, {});
+    const Value result = test::append_ladder_programs(prefix, key(second, "column"), key(second, "wall"), options, {});
     EXPECT_TRUE(is_truthy(key(result, "programs")));
     EXPECT_TRUE(is_truthy(key(result, "unprobedEntries")));
     const Value next_prefix = first_where(key(result, "programs"), [](const Value& p) {
@@ -286,7 +292,7 @@ TEST(MovementCompositionTests, AppendReoptimizesACompletePrefixInsteadOfRequirin
 
 TEST(MovementCompositionTests, RealAppendGeneratorRepeatsAcrossFiveClimbingRegions) {
     const Airborne c = airborne_case();
-    Value prefix = open_program(items(key(c.program, "ladderEvents")).at(0));
+    Value prefix = test::open_program(items(key(c.program, "ladderEvents")).at(0));
     for (std::int64_t i = 1; i < 5; ++i) {
         SCOPED_TRACE(i);
         const Value column = object({{"id", text("climb:" + std::to_string(i))}, {"x", integer_value(0)},
@@ -297,11 +303,11 @@ TEST(MovementCompositionTests, RealAppendGeneratorRepeatsAcrossFiveClimbingRegio
                                                                   integer_value(2), integer_value(i + 2),
                                                                   integer_value(2 * i + 1)})}})}));
         AppendOptions options;
-        options.toward = json("[0.7, 9]");
+        options.toward = {0.7, 9.};
         options.max_inputs = 110;
         options.max_entry = 6;
         options.max_programs = 64;
-        const Value result = append_ladder_programs(prefix, column, wall, options, {});
+        const Value result = test::append_ladder_programs(prefix, column, wall, options, {});
         const std::int64_t duration = as_int(key(key(prefix, "profile"), "duration"));
         Array choices;
         for (const Value& p : items(key(result, "programs"))) {

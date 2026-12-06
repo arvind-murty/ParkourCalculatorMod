@@ -15,6 +15,7 @@
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/spatial/surfaces.hpp"
+#include "codec.hpp"
 #include "schema.hpp"
 
 namespace pkc::test {
@@ -192,7 +193,23 @@ Value named_events(const Value& node, const SceneGeometry& geometry, const Value
 }  // namespace
 
 Value with_event_faces(const Value& node, const Value& scene) {
-    return named_events(node, scene_geometry(scene), scene);
+    return named_events(node, scene_geometry(scene_from_value(scene)), scene);
+}
+
+RouteBlock route_block(const Value& block) {
+    const Object& b = fields(block);
+    const auto region = [&](const char* name) -> std::optional<Region> {
+        const Value* v = get(b, name);
+        if (!v) return std::nullopt;
+        return Region{num(items(*v).at(0)), num(items(*v).at(1)), num(items(*v).at(2)), num(items(*v).at(3))};
+    };
+    RouteBlock out;
+    if (const Value* id = get(b, "id")) out.id = as_text(*id);
+    out.bounds = region("bounds");
+    out.center_bounds = region("centerBounds");
+    if (const Value* top = get(b, "top")) out.top = num(*top);
+    out.derived_footprint = region("_derivedFootprint");
+    return out;
 }
 
 Value current_events(const Value& node) {
@@ -214,7 +231,7 @@ Value current_events(const Value& node) {
         put(o, "boxes", array({box}));
         if (!get(o, "case")) {
             const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
-            put(o, "regions", array({expanded_face(items(box), axis, flt(kSolverMargin))}));
+            put(o, "regions", array({face_region(items(box), axis, kSolverMargin)}));
         }
     }
     const Value* reason = get(o, "reason");
@@ -222,7 +239,7 @@ Value current_events(const Value& node) {
         (as_text(*reason) == "earlier_floor" || as_text(*reason) == "unplanned_stair")) {
         const Object& block = fields(at(o, "block"));
         if (get(block, "bounds") || get(block, "centerBounds") || get(block, "_derivedFootprint")) {
-            const auto b = center_bounds(block);
+            const auto b = center_bounds(route_block(at(o, "block")));
             put(o, "region", array({value(b[0]), value(b[2]), value(b[1]), value(b[3])}));
         }
     }
@@ -283,9 +300,18 @@ Value replaced(const Value& root, const std::vector<std::string>& path, const Va
     return replaced(root, path, 0, replacement);
 }
 
+Value face_region(const Array& box, int axis, double clearance) {
+    return codec::encode(expanded_face(codec::from_value<Box>(array(box), "box"), axis, clearance));
+}
+
 Value head(const Value& list, std::size_t n) {
     const Array& all = items(list);
     return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(n, all.size()))));
+}
+
+Value every_other(const Value& vector3) {
+    const Array& v = items(vector3);
+    return array({v.at(0), v.at(2)});
 }
 
 const Value& first_where(const Value& list, const std::function<bool(const Value&)>& match) {
@@ -315,7 +341,7 @@ void expect_invalid(const std::function<void()>& call, const std::string& patter
     }
 }
 
-double number(const Value& v) { return num(v).value; }
+double number(const Value& v) { return num(v); }
 
 Value with_field(const Value& row, std::string_view name, Value value) { return object(with(fields(row), name, std::move(value))); }
 

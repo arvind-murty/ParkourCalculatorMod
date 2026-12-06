@@ -1461,18 +1461,12 @@
         0
       ]
     ],
-    "supportClearance": 1e-06,
     "landingPhases": [
       "pre",
       "pre",
       "pre"
     ],
     "constraints": [],
-    "passageCaps": {
-      "horizontal": 2,
-      "vertical": 2,
-      "total": 3
-    },
     "passages": [],
     "hitEvents": [],
     "ceilingEvents": [],
@@ -1806,6 +1800,7 @@
         "leg": 1
       }
     ],
+    "contactEvents": [],
     "profileDerivation": {
       "kind": "selected_height_profiles",
       "suppliedAirtimes": false,
@@ -1815,7 +1810,7 @@
     "sharedMovement": true,
     "verticalProfiles": [
       {
-        "airtime": 12,
+        "duration": 12,
         "landingPhase": "pre",
         "position": [
           1,
@@ -1885,10 +1880,43 @@
         ],
         "sourceBlock": "start@0",
         "targetBlock": "pad@1",
-        "profileKind": "ordinary"
+        "profileKind": "ordinary",
+        "contactEvents": [],
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": [],
+        "sneak": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "ladderTicks": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
       },
       {
-        "airtime": 15,
+        "duration": 15,
         "landingPhase": "pre",
         "position": [
           1,
@@ -2005,10 +2033,14 @@
         ],
         "sourceBlock": "pad@1",
         "targetBlock": "wall@2",
-        "profileKind": "ladder"
+        "profileKind": "ladder",
+        "contactEvents": [],
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": []
       },
       {
-        "airtime": 12,
+        "duration": 12,
         "landingPhase": "pre",
         "position": [
           3,
@@ -2078,7 +2110,40 @@
         ],
         "sourceBlock": "wall@2",
         "targetBlock": "goal@3",
-        "profileKind": "ordinary"
+        "profileKind": "ordinary",
+        "contactEvents": [],
+        "caseEvents": [],
+        "positionConstraints": [],
+        "generatedUnits": [],
+        "sneak": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ],
+        "ladderTicks": [
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false,
+          false
+        ]
       }
     ]
   },
@@ -2734,7 +2799,6 @@
         "name": "ladder:finite_face"
       }
     ],
-    "passageFailures": [],
     "contacts": [
       {
         "state": 17,
@@ -2785,13 +2849,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2799,13 +2865,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2813,13 +2881,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2827,13 +2897,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2841,13 +2913,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2855,13 +2929,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -2869,13 +2945,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       }
     ],

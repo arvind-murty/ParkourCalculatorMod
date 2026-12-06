@@ -11,6 +11,12 @@
 #include <utility>
 #include <vector>
 
+#include "pkc/constraints/contacts.hpp"
+#include "pkc/envelopes.hpp"
+#include "pkc/program.hpp"
+#include "pkc/reachability/screen.hpp"
+#include "pkc/scene/route.hpp"
+#include "pkc/spatial/passage.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
@@ -34,65 +40,135 @@ inline bool operator==(const Obstacle& a, const Obstacle& b) {
 }
 using Obstacles = std::vector<Obstacle>;
 
+struct VariantItem;
+struct VariantOption;
+struct VariantChoice;
+
+// The profile fields the generator reads: where the prefix is grounded, its contact and case events, and its region
+// choices.
+struct VariantProfile {
+    std::vector<bool> grounded;
+    std::vector<ContactEvent> contact_events;
+    std::vector<CaseEvent> case_events;
+    std::optional<std::vector<RegionChoice>> region_choices;
+};
+
+// The generator's view of a program profile.
+VariantProfile variant_profile(const Profile& profile);
+
+enum class WayPastKind { corner, over, under };
+
+// A climbed way past a hit face: the corner past one opening (its direction along the face and the opening's rank by
+// distance from the hit), or over or under the hit part; `side` is the face's own side key.
+struct WayPastFamily {
+    WayPastKind kind = WayPastKind::corner;
+    SideKey side;
+    std::optional<std::int64_t> direction, ordinal;  // a corner's
+};
+bool operator<(const WayPastFamily& a, const WayPastFamily& b);
+bool operator==(const WayPastFamily& a, const WayPastFamily& b);
+
+enum class BranchKind { contact, face, region, walk_off };
+
+// The decision a variant records for one item: a closed stretch's way around its hit face (kind "face": its side keys,
+// or a climbed way past's family), or a contact region's, walk-off's or contact check's exact rows by their digest
+// (kinds "region", "walk_off", "contact").
+struct BranchChoice {
+    BranchKind kind = BranchKind::face;
+    std::optional<std::vector<std::string>> faces;
+    std::optional<std::int64_t> begin, end;
+    std::optional<std::vector<SideKey>> sides;
+    std::optional<WayPastFamily> family;
+    std::optional<std::string> face;
+    std::optional<std::int64_t> offset;
+    std::optional<std::string> rows;
+};
+
+// One emitted avoidance variant: its rows, the passages it selected (and as observations), its rank among the
+// emitted variants, its family digest and switch ticks, whether a climbed way past steps forward only, its decisions
+// with their key, and whether it is a reserve (the half the guide point did not favour).
+struct Variant {
+    std::vector<ConstraintRow> rows;
+    std::vector<Passage> selected_passages, semantic_observations;
+    std::int64_t score = 0;
+    std::string family;
+    std::vector<std::int64_t> switches;
+    bool forward = false;
+    std::vector<BranchChoice> branch_choices;
+    std::string branch_key;
+    bool reserve = false;
+};
+
 // The constructor's inputs.
 struct VariantInputs {
-    Value route, profile, geometry, envelopes, scope;  // geometry: the collision scene
-    Array checks, walk_offs;
-    Value owners;  // each solid's block id, in solid order: names the face table
-    Value reference, objective;  // each may be null
-    // The anchor guide point [x, y, z] the solve heads for, or null: decides stay back vs go past for each hit face.
-    Value guide_point;
+    Route route;
+    VariantProfile profile;
+    std::vector<Box> solids;          // the collision scene's
+    std::vector<std::string> owners;  // each solid's block id, in solid order: names the face table
+    std::int64_t through = 0;         // the modeled prefix of ticks and its faces
+    std::vector<std::string> modeled_faces;
+    Envelopes envelopes;
+    std::vector<ContactCheck> checks;
+    std::vector<WalkOff> walk_offs;
+    std::optional<std::vector<std::array<double, 2>>> reference;  // the reference solve's horizontal positions
+    std::optional<Objective> objective;
+    // The anchor guide point the solve heads for: decides stay back vs go past for each hit face.
+    std::optional<std::array<double, 3>> guide_point;
     bool refine = false;  // screens refine with the disk relaxation (a finalization collision repair)
-    Array fixed;  // the rows chosen on a repair node's path: every variant builds on them
+    std::vector<ConstraintRow> fixed;  // the rows chosen on a repair node's path: every variant builds on them
     std::int64_t settled = 0;
-    // Raises to interrupt (cancel event, budget, deadline): ConstraintVariants.check.
+    // Throws to interrupt (cancel event, budget, deadline).
     std::function<void()> check;
     // Tests only, unset in production: sees each prepared item next() passes to option(), before the call.
-    std::function<void(const Value& item)> observe_option;
+    std::function<void(const VariantItem& item)> observe_option;
 };
 
 class ConstraintVariants {
 public:
+    struct State;
+
     // `obstacles`: the hit faces to avoid, one item each (a repair node avoids the one face its branch hit).
-    // `state` resumes a saved frontier and must match this context.
-    ConstraintVariants(VariantInputs inputs, Obstacles obstacles, const Value& state);
+    // `saved` resumes a saved frontier (its obstacles replace `obstacles`) and must match this context.
+    ConstraintVariants(VariantInputs inputs, Obstacles obstacles, std::unique_ptr<State> saved);
     ~ConstraintVariants();
 
     // The next variant, or nullopt once exhausted. A check that throws leaves the state resumable.
-    std::optional<Value> next();
-    Value state() const;
+    std::optional<Variant> next();
+    const State& state() const;
     bool exhausted() const;  // the state's exhausted flag
     const Obstacles& obstacles() const { return obstacles_; }
     // pkc::obstacle_key on this solve
     Obstacle obstacle_key(const std::string& face, std::int64_t tick, const std::array<double, 3>& position) const;
-    // The repair node avoiding `hit` on top of the path's `fixed` rows; `state` resumes a saved one.
-    std::unique_ptr<ConstraintVariants> child(const Obstacle& hit, Array fixed, const Value& state) const;
+    // The repair node avoiding `hit` on top of the path's `fixed` rows; `saved` resumes a saved one.
+    std::unique_ptr<ConstraintVariants> child(const Obstacle& hit, std::vector<ConstraintRow> fixed,
+                                              std::unique_ptr<State> saved) const;
     std::size_t item_count() const;
-
-    struct State;
     // Hooks constraints/encounters uses on its owner.
     void check() const;
     void metric(const std::string& name, std::int64_t count = 1);
-    Num coordinate(const std::string& axis, std::int64_t tick, const Value& envelopes) const;
+    double coordinate(ConstraintMode mode, std::int64_t tick, const Envelopes& envelopes) const;
     // The row holding state t beyond a side's bound, named by the hit face it avoids.
-    Value face_row(const Object& bound, std::int64_t t, const std::string& face) const;
-    std::string effective_key(const Array& rows) const;
+    ConstraintRow face_row(const SideBound& bound, std::int64_t t, const std::string& face) const;
+    std::string effective_key(const std::vector<ConstraintRow>& rows) const;
     const SceneGeometry& geometry() const { return *geometry_; }
-    const Object& profile() const;
+    const VariantProfile& profile() const { return inputs_.profile; }
     std::int64_t through() const { return through_; }  // the generator's horizon: ticks before it
     State& mutable_state() { return *state_; }
-    const Value& envelopes() const { return inputs_.envelopes; }  // ConstraintVariants.envelopes, for the C++ tests
+    const Envelopes& envelopes() const { return inputs_.envelopes; }  // public for tests
     const VariantInputs& inputs() const { return inputs_; }       // the constructor's inputs, for the C++ tests
-    Value analyze(const Array& rows);  // ConstraintVariants.analyze(rows); public for the C++ tests
-    Value prepare_item(Value item);    // ConstraintVariants.prepare_item(item); public for the C++ tests
-    // ConstraintVariants.option(item, cursor); public for the C++ tests
-    std::optional<Value> option(const Value& item, VariantCursor& cursor);
+    // Public for tests.
+    std::shared_ptr<const ConditionedEnvelopes> analyze(const std::vector<ConstraintRow>& rows);
+    VariantItem prepare_item(VariantItem item);  // public for tests
+    // Public for tests.
+    std::optional<VariantOption> option(const VariantItem& item, VariantCursor& cursor);
 
 private:
-    void excluded(const Array& rows, const Value& proof, const Value* item = nullptr, const Value* option = nullptr);
+    void excluded(const std::vector<ConstraintRow>& rows, const ReachVerdict& proof, const std::int64_t* item = nullptr,
+                  const VariantOption* option = nullptr);
     void choose_item(VariantNode& node);
-    Value branch_choice(const Object& item, const Object& option, const Object& choice) const;
-    std::optional<Value> next_variant();
+    std::optional<BranchChoice> branch_choice(const VariantItem& item, const VariantOption& option,
+                                              const VariantChoice& choice) const;
+    std::optional<Variant> next_variant();
 
     VariantInputs inputs_;
     Obstacles obstacles_;
@@ -100,21 +176,28 @@ private:
     std::string context_;
     std::shared_ptr<const SceneGeometry> geometry_;
     std::unique_ptr<State> state_;
-    std::vector<std::pair<std::string, Value>> analysis_cache_;     // FIFO, 128
-    std::vector<std::pair<std::string, Value>> preparation_cache_;  // FIFO, 256; key: effective key + index
-    std::optional<Value> active_envelopes_;  // the expanded node's conditioned envelopes during next()
+    std::vector<std::pair<std::string, std::shared_ptr<const ConditionedEnvelopes>>> analysis_cache_;  // FIFO, 128
+    // FIFO, 256; key: effective key + index
+    std::vector<std::pair<std::string, std::shared_ptr<const VariantItem>>> preparation_cache_;
+    // The expanded node's conditioned envelopes during next().
+    std::shared_ptr<const ConditionedEnvelopes> active_analysis_;
 };
 
-std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Object& profile, std::int64_t through);
+// The landing stretches [begin, end) up to `through`: cut where the profile lands or steps.
+std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile,
+                                                                     std::int64_t through);
 
-std::int64_t settled_through(const Object& profile, std::int64_t through);
+// `through` when the prefix ends grounded, else the start of its last (airborne) stretch.
+std::int64_t settled_through(const VariantProfile& profile, std::int64_t through);
 
 // The obstacle for a solve that hit `face` at `position` on movement `tick` (< through): a stretch's encounter sweeps
 // its movements begin..end-1, so a movement into a landing belongs to the stretch before it.
-Obstacle obstacle_key(const Object& profile, std::int64_t through, const std::string& face, std::int64_t tick,
+Obstacle obstacle_key(const VariantProfile& profile, std::int64_t through, const std::string& face, std::int64_t tick,
                       const std::array<double, 3>& position);
 
-// The key of an interaction context.
-std::string interaction_context_key(const Value& context);
+// The key of the interaction context of `envelopes`: interaction proofs on the same envelopes share it.
+std::string interaction_context_key(const Envelopes& envelopes);
+// The key of a gate analysis of `model` with the vertical positions `y`; nullptr scope is unscoped.
+std::string interaction_context_key(const Model& model, const std::vector<double>& y, const SolveScope* scope);
 
 }  // namespace pkc

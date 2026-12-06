@@ -1,40 +1,40 @@
-// The interaction gate's preparation build. Values that reach the output keep integer and real kinds (canonical digests tell 1 from 1.0),
-// so arithmetic on them uses Num.
+// The interaction gate's preparation build.
 #include "pkc/gate.hpp"
 #include "gate_internal.hpp"
 
 #include "pkc/scene/route.hpp"
+#include "pkc/movement/contact_combinations.hpp"
+#include "pkc/movement/ladder/events.hpp"
 #include "pkc/validation/vertical.hpp"
+#include "codec.hpp"
+#include "scene/records.hpp"
 #include "schema.hpp"
 
 namespace pkc {
-
 namespace {
 
 // The bounding rectangle [minX, maxX, minZ, maxZ] of a top face's cover (tangent rectangles [x0, z0, x1, z1]).
-Value cover_bounds(const Face& face) {
-    Num x0, z0, x1, z1;
+Region cover_bounds(const Face& face) {
+    Region out{};
     bool first = true;
-    for (const Value& r : face.cover) {
-        const Array& c = items(r);
-        if (first || num(c[0]).value < x0.value) x0 = num(c[0]);
-        if (first || num(c[1]).value < z0.value) z0 = num(c[1]);
-        if (first || num(c[2]).value > x1.value) x1 = num(c[2]);
-        if (first || num(c[3]).value > z1.value) z1 = num(c[3]);
+    for (const Rect& c : face.cover) {
+        if (first || c[0] < out[0]) out[0] = c[0];
+        if (first || c[1] < out[2]) out[2] = c[1];
+        if (first || c[2] > out[1]) out[1] = c[2];
+        if (first || c[3] > out[3]) out[3] = c[3];
         first = false;
     }
-    return array({value(x0), value(x1), value(z0), value(z1)});
+    return out;
 }
 
 }  // namespace
 
-Value compile_program(const Value& scene_value, const SceneGeometry& geometry, const Program& program,
+Route compile_program(const Scene& scene, const SceneGeometry& geometry, const Program& program,
                       bool require_complete) {
-    const Object& scene = fields(scene_value);
     if (!program.profile.duration) fail("An empty prefix is not a complete movement route");
-    const Face &start = geometry.start_face(scene_value), &goal = geometry.goal_face(scene_value);
-    if (require_complete && (!program.profile.grounded.back() || !program.terminal_support.value ||
-                             *program.terminal_support.value != goal.name))
+    const Face &start = geometry.start_face(scene), &goal = geometry.goal_face(scene);
+    if (require_complete && (!program.profile.grounded.back() || !program.terminal_support ||
+                             *program.terminal_support != goal.name))
         fail("An open prefix is not a completed goal route");
     if (!program.ladder_events.empty())
         throw Unsupported("a ladder program is not supported (deprecated; see "
@@ -43,59 +43,53 @@ Value compile_program(const Value& scene_value, const SceneGeometry& geometry, c
     // one's cover bounds as its centre region (the compiler does not widen it again). Its only start row is the fixed
     // initial position's; on a face of several rectangles the landing rows bound the cover's bounding box and the
     // landing contact's region choice holds the player on the face.
-    Array blocks;
+    Route route;
     std::size_t index = 0;
-    for (const Face* face : {&start, &goal})
-        blocks.push_back(object({{"id", text(face->name + "@" + std::to_string(index++))},
-                                 {"centerBounds", cover_bounds(*face)},
-                                 {"top", face->plane}}));
-    Object profile = fields(to_value(program.profile));
-    put(profile, "sourceFace", at(fields(blocks[0]), "id"));
-    put(profile, "targetFace", at(fields(blocks[1]), "id"));
-    put(profile, "profileKind", text("movement"));
-    Object route = {{"version", integer_value(2)},
-                    {"initial", at(scene, "initial")},
-                    {"blocks", array(blocks)},
-                    {"inputs", at(scene, "inputs")},
-                    {"objective", at(scene, "objective")},
-                    {"profileDerivation",
-                     object({{"kind", text("selected_height_profiles")}, {"suppliedAirtimes", boolean(false)},
-                             {"verticalModel", text("parkour_solver.physics.vertical")},
-                             {"solidSideFaces", boolean(false)}})},
-                    {"sharedMovement", boolean(true)},
-                    {"ceilingEvents", array({})},
-                    {"profile", object(profile)},
-                    {"ladderEvents", array({})},
-                    {"contactEvents", at(profile, "contactEvents")}};
-    if (!require_complete) put(route, "terminalSupportRequired", boolean(false));
-    if (program.threshold) put(route, "physicsThreshold", value(*program.threshold));
-    if (program.guide_seed_yaw) {
-        Array yaw;
-        for (const auto& v : *program.guide_seed_yaw) yaw.push_back(value(v));
-        put(route, "warmYaw", array(std::move(yaw)));
+    for (const Face* face : {&start, &goal}) {
+        RouteBlock block;
+        block.id = face->name + "@" + std::to_string(index++);
+        block.center_bounds = cover_bounds(*face);
+        block.top = face->plane;
+        route.blocks.push_back(std::move(block));
     }
-    return object({{"status", text("derived")},
-                   {"route", prepare_route(object(std::move(route)))},
-                   {"profile", object(std::move(profile))}});
+    route.initial = scene.initial;
+    route.inputs = scene.inputs;
+    route.objective = scene.objective;
+    route.profile = RouteProfile{program.profile, route.blocks[0].id, route.blocks[1].id, ProfileKind::movement};
+    route.profile_derivation =
+        ProfileDerivation{DerivationKind::selected_height_profiles, false, "pkc/vertical", false};
+    route.shared_movement = true;
+    route.contact_events = program.profile.contact_events;
+    if (!require_complete) route.terminal_support_required = false;
+    route.physics_threshold = program.threshold;
+    route.warm_yaw = program.guide_seed_yaw;
+    if (program.profile.duration < 1 || program.profile.duration > 200) fail("duration is out of range");
+    if (program.threshold && *program.threshold < 0) fail("physicsThreshold must be nonnegative");
+    validate_route_start(route);
+    validate_contact_events(route.contact_events, program.profile.duration, true);
+    route.movement_units = route_movement_units(route);
+    return route;
 }
 
-std::optional<Value> gate_prepare(const Value& scene_value, const SceneGeometry& geometry, const Program& program,
-                                  bool require_complete) {
-    const Value compiled_value = compile_program(scene_value, geometry, program, require_complete);
-    const Object& compiled = fields(compiled_value);
-    const Value& route = at(compiled, "route");
-    const Value& profile = at(compiled, "profile");
-    Object plan = fields(schedule(route));
-    Object vertical = fields(validate_vertical_schedule(route, profile, object(plan)));
-    if (!std::get<bool>(at(vertical, "feasible").data)) return std::nullopt;
-    Object plan_vertical = fields(at(vertical, "vertical"));
-    put(plan_vertical, "referencePosition", at(vertical, "y"));
-    put(plan_vertical, "referenceVelocity", at(vertical, "vy"));
-    put(plan, "vertical", object(std::move(plan_vertical)));
-    return object({{"route", route},
-                   {"profile", profile},
-                   {"plan", object(std::move(plan))},
-                   {"vertical", object(std::move(vertical))}});
+std::optional<Preparation> gate_prepare(const Scene& scene, const SceneGeometry& geometry, const Program& program,
+                                        bool require_complete) {
+    Route route = compile_program(scene, geometry, program, require_complete);
+    Plan plan = schedule(route);
+    VerticalCheck vertical = validate_vertical_schedule(route, route.profile.profile, plan);
+    if (!vertical.feasible) return std::nullopt;
+    plan.vertical = with_reference(vertical);
+    RouteProfile profile = route.profile;
+    return Preparation{"", std::move(route), std::move(profile), std::move(plan), std::move(vertical)};
+}
+
+Value to_value(const Preparation& p) {
+    Object out;
+    if (!p.key.empty()) out.emplace_back("key", text(p.key));
+    out.emplace_back("route", to_value(p.route));
+    out.emplace_back("profile", codec::encode(p.profile));
+    out.emplace_back("plan", to_value(p.plan));
+    out.emplace_back("vertical", to_value(p.vertical));
+    return object(std::move(out));
 }
 
 }  // namespace pkc

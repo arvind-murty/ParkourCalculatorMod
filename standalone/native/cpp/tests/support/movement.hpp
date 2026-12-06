@@ -7,7 +7,9 @@
 #include <vector>
 
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/units.hpp"
 #include "pkc/program.hpp"
+#include "pkc/scene/route.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -21,9 +23,26 @@ const Value& rest_state();  // position 1., the rest carry, on the ground, no pr
 Program scalar_program(const Value& scalar);
 GenerationContext context(const Program& program, InteractionGate& gate);  // at the program's boundary state
 Value stepping_fixture(const std::string& name);  // a stepping case fixture by name
+// A fixture's profile; the fields it leaves out (a contacts-only evidence profile's) take Profile's defaults, a profile
+// with a duration but no Sneak, ladder or unit flags a plain program's, and the old route-profile keys (profileKind,
+// sourceBlock, targetBlock) are dropped.
+Profile evidence_profile(const Value& profile);
 // Programs of one `kind` choice from
 // the start state that land on `goal`, completed by one normal landing when the choice ends in the air (a null gate).
-std::vector<Program> landing_programs(const Value& scene, const std::string& kind, const std::string& goal = "goal",
-                                      const std::optional<std::set<std::string>>& cases = std::nullopt);
+std::vector<Program> landing_programs(const Scene& scene, MovementType kind, const std::string& goal = "goal",
+                                      const std::optional<std::set<MovementCase>>& cases = std::nullopt);
+
+// `given` over `defaults`, objects merged key by key.
+Value merged(const Value& defaults, const Value& given);
+// A fixture's ladder schedule; the fields it leaves out take LadderSchedule's defaults.
+LadderSchedule schedule_of(const Value& schedule);
+
+// The unit functions (movement/units.hpp) on fixture JSON units and schedules, each result as JSON.
+Array ladder_units(const Object& schedule, const Value& region);
+Array movement_program(std::int64_t ticks, const Array& events);
+UnitMasks compile_units(std::int64_t ticks, const Array& units);
+Array overlay_program(const Array& units, const Array& templates);
+Value shifted_unit(const Value& unit, std::int64_t offset);
+bool exit_matches(const std::string& kind, double y, const Object& region);
 
 }  // namespace pkc::test

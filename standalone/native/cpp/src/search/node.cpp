@@ -6,6 +6,11 @@
 #include <algorithm>
 #include <cmath>
 
+#include "../program_records.hpp"
+#include "../screen_records.hpp"
+#include "anchors/guide_records.hpp"
+#include "comparison_records.hpp"
+#include "exclusion_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/movement/cases.hpp"
@@ -23,200 +28,196 @@
 namespace pkc {
 namespace {
 
-const Value* note(const Program& p, std::string_view key) { return get(p.annotations, key); }
-const Value& note_or_null(const Program& p, std::string_view key) { return get_or_null(p.annotations, key); }
-void annotate(Program& p, std::string_view key, Value value) { put(p.annotations, key, std::move(value)); }
+// Whether a program's restoredRun note names this frame: a restored run is never bounded again in its frame.
+bool restored_here(const Program& p, std::int64_t frame_id) {
+    return p.notes.restored_run && p.notes.restored_run->frame == frame_id;
+}
+
+// A decision link's node: none when the link is not set (absent) or set to no node (null).
+std::optional<std::string> present(const std::optional<std::optional<std::string>>& v) {
+    return v.value_or(std::optional<std::string>{});
+}
 
 bool supported_by(const Program& p, const std::vector<std::string>& names) {
-    return p.terminal_support.value &&
-           std::find(names.begin(), names.end(), *p.terminal_support.value) != names.end();
+    return p.terminal_support &&
+           std::find(names.begin(), names.end(), *p.terminal_support) != names.end();
 }
 
 std::string pair_key(const NodeFrame& f, std::int64_t k) {
-    const Array& names = items(at(fields(f.guide_plan), "anchors"));
-    return as_text(names.at(k)) + "→" + as_text(names.at(k + 1));
+    const std::vector<std::string>& names = f.guide_plan.anchors;
+    return names.at(static_cast<std::size_t>(k)) + "→" + names.at(static_cast<std::size_t>(k + 1));
 }
 
-bool latched(const NodeFrame& f, std::int64_t k) { return get(fields(f.hard_latches), pair_key(f, k)) != nullptr; }
+bool latched(const NodeFrame& f, std::int64_t k) { return f.hard_latches.count(pair_key(f, k)) > 0; }
 
-Value with_fields(Value base, const Object& extra) {
-    Object out = fields(base);
-    for (const auto& [k, v] : extra) put(out, k, v);
-    return object(std::move(out));
-}
-
-Value incumbent_proof(const Value& decision, std::int64_t T, const Value* proof = nullptr) {
-    Object extra{{"reason", at(fields(decision), "reason")}, {"elapsedInputs", integer_value(T)},
-                 {"incumbentTick", at(fields(decision), "incumbentT")}};
-    return proof ? with_fields(*proof, extra) : object(std::move(extra));
+ExclusionProof incumbent_proof(const ComparisonDecision& decision, std::int64_t T,
+                               std::optional<RemainingBound> bound = std::nullopt) {
+    ExclusionProof proof;
+    proof.reason = decision.reason.value();
+    proof.elapsed_inputs = T;
+    proof.incumbent_tick = decision.incumbent_T.value();
+    proof.remaining_bound = std::move(bound);
+    return proof;
 }
 
 bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds) {
     double x[2] = {bounds[0], bounds[1]}, z[2] = {bounds[2], bounds[3]};
-    auto apply = [&](const std::string& mode, const std::string& cmp, double rhs) {
-        double* interval = mode == "X" ? x : z;
-        if (cmp == "GE" || cmp == "EQ") interval[0] = std::max(interval[0], rhs);
-        if (cmp == "LE" || cmp == "EQ") interval[1] = std::min(interval[1], rhs);
+    auto apply = [&](ConstraintMode mode, Comparison cmp, double rhs) {
+        double* interval = mode == ConstraintMode::x ? x : z;
+        if (cmp == Comparison::greater_equal || cmp == Comparison::equal) interval[0] = std::max(interval[0], rhs);
+        if (cmp == Comparison::less_equal || cmp == Comparison::equal) interval[1] = std::min(interval[1], rhs);
     };
     for (const auto& r : profile.position_constraints)
-        if (r.t1 == 0) apply(r.mode, r.cmp, r.rhs.value);
+        if (r.t1 == 0) apply(r.mode, r.cmp, r.rhs);
     for (const auto& e : profile.contact_events) {
         if (!e.regions || e.regions->empty()) continue;
-        Array regions;
-        for (const auto& r : *e.regions) {
-            Array row;
-            for (const Num& n : r) row.push_back(value(n));
-            regions.push_back(array(std::move(row)));
-        }
-        const std::int64_t offset = e.offset + (e.axis == "Z" || (e.axis == "Y" && e.role == "step"));
+        const std::int64_t offset =
+            e.offset + (e.axis == Axis::z || (e.axis == Axis::y && e.role == ContactRole::step));
         if (offset != 0) continue;
-        for (const auto& row : finite_rows(e.axis == "X" ? 0 : e.axis == "Y" ? 1 : 2, items(bounding_region(regions)),
-                                           {{"t1", integer_value(offset)}})) {
-            const Object& r = fields(row);
-            apply(as_text(at(r, "mode")), as_text(at(r, "cmp")), num(at(r, "rhs")).value);
-        }
+        for (const ConstraintRow& r :
+             finite_rows(e.axis == Axis::x ? 0 : e.axis == Axis::y ? 1 : 2, bounding_region(*e.regions), offset))
+            apply(r.mode, r.cmp, r.rhs);
     }
     return x[0] <= x[1] && z[0] <= z[1];
 }
 
 }  // namespace
 
-std::string NodeSearch::candidate_key(const Program& program) const {
-    Program physical = program;
-    physical.repair_state.reset();
-    return digest(text(program_search_key(physical)));
-}
-
-Value NodeSearch::time_bound(const Program& program) const {
+std::optional<ExclusionProof> NodeSearch::time_bound(const Program& program) const {
     const NodeFrame& f = frame;
-    if (is_null(f.incumbent)) return Value{nullptr};
-    const std::int64_t T = program.profile.duration;
-    Value decision = compare_candidates(object({{"T", integer_value(T)}}), Value{nullptr}, Object{}, f.incumbent);
-    if (json_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T);
+    if (!f.incumbent) return std::nullopt;
+    ComparisonLabel label;
+    label.T = program.profile.duration;
+    ComparisonDecision decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
+    if (decision.action == ComparisonAction::exclude_bound) return incumbent_proof(decision, label.T);
     const std::int64_t span = std::min(anchors->audit(program, f.anchors).reached, f.group_end);
-    const Value proof = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
-    const Value* ids = get(fields(proof), "proofIds");
-    const Value label = object({{"T", integer_value(T)},
-                                {"remainingFinishBound", object({{"ticks", at(fields(proof), "remainingTicks")},
-                                                                 {"proofIds", ids ? *ids : array({})}})}});
-    decision = compare_candidates(label, Value{nullptr}, Object{}, f.incumbent);
-    if (json_equal(at(fields(decision), "action"), text("exclude_bound"))) return incumbent_proof(decision, T, &proof);
-    return Value{nullptr};
+    const RemainingBound bound = remaining_bound(f.guide_plan, span, program, f.motion, f.transfers, f.hard_latches);
+    label.remaining_finish_bound = RemainingFinishBound{bound.remaining_ticks, bound.proof_ids};
+    decision = compare_candidates(label, nullptr, ComparisonContext{}, f.incumbent);
+    if (decision.action == ComparisonAction::exclude_bound) return incumbent_proof(decision, label.T, bound);
+    return std::nullopt;
 }
 
-Value NodeSearch::hard_bound(const Program& program) const {
+std::optional<ExclusionProof> NodeSearch::hard_bound(const Program& program) const {
     const NodeFrame& f = frame;
     const std::int64_t first = f.anchor_index, last = f.group_end;
     bool any = false;
     for (std::int64_t k = first; k <= last; ++k) any = any || latched(f, k);
-    if (!any) return Value{nullptr};
+    if (!any) return std::nullopt;
     const Audit arrivals = anchors->audit(program, f.anchors);
     const bool completed = supported_by(program, {f.goal_face});
-    const Array& names = items(at(fields(f.guide_plan), "anchors"));
+    const std::vector<std::string>& names = f.guide_plan.anchors;
     for (std::int64_t k = first; k <= std::min(arrivals.reached, last); ++k) {
         if (!latched(f, k)) continue;
         const std::int64_t start = k == first ? f.span_start : arrivals.ticks.at(k - 1);
-        const Value transfer = anchors->transfer_structure(program, start, as_text(names[k]), as_text(names[k + 1]),
-                                                           k == last ? completed : k < arrivals.reached, k < last);
-        if (!is_truthy(at(fields(transfer), "valid")))
-            return object({{"reason", text("global_single_jump_latch")}, {"span", text(pair_key(f, k))},
-                           {"revision", integer_value(f.latch_revision)}, {"transfer", transfer}});
+        TransferStructure transfer =
+            anchors->transfer_structure(program, start, names[static_cast<std::size_t>(k)],
+                                        names[static_cast<std::size_t>(k + 1)],
+                                        k == last ? completed : k < arrivals.reached, k < last);
+        if (!transfer.valid) {
+            ExclusionProof proof;
+            proof.reason = ExclusionReason::global_single_jump_latch;
+            proof.span = pair_key(f, k);
+            proof.revision = f.latch_revision;
+            proof.transfer = std::move(transfer);
+            return proof;
+        }
     }
-    return Value{nullptr};
+    return std::nullopt;
 }
 
-Value NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
+std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffects& effects) const {
     const NodeFrame& f = frame;
-    if (!f.minimum_run_pruning) return Value{nullptr};
-    if (const Value* restored = note(program, "restoredRun"); restored && is_object(*restored) &&
-                                                              json_equal(get_or_null(fields(*restored), "frame"), f.frame_id))
-        return Value{nullptr};
+    if (!f.minimum_run_pruning) return std::nullopt;
+    if (restored_here(program, f.frame_id)) return std::nullopt;
     bool hard_latched = true;
     for (std::int64_t k = f.anchor_index; k <= f.group_end; ++k) hard_latched = hard_latched && latched(f, k);
-    if (!hard_latched || !supported_by(program, {f.goal_face})) return Value{nullptr};
-    const Object context{{"purpose", text("hard_anchor")}, {"backend", text("automatic_anchor")},
-                         {"localDeferralEnabled", boolean(true)}, {"hardLatched", boolean(true)},
-                         {"comparisonContextId", f.comparison_context_set ? f.comparison_context_id : Value{nullptr}}};
+    if (!hard_latched || !supported_by(program, {f.goal_face})) return std::nullopt;
+    ComparisonContext context{ComparisonBackend::automatic_anchor, true, true, {}};
+    if (f.comparison_context_set) context.id = f.comparison_context_id;
     // the tick label, which sets the frame's comparisonContextId on first use
     effects.comparison_context_used = true;
     f.comparison_context_set = true;
     const bool complete = supported_by(program, {f.goal_face}) && program.profile.grounded.back();
     const std::string identity = candidate_key(program);
-    // A copy: the annotations below can move the program's annotation storage.
-    const Value* noted = note(program, "priorityTurnaround");
-    const Value turnaround = noted ? *noted : boolean(false);
-    const Value label = comparison_label(
-        program, f.span_start, std::nullopt, identity, is_truthy(turnaround) ? "turnaround" : "ordinary",
-        {{"comparisonContext", f.comparison_context_id},
-         {"basis", text(complete ? "anchor_arrival" : "open_prefix")},
-         {"scope", program.solve_scope.value_or(Value{nullptr})},
-         {"milestone", text(f.goal_face)},
-         {"landingPhase", text(program.profile.landing_phase.empty() ? "pre" : program.profile.landing_phase)}},
-        {{"validated", boolean(false)}});
-    const Object& l = fields(label);
-    const Value token = array({f.frame_id, integer_value(f.tick_peer_revision), integer_value(f.latch_revision),
-                               at(l, "id"), at(l, "mode")});
-    Value decision;
-    if (const Value* cached = note(program, "comparisonCacheToken"); cached && json_equal(*cached, token)) {
-        decision = note_or_null(program, "comparisonDecision");
+    const bool turnaround = program.notes.priority_turnaround.value_or(false);
+    ComparisonLabel label = comparison_label(
+        program, f.span_start, std::nullopt, identity,
+        turnaround ? ComparisonMode::turnaround : ComparisonMode::ordinary);
+    label.comparison_context = f.comparison_context_id;
+    label.basis = complete ? ComparisonBasis::anchor_arrival : ComparisonBasis::open_prefix;
+    label.scope = std::optional<ScopeRequest>{program.solve_scope};
+    label.milestone = f.goal_face;
+    label.landing_phase = program.profile.landing_phase;
+    label.validated = false;
+    const SearchNotes::ComparisonCacheToken token{f.frame_id, f.tick_peer_revision, f.latch_revision, label.id,
+                                                  label.mode};
+    SearchNotes& notes = program.notes;
+    if (notes.comparison_cache_token == token && notes.comparison_decision) {
         ++effects.cache_hits;
     } else {
-        decision = assess(label, f.tick_peers, context);
+        ComparisonDecision assessed = assess(label, f.tick_peers, context);
         ++effects.assessments;
-        if (const Value* checks = get(fields(decision), "peerChecks")) effects.peer_checks += as_int(*checks);
-        annotate(program, "comparisonCacheToken", token);
+        effects.peer_checks += assessed.peer_checks.value_or(0);
+        notes.comparison_cache_token = token;
+        notes.comparison_decision = std::make_shared<const ComparisonDecision>(std::move(assessed));
     }
-    annotate(program, "comparisonDecision", decision);
-    std::string frame_text = is_null(f.frame_id) ? "None" : dumps(f.frame_id, false, false);
-    effects.comparison_decisions.push_back(array({text(frame_text + ":" + as_text(at(l, "id"))), decision}));
-    if (!json_equal(at(fields(decision), "action"), text("defer_preparation"))) return Value{nullptr};
-    const Value proof = object({{"reason", text("higher_ticks_without_structural_advantage")}, {"heuristic", boolean(true)},
-                                {"comparison", decision}});
+    const ComparisonDecision& decision = *notes.comparison_decision;
+    effects.comparison_decisions.emplace_back(std::to_string(f.frame_id) + ":" + label.id, decision);
+    if (decision.action != ComparisonAction::defer_preparation) return std::nullopt;
+    ExclusionProof proof;
+    proof.reason = ExclusionReason::higher_ticks_without_structural_advantage;
+    proof.heuristic = true;
+    proof.comparison = decision;
     reserve(program, proof, effects);
     return proof;
 }
 
-void NodeSearch::reserve(const Program& program, const Value& proof, NodeEffects& effects) const {
+void NodeSearch::reserve(const Program& program, const ExclusionProof& proof, NodeEffects& effects) const {
     const NodeFrame& f = frame;
     const std::string identity = candidate_key(program);
     if (frame.excluded_runs.count(identity)) return;
     frame.excluded_runs.insert(identity);
     // At the node that reserved it: a linked program's own decision node, else (a proposal screened before it was
     // linked) the node being expanded, else the frame start.
-    const Value* node = note(program, "decisionNode");
-    const Value decision = node ? *node : f.expanding_node;
-    const Value* turnaround = note(program, "priorityTurnaround");
-    effects.minimum_run_exclusions.push_back(object(
-        {{"frame", f.frame_id}, {"candidate", text(identity)}, {"proof", proof}, {"program", to_value(program)},
-         {"span", integer_value(f.anchor_index)}, {"decision", is_truthy(decision) ? decision : text(kFrameStart)},
-         {"isTurnaround", turnaround ? *turnaround : boolean(false)}, {"latchRevision", integer_value(f.latch_revision)}}));
+    const std::optional<std::string> decision = program.notes.decision_node.value_or(f.expanding_node);
+    const std::optional<bool>& turnaround = program.notes.priority_turnaround;
+    MinimumRunExclusion reserved;
+    reserved.frame = f.frame_id;
+    reserved.candidate = identity;
+    reserved.proof = proof;
+    reserved.program = program;
+    reserved.span = f.anchor_index;
+    reserved.decision = decision && !decision->empty() ? *decision : kFrameStart;
+    reserved.is_turnaround = turnaround.value_or(false);
+    reserved.latch_revision = f.latch_revision;
+    effects.minimum_run_exclusions.push_back(std::move(reserved));
 }
 
-Value NodeSearch::reserve_slower(Program& program, NodeEffects& effects) const {
+std::optional<ExclusionProof> NodeSearch::reserve_slower(Program& program, NodeEffects& effects) const {
     // In the final frame a node already as slow as the best finish cannot beat it: it is a reserve until that finish
     // fails its frame-end re-solve (user, 2026-11-24).
     const NodeFrame& f = frame;
-    if (const Value* restored = note(program, "restoredRun"); restored && is_object(*restored) &&
-                                                              json_equal(get_or_null(fields(*restored), "frame"), f.frame_id))
-        return Value{nullptr};
-    if (!f.frame_best || program.profile.duration < *f.frame_best) return Value{nullptr};
-    const Value proof = object({{"reason", text("frame_best_reached")}, {"elapsedInputs", integer_value(program.profile.duration)},
-                                {"frameBestTick", integer_value(*f.frame_best)}});
+    if (restored_here(program, f.frame_id)) return std::nullopt;
+    if (!f.frame_best || program.profile.duration < *f.frame_best) return std::nullopt;
+    ExclusionProof proof;
+    proof.reason = ExclusionReason::frame_best_reached;
+    proof.elapsed_inputs = program.profile.duration;
+    proof.frame_best_tick = *f.frame_best;
     reserve(program, proof, effects);
     return proof;
 }
 
-bool NodeSearch::eligible(Program& program, NodeEffects& effects) const { return is_null(ineligibility(program, effects)); }
+bool NodeSearch::eligible(Program& program, NodeEffects& effects) const { return !ineligibility(program, effects); }
 
-Value NodeSearch::ineligibility(Program& program, NodeEffects& effects) const {
-    const Value proof = time_bound(program);  // reject_time
-    if (!is_null(proof)) {
-        effects.time_bound_exclusions.push_back(object({{"id", text(candidate_key(program))}, {"proof", proof}}));
+std::optional<ExclusionProof> NodeSearch::ineligibility(Program& program, NodeEffects& effects) const {
+    if (std::optional<ExclusionProof> proof = time_bound(program)) {
+        effects.time_bound_exclusions.push_back({candidate_key(program), *proof});
         return proof;
     }
-    if (Value latch = hard_bound(program); is_truthy(latch)) return latch;
-    if (Value slower = reserve_slower(program, effects); !is_null(slower)) return slower;
-    if (Value run = run_bound(program, effects); !is_null(run)) return run;
+    if (std::optional<ExclusionProof> latch = hard_bound(program)) return latch;
+    if (std::optional<ExclusionProof> slower = reserve_slower(program, effects)) return slower;
+    if (std::optional<ExclusionProof> run = run_bound(program, effects)) return run;
     return refusal(program);
 }
 
@@ -225,7 +226,7 @@ bool program_allowed(const AnchorScene& scene, const std::vector<std::string>& a
     const std::string target = group_end < static_cast<std::int64_t>(anchors.size())
                                    ? anchors[group_end]
                                    : task_face;
-    const bool landed = program.terminal_support.value && *program.terminal_support.value == target;
+    const bool landed = program.terminal_support == target;
     const std::int64_t reached = landed ? std::min<std::int64_t>(group_end + 1, anchors.size()) : anchor_index;
     return !scene.audit(program, anchors, reached).reason;
 }
@@ -240,97 +241,76 @@ std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene
     return [excluded](const std::string& name) { return !excluded.count(name); };
 }
 
-Value same_face_fit(const Array& point, const Array& velocity, const std::array<double, 2>& leg, const Array& regions,
-                    const Array& magnitudes, const Array& frictions) {
+SameFaceFit same_face_fit(const std::vector<double>& point, const std::vector<double>& velocity,
+                          const std::array<double, 2>& leg, const std::vector<Region>& regions,
+                          const std::vector<double>& magnitudes, const std::vector<double>& frictions) {
     const auto [dx, dz] = leg;
     const std::array<double, 2> u = leg_class(dx, dz).heading;
-    const double px = num(point[0]).value, pz = num(point[1]).value;
+    const double px = point[0], pz = point[1];
     double room = -INFINITY;
-    for (const auto& rv : regions) {
-        const Array& r = items(rv);
-        for (double x : {num(r[0]).value, num(r[2]).value})
-            for (double z : {num(r[1]).value, num(r[3]).value}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
-    }
-    double speed = num(velocity[0]).value * dx + num(velocity[1]).value * dz, radius = 0.;
+    for (const Region& r : regions)
+        for (double x : {r[0], r[2]})
+            for (double z : {r[1], r[3]}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
+    double speed = velocity[0] * dx + velocity[1] * dz, radius = 0.;
     for (std::size_t t = 0; t < magnitudes.size(); ++t) {
-        const double move = speed + num(magnitudes[t]).value + 0.;  // travel_radii
+        const double move = speed + magnitudes[t] + 0.;  // travel_radii
         radius += move;
-        speed = num(frictions[t]).value * move;
+        speed = frictions[t] * move;
     }
-    return object({{"room", real(room)}, {"jump", real(radius)}, {"fits", boolean(room > kSameFaceFitFactor * radius)}});
+    return {room, radius, room > kSameFaceFitFactor * radius, {}, {}};
 }
 
-bool NodeSearch::admitted(const Program& program) const { return is_null(refusal(program)); }
+bool NodeSearch::admitted(const Program& program) const { return !refusal(program); }
 
-Value NodeSearch::refusal(const Program& program) const {
-    if (!anchors->within_caps(frame.request, program)) return object({{"reason", text("accepted_program")}});
-    if (const Value* allowed = get(frame.request, "initialJumpInputs"); allowed && !is_null(*allowed)) {  // InitialJumpDomain
-        const Profile& p = program.profile;
-        std::optional<std::int64_t> first;
-        for (std::int64_t t = 0; t < p.duration && !first; ++t)
-            if (p.jump[t] && p.grounded[t]) first = t;
-        bool ok = false;
-        std::int64_t latest = 0;
-        for (const auto& t : items(*allowed)) {
-            ok = ok || (first && as_int(t) == *first);
-            latest = std::max(latest, as_int(t));
-        }
-        if (!(first ? ok : p.duration <= latest)) return object({{"reason", text("initial_jump_inputs")}});
-    }
-    if (!program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_face, program))
-        return object({{"reason", text("stage_policy")}});
-    return Value{nullptr};
+std::optional<ExclusionProof> NodeSearch::refusal(const Program& program) const {
+    std::optional<ExclusionReason> reason = caps_refusal(frame.caps, program);
+    if (!reason && !program_allowed(*anchors, frame.anchors, frame.group_end, frame.anchor_index, frame.task_face,
+                                    program))
+        reason = ExclusionReason::stage_policy;
+    if (!reason) return std::nullopt;
+    ExclusionProof proof;
+    proof.reason = *reason;
+    return proof;
 }
 
-Value NodeSearch::screen(Program& program, NodeEffects& effects) const {
+std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& effects) const {
     if (screen_fn) return screen_fn(program, effects);
     const NodeFrame& f = frame;
     std::optional<Program> projected;
-    const Value* owned = note(program, "ownedEndpoint");
-    if (!(owned && json_equal(*owned, integer_value(program.profile.duration)))) {
+    if (program.notes.owned_endpoint != program.profile.duration) {
         for (auto& prefix : landing_prefixes(program, gate->geometry().face(f.goal_face), false))
-                if (!projected || prefix.program.profile.duration < projected->profile.duration)
-                    projected = std::move(prefix.program);
+            if (!projected || prefix.program.profile.duration < projected->profile.duration)
+                projected = std::move(prefix.program);
     }
     Program& bounded = projected ? *projected : program;
-    Value bound = time_bound(bounded);
-    if (!is_truthy(bound)) bound = hard_bound(bounded);
-    if (!is_truthy(bound)) bound = reserve_slower(bounded, effects);
-    if (!is_truthy(bound)) bound = run_bound(bounded, effects);
-    if (!is_null(bound)) return bound;
+    std::optional<ExclusionProof> bound = time_bound(bounded);
+    if (!bound) bound = hard_bound(bounded);
+    if (!bound) bound = reserve_slower(bounded, effects);
+    if (!bound) bound = run_bound(bounded, effects);
+    if (bound) return *bound;
     std::vector<std::string> required;
-    if (f.goal_kind == "landing" && !supported_by(bounded, {f.goal_face})) required.push_back(f.goal_face);
-    const Value viability = prefix_viability(gate->geometry(), f.scene, bounded, required, f.max_inputs, f.types);
+    if (!supported_by(bounded, {f.goal_face})) required.push_back(f.goal_face);
+    Viability viability = prefix_viability(gate->geometry(), f.scene, bounded, required, f.max_inputs, f.types);
     ++effects.viability_checked;
-    if (is_truthy(at(fields(viability), "dead"))) {
+    if (viability.dead) {
         ++effects.viability_excluded;
         return viability;
     }
     auto shared = std::make_shared<const Program>(program);
     auto [proof, selection] =
         gate->check_program(shared, anchors->program_objective(program, f.guide_plan, f.anchors));
-    if (!is_null(selection)) {
+    if (selection) {
         std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
-        const Object& s = fields(selection);
-        WalkOff w;
-        w.offset = as_int(at(s, "offset"));
-        w.face = as_text(at(s, "face"));
-        for (const auto& row : items(at(s, "options"))) {
-            const Object& r = fields(row);
-            PositionConstraint option{as_text(at(r, "cmp")), as_text(at(r, "mode")), as_text(at(r, "name")),
-                                      num(at(r, "rhs"))};
-            option.t1 = as_int(at(r, "t1"));
-            w.options.push_back(std::move(option));
-        }
-        walk_offs.push_back(std::move(w));
+        walk_offs.push_back(std::move(*selection));
         program.walk_offs = std::move(walk_offs);
     }
-    return proof;
+    if (proof) return *proof;
+    return std::nullopt;
 }
 
 namespace {
 
-std::vector<MovementChoice> choices_of(const NodeSearch& search, const std::string& kind, const GenerationContext& context) {
+std::vector<MovementChoice> choices_of(const NodeSearch& search, MovementType kind, const GenerationContext& context) {
     return search.choices_fn ? search.choices_fn(kind, context) : generate_choices(kind, context);
 }
 
@@ -343,36 +323,34 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.program = program;
     context.state = boundary_state(*program);
     context.max_inputs = settings_max_inputs - program->profile.duration;
-    context.threshold = Num{0., false};
+    context.threshold = 0.;
     context.run_tick_choices = run_ticks;
     context.gate = search.gate;
     context.check_budget = budget;
     context.frame_id = f.frame_id;
-    context.decision_point = get_or_null(decision.annotations, "decisionPoint");
+    context.decision_point = decision.notes.decision_point;
     context.region_items = true;
     if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;
     context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_face, *program);
-    const Value* turnaround = get(decision.annotations, "decisionTurnaround");
-    if (!(turnaround && is_truthy(*turnaround))) {
+    if (!decision.notes.decision_turnaround.value_or(false)) {
         const std::int64_t k = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
-        const Array& points = items(at(fields(f.guide_plan), "points"));
+        const std::vector<GuidePoint>& points = f.guide_plan.points;
         if (k + 1 < static_cast<std::int64_t>(points.size())) {
-            const Array &a = items(points[k]), &b = items(points[k + 1]);
-            const double dx = num(b[0]).value - num(a[0]).value, dz = num(b[2]).value - num(a[2]).value;
+            const GuidePoint &a = points[static_cast<std::size_t>(k)], &b = points[static_cast<std::size_t>(k + 1)];
+            const double dx = b[0] - a[0], dz = b[2] - a[2];
             const double length = std::hypot(dx, dz);
             if (length > 1e-12) {
-                const Array& point = items(at(decision.annotations, "decisionPoint"));
-                context.forward = Forward{{num(point[0]).value, num(point[1]).value},
-                                          leg_class(dx / length, dz / length).allowed, num(f.turnaround_margin)};
+                const std::vector<double>& point = decision.notes.decision_point.value();
+                context.forward = Forward{{point.at(0), point.at(1)},
+                                          leg_class(dx / length, dz / length).allowed, f.turnaround_margin};
             }
         }
     }
     return context;
 }
 
-Value exclusion(const Program& program, const Value& proof, const char* scope) {
-    return object({{"id", text(digest(text(program_physics_key(program))))},
-                   {"ticks", integer_value(program.profile.duration)}, {"proof", proof}, {"scope", text(scope)}});
+FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::optional<ExclusionScope> scope) {
+    return {digest(text(program_physics_key(program))), program.profile.duration, scope, std::move(proof), {}};
 }
 
 struct Composed {  // a propose_choices proposal
@@ -385,37 +363,54 @@ Composed compose(const NodeSearch& search, const Program& parent, const Movement
     Composed out;
     out.full = append_choice(parent, choice, settings_max_inputs);
     if (!out.full) return out;
-    for (const char* field : {"decisionPoint", "decisionVelocity", "decisionPointSource", "decisionPointTick",
-                              "decisionTurnaround", "restoredRun"})
-        if (const Value* v = get(parent.annotations, field)) annotate(*out.full, field, *v);
-    const Value* turnaround = get(parent.annotations, "decisionTurnaround");
-    annotate(*out.full, "priorityTurnaround", turnaround ? *turnaround : boolean(false));
+    const SearchNotes& from = parent.notes;
+    SearchNotes& notes = out.full->notes;
+    if (from.decision_point) notes.decision_point = from.decision_point;
+    if (from.decision_velocity) notes.decision_velocity = from.decision_velocity;
+    if (from.decision_point_source) notes.decision_point_source = from.decision_point_source;
+    if (from.decision_point_tick) notes.decision_point_tick = from.decision_point_tick;
+    if (from.decision_turnaround) notes.decision_turnaround = from.decision_turnaround;
+    if (from.restored_run) notes.restored_run = from.restored_run;
+    notes.priority_turnaround = from.decision_turnaround.value_or(false);
     std::optional<LandingPrefix> best;  // the owned projection: the arrival with the least (duration, terminalSupport)
     for (const auto& name : supports)
         for (auto& prefix : landing_prefixes(*out.full, search.gate->geometry().face(name), true))
-            if (!best || std::make_pair(prefix.program.profile.duration, *prefix.program.terminal_support.value) <
-                             std::make_pair(best->program.profile.duration, *best->program.terminal_support.value))
+            if (!best || std::make_pair(prefix.program.profile.duration, *prefix.program.terminal_support) <
+                             std::make_pair(best->program.profile.duration, *best->program.terminal_support))
                 best = std::move(prefix);
     if (!best) {
         out.owned = out.full;
     } else if (best->reused) {
-        annotate(*out.full, "ownedEndpoint", integer_value(best->program.profile.duration));
+        out.full->notes.owned_endpoint = best->program.profile.duration;
         out.owned = out.full;
     } else {
-        annotate(best->program, "ownedEndpoint", integer_value(best->program.profile.duration));
+        best->program.notes.owned_endpoint = best->program.profile.duration;
         out.owned = std::move(best->program);
         out.projected = true;
     }
     return out;
 }
 
+enum class CheckedOutcome { screened, rejected, seen, accepted };
+
+ProposalOutcome proposal_outcome(CheckedOutcome outcome, bool held = false) {
+    switch (outcome) {
+    case CheckedOutcome::screened: return ProposalOutcome::screened;
+    case CheckedOutcome::rejected: return ProposalOutcome::rejected;
+    case CheckedOutcome::seen: return ProposalOutcome::seen;
+    case CheckedOutcome::accepted: return held ? ProposalOutcome::held : ProposalOutcome::queued;
+    }
+    return ProposalOutcome::queued;
+}
+
 struct Checked {  // check_child: both screens and acceptance, without frontier state
-    std::string outcome;  // screened | rejected | seen | accepted
-    Array exclusions;
+    CheckedOutcome outcome = CheckedOutcome::accepted;
+    std::vector<FrontierExclusion> exclusions;
     std::int64_t screened = 0, policy_rejections = 0;
     // For the search records: the screen's or eligibility's proof (an invalid proposal's reason), and the candidate id
-    // of a program the check reserved (it may be the projected arrival), else null.
-    Value proof, reserve;
+    // of a program the check reserved (it may be the projected arrival).
+    std::optional<ScreenProof> proof;
+    std::optional<std::string> reserve;
 };
 
 Checked check(const NodeSearch& search, Composed& proposal, const std::array<double, 4>& initial_bounds,
@@ -424,95 +419,99 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
     const std::size_t reserved = effects.minimum_run_exclusions.size();
     const auto note_reserve = [&] {
         if (effects.minimum_run_exclusions.size() > reserved)
-            out.reserve = at(fields(effects.minimum_run_exclusions.back()), "candidate");
+            out.reserve = effects.minimum_run_exclusions.back().candidate;
     };
     if (proposal.owned) {  // assess_proposal
-        const Value proof = search.screen(*proposal.owned, effects);
-        if (is_null(proof) && proposal.projected && !search.screen_fn) {
-            const Value full_proof = search.gate->check_program(std::make_shared<const Program>(*proposal.full), Value{nullptr}).first;
-            if (!is_null(full_proof)) out.exclusions.push_back(exclusion(*proposal.full, full_proof, "unused_extension"));
+        std::optional<ScreenProof> proof = search.screen(*proposal.owned, effects);
+        if (!proof && proposal.projected && !search.screen_fn) {
+            std::optional<ProgramProof> full_proof =
+                search.gate->check_program(std::make_shared<const Program>(*proposal.full), std::nullopt).first;
+            if (full_proof)
+                out.exclusions.push_back(
+                    exclusion(*proposal.full, std::move(*full_proof), ExclusionScope::unused_extension));
         }
-        if (!is_null(proof)) {
+        if (proof) {
             out.screened = 1;
-            out.exclusions.push_back(exclusion(*proposal.owned, proof, "owned_proposal"));
-            out.outcome = "screened";
-            out.proof = proof;
+            out.exclusions.push_back(exclusion(*proposal.owned, *proof, ExclusionScope::owned_proposal));
+            out.outcome = CheckedOutcome::screened;
+            out.proof = std::move(proof);
             note_reserve();
             return out;
         }
     }
     if (!proposal.owned || !entry_possible(proposal.owned->profile, initial_bounds)) {
-        out.outcome = "rejected";
-        out.proof = object({{"reason", text(proposal.owned ? "entry_impossible" : "no_program")}});
-    } else if (Value refused = search.ineligibility(*proposal.owned, effects); !is_null(refused)) {
+        out.outcome = CheckedOutcome::rejected;
+        ProgramProof proof;
+        proof.reason = proposal.owned ? ProofReason::entry_impossible : ProofReason::no_program;
+        out.proof = std::move(proof);
+    } else if (std::optional<ExclusionProof> refused = search.ineligibility(*proposal.owned, effects)) {
         out.policy_rejections = 1;
-        out.exclusions.push_back(object({{"id", text(digest(text(program_search_key(*proposal.owned))))},
-                                         {"ticks", integer_value(proposal.owned->profile.duration)},
-                                         {"proof", object({{"reason", text("search_policy")}})}}));
-        out.outcome = "rejected";
-        out.proof = std::move(refused);
+        ProgramProof refused_proof;
+        refused_proof.reason = ProofReason::search_policy;
+        out.exclusions.push_back({digest(text(program_search_key(*proposal.owned))), proposal.owned->profile.duration,
+                                  std::nullopt, std::move(refused_proof), {}});
+        out.outcome = CheckedOutcome::rejected;
+        out.proof = std::move(*refused);
     } else {
         const std::string key = program_search_key(*proposal.owned);
-        out.outcome = seen.count(key) || (queued && queued->count(key)) ? "seen" : "accepted";
+        out.outcome = seen.count(key) || (queued && queued->count(key)) ? CheckedOutcome::seen
+                                                                        : CheckedOutcome::accepted;
     }
     note_reserve();
     return out;
 }
 
 // A checked proposal's fate at generation; an accepted one's is refined by where it goes (queued, held, a run base).
-std::string checked_fate(const Checked& checked) {
-    if (checked.outcome == "rejected") return checked.policy_rejections ? "policy_rejected" : "invalid";
-    if (checked.outcome == "seen") return "duplicate";
-    return checked.outcome;
+SearchEventKind checked_fate(const Checked& checked) {
+    if (checked.outcome == CheckedOutcome::rejected)
+        return checked.policy_rejections ? SearchEventKind::policy_rejected : SearchEventKind::invalid;
+    if (checked.outcome == CheckedOutcome::seen) return SearchEventKind::duplicate;
+    return checked.outcome == CheckedOutcome::screened ? SearchEventKind::screened : SearchEventKind::accepted;
 }
 
 // Whether the choice is a held side variant (queue_child holds it behind the forward sides).
 bool held_side(const MovementChoice& choice) {
-    return choice.side_variant && !is_truthy(at(fields(*choice.side_variant), "forward"));
+    return choice.side_variant && !choice.side_variant->forward;
 }
 
 // The search-records candidate event of a checked proposal: `program` is the checked program (the linked child once
 // accepted), `parent` the program the move is composed onto (a minimum-run base for those moves).
-Value candidate_event(const NodeSearch& search, const Program& parent, const MovementChoice& choice,
-                      const Composed& proposal, const Program* program, const Checked& checked, const std::string& source,
-                      Object rule, const std::string& fate) {
-    Array cases;
-    for (const CaseEvent& e : choice.profile.case_events) cases.push_back(text(e.movement_case));
+CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, const MovementChoice& choice,
+                      const Composed& proposal, const Program* program, const Checked& checked,
+                      CandidateRule rule, SearchEventKind fate) {
+    CandidateEvent event;
+    for (const CaseEvent& e : choice.profile.case_events) event.movement.cases.push_back(e.movement_case);
     std::size_t run = 0;
     while (run < choice.profile.jump.size() && !choice.profile.jump[run]) ++run;
-    const auto face = [](const Nullable<std::string>& support) { return support.value ? text(*support.value) : Value{nullptr}; };
-    const Value& parent_node = get_or_null(parent.annotations, "decisionNode");
-    Object event{{"event", text("candidate")},
-                 {"frame", search.frame.frame_id},
-                 {"candidate", program ? text(search.candidate_key(*program)) : Value{nullptr}},
-                 {"physicsId", program ? text(digest(text(program_physics_key(*program)))) : Value{nullptr}},
-                 {"parentNode", is_null(parent_node) ? text(kFrameStart) : parent_node},
-                 {"parentTicks", integer_value(parent.profile.duration)},
-                 {"node", program ? get_or_null(program->annotations, "decisionNode") : Value{nullptr}},
-                 {"source", text(source)},
-                 {"rule", object(std::move(rule))},
-                 {"movement", object({{"type", text(choice.unit.type)},
-                                      {"cases", array(std::move(cases))},
-                                      {"ticks", integer_value(choice.profile.duration)},
-                                      {"runTicks", integer_value(static_cast<std::int64_t>(run))},
-                                      {"jump", boolean(run < choice.profile.jump.size())},
-                                      {"support", face(parent.terminal_support)},
-                                      {"target", program ? face(program->terminal_support) : Value{nullptr}},
-                                      {"side", choice.side_variant ? at(fields(*choice.side_variant), "side") : Value{nullptr}}})},
-                 {"fate", text(fate)},
-                 {"moveKey", program ? text(move_key(parent, *program)) : Value{nullptr}}};
-    if (!is_null(checked.proof)) put(event, "proof", checked.proof);
-    if (!is_null(checked.reserve)) put(event, "reserve", checked.reserve);
-    for (const Value& e : checked.exclusions)
-        if (json_equal(get_or_null(fields(e), "scope"), text("unused_extension"))) put(event, "unusedExtensionProof", at(fields(e), "proof"));
-    if (proposal.projected && proposal.full) put(event, "fullMoveKey", text(move_key(parent, *proposal.full)));
-    return object(std::move(event));
+    const auto node = [](const Program& p) {
+        return p.notes.decision_node.value_or(std::optional<std::string>{});
+    };
+    event.frame = search.frame.frame_id;
+    event.parent_node = node(parent).value_or(kFrameStart);
+    event.parent_ticks = parent.profile.duration;
+    event.rule = std::move(rule);
+    event.movement.type = choice.unit.type;
+    event.movement.ticks = choice.profile.duration;
+    event.movement.run_ticks = static_cast<std::int64_t>(run);
+    event.movement.jump = run < choice.profile.jump.size();
+    event.movement.support = parent.terminal_support;
+    if (choice.side_variant) event.movement.side = choice.side_variant->side;
+    if (program) {
+        event.candidate = candidate_key(*program);
+        event.physics_id = digest(text(program_physics_key(*program)));
+        event.node = node(*program);
+        event.movement.target = program->terminal_support;
+        event.move_key = move_key(parent, *program);
+    }
+    event.fate = fate;
+    event.proof = checked.proof;
+    event.reserve = checked.reserve;
+    for (const FrontierExclusion& e : checked.exclusions)
+        if (e.scope == ExclusionScope::unused_extension) event.unused_extension_proof = e.proof;
+    if (proposal.projected && proposal.full) event.full_move_key = move_key(parent, *proposal.full);
+    return event;
 }
 
-std::optional<std::string> terminal_face(const NodeSearch& search, const Program& p) {
-    if (!p.terminal_support.value) return std::nullopt;
-    return *p.terminal_support.value;
-}
 
 // The merged top faces a grounded program stands on at its feet.
 std::vector<Face> program_faces(const NodeSearch& search, const Program& program) {
@@ -520,23 +519,20 @@ std::vector<Face> program_faces(const NodeSearch& search, const Program& program
     const auto found = search.anchors->launch(program);
     if (!found) return out;
     for (const auto& o : search.gate->top_faces())
-        if (num(o.plane).value == program.profile.position.back().value && o.name == found->second)
-            out.push_back(o);
+        if (o.plane == program.profile.position.back() && o.name == found->second) out.push_back(o);
     return out;
 }
 
 std::optional<Face> launch_face(const NodeSearch& search, const Program& decision) {
-    const Array& point = items(at(decision.annotations, "decisionPoint"));
-    const double x = num(point[0]).value, z = num(point[1]).value;
+    const std::vector<double>& point = decision.notes.decision_point.value();
+    const double x = point.at(0), z = point.at(1);
     std::optional<Face> best;
     double best_key = INFINITY;
     for (auto& o : program_faces(search, decision)) {
         double key = INFINITY;
-        for (const auto& rv : o.regions) {
-            const Array& r = items(rv);
-            key = std::min(key, std::hypot(std::max({num(r[0]).value - x, 0., x - num(r[2]).value}),
-                                             std::max({num(r[1]).value - z, 0., z - num(r[3]).value})));
-        }
+        for (const Region& r : o.regions)
+            key = std::min(key, std::hypot(std::max({r[0] - x, 0., x - r[2]}),
+                                             std::max({r[1] - z, 0., z - r[3]})));
         if (!best || key < best_key) {
             best = o;
             best_key = key;
@@ -545,15 +541,15 @@ std::optional<Face> launch_face(const NodeSearch& search, const Program& decisio
     return best;
 }
 
-// landings_of(child, decision): {face: program} of an accepted child's earliest landing on each face, in order found.
-// A grounded child's is its own; an airborne one's are its own proposals' (screened, effects into `effects`).
+// Earliest landing on each face, in order found: grounded uses the child, airborne screens its proposals into
+// `effects`.
 std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
     const NodeSearch& search, const Program& child, const Program& decision, const std::vector<std::string>& supports,
     std::int64_t settings_max_inputs, const std::array<double, 4>& initial_bounds, const std::set<std::string>& seen,
     const std::set<std::string>* queued, NodeEffects& effects, const std::function<void()>& budget) {
     std::vector<std::pair<std::optional<std::string>, Program>> landings;
     if (child.profile.grounded.back()) {
-        landings.emplace_back(terminal_face(search, child), child);
+        landings.emplace_back(child.terminal_support, child);
         return landings;
     }
     auto shared = std::make_shared<const Program>(child);
@@ -568,11 +564,12 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
         return a.owned->profile.duration < b.owned->profile.duration;
     });
     for (auto& c : proposed) {
-        const auto face = terminal_face(search, *c.owned);
+        const auto face = c.owned->terminal_support;
         if (std::any_of(landings.begin(), landings.end(), [&](const auto& l) { return l.first == face; })) continue;
         const Checked landing = check(search, c, initial_bounds, seen, queued, effects);
-        if ((landing.outcome == "accepted" || landing.outcome == "seen") && c.owned->profile.grounded.back()) {
-            const auto landed_face = terminal_face(search, *c.owned);
+        if ((landing.outcome == CheckedOutcome::accepted || landing.outcome == CheckedOutcome::seen) &&
+            c.owned->profile.grounded.back()) {
+            const auto landed_face = c.owned->terminal_support;
             if (std::none_of(landings.begin(), landings.end(), [&](const auto& l) { return l.first == landed_face; }))
                 landings.emplace_back(landed_face, std::move(*c.owned));
         }
@@ -582,25 +579,21 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
 
 // Links the child to its decision: its decision fields (set only when absent).
 void link(const NodeSearch& search, const Program& parent, bool meaningful, Program& child, bool complete) {
-    auto inherited = [&](const char* key) {
-        const Value* v = get(parent.annotations, key);
-        return v ? as_int(*v) : 0;
-    };
-    if (!get(child.annotations, "decisionDepth"))
-        annotate(child, "decisionDepth", integer_value(inherited("decisionDepth") + (meaningful ? 1 : 0)));
-    if (!get(child.annotations, "lastSolvedDepth"))
-        annotate(child, "lastSolvedDepth", integer_value(inherited("lastSolvedDepth")));
-    if (!get(child.annotations, "decisionParent"))
-        annotate(child, "decisionParent", get_or_null(parent.annotations, meaningful ? "decisionNode" : "decisionParent"));
-    if (!get(child.annotations, "decisionNode"))
-        annotate(child, "decisionNode", meaningful ? text(node_identity(child, search.frame.policy_context))
-                                                   : get_or_null(parent.annotations, "decisionNode"));
-    if (meaningful && !complete) annotate(child, "needsNodeSolve", boolean(true));
+    const SearchNotes& from = parent.notes;
+    SearchNotes& notes = child.notes;
+    // A parent note not yet set counts as none.
+    if (!notes.decision_depth) notes.decision_depth = from.decision_depth.value_or(0) + (meaningful ? 1 : 0);
+    if (!notes.last_solved_depth) notes.last_solved_depth = from.last_solved_depth.value_or(0);
+    if (!notes.decision_parent) notes.decision_parent = present(meaningful ? from.decision_node : from.decision_parent);
+    if (!notes.decision_node)
+        notes.decision_node = meaningful ? std::optional<std::string>{node_identity(child, search.frame.policy_context)}
+                                         : present(from.decision_node);
+    if (meaningful && !complete) notes.needs_node_solve = true;
 }
 
 }  // namespace
 
-Expansion expand_type(const NodeSearch& search, const Program& parent_program, const std::string& kind, std::int64_t cursor,
+Expansion expand_type(const NodeSearch& search, const Program& parent_program, MovementType kind, std::int64_t cursor,
                       const std::array<double, 4>& initial_bounds,
                       std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
                       std::set<std::string> seen, const std::function<void()>& budget) {
@@ -614,12 +607,10 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
     };
     const std::string next_owner = ordinary ? search.anchors->next_anchor(*parent, f.anchors, f.task_face) : std::string();
     auto target_keys = [&](const Program& child) {
-        Array keys;
-        for (const auto& [kind_name, name] : search.anchors->advantageous_targets(*parent, child, next_owner))
-            keys.push_back(text(dumps(array({text(kind_name), name ? text(*name) : Value{nullptr}}), false, false)));
-        return keys;
+        const std::set<EntryKey> keys = search.anchors->advantageous_targets(*parent, child, next_owner);
+        return std::vector<EntryKey>(keys.begin(), keys.end());
     };
-    const std::optional<std::string> own_face = terminal_face(search, *parent);
+    const std::optional<std::string> own_face = parent->terminal_support;
     Expansion expansion;
     std::vector<ProposalRecord>& records = expansion.records;
     auto emits = [&](std::int64_t ordinal) { return ready && (ordinal + 1) % choices_per_type == 0; };
@@ -630,17 +621,17 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
         record.ordinal = static_cast<std::int64_t>(ordinal);
         Composed proposal = compose(search, *parent, choices[ordinal], supports, settings_max_inputs);
         const Checked checked = check(search, proposal, initial_bounds, seen, nullptr, record.effects);
-        record.exclusions = array(checked.exclusions);
+        record.exclusions = checked.exclusions;
         record.screened = checked.screened;
         record.policy_rejections = checked.policy_rejections;
-        record.outcome = checked.outcome;
-        if (checked.outcome == "accepted") {
+        record.outcome = proposal_outcome(checked.outcome);
+        if (checked.outcome == CheckedOutcome::accepted) {
             Program child = std::move(*proposal.owned);
             // Found before any frontier state changes (landings_of and the same-face fit).
-            Array landed;
-            Value fit{nullptr};
+            std::vector<std::pair<std::optional<std::string>, std::int64_t>> landed;  // face, ticks after the decision
+            std::optional<SameFaceFit> fit;
             const bool grounded = child.profile.grounded.back();
-            Array targets;
+            std::vector<EntryKey> targets;
             bool lands = false;
             if (ordinary) {
                 targets = target_keys(child);
@@ -651,7 +642,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
                 const auto landings = landings_of(search, child, *parent, supports, settings_max_inputs, initial_bounds,
                                                   seen, nullptr, record.effects, budget);
                 for (const auto& [face, landing] : landings)
-                    landed.push_back(array({face ? text(*face) : Value{nullptr}, integer_value(landing.profile.duration - start)}));
+                    landed.emplace_back(face, landing.profile.duration - start);
                 // A jump landing back on its launch face waits unless it naturally fits there (O11).
                 const auto launch = landings.empty() || !child.profile.jump.at(start) ? std::nullopt : launch_face(search, *parent);
                 bool back = launch.has_value();
@@ -667,27 +658,28 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
                     const Program& landing = landings[first].second;
                     // the same-face fit: null without a guide leg or a physics model.
                     const std::int64_t k = std::min(search.anchors->audit(*parent, f.anchors).reached, f.group_end);
-                    const Array& points = items(at(fields(f.guide_plan), "points"));
+                    const std::vector<GuidePoint>& points = f.guide_plan.points;
                     std::optional<std::array<double, 2>> leg;
                     if (k + 1 < static_cast<std::int64_t>(points.size())) {
-                        const Array &a = items(points[k]), &b = items(points[k + 1]);
-                        const double dx = num(b[0]).value - num(a[0]).value, dz = num(b[2]).value - num(a[2]).value;
+                        const GuidePoint &a = points[static_cast<std::size_t>(k)];
+                        const GuidePoint &b = points[static_cast<std::size_t>(k + 1)];
+                        const double dx = b[0] - a[0], dz = b[2] - a[2];
                         const double length = std::hypot(dx, dz);
                         if (length > 1e-12) leg = std::array<double, 2>{dx / length, dz / length};
                     }
                     auto analysis = search.gate->analysis(std::make_shared<const Program>(landing));
                     if (leg && analysis) {
-                        const Object& model = fields(analysis->model);
-                        const Array &magnitude = items(at(model, "magnitude")), &friction = items(at(model, "friction"));
+                        const std::vector<double> &magnitude = analysis->model.magnitude,
+                                               &friction = analysis->model.friction;
                         const std::size_t begin = std::min<std::size_t>(start, magnitude.size());
                         const std::size_t end = std::max(begin, std::min<std::size_t>(landing.profile.duration, magnitude.size()));
-                        Object fitted = fields(same_face_fit(items(at(parent->annotations, "decisionPoint")),
-                                                             items(at(parent->annotations, "decisionVelocity")), *leg,
-                                                             launch->regions, Array(magnitude.begin() + begin, magnitude.begin() + end),
-                                                             Array(friction.begin() + begin, friction.begin() + end)));
-                        fitted.emplace_back("face", text(launch->name));
-                        fitted.emplace_back("total", integer_value(landings[first].second.profile.duration - start));
-                        fit = object(std::move(fitted));
+                        SameFaceFit fitted = same_face_fit(
+                            parent->notes.decision_point.value(), parent->notes.decision_velocity.value(), *leg,
+                            launch->regions, std::vector<double>(magnitude.begin() + begin, magnitude.begin() + end),
+                            std::vector<double>(friction.begin() + begin, friction.begin() + end));
+                        fitted.face = launch->name;
+                        fitted.total = landings[first].second.profile.duration - start;
+                        fit = std::move(fitted);
                     }
                 }
             }
@@ -695,34 +687,32 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
             record.side_variant = choices[ordinal].side_variant;
             link(search, *parent, record.meaningful, child, complete(child));
             seen.insert(program_search_key(child));
-            const bool held = !is_null(fit) && !is_truthy(at(fields(fit), "fits"));
-            record.outcome = held ? "held" : "queued";
+            const bool held = fit && !fit->fits;
+            record.outcome = proposal_outcome(checked.outcome, held);
             if (!held) ready = ready || complete(child);
             if (ordinary) {
-                Array landings_extend;  // the expansion's landings on other faces than the decision's
-                if (lands)
-                    for (const auto& l : landed) {
-                        const Value& owner = items(l)[0];
-                        if (!is_null(owner) && !(own_face && as_text(owner) == *own_face))
-                            landings_extend.push_back(object({{"ticks", items(l)[1]}, {"owner", owner}}));
-                    }
-                Value smallest{nullptr};
+                ProposalRecord::Ordinary found{std::move(targets), {}, {}, std::move(fit)};
+                if (lands)  // the expansion's landings on other faces than the decision's
+                    for (const auto& [owner, ticks] : landed)
+                        if (owner && !(own_face && *owner == *own_face))
+                            found.landings.push_back({ticks, *owner, std::nullopt});
                 for (const auto& l : landed)
-                    if (is_null(smallest) || as_int(items(l)[1]) < as_int(smallest)) smallest = items(l)[1];
-                record.ordinary = object({{"targets", array(std::move(targets))}, {"landed", smallest},
-                                          {"landings", array(std::move(landings_extend))}, {"fit", fit}});
+                    if (!found.landed || l.second < *found.landed) found.landed = l.second;
+                record.ordinary = std::move(found);
             }
             record.child = std::move(child);
         }
         if (search.records) {
-            std::string fate = checked_fate(checked);
-            if (record.outcome == "held") fate = "held_same_face";
-            if (record.outcome == "queued") fate = held_side(choices[ordinal]) ? "held_side" : "queued";
+            SearchEventKind fate = checked_fate(checked);
+            if (record.outcome == ProposalOutcome::held) fate = SearchEventKind::held_same_face;
+            if (record.outcome == ProposalOutcome::queued)
+                fate = held_side(choices[ordinal]) ? SearchEventKind::held_side : SearchEventKind::queued;
             const Program* program = record.child ? &*record.child : proposal.owned ? &*proposal.owned : nullptr;
-            record.candidate = candidate_event(search, *parent, choices[ordinal], proposal, program, checked, "expansion",
-                                               {{"type", text(kind)}, {"ordinal", integer_value(record.ordinal)}}, fate);
-            if (record.outcome == "held")
-                record.candidate = object(with(fields(record.candidate), "fit", at(fields(record.ordinary), "fit")));
+            record.candidate =
+                candidate_event(search, *parent, choices[ordinal], proposal, program, checked,
+                                ExpansionRule{kind, record.ordinal}, fate);
+            if (record.outcome == ProposalOutcome::held)
+                record.candidate->fit = record.ordinary->fit;
         }
         records.push_back(std::move(record));
         if (emits(records.back().ordinal)) return expansion;
@@ -731,18 +721,18 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, c
     return expansion;
 }
 
-Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors, const std::optional<std::string>& launch,
-                              const Num& top, const std::string& next_owner, const std::vector<std::string>& types,
-                              const Num& threshold) {
-    const Object& scene = fields(gate.scene());
-    auto enabled = [&](const char* type) { return std::find(types.begin(), types.end(), type) != types.end(); };
-    std::map<std::string, Num> tops;  // every top face's plane
-    for (const Face& f : gate.geometry().faces(1, 1)) tops.emplace(f.name, num(f.plane));
-    const Value* hits = get(scene, "ceilingHits");
-    const std::vector<Face> undersides = enabled("ceiling") && !(hits && !is_truthy(*hits))
-                                                   ? gate.geometry().contact_faces(1, -1)
-                                                   : std::vector<Face>{};
-    auto rest = [](const Num& y) { return ScalarState{true, y, false, Num{-kGravity * kYDrag, false}}; };
+std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate,
+                                                       const std::optional<std::string>& launch, double top,
+                                                       const std::string& next_owner,
+                                                       const std::vector<MovementType>& types, double threshold) {
+    const Scene& scene = gate.scene();
+    auto enabled = [&](MovementType type) { return std::find(types.begin(), types.end(), type) != types.end(); };
+    std::map<std::string, double> tops;  // every top face's plane
+    for (const Face& face : gate.geometry().faces(1, 1)) tops.emplace(face.name, face.plane);
+    const std::vector<Face> undersides = enabled(MovementType::ceiling) && scene.ceiling_hits.value_or(true)
+                                             ? gate.geometry().contact_faces(1, -1)
+                                             : std::vector<Face>{};
+    auto rest = [](double y) { return ScalarState{true, y, false, -kGravity * kYDrag}; };
     auto landing = [](const Trace& trace, const std::vector<double>& heights) {
         std::optional<std::int64_t> best;
         for (double u : heights)
@@ -752,69 +742,79 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
     auto heights_of = [&](const std::set<std::string>& names, const std::function<bool(const std::string&)>& keep) {
         std::vector<double> out;
         for (const auto& n : names)
-            if (keep(n)) out.push_back(tops.at(n).value);
+            if (keep(n)) out.push_back(tops.at(n));
         return out;
     };
-    // jumps(launch, top): (kind, name) -> A, in first-added order
-    std::vector<std::pair<std::pair<std::string, Value>, std::int64_t>> found;
-    auto add_jump = [&](std::string kind, Value name, std::optional<std::int64_t> airtime) {
+    // Jump key -> airtime A, in first-added order.
+    std::vector<std::pair<EntryKey, std::int64_t>> found;
+    auto add_jump = [&](EntryKind kind, std::string name, std::optional<std::int64_t> airtime) {
         if (!airtime) return;
-        for (auto& [key, a] : found)
-            if (key.first == kind && json_equal(key.second, name)) {
+        const EntryKey key{kind, std::move(name)};
+        for (auto& [seen, a] : found)
+            if (seen == key) {
                 if (*airtime < a) a = *airtime;
                 return;
             }
-        found.push_back({{std::move(kind), std::move(name)}, *airtime});
+        found.push_back({key, *airtime});
     };
     const FaceTable& kinds = gate.reachable_faces(launch);
     const std::vector<double> landing_tops = heights_of(kinds.landing, [](const std::string&) { return true; });
     const Trace trace = replay(rest(top), 200, true, {}, {}, threshold);
-    if (enabled("normal"))
-        add_jump("anchor", text(next_owner),
+    // Ticks a jump with `contact` at input 0 takes to land on height u.
+    auto case_airtime = [&](VerticalContact contact, double u) -> std::optional<std::int64_t> {
+        contact.state = 1;
+        contact.direction = -1;
+        contact.plane = top;
+        std::vector<std::optional<double>> jump(200);
+        jump[0] = kJumpVelocity;
+        TraceOptions options;
+        options.target_top = u;
+        options.min_landing_state = 2;
+        options.stop_on_landing = true;
+        const Trace t = trace_ladder_schedule(rest(top), std::vector<bool>(201, false), std::vector<bool>(200, false),
+                                              std::vector<bool>(200, false), jump, {contact}, threshold, options);
+        if (t.status == TraceStatus::invalid || !t.on_ground.back() ||
+            std::fabs(t.position.back() - u) > 1e-8)
+            return std::nullopt;
+        return t.ticks;
+    };
+    if (enabled(MovementType::normal))
+        add_jump(EntryKind::anchor, next_owner,
                  landing(trace, heights_of(kinds.landing, [&](const std::string& b) { return b == next_owner; })));
     for (const auto& option : undersides) {
         if (!kinds.ceiling.count(option.name)) continue;
         const std::string& names = option.name;
-        const double plane = num(option.plane).value;
+        const double plane = option.plane;
         std::optional<std::int64_t> hit;
         for (std::size_t h = 0; h < trace.movement.size(); ++h)
-            if (trace.movement[h].value > 0 && trace.position[h].value <= plane && plane < trace.position[h + 1].value) {
+            if (trace.movement[h] > 0 && trace.position[h] <= plane && plane < trace.position[h + 1]) {
                 hit = static_cast<std::int64_t>(h);
                 break;
             }
         if (hit) {
             VerticalContact contact;
             contact.state = *hit + 1;
-            contact.plane = num(option.plane);
+            contact.plane = option.plane;
             contact.direction = 1;
-            add_jump("ceiling", text(names), landing(replay(rest(top), 200, true, {contact}, {}, threshold), landing_tops));
+            add_jump(EntryKind::ceiling, names,
+                     landing(replay(rest(top), 200, true, {contact}, {}, threshold), landing_tops));
         }
-        const Num clearance = sub(num(option.plane), top);
-        if (0 <= clearance.value && clearance.value < f32(.42)) {
-            // case_profile(top, u, grind at input 0): the duration of a grind landing on each top
+        const double clearance = option.plane - top;
+        if (0 <= clearance && clearance < f32(.42)) {
+            // Duration of a grind landing on each top at input 0.
             std::optional<std::int64_t> best;
             for (const auto& [name, u] : tops) {
                 if (!kinds.landing.count(name)) continue;
-                Array jump(200, Value{nullptr});
-                jump[0] = real(kJumpVelocity);
-                const Value contact = object({{"case", text("grind")}, {"plane", value(top)}, {"clearance", value(clearance)},
-                                              {"state", integer_value(1)}, {"direction", integer_value(-1)}});
-                const Value t = trace_ladder_schedule(
-                    object({{"position", value(top)}, {"velocity", real(-kGravity * kYDrag)}, {"onGround", boolean(true)}}),
-                    array(Array(201, boolean(false))), array(Array(200, boolean(false))), array(Array(200, boolean(false))),
-                    array(std::move(jump)), value(u), integer_value(2), array({contact}), Value{nullptr}, true, value(threshold));
-                const Object& tr = fields(t);
-                if (as_text(at(tr, "status")) == "invalid" || !is_truthy(items(at(tr, "onGround")).back()) ||
-                    std::fabs(num(items(at(tr, "position")).back()).value - u.value) > 1e-8)
-                    continue;
-                const std::int64_t duration = as_int(at(tr, "ticks"));
-                if (!best || duration < *best) best = duration;
+                VerticalContact grind;
+                grind.movement_case = MovementCase::grind;
+                grind.clearance = clearance;
+                const std::optional<std::int64_t> duration = case_airtime(grind, u);
+                if (duration && (!best || *duration < *best)) best = duration;
             }
-            add_jump("grind", text(names), best);
+            add_jump(EntryKind::grind, names, best);
         }
     }
-    // corner_airtime(name, t): the fastest corner jump cancel past a convex corner of top face `name` onto a ledge at
-    // or below the feet: case_profile(top, ledge, the cancel at input 0)'s duration.
+    // Fastest corner jump cancel past a convex corner of top face `name` onto a ledge at or below the feet.
     auto corner_airtime = [&](const std::string& name) {
         GenerationContext context;
         context.gate = &gate;
@@ -822,65 +822,56 @@ Array advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
         const Face& face = gate.geometry().face(name);
         for (std::int64_t xdir : {-1, 1})
             for (std::int64_t zdir : {-1, 1})
-                for (const Corner& corner : convex_corners(context, face, xdir, zdir, top.value))
-                    for (double u : corner_ledges(context, corner, xdir, top.value)) {
-                        Array jump(200, Value{nullptr});
-                        jump[0] = real(kJumpVelocity);
-                        const Value contact = object({{"case", text("corner_jump_cancel")}, {"plane", value(top)},
-                                                      {"higherHeight", face.plane}, {"state", integer_value(1)},
-                                                      {"direction", integer_value(-1)}});
-                        const Value t = trace_ladder_schedule(
-                            object({{"position", value(top)}, {"velocity", real(-kGravity * kYDrag)}, {"onGround", boolean(true)}}),
-                            array(Array(201, boolean(false))), array(Array(200, boolean(false))),
-                            array(Array(200, boolean(false))), array(std::move(jump)), real(u), integer_value(2),
-                            array({contact}), Value{nullptr}, true, value(threshold));
-                        const Object& tr = fields(t);
-                        if (as_text(at(tr, "status")) == "invalid" || !is_truthy(items(at(tr, "onGround")).back()) ||
-                            std::fabs(num(items(at(tr, "position")).back()).value - u) > 1e-8)
-                            continue;
-                        const std::int64_t duration = as_int(at(tr, "ticks"));
-                        if (!best || duration < *best) best = duration;
+                for (const Corner& corner : convex_corners(context, face, xdir, zdir, top))
+                    for (double u : corner_ledges(context, corner, xdir, top)) {
+                        VerticalContact cancel;
+                        cancel.movement_case = MovementCase::corner_jump_cancel;
+                        cancel.higher_height = face.plane;
+                        const std::optional<std::int64_t> duration = case_airtime(cancel, u);
+                        if (duration && (!best || *duration < *best)) best = duration;
                     }
         return best;
     };
-    if (enabled("stepping"))
+    if (enabled(MovementType::stepping))
         for (const auto& b : kinds.stepping)
-            if (f32(.42) < tops.at(b).value - top.value && tops.at(b).value - top.value <= f32(.6)) {
-                add_jump("slab_boost", text(b), 2);
-                add_jump("corner_jump_cancel", text(b), corner_airtime(b));
+            if (f32(.42) < tops.at(b) - top && tops.at(b) - top <= f32(.6)) {
+                add_jump(EntryKind::slab_boost, b, 2);
+                add_jump(EntryKind::corner_jump_cancel, b, corner_airtime(b));
             }
-    std::map<std::string, Object> entries;  // sorted by key
-    auto add = [&](const Value& key_list, std::int64_t airtime, Value via, Object bound) {
-        const std::string key = dumps(key_list, false, false);
+    std::map<EntryKey, AdvantageousEntry> entries;  // sorted by key
+    auto add = [&](const EntryKey& key, std::int64_t airtime, std::optional<std::string> via,
+                   std::optional<std::int64_t> limit) {
         auto it = entries.find(key);
-        if (it != entries.end() && airtime >= as_int(at(it->second, "A"))) return;
-        Object entry{{"key", text(key)}, {"A", integer_value(airtime)}, {"via", std::move(via)}};
-        for (auto& f : bound) entry.push_back(std::move(f));
-        entries[key] = std::move(entry);
+        if (it != entries.end() && airtime >= it->second.airtime) return;
+        entries[key] = AdvantageousEntry{key, airtime, std::move(via), limit};
     };
-    for (const auto& [key, airtime] : found) add(array({text(key.first), key.second}), airtime, Value{nullptr}, {});
+    for (const auto& [key, airtime] : found) add(key, airtime, {}, std::nullopt);
     const Trace fall = replay(rest(top), 200, false, {}, {}, threshold);
     std::set<std::string> candidates(kinds.landing.begin(), kinds.landing.end());
     candidates.insert(kinds.stepping.begin(), kinds.stepping.end());
     for (const auto& name : candidates) {
-        const double u = tops.at(name).value;
+        const double u = tops.at(name);
         if (launch && name == *launch) continue;
-        if (enabled("normal") && kinds.landing.count(name) && (u < top.value || (u == top.value && name == next_owner))) {
+        if (enabled(MovementType::normal) && kinds.landing.count(name) &&
+            (u < top || (u == top && name == next_owner))) {
             const auto t = first_descent(fall, u);
             const auto limit = landing(trace, heights_of(kinds.landing, [&](const std::string& c) { return c == name; }));
             if (!t || !limit) continue;
-            add(array({text("landing"), text(name)}), *t, text(name), {{"limit", integer_value(*limit)}});
-        } else if (enabled("stepping") && kinds.stepping.count(name) && 0 < u - top.value && u - top.value <= f32(.6)) {
-            add(array({text("step"), text(name)}), 0, text(name), {});
+            add(EntryKey{EntryKind::landing, name}, *t, {name}, *limit);
+        } else if (enabled(MovementType::stepping) && kinds.stepping.count(name) &&
+                   0 < u - top && u - top <= f32(.6)) {
+            add(EntryKey{EntryKind::step, name}, 0, {name}, std::nullopt);
         }
     }
-    Array out;
-    for (auto& [_, entry] : entries) out.push_back(object(std::move(entry)));
+    std::vector<AdvantageousEntry> out;
+    for (auto& [_, entry] : entries) out.push_back(std::move(entry));
     return out;
 }
 
-MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const Value& reached_value,
-                         const Value& landings_value, const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
+MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
+                         const std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>>& reached_runs,
+                         const std::optional<std::vector<ExpansionLanding>>& expansion_landings,
+                         const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
                          const std::set<std::string>& seen, const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
     const std::int64_t max_runs = max_advantageous_run_ticks();
@@ -889,19 +880,16 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
     };
     MinimumRuns out;
-    const Value* search_fields = get(program.annotations, "minimumRunSearch");
-    const bool held = search_fields && !is_null(*search_fields);
-    const Value node = held ? at(fields(*search_fields), "node") : get_or_null(program.annotations, "decisionNode");
+    const std::optional<MinimumRunSearch>& held = program.notes.minimum_run_search;
+    const std::optional<std::string> node = held ? held->node : present(program.notes.decision_node);
     const std::string upcoming = search.anchors->next_anchor(program, f.anchors, f.task_face);
-    const std::optional<std::string> here = terminal_face(search, program);
-    auto lands = [&](const Program& child) { return child.profile.grounded.back() ? terminal_face(search, child) : std::nullopt; };
-    auto text_or_null = [](const std::optional<std::string>& v) { return v ? text(*v) : Value{nullptr}; };
+    const std::optional<std::string> here = program.terminal_support;
+    auto lands = [&](const Program& child) {
+        return child.profile.grounded.back() ? child.terminal_support : std::nullopt;
+    };
     auto target_keys = [&](const Program& base, const Program& child) {
         const std::string next = search.anchors->next_anchor(base, f.anchors, f.task_face);
-        std::set<std::string> keys;
-        for (const auto& [kind, name] : search.anchors->advantageous_targets(base, child, next))
-            keys.insert(dumps(array({text(kind), text_or_null(name)}), false, false));
-        return keys;
+        return search.anchors->advantageous_targets(base, child, next);
     };
     auto lands_later = [&](const Program& base, const Program& child) {
         return !child.profile.grounded.back() && !target_keys(base, child).empty();
@@ -913,8 +901,8 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
         MovementChoice choice;
         Composed proposal;
         bool checked = false, has_child = false;
-        std::string reason;  // "": no reason
-        std::optional<std::set<std::string>> keys;
+        CheckedOutcome outcome = CheckedOutcome::accepted;  // once checked
+        std::optional<std::set<EntryKey>> keys;
         std::optional<std::size_t> candidate;  // its event in out.candidates
     };
     std::vector<std::vector<std::shared_ptr<const Program>>> bases{{std::make_shared<const Program>(program)}};
@@ -922,35 +910,36 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
 
     // `role` and `level` (the run-tick bases below the item) describe the check for the search records: `base` for a
     // run-tick base, `move` for an entry's move, `scan` for a scanned landing.
-    auto check_item = [&](Item& item, const char* role, std::size_t level, Value entry = Value{nullptr}) -> Item& {  // check(item)
+    auto check_item = [&](Item& item, MinimumRunRole role, std::size_t level,
+                          const AdvantageousEntry* entry = nullptr) -> Item& {
         if (!item.checked) {
             const Checked c = check(search, item.proposal, initial_bounds, seen, &queued_ids, out.effects);
-            out.exclusions.push_back(object({{"exclusions", array(c.exclusions)}, {"screened", integer_value(c.screened)},
-                                             {"policyRejections", integer_value(c.policy_rejections)}}));
-            if (c.outcome == "accepted" || c.outcome == "seen") {
+            out.exclusions.push_back({c.exclusions, c.screened, c.policy_rejections});
+            if (c.outcome == CheckedOutcome::accepted || c.outcome == CheckedOutcome::seen) {
                 item.has_child = true;
                 link(search, *item.base, meaningful_choice(item.choice), *item.proposal.owned, complete(*item.proposal.owned));
             }
-            item.reason = c.outcome == "accepted" ? "" : c.outcome;
+            item.outcome = c.outcome;
             item.checked = true;
             if (search.records) {
                 // An accepted move's fate is set where it is queued (enqueue); a base stays a base.
-                const std::string fate = c.outcome != "accepted" ? checked_fate(c) : role == std::string("base") ? "run_base" : "accepted";
-                Object rule{{"role", text(role)}, {"level", integer_value(static_cast<std::int64_t>(level))}};
-                if (!is_null(entry)) rule.emplace_back("entry", at(fields(entry), "key"));
+                const SearchEventKind fate = c.outcome != CheckedOutcome::accepted ? checked_fate(c)
+                    : role == MinimumRunRole::base ? SearchEventKind::run_base : SearchEventKind::accepted;
+                MinimumRunRule rule{role, static_cast<std::int64_t>(level), std::nullopt};
+                if (entry) rule.entry = entry->key;
                 item.candidate = out.candidates.size();
                 out.candidates.push_back(candidate_event(search, *item.base, item.choice, item.proposal,
                                                          item.proposal.owned ? &*item.proposal.owned : nullptr, c,
-                                                         "minimum_runs", std::move(rule), fate));
+                                                         std::move(rule), fate));
             }
         }
         return item;
     };
     // A queued move's final fate at generation in its candidate event.
-    auto settle = [&](const Item& item, const char* fate) {
+    auto settle = [&](const Item& item, SearchEventKind fate) {
         if (!item.candidate) return;
-        Value& event = out.candidates[*item.candidate];
-        if (json_equal(at(fields(event), "fate"), text("accepted"))) event = object(with(fields(event), "fate", text(fate)));
+        CandidateEvent& event = out.candidates[*item.candidate];
+        if (event.fate == SearchEventKind::accepted) event.fate = fate;
     };
     std::function<std::vector<Item>&(std::size_t)> level = [&](std::size_t k) -> std::vector<Item>& {
         while (levels.size() <= k) {
@@ -961,7 +950,7 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
                     const Program* child = item.proposal.owned ? &*item.proposal.owned : nullptr;
                     if (item.choice.profile.jump.at(0) || meaningful_choice(item.choice) || (lands(*child) == upcoming))
                         continue;
-                    check_item(item, "base", levels.size() - 1);
+                    check_item(item, MinimumRunRole::base, levels.size() - 1);
                     if (item.has_child) {
                         const std::string key = program_search_key(*item.proposal.owned);
                         if (ids.insert(key).second) found.push_back(std::make_shared<const Program>(*item.proposal.owned));
@@ -1003,84 +992,87 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
     struct Found {
         Item* item;
     };
-    auto built = [&](std::int64_t k, const std::vector<Found>& found) -> std::pair<Value, Value> {
+    // The found children's earliest landing (total ticks) and its airtime past the k runs; null without a landing.
+    auto built = [&](std::int64_t k, const std::vector<Found>& found) -> std::pair<std::optional<std::int64_t>,
+                                                                                    std::optional<std::int64_t>> {
         std::optional<std::int64_t> best;
         for (const auto& f2 : found)
             for (const auto& [_, t] : landing(*f2.item->proposal.owned))
                 if (!best || t < *best) best = t;
-        if (!best) return {Value{nullptr}, Value{nullptr}};
-        return {integer_value(*best), integer_value(*best - k)};
+        if (!best) return {};
+        return {{*best}, {*best - k}};
     };
-    auto decision_node = [](const Item& item) { return get_or_null(item.proposal.owned->annotations, "decisionNode"); };
-    auto enqueue = [&](Item& item, const std::shared_ptr<Array>& landed) {
+    auto decision_node = [](const Item& item) { return present(item.proposal.owned->notes.decision_node); };
+    using Landed = std::shared_ptr<std::vector<LandedOwner>>;
+    using Kept = std::shared_ptr<std::vector<KeptRun>>;
+    auto enqueue = [&](Item& item, const Landed& landed) {
         const Program& child = *item.proposal.owned;
         const std::string key = program_search_key(child);
-        if (item.reason.empty() && !queued_ids.count(key)) {
+        const bool accepted = item.outcome == CheckedOutcome::accepted;
+        if (accepted && !queued_ids.count(key)) {
             out.queued.push_back({child, meaningful_choice(item.choice), key, item.base, item.choice.side_variant});
             queued_ids.insert(key);
-            settle(item, held_side(item.choice) ? "held_side" : "queued");
-        } else if (item.reason.empty()) {
-            settle(item, "duplicate");
+            settle(item, held_side(item.choice) ? SearchEventKind::held_side : SearchEventKind::queued);
+        } else if (accepted) {
+            settle(item, SearchEventKind::duplicate);
         }
         if (child.profile.grounded.back() || lands_later(*item.base, child))
             for (const auto& [owner, _] : landing(child))
-                if (owner) landed->push_back(object({{"owner", text(*owner)}, {"node", decision_node(item)}}));
+                if (owner) landed->push_back({*owner, decision_node(item)});
     };
-    auto key_kind = [](const Value& entry) { return as_text(items(loads(as_text(at(fields(entry), "key"))))[0]); };
-    auto realize = [&](const Value& entry_value, std::int64_t k) {
-        const Object& entry = fields(entry_value);
+    auto realize = [&](const AdvantageousEntry& entry, std::int64_t k) {
         std::vector<Found> found;
         for (auto& item : level(k)) {
             const Program& child = *item.proposal.owned;
             const bool jump = item.choice.profile.jump.at(0);
             bool wanted;
-            if (is_null(get_or_null(entry, "via"))) {
+            if (!entry.via) {
                 if (jump && !item.keys) item.keys = target_keys(*item.base, child);
-                wanted = jump && item.keys->count(as_text(at(entry, "key")));
+                wanted = jump && item.keys->count(entry.key);
             } else {
                 const auto target = lands(child);
-                const std::string via = as_text(at(entry, "via"));
+                const std::string& via = *entry.via;
                 wanted = !jump && target == via && (via == upcoming || meaningful_choice(item.choice));
             }
-            if (wanted && check_item(item, "move", static_cast<std::size_t>(k), entry_value).has_child) found.push_back({&item});
+            if (wanted && check_item(item, MinimumRunRole::move, static_cast<std::size_t>(k), &entry).has_child)
+                found.push_back({&item});
         }
         return found;
     };
-    auto runs = [&](const Value& entry, std::int64_t k) {
-        const std::string kind = key_kind(entry);
-        return kind == "landing" || kind == "step" ? k + 1 : k;
+    auto runs = [&](const AdvantageousEntry& entry, std::int64_t k) {
+        return entry.key.kind == EntryKind::landing || entry.key.kind == EntryKind::step ? k + 1 : k;
     };
     auto nodes_of = [&](const std::vector<Found>& found) {
-        Array nodes;
+        std::vector<std::optional<std::string>> nodes;
         for (const auto& f2 : found) nodes.push_back(decision_node(*f2.item));
         return nodes;
     };
-    auto record = [&](const Value& entry, Value k, Value total, Value N, std::int64_t lower, std::int64_t number,
-                      const char* outcome, Array nodes = {}, std::optional<Value> A = std::nullopt) {
-        out.log.push_back(object({{"node", node}, {"key", at(fields(entry), "key")}, {"k", std::move(k)},
-                                  {"total", std::move(total)}, {"A", A ? *A : get_or_null(fields(entry), "A")},
-                                  {"N", std::move(N)}, {"lower", integer_value(lower)}, {"round", integer_value(number)},
-                                  {"outcome", text(outcome)}, {"nodes", array(std::move(nodes))}}));
+    auto record = [&](const EntryKey& key, std::optional<std::int64_t> airtime, std::optional<std::int64_t> k,
+                      std::optional<std::int64_t> total, std::optional<std::int64_t> limit, std::int64_t lower,
+                      std::int64_t number, MinimumRunOutcome outcome,
+                      std::vector<std::optional<std::string>> nodes = {}) {
+        out.log.push_back({node, key, k, total, airtime, limit, lower, number, outcome, std::move(nodes), {}, {}});
     };
     struct Reserve {
-        Object fields;
-        Array watch;
-        std::shared_ptr<Array> kept, landed;
+        MinimumRunSearch search;
+        std::vector<std::optional<std::string>> watch;
+        Kept kept;
+        Landed landed;
     };
     std::vector<Reserve> reserves;
-    auto reserve = [&](Array watch, Object fields, std::shared_ptr<Array> kept = nullptr, std::shared_ptr<Array> landed = nullptr) {
-        Object all{{"node", node}};
-        for (auto& f2 : fields) all.push_back(std::move(f2));
-        reserves.push_back({std::move(all), std::move(watch), std::move(kept), std::move(landed)});
+    auto reserve = [&](std::vector<std::optional<std::string>> watch, MinimumRunSearch search, Kept kept = nullptr,
+                       Landed landed = nullptr) {
+        search.node = node;
+        reserves.push_back({std::move(search), std::move(watch), std::move(kept), std::move(landed)});
     };
-    using Landings = Array;
-    auto source = [&](const Landings& landings, const std::set<std::string>& dead) -> std::optional<std::pair<std::int64_t, std::string>> {
+    using Landings = std::vector<ExpansionLanding>;
+    auto source = [&](const Landings& landings,
+                      const std::set<std::string>& dead) -> std::optional<std::pair<std::int64_t, std::string>> {
         for (int pass = 0; pass < 2; ++pass) {
             std::optional<std::pair<std::int64_t, std::string>> best;
-            for (const auto& l : landings) {
-                const std::string owner = as_text(at(fields(l), "owner"));
-                if (pass == 0 ? owner != upcoming : dead.count(owner)) continue;
-                const std::pair<std::int64_t, std::string> t{as_int(at(fields(l), "ticks")), owner};
+            for (const ExpansionLanding& l : landings) {
+                if (pass == 0 ? l.owner != upcoming : dead.count(l.owner)) continue;
+                const std::pair<std::int64_t, std::string> t{l.ticks, l.owner};
                 if (!best || t < *best) best = t;
             }
             if (best) return best;
@@ -1088,26 +1080,34 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
         return std::nullopt;
     };
     auto candidates = [&] {
-        return advantageous_candidates(*search.gate, *search.anchors, terminal_face(search, program),
-                                       program.profile.position.back(), upcoming, f.types, Num{0., false});
+        return advantageous_candidates(*search.gate, program.terminal_support, program.profile.position.back(),
+                                       upcoming, f.types, 0.);
     };
-    auto take_entry = [&](const Value& entry_value, std::int64_t start, std::int64_t N, std::int64_t number,
-                          const std::shared_ptr<Array>& landed) {
-        const std::int64_t A = as_int(at(fields(entry_value), "A"));
+    // A held search's next run count of `entry`, or its first count from `start`.
+    auto next_search = [](const AdvantageousEntry& entry, std::int64_t start, std::int64_t N, std::int64_t number) {
+        MinimumRunSearch search;
+        search.kind = MinimumRunSearchKind::next;
+        search.entry = entry;
+        search.start = start;
+        search.landing_limit = N;
+        search.round = number;
+        return search;
+    };
+    auto take_entry = [&](const AdvantageousEntry& entry, std::int64_t start, std::int64_t N, std::int64_t number,
+                          const Landed& landed) {
+        const std::int64_t A = entry.airtime;
         for (std::int64_t k = start; k <= max_runs; ++k) {
             if (k + A >= N) break;
-            const auto found = realize(entry_value, k);
+            const auto found = realize(entry, k);
             if (found.empty()) continue;
-            const Array nodes = nodes_of(found);
+            const std::vector<std::optional<std::string>> nodes = nodes_of(found);
             for (const auto& f2 : found) enqueue(*f2.item, landed);
             const auto [total, built_A] = built(k, found);
-            record(entry_value, integer_value(k), total, integer_value(N), 0, number, "kept", nodes, built_A);
-            if (k + 1 <= max_runs && k + 1 + A < N)
-                reserve(nodes, {{"kind", text("next")}, {"entry", entry_value}, {"start", integer_value(k + 1)},
-                                {"N", integer_value(N)}, {"round", integer_value(number)}});
+            record(entry.key, built_A, {k}, total, {N}, 0, number, MinimumRunOutcome::kept, nodes);
+            if (k + 1 <= max_runs && k + 1 + A < N) reserve(nodes, next_search(entry, k + 1, N, number));
             return;
         }
-        record(entry_value, Value{nullptr}, Value{nullptr}, integer_value(N), 0, number, "unreached");
+        record(entry.key, {A}, {}, {}, {N}, 0, number, MinimumRunOutcome::unreached);
     };
     auto jumped = [&] {
         std::set<std::optional<std::string>> faces;
@@ -1115,129 +1115,126 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
             if (item.choice.profile.jump.at(0)) faces.insert(lands(*item.proposal.owned));
         return faces;
     };
-    auto dead_value = [](const std::set<std::string>& dead) {
-        Array out2;
-        for (const auto& d : dead) out2.push_back(text(d));
-        return array(std::move(out2));
-    };
-    std::function<void(const std::set<std::string>&, std::int64_t, std::int64_t, const std::shared_ptr<Array>&, std::int64_t,
-                       const std::shared_ptr<Array>&, const Landings&, bool)>
-        round_ = [&](const std::set<std::string>& dead, std::int64_t lower, std::int64_t N, const std::shared_ptr<Array>& kept,
-                     std::int64_t number, const std::shared_ptr<Array>& landed, const Landings& landings, bool widen) {
+    std::function<void(const std::set<std::string>&, std::int64_t, std::int64_t, const Kept&, std::int64_t,
+                       const Landed&, const Landings&, bool)>
+        round_ = [&](const std::set<std::string>& dead, std::int64_t lower, std::int64_t N, const Kept& kept,
+                     std::int64_t number, const Landed& landed, const Landings& landings, bool widen) {
             struct Pair {
                 std::int64_t total, A;
-                std::string key;
+                EntryKey key;
                 std::int64_t k;
-                Value entry;
+                AdvantageousEntry entry;
             };
             std::vector<Pair> pairs;
             std::optional<std::set<std::optional<std::string>>> reachable;
-            for (const auto& entry_original : candidates()) {
-                Value entry = entry_original;
-                const Object& e = fields(entry);
-                const std::string kind = key_kind(entry);
-                const std::int64_t A = as_int(at(e, "A"));
+            for (AdvantageousEntry entry : candidates()) {
+                const bool is_step = entry.key.kind == EntryKind::step;
+                const std::int64_t A = entry.airtime;
                 std::vector<std::int64_t> counts;
-                if (is_null(get_or_null(e, "via"))) {
+                if (!entry.via) {
                     for (std::int64_t k = 1; k <= max_runs; ++k)
                         if (lower <= k + A && k + A < N) counts.push_back(k);
                 } else if (lower) {
                     continue;  // run-offs and step-ups are offered once per decision, in its first round
-                } else if (kind == "step") {
+                } else if (is_step) {
                     counts = {0, 1};
                 } else {
-                    std::int64_t limit = as_int(at(e, "limit"));
-                    for (const auto& l : landings)
-                        if (json_equal(at(fields(l), "owner"), at(e, "via"))) limit = std::min(limit, as_int(at(fields(l), "ticks")));
-                    entry = object(with(e, "limit", integer_value(limit)));
+                    std::int64_t limit = entry.limit.value();
+                    for (const ExpansionLanding& l : landings)
+                        if (l.owner == *entry.via) limit = std::min(limit, l.ticks);
+                    entry.limit = limit;
                     if (!reachable) reachable = jumped();
-                    if (reachable->count(std::optional<std::string>(as_text(at(e, "via")))))
+                    if (reachable->count(entry.via))
                         for (std::int64_t k = 0; k < max_runs; ++k)
                             if (k + 1 + A < limit) counts.push_back(k);
                 }
-                for (auto k : counts) pairs.push_back({runs(entry, k) + A, A, as_text(at(e, "key")), k, entry});
+                for (auto k : counts) pairs.push_back({runs(entry, k) + A, A, entry.key, k, entry});
             }
             std::stable_sort(pairs.begin(), pairs.end(), [](const Pair& a, const Pair& b) {
                 return std::tie(a.total, a.A, a.key, a.k) < std::tie(b.total, b.A, b.key, b.k);
             });
-            std::set<std::string> resolved;
-            std::vector<std::pair<std::vector<std::string>, Array>> beaten;
+            std::set<EntryKey> resolved;
+            std::vector<std::pair<std::vector<std::string>, std::vector<HeldEntry>>> beaten;
             for (const auto& pair : pairs) {
                 if (resolved.count(pair.key)) continue;
-                const Object& e = fields(pair.entry);
-                const bool jump_entry = is_null(get_or_null(e, "via"));
+                const bool jump_entry = !pair.entry.via;
                 std::set<std::string> beater_nodes;
                 bool beaten_here = false;
-                for (const auto& m : *kept) {
-                    const Object& mo = fields(m);
-                    const std::int64_t mt = as_int(at(mo, "total")), ma = as_int(at(mo, "A"));
-                    if (jump_entry && mt <= pair.total && ma <= pair.A && !(mt == pair.total && ma == pair.A)) {
+                for (const KeptRun& m : *kept) {
+                    if (jump_entry && m.total <= pair.total && m.airtime <= pair.A &&
+                        !(m.total == pair.total && m.airtime == pair.A)) {
                         beaten_here = true;
-                        for (const auto& n2 : items(at(mo, "nodes"))) beater_nodes.insert(as_text(n2));
+                        for (const std::optional<std::string>& n2 : m.nodes) beater_nodes.insert(n2.value());
                     }
                 }
                 if (beaten_here) {
                     resolved.insert(pair.key);
-                    record(pair.entry, integer_value(runs(pair.entry, pair.k)), integer_value(pair.total), integer_value(N), lower,
-                           number, "dominated");
+                    record(pair.key, {pair.A}, {runs(pair.entry, pair.k)}, {pair.total}, {N}, lower, number,
+                           MinimumRunOutcome::dominated);
                     std::vector<std::string> watch(beater_nodes.begin(), beater_nodes.end());
                     auto it = std::find_if(beaten.begin(), beaten.end(), [&](const auto& b) { return b.first == watch; });
                     if (it == beaten.end()) {
                         beaten.push_back({watch, {}});
                         it = std::prev(beaten.end());
                     }
-                    it->second.push_back(object({{"entry", pair.entry}, {"start", integer_value(pair.k)}}));
+                    it->second.push_back({pair.entry, pair.k});
                     continue;
                 }
                 const auto found = realize(pair.entry, pair.k);
                 if (found.empty()) continue;
                 resolved.insert(pair.key);
-                const Array nodes = nodes_of(found);
+                const std::vector<std::optional<std::string>> nodes = nodes_of(found);
                 for (const auto& f2 : found) enqueue(*f2.item, landed);
                 if (!jump_entry) {
-                    record(pair.entry, integer_value(runs(pair.entry, pair.k)), integer_value(pair.total), get_or_null(e, "limit"),
-                           lower, number, "kept", nodes);
+                    record(pair.key, {pair.A}, {runs(pair.entry, pair.k)}, {pair.total}, {pair.entry.limit}, lower,
+                           number, MinimumRunOutcome::kept, nodes);
                     continue;
                 }
                 const auto [landed_total, landed_A] = built(pair.k, found);
-                record(pair.entry, integer_value(pair.k), landed_total, integer_value(N), lower, number, "kept", nodes, landed_A);
-                if (!is_null(landed_total))
-                    kept->push_back(object({{"key", text(pair.key)}, {"total", landed_total}, {"A", landed_A}, {"nodes", array(nodes)}}));
+                record(pair.key, landed_A, {pair.k}, landed_total, {N}, lower, number, MinimumRunOutcome::kept, nodes);
+                if (landed_total)
+                    kept->push_back({pair.key, *landed_total, *landed_A, nodes});
                 if (pair.k + 1 <= max_runs && pair.k + 1 + pair.A < N)
-                    reserve(nodes, {{"kind", text("next")}, {"entry", pair.entry}, {"start", integer_value(pair.k + 1)},
-                                    {"N", integer_value(N)}, {"round", integer_value(number)}});
+                    reserve(nodes, next_search(pair.entry, pair.k + 1, N, number));
             }
             for (const auto& pair : pairs)
                 if (resolved.insert(pair.key).second) {
-                    const Object& e = fields(pair.entry);
-                    const Value* limit = get(e, "limit");
-                    record(pair.entry, Value{nullptr}, Value{nullptr},
-                           limit ? *limit : is_null(get_or_null(e, "via")) ? integer_value(N) : Value{nullptr}, lower, number,
-                           "unreached");
+                    const std::optional<std::int64_t> limit =
+                        pair.entry.limit ? std::optional<std::int64_t>{pair.entry.limit}
+                        : !pair.entry.via ? std::optional<std::int64_t>{N}
+                                          : std::optional<std::int64_t>{};
+                    record(pair.key, {pair.A}, {}, {}, limit, lower, number, MinimumRunOutcome::unreached);
                 }
-            for (const auto& [watch, entries] : beaten) {
-                Array w;
-                for (const auto& n2 : watch) w.push_back(text(n2));
-                reserve(w, {{"kind", text("dominated")}, {"entries", array(entries)}, {"N", integer_value(N)},
-                            {"round", integer_value(number)}});
+            for (auto& [watch, entries] : beaten) {
+                MinimumRunSearch dominated;
+                dominated.kind = MinimumRunSearchKind::dominated;
+                dominated.entries = std::move(entries);
+                dominated.landing_limit = N;
+                dominated.round = number;
+                std::vector<std::optional<std::string>> watched;
+                for (const std::string& n2 : watch) watched.push_back({n2});
+                reserve(std::move(watched), std::move(dominated));
             }
             if (widen) {
                 const std::string blocked = source(landings, dead)->second;
                 if (blocked != upcoming) {
-                    Array watch;
-                    for (const auto& l : landings)
-                        if (as_text(at(fields(l), "owner")) == blocked) watch.push_back(at(fields(l), "node"));
-                    for (const auto& l : *landed)
-                        if (as_text(at(fields(l), "owner")) == blocked) watch.push_back(at(fields(l), "node"));
-                    reserve(watch, {{"kind", text("widen")}, {"dead", dead_value(dead)}, {"landings", array(landings)},
-                                    {"lower", integer_value(N)}, {"kept", Value{nullptr}}, {"landed", Value{nullptr}},
-                                    {"round", integer_value(number + 1)}},
-                            kept, landed);
+                    std::vector<std::optional<std::string>> watch;
+                    for (const ExpansionLanding& l : landings)
+                        if (l.owner == blocked) watch.push_back(l.node.value());
+                    for (const LandedOwner& l : *landed)
+                        if (l.owner == blocked) watch.push_back(l.node);
+                    MinimumRunSearch widened;
+                    widened.kind = MinimumRunSearchKind::widen;
+                    widened.dead = std::vector<std::string>(dead.begin(), dead.end());
+                    widened.landings = landings;
+                    widened.lower = N;
+                    widened.round = number + 1;
+                    reserve(std::move(watch), std::move(widened), kept, landed);
                 }
             }
         };
-    auto scan = [&](const std::set<std::string>& dead, std::int64_t start, std::int64_t lower, const std::shared_ptr<Array>& kept,
-                    std::int64_t number, const std::shared_ptr<Array>& landed, const Landings& landings) {
+    auto scan = [&](const std::set<std::string>& dead, std::int64_t start, std::int64_t lower, const Kept& kept,
+                    std::int64_t number, const Landed& landed, const Landings& landings) {
         struct Lander {
             Item* item;
             std::string owner;
@@ -1250,7 +1247,8 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
                 const bool jump = item.choice.profile.jump.at(0);
                 if (jump && k == 0) continue;
                 if (!child.profile.grounded.back()) {
-                    if (jump && lands_later(*item.base, child) && check_item(item, "scan", static_cast<std::size_t>(k)).has_child) {
+                    if (jump && lands_later(*item.base, child) &&
+                        check_item(item, MinimumRunRole::scan, static_cast<std::size_t>(k)).has_child) {
                         std::optional<std::pair<std::int64_t, std::string>> best;
                         for (const auto& [owner, t] : landing(*item.proposal.owned))
                             if (owner && wanted(*owner) && (!best || std::make_pair(t, *owner) < *best)) best = std::make_pair(t, *owner);
@@ -1262,35 +1260,36 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
                 if (!target || !wanted(*target) ||
                     (!jump && (k == max_runs || (*target != upcoming && !meaningful_choice(item.choice)))))
                     continue;
-                if (check_item(item, "scan", static_cast<std::size_t>(k)).has_child)
+                if (check_item(item, MinimumRunRole::scan, static_cast<std::size_t>(k)).has_child)
                     found.push_back({&item, *target, item.proposal.owned->profile.duration - program.profile.duration});
             }
             return found;
         };
         std::vector<Lander> found;
-        std::string target_name;
+        ScanTarget target = ScanTarget::next;
         std::int64_t k = 0;
         bool hit = false;
-        const std::vector<std::pair<std::string, std::function<bool(const std::string&)>>> targets{
-            {"next", [&](const std::string& o) { return o == upcoming; }},
-            {"block", [&](const std::string& o) { return !dead.count(o) && (!here || o != *here) && o != upcoming; }}};
-        for (const auto& [name, wanted] : targets) {
+        const std::vector<std::pair<ScanTarget, std::function<bool(const std::string&)>>> targets{
+            {ScanTarget::next, [&](const std::string& o) { return o == upcoming; }},
+            {ScanTarget::block,
+             [&](const std::string& o) { return !dead.count(o) && (!here || o != *here) && o != upcoming; }}};
+        for (const auto& [candidate, wanted] : targets) {
             for (k = start; k <= max_runs; ++k) {
                 found = landers(k, wanted);
                 if (!found.empty()) break;
             }
             if (!found.empty()) {
-                target_name = name;
+                target = candidate;
                 hit = true;
                 break;
             }
         }
         if (!hit) {
-            record(object({{"key", text(dumps(array({text("scan")}), false, false))}, {"A", Value{nullptr}}}), Value{nullptr},
-                   Value{nullptr}, Value{nullptr}, lower, number, "unreached");
+            record(EntryKey{EntryKind::scan, std::nullopt}, {}, {}, {}, {}, lower, number,
+                   MinimumRunOutcome::unreached);
             return;
         }
-        Array nodes;
+        std::vector<std::optional<std::string>> nodes;
         for (const auto& l : found) nodes.push_back(decision_node(*l.item));
         for (const auto& l : found) enqueue(*l.item, landed);
         auto scan_runs = [&](const Item& item) { return item.choice.profile.jump.at(0) ? k : k + 1; };
@@ -1299,73 +1298,67 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
             if (l.ticks < fastest->ticks) fastest = &l;
         const std::int64_t N = fastest->ticks, R = scan_runs(*fastest->item);
         for (const auto& l : found)
-            kept->push_back(object({{"key", text(dumps(array({text("scan"), text(l.owner)}), false, false))},
-                                    {"total", integer_value(l.ticks)}, {"A", integer_value(l.ticks - scan_runs(*l.item))},
-                                    {"nodes", array({decision_node(*l.item)})}}));
-        record(object({{"key", text(dumps(array({text("scan"), text(target_name)}), false, false))}, {"A", integer_value(N - R)}}),
-               integer_value(R), integer_value(N), integer_value(N), lower, number, "kept", nodes);
+            kept->push_back(
+                {EntryKey{EntryKind::scan, l.owner}, l.ticks, l.ticks - scan_runs(*l.item), {decision_node(*l.item)}});
+        record(EntryKey{EntryKind::scan, std::string(codec::enum_name(target))}, {N - R}, {R}, {N}, {N}, lower,
+               number, MinimumRunOutcome::kept, nodes);
         if (k + 1 <= max_runs) {
             std::set<std::string> next_dead = dead;
-            if (target_name != "next")
+            if (target != ScanTarget::next)
                 for (const auto& l : found) next_dead.insert(l.owner);
-            reserve(nodes, {{"kind", text("scan")}, {"target", text(target_name)}, {"dead", dead_value(next_dead)},
-                            {"start", integer_value(k + 1)}, {"lower", integer_value(N)}, {"kept", Value{nullptr}},
-                            {"landed", Value{nullptr}}, {"round", integer_value(number + 1)}},
-                    kept, landed);
+            MinimumRunSearch scanned;
+            scanned.kind = MinimumRunSearchKind::scan;
+            scanned.target = target;
+            scanned.dead = std::vector<std::string>(next_dead.begin(), next_dead.end());
+            scanned.start = k + 1;
+            scanned.lower = N;
+            scanned.round = number + 1;
+            reserve(nodes, std::move(scanned), kept, landed);
         }
         round_(dead, lower, N, kept, number, landed, landings, false);
     };
-    auto texts = [](const Value& v) {
-        std::set<std::string> out2;
-        for (const auto& x : items(v)) out2.insert(as_text(x));
-        return out2;
-    };
-    auto shared_array = [](const Value& v) { return std::make_shared<Array>(items(v)); };
-    const std::string kind = held ? as_text(at(fields(*search_fields), "kind")) : "";
-    if (kind == "next") {
-        const Object& s2 = fields(*search_fields);
-        take_entry(at(s2, "entry"), as_int(at(s2, "start")), as_int(at(s2, "N")), as_int(at(s2, "round")), std::make_shared<Array>());
-    } else if (kind == "dominated") {
-        const Object& s2 = fields(*search_fields);
-        for (const auto& h2 : items(at(s2, "entries")))
-            take_entry(at(fields(h2), "entry"), as_int(at(fields(h2), "start")), as_int(at(s2, "N")), as_int(at(s2, "round")),
-                       std::make_shared<Array>());
-    } else if (kind == "scan") {
-        const Object& s2 = fields(*search_fields);
-        scan(texts(at(s2, "dead")), as_int(at(s2, "start")), as_int(at(s2, "lower")), shared_array(at(s2, "kept")),
-             as_int(at(s2, "round")), shared_array(at(s2, "landed")), Array{});
+    if (held && held->kind == MinimumRunSearchKind::next) {
+        take_entry(held->entry.value(), held->start.value(), held->landing_limit.value(), held->round,
+                   std::make_shared<std::vector<LandedOwner>>());
+    } else if (held && held->kind == MinimumRunSearchKind::dominated) {
+        for (const HeldEntry& h2 : held->entries.value())
+            take_entry(h2.entry, h2.start, held->landing_limit.value(), held->round,
+                       std::make_shared<std::vector<LandedOwner>>());
+    } else if (held && held->kind == MinimumRunSearchKind::scan) {
+        const std::vector<std::string>& dead = held->dead.value();
+        scan({dead.begin(), dead.end()}, held->start.value(), held->lower.value(),
+             std::make_shared<std::vector<KeptRun>>(held->kept.value()), held->round,
+             std::make_shared<std::vector<LandedOwner>>(held->landed.value()), {});
     } else {
         Landings landings;
         std::int64_t lower = 0, number = 0;
-        std::shared_ptr<Array> kept, landed;
+        Kept kept;
+        Landed landed;
         std::set<std::string> dead;
-        if (kind == "widen") {
-            const Object& s2 = fields(*search_fields);
-            landings = items(at(s2, "landings"));
-            lower = as_int(at(s2, "lower"));
-            kept = shared_array(at(s2, "kept"));
-            landed = shared_array(at(s2, "landed"));
-            number = as_int(at(s2, "round"));
-            dead = texts(at(s2, "dead"));
+        if (held && held->kind == MinimumRunSearchKind::widen) {
+            landings = held->landings.value();
+            lower = held->lower.value();
+            kept = std::make_shared<std::vector<KeptRun>>(held->kept.value());
+            landed = std::make_shared<std::vector<LandedOwner>>(held->landed.value());
+            number = held->round;
+            dead = {held->dead.value().begin(), held->dead.value().end()};
             dead.insert(source(landings, dead)->second);
         } else {
-            landings = items(landings_value);
-            landed = std::make_shared<Array>();
-            kept = std::make_shared<Array>();
-            std::set<std::string> entries;
-            for (const auto& entry : candidates())
-                if (is_null(get_or_null(fields(entry), "via"))) entries.insert(as_text(at(fields(entry), "key")));
-            for (const auto& [key, reached] : fields(reached_value)) {
+            landings = expansion_landings.value();
+            landed = std::make_shared<std::vector<LandedOwner>>();
+            kept = std::make_shared<std::vector<KeptRun>>();
+            std::set<EntryKey> entries;
+            for (const AdvantageousEntry& entry : candidates())
+                if (!entry.via) entries.insert(entry.key);
+            for (const auto& [key, reached] : reached_runs.value().items) {
                 if (!entries.count(key)) continue;
                 std::optional<std::int64_t> A;
-                Array nodes;
-                for (const auto& r : items(reached)) {
-                    nodes.push_back(items(r)[0]);
-                    if (!is_null(items(r)[1]) && (!A || as_int(items(r)[1]) < *A)) A = as_int(items(r)[1]);
+                std::vector<std::optional<std::string>> nodes;
+                for (const auto& [reached_node, ticks] : reached) {
+                    nodes.push_back(reached_node);
+                    if (ticks && (!A || *ticks < *A)) A = *ticks;
                 }
-                if (A)
-                    kept->push_back(object({{"key", text(key)}, {"total", integer_value(*A)}, {"A", integer_value(*A)},
-                                            {"nodes", array(std::move(nodes))}}));
+                if (A) kept->push_back({key, *A, *A, std::move(nodes)});
             }
         }
         const auto found = source(landings, dead);
@@ -1376,9 +1369,9 @@ MinimumRuns minimum_runs(const NodeSearch& search, const Program& program, const
         }
     }
     for (auto& r : reserves) {
-        if (r.kept) put(r.fields, "kept", array(*r.kept));
-        if (r.landed) put(r.fields, "landed", array(*r.landed));
-        out.reserves.push_back(array({object(std::move(r.fields)), array(std::move(r.watch))}));
+        if (r.kept) r.search.kept = *r.kept;
+        if (r.landed) r.search.landed = *r.landed;
+        out.reserves.push_back({std::move(r.search), std::move(r.watch)});
     }
     return out;
 }

@@ -50,16 +50,16 @@ struct Args {
     Point position{-1., 0.};
     Array walls;
     std::vector<Box6> boxes{{0., 0., -.2, 1., 3., .2}};
-    Object profile;
+    VariantProfile profile;
     double magnitude = 1., friction = .9;
     Value state = kNull;
     std::int64_t settled = 0;
     Obstacles obstacles{{0, "b0 X-"}};  // the hit faces: by default the X- face the player starts in front of
-    Value guide_point = kNull;
-    Array walk_offs;
+    std::optional<std::array<double, 3>> guide_point;
+    std::vector<WalkOff> walk_offs;
     std::function<void()> check;  // replaces the owner's check
     Object model_extra;           // further model keys
-    std::optional<Value> envelopes;  // the owner's envelopes instead of the model's
+    std::optional<Envelopes> envelopes;  // the owner's envelopes instead of the model's
 };
 
 Args with_box(Args a, const Box6& box) {
@@ -67,16 +67,11 @@ Args with_box(Args a, const Box6& box) {
     return a;
 }
 
-// reachable_envelopes(model, y) with its `model` entry, which reachable_envelopes leaves out.
-Value envelopes(const Value& model, const Value& y) {
-    Object e = fields(reachable_envelopes(model, y, std::nullopt));
-    e.emplace_back("model", model);
-    return object(std::move(e));
-}
+using test::envelopes;
 
 struct Source {
     std::unique_ptr<ConstraintVariants> owner;
-    Value envelopes;
+    Envelopes envelopes;
 };
 
 // One ConstraintVariants over a straight-line model.
@@ -91,34 +86,29 @@ Source source(const Args& a) {
                                 {"threshold", real(0.)}});
     Object model_fields = fields(model);
     for (const auto& [k, v] : a.model_extra) put(model_fields, k, v);
-    Object profile{{"position", reals(y)}};
-    for (const auto& [k, v] : a.profile) profile.emplace_back(k, v);
-    Array solids, owners;  // box i is block "b<i>"
-    for (std::size_t i = 0; i < a.boxes.size(); ++i) {
-        solids.push_back(box_value(a.boxes[i]));
-        owners.push_back(text("b" + std::to_string(i)));
-    }
     VariantInputs inputs;
-    inputs.route = object({});
-    inputs.profile = object(profile);
-    inputs.geometry = object({{"solids", array(solids)}});
+    for (std::size_t i = 0; i < a.boxes.size(); ++i) {  // box i is block "b<i>"
+        inputs.solids.push_back(codec::from_value<Box>(box_value(a.boxes[i]), "box"));
+        inputs.owners.push_back("b" + std::to_string(i));
+    }
+    inputs.profile = a.profile;
     inputs.envelopes = a.envelopes ? *a.envelopes : envelopes(object(model_fields), reals(y));
-    inputs.scope = object({{"through", integer_value(a.n)}});
-    inputs.owners = array(owners);
+    inputs.through = a.n;
     inputs.walk_offs = a.walk_offs;
     inputs.settled = a.settled;
     inputs.check = a.check;
     inputs.refine = true;  // as production's repair generator
     inputs.guide_point = a.guide_point;
-    Source s{nullptr, inputs.envelopes};
-    s.owner = std::make_unique<ConstraintVariants>(std::move(inputs), a.obstacles, a.state);
+    Source s;
+    s.envelopes = inputs.envelopes;
+    s.owner = std::make_unique<ConstraintVariants>(std::move(inputs), a.obstacles, variant_state_from_value(a.state));
     return s;
 }
 
 using test::drain;
 using test::list_of;
 
-Array owner_items(const ConstraintVariants& owner) { return items(key(owner.state(), "items")); }
+Array owner_items(const ConstraintVariants& owner) { return items(codec::encode(owner.state().items)); }
 
 bool has(const Value& object_value, const char* name) { return get(fields(object_value), name) != nullptr; }
 
@@ -135,12 +125,12 @@ struct BoxFace {
     double plane;
 };
 std::vector<BoxFace> faces(const Box6& box) {
-    Box b;
-    for (int i = 0; i < 6; ++i) b[i] = flt(box[i]);
+    Box b{};
+    for (int i = 0; i < 6; ++i) b[i] = box[i];
     const auto bounds = expanded_box(b);
     std::vector<BoxFace> out;
     for (int i = 0; i < 3; ++i)
-        for (int sign : {-1, 1}) out.push_back({"XYZ"[i], sign, bounds[i + (sign > 0 ? 3 : 0)].value});
+        for (int sign : {-1, 1}) out.push_back({"XYZ"[i], sign, bounds[i + (sign > 0 ? 3 : 0)]});
     return out;
 }
 
@@ -214,7 +204,8 @@ TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
         Args a;
         a.obstacles = Obstacles{};
         a.settled = settled;
-        a.walk_offs = {object({{"offset", integer_value(1)}, {"face", text("start")}, {"options", array(options)}})};
+        a.walk_offs = {codec::from_value<WalkOff>(
+            object({{"offset", integer_value(1)}, {"face", text("start")}, {"options", array(options)}}), "walkOff")};
         Source s = source(a);
         Array out;
         for (const Value& v : drain(*s.owner)) {
@@ -231,16 +222,19 @@ TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
 }
 
 // A landing contact event on `support`'s top with its expanded face region.
-Value landing_on(const Box6& support) {
-    return object({{"contactEvents",
-                    array({object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(0)},
-                                   {"role", text("landing")}, {"plane", real(support[4])},
-                                   {"regions", array({expanded_face(items(box_value(support)), 1, flt(1e-6))})}})})}});
+VariantProfile landing_on(const Box6& support) {
+    VariantProfile out;
+    out.contact_events = codec::from_value<std::vector<ContactEvent>>(
+        array({object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(0)},
+                       {"role", text("landing")}, {"plane", real(support[4])},
+                       {"regions", array({test::face_region(items(box_value(support)), 1, 1e-6)})}})}),
+        "contactEvents");
+    return out;
 }
 
-Value clustered_item(ConstraintVariants& owner) {
-    for (const Value& i : owner.mutable_state().items)
-        if (has(i, "faces")) return i;
+VariantItem clustered_item(ConstraintVariants& owner) {
+    for (const VariantItem& i : owner.mutable_state().items)
+        if (i.faces) return i;
     throw std::out_of_range("no obstacle item");
 }
 
@@ -250,13 +244,14 @@ TEST(EncounterTests, KnownEntryComesFromFiniteSupportNotPostContactTravel) {
     Args a = with_box(Args{}, box);
     a.n = 4;
     a.position = {.5, -2.};
-    a.profile = fields(landing_on(support));
+    a.profile = landing_on(support);
     a.magnitude = 2.;
     // The face the player meets from the support: an item for a face it is never in front of has no option.
     a.obstacles = Obstacles{{1, "b0 Z-", 1, {.5, 1., -.3}}};
     Source s = source(a);
     // prepare_item returns the prepared item.
-    const Value item = s.owner->prepare_item(s.owner->mutable_state().items.back());
+    const VariantItem prepared = s.owner->prepare_item(s.owner->mutable_state().items.back());
+    const Value item = to_value(prepared);
     EXPECT_TRUE(json_eq(json("1"), key(item, "begin")));
     Array entry;
     for (const Value& i : items(key(item, "entryFaces"))) {
@@ -266,7 +261,8 @@ TEST(EncounterTests, KnownEntryComesFromFiniteSupportNotPostContactTravel) {
     EXPECT_TRUE(json_eq(json(R"([["Z", -1]])"), array(entry)));
     std::vector<Value> options;
     VariantCursor cursor;
-    while (std::optional<Value> option = s.owner->option(item, cursor)) options.push_back(*option);
+    while (std::optional<VariantOption> option = s.owner->option(prepared, cursor))
+        options.push_back(codec::encode(*option));
     EXPECT_FALSE(options.empty());
     const double z_minus = faces(box)[4].plane;
     for (const Value& option : options) {
@@ -287,12 +283,12 @@ TEST(EncounterTests, KnownEntryComesFromFiniteSupportNotPostContactTravel) {
 
 TEST(EncounterTests, AmbiguousSupportEntryPreservesBothAxes) {
     Args a;
-    a.profile = fields(landing_on({-2., 0., -2., 0., 1., 0.}));
+    a.profile = landing_on({-2., 0., -2., 0., 1., 0.});
     a.magnitude = 2.;
     // The support lies in front of the X- face and past its -z end: both of that face's sides reach it.
     a.obstacles = Obstacles{{1, "b0 X-"}};
     Source s = source(a);
-    const Value item = s.owner->prepare_item(s.owner->mutable_state().items.back());
+    const Value item = to_value(s.owner->prepare_item(s.owner->mutable_state().items.back()));
     std::set<std::string> axes;
     for (const Value& i : items(key(item, "entryFaces")))
         axes.insert(as_text(key(items(key(item, "sides")).at(std::get<std::int64_t>(i.data)), "axis")));
@@ -326,62 +322,71 @@ TEST(EncounterTests, WholeOverOrUnderClearanceHasNoHorizontalRows) {
 }
 
 TEST(EncounterTests, HeadHitIsNotALandingSegmentButSelectedFloorIs) {
-    const Value profile = json(R"({"grounded": [false, false, false, false, false, false, false, false], "contactEvents": [
+    VariantProfile profile;
+    profile.grounded.assign(8, false);
+    profile.contact_events = codec::from_value<std::vector<ContactEvent>>(json(R"([
         {"axis": "Y", "direction": 1, "offset": 1, "role": "ceiling"},
-        {"axis": "Y", "direction": -1, "offset": 4, "role": "landing"}]})");
+        {"axis": "Y", "direction": -1, "offset": 4, "role": "landing"}])"), "contactEvents");
     using Segments = std::vector<std::pair<std::int64_t, std::int64_t>>;
-    EXPECT_EQ((Segments{{0, 5}, {5, 7}}), landing_segments(fields(profile), 7));
-    EXPECT_EQ((Segments{{0, 3}}), landing_segments(fields(profile), 3));
+    EXPECT_EQ((Segments{{0, 5}, {5, 7}}), landing_segments(profile, 7));
+    EXPECT_EQ((Segments{{0, 3}}), landing_segments(profile, 3));
 }
 
 TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
     Args a;
     a.n = 2;
-    a.profile = fields(json(R"({"caseEvents": [{"input": 0, "case": "grind"}]})"));
+    CaseEvent grind;  // a grind case at input 0
+    grind.movement_case = MovementCase::grind;
+    a.profile.case_events = {grind};
     a.y = std::vector<double>(3, 1.);
     // The owner is built over envelopes of the model with a vertical grind probe (its constructor reads envelopes only
     // for the context digest).
-    a.model_extra = {{"vertical", json(R"({"contacts": [{"state": 1, "case": "grind"}]})")}};
+    a.model_extra = {{"vertical", json(R"({"profile": "minecraft-1.8.9", "position": 1.0, "velocity": 0.0, "onGround": true,
+                                           "previousHorizontalCollision": false, "threshold": 0.005,
+                                           "jumpVelocity": [null, null], "sneak": [false, false],
+                                           "contacts": [{"state": 1, "direction": -1, "plane": 1.0, "case": "grind"}]})")}};
     Source s = source(a);
-    const Value item = s.owner->prepare_item(s.owner->mutable_state().items.at(0));
+    const Value item = to_value(s.owner->prepare_item(s.owner->mutable_state().items.at(0)));
     EXPECT_TRUE(is_truthy(key(item, "uncertain")));
     bool none_at_zero = true;
     for (const Value& p : items(key(item, "phases"))) none_at_zero = none_at_zero && std::get<std::int64_t>(key(p, "at").data) / 3 != 0;
     EXPECT_TRUE(none_at_zero);
-    EXPECT_TRUE(json_eq(array({real(-INFINITY), real(INFINITY)}), key(key(items(key(s.envelopes, "phases")).at(0), "X"), "Y")));
+    EXPECT_EQ(-INFINITY, s.envelopes.phases.at(0).x.y[0]);
+    EXPECT_EQ(INFINITY, s.envelopes.phases.at(0).x.y[1]);
 }
 
 TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSibling) {
     Args a;
     a.n = 2;
     Source s = source(a);
-    const Value base = s.owner->envelopes();
+    const Value base = to_value(s.owner->envelopes());
     const Value rows = json(R"([{"mode": "Z", "t1": 1, "cmp": "GE", "rhs": 0.8}])");
-    const Value av = s.owner->analyze(items(rows));
-    const Value bv = s.owner->analyze(items(json(R"([{"mode": "Z", "t1": 1, "cmp": "LE", "rhs": -0.8}])")));
+    const auto av = s.owner->analyze(constraint_rows_from_value(rows));
+    const auto bv = s.owner->analyze(
+        constraint_rows_from_value(json(R"([{"mode": "Z", "t1": 1, "cmp": "LE", "rhs": -0.8}])")));
     std::vector<Value> prepared;
     std::vector<Source> preparers;
-    for (const Value* analysis : {&av, &bv}) {
+    for (const auto& analysis : {av, bv}) {
         // An owner built over the conditioned envelopes prepares from them (prepare_item reads the active envelopes,
         // else the base).
         Args conditioned = a;
-        conditioned.envelopes = key(*analysis, "envelopes");
+        conditioned.envelopes = analysis->envelopes;
         preparers.push_back(source(conditioned));
-        prepared.push_back(preparers.back().owner->prepare_item(s.owner->mutable_state().items.at(0)));
+        prepared.push_back(to_value(preparers.back().owner->prepare_item(s.owner->mutable_state().items.at(0))));
     }
-    EXPECT_GT(d(items(key(items(key(key(av, "envelopes"), "states")).at(1), "Z")).at(0)), .79);
-    EXPECT_LT(d(items(key(items(key(key(bv, "envelopes"), "states")).at(1), "Z")).at(1)), -.79);
-    EXPECT_TRUE(json_eq(base, s.owner->envelopes()));
+    EXPECT_GT(av->envelopes.states.at(1).z[0], .79);
+    EXPECT_LT(bv->envelopes.states.at(1).z[1], -.79);
+    EXPECT_TRUE(json_eq(base, to_value(s.owner->envelopes())));
     // At state1 Z is already outside this box; its second input Y/X phases
     // are removed before any timing choices for this encounter are expanded.
     EXPECT_FALSE(contains(items(key(prepared[0], "possiblePhases")), json(R"([1, "Y"])")));
     EXPECT_FALSE(contains(items(key(prepared[0], "possiblePhases")), json(R"([1, "X"])")));
     for (const Source& preparer : preparers) {  // the owners prepare_item ran on
-        const Value state = preparer.owner->state();
+        const Value state = codec::encode(preparer.owner->state());
         const Value* built = get(fields(key(state, "metrics")), "optionsBuilt");
         EXPECT_TRUE(json_eq(json("0"), built ? *built : integer_value(0)));
     }
-    EXPECT_FALSE(json_equal(key(av, "envelopes"), key(bv, "envelopes")));
+    EXPECT_FALSE(json_equal(to_value(av->envelopes), to_value(bv->envelopes)));
 }
 
 Value ge_row(std::int64_t t, const char* axis, double value, const char* name = nullptr) {
@@ -399,13 +404,13 @@ TEST(EncounterTests, ThreeWayConflictBacktracksDespiteAllPairwiseChecksPassing) 
     const Array rows{ge_row(1, "X", .8), ge_row(2, "Z", 1.6), ge_row(3, "X", 2.15)};
     for (std::size_t i = 0; i < rows.size(); ++i)
         for (std::size_t j = i + 1; j < rows.size(); ++j)
-            EXPECT_FALSE(is_truthy(key(key(s.owner->analyze({rows[i], rows[j]}), "proof"), "ruledOut")));
-    EXPECT_TRUE(is_truthy(key(key(s.owner->analyze(rows), "proof"), "ruledOut")));
+            EXPECT_FALSE(s.owner->analyze(constraint_rows_from_value(array({rows[i], rows[j]})))->proof.ruled_out);
+    EXPECT_TRUE(s.owner->analyze(constraint_rows_from_value(array(rows)))->proof.ruled_out);
     Array replaced;
     for (const Value& r : rows) replaced.push_back(object({{"rows", array({array({r})})}}));
-    s.owner->mutable_state().items = replaced;
+    s.owner->mutable_state().items = codec::from_value<std::vector<VariantItem>>(array(replaced), "items");
     EXPECT_TRUE(drain(*s.owner).empty());
-    EXPECT_TRUE(is_truthy(key(s.owner->state(), "screenExclusions")));
+    EXPECT_TRUE(!s.owner->state().screen_exclusions.empty());
 }
 
 TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
@@ -418,22 +423,23 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     a.friction = 0.;
     a.position = {0., 0.};
     a.obstacles = Obstacles{};  // the root holds the region item
-    a.profile = {{"regionChoices", array({region})}};
-    a.walk_offs = {object({{"offset", integer_value(1)}, {"face", text("start")},
-                            {"options", array({ge_row(1, "Z", -5., "walk_off:start")})}})};
+    a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(array({region}), "regionChoices");
+    a.walk_offs = {codec::from_value<WalkOff>(object({{"offset", integer_value(1)}, {"face", text("start")},
+                                                      {"options", array({ge_row(1, "Z", -5., "walk_off:start")})}}),
+                                              "walkOff")};
     Source s = source(a);
-    const Array all = s.owner->mutable_state().items;
+    const std::vector<VariantItem> all = s.owner->mutable_state().items;
     std::optional<std::size_t> region_index, walk_off_index;
     for (std::size_t k = 0; k < all.size(); ++k) {
-        const Value& role = get_or_null(fields(all[k]), "role");
-        if (!region_index && json_equal(role, text("contact_region"))) region_index = k;
-        if (!walk_off_index && json_equal(role, text("walk_off"))) walk_off_index = k;
+        if (!region_index && all[k].role == VariantRole::contact_region) region_index = k;
+        if (!walk_off_index && all[k].role == VariantRole::walk_off) walk_off_index = k;
     }
     ASSERT_TRUE(region_index && walk_off_index);
     EXPECT_LT(*region_index, *walk_off_index);
-    EXPECT_FALSE(is_truthy(key(key(s.owner->analyze({near, rows[1], rows[2]}), "proof"), "ruledOut")));
-    Array replaced{all[*region_index]};
-    for (std::size_t i = 1; i < rows.size(); ++i) replaced.push_back(object({{"rows", array({array({rows[i]})})}}));
+    EXPECT_FALSE(s.owner->analyze(constraint_rows_from_value(array({near, rows[1], rows[2]})))->proof.ruled_out);
+    std::vector<VariantItem> replaced{all[*region_index]};
+    for (std::size_t i = 1; i < rows.size(); ++i)
+        replaced.push_back(codec::from_value<VariantItem>(object({{"rows", array({array({rows[i]})})}}), "item"));
     s.owner->mutable_state().items = replaced;
     const std::vector<Value> variants = drain(*s.owner);
     ASSERT_EQ(1u, variants.size());  // exactly one variant
@@ -441,7 +447,7 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     for (const Value& r : items(key(variants[0], "rows")))
         found = found || json_eq(json(R"([1, "X", "LE", 0.8])"), array({key(r, "t1"), key(r, "mode"), key(r, "cmp"), key(r, "rhs")}));
     EXPECT_TRUE(found);
-    EXPECT_TRUE(is_truthy(key(s.owner->state(), "screenExclusions")));
+    EXPECT_TRUE(!s.owner->state().screen_exclusions.empty());
 }
 
 TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
@@ -451,24 +457,25 @@ TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
                                          {"cmp", text("LE")}, {"rhs", real(v)}, {"name", text("contact:region")}})}));
     Args a;
     a.obstacles = Obstacles{};  // the root holds the region item
-    a.profile = {{"regionChoices", array({object({{"offset", integer_value(2)}, {"face", text("c")},
-                                                  {"options", array(options)}})})}};
+    a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(
+        array({object({{"offset", integer_value(2)}, {"face", text("c")}, {"options", array(options)}})}),
+        "regionChoices");
     const std::vector<Value> expected = drain(*source(a).owner);
     EXPECT_FALSE(expected.empty());
     for (int stop = 1; stop < 60; ++stop) {
         int calls = 0;
         Args paused = a;
         paused.check = [&] {
-            if (++calls == stop) throw Timeout("paused");
+            if (++calls == stop) throw Timeout(Termination::deadline);
         };
         Source owner = source(paused);
         std::vector<Value> actual;
         try {
-            while (auto v = owner.owner->next()) actual.push_back(*v);
+            while (auto v = owner.owner->next()) actual.push_back(codec::encode(*v));
         } catch (const Timeout&) {
         }
         Args resumed = a;
-        resumed.state = json(dumps(owner.owner->state(), false, false));
+        resumed.state = json(dumps(codec::encode(owner.owner->state()), false, false));
         for (const Value& v : drain(*source(resumed).owner)) actual.push_back(v);
         EXPECT_TRUE(json_eq(list_of(expected), list_of(actual))) << stop;
     }
@@ -477,7 +484,8 @@ TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
 TEST(EncounterTests, RegionItemBeyondTheScopeIsLeftForALaterLeg) {
     Args a;
     a.obstacles = Obstacles{};  // the root holds the region item
-    a.profile = {{"regionChoices", json(R"([{"offset": 4, "face": "c", "options": [[], []]}])")}};
+    a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(
+        json(R"([{"offset": 4, "face": "c", "options": [[], []]}])"), "regionChoices");
     bool found = false;
     for (const Value& i : owner_items(*source(a).owner))
         found = found || json_equal(get_or_null(fields(i), "role"), text("contact_region"));
@@ -490,7 +498,7 @@ TEST(EncounterTests, RejectedFacesOptionsAndScreenedAlternativesAreLoggedWithThe
     a.obstacles = Obstacles{{0, "b0 X-"}, {0, "b0 Z-"}, {0, "b0 Z+"}};
     Source s = source(a);
     drain(*s.owner);
-    const Value state = s.owner->state();
+    const Value state = codec::encode(s.owner->state());
     const Value& metrics = key(state, "metrics");
     const Array& log = items(key(state, "encounterLog"));
     EXPECT_TRUE(json_eq(integer_value(static_cast<std::int64_t>(log.size())), key(metrics, "preparedEncounters")));
@@ -519,12 +527,12 @@ TEST(EncounterTests, RejectedFacesOptionsAndScreenedAlternativesAreLoggedWithThe
 using test::flat_scene;
 
 TEST(EncounterTests, LegacyLocalCapFieldsAreRemovedFromNormalizedPolicy) {
-    Object request = fields(flat_scene());
+    Object request = fields(to_value(flat_scene()));
     for (const char* k : {"maxContactBranches", "maxPassageCandidates"}) put(request, k, integer_value(1));
     for (const char* k : {"maxBlockagesPerObstacle", "maxHorizontalBlockagesPerObstacle", "maxVerticalBlockagesPerObstacle"})
         put(request, k, integer_value(0));
-    const Value normalized = prepare_scene(object(request));
-    const Value base = flat_scene();
+    const Value normalized = to_value(prepare_scene(object(request)));
+    const Value base = to_value(flat_scene());
     for (const auto& [k, v] : request)
         if (!get(fields(base), k)) EXPECT_EQ(nullptr, get(fields(normalized), k)) << k;
 }
@@ -661,7 +669,7 @@ TEST(EncounterTests, AnItemIsTheHitFace) {
     EXPECT_TRUE(json_eq(json(R"([[["b0 X-"], "b0 X-"]])"), obstacle_items(*s.owner)));
     for (const Value& v : drain(*s.owner))
         for (const Value& r : items(key(v, "rows"))) EXPECT_EQ("avoidance:b0 X-", as_text(key(r, "name")));
-    const ConstraintVariants both(s.owner->inputs(), {{0, "b0 X-"}, {0, "b0+b1 Z-"}}, kNull);
+    const ConstraintVariants both(s.owner->inputs(), {{0, "b0 X-"}, {0, "b0+b1 Z-"}}, nullptr);
     EXPECT_TRUE(json_eq(json(R"([[["b0 X-"], "b0 X-"], [["b0+b1 Z-"], "b0+b1 Z-"]])"), obstacle_items(both)));
 }
 
@@ -696,16 +704,19 @@ TEST(EncounterTests, AChildOffersOnlyItsHitFace) {
     for (const Array& options : {nested, touching, disjoint}) {
         Args a;
         a.obstacles = Obstacles{};
-        a.profile = {{"regionChoices", array({object({{"offset", integer_value(2)}, {"face", text("c")},
-                                                      {"options", array(options)}})})}};
-        a.walk_offs = {object({{"offset", integer_value(1)}, {"face", text("start")}, {"options", array(walk_off)}})};
+        a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(
+            array({object({{"offset", integer_value(2)}, {"face", text("c")}, {"options", array(options)}})}),
+            "regionChoices");
+        a.walk_offs = {codec::from_value<WalkOff>(
+            object({{"offset", integer_value(1)}, {"face", text("start")}, {"options", array(walk_off)}}), "walkOff")};
         Source s = source(a);
         const std::vector<Value> root = drain(*s.owner);
         ASSERT_GE(root.size(), 2u);  // the region and walk-off choices branch
         std::size_t child_variants = 0;
         for (const Value& path : root) {
             const Array fixed = items(key(path, "rows"));
-            const std::unique_ptr<ConstraintVariants> child = s.owner->child({0, "b0 X-"}, fixed, kNull);
+            const std::unique_ptr<ConstraintVariants> child =
+                s.owner->child({0, "b0 X-"}, constraint_rows_from_value(array(fixed)), nullptr);
             for (const Value& i : owner_items(*child)) EXPECT_TRUE(has(i, "faces"));
             for (const Value& v : drain(*child)) {
                 ++child_variants;
@@ -720,16 +731,18 @@ TEST(EncounterTests, AChildOffersOnlyItsHitFace) {
 
 TEST(EncounterTests, ARowTheEnvelopesWereConditionedOnIsImplied) {
     // Conditioning widens a row's bound by kRowWidening; the row itself, and any looser one, still counts as implied.
-    const Array rows{ge_row(2, "X", -1.5), object({{"t1", integer_value(2)}, {"mode", text("X")}, {"cmp", text("LE")},
-                                                   {"rhs", real(-.5)}})};
+    const std::vector<ConstraintRow> rows = constraint_rows_from_value(
+        array({ge_row(2, "X", -1.5),
+               object({{"t1", integer_value(2)}, {"mode", text("X")}, {"cmp", text("LE")}, {"rhs", real(-.5)}})}));
     auto le = [](double rhs) {
-        return Array{object({{"t1", integer_value(2)}, {"mode", text("X")}, {"cmp", text("LE")}, {"rhs", real(rhs)}})};
+        return constraint_rows_from_value(
+            array({object({{"t1", integer_value(2)}, {"mode", text("X")}, {"cmp", text("LE")}, {"rhs", real(rhs)}})}));
     };
     const Source s = source(Args{});
-    Object without_model = fields(s.envelopes);
-    erase(without_model, "model");
-    for (const Value& base : {s.envelopes, object(std::move(without_model))}) {
-        const Value conditioned = key(condition_envelopes(base, rows, true, nullptr), "envelopes");
+    Envelopes without_model = s.envelopes;
+    without_model.model.reset();
+    for (const Envelopes& base : {s.envelopes, without_model}) {
+        const Envelopes conditioned = condition_envelopes(base, rows, true, nullptr).envelopes;
         EXPECT_TRUE(rows_entailed(conditioned, {}, rows));
         EXPECT_FALSE(rows_entailed(conditioned, {}, le(-.6)));
         EXPECT_TRUE(rows_entailed(conditioned, {}, le(.5)));
@@ -748,7 +761,7 @@ TEST(EncounterTests, AMoveBuildsSidesAroundTheCoverItCanReach) {
     a.friction = 0.;
     a.obstacles = Obstacles{{0, "b0+b1 Z-"}};
     Source s = source(a);
-    const Value item = s.owner->prepare_item(clustered_item(*s.owner));
+    const Value item = to_value(s.owner->prepare_item(clustered_item(*s.owner)));
     bool low_end = false;
     for (const Value& p : items(key(item, "phases")))
         for (const auto& [index, rows] : fields(key(p, "options"))) {  // keyed by side index strings
@@ -773,7 +786,7 @@ TEST(EncounterTests, FeetOnASupportThatClipsTheFaceAreAtItsHeight) {
     a.friction = 0.;
     a.obstacles = Obstacles{{0, "b0 Z-"}};
     Source s = source(a);
-    const Value item = s.owner->prepare_item(clustered_item(*s.owner));
+    const Value item = to_value(s.owner->prepare_item(clustered_item(*s.owner)));
     EXPECT_TRUE(json_eq(json("[]"), key(item, "verticalClear")));
     EXPECT_FALSE(items(key(item, "phases")).empty());
 }
@@ -784,7 +797,7 @@ TEST(EncounterTests, TheGuidePointReservesStayingBackOrGoingPast) {
     auto halves = [](double guide_x) {
         Args a;
         a.obstacles = Obstacles{{0, "b0 X-"}};
-        a.guide_point = json("[" + std::to_string(guide_x) + ", 1.0, 0.0]");
+        a.guide_point = std::array<double, 3>{guide_x, 1., 0.};
         Source s = source(a);
         std::set<std::pair<bool, bool>> out;  // (reserved, stays back)
         for (const Value& v : drain(*s.owner)) {
@@ -806,20 +819,20 @@ TEST(EncounterTests, TheGuidePointReservesStayingBackOrGoingPast) {
 TEST(EncounterTests, AHitTopFaceHasNoStayBack) {
     Args a;
     a.obstacles = Obstacles{{0, "b0"}};
-    a.guide_point = json("[-5.0, 1.0, 0.0]");
+    a.guide_point = std::array<double, 3>{-5., 1., 0.};
     Source s = source(a);
-    const Value item = s.owner->prepare_item(clustered_item(*s.owner));
-    EXPECT_TRUE(is_null(key(item, "stayBack")));
+    const Value item = to_value(s.owner->prepare_item(clustered_item(*s.owner)));
+    EXPECT_EQ(nullptr, get(fields(item), "stayBack"));
     EXPECT_TRUE(json_eq(text("go_past"), key(item, "favoured")));
     for (const Value& v : drain(*s.owner)) EXPECT_FALSE(is_truthy(key(v, "reserve")));
 }
 
 // Every option of the source's one hit face, from its prepared item.
 std::vector<Value> options_of(Source& s) {
-    const Value item = s.owner->prepare_item(clustered_item(*s.owner));
+    const VariantItem item = s.owner->prepare_item(clustered_item(*s.owner));
     std::vector<Value> out;
     VariantCursor cursor;
-    while (std::optional<Value> option = s.owner->option(item, cursor)) out.push_back(*option);
+    while (std::optional<VariantOption> option = s.owner->option(item, cursor)) out.push_back(codec::encode(*option));
     return out;
 }
 
@@ -938,7 +951,7 @@ TEST(EncounterTests, GoingOverIsOneConstraintClimbedForward) {
         if (const Value* half = get(fields(option), "half")) EXPECT_NE("stay_back", as_text(*half));
         const Array& rows = items(key(option, "rows"));
         if (rows.size() == 1 && json_equal(array({key(rows[0], "mode"), key(rows[0], "cmp")}), json(R"(["X", "LE"])")) &&
-            has(option, "family") && as_text(items(key(option, "family")).at(0)) == "over") {
+            has(option, "family") && as_text(key(key(option, "family"), "kind")) == "over") {
             EXPECT_TRUE(is_truthy(key(option, "forward")));
             if (!is_null(family)) EXPECT_TRUE(json_eq(family, key(option, "family")));
             family = key(option, "family");
@@ -969,16 +982,13 @@ TEST(EncounterTests, TheLandingEndingTheHitsJumpPicksTheSwitchWindow) {
         a.magnitude = .5;
         a.friction = 0.;
         if (c.support) {
-            Object profile = fields(landing_on(*c.support));
-            Object event = fields(items(at(profile, "contactEvents")).at(0));
-            put(event, "offset", integer_value(1));
-            put(profile, "contactEvents", array({object(std::move(event))}));
-            a.profile = std::move(profile);
+            a.profile = landing_on(*c.support);
+            a.profile.contact_events.at(0).offset = 1;
         }
         a.obstacles = Obstacles{{0, "b0 X-", c.hit, {-.3, 1., 0.}}};
         SCOPED_TRACE(c.lo);
         Source s = source(a);
-        const Value item = s.owner->prepare_item(clustered_item(*s.owner));
+        const Value item = to_value(s.owner->prepare_item(clustered_item(*s.owner)));
         EXPECT_TRUE(json_eq(array({integer_value(c.lo), integer_value(c.hi)}), key(item, "window")));
         EXPECT_EQ(c.start, as_int(key(item, "start")));
         EXPECT_EQ(c.forward, is_truthy(key(item, "forward")));
@@ -1001,7 +1011,7 @@ TEST(EncounterTests, ADirectionWithNoCornerAtItsStartClimbsForwardFromItsFirstCo
     Source s = source(a);
     std::map<std::string, std::vector<std::int64_t>> corners;  // family -> its ticks in emission order
     for (const Value& option : options_of(s)) {
-        if (!has(option, "family") || as_text(items(key(option, "family")).at(0)) != "corner") continue;
+        if (!has(option, "family") || as_text(key(key(option, "family"), "kind")) != "corner") continue;
         EXPECT_TRUE(is_truthy(key(option, "forward")));
         corners[dumps(key(option, "family"), false, false)].push_back(as_int(items(key(option, "switches")).at(0)));
     }
@@ -1033,9 +1043,9 @@ TEST(EncounterTests, AHitTopFaceGoesPastOneSide) {
 }
 
 TEST(EncounterTests, AHitOnASettledStretchGetsItsItem) {
-    const Value airborne = json(R"({"grounded": [false, false, true, false, false]})");
-    EXPECT_EQ(2, settled_through(fields(airborne), 4));
-    EXPECT_EQ(4, settled_through(fields(json(R"({"grounded": [false, false, false, false, true]})")), 4));
+    const VariantProfile airborne{{false, false, true, false, false}, {}, {}, {}};
+    EXPECT_EQ(2, settled_through(airborne, 4));
+    EXPECT_EQ(4, settled_through(VariantProfile{{false, false, false, false, true}, {}, {}, {}}, 4));
     using Stretches = std::set<std::pair<std::int64_t, std::int64_t>>;
     auto stretches_of = [](const ConstraintVariants& owner) {
         Stretches out;
@@ -1047,7 +1057,7 @@ TEST(EncounterTests, AHitOnASettledStretchGetsItsItem) {
     // A face a re-solve hit on a settled stretch gets its item there.
     Args hit;
     hit.n = 4;
-    hit.profile = fields(airborne);
+    hit.profile = airborne;
     hit.settled = 2;
     hit.obstacles = Obstacles{{0, "b0 X-"}};
     EXPECT_EQ((Stretches{{0, 2}}), stretches_of(*source(hit).owner));
@@ -1064,22 +1074,23 @@ TEST(EncounterTests, ConflictDrivenGeneratorEnumeratesOnlyHitObstacles) {
         if (has(i, "faces")) clustered.push_back(i);
     EXPECT_TRUE(json_eq(json("[]"), array(clustered)));
     EXPECT_TRUE(json_eq(json("[]"), key(drain(*s.owner).at(0), "rows")));
-    const std::unique_ptr<ConstraintVariants> hit = s.owner->child(s.owner->obstacle_key("b1 Z-", 0, {}), {}, kNull);
+    const std::unique_ptr<ConstraintVariants> hit = s.owner->child(s.owner->obstacle_key("b1 Z-", 0, {}), {}, nullptr);
     Array faces;
     for (const Value& i : owner_items(*hit))
         if (has(i, "faces")) faces.push_back(key(i, "faces"));
     EXPECT_TRUE(json_eq(json(R"([["b1 Z-"]])"), array(faces)));
-    EXPECT_TRUE(json_eq(json(R"([[0, "b1 Z-", 0, [0.0, 0.0, 0.0]]])"), key(hit->state(), "obstacles")));
+    EXPECT_TRUE(json_eq(json(R"([{"tick": 0, "face": "b1 Z-", "begin": 0, "position": [0.0, 0.0, 0.0]}])"),
+                        codec::encode(hit->state().obstacles)));
     // A saved state keeps its obstacle set.
     Args resumed = a;
-    resumed.state = json(dumps(hit->state(), false, false));
+    resumed.state = json(dumps(codec::encode(hit->state()), false, false));
     const Source r = source(resumed);
     EXPECT_EQ((Obstacles{{0, "b1 Z-"}}), r.owner->obstacles());
 }
 
 TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
     // Landing at state 2: the movement from state 1 ends on the landing and is swept by the stretch before it.
-    const Object airborne = fields(json(R"({"grounded": [false, false, true, false, false]})"));
+    const VariantProfile airborne{{false, false, true, false, false}, {}, {}, {}};
     Args a;
     a.n = 4;
     a.profile = airborne;
@@ -1091,8 +1102,8 @@ TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
     EXPECT_EQ((Obstacles{{0, wall, 0}, {0, wall, 1}, {2, wall, 2}, {2, wall, 3}}),
               (Obstacles{s.owner->obstacle_key(wall, 0, {}), s.owner->obstacle_key(wall, 1, {}),
                          s.owner->obstacle_key(wall, 2, {}), s.owner->obstacle_key(wall, 3, {})}));
-    const std::unique_ptr<ConstraintVariants> hit = s.owner->child(s.owner->obstacle_key(wall, 1, {}), {}, kNull);
-    const Value item = hit->prepare_item(clustered_item(*hit));
+    const std::unique_ptr<ConstraintVariants> hit = s.owner->child(s.owner->obstacle_key(wall, 1, {}), {}, nullptr);
+    const Value item = to_value(hit->prepare_item(clustered_item(*hit)));
     std::set<std::int64_t> inputs;
     for (const Value& p : items(key(item, "phases"))) inputs.insert(std::get<std::int64_t>(key(p, "at").data) / 3);
     EXPECT_TRUE(inputs.count(1));
@@ -1110,16 +1121,18 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
     a.magnitude = 1.;
     a.friction = 0.;
     Source s = source(a);
-    const Array& x = items(key(items(key(s.envelopes, "states")).at(4), "X"));
-    const double middle = (d(x[0]) + d(x[1])) / 2;
+    const Interval& x = s.envelopes.states.at(4).x;
+    const double middle = (x[0] + x[1]) / 2;
     auto rect = [&](const char* cmp) {
         return array({object({{"t1", integer_value(4)}, {"mode", text("X")}, {"cmp", text(cmp)},
                               {"rhs", real(middle)}})});
     };
     const Array rectangles{rect("LE"), rect("GE")};
-    Array& all = s.owner->mutable_state().items;
-    all.insert(all.begin(), object({{"rows", array(rectangles)}, {"role", text("contact_region")},
-                                    {"face", text("goal")}, {"offset", integer_value(4)}}));
+    std::vector<VariantItem>& all = s.owner->mutable_state().items;
+    all.insert(all.begin(), codec::from_value<VariantItem>(
+                                object({{"rows", array(rectangles)}, {"role", text("contact_region")},
+                                        {"face", text("goal")}, {"offset", integer_value(4)}}),
+                                "item"));
     const std::vector<Value> variants = drain(*s.owner);
     auto implies = [](const Value& rows, const Value& r) {
         const std::string cmp = as_text(key(r, "cmp"));

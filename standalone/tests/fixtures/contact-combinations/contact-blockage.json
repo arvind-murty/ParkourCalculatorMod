@@ -537,13 +537,7 @@
       "axis": "X",
       "sense": "MAX"
     },
-    "supportClearance": 1e-06,
     "constraints": [],
-    "passageCaps": {
-      "horizontal": 2,
-      "vertical": 2,
-      "total": 3
-    },
     "passages": [
       {
         "owner": "wall",
@@ -602,7 +596,6 @@
     },
     "sharedMovement": true,
     "profile": {
-      "airtime": 12,
       "landingPhase": "pre",
       "position": [
         1,
@@ -720,11 +713,14 @@
       ],
       "sourceBlock": "start@0",
       "targetBlock": "goal@1",
-      "profileKind": "contacts"
+      "profileKind": "contacts",
+      "duration": 12,
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
     }
   },
   "profile": {
-    "airtime": 12,
     "landingPhase": "pre",
     "position": [
       1,
@@ -842,7 +838,11 @@
     ],
     "sourceBlock": "start@0",
     "targetBlock": "goal@1",
-    "profileKind": "contacts"
+    "profileKind": "contacts",
+    "duration": 12,
+    "caseEvents": [],
+    "positionConstraints": [],
+    "generatedUnits": []
   },
   "plan": {
     "ticks": 12,
@@ -1056,7 +1056,6 @@
         "name": "contact:finite_hi"
       }
     ],
-    "passageFailures": [],
     "contacts": [
       {
         "state": 4,
@@ -1071,13 +1070,15 @@
         "axis": 2,
         "plane": -0.05149999999999999,
         "direction": -1,
-        "box": [
-          0.8,
-          0,
-          -1,
-          1.5,
-          5,
-          -0.35150001192092895
+        "boxes": [
+          [
+            0.8,
+            0,
+            -1,
+            1.5,
+            5,
+            -0.35150001192092895
+          ]
         ]
       }
     ],

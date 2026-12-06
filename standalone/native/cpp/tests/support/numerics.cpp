@@ -27,7 +27,7 @@ Object problem(std::int64_t ticks) {
             {"seconds", real(2.0)}};
 }
 
-Value alarmed(const std::string& kind) {
+Problem alarmed(const std::string& kind) {
     static const Value requests = key(fixture("post_alarm/alarmed-requests.json.gz"), "requests");
     return prepare_problem(object(with(fields(key(key(requests, kind), "problem")), "objectiveMode", text("configured"))));
 }

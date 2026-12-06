@@ -35,10 +35,10 @@ class TraceTests(unittest.TestCase):
         certificate = dict(reason='disk_control_relaxation_infeasible')
         repair = dict(attemptLog=[dict(problemHash='p', status='blocked', certificate=certificate),
                                   dict(problemHash='i', status='unknown'), dict(problemHash='r', status='unknown')],
-                      completed=[dict(branch='[[], [], []]', status='unknown', proven=True, certificates=[certificate],
+                      completed=[dict(branch='[]', status='unknown', proven=True, certificates=[certificate],
                                       problemHashes=['p']),
-                                 dict(branch='[[], [], []]', status='unknown', oracleRejected=True, problemHashes=['i']),
-                                 dict(branch='[[], [], []]', status='unknown', problemHashes=['r'])])
+                                 dict(branch='[]', status='unknown', oracleRejected=True, problemHashes=['i']),
+                                 dict(branch='[]', status='unknown', problemHashes=['r'])])
         requests = dict(i=dict(index=8, workerStatus='Infeasible_Problem_Detected', seconds=.37),
                         r=dict(index=9, workerStatus='Maximum_CpuTime_Exceeded'))
         proven, local, kept = repair_trace(repair)['alternatives']
@@ -55,7 +55,8 @@ class TraceTests(unittest.TestCase):
             for t in (3,)])
         joint = dict(reason='required_interaction_unreachable', input=9, proof=dict(
             ruledOut=True, reason='interval_reach_contradiction', state=9, axis=0))
-        result = dict(effectiveRequest=dict(blocks=[dict(id='b4', boxes=[[0, 0, 0, 1, 1, 1]])]), interactionGate=dict(exclusions=[
+        scene = dict(blocks=[dict(id='b4', solidIndex=0)], collisionScene=dict(solids=[[0, 0, 0, 1, 1, 1]]))
+        result = dict(task=dict(scene=scene), interactionGate=dict(exclusions=[
             dict(owner='b1', role='landing', frame=0, horizontal=[1., 2., 3., 4.], input=t, proof=far) for t in (3, 4, 6)] + [
             dict(reason='joint_prerequisites_unreachable', frame=2, input=5, proof=joint,
                  cases=[dict(case='blip', boxes=[[0, 0, 0, 1, 1, 1]])])]))
@@ -85,8 +86,8 @@ class TraceTests(unittest.TestCase):
                             contactEvents=[dict(offset=3, axis='Y', direction=-1, boxes=[[0, 0, 0, 1, 1, 1]], role='landing')]),
                             guideSeedYaw=[1.],
                                                       repairState=repair or {}))
-        branch = json.dumps([[[2, 'Z', 'LE', -2.]], [], []])
-        later = json.dumps([[[3, 'Z', 'LE', -2.]], [], []])
+        branch = json.dumps([[2, 'Z', 'LE', -2.]])
+        later = json.dumps([[3, 'Z', 'LE', -2.]])
         point = dict(status='settled', held=[], pending=0)
         repair = dict(completed=[dict(branch=branch, status='feasible', validationStatus='passed', problemHashes=['h1']),
                                  dict(branch=later, status='feasible', validationStatus='accepted', problemHashes=[])],
@@ -96,7 +97,7 @@ class TraceTests(unittest.TestCase):
                           '[4]': dict(point, switches=[4], status='held', rank=None, objective=None, held=[{}], keys=['k4'])})),
                       interactionChoices={branch: [dict(owner='b6', faces=[side('Z', -1, -2.), side('X', -1, 0.)])]},
                       fallbackVariants=[dict(branch=later, best={})],
-                      incumbent=dict(rows=[dict(t1=2, mode='Z', cmp='LE', rhs=-2.)], passages=[], hits=[]),
+                      incumbent=dict(rows=[dict(t1=2, mode='Z', cmp='LE', rhs=-2.)]),
                       attemptLog=[dict(status='feasible', problemHash='h1')],
                       constraintGeneration=dict(items=[dict(owner='b6', faces=['b6'], begin=0, end=2),
                                                        dict(contactCheck={})],
@@ -112,7 +113,8 @@ class TraceTests(unittest.TestCase):
         child = record('c', 'k1', [landing, dict(avoid, t2=2)])
         state = dict(dfs=dict(frames=[dict(id=0, goal=dict(block='b2'), parent=None, records=[parent, sibling]),
                                       dict(id=1, goal=dict(block='b3'), parent=dict(frame=0, candidate='p'), records=[child])]))
-        routes = {r['record']: r for r in route_trace(state, dict(blocks=[dict(id='b2', boxes=[[0, 0, 0, 1, 1, 1]])]))}
+        scene = dict(blocks=[dict(id='b2', solidIndex=0)], collisionScene=dict(solids=[[0, 0, 0, 1, 1, 1]]))
+        routes = {r['record']: r for r in route_trace(state, scene)}
         trace = routes['p']['repair']
         self.assertEqual([e['owner'] for e in trace['encounters']], ['b6'])
         self.assertEqual(trace['contactChecks'], 1)
@@ -135,7 +137,7 @@ class TraceTests(unittest.TestCase):
         self.assertIn('Disk-relaxation pre-checks: 5 solved (4 more from cache), 1 proved infeasible.', markdown)
         self.assertIn('- Frame 0 → B2: 2 routes (2 feasible)\n  - Frame 1 → B3: 1 route (1 feasible), from route 0.1 (lands B2 t3)', markdown)
         self.assertIn('#### Movement: jumps at t0; lands B2 t3; no ceiling hit', markdown)
-        self.assertIn('| 0.2 | feasible | 4 | -2.000 | no obstacle in reach | Z ≤ -2.000 at t2 |', markdown)
+        self.assertIn('| 0.2 | feasible | 4 | -2.000 | Z ≤ -2.000 at t2 |', markdown)
         self.assertIn('| 1 | B6 sides t0-2 | Z ≤ -2.000 at t2 | interval reachability | empty Z interval at state 2 |', markdown)
         self.assertIn('| 1 | Z ≤ -2.000 at t2 | feasible | passed | request 1 feasible, IPOPT Solve_Succeeded, 0.25 s |', markdown)
         self.assertIn('Solver time for this movement: 0.25 s over 1 request.', markdown)
@@ -156,7 +158,7 @@ class TraceTests(unittest.TestCase):
                            positionConstraints=list(rows))
             return dict(status=status, parent=parent, depth=1, program=dict(movementUnits=[dict(end=end)], profile=profile),
                         **(dict(repairState=repair) if repair else {}))
-        repair = dict(completed=[dict(branch='[[], [], []]', status='feasible', validationStatus='accepted', problemHashes=['h1'])],
+        repair = dict(completed=[dict(branch='[]', status='feasible', validationStatus='accepted', problemHashes=['h1'])],
                       attemptLog=[dict(status='feasible', problemHash='h1')])
         grind = (dict(case='grind', input=7, face='b3 under'),)
         outside = (dict(mode='X', t1=7, cmp='LE', rhs=-.3, name='grind:outside'),)
@@ -181,11 +183,12 @@ class TraceTests(unittest.TestCase):
                      generation=dict(generated=9, screenedPrefixes=1, policyRejections=2, totalExpandedPrefixes=2,
                                      continuation=continuation))
         state = dict(dfs=dict(stack=[frame]))
-        scene = dict(blocks=[dict(id='b1', boxes=[low]), dict(id='b2', boxes=[high]), dict(id='b3', boxes=[lid]), dict(id='b4', boxes=[[0, 4, 0, 1, 5, 1]])])
+        scene = dict(blocks=[dict(id=name, solidIndex=i) for i, name in enumerate(('b1', 'b2', 'b3', 'b4'))],
+                     collisionScene=dict(solids=[low, high, lid, [0, 4, 0, 1, 5, 1]]))
         trees = node_trace(state, scene)
         requests = [dict(index=4, fingerprint='h1', status='feasible', workerStatus='Solved', backend='clarabel', seconds=.01)]
         report = dict(result=dict(best=None, termination='deadline', elapsedSeconds=1., work=dict(solverCalls=1, workerLaunches=0),
-                                  expandedPrefixes=2, searchState=state, effectiveRequest=scene))
+                                  expandedPrefixes=2, searchState=state, task=dict(scene=scene)))
         markdown = render(report, requests, [], stop_report(state, requests), trees)
         self.assertIn('| Block | X | Y | Z |\n|---|---|---|---|\n| B1 | [0, 1] | [0, 1] | [0, 1] |\n'
                       '| B2 | [2, 3] | [0, 1] | [0, 1] |\n| B3 | [0, 1] | [3, 4] | [0, 1] |\n| B4 | [0, 1] | [4, 5] | [0, 1] |', markdown)
@@ -215,8 +218,8 @@ class TraceTests(unittest.TestCase):
         lid = [0, 3, 0, 1, 4, 1]
         under = dict(axis='Y', direction=-1, plane=1.2, bounds=[])
         beside = dict(axis='X', direction=-1, plane=-.3, bounds=[])
-        repair = dict(incumbent=dict(rows=[], passages=[], hits=[]),
-                      interactionChoices={branch_key([], [], []): [dict(owner='b3', segment=[0, 4], faces=[under, beside])]},
+        repair = dict(incumbent=dict(rows=[]),
+                      interactionChoices={branch_key([]): [dict(owner='b3', segment=[0, 4], faces=[under, beside])]},
                       constraintGeneration=dict(encounterLog=[dict(owner='b3', faces=['b3'], segment=[0, 4],
                           possiblePhases=[], sides=[], coveredPhases=[], excludedFaces=[], verticalClear=[], uncertain=[])]))
         node = dict(status='feasible', parent='root', depth=1, repairState=repair,
@@ -224,7 +227,8 @@ class TraceTests(unittest.TestCase):
                                                                            caseEvents=[], positionConstraints=[])))
         frame = dict(id=1, goal=dict(block='b2'), parents=[dict(decisionNode='root')], goalRequest=dict(afterTick=0), records=[],
                      generation=dict(continuation=dict(nodes=dict(a=node), decisionParents={})))
-        trees = node_trace(dict(dfs=dict(stack=[frame])), dict(blocks=[dict(id='b3', boxes=[lid])]))
+        scene = dict(blocks=[dict(id='b3', solidIndex=0)], collisionScene=dict(solids=[lid]))
+        trees = node_trace(dict(dfs=dict(stack=[frame])), scene)
         self.assertEqual(trees[1]['nodes'][0]['steps'], 'jumps t0, keeps to the under side of B3, then the X- side of B3 (t0-4)')
 
     def test_case_steps_name_their_faces_and_wall_hits_their_face(self):
@@ -263,7 +267,7 @@ class TraceTests(unittest.TestCase):
         trace = repair_trace(dict(constraintGeneration=dict(items=[item])))
         self.assertEqual(trace['contactRegions'], [dict(ticks=[6], face='b7', options=options)])
         from tools.profiling.trace import branch_key
-        family = dict(order=[0], points=[dict(keys=[branch_key(options[1], [], [])])])
+        family = dict(order=[0], points=[dict(keys=[branch_key(options[1])])])
         self.assertEqual(family_sides({}, family, [item]), 'B7: X [729.700, 730.300] × Z [-1093.700, -1092.700]')
 
 

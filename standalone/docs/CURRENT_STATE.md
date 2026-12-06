@@ -30,8 +30,8 @@ solver's own.
 
 ## Active work
 
-- C++ migration, typed internals: replaces the JSON-shaped values inside the core with typed structs; branch
-  `refactor/typed-internals` (local).
+- C++ migration, typed internals: replaces the JSON-shaped values inside the core with typed structs, enums and
+  keys; branch `refactor/typed-internals`, PR #18.
 - Learned search research: a learned per-frame move proposal model built from search records; local branch, code
   under `research/learned-search` there.
 - Agent structure: these docs, contract pointers in the code and path-scoped agent rules; branch

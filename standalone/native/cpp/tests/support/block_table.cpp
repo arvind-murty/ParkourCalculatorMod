@@ -32,7 +32,7 @@ Program empty_program(const Value& initial, bool zero_threshold) {
     const Object& s = fields(scalar);
     Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
         "contactEvents": [], "caseEvents": [], "positionConstraints": [], "generatedUnits": [],
-        "composition": "movement_program", "landingPhase": "post"})"));
+        "landingPhase": "post"})"));
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
@@ -47,7 +47,7 @@ Program empty_program(const Value& initial, bool zero_threshold) {
 std::vector<std::vector<MovementChoice>> generated(const Program& program, InteractionGate& gate,
                                                    const std::optional<std::string>& face) {
     std::vector<std::vector<MovementChoice>> result;
-    for (const char* kind : {"normal", "stepping", "ceiling"}) {
+    for (MovementType kind : {MovementType::normal, MovementType::stepping, MovementType::ceiling}) {
         GenerationContext c = context(program, gate);
         c.launch_face = face;
         result.push_back(generate_choices(kind, c));
@@ -72,8 +72,8 @@ std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& g
     return result;
 }
 
-std::vector<std::pair<Value, std::vector<Program>>> real11_inputs() {
-    const Value scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
+std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs() {
+    const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
     const Value opening = fixture("linkcraft11-opening/clock64-orchestrator.json");
     const Value ledger = fixture("orchestrator-fixes/candidate-ledger.json.gz");
     std::optional<Value> original;
@@ -82,10 +82,11 @@ std::vector<std::pair<Value, std::vector<Program>>> real11_inputs() {
             original = current_events(key(key(p, "record"), "decision_program"));
             break;
         }
-    const Value opening_scene = prepare_scene(key(opening, "request"));
-    Program prefix = truncate_program(program_from_value(with_event_faces(original.value(), opening_scene)), 21);
-    prefix.terminal_support.value = "b2";
-    return {{scene, {empty_program(key(scene, "initial"))}}, {opening_scene, {prefix}}};
+    const Scene opening_scene = prepare_scene(key(opening, "request"));
+    Program prefix =
+        truncate_program(program_from_value(with_event_faces(original.value(), to_value(opening_scene))), 21);
+    prefix.terminal_support = "b2";
+    return {{scene, {empty_program(to_value(scene.initial))}}, {opening_scene, {prefix}}};
 }
 
 Value random_box_request(Random& rng) {

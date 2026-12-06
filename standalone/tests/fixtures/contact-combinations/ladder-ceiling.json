@@ -817,13 +817,7 @@
       "axis": "Z",
       "sense": "MAX"
     },
-    "supportClearance": 1e-06,
     "constraints": [],
-    "passageCaps": {
-      "horizontal": 2,
-      "vertical": 2,
-      "total": 3
-    },
     "passages": [],
     "hitEvents": [],
     "ceilingEvents": [],
@@ -1181,7 +1175,6 @@
     },
     "sharedMovement": true,
     "profile": {
-      "airtime": 12,
       "landingPhase": "pre",
       "position": [
         1,
@@ -1303,11 +1296,14 @@
       ],
       "sourceBlock": "start@0",
       "targetBlock": "goal@1",
-      "profileKind": "ladder"
+      "profileKind": "ladder",
+      "duration": 12,
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
     }
   },
   "profile": {
-    "airtime": 12,
     "landingPhase": "pre",
     "position": [
       1,
@@ -1429,7 +1425,11 @@
     ],
     "sourceBlock": "start@0",
     "targetBlock": "goal@1",
-    "profileKind": "ladder"
+    "profileKind": "ladder",
+    "duration": 12,
+    "caseEvents": [],
+    "positionConstraints": [],
+    "generatedUnits": []
   },
   "plan": {
     "ticks": 12,
@@ -1895,7 +1895,6 @@
         "name": "contact:finite_hi"
       }
     ],
-    "passageFailures": [],
     "contacts": [
       {
         "state": 6,
@@ -1916,13 +1915,15 @@
         "axis": 1,
         "plane": 1.6000000476837157,
         "direction": 1,
-        "box": [
-          -3,
-          3.4,
-          -3,
-          3,
-          4.4,
-          3
+        "boxes": [
+          [
+            -3,
+            3.4,
+            -3,
+            3,
+            4.4,
+            3
+          ]
         ]
       },
       {
@@ -1930,13 +1931,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -1944,13 +1947,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       }
     ],
@@ -1987,8 +1992,7 @@
       {
         "state": 2,
         "plane": 1.6000000476837157,
-        "direction": 1,
-        "axis": 1
+        "direction": 1
       }
     ],
     "vertical": {

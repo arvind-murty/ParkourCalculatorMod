@@ -40,10 +40,12 @@
 #include "pkc/search/repair.hpp"
 #include "pkc/vertical.hpp"
 #include "search/application_internal.hpp"
+#include "support/ladder.hpp"
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
+#include "work_records.hpp"
 
 namespace pkc {
 namespace {
@@ -57,8 +59,8 @@ const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 // The test's initial(y=1).
 ScalarState initial(std::int64_t y = 1) {
     ScalarState s;
-    s.position = whole(y);
-    s.velocity = flt(kRestCarry);
+    s.position = static_cast<double>(y);
+    s.velocity = kRestCarry;
     s.on_ground = true;
     s.previous_horizontal_collision = false;
     return s;
@@ -83,7 +85,7 @@ Program empty_program(const Value& initial_value) {
     const Object& s = fields(scalar);
     Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
         "contactEvents": [], "caseEvents": [], "positionConstraints": [], "generatedUnits": [],
-        "composition": "movement_program", "landingPhase": "post"})"));
+        "landingPhase": "post"})"));
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
@@ -103,7 +105,7 @@ GenerationContext state_context(const Program& program) {  // at the program's b
 std::vector<VerticalContact> floor_contact() {  // state 1, plane 1, direction -1
     VerticalContact c;
     c.state = 1;
-    c.plane = whole(1);
+    c.plane = 1.;
     c.direction = -1;
     return {c};
 }
@@ -133,7 +135,7 @@ TEST(GenericCompositionTests, RepeatedSupportedUnitsDoNotStopReplayAtFirstLandin
     Program program = empty_program(scalar_value(initial()));
     for (std::int64_t t = 0; t < 7; ++t) {
         const GenerationContext context = state_context(program);
-        const auto choice = event_choice(context, "normal", context.state, 1, false, supported("floor"));
+        const auto choice = event_choice(context, MovementType::normal, context.state, 1, false, supported("floor"));
         ASSERT_TRUE(choice.has_value());
         auto child = append_choice(program, *choice);
         ASSERT_TRUE(child.has_value());
@@ -149,13 +151,14 @@ TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContr
     Program program = empty_program(scalar_value(initial()));
     for (std::int64_t index = 0; index < 5; ++index) {
         const GenerationContext context = state_context(program);
-        const Num y = context.state.position;
+        const double y = context.state.position;
         CaseEvent event;
-        event.movement_case = "normal_step";
+        event.movement_case = MovementCase::normal_step;
         event.input = 0;
-        event.plane = add(y, flt(.5));
+        event.plane = y + .5;
         event.anchors = {{"hit", 1}};
-        const auto choice = named_choice(context, "stepping", context.state, event, false, {}, {}, std::to_string(index), {});
+        const auto choice = named_choice(context, MovementType::stepping, context.state, event, false, {}, {},
+                                         std::to_string(index), {});
         ASSERT_TRUE(choice.has_value());
         auto child = append_choice(program, *choice);
         ASSERT_TRUE(child.has_value());
@@ -179,32 +182,32 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     Program program = empty_program(scalar_value(initial()));
     GenerationContext context = state_context(program);
     CaseEvent grind;
-    grind.movement_case = "grind";
+    grind.movement_case = MovementCase::grind;
     grind.input = 0;
-    grind.plane = whole(1);
-    grind.clearance = flt(.1);
+    grind.plane = 1.;
+    grind.clearance = .1;
     grind.anchors = {{"jump", 1}};
-    auto choice = named_choice(context, "ceiling", context.state, grind, true, {}, {}, std::nullopt, {});
+    auto choice = named_choice(context, MovementType::ceiling, context.state, grind, true, {}, {}, std::nullopt, {});
     ASSERT_TRUE(choice.has_value());
     auto child = append_choice(program, *choice);
     ASSERT_TRUE(child.has_value());
     program = *child;
     EXPECT_FALSE(boundary_state(program).on_ground);
-    EXPECT_FALSE(program.terminal_support.value.has_value());
+    EXPECT_FALSE(program.terminal_support.has_value());
     context = state_context(program);
-    choice = event_choice(context, "normal", context.state, 1, false, supported("floor"));
+    choice = event_choice(context, MovementType::normal, context.state, 1, false, supported("floor"));
     ASSERT_TRUE(choice.has_value());
     child = append_choice(program, *choice);
     ASSERT_TRUE(child.has_value());
     program = *child;
     context = state_context(program);
-    choice = event_choice(context, "normal", context.state, 1, true, ChoiceParts{});
+    choice = event_choice(context, MovementType::normal, context.state, 1, true, ChoiceParts{});
     ASSERT_TRUE(choice.has_value());
     child = append_choice(program, *choice);
     ASSERT_TRUE(child.has_value());
     program = *child;
     // equal to 7 decimal places
-    EXPECT_LT(std::abs(program.profile.position.back().value - (1 + f32(.42))), 0.5e-7);
+    EXPECT_LT(std::abs(program.profile.position.back() - (1 + f32(.42))), 0.5e-7);
     EXPECT_TRUE(json_eq(json("[true, false, true]"), profile_field(program, "jump")));
     const Value p = to_value(program);
     EXPECT_TRUE(json_eq(json(R"(["ceiling", "normal", "normal"])"), types(key(p, "movementUnits"))));
@@ -215,10 +218,10 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
     const Value saved = to_value(program);
     GenerationContext context;
     context.state = initial();
-    const auto choice = event_choice(context, "normal", initial(), 1, true, ChoiceParts{});
+    const auto choice = event_choice(context, MovementType::normal, initial(), 1, true, ChoiceParts{});
     ASSERT_TRUE(choice.has_value());
     MovementChoice bad = *choice;
-    bad.initial.velocity = whole(1);
+    bad.initial.velocity = 1.;
     EXPECT_THROW(append_choice(program, bad), std::invalid_argument);
     EXPECT_FALSE(append_choice(program, *choice, 0).has_value());
     // append_choice takes the program by const reference, so this mutation check passes by construction.
@@ -228,24 +231,26 @@ TEST(GenericCompositionTests, WrongBoundaryAndHorizonAreRejectedWithoutMutatingP
 using test::stepping_fixture;
 
 // The empty program at the scene's initial state with the default threshold.
-Program default_program(const Value& scene) { return program_from_value(pkc::empty_program(key(scene, "initial"), .005)); }
+Program default_program(const Scene& scene) { return pkc::empty_program(scene.initial, .005); }
 
 TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForcedLandingTail) {
     for (const std::string name :
          {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind"}) {
         SCOPED_TRACE(name);
         const Value data = stepping_fixture(name);
-        const Value scene = prepare_scene(key(data, "request"));
+        const Scene scene = prepare_scene(key(data, "request"));
         const Program program = default_program(scene);
-        const std::string kind_case = as_text(key(data, "case"));
+        const MovementCase kind_case =
+            codec::from_value<MovementCase>(key(data, "case"), "case");
         GenerationContext context;  // no gate: the context's own scene
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = 40;
-        context.cases = std::set<std::string>{kind_case};
+        context.cases = std::set<MovementCase>{kind_case};
         context.scene = std::make_shared<const GenerationScene>(scene);
         std::optional<MovementChoice> choice;
-        for (const MovementChoice& c : generate_choices(name == "grind" ? "ceiling" : "stepping", context)) {
+        for (const MovementChoice& c :
+             generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context)) {
             const bool matches = std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
                                              [&](const CaseEvent& e) { return e.movement_case == kind_case; });
             if (matches) {
@@ -261,7 +266,7 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
         EXPECT_TRUE(append_choice(program, *choice).has_value());
         if (name == "blip_up" || name == "corner_blip" || name == "corner_blip_up") {
             EXPECT_TRUE(choice->profile.grounded.back());
-            EXPECT_FALSE(choice->terminal_support.value.has_value());
+            EXPECT_FALSE(choice->terminal_support.has_value());
         }
         if (name == "slab_boost" || name == "grind" || name == "corner_jump_cancel") {
             EXPECT_EQ(1, choice->profile.duration);
@@ -276,25 +281,29 @@ TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAnd
     ChoiceParts parts;
     parts.finite = contact_events_from_value(json(R"([{"offset": 0, "axis": "X", "direction": 1, "plane": 0.7,
                                                        "box": [1, 0, 0, 2, 3, 1], "role": "contact"}])"));
-    const auto choice = event_choice(GenerationContext{}, "normal", initial(), 1, true, parts);
+    const auto choice = event_choice(GenerationContext{}, MovementType::normal, initial(), 1, true, parts);
     ASSERT_TRUE(choice.has_value());
     const std::optional<Program> program = append_choice(empty, *choice);
     ASSERT_TRUE(program.has_value());
     const Value original = to_value(*program);
     const Value state = scalar_value(boundary_state(*program, true));
     EXPECT_TRUE(json_eq(real(kClimbCarry), key(state, "velocity")));
-    const Value trace = trace_ladder_schedule(state, json("[true, false]"), json("[false]"), json("[false]"), json("[null]"),
+    const Value trace = test::traced(state, json("[true, false]"), json("[false]"), json("[false]"), json("[null]"),
                                               kNull, integer_value(0), json("[]"), kNull, false, real(.005));
     Object event = fields(json(R"({"column": {"id": "ladder", "x": 0, "z": 0, "minY": 1, "maxY": 2},
         "wall": {"mode": "fall_only", "axis": "X", "direction": 1, "plane": 0.5, "parts": []},
         "entryFace": {"family": "side", "channel": "side:Z:-1", "axis": "Z", "direction": -1, "plane": 0},
         "exitFace": {"axis": "Z", "direction": 1, "plane": 1}})"));
-    Object schedule = fields(json(R"({"ticks": 1, "entryState": 0, "exitState": 1, "exitKind": "side", "hit": [false],
-                                      "sneak": [false], "ladderTicks": [true, false]})"));
+    Object schedule = fields(json(R"({"entryFamily": "side", "entryChannel": "side:Z:-1", "entryDelay": 0,
+                                      "ticks": 1, "entryState": 0, "exitState": 1, "exitKind": "side", "hit": [false],
+                                      "sneak": [false], "ladderTicks": [true, false], "contactEvents": [],
+                                      "postExitTicks": 0, "firstClampedInput": 0, "exitInput": 0,
+                                      "lastClimbEligibleInput": null})"));
     put(schedule, "trace", trace);
     put(event, "schedule", object(schedule));
     const Array units = items(json(R"([{"type": "ladder_fall", "start": 0, "end": 1, "occupiedStates": [0, 1], "sneakInputs": []}])"));
-    const Value child = movement_choice_value("ladder_fall", state, fields(trace), {}, units, {object(event)});
+    const Value child =
+        test::movement_choice_value(MovementType::ladder_fall, state, trace, {}, units, {object(event)});
     ASSERT_FALSE(is_null(child));
     const std::optional<Program> combined = append_choice(*program, choice_from_value(child));
     ASSERT_TRUE(combined.has_value());
@@ -316,7 +325,7 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
     Program program = empty_program(key(route, "initial"));
     std::int64_t cut = 0;
     for (const Value& event : items(key(route, "ladderEvents"))) {
-        const Value choice = ladder_event_choice(event, cut);
+        const Value choice = test::ladder_event_choice(event, cut);
         ASSERT_FALSE(is_null(choice));
         auto child = append_choice(program, choice_from_value(choice));
         ASSERT_TRUE(child.has_value());
@@ -334,85 +343,89 @@ TEST(GenericOpenGenerationTests, FiveExistingLadderEpisodesUseTheGenericComposer
 // The Frontier over `scene` with no gate, node evaluator, screen, filter or run policy, and a budget from cancellation
 // and the deadline (as DfsSearch builds it, src/search/dfs_search.cpp:633). `choices`, when set, replaces the
 // generators.
-using Choices = std::function<std::vector<MovementChoice>(const std::string& kind, const GenerationContext& context)>;
-Frontier persistent_programs(Generation& generation, const Value& scene, const Value& settings, InteractionGate& gate,
+using Choices = std::function<std::vector<MovementChoice>(MovementType kind, const GenerationContext& context)>;
+Frontier persistent_programs(Generation& generation, const Scene& scene, const MovementSettings& settings,
+                             InteractionGate& gate,
                              const AnchorScene& anchors, std::function<void()> budget, Choices choices = {}) {
     FrontierOptions options;
     options.scene = scene;
     options.settings = settings;
-    options.initial_programs = {object(with(fields(pkc::empty_program(key(scene, "initial"), .005)), "terminalSupport",
-                                            key(scene, "startBlock")))};
-    options.policy_context = kNull;
+    options.initial_programs = {program_from_value(object(
+        with(fields(to_value(pkc::empty_program(scene.initial, .005))), "terminalSupport", text(scene.start_block))))};
+    options.policy_context.reset();
     options.threshold = .005;
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     hooks.budget = std::move(budget);
-    hooks.priority = [](const Value& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(program_from_value(p), 0, std::nullopt, identity, "ordinary", {}, {}));
+    hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
+        return priority_key(comparison_label(p, 0, std::nullopt, identity, ComparisonMode::ordinary));
     };
-    hooks.ineligibility = [](Value&) { return Value{nullptr}; };
-    hooks.live_programs = [] { return std::vector<Value>{}; };
-    hooks.evaluate_node = [](Value&, OrderedMap<Value>&) -> Value {
+    hooks.ineligibility = [](Program&) { return std::optional<ExclusionProof>{}; };
+    hooks.live_programs = [] { return std::vector<Program>{}; };
+    hooks.evaluate_node = [](Program&, OrderedMap<NodeEntry>&) -> NodeEvaluation {
         ADD_FAILURE() << "no node evaluator";
         throw std::runtime_error("no node evaluator");
     };
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
-    hooks.node_search = [scene, settings, &gate, &anchors, generation_scene, choices](Value&) {
+    hooks.node_search = [scene, settings, &gate, &anchors, generation_scene, choices](std::string&) {
         NodeSearch search;
         NodeFrame& f = search.frame;
         f.goal_face = gate.geometry().goal_face(scene).name;
-        f.scene = object(with(fields(scene), "goalFace", text(f.goal_face)));
+        f.scene = scene;
+        f.scene.goal_face = f.goal_face;
         f.task_face = f.goal_face;
-        f.hard_latches = json("{}");
-        f.transfers = json("{}");
-        f.guide_plan = json(R"({"anchors": ["start", "goal"], "points": []})");
-        f.max_inputs = as_int(key(settings, "maxInputs"));
-        for (const Value& t : items(key(settings, "types"))) f.types.push_back(as_text(t));
-        f.policy_context = kNull;
+        f.transfers = {};
+        f.guide_plan.anchors = {"start", "goal"};
+        f.max_inputs = settings.domain.max_inputs;
+        f.types = settings.domain.types;
+        f.policy_context.reset();
         search.gate = &gate;
         search.anchors = &anchors;
-        search.choices_fn = [generation_scene, choices](const std::string& kind, const GenerationContext& context) {
+        search.choices_fn = [generation_scene, choices](MovementType kind, const GenerationContext& context) {
             if (choices) return choices(kind, context);
             GenerationContext ungated = context;
             ungated.gate = nullptr;
             ungated.scene = generation_scene;
             return generate_choices(kind, ungated);
         };
-        search.screen_fn = [](Program&, NodeEffects&) { return Value{nullptr}; };
+        search.screen_fn = [](Program&, NodeEffects&) -> std::optional<ScreenProof> { return std::nullopt; };
         return search;
     };
-    hooks.apply = [](const NodeEffects&, const Value&) {};
-    hooks.ordinary = [](const Value&) { return false; };
-    hooks.termination = [] { return Value{nullptr}; };
+    hooks.apply = [](const NodeEffects&, const std::string&) {};
+    hooks.ordinary = [](const Program&) { return false; };
+    hooks.termination = [] { return std::optional<Termination>{}; };
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 
 // Movement types are a closed set, so an out-of-order generator runs as the one existing type the settings allow.
 TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLogic) {
-    const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
+    const Scene scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
-    const std::string goal = as_text(key(scene, "goalBlock"));
-    const Choices generator = [goal](const std::string& kind, const GenerationContext& context) {
+    const std::string goal = scene.goal_block;
+    const Choices generator = [goal](MovementType kind, const GenerationContext& context) {
         std::vector<MovementChoice> out;
         for (std::int64_t duration : {2, 1}) {
             std::vector<VerticalContact> contacts;
             for (std::int64_t t = 0; t < duration; ++t)
-                contacts.push_back(VerticalContact{t + 1, -1, Num{1., false}, std::nullopt, std::nullopt, std::nullopt,
+                contacts.push_back(VerticalContact{t + 1, -1, 1., std::nullopt, std::nullopt, std::nullopt,
                                                    std::nullopt});
-            const Trace trace = replay(context.state, duration, false, contacts, {}, Num{.005, false});
+            const Trace trace = replay(context.state, duration, false, contacts, {}, .005);
             const std::optional<MovementChoice> choice = movement_choice(kind, context.state, trace, {}, {}, {}, goal,
-                                                                         "post", {});
+                                                                         LandingPhase::post, {});
             if (choice) out.push_back(*choice);
         }
         return out;
     };
-    const Value settings = movement_settings(
-        object(with(fields(scene), "movementSearch", json(R"({"types": ["normal"], "maxInputs": 3})"))));
+    Scene limited = scene;
+    limited.movement_search = MovementSearch{};
+    limited.movement_search->types = std::vector<MovementType>{MovementType::normal};
+    limited.movement_search->max_inputs = 3;
+    const MovementSettings settings = movement_settings(limited);
     Generation report;
     Frontier source = persistent_programs(report, scene, settings, gate, anchors, [] {}, generator);
     std::vector<std::int64_t> durations;
-    while (std::optional<Value> p = source.next()) durations.push_back(as_int(key(key(*p, "profile"), "duration")));
+    while (std::optional<Program> p = source.next()) durations.push_back(p->profile.duration);
     EXPECT_EQ((std::vector<std::int64_t>{1, 2}), durations);
     ASSERT_TRUE(report.report.has_value());
     EXPECT_TRUE(report.report->continuation.exhausted);
@@ -423,26 +436,26 @@ double monotonic() {
 }
 
 TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
-    const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
+    const Scene scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     bool cancel = true;
     const double deadline = monotonic() - 1;
-    const std::vector<std::pair<std::function<void()>, std::string>> cases = {
+    const std::vector<std::pair<std::function<void()>, Termination>> cases = {
         {[cancel] {
-             if (cancel) throw Timeout("cancelled");
+             if (cancel) throw Timeout(Termination::cancelled);
          },
-         "cancelled"},
+         Termination::cancelled},
         {[deadline] {
-             if (monotonic() >= deadline) throw Timeout("deadline");
+             if (monotonic() >= deadline) throw Timeout(Termination::deadline);
          },
-         "deadline"}};
+         Termination::deadline}};
     for (const auto& [budget, expected] : cases) {
-        SCOPED_TRACE(expected);
+        SCOPED_TRACE(codec::enum_name(expected));
         Generation report;
         Frontier source = persistent_programs(report, scene, movement_settings(scene), gate, anchors, budget);
-        std::vector<Value> emitted;
-        while (std::optional<Value> p = source.next()) emitted.push_back(*p);
+        std::vector<Program> emitted;
+        while (std::optional<Program> p = source.next()) emitted.push_back(*p);
         EXPECT_TRUE(emitted.empty());
         ASSERT_TRUE(report.report.has_value());
         EXPECT_EQ(expected, report.report->termination);
@@ -452,12 +465,11 @@ TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
 }
 
 using test::worker;
-using test::coefficient_request;
 using test::route_compiler;
 
 // The first generated choice (no gate) the predicate accepts, appended to the program; the predicate reads the
 // choice's JSON.
-Program select(const Program& program, const Value& scene, const std::string& kind,
+Program select(const Program& program, const Scene& scene, MovementType kind,
                const std::function<bool(const Value& choice)>& predicate) {
     GenerationContext context;
     context.program = std::make_shared<const Program>(program);
@@ -475,27 +487,27 @@ Program select(const Program& program, const Value& scene, const std::string& ki
 
 // GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with the scene's floor
 // checks.
-Value numerical_solve(const Value& scene, const Program& program) {
-    const Value compiled = compile_program(scene, scene_geometry(scene), program, true);
-    const Value profile = key(compiled, "profile");
+Value numerical_solve(const Scene& scene, const Program& program) {
+    const Route route = compile_program(scene, scene_geometry(scene), program, true);
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 2;
     options.retries = 1;
-    options.geometry = key(scene, "collisionScene");
+    options.geometry = scene.collision_scene;
     options.solid_blocks = test::solid_blocks(scene);
-    const Array checks = floor_checks(scene, fields(profile), nullptr);
-    const Value result = solve_contact_branches(key(compiled, "route"), profile, array(checks), route_compiler(), options, nullptr);
+    const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
+    const Value result =
+        to_value(solve_contact_branches(route, route.profile, checks, route_compiler(), options, nullptr));
     if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);
         throw std::runtime_error("status is not feasible");
     }
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");
-    const Value initial = key(scene, "initial");
+    const Value initial = to_value(scene.initial);
     EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
-    EXPECT_TRUE(json_eq(every_other(key(initial, "position")), items(key(candidate, "positions")).at(0)));
-    EXPECT_TRUE(json_eq(every_other(key(initial, "velocity")), items(key(candidate, "velocity")).at(0)));
+    EXPECT_TRUE(json_eq(test::every_other(key(initial, "position")), items(key(candidate, "positions")).at(0)));
+    EXPECT_TRUE(json_eq(test::every_other(key(initial, "velocity")), items(key(candidate, "velocity")).at(0)));
     return best;
 }
 
@@ -510,14 +522,14 @@ Value case_events(const Value& choice) { return key(key(choice, "profile"), "cas
 
 TEST(GenericNumericalTests, GrindThenAirborneBlipComposeIntoOneMovement) {
     REQUIRE_WORKER();
-    const Value scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
-    Program program = select(default_program(scene), scene, "ceiling", [](const Value& c) {
+    const Scene scene = prepare_scene(test::fixture("movement/generic-grind-blip.json"));
+    Program program = select(default_program(scene), scene, MovementType::ceiling, [](const Value& c) {
         for (const Value& e : items(case_events(c)))
             if (json_equal(key(e, "case"), text("grind"))) return true;
         return false;
     });
-    program = select(program, scene, "stepping", [&](const Value& c) {
-        return json_equal(get_or_null(fields(c), "terminalSupport"), key(scene, "goalBlock")) &&
+    program = select(program, scene, MovementType::stepping, [&](const Value& c) {
+        return json_equal(get_or_null(fields(c), "terminalSupport"), text(scene.goal_block)) &&
                json_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
     });
     const Value best = numerical_solve(scene, program);
@@ -534,9 +546,10 @@ TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor)
     SolveCaseOptions options;
     options.worker = worker();
     pkc::Run run{options};
-    Settings settings;
-    settings.seconds = 60;
-    const Value result = find_checkpoint_route(run, request, json(R"({"anchorSearch": {}})"), settings, kNull, kNull);
+    const Value fixture = object({{"request", request}, {"settings", json(R"({"seconds": 60})")}});
+    const SearchTask task = prepare_search_task(fixture);
+    const Settings settings = prepare_search_settings(fixture, options, task);
+    const Value result = to_value(find_checkpoint_route(run, task, settings, {}), settings);
     EXPECT_TRUE(json_eq(json(R"("exhausted")"), key(result, "termination")));
     const Value frames = key(key(key(result, "searchState"), "dfs"), "frames");
     ASSERT_EQ(1u, items(frames).size());  // (frame,) = ...
@@ -557,29 +570,29 @@ TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor)
 
 TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween) {
     REQUIRE_WORKER();
-    const Value scene = prepare_scene(test::fixture("movement/generic-repeat-ceiling.json"));
+    const Scene scene = prepare_scene(test::fixture("movement/generic-repeat-ceiling.json"));
     Program program = default_program(scene);
-    program = select(program, scene, "ceiling", [](const Value& c) {
+    program = select(program, scene, MovementType::ceiling, [](const Value& c) {
         for (const Value& e : items(case_events(c)))
             if (json_equal(key(e, "case"), text("grind")) && json_equal(key(e, "face"), text("ceiling under"))) return true;
         return false;
     });
-    program = select(program, scene, "stepping", [](const Value& c) {
+    program = select(program, scene, MovementType::stepping, [](const Value& c) {
         return json_equal(get_or_null(fields(c), "terminalSupport"), text("raised")) &&
                json_equal(key(items(case_events(c)).at(0), "case"), text("blip"));
     });
     for (int i = 0; i < 3; ++i)
-        program = select(program, scene, "normal", [](const Value& c) {
+        program = select(program, scene, MovementType::normal, [](const Value& c) {
             const Value profile = key(c, "profile");
             return json_equal(key(profile, "duration"), integer_value(1)) && !is_truthy(items(key(profile, "jump")).at(0)) &&
                    json_equal(get_or_null(fields(c), "terminalSupport"), text("raised"));
         });
-    program = select(program, scene, "ceiling", [](const Value& c) {
+    program = select(program, scene, MovementType::ceiling, [](const Value& c) {
         for (const Value& e : items(key(key(c, "profile"), "contactEvents")))
             if (json_equal(key(e, "face"), text("second_ceiling under"))) return true;
         return false;
     });
-    program = select(program, scene, "normal", [&](const Value& c) {
+    program = select(program, scene, MovementType::normal, [&](const Value& c) {
         return !is_truthy(items(key(key(c, "profile"), "jump")).at(0)) &&
                json_equal(get_or_null(fields(c), "terminalSupport"), text("goal"));
     });

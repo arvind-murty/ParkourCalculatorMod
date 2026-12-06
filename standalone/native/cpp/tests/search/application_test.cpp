@@ -18,7 +18,12 @@
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/work.hpp"
+#include "constraints/variant_state.hpp"
 #include "schema.hpp"
+#include "search/anchors/guide_records.hpp"
+#include "search/dfs_state_records.hpp"
+#include "search/application_records.hpp"
+#include "search/result_records.hpp"
 #include "support/numerics.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -35,8 +40,12 @@ using test::key;
 // reach, and one it cannot) and the archived Real11 anchor contexts.
 TEST(SolveEntryTests, TransferBoundsMatchTheRecordedBoundsOnCeilingScenesAndReal11) {
     const Value g = expected("transfers");
-    for (const Value& row : items(key(g, "cases")))
-        EXPECT_TRUE(identical(key(row, "expected"), transfer_bounds(key(row, "scene"), key(row, "guides"), key(row, "motion"), kNull)));
+    for (const Value& row : items(key(g, "cases"))) {
+        const TransferBounds bounds = transfer_bounds(scene_from_value(key(row, "scene")),
+                                                      test::guide_plan(key(row, "guides")),
+                                                      test::motion(key(row, "motion")));
+        EXPECT_TRUE(identical(key(row, "expected"), codec::encode(bounds)));
+    }
     EXPECT_EQ(3u, items(key(g, "cases")).size());
 }
 
@@ -60,19 +69,24 @@ using VariantObserver = std::function<void(const ConstraintVariants& variants)>;
 Value run_case(const Value& fixture, const Value& resume_state = kNull, const VariantObserver& observe_variants = {}) {
     SolveCaseOptions options;
     options.worker = worker();
-    options.resume_state = resume_state;
+    if (!is_null(resume_state)) options.load_resume_state = [resume_state] {
+        return codec::from_value<EventSearchState>(resume_state, "state");
+    };
     options.observe_variants = observe_variants;
     return solve_case(fixture, options);
 }
 
+// The report's incumbent witness.
+RouteBest incumbent(const Value& result) { return codec::from_value<Incumbent>(key(result, "best"), "best").witness; }
+
 bool replays(const Value& result) {
-    return is_truthy(key(replay_witness(prepare_scene(key(result, "effectiveRequest")), key(result, "best")), "passed"));
+    return replay_witness(codec::from_value<SearchTask>(key(result, "task"), "task").scene, incumbent(result)).passed;
 }
 
 using test::number;
 
 TEST(AnchorSolveTests, ColdFiniteLandingWithObservableInternalQueries) {
-    const Value fixture = object({{"request", flat_scene()},
+    const Value fixture = object({{"request", to_value(flat_scene())},
                                   {"anchorSearch", json(R"({"anchors": []})")},
                                   {"settings", json(R"({"seconds": 5, "score_seconds": 2, "max_solver_calls": 20,
                                                         "score_call_limit": 4, "max_candidates": 4})")}});
@@ -100,7 +114,7 @@ TEST(AnchorSolveTests, ColdFiniteLandingWithObservableInternalQueries) {
 // RelaxedAutomaticSearchTests.search(**options): flat_scene with maxInputs 28 and maxPrefixes 64, anchor_search={},
 // seconds=12, max_solver_calls=40, program_filter=InitialJumpDomain([0], max_inputs=28).
 Value search_fixture(const Object& extra_settings = {}) {
-    Object request = fields(flat_scene());
+    Object request = fields(to_value(flat_scene()));
     Object movement = fields(key(object(request), "movementSearch"));
     put(movement, "maxInputs", integer_value(28));
     put(movement, "maxPrefixes", integer_value(64));
@@ -139,6 +153,61 @@ TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithClarabel)
     EXPECT_THROW(search({{"post_alarm", text("race")}}), std::invalid_argument);
 }
 
+TEST(RelaxedAutomaticSearchTests, ExplicitTaskCapsSurviveResumeWithoutAcquiringSceneDefaults) {
+    REQUIRE_WORKER();
+    Program five_jumps;
+    five_jumps.profile.duration = 5;
+    five_jumps.profile.grounded.assign(6, true);
+    five_jumps.profile.jump.assign(5, true);
+    for (bool explicit_cap : {false, true}) {
+        SCOPED_TRACE(explicit_cap);
+        Object fixture = fields(search_fixture({{"work_only", boolean(true)}}));
+        Object request = fields(at(fixture, "request"));
+        erase(request, "maxJumps");
+        if (explicit_cap) put(request, "maxJumps", integer_value(4));
+        put(fixture, "request", object(std::move(request)));
+        SolveCaseOptions options;
+        options.worker = worker();
+        options.max_solver_calls = 1;
+        const Value partial = solve_case(object(fixture), options);
+        const Value saved = key(key(partial, "result"), "searchState");
+        options.load_resume_state = [saved] { return codec::from_value<EventSearchState>(saved, "state"); };
+        options.max_solver_calls = 1024;
+        const Value resumed = solve_case(object(fixture), options);
+        const SearchTask task = codec::from_value<SearchTask>(key(key(resumed, "result"), "task"), "task");
+        EXPECT_EQ(4, task.scene.max_jumps);
+        EXPECT_EQ(explicit_cap, task.caps.max_jumps.has_value());
+        EXPECT_EQ(!explicit_cap, within_caps(task.caps, five_jumps));
+        EXPECT_TRUE(identical(codec::encode(task), codec::encode(codec::from_value<SearchTask>(
+                                                     codec::encode(task), "task"))));
+    }
+}
+
+TEST(RelaxedAutomaticSearchTests, ReusingAResumeLoaderKeepsItsRunsIndependent) {
+    REQUIRE_WORKER();
+    const Value partial = search({{"work_only", boolean(true)}, {"max_solver_calls", integer_value(1)}});
+    const Value saved = key(partial, "searchState");
+    const Value fixture = search_fixture({{"work_only", boolean(true)}});
+    std::vector<std::shared_ptr<Frame>> loaded_frames;
+    std::int64_t loads = 0;
+    SolveCaseOptions options;
+    options.worker = worker();
+    options.load_resume_state = [&] {
+        ++loads;
+        EventSearchState state = codec::from_value<EventSearchState>(saved, "state");
+        if (!state.dfs || state.dfs->stack.empty())
+            throw std::runtime_error("test requires an interrupted DFS frame");
+        loaded_frames.push_back(state.dfs->stack.front());
+        return state;
+    };
+    const Value first = solve_case(fixture, options);
+    const Value second = solve_case(fixture, options);
+    ASSERT_EQ(2, loads);
+    ASSERT_EQ(2u, loaded_frames.size());
+    EXPECT_NE(loaded_frames[0], loaded_frames[1]);
+    EXPECT_TRUE(test::identical(test::timeless(first), test::timeless(second)));
+}
+
 // A past deadline replaces the 1000-s clock jump: work-only settings make both limits unbounded (task_settings), so the
 // raced run's outcome must equal the reference while a timed run stops at its first deadline.
 TEST(RelaxedAutomaticSearchTests, AWorkOnlyRunDoesNotReadTheClockIntoItsOutcome) {
@@ -157,15 +226,51 @@ struct WorkOnly {  // work-only mode for the scope
     ~WorkOnly() { set_work_only(false); }
 };
 
-// Only the work-only half: the timed replay's Timeout needs the 5 s compile budget inside replay_witness
-// (application.cpp:1253) to expire, which no test can make happen without a clock seam.
+TEST(RelaxedAutomaticSearchTests, ReplayPreservesEveryInitialComponentAndOptionalFlag) {
+    REQUIRE_WORKER();
+    const Value result = search({{"work_only", boolean(true)}});
+    const Scene scene = codec::from_value<SearchTask>(key(result, "task"), "task").scene;
+    const RouteBest best = incumbent(result);
+    WorkOnly mode;
+    const auto rejects_initial_change = [&](const Scene& changed) {
+        try {
+            replay_witness(changed, best);
+            ADD_FAILURE() << "Changed initial state reached physical replay";
+        } catch (const std::invalid_argument& error) {
+            EXPECT_STREQ("Replay changed the original initial state", error.what());
+        }
+    };
+    for (std::size_t axis = 0; axis < 3; ++axis) {
+        SCOPED_TRACE(axis);
+        Scene changed = scene;
+        changed.initial.position[axis] += 1;
+        rejects_initial_change(changed);
+        changed = scene;
+        changed.initial.velocity[axis] += 1;
+        rejects_initial_change(changed);
+    }
+    Scene changed = scene;
+    changed.initial.yaw += 1;
+    rejects_initial_change(changed);
+    changed = scene;
+    changed.initial.on_ground = false;
+    rejects_initial_change(changed);
+    changed = scene;
+    changed.initial.previous_horizontal_collision = false;
+    rejects_initial_change(changed);
+    changed = scene;
+    changed.initial.yaw = scene.initial.yaw;
+    EXPECT_TRUE(replay_witness(changed, best).passed);
+}
+
+// Timed replay depends on its real compile deadline; this covers the work-only path.
 TEST(RelaxedAutomaticSearchTests, AWorkOnlyReplayDoesNotReadTheClock) {
     REQUIRE_WORKER();
     const Value result = search({{"work_only", boolean(true)}});
     ASSERT_FALSE(is_null(key(result, "best")));
-    const Value scene = prepare_scene(key(result, "effectiveRequest"));
+    const Scene scene = codec::from_value<SearchTask>(key(result, "task"), "task").scene;
     WorkOnly mode;
-    EXPECT_TRUE(is_truthy(key(replay_witness(scene, key(result, "best")), "passed")));
+    EXPECT_TRUE(replay_witness(scene, incumbent(result)).passed);
 }
 
 // SolveCaseOptions::observe_repair sees each node solve's repair call and alarm_fraction sets the alarm fraction.
@@ -174,13 +279,15 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     struct Repair {
         Value route;
         bool variants;
-        Value policy, best;
+        SolvePolicy policy;
+        Value best;
     };
     std::vector<Repair> repairs;
     SolveCaseOptions options;
     options.worker = worker();
-    options.observe_repair = [&repairs](const Value& route, bool variants, const Value& policy, const Value& best) {
-        repairs.push_back({route, variants, policy, best});
+    options.observe_repair = [&repairs](const Route& route, bool variants, const SolvePolicy& policy,
+                                        const std::optional<RouteBest>& best) {
+        repairs.push_back({to_value(route), variants, policy, best ? to_value(*best) : kNull});
     };
     // Without the alarm every witness stays relaxed until its frame-end re-solve.
     options.alarm_fraction = 1.0;
@@ -188,10 +295,10 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     std::vector<const Repair*> frame_ends;
     std::vector<Value> finishes;
     for (const Repair& r : repairs) {
-        const bool full_strength = json_equal(key(r.policy, "numerical"), text("full_strength"));
+        const bool full_strength = r.policy.numerical == NumericalBackend::full_strength;
         if (full_strength)
             frame_ends.push_back(&r);
-        else if (json_equal(key(r.policy, "purpose"), text("terminal")) && !is_null(r.best))
+        else if (r.policy.purpose == PolicyPurpose::terminal && !is_null(r.best))
             finishes.push_back(r.best);
     }
     const Value work = key(result, "work");
@@ -201,8 +308,8 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     std::size_t terminal = 0;
     for (const Repair* f : frame_ends) {
         EXPECT_FALSE(f->variants);
-        EXPECT_FALSE(is_truthy(key(f->policy, "rankEqualCost")));
-        if (!json_equal(key(f->policy, "purpose"), text("terminal"))) continue;
+        EXPECT_FALSE(f->policy.rank_equal_cost);
+        if (f->policy.purpose != PolicyPurpose::terminal) continue;
         ++terminal;
         EXPECT_TRUE(std::any_of(finishes.begin(), finishes.end(),
                                 [f](const Value& best) { return json_equal(f->route, key(best, "route")); }));
@@ -218,27 +325,23 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     EXPECT_TRUE(json_eq(integer_value(0), key(work, "workerLaunches")));
     EXPECT_GT(number(key(work, "conicCandidates")), 0);
     EXPECT_GT(number(key(work, "frameEndIpoptCalls")), 0);
-    const Value scene = prepare_scene(key(result, "effectiveRequest"));
-    const Value physical = replay_witness(scene, best);
-    EXPECT_TRUE(is_truthy(key(physical, "passed")));
-    EXPECT_TRUE(is_null(key(physical, "model")));
-    const Value checked = replay_witness(scene, relaxed);
-    EXPECT_TRUE(is_truthy(key(checked, "passed")));
-    EXPECT_TRUE(json_eq(text("relaxed_disk"), key(checked, "model")));
-    const Value candidate = key(relaxed, "candidate");
-    Array controls = items(key(candidate, "controls"));
-    Array row = items(controls.at(3));
-    row.at(0) = real(number(row.at(0)) * .9);
-    controls.at(3) = array(std::move(row));
-    const Value perturbed = object(with(fields(relaxed), "candidate", object(with(fields(candidate), "controls",
-                                                                                   array(std::move(controls))))));
-    EXPECT_FALSE(is_truthy(key(replay_witness(scene, perturbed), "passed")));
+    const Scene scene = codec::from_value<SearchTask>(key(result, "task"), "task").scene;
+    const WitnessReplay physical = replay_witness(scene, incumbent(result));
+    EXPECT_TRUE(physical.passed);
+    EXPECT_FALSE(physical.model.has_value());
+    RouteBest relaxed_witness = codec::from_value<RouteBest>(relaxed, "relaxed");
+    const WitnessReplay checked = replay_witness(scene, relaxed_witness);
+    EXPECT_TRUE(checked.passed);
+    EXPECT_EQ(std::optional<CandidateModel>(CandidateModel::relaxed_disk), checked.model);
+    double& control = relaxed_witness.candidate.controls.value().at(3)[0];
+    control = control * .9;
+    EXPECT_FALSE(replay_witness(scene, relaxed_witness).passed);
 }
 
 // RelaxedAutomaticSearchTests.solve_relaxed(request): find_checkpoint_route(prepare_scene(request), compiler,
 // anchor_search={}, seconds=20, max_solver_calls=40) and its checks; the incumbent.
 Value solve_relaxed(const Value& request, const VariantObserver& observe_variants = {}) {
-    const Value fixture = object({{"request", prepare_scene(request)}, {"anchorSearch", json("{}")},
+    const Value fixture = object({{"request", to_value(prepare_scene(request))}, {"anchorSearch", json("{}")},
                                   {"settings", json(R"({"seconds": 20, "max_solver_calls": 40})")}});
     const Value result = key(run_case(fixture, kNull, observe_variants), "result");
     const Value best = key(result, "best");
@@ -344,12 +447,12 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeadi
 // The solve's variant observer sees each generator a node solve builds, with its checks (inputs) and items (state).
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowerBlock) {
     REQUIRE_WORKER();
-    std::vector<std::pair<Array, Value>> built;
+    std::vector<std::pair<std::vector<ContactCheck>, std::vector<VariantItem>>> built;
     const Value best = solve_relaxed(boxes(R"(["normal"])", R"([{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
                                                                {"id": "middle", "boxes": [[1, -1, -2, 4, 0, 2]]},
                                                                {"id": "goal", "boxes": [[6, -1, -1, 7, 0, 1]]}])"),
                                      [&built](const ConstraintVariants& variants) {
-                                         built.emplace_back(variants.inputs().checks, key(variants.state(), "items"));
+                                         built.emplace_back(variants.inputs().checks, variants.state().items);
                                      });
     ASSERT_FALSE(is_null(best));
     const Value plan = key(best, "plan");
@@ -365,23 +468,18 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     EXPECT_EQ(1, jumps);
     // The run-off's node solve leaves start by the face its screen carried, not by start's floor checks.
     const std::int64_t walk = left - 1;
-    std::vector<const Array*> solves;
+    std::vector<const std::vector<ContactCheck>*> solves;
     for (const auto& [checks, variant_items] : built) {
         bool walked = false;
-        for (const Value& i : items(variant_items)) {
-            const Value* role = get(fields(i), "role");
-            walked = walked || (role && json_equal(*role, text("walk_off")) && json_equal(key(i, "offset"), integer_value(walk)) &&
-                                items(key(i, "rows")).size() == 1);
-        }
+        for (const VariantItem& i : variant_items)
+            walked = walked || (i.role == VariantRole::walk_off && i.offset == walk && i.rows && i.rows->size() == 1);
         if (walked) solves.push_back(&checks);
     }
     EXPECT_FALSE(solves.empty());
-    Array start_checks;
-    for (const Array* checks : solves)
-        for (const Value& c : *checks)
-            if (json_equal(key(c, "offset"), integer_value(walk)) && json_equal(key(c, "face"), text("start")))
-                start_checks.push_back(c);
-    EXPECT_TRUE(json_eq(json("[]"), array(start_checks)));
+    std::size_t start_checks = 0;
+    for (const std::vector<ContactCheck>* checks : solves)
+        for (const ContactCheck& c : *checks) start_checks += c.offset == walk && c.face == "start";
+    EXPECT_EQ(0u, start_checks);
 }
 
 // SolveCaseOptions::request_observer sees every relaxed request a leg solve dispatches.
@@ -395,17 +493,19 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
                 {"settings", json(R"({"seconds": 20, "score_seconds": 4, "max_solver_calls": 40})")}});
     std::vector<std::string> requests, frame_ends;
     std::vector<std::shared_ptr<bool>> cancel_next;
-    const auto request_key = [](const Value& problem, double seconds) {
-        return fingerprint(prepare_problem(object(with(fields(problem), "seconds", real(seconds)))));
+    const auto request_key = [](Problem problem, double seconds) {
+        problem.seconds = seconds;
+        return fingerprint(problem);
     };
-    const auto frame_end_started = [&](const Value& problem, double seconds) {
+    const auto frame_end_started = [&](const Problem& problem, double seconds) {
         frame_ends.push_back(request_key(problem, seconds));
         if (!cancel_next.empty()) {
             *cancel_next.back() = true;
             cancel_next.pop_back();
         }
     };
-    const auto observed = [&](const std::string& mode, const Value& problem, double seconds, bool, const Value* result) {
+    const auto observed = [&](const std::string& mode, const Problem& problem, double seconds, bool,
+                              const NumericalResult* result) {
         if (!result && mode == "solve")
             requests.push_back(request_key(problem, seconds));
         else if (!result && mode == "full_strength")
@@ -416,7 +516,9 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
         if (interrupt) cancel_next.push_back(cancel);
         SolveCaseOptions options;
         options.worker = worker();
-        options.resume_state = is_null(saved) ? kNull : json(dumps(saved, false, false));
+        if (!is_null(saved)) options.load_resume_state = [encoded = json(dumps(saved, false, false))] {
+            return codec::from_value<EventSearchState>(encoded, "state");
+        };
         options.cancelled = [cancel] { return *cancel; };
         options.request_observer = observed;
         return solve_case(fixture, options);

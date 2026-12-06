@@ -76,7 +76,9 @@ differing path named). A change that alters an expected output updates the fixtu
   `route_footprints` (the reply's `geometryModel` is a constant label); an error row requires `std::invalid_argument`
   with that text. The scene check runs on the request's face table (solid i named `s<i>`), each recorded contact
   naming the face its boxes lie on: verdicts, reasons, ticks, mismatch flags and errors match exactly, positions and
-  errors within 1e-9, and each clip's face holds Java's clip box.
+  errors within 1e-9, and each clip's face holds Java's clip box. A coefficient row (here and in `coefficients`)
+  holds the request as `CoefficientRequest` encodes it, with only `previousHorizontalCollision` kept from Java's
+  vertical record, and Java's reply without the vertical record Java echoed back.
 
 Parenthesize a gtest macro argument that holds a top-level comma, such as a braced list:
 `EXPECT_EQ((std::set<std::string>{"a", "b"}), x)`, or hoist it into a named variable. Unparenthesized, the

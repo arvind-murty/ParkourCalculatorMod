@@ -30,7 +30,7 @@ int usage(const std::string& message) {
     return 2;
 }
 
-// write_json(path, result): indented JSON and a newline, through a temporary file in the same directory.
+// Indented JSON and a newline, through a temporary file in the same directory.
 void write_json(const std::filesystem::path& path, const pkc::Value& result) {
     if (path.has_parent_path()) std::filesystem::create_directories(path.parent_path());
     const std::filesystem::path temporary = path.string() + ".tmp";
@@ -99,13 +99,13 @@ int main(int argc, char** argv) {
             const pkc::Value previous = pkc::read_json(*initial_solution);
             pkc::put(request, "yaw", pkc::at(pkc::fields(pkc::at(pkc::fields(previous), "candidate")), "yaw"));
         }
-        pkc::Value prepared = pkc::object(request);
-        if (ladder_capture)
-            prepared = pkc::attach_capture(prepared, pkc::read_json(*ladder_capture), capture_start);
-        else if (capture_start)
-            pkc::fail("--capture-start requires --ladder-capture");
-        result = pkc::solve_numerical(prepared, seconds, feasibility_only ? std::optional<bool>(true) : std::nullopt,
-                                      pkc::worker_beside(argv[0]), [] { return cancel.load(); }, {});
+        if (capture_start && !ladder_capture) pkc::fail("--capture-start requires --ladder-capture");
+        const pkc::Problem prepared =
+            ladder_capture ? pkc::attach_capture(pkc::object(request), pkc::read_json(*ladder_capture), capture_start)
+                           : pkc::prepare_problem(pkc::object(request));
+        result = pkc::to_value(pkc::solve_numerical(prepared, seconds,
+                                                    feasibility_only ? std::optional<bool>(true) : std::nullopt,
+                                                    pkc::worker_beside(argv[0]), [] { return cancel.load(); }, {}));
     } catch (const std::exception& error) {
         result = pkc::object({{"version", pkc::integer_value(1)}, {"status", pkc::text("error")},
                               {"feasible", pkc::boolean(false)}, {"candidate", pkc::kNull},

@@ -2,6 +2,8 @@
 
 #include <gtest/gtest.h>
 
+#include "search/anchors/guide_records.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -18,14 +20,14 @@ Value guide() {
 
 Program program(const std::string& support, bool ground = true) {
     Program p;
-    p.terminal_support.value = support;
+    p.terminal_support = support;
     p.profile.duration = 8;
     p.profile.grounded = {ground};
     return p;
 }
 
 Value bound(const Value& guides, std::int64_t span, const Program& p, const Value& motion) {
-    return remaining_bound(guides, span, p, motion, kNull, kNull);
+    return codec::encode(remaining_bound(test::guide_plan(guides), span, p, test::motion(motion), {}, {}));
 }
 
 TEST(AnchorTimeBoundTests, WideRegionsRelaxGuidesAndKeepMomentumSpeed) {

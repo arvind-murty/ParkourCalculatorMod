@@ -8,56 +8,55 @@
 
 #include "../../angles.hpp"
 #include "../../schema.hpp"
+#include "../../codec.hpp"
+#include "../../scene/records.hpp"
+#include "guide_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/search/comparison.hpp"
 
 namespace pkc {
 namespace {
 
-const std::set<std::string> kFeetCases{"normal_step", "slab_boost", "blip", "blip_up", "corner_jump_cancel",
-                                       "corner_blip", "corner_blip_up"};
-const std::set<std::string> kAdvantageCases{"grind", "slab_boost", "corner_jump_cancel"};
+const std::set<MovementCase> kFeetCases{
+    MovementCase::normal_step, MovementCase::slab_boost, MovementCase::blip, MovementCase::blip_up,
+    MovementCase::corner_jump_cancel, MovementCase::corner_blip, MovementCase::corner_blip_up};
 
 // A top face's cover as flat boxes [x0, plane, z0, x1, plane, z1] (player space).
-Array cover_boxes(const Face& top) {
-    Array out;
-    for (const Value& r : top.cover) {
-        const Array& c = items(r);
-        out.push_back(array({c[0], top.plane, c[1], c[2], top.plane, c[3]}));
-    }
+std::vector<NumBox> cover_boxes(const Face& top) {
+    std::vector<NumBox> out;
+    for (const Rect& c : top.cover) out.push_back({c[0], top.plane, c[1], c[2], top.plane, c[3]});
     return out;
 }
 
 // The bounding box of a top face's cover, as a flat box.
-Value cover_bounds(const Face& top) {
-    const Array boxes = cover_boxes(top);
-    Array out = items(boxes.at(0));
-    for (const Value& b : boxes)
+NumBox cover_bounds(const Face& top) {
+    const std::vector<NumBox> boxes = cover_boxes(top);
+    NumBox out = boxes.at(0);
+    for (const NumBox& b : boxes)
         for (std::size_t k = 0; k < 3; ++k) {
-            if (num(items(b)[k]).value < num(out[k]).value) out[k] = items(b)[k];
-            if (num(items(b)[k + 3]).value > num(out[k + 3]).value) out[k + 3] = items(b)[k + 3];
+            out[k] = std::min(out[k], b[k]);
+            out[k + 3] = std::max(out[k + 3], b[k + 3]);
         }
-    return array(std::move(out));
+    return out;
 }
 
 }  // namespace
 
-AnchorScene::AnchorScene(Value scene)
-    : scene_(std::move(scene)),
-      geometry_(scene_geometry(scene_)) {}
+AnchorScene::AnchorScene(Scene scene) : scene_(std::move(scene)), geometry_(scene_geometry(scene_)) {}
 
 std::vector<Visit> AnchorScene::visits(const Program& program) const {
     const Profile& profile = program.profile;
     std::vector<std::tuple<std::int64_t, int, std::string, std::string>> events;  // (tick, kind, tie-break, face)
     for (const auto& e : profile.contact_events)
-        if (e.axis == "Y" && e.direction == -1 && e.face) events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face);
+        if (e.axis == Axis::y && e.direction == -1 && e.face)
+            events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face);
     for (const auto& e : profile.case_events) {
         const std::int64_t t = e.input + 1;
         if (e.lower_face) events.emplace_back(e.input, 1, *e.lower_face, *e.lower_face);
         if (!e.face || !profile.grounded.at(t)) continue;
         // A case visits its face when the feet end on it: a top at the feet' height (never a grind's underside).
         const Face& f = geometry_.face(*e.face);
-        if (f.axis == 1 && f.sign > 0 && std::fabs(profile.position.at(t).value - num(f.plane).value) <= 1e-7)
+        if (f.axis == 1 && f.sign > 0 && std::fabs(profile.position.at(t) - f.plane) <= 1e-7)
             events.emplace_back(e.input, 2, digest(to_value(e)), *e.face);
     }
     std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) {
@@ -66,7 +65,7 @@ std::vector<Visit> AnchorScene::visits(const Program& program) const {
     });
     std::vector<Visit> result{{0, geometry_.start_face(scene_).name}};
     for (const auto& [tick, _, __, name] : events) result.emplace_back(tick + 1, name);
-    if (program.terminal_support.value) result.emplace_back(profile.duration, *program.terminal_support.value);
+    if (program.terminal_support) result.emplace_back(profile.duration, *program.terminal_support);
     return result;
 }
 
@@ -122,23 +121,22 @@ Audit AnchorScene::audit(const Program& program, const std::vector<std::string>&
                          std::optional<std::int64_t> reached) const {
     Audit result;
     result.visits = visit_state(program);
-    std::vector<std::string> required;
-    for (const auto& a : anchors) required.push_back(a);
+    const std::vector<std::string>& required = anchors;
     std::size_t index = 0;
     for (const auto& [tick, name] : visits(program))
         if (std::find(required.begin() + static_cast<std::ptrdiff_t>(std::min(index, required.size())), required.end(),
                       name) != required.end()) {
             if (name != required[index]) {
-                result.reason = "required_anchor_order";
+                result.reason = AnchorFilterReason::required_anchor_order;
                 break;
             }
             result.ticks.push_back(tick);
             ++index;
         }
     if (!result.visits.valid) {
-        result.reason = "departed_owner_return";
+        result.reason = AnchorFilterReason::departed_owner_return;
     } else if (!result.reason && reached && static_cast<std::int64_t>(index) < *reached) {
-        result.reason = "missing_prior_anchor";
+        result.reason = AnchorFilterReason::missing_prior_anchor;
     }
     result.reached = static_cast<std::int64_t>(index);
     return result;
@@ -150,23 +148,29 @@ std::string AnchorScene::next_anchor(const Program& program, const std::vector<s
     return reached < anchors.size() ? anchors[reached] : task;
 }
 
-std::set<std::pair<std::string, std::optional<std::string>>> AnchorScene::advantageous_targets(
-    const Program& base, const Program& child, const std::string& next_owner) const {
+std::set<EntryKey> AnchorScene::advantageous_targets(const Program& base, const Program& child,
+                                                     const std::string& next_owner) const {
     const Profile& p = child.profile;
     const std::int64_t start = base.profile.duration;
-    std::set<std::pair<std::string, std::optional<std::string>>> keys;
-    if (p.grounded.back() && child.terminal_support.value && *child.terminal_support.value == next_owner)
-        keys.emplace("anchor", next_owner);
+    std::set<EntryKey> keys;
+    if (p.grounded.back() && child.terminal_support == next_owner)
+        keys.insert(EntryKey{EntryKind::anchor, next_owner});
     if (!p.jump.at(start)) return keys;
     for (const auto& e : p.contact_events)
-        if (e.role == "ceiling" && e.offset >= start) keys.emplace("ceiling", e.face);
+        if (e.role == ContactRole::ceiling && e.offset >= start) keys.insert(EntryKey{EntryKind::ceiling, e.face});
     for (const auto& e : p.case_events)
-        if (kAdvantageCases.count(e.movement_case) && e.input >= start) keys.emplace(e.movement_case, e.face);
+        if (e.input >= start) {
+            if (e.movement_case == MovementCase::grind) keys.insert(EntryKey{EntryKind::grind, e.face});
+            if (e.movement_case == MovementCase::slab_boost) keys.insert(EntryKey{EntryKind::slab_boost, e.face});
+            if (e.movement_case == MovementCase::corner_jump_cancel)
+                keys.insert(EntryKey{EntryKind::corner_jump_cancel, e.face});
+        }
     return keys;
 }
 
-Value AnchorScene::transfer_structure(const Program& program, std::int64_t start, const std::string& source,
-                                      const std::string& target, bool complete, bool until_arrival) const {
+TransferStructure AnchorScene::transfer_structure(const Program& program, std::int64_t start,
+                                                  const std::string& source, const std::string& target,
+                                                  bool complete, bool until_arrival) const {
     const Profile& p = program.profile;
     const std::int64_t n = p.duration;
     std::vector<std::int64_t> launches;
@@ -193,130 +197,143 @@ Value AnchorScene::transfer_structure(const Program& program, std::int64_t start
     const auto transfer = filtered(launches, [&](std::int64_t t) { return t >= boundary && (!arrival || t < *arrival); });
     std::vector<std::int64_t> stepping;
     for (const auto& e : p.case_events)
-        if ((e.type == "stepping" || kFeetCases.count(e.movement_case)) && boundary <= e.input && (!arrival || e.input < *arrival))
+        if ((e.type == MovementType::stepping || kFeetCases.count(e.movement_case)) && boundary <= e.input &&
+            (!arrival || e.input < *arrival))
             stepping.push_back(e.input);
-    std::optional<std::string> reason;
+    using R = TransferStructureReason;
+    std::optional<R> reason;
     if (std::any_of(contacts.begin(), contacts.end(), [&](const Visit& v) { return v.second != source && v.second != target; })) {
-        reason = "intermediate_support_between_anchors";
+        reason = R::intermediate_support_between_anchors;
     } else if (arrival && std::any_of(contacts.begin(), contacts.end(),
                                       [&](const Visit& v) { return v.first > *arrival && v.second == source; })) {
-        reason = "return_after_target_arrival";
+        reason = R::return_after_target_arrival;
     } else if (arrival && std::any_of(launches.begin(), launches.end(), [&](std::int64_t t) { return t >= *arrival; })) {
-        reason = "jump_after_target_arrival";
+        reason = R::jump_after_target_arrival;
     } else if (transfer.size() > 1) {
-        reason = "multiple_transfer_impulses";
+        reason = R::multiple_transfer_impulses;
     } else if (arrival && !stepping.empty()) {
-        reason = "stepping_during_hard_transfer";
+        reason = R::stepping_during_hard_transfer;
     } else if (complete && (!arrival || transfer.size() != 1)) {
-        reason = "missing_transfer_jump";
+        reason = R::missing_transfer_jump;
     }
-    auto ints = [](const std::vector<std::int64_t>& v) {
-        Array out;
-        for (auto x : v) out.push_back(integer_value(x));
-        return array(std::move(out));
-    };
-    return object({{"version", integer_value(kHardJumpPolicyVersion)},
-                   {"valid", boolean(!reason)},
-                   {"reason", reason ? text(*reason) : Value{nullptr}},
-                   {"source", text(source)},
-                   {"target", text(target)},
-                   {"spanStart", integer_value(start)},
-                   {"preparationThrough", integer_value(boundary)},
-                   {"preparationJumps", ints(preparation)},
-                   {"transferJumps", ints(transfer)},
-                   {"arrival", arrival ? integer_value(*arrival) : Value{nullptr}},
-                   {"transferSteppingInputs", ints(stepping)},
-                   {"assumption", text("hard_transfer_without_stepping")}});
+    TransferStructure out;
+    out.valid = !reason;
+    out.reason = reason;
+    out.source = source;
+    out.target = target;
+    out.span_start = start;
+    out.preparation_through = boundary;
+    out.preparation_jumps = preparation;
+    out.transfer_jumps = transfer;
+    out.arrival = arrival;
+    out.transfer_stepping_inputs = stepping;
+    return out;
 }
 
-bool AnchorScene::within_caps(const Object& request, const Program& program) const {
+SearchCaps search_caps(const Object& request) {
+    SearchCaps caps;
+    if (const Value* cap = get(request, "maxJumps")) caps.max_jumps = num(*cap);
+    if (const Value* cap = get(request, "maxTotalRunTicks")) caps.max_total_run_ticks = num(*cap);
+    if (const Value* cap = get(request, "maxRunTicksPerJump")) caps.max_run_ticks_per_jump = num(*cap);
+    return caps;
+}
+
+std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Program& program) {
     const Profile& p = program.profile;
     std::int64_t jumps = 0, runs = 0;
+    std::optional<std::int64_t> first_jump;
     for (std::int64_t t = 0; t < p.duration; ++t) {
-        if (p.grounded[t] && p.jump[t]) ++jumps;
-        else if (p.grounded[t]) ++runs;
+        if (p.grounded[t] && p.jump[t]) {
+            ++jumps;
+            if (!first_jump) first_jump = t;
+        } else if (p.grounded[t]) {
+            ++runs;
+        }
     }
-    if (const Value* cap = get(request, "maxJumps"); cap && jumps > num(*cap).value) return false;
-    if (const Value* cap = get(request, "maxTotalRunTicks"); cap && runs > num(*cap).value) return false;
-    if (const Value* cap = get(request, "maxRunTicksPerJump")) {
+    if (caps.max_jumps && jumps > *caps.max_jumps) return ExclusionReason::accepted_program;
+    if (caps.max_total_run_ticks && runs > *caps.max_total_run_ticks) return ExclusionReason::accepted_program;
+    if (caps.max_run_ticks_per_jump) {
         std::int64_t run = 0;
         for (std::int64_t t = 0; t < p.duration; ++t) {
             run = p.grounded[t] && !p.jump[t] ? run + 1 : 0;
-            if (run > num(*cap).value) return false;
+            if (run > *caps.max_run_ticks_per_jump) return ExclusionReason::accepted_program;
         }
     }
-    return true;
+    if (const std::optional<std::vector<std::int64_t>>& allowed = caps.initial_jump_inputs) {
+        bool ok = false;
+        if (first_jump) {
+            ok = std::find(allowed->begin(), allowed->end(), *first_jump) != allowed->end();
+        } else {
+            std::int64_t latest = 0;
+            for (std::int64_t t : *allowed) latest = std::max(latest, t);
+            ok = p.duration <= latest;
+        }
+        if (!ok) return ExclusionReason::initial_jump_inputs;
+    }
+    return std::nullopt;
 }
 
-Value AnchorScene::decision_point(const Program& program, const Value& guides) const {
+bool within_caps(const SearchCaps& caps, const Program& program) { return !caps_refusal(caps, program); }
+
+GuidePoint AnchorScene::decision_point(const Program& program, const GuidePlan& guides) const {
     const std::string name = visits(program).back().second;
-    const Array& names = items(at(fields(guides), "anchors"));
-    for (std::size_t k = 0; k < names.size(); ++k)
-        if (as_text(names[k]) == name) return items(at(fields(guides), "points")).at(k);
+    for (std::size_t k = 0; k < guides.anchors.size(); ++k)
+        if (guides.anchors[k] == name) return guides.points.at(k);
     // Another face's decision point: its cover's point nearest the centre of the cover's bounding box.
     const Face& face = geometry_.face(name);
-    const Array box = items(cover_bounds(face));
-    const Value centre = array({real((num(box[0]).value + num(box[3]).value) / 2), face.plane,
-                                real((num(box[2]).value + num(box[5]).value) / 2)});
-    return nearest(cover_boxes(face), centre);
+    const NumBox box = cover_bounds(face);
+    return nearest(cover_boxes(face), {(box[0] + box[3]) / 2, face.plane, (box[2] + box[5]) / 2});
 }
 
-Value AnchorScene::program_objective(const Program& program, const Value& guides, const std::vector<std::string>& anchors) const {
+Objective AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
+                                         const std::vector<std::string>& anchors) const {
     return decision_objective(guides, audit(program, anchors).reached, decision_point(program, guides),
-                              at(fields(scene_), "objective"));
+                              scene_.objective);
 }
 
-Value AnchorScene::program_target(const Program& program, const Value& guides, const std::vector<std::string>& anchors) const {
+std::optional<GuidePoint> AnchorScene::program_target(const Program& program, const GuidePlan& guides,
+                                                      const std::vector<std::string>& anchors) const {
     return decision_target(guides, audit(program, anchors).reached, decision_point(program, guides));
 }
 
-Value classify(const Value& guides_value, std::int64_t span, const Value& point_value) {
-    const Object& guides = fields(guides_value);
-    const Array& point = items(point_value);
-    Array distances;
-    bool turnaround = false;
-    for (const auto& tv : items(at(guides, "turns"))) {
-        const Object& turn = fields(tv);
-        bool listed = false;
-        for (const auto& s : items(at(turn, "spans"))) listed = listed || as_int(s) == span;
-        if (!listed) continue;
-        // normal . point - offset, keeping integer and real kinds.
-        const Array& normal = items(at(turn, "normal"));
-        const Num a = mul(num(normal[0]), num(point.at(0))), b = mul(num(normal[1]), num(point.at(1)));
-        const Num total = a.integral && b.integral ? add(a, b) : flt(a.value + b.value);
-        const Num raw = sub(total, num(at(turn, "offset"))), shifted = add(raw, num(at(turn, "margin")));
-        turnaround = turnaround || shifted.value >= 0;
-        distances.push_back(object({{"boundary", at(turn, "id")}, {"rawDistance", value(raw)},
-                                    {"shiftedDistance", value(shifted)}, {"inside", boolean(shifted.value >= 0)}}));
+GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point) {
+    GuideClassification label;
+    label.guide = guides.id;
+    label.span = span;
+    label.point = point;
+    for (const GuideTurn& turn : guides.turns) {
+        if (turn.spans[0] != span && turn.spans[1] != span) continue;
+        // normal . point - offset
+        const double total = turn.normal[0] * point.at(0) + turn.normal[1] * point.at(1);
+        const double raw = total - turn.offset, shifted = raw + turn.margin;
+        label.is_turnaround = label.is_turnaround || shifted >= 0;
+        label.distances.push_back({turn.id, raw, shifted, shifted >= 0});
     }
-    return object({{"version", integer_value(1)}, {"guide", at(guides, "id")}, {"span", integer_value(span)},
-                   {"point", array(point)}, {"isTurnaround", boolean(turnaround)},
-                   {"distances", array(std::move(distances))}});
+    return label;
 }
 
-Value classify(const Value& guides, std::int64_t span, double x, double z) {
-    return classify(guides, span, array({real(x), real(z)}));
+GuideClassification classify(const GuidePlan& guides, std::int64_t span, double x, double z) {
+    return classify(guides, span, std::vector<double>{x, z});
 }
 
 LegClass leg_class(double dx, double dz) {
     const std::int64_t sx = std::copysign(1., dx) > 0 ? 1 : -1, sz = std::copysign(1., dz) > 0 ? 1 : -1;
     if (std::min(std::fabs(dx), std::fabs(dz)) <= std::tan(radians(kAxisLegDegrees)) * std::max(std::fabs(dx), std::fabs(dz))) {
-        if (std::fabs(dx) >= std::fabs(dz)) return {{static_cast<double>(sx), 0.}, {{"X", sx}, {"Z", 1}, {"Z", -1}}};
-        return {{0., static_cast<double>(sz)}, {{"Z", sz}, {"X", 1}, {"X", -1}}};
+        if (std::fabs(dx) >= std::fabs(dz)) return {{static_cast<double>(sx), 0.}, {{Axis::x, sx}, {Axis::z, 1}, {Axis::z, -1}}};
+        return {{0., static_cast<double>(sz)}, {{Axis::z, sz}, {Axis::x, 1}, {Axis::x, -1}}};
     }
-    return {{std::copysign(std::sqrt(.5), dx), std::copysign(std::sqrt(.5), dz)}, {{"X", sx}, {"Z", sz}}};
+    return {{std::copysign(std::sqrt(.5), dx), std::copysign(std::sqrt(.5), dz)}, {{Axis::x, sx}, {Axis::z, sz}}};
 }
 
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
-Value direction_objective(double x, double z) {
-    return object({{"axis", text("X")}, {"sense", text("MAX")}, {"customYaw", real(degrees(std::atan2(-x, z)))}});
+Objective direction_objective(double x, double z) {
+    return {Axis::x, ObjectiveSense::maximize, degrees(std::atan2(-x, z))};
 }
 
 namespace {
 
-// direction_objective(unit(dx, dz)): the progress objective along the horizontal direction, as a custom-yaw X
-// maximization; `fallback` when the direction has no length.
-Value toward(double dx, double dz, const Value& fallback) {
+// Progress objective along the unit horizontal direction (custom-yaw X maximization), or `fallback` if zero-length.
+Objective toward(double dx, double dz, const Objective& fallback) {
     const double length = std::hypot(dx, dz);
     if (length <= 1e-12) return fallback;
     return direction_objective(dx / length, dz / length);
@@ -324,44 +341,40 @@ Value toward(double dx, double dz, const Value& fallback) {
 
 }  // namespace
 
-Value decision_target(const Value& guides_value, std::int64_t reached, const Value& point_value) {
-    const Object& guides = fields(guides_value);
-    const Array& point = items(point_value);
-    const double px = num(point[0]).value, pz = num(point[2]).value;
+std::optional<GuidePoint> decision_target(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point) {
+    const double px = point[0], pz = point[2];
     std::int64_t i = reached + 1;
-    const Value* turn = nullptr;
-    for (const auto& t : items(at(guides, "turns")))
-        if (as_int(at(fields(t), "index")) == i) {
+    const GuideTurn* turn = nullptr;
+    for (const GuideTurn& t : guides.turns)
+        if (t.index == i) {
             turn = &t;
             break;
         }
-    if (turn) {
-        const Value inside = classify(guides_value, reached, px, pz);
-        for (const auto& d : items(at(fields(inside), "distances")))
-            if (json_equal(at(fields(d), "boundary"), at(fields(*turn), "id")) && is_truthy(at(fields(d), "inside"))) {
+    if (turn)
+        for (const TurnDistance& d : classify(guides, reached, px, pz).distances)
+            if (d.boundary == turn->id && d.inside) {
                 ++i;
                 break;
             }
-    }
-    const Array& points = items(at(guides, "points"));
-    return i < static_cast<std::int64_t>(points.size()) ? points[static_cast<std::size_t>(i)] : Value{nullptr};
+    if (i >= static_cast<std::int64_t>(guides.points.size())) return std::nullopt;
+    return guides.points[static_cast<std::size_t>(i)];
 }
 
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
-Value decision_objective(const Value& guides, std::int64_t reached, const Value& point_value, const Value& fallback) {
-    const Value target_value = decision_target(guides, reached, point_value);
-    if (is_null(target_value)) return fallback;
-    const Array &point = items(point_value), &target = items(target_value);
-    return toward(num(target[0]).value - num(point[0]).value, num(target[2]).value - num(point[2]).value, fallback);
+Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
+                             const Objective& fallback) {
+    const std::optional<GuidePoint> target = decision_target(guides, reached, point);
+    if (!target) return fallback;
+    return toward((*target)[0] - point[0], (*target)[2] - point[2], fallback);
 }
 
-Value onward_objective(const Value& guides, std::int64_t span, const Value& fallback) {
+Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback) {
     // At E aim onward to N, rather than back toward E's landing point.
-    const Array& points = items(at(fields(guides), "points"));
     const std::int64_t i = span + 1;
-    if (i + 1 >= static_cast<std::int64_t>(points.size())) return fallback;
-    const Array &e = items(points[i]), &n = items(points[i + 1]);
-    return toward(num(n[0]).value - num(e[0]).value, num(n[2]).value - num(e[2]).value, fallback);
+    if (i + 1 >= static_cast<std::int64_t>(guides.points.size())) return fallback;
+    const GuidePoint& e = guides.points[static_cast<std::size_t>(i)];
+    const GuidePoint& n = guides.points[static_cast<std::size_t>(i + 1)];
+    return toward(n[0] - e[0], n[2] - e[2], fallback);
 }
 
 }  // namespace pkc
@@ -369,33 +382,30 @@ Value onward_objective(const Value& guides, std::int64_t span, const Value& fall
 namespace pkc {
 namespace {
 
-double dist(const Array& p, const Array& point) {  // Euclidean distance
-    const double d[3] = {num(p[0]).value - num(point[0]).value, num(p[1]).value - num(point[1]).value,
-                         num(p[2]).value - num(point[2]).value};
-    return std::hypot(d[0], d[1], d[2]);
+double dist(const GuidePoint& p, const GuidePoint& point) {  // Euclidean distance
+    return std::hypot(p[0] - point[0], p[1] - point[1], p[2] - point[2]);
+}
+
+bool point_less(const GuidePoint& a, const GuidePoint& b) {  // lexicographic by value
+    for (std::size_t i = 0; i < 3; ++i)
+        if (a[i] != b[i]) return a[i] < b[i];
+    return false;
 }
 
 }  // namespace
 
-Value nearest(const Array& cover, const Value& point_value) {
+GuidePoint nearest(const std::vector<NumBox>& cover, const GuidePoint& point) {
     if (cover.empty()) fail("Anchor has no exposed landing region");
-    const Array& point = items(point_value);
-    Value best;
+    GuidePoint best{};
     double best_distance = 0.;
     bool found = false;
-    for (const auto& b_value : cover) {
-        const Array& b = items(b_value);
-        Array p;
-        for (std::size_t a = 0; a < 3; ++a) {
-            const Num clamped = num_min(num_max(num(point[a]), num(b[a])), num(b[a + 3]));
-            p.push_back(value(clamped));
-        }
+    for (const NumBox& b : cover) {
+        GuidePoint p{};
+        for (std::size_t a = 0; a < 3; ++a) p[a] = std::min(std::max(point[a], b[a]), b[a + 3]);
         const double distance = dist(p, point);
         // min by (distance, p): a tie keeps the smaller point, then the first.
-        bool better = !found || distance < best_distance;
-        if (!better && distance == best_distance) better = json_compare(array(p), best) < 0;
-        if (better) {
-            best = array(std::move(p));
+        if (!found || distance < best_distance || (distance == best_distance && point_less(p, best))) {
+            best = p;
             best_distance = distance;
             found = true;
         }
@@ -407,15 +417,14 @@ namespace {
 
 // The terminal anchor guide point: the goal face's cover point nearest the middle of the cover bounding box's far
 // edge along the objective (for a rectangular face, that edge's midpoint).
-Value terminal_point(const Object& scene, const Face& goal) {
-    const Object& objective = fields(at(scene, "objective"));
-    const std::size_t axis = as_text(at(objective, "axis")) == "X" ? 0 : 2, other = 2 - axis;
-    const bool high = as_text(at(objective, "sense")) == "MAX";
-    const Array box = items(cover_bounds(goal));
-    Array point = {real(0.), goal.plane, real(0.)};
+GuidePoint terminal_point(const Scene& scene, const Face& goal) {
+    const std::size_t axis = scene.objective.axis == Axis::x ? 0 : 2, other = 2 - axis;
+    const bool high = scene.objective.sense == ObjectiveSense::maximize;
+    const NumBox box = cover_bounds(goal);
+    GuidePoint point{0., goal.plane, 0.};
     point[axis] = box[high ? axis + 3 : axis];
-    point[other] = real((num(box[other]).value + num(box[other + 3]).value) / 2);
-    return nearest(cover_boxes(goal), array(std::move(point)));
+    point[other] = (box[other] + box[other + 3]) / 2;
+    return nearest(cover_boxes(goal), point);
 }
 
 // The unit vector along (x, z), or nullopt for no length.
@@ -427,74 +436,62 @@ std::optional<std::array<double, 2>> unit(double x, double z) {
 
 }  // namespace
 
-Value build_guides(const Value& scene_value, const Value& task, const Value& policy_value) {
-    const Object& scene = fields(scene_value);
-    const Object& policy = fields(policy_value);
-    if (as_text(at(fields(task), "kind")) != "landing") fail("Anchor search requires a finite physical landing task");
-    const SceneGeometry geometry = scene_geometry(scene_value);
-    Array names = {text(geometry.start_face(scene_value).name)};
-    for (const auto& a : items(at(policy, "anchors"))) names.push_back(a);
-    names.push_back(at(fields(task), "face"));
+
+GuidePlan build_guides(const Scene& scene, const FaceGoal& task, const AnchorPolicy& policy) {
+    const SceneGeometry geometry = scene_geometry(scene);
+    GuidePlan plan;
+    std::vector<std::string>& names = plan.anchors;
+    names.push_back(geometry.start_face(scene).name);
+    names.insert(names.end(), policy.anchors.begin(), policy.anchors.end());
+    names.push_back(task.face);
     const std::size_t n = names.size();
-    std::vector<Value> points(n);
-    points[n - 1] = terminal_point(scene, geometry.face(as_text(names[n - 1])));
-    Object covers;
-    for (const auto& name : names) put(covers, as_text(name), array(cover_boxes(geometry.face(as_text(name)))));
-    for (std::size_t i = n - 2; i > 0; --i) points[i] = nearest(items(at(covers, as_text(names[i]))), points[i + 1]);
-    points[0] = at(fields(at(scene, "initial")), "position");
-    const Object& turnaround = fields(at(policy, "turnaround"));
-    Array turns;
+    std::vector<GuidePoint>& points = plan.points;
+    points.resize(n);
+    points[n - 1] = terminal_point(scene, geometry.face(names[n - 1]));
+    for (const std::string& name : names) plan.covers[name] = cover_boxes(geometry.face(name));
+    for (std::size_t i = n - 2; i > 0; --i) points[i] = nearest(*plan.covers.find(names[i]), points[i + 1]);
+    points[0] = scene.initial.position;
     for (std::size_t i = 1; i + 1 < n; ++i) {
-        const Array &s = items(points[i - 1]), &e = items(points[i]), &nx = items(points[i + 1]);
-        const auto incoming = unit(num(e[0]).value - num(s[0]).value, num(e[2]).value - num(s[2]).value);
-        const auto away = unit(num(e[0]).value - num(nx[0]).value, num(e[2]).value - num(nx[2]).value);
+        const GuidePoint &s = points[i - 1], &e = points[i], &nx = points[i + 1];
+        const auto incoming = unit(e[0] - s[0], e[2] - s[2]);
+        const auto away = unit(e[0] - nx[0], e[2] - nx[2]);
         if (!incoming || !away) continue;
         const double dot = (*incoming)[0] * (*away)[0] + (*incoming)[1] * (*away)[1];
         const double angle = degrees(std::acos(std::max(-1., std::min(1., -dot))));
-        if (angle <= num(at(turnaround, "degrees")).value) continue;
+        if (angle <= policy.turnaround.degrees) continue;
         const auto normal = unit((*incoming)[0] + (*away)[0], (*incoming)[1] + (*away)[1]);
         if (!normal) continue;
         // The footprint is the anchor face's cover bounding box, in player space; the turn margin is a separate
         // heuristic on top of it.
-        const Array box = items(cover_bounds(geometry.face(as_text(names[i]))));
-        Array footprint;
+        const NumBox box = cover_bounds(geometry.face(names[i]));
+        GuideTurn turn;
         double offset = 0.;
         bool first = true;
         for (std::size_t x : {0u, 3u})
             for (std::size_t z : {2u, 5u}) {
-                footprint.push_back(array({box[x], box[z]}));
-                const double c = (*normal)[0] * num(box[x]).value + (*normal)[1] * num(box[z]).value;
+                turn.footprint.push_back({box[x], box[z]});
+                const double c = (*normal)[0] * box[x] + (*normal)[1] * box[z];
                 if (first || c < offset) offset = c;
                 first = false;
             }
-        Object turn{{"version", integer_value(1)},
-                    {"index", integer_value(static_cast<std::int64_t>(i))},
-                    {"anchor", names[i]},
-                    {"S", points[i - 1]},
-                    {"E", points[i]},
-                    {"N", points[i + 1]},
-                    {"angleDegrees", real(angle)},
-                    {"normal", array({real((*normal)[0]), real((*normal)[1])})},
-                    {"offset", real(offset)},
-                    {"margin", at(turnaround, "spatialMargin")},
-                    {"units", text("blocks")},
-                    {"footprint", array(std::move(footprint))},
-                    {"spans", array({integer_value(static_cast<std::int64_t>(i - 1)),
-                                     integer_value(static_cast<std::int64_t>(i))})}};
-        turn.emplace_back("id", text("turn:" + digest(object(turn))));
-        turns.push_back(object(std::move(turn)));
+        turn.index = static_cast<std::int64_t>(i);
+        turn.anchor = names[i];
+        turn.s = s;
+        turn.e = e;
+        turn.n = nx;
+        turn.angle_degrees = angle;
+        turn.normal = {(*normal)[0], (*normal)[1]};
+        turn.offset = offset;
+        turn.margin = policy.turnaround.spatial_margin;
+        turn.spans = {static_cast<std::int64_t>(i - 1), static_cast<std::int64_t>(i)};
+        turn.id = content_id("turn", codec::encode(turn));
+        plan.turns.push_back(std::move(turn));
     }
-    Object result{{"version", integer_value(2)},
-                  {"anchors", array(names)},
-                  {"points", array(Array(points.begin(), points.end()))},
-                  {"covers", object(std::move(covers))},
-                  {"coverPhase", text("pre_or_post")},
-                  {"turns", array(std::move(turns))}};
-    result.emplace_back("id", text("guides:" + digest(object(result))));
-    return object(std::move(result));
+    plan.id = content_id("guides", codec::encode(plan));
+    return plan;
 }
 
-Value anchor_settings(const Value& value, const Value& scene_value) {
+AnchorPolicy anchor_settings(const Value& value, const Scene& scene) {
     Object result{{"version", integer_value(1)},
                   {"anchors", array({})},
                   {"turnaround", object({{"degrees", real(110.)}, {"spatialMargin", real(.3)}})},
@@ -505,9 +502,8 @@ Value anchor_settings(const Value& value, const Value& scene_value) {
     for (const auto& [k, v] : fields(value))
         if (!get(result, k)) fail("Unsupported anchorSearch fields");
     for (const auto& [k, v] : fields(value)) put(result, k, v);
-    const Object& scene = fields(scene_value);
     std::set<std::string> names;
-    for (const auto& b : items(at(scene, "blocks"))) names.insert(as_text(at(fields(b), "id")));
+    for (const Support& b : scene.blocks) names.insert(b.id);
     const Value& anchors_value = at(result, "anchors");
     bool valid = is_list(anchors_value);
     std::vector<std::string> anchors;
@@ -520,13 +516,13 @@ Value anchor_settings(const Value& value, const Value& scene_value) {
         }
     }
     if (!valid) fail("Anchors must be ordered unique scene blocks");
-    const std::string& start = as_text(at(scene, "startBlock"));
-    const std::string& goal = as_text(at(scene, "goalBlock"));
+    const std::string& start = scene.start_block;
+    const std::string& goal = scene.goal_block;
     if (std::find(anchors.begin(), anchors.end(), start) != anchors.end() ||
         std::find(anchors.begin(), anchors.end(), goal) != anchors.end())
         fail("Initial and terminal supports are implicit endpoints");
     // Anchors are declared as blocks and searched as their top faces (SceneGeometry::block_top).
-    const SceneGeometry geometry = scene_geometry(scene_value);
+    const SceneGeometry geometry = scene_geometry(scene);
     Array faces;
     for (const auto& a : anchors) faces.push_back(text(geometry.block_top(a).name));
     put(result, "anchors", array(std::move(faces)));
@@ -548,16 +544,17 @@ Value anchor_settings(const Value& value, const Value& scene_value) {
                             (std::holds_alternative<double>(v.data) && std::isfinite(std::get<double>(v.data)));
         if (!finite) fail("Turn settings must be finite numbers");
     }
-    const double degrees_value = num(at(merged, "degrees")).value;
-    if (!(0 < degrees_value && degrees_value < 180) || num(at(merged, "spatialMargin")).value < 0)
+    const double degrees_value = num(at(merged, "degrees"));
+    if (!(0 < degrees_value && degrees_value < 180) || num(at(merged, "spatialMargin")) < 0)
         fail("Invalid turn angle or margin");
     put(result, "turnaround", object(std::move(merged)));
-    return object(std::move(result));
+    return codec::from_value<AnchorPolicy>(object(std::move(result)), "anchor policy");
 }
 
-Value semantic_settings(const Value& policy) {
+Value semantic_settings(const AnchorPolicy& policy) {
     Object out;
-    for (const auto& [k, v] : fields(policy))
+    const Value encoded = codec::encode(policy);
+    for (const auto& [k, v] : fields(encoded))
         if (k != "observability") out.emplace_back(k, v);
     out.emplace_back("hardJumpPolicyVersion", integer_value(kHardJumpPolicyVersion));
     out.emplace_back("searchPolicyVersion", integer_value(kSearchPolicyVersion));
@@ -565,7 +562,15 @@ Value semantic_settings(const Value& policy) {
     return object(std::move(out));
 }
 
-Value encounter_groups(const std::vector<std::string>& names, InteractionGate& gate) {
+Value decision_policy_key(const std::optional<DecisionPolicy>& policy) {
+    if (!policy) return Value{nullptr};
+    return object({{"anchor", semantic_settings(policy->anchor)},
+                   {"span", integer_value(policy->span)},
+                   {"guide", text(policy->guide)},
+                   {"score", text(policy->score)}});
+}
+
+std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& names, InteractionGate& gate) {
     const SceneGeometry& geometry = gate.geometry();
     const auto table = [&](const std::string& face) -> const FaceTable& { return gate.reachable_faces(face); };
     const auto face_of = [&](const std::string& name) -> const Face& { return geometry.face(name); };
@@ -575,7 +580,7 @@ Value encounter_groups(const std::vector<std::string>& names, InteractionGate& g
         for (const Face* f : geometry.touching_faces(face_of(name))) out.insert(f->name);
         return out;
     };
-    Array groups;
+    std::vector<EncounterGroup> groups;
     std::size_t first = 0;
     while (first + 1 < names.size()) {
         std::set<std::string> members{names[first + 1]}, landings{names[first + 1]};
@@ -605,17 +610,13 @@ Value encounter_groups(const std::vector<std::string>& names, InteractionGate& g
             if (landings.count(names[m])) reached = m;
         if (!reached) fail("No later anchor face is a landing");
         const std::size_t last = *reached - 1;
-        Array group_anchors, member_list, landing_list;
-        for (std::size_t k = first + 1; k < std::min(last + 2, names.size()); ++k) group_anchors.push_back(text(names[k]));
-        for (const auto& m : members) member_list.push_back(text(m));
-        for (const auto& l : landings) landing_list.push_back(text(l));
-        groups.push_back(object({{"first", integer_value(static_cast<std::int64_t>(first))},
-                                 {"last", integer_value(static_cast<std::int64_t>(last))},
-                                 {"anchors", array(std::move(group_anchors))}, {"members", array(std::move(member_list))},
-                                 {"landings", array(std::move(landing_list))}}));
+        EncounterGroup group{static_cast<std::int64_t>(first), static_cast<std::int64_t>(last), {},
+                             {members.begin(), members.end()}, {landings.begin(), landings.end()}};
+        for (std::size_t k = first + 1; k < std::min(last + 2, names.size()); ++k) group.anchors.push_back(names[k]);
+        groups.push_back(std::move(group));
         first = last + 1;
     }
-    return array(std::move(groups));
+    return groups;
 }
 
 }  // namespace pkc

@@ -21,13 +21,17 @@
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/repair.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
 #include "search/application_internal.hpp"
+#include "search/application_records.hpp"
 #include "search/ordered_route_internal.hpp"
 #include "schema.hpp"
+#include "scene/records.hpp"
 #include "support/compiler.hpp"
+#include "support/movement.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
@@ -41,12 +45,11 @@ using test::json_eq;
 
 const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 
-Value filled(double v, std::int64_t n) { return array(Array(static_cast<std::size_t>(n), real(v))); }
-
 // tests/support/acceptance.NoMovementCompiler.compile.
-Value no_movement_compile(const Value&, const Value& plan, double) {
-    const std::int64_t ticks = std::get<std::int64_t>(key(plan, "ticks").data);
-    return object({{"magnitude", filled(0.0, ticks)}, {"friction", filled(.91, ticks)}, {"base", filled(0.0, ticks)}});
+Coefficients no_movement_compile(const CoefficientRequest& request, double) {
+    const std::size_t ticks = request.jump.size();
+    return {std::vector<double>(ticks, 0.), std::vector<double>(ticks, .91), std::vector<double>(ticks, 0.),
+            std::nullopt, "no movement"};
 }
 
 using test::route;
@@ -61,13 +64,16 @@ TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid
     SolveHooks hooks;
     hooks.compile = no_movement_compile;
     // Every numerical solve returns this.
-    hooks.solve = [](const Value&, double, bool, const std::function<void(const Value&)>&) {
-        return object({{"status", text("feasible")}, {"feasible", boolean(true)},
-                       {"candidate", object({{"yaw", filled(0.0, 12)}})}});
+    hooks.solve = [](const Problem&, double, bool, const std::function<void(const Candidate&)>&) {
+        NumericalResult result;
+        result.status = NumericalStatus::feasible;
+        result.feasible = true;
+        result.candidate.emplace().yaw = std::vector<double>(12, 0.0);
+        return result;
     };
     RouteSearch search;
     search.retries = 0;
-    const Value result = find_route(request, hooks, search);
+    const Value result = to_value(find_route(prepare_route(request), hooks, search));
     EXPECT_TRUE(json_eq(json(R"("unknown")"), key(result, "status")));
     EXPECT_TRUE(is_null(key(result, "best")));
     const Value attempts = key(result, "attempts");
@@ -77,8 +83,10 @@ TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid
 
 TEST(AcceptanceTests, CompilerFailureIsReportedAsTheOneAttempt) {
     SolveHooks hooks;
-    hooks.compile = [](const Value&, const Value&, double) -> Value { throw std::runtime_error("test compiler failed"); };
-    const Value result = find_route(route(), hooks, RouteSearch{});
+    hooks.compile = [](const CoefficientRequest&, double) -> Coefficients {
+        throw std::runtime_error("test compiler failed");
+    };
+    const Value result = to_value(find_route(prepare_route(route()), hooks, RouteSearch{}));
     EXPECT_TRUE(json_eq(json(R"("error")"), key(result, "status")));
     const Value attempts = key(result, "attempts");
     EXPECT_EQ(1u, items(attempts).size());
@@ -89,7 +97,6 @@ TEST(AcceptanceTests, CompilerFailureIsReportedAsTheOneAttempt) {
 // ---- integration: routes of the recorded movement fixtures
 
 using test::worker;
-using test::coefficient_request;
 using test::check_budget;
 using test::deadline_after;
 using test::compile;
@@ -107,10 +114,10 @@ using test::route_compiler;
 
 Value movement_fixture(const std::string& name) { return test::fixture("movement/" + name); }
 
-double at_number(const Value& list, std::size_t i) { return num(items(list).at(i)).value; }
+double at_number(const Value& list, std::size_t i) { return num(items(list).at(i)); }
 
 bool supported(const Value& blocks, std::int64_t block, double x, double z) {
-    return supports(fields(items(blocks).at(static_cast<std::size_t>(block))), x, z);
+    return supports(test::route_block(items(blocks).at(static_cast<std::size_t>(block))), x, z);
 }
 
 TEST(OrderedRouteIntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleasesBelowTheBottom) {
@@ -132,19 +139,21 @@ TEST(OrderedRouteIntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleases
 TEST(OrderedRouteIntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingModel) {
     Array grounded(14, boolean(false)), jump(13, boolean(false));
     grounded[0] = grounded[1] = grounded[13] = jump[1] = boolean(true);
-    const Value r = prepare_route(with_field(
-        route(), "profile", object({{"duration", integer_value(13)}, {"grounded", array(grounded)}, {"jump", array(jump)},
-                                    {"landingPhase", text("pre")}, {"contacts", array({})}})));
-    const Value coefficients = compile(r, schedule(r), 3);
-    const Value friction = key(coefficients, "friction"), magnitude = key(coefficients, "magnitude");
-    EXPECT_EQ(at_number(friction, 0), at_number(friction, 1));
-    EXPECT_LT(at_number(friction, 0), at_number(friction, 2));
-    EXPECT_GT(at_number(magnitude, 1), at_number(magnitude, 0));
-    EXPECT_GT(at_number(magnitude, 0), at_number(magnitude, 2));
+    const Route r = prepare_route(with_field(
+        route(), "profile",
+        codec::encode(test::evidence_profile(object({{"duration", integer_value(13)}, {"grounded", array(grounded)},
+                                                     {"jump", array(jump)}, {"landingPhase", text("pre")},
+                                                     {"contacts", array({})}})))));
+    const Coefficients coefficients = compile(r, schedule(r), 3);
+    const std::vector<double>&friction = coefficients.friction, &magnitude = coefficients.magnitude;
+    EXPECT_EQ(friction.at(0), friction.at(1));
+    EXPECT_LT(friction.at(0), friction.at(2));
+    EXPECT_GT(magnitude.at(1), magnitude.at(0));
+    EXPECT_GT(magnitude.at(0), magnitude.at(2));
 }
 
 TEST(OrderedRouteIntegrationTests, JavaReusesTheModFootprintDeriver) {
-    Object r = fields(prepare_route(route()));
+    Object r = fields(to_value(prepare_route(route())));
     const Value derived = footprints(object(r), 3);
     Array blocks = items(at(r, "blocks"));
     blocks.at(1) = json(R"({"centerBounds": [4, 4.5, 0, 1], "top": 1})");
@@ -161,28 +170,6 @@ TEST(OrderedRouteIntegrationTests, JavaReusesTheModFootprintDeriver) {
     EXPECT_TRUE(json_eq(json("[4, 4.5, 0, 1]"), items(supplied).at(1)));
 }
 
-// The compiler with check_scene taking the scene contract, as check_geometry calls it.
-SolveHooks geometry_compiler() {
-    SolveHooks hooks = route_compiler();
-    hooks.check_scene = [](const SceneGeometry& faces, const Value& geometry, const Value& positions,
-                           const Value& movement, const Value& ground, double seconds, const Value& contacts,
-                           const Object& contract) {
-        for (const auto& [name, _] : contract)
-            if (name != "sneak" && name != "ladderTicks" && name != "velocities" && name != "friction" &&
-                name != "modeledFaces")
-                throw std::invalid_argument("Unsupported scene contract");
-        const auto deadline = deadline_after(seconds);
-        Object message{{"action", text("sceneCheck")}, {"scene", geometry},        {"positions", positions},
-                       {"movement", movement},         {"expectedGround", ground},
-                       {"contacts", is_truthy(contacts) ? contacts : array({})}};
-        for (const auto& [name, v] : contract) put(message, name, v);
-        const Value result = check_scene(faces, object(message), seconds);
-        check_budget(deadline);
-        return result;
-    };
-    return hooks;
-}
-
 // The checkpoint route of the named movement fixture (empty anchor search, 60 s, the IPOPT worker) with ceiling hits
 // and intentional wall hits off.
 Value anchor_route(const std::string& name, const std::function<Value(const Value&)>& change = nullptr) {
@@ -194,9 +181,10 @@ Value anchor_route(const std::string& name, const std::function<Value(const Valu
     SolveCaseOptions options;
     options.worker = worker();
     Run run{options};
-    Settings settings;
-    settings.seconds = 60;
-    return find_checkpoint_route(run, changed, json(R"({"anchorSearch": {}})"), settings, kNull, kNull);
+    const Value fixture = object({{"request", changed}, {"settings", json(R"({"seconds": 60})")}});
+    const SearchTask task = prepare_search_task(fixture);
+    const Settings settings = prepare_search_settings(fixture, options, task);
+    return to_value(find_checkpoint_route(run, task, settings, {}), settings);
 }
 
 TEST(OrderedRouteIntegrationTests, WallAndCeilingThePlayerCannotPassBetweenAreOneObstacle) {
@@ -237,7 +225,7 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         put(request, "initial", object(initial));
         return object(request);
     };
-    const SolveHooks compiler = geometry_compiler();
+    const SolveHooks compiler = route_compiler();
     const std::vector<std::pair<std::string, std::function<Value(const Value&)>>> cases = {
         {"obstacle-cross-neo.json", nullptr}, {"obstacle-wide-neo.json", wide_goal}};
     for (const auto& [fixture, change] : cases) {
@@ -253,27 +241,30 @@ TEST(OrderedRouteIntegrationTests, FullObstacleGeometryFindsCrossAndWideNeosAndC
         const Value plan = key(best, "plan");
         EXPECT_TRUE(json_eq(json("12"), key(plan, "ticks")));
         EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
-        const Value scene = prepare_scene(key(result, "effectiveRequest"));
-        const Value coefficients = compile(key(best, "route"), plan, 2);
+        const Scene scene = codec::from_value<SearchTask>(key(result, "task"), "task").scene;
+        const Route route = route_from_value(key(best, "route"));
+        const Plan typed_plan = plan_from_value(plan);
+        const Coefficients coefficients = compile(route, typed_plan, 2);
         const Value candidate = key(best, "candidate");
-        const Value initial = key(scene, "initial");
-        Object request = fields(coefficients);
+        const Value initial = to_value(scene.initial);
+        Object request = fields(codec::encode(coefficients));
         put(request, "version", integer_value(1));
         put(request, "ticks", key(plan, "ticks"));
-        put(request, "position", every_other(key(initial, "position")));
-        put(request, "velocity", every_other(key(initial, "velocity")));
+        put(request, "position", test::every_other(key(initial, "position")));
+        put(request, "velocity", test::every_other(key(initial, "velocity")));
         put(request, "yaw", key(candidate, "yaw"));
         put(request, "walls", key(plan, "walls"));
         put(request, "vertical", key(best, "vertical"));
         put(request, "objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", key(plan, "ticks")}}));
-        const Value problem = prepare_problem(object(request));
-        EXPECT_TRUE(is_truthy(key(validate(problem, key(candidate, "yaw")), "feasible")));
-        const Value vertical = validate_vertical_schedule(key(best, "route"), key(best, "profile"), plan);
-        EXPECT_TRUE(is_truthy(key(check_geometry(scene_geometry(scene), key(scene, "collisionScene"), fields(plan),
-                                                 fields(candidate), fields(vertical), compiler, 3, kNull),
-                                  "feasible")));
+        const Problem problem = prepare_problem(object(request));
+        EXPECT_TRUE(is_truthy(key(to_value(validate(problem, nums(key(candidate, "yaw")))), "feasible")));
+        const RouteProfile profile = codec::from_value<RouteProfile>(key(best, "profile"), "profile");
+        const VerticalCheck vertical = validate_vertical_schedule(route, profile.profile, typed_plan);
+        EXPECT_TRUE(check_geometry(scene_geometry(scene), scene.collision_scene.value(), typed_plan,
+                                   candidate_from_value(candidate), vertical, compiler, 3, nullptr)
+                        .feasible);
         bool f_wall = false;
-        for (const Value& w : items(key(problem, "walls"))) f_wall = f_wall || json_equal(key(w, "mode"), text("F"));
+        for (const ConstraintRow& w : problem.walls) f_wall = f_wall || w.mode == ConstraintMode::facing;
         EXPECT_FALSE(f_wall);
     }
 }
@@ -298,25 +289,45 @@ TEST(OrderedRouteTests, PublishesEachCheckedIncumbent) {
     std::vector<Value> seen;
     SolveHooks hooks;
     hooks.compile = no_movement_compile;
-    hooks.solve = [](const Value& problem, double, bool, const std::function<void(const Value&)>& on_incumbent) {
-        const Value candidate = validate(problem, key(problem, "yaw"));
+    hooks.solve = [](const Problem& problem, double, bool, const std::function<void(const Candidate&)>& on_incumbent) {
+        const Candidate candidate = validate(problem, problem.yaw);
         on_incumbent(candidate);
-        return object({{"status", text("feasible")}, {"feasible", boolean(true)}, {"candidate", candidate}});
+        NumericalResult result;
+        result.status = NumericalStatus::feasible;
+        result.feasible = true;
+        result.candidate = candidate;
+        return result;
     };
     RouteSearch search;
-    search.on_candidate = [&](const Value& best) { seen.push_back(best); };
-    const Value result = find_route(request, hooks, search);
-    EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
+    search.on_candidate = [&](const RouteBest& best) { seen.push_back(to_value(best)); };
+    const Value result = to_value(find_route(prepare_route(request), hooks, search));
+    EXPECT_TRUE(json_eq(text("feasible"), key(result, "status"))) << canonical_json(result);
     ASSERT_EQ(1u, seen.size());
     EXPECT_TRUE(json_eq(json("12"), key(key(seen[0], "plan"), "ticks")));
     EXPECT_TRUE(json_eq(json("[0.5, 0.5]"), items(key(key(seen[0], "candidate"), "positions")).at(0)));  // position[::2]
 }
 
 TEST(OrderedRouteTests, CustomProjectionControlsFallbackDirection) {
-    Object problem = fields(json(R"({"yaw": [0], "base": [0], "objective": {"axis": "X", "sense": "MAX", "customYaw": 0}})"));
-    EXPECT_TRUE(json_eq(json("[10.0]"), objective_seed(problem)));
-    put(problem, "objective", json(R"({"axis": "X", "sense": "MAX", "customYaw": -180})"));
-    EXPECT_TRUE(json_eq(json("[-10.0]"), objective_seed(problem)));
+    Problem problem;
+    problem.yaw = {0.};
+    problem.base = {0.};
+    problem.objective.axis = Axis::x;
+    problem.objective.sense = ObjectiveSense::maximize;
+    problem.objective.custom_yaw = 0.;
+    EXPECT_TRUE(json_eq(json("[10.0]"), numbers(objective_seed(problem))));
+    problem.objective.custom_yaw = -180.;
+    EXPECT_TRUE(json_eq(json("[-10.0]"), numbers(objective_seed(problem))));
+}
+
+TEST(OrderedRouteTests, CandidateRankRejectsOutOfRangePlanTicks) {
+    RouteBest best;
+    best.candidate.objective = 1.;
+    best.plan.ticks = 0;
+    EXPECT_THROW(candidate_rank(best, ObjectiveSense::maximize), std::invalid_argument);
+    best.plan.ticks = 100001;
+    EXPECT_THROW(candidate_rank(best, ObjectiveSense::minimize), std::invalid_argument);
+    best.plan.ticks = 100000;
+    EXPECT_EQ(100000, std::get<0>(candidate_rank(best, ObjectiveSense::minimize)));
 }
 
 }  // namespace

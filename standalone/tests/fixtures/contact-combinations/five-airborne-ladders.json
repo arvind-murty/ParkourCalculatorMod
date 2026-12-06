@@ -7316,13 +7316,7 @@
       "axis": "X",
       "sense": "MAX"
     },
-    "supportClearance": 1e-06,
     "constraints": [],
-    "passageCaps": {
-      "horizontal": 2,
-      "vertical": 2,
-      "total": 3
-    },
     "passages": [],
     "hitEvents": [],
     "ceilingEvents": [],
@@ -17607,7 +17601,6 @@
         "name": "ladder:wall_avoid"
       }
     ],
-    "passageFailures": [],
     "contacts": [],
     "sceneContacts": [],
     "ladderTicks": [

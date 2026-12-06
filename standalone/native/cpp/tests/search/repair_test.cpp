@@ -21,8 +21,11 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/work.hpp"
+#include "constraints/variant_state.hpp"
 #include "schema.hpp"
+#include "search/result_records.hpp"
 #include "support/repair.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
 
@@ -38,7 +41,8 @@ using test::repair_resume::best;
 using test::repair_resume::outcome;
 using test::repair_resume::vertical;
 
-const char* const kUnknown = R"({"status": "unknown", "termination": "done", "best": null, "attempts": []})";
+const char* const kUnknown =
+    R"({"status": "unknown", "termination": "search_exhausted", "best": null, "attempts": []})";
 
 Value round_trip(const Value& v) { return json(dumps(v, false, false)); }
 
@@ -81,10 +85,12 @@ Value rows_x_ge(std::initializer_list<int> values) {
 
 // A candidate check that rejects with one alternative per row.
 Filter alternatives(const Value& rows) {
-    return [rows](const Value&, const Value&, const Value&) {
-        Array alternatives;
-        for (const Value& r : items(rows)) alternatives.push_back(array({r}));
-        return object({{"accepted", boolean(false)}, {"alternatives", array(alternatives)}});
+    return [rows](const Plan&, const Candidate&, const VerticalCheck&) {
+        FilterVerdict verdict;
+        verdict.accepted = false;
+        verdict.alternatives.emplace();
+        for (const Value& r : items(rows)) verdict.alternatives->push_back(constraint_rows_from_value(array({r})));
+        return verdict;
     };
 }
 
@@ -104,8 +110,8 @@ struct Twin {
 
     explicit Twin(std::unique_ptr<ConstraintVariants> source) {
         while (auto v = source->next()) {
-            keys.push_back(dumps(key(*v, "rows"), true, true));
-            variants.push_back(*v);
+            keys.push_back(dumps(codec::encode(v->rows), true, true));
+            variants.push_back(codec::encode(*v));
         }
     }
     std::size_t of(const Value& request) const {  // the variant a request solves, failing on none
@@ -152,28 +158,36 @@ std::string single_switch_family(const Twin& twin) {
 
 std::int64_t switch_tick(const Twin& twin, std::size_t i) { return as_int(items(key(twin.variants.at(i), "switches")).at(0)); }
 
+// A collision scene of `solids` alone.
+CollisionScene solids_scene(const char* solids) {
+    CollisionScene scene;
+    scene.solids = codec::from_value<std::vector<Box>>(json(solids), "solids");
+    return scene;
+}
+
 // RepairHarness.invoke with a variant source: its keyword arguments.
 struct Sourced {
     std::shared_ptr<SearchWork> work = std::make_shared<SearchWork>(1);
     std::function<void()> work_check;  // in place of work->check()
     double seconds = 1;
     bool climb_families = false, confirm = false;
-    Value geometry, resume_state;
-    Value vertical = pkc::vertical();  // the patched validate_vertical_schedule's answer
-    std::function<Value(const SceneGeometry& faces, const Value& geometry, const Value& positions, const Value& movement,
-                        const Value& ground, double seconds, const Value& contacts, const Object& contract)>
+    std::optional<CollisionScene> geometry;
+    Value resume_state;
+    VerticalCheck vertical = pkc::vertical();  // the patched validate_vertical_schedule's answer
+    std::function<SceneCheck(const SceneGeometry& faces, const CollisionScene& geometry, const SceneCheckRequest& request,
+                             double seconds)>
         check_scene;  // the patched check_geometry's answer
-    std::function<Value(const Value& route, const Value& plan, double seconds)> compile;
+    std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
 };
 
-// find(request, confirmation): the patched find_route, told whether it is the confirmation walk's call.
+// The patched find_route, told whether it is the confirmation walk's call.
 using Answer = std::function<Value(const Value& request, bool confirmation)>;
 
 Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer& find) {
     const std::shared_ptr<SearchWork> work = o.work;
     SolveHooks hooks;
     hooks.work_check = o.work_check ? o.work_check : std::function<void()>([work] { work->check(); });
-    hooks.work_accepted = [work](const Value&) { work->accepted(); };
+    hooks.work_accepted = [work] { work->accepted(); };
     hooks.check_scene = o.check_scene;
     hooks.compile = o.compile;
     RepairOptions r;
@@ -183,24 +197,25 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     r.rank_equal_cost = true;
     r.optimize_goal = true;
     r.candidate_filter = accepts(true);
-    r.resume_state = o.resume_state;
+    r.resume_state = test::repair_state(o.resume_state);
     r.climb_families = o.climb_families;
     r.geometry = o.geometry;
-    if (!is_null(o.geometry)) {  // solid i is block "w<i>"
-        Array blocks;
-        for (std::size_t i = 0; i < items(key(o.geometry, "solids")).size(); ++i) blocks.push_back(text("w" + std::to_string(i)));
-        r.solid_blocks = array(std::move(blocks));
+    if (o.geometry) {  // solid i is block "w<i>"
+        std::vector<std::string> blocks;
+        for (std::size_t i = 0; i < o.geometry->solids.size(); ++i) blocks.push_back("w" + std::to_string(i));
+        r.solid_blocks = std::move(blocks);
     }
     if (o.confirm)  // a set confirmation solve enables the walk; route_search answers its calls
-        r.confirm = [](const Value&, double, bool, const std::function<void(const Value&)>&) -> Value {
+        r.confirm = [](const Problem&, double, bool, const std::function<void(const Candidate&)>&) -> NumericalResult {
             throw std::logic_error("the confirmation solve runs through route_search");
         };
-    r.route_search = [&](const Value& request, const SolveHooks&, const RouteSearch&, bool confirmation) {
+    r.route_search = [&](const Route& request_route, const SolveHooks&, const RouteSearch&, bool confirmation) {
+        const Value request = to_value(request_route);
         work->before_solve();
-        return find(request, confirmation);
+        return test::solve_result(find(request, confirmation));
     };
-    r.vertical_check = [vertical = o.vertical](const Value&, const Value&, const Value&) { return vertical; };
-    return solve_contact_branches(route(), json("{}"), json("[]"), hooks, r, variants);
+    r.vertical_check = [vertical = o.vertical](const Route&, const Profile&, const Plan&) { return vertical; };
+    return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, hooks, r, variants));
 }
 
 // A climbing repair on option_source(n): value(i) answers twin variant i
@@ -234,7 +249,7 @@ std::vector<std::size_t> only(const std::vector<std::size_t>& requests, const st
     return out;
 }
 
-double objective_of(const Value& result) { return num(key(key(key(result, "best"), "candidate"), "objective")).value; }
+double objective_of(const Value& result) { return num(key(key(key(result, "best"), "candidate"), "objective")); }
 
 // RepairResumeTests.walk(relaxed, confirmed, ...): role i is twin variant roles[i]; its loop solve answers relaxed[i] as
 // a relaxed best that alarms when `confirmed` has an entry, whose value (nullopt: no point) the confirmation walk's solve
@@ -271,11 +286,18 @@ Walk walk(const Twin& twin, ConstraintVariants* source, const std::vector<std::s
         Object found_best = fields(best(real(relaxed.at(static_cast<std::size_t>(i)))));
         put(found_best, "problemHash", text(std::to_string(i)));
         put(found_best, "candidate", object(with(fields(at(found_best, "candidate")), "model", text("relaxed_disk"))));
-        const Value alarm = confirmed.count(i) ? json("[0]") : json("[]");
-        return object({{"status", text("feasible")}, {"termination", text("done")}, {"best", object(std::move(found_best))},
+        // A solved disk record, alarmed at tick 0 for a point the walk must confirm.
+        const Value disk = object({{"status", text("Solved")},
+                                   {"outcome", text("feasible")},
+                                   {"iterations", integer_value(1)},
+                                   {"cached", boolean(false)},
+                                   {"alarmTicks", confirmed.count(i) ? json("[0]") : json("[]")}});
+        return object({{"status", text("feasible")},
+                       {"termination", text("search_exhausted")},
+                       {"best", object(std::move(found_best))},
                        {"attempts", array({object({{"diagnostics", array({object({{"problemHash", text(std::to_string(i))},
                                                                                   {"status", text("feasible")},
-                                                                                  {"disk", object({{"alarmTicks", alarm}})}})})}})})}});
+                                                                                  {"disk", disk}})})}})})}});
     });
     return out;
 }
@@ -322,7 +344,7 @@ TEST(RepairResumeTests, GenerationExpiryPreservesNewBranchBeforeDispatch) {
     Sourced o;
     o.work = std::make_shared<SearchWork>(2);
     o.work_check = [expired, work = o.work] {
-        if (*expired) throw Timeout("deadline");
+        if (*expired) throw Timeout(Termination::deadline);
         work->check();
     };
     const Value first = invoke_source(o, variants.get(), [](const Value&, bool) -> Value {
@@ -352,11 +374,37 @@ TEST(RepairResumeTests, ValidSavedIncumbentDoesNotNeedAnotherNumericalRequest) {
     EXPECT_TRUE(json_eq(json("[]"), key(second, "attempts")));
 }
 
+TEST(RepairResumeTests, ChangedExternalProvenanceReusesCompletedWork) {
+    Object request = fields(test::route());  // a version 2 program route request
+    put(request, "source", json(R"({"description": "original capture"})"));
+    const Value first = invoke(to_value(prepare_route(object(request))), returns(outcome()), accepts(true));
+    put(request, "source", json(R"({"description": "renamed capture"})"));
+    const Value resumed = invoke(to_value(prepare_route(object(request))),
+                                 fail("Completed request restarted after provenance changed"), accepts(true),
+                                 resuming(round_trip(key(first, "repairState"))));
+    EXPECT_TRUE(is_truthy(key(key(resumed, "repairResume"), "compatible")));
+    EXPECT_TRUE(json_eq(text("feasible"), key(resumed, "status")));
+    EXPECT_TRUE(json_eq(json("[]"), key(resumed, "attempts")));
+}
+
 // vertical() with the vertical-schedule config check_geometry reads to rebuild the movement: threshold, no jumps, no
 // sneak over the plan's two ticks.
-Value checked_vertical() {
-    return object(with(fields(vertical()), "vertical",
-                       json(R"({"threshold": 0.005, "jumpVelocity": [null, null], "sneak": [false, false]})")));
+VerticalCheck checked_vertical() {
+    VerticalCheck check = vertical();
+    VerticalSetup& setup = check.vertical;
+    setup.profile = "minecraft-1.8.9";
+    setup.position = 0.;
+    setup.velocity = 0.;
+    setup.threshold = .005;
+    setup.jump_velocity = {{}, {}};
+    setup.sneak = {false, false};
+    return check;
+}
+
+// Magnitude 1, friction 0.9 and base 0 over `ticks` ticks.
+Coefficients walking(std::size_t ticks) {
+    return {std::vector<double>(ticks, 1.), std::vector<double>(ticks, .9), std::vector<double>(ticks, 0.),
+            std::nullopt, "walking"};
 }
 
 // RepairLoop::for_plan builds the collision source (a ConstraintVariants over the clipped wall [1.5,0,0,2.5,3,1], clear
@@ -374,23 +422,30 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
         return answer;
     };
     Sourced o;
-    o.geometry = json(R"({"solids": [[1.5, 0.0, 0.0, 2.5, 3.0, 1.0]]})");
+    o.geometry = solids_scene("[[1.5, 0.0, 0.0, 2.5, 3.0, 1.0]]");
     o.vertical = checked_vertical();
-    o.check_scene = [&](const SceneGeometry&, const Value&, const Value&, const Value&, const Value&, double, const Value&,
-                        const Object&) {
+    o.check_scene = [&](const SceneGeometry&, const CollisionScene&, const SceneCheckRequest&, double) {
         // The clipped move stops on the wall's X- face (x = 1.2 in player space).
-        return object({{"feasible", boolean(!items(requests.back()).empty())}, {"face", text("w0 X-")},
-                       {"rectangle", integer_value(0)}, {"tick", integer_value(0)}, {"reason", text("unselected_collision")},
-                       {"axis", integer_value(0)}, {"direction", integer_value(1)}, {"position", json("[1.2, 1.0, 0.5]")}});
+        SceneCheck check;
+        check.feasible = !items(requests.back()).empty();
+        check.face = "w0 X-";
+        check.rectangle = 0;
+        check.tick = 0;
+        check.reason = SceneCheckReason::scene_collision;
+        check.axis = 0;
+        check.direction = 1;
+        check.position = std::array<double, 3>{1.2, 1.0, 0.5};
+        return check;
     };
-    o.compile = [](const Value&, const Value&, double) { return json(R"({"magnitude": [1.0, 1.0], "friction": [0.9, 0.9]})"); };
+    o.compile = [](const CoefficientRequest&, double) { return walking(2); };
     const Value first = invoke_source(o, nullptr, solve);
 
     const Value saved = round_trip(key(first, "repairState"));
     EXPECT_TRUE(is_truthy(key(saved, "node")));
     EXPECT_EQ(1u, length(key(saved, "hitPoints")));
     EXPECT_EQ(1u, length(key(saved, "completed")));
-    EXPECT_TRUE(json_eq(text("suspended"), key(outcome(first, "model", json(R"({"oracleRejection": true})")), "status")));
+    const SolvePolicy oracle = policy_spec(json(R"({"oracleRejection": true})"), false);
+    EXPECT_EQ(NodeStatus::suspended, outcome(test::solve_result(first), "model", oracle).status);
     Sourced resumed = o;
     resumed.work = std::make_shared<SearchWork>(1);
     resumed.resume_state = saved;
@@ -448,25 +503,27 @@ Tree tree(ConstraintVariants* root, const std::function<std::optional<double>(co
     o.seconds = 30;
     o.climb_families = true;
     o.resume_state = resume_state;
-    o.geometry = root->inputs().geometry;
+    o.geometry.emplace();
+    o.geometry->solids = root->inputs().solids;
     o.vertical = checked_vertical();
     std::vector<Value>& requests = out.requests;
-    o.check_scene = [&requests, &clipped, &before](const SceneGeometry& faces, const Value&, const Value&, const Value&,
-                                                   const Value&, double, const Value&, const Object&) {
+    o.check_scene = [&requests, &clipped, &before](const SceneGeometry& faces, const CollisionScene&,
+                                                   const SceneCheckRequest&, double) {
         // A resumed tree first re-checks the result its saved state holds, solved by the earlier run's last request.
         const std::optional<Clip> hit = clipped(requests.empty() ? before.back() : requests.back());
-        if (!hit) return object({{"feasible", boolean(true)}});
+        SceneCheck check;
+        check.feasible = !hit;
+        if (!hit) return check;
         // The wall's face toward the move (walls are apart: each side is its own face) and the rectangle holding the stop.
         const Face& face = faces.face("w" + std::to_string(hit->wall) + " " + std::string(1, "XYZ"[hit->axis]) +
                                       (hit->direction > 0 ? "-" : "+"));
         const int u = hit->axis == 0 ? 1 : 0, v = hit->axis == 2 ? 1 : 2;
-        const Value clip = object({{"face", text(face.name)},
-                                   {"rectangle", integer_value(static_cast<std::int64_t>(cover_rectangle(face, hit->at[u], hit->at[v])))},
-                                   {"axis", integer_value(hit->axis)},
-                                   {"direction", integer_value(hit->direction)},
-                                   {"position", array({real(hit->at[0]), real(hit->at[1]), real(hit->at[2])})}});
-        return object({{"feasible", boolean(false)}, {"clips", array({clip})}, {"tick", integer_value(hit->tick)},
-                       {"reason", text("scene_collision")}});
+        check.clips = std::vector<SceneClip>{{face.name,
+                                              static_cast<std::int64_t>(cover_rectangle(face, hit->at[u], hit->at[v])),
+                                              hit->axis, hit->direction, hit->at}};
+        check.tick = hit->tick;
+        check.reason = SceneCheckReason::scene_collision;
+        return check;
     };
     out.result = invoke_source(o, root, [&](const Value& request, bool) {
         requests.push_back(key(request, "constraints"));
@@ -474,14 +531,6 @@ Tree tree(ConstraintVariants* root, const std::function<std::optional<double>(co
         return v ? outcome(real(*v)) : json(kUnknown);
     });
     return out;
-}
-
-// Whether every row of `rows` is in `constraints`: the request is in the subtree of the point with those rows.
-bool under(const Value& constraints, const Value& rows) {
-    const Array& all = items(constraints);
-    return std::all_of(items(rows).begin(), items(rows).end(), [&](const Value& r) {
-        return std::any_of(all.begin(), all.end(), [&](const Value& c) { return json_equal(c, r); });
-    });
 }
 
 std::int64_t metric(const Value& result, const char* name) { return as_int(key(key(result, "avoidanceMetrics"), name)); }
@@ -495,7 +544,7 @@ std::unique_ptr<ConstraintVariants> wall0_root(const Value& state = kNull, int c
 
 // The twin of the node a point with `rows` opens on the scene of `count` walls: `wall` avoided on top of those rows.
 Twin node_twin(const Value& rows, int wall = 1, int count = 2) {
-    return Twin(wall0_root(kNull, count)->child(wall_face(wall), items(rows), kNull));
+    return Twin(wall0_root(kNull, count)->child(wall_face(wall), constraint_rows_from_value(rows), nullptr));
 }
 
 Twin children_of(const Twin& root, std::size_t i) { return node_twin(root.rows(i)); }
@@ -533,7 +582,7 @@ TEST(RepairTreeTests, AHitPointOpensOneChildAndItsSiblingsStayReserved) {
     EXPECT_EQ(1, metric(t.result, "repairNodes"));
     EXPECT_EQ(at_root, metric(t.result, "hitPoints"));
     EXPECT_EQ(at_root - 1, metric(t.result, "reservedHits"));
-    EXPECT_EQ("repair_hit", as_text(key(first_of(key(t.result, "contactAttempts")), "termination")));
+    EXPECT_EQ("repair_hit", as_text(key(first_of(key(t.result, "contactAttempts")), "reason")));
     EXPECT_TRUE(json_eq(text("contact_search_exhausted"), key(t.result, "termination")));
 }
 
@@ -551,9 +600,9 @@ TEST(RepairTreeTests, ReleasedReservesResumeExactlyAndExpandTheNextBest) {
     const std::unique_ptr<ConstraintVariants> source = wall0_root();
     const Tree first = tree(source.get(), value);
     const Value state = round_trip(key(first.result, "repairState"));
-    ASSERT_TRUE(holds_reserves(state));
+    ASSERT_TRUE(holds_reserves(*test::repair_state(state)));
     EXPECT_FALSE(is_truthy(key(state, "expansionDue")));
-    const Value released = released_reserves(state);
+    const Value released = to_value(released_reserves(*test::repair_state(state)));
     const std::unique_ptr<ConstraintVariants> resumed = wall0_root(key(released, "constraintGeneration"));
     const Tree second = tree(resumed.get(), value, first_unavoided, 1000, released);
     EXPECT_TRUE(is_truthy(key(key(second.result, "repairResume"), "exact")));
@@ -589,7 +638,7 @@ TEST(RepairTreeTests, AnExpandedPointsCleanChildCompetesWithTheCleanRoot) {
         EXPECT_EQ(1, metric(t.result, "repairNodes"));
         bool kept = false;
         for (const Value& v : items(key(key(t.result, "repairState"), "acceptedVariants")))
-            kept = kept || num(key(key(key(v, "best"), "candidate"), "objective")).value == 9.8;
+            kept = kept || num(key(key(key(v, "best"), "candidate"), "objective")) == 9.8;
         EXPECT_TRUE(kept);
     }
 }
@@ -769,15 +818,15 @@ TEST(RepairTreeTests, TheSameHitAgainInOnePathIsPrunedAndLogged) {
     ASSERT_EQ(t.requests.size(), attempts.size());
     std::int64_t dead = 0;
     for (std::size_t k = 0; k < attempts.size(); ++k) {
-        const std::string termination = as_text(key(attempts[k], "termination"));
-        EXPECT_EQ(index_of(root, t.requests[k]) ? "repair_hit" : "enumerated_obstacle_hit", termination);
-        dead += termination == "enumerated_obstacle_hit";
+        const std::string reason = as_text(key(attempts[k], "reason"));
+        EXPECT_EQ(index_of(root, t.requests[k]) ? "repair_hit" : "enumerated_obstacle_hit", reason);
+        dead += reason == "enumerated_obstacle_hit";
     }
     EXPECT_GT(dead, 0);
     EXPECT_EQ(dead, metric(t.result, "repeatedHits"));
     const Array& logged = items(key(key(t.result, "repairState"), "repeatedHits"));
     ASSERT_EQ(static_cast<std::size_t>(dead), logged.size());
-    EXPECT_TRUE(json_eq(json(R"([0, "w1 X-", 0, 0])"), key(logged.front(), "hit")));
+    EXPECT_TRUE(json_eq(json(R"({"begin": 0, "face": "w1 X-", "tick": 0, "rectangle": 0})"), key(logged.front(), "hit")));
 }
 
 TEST(RepairTreeTests, TheSameFaceHitAtAnotherTickIsRepairedAgain) {
@@ -805,10 +854,10 @@ TEST(RepairTreeTests, TheSameFaceHitAtAnotherTickIsRepairedAgain) {
     ASSERT_EQ(t.requests.size(), attempts.size());
     std::int64_t again = 0;
     for (std::size_t k = 0; k < attempts.size(); ++k)
-        again += !index_of(root, t.requests[k]) && as_text(key(attempts[k], "termination")) == "repair_hit";
+        again += !index_of(root, t.requests[k]) && as_text(key(attempts[k], "reason")) == "repair_hit";
     EXPECT_GT(again, 0);
     for (const Value& logged : items(key(key(t.result, "repairState"), "repeatedHits")))
-        EXPECT_EQ(1, as_int(items(key(logged, "hit")).at(2)));
+        EXPECT_EQ(1, as_int(key(key(logged, "hit"), "tick")));
 }
 
 TEST(RepairTreeTests, ASecondCornerIsANewHitPoint) {
@@ -836,9 +885,9 @@ TEST(RepairTreeTests, ASecondCornerIsANewHitPoint) {
     ASSERT_EQ(t.requests.size(), attempts.size());
     std::int64_t second = 0;
     for (std::size_t k = 0; k < attempts.size(); ++k) {
-        const std::string termination = as_text(key(attempts[k], "termination"));
-        EXPECT_EQ(avoids_face(t.requests[k], "w1 Z-") ? "enumerated_obstacle_hit" : "repair_hit", termination);
-        second += !index_of(root, t.requests[k]) && termination == "repair_hit";
+        const std::string reason = as_text(key(attempts[k], "reason"));
+        EXPECT_EQ(avoids_face(t.requests[k], "w1 Z-") ? "enumerated_obstacle_hit" : "repair_hit", reason);
+        second += !index_of(root, t.requests[k]) && reason == "repair_hit";
     }
     EXPECT_GT(second, 0);
 }
@@ -924,7 +973,8 @@ TEST(RepairResumeTests, AnUnknownBranchIsLoggedWithItsCauseAndNeverRetried) {
     const Value& unresolved_list = key(key(first, "repairState"), "unresolved");
     ASSERT_EQ(1u, length(unresolved_list));  // (unresolved,) = ...
     const Value& unresolved = items(unresolved_list)[0];
-    EXPECT_TRUE(json_eq(json(R"([[8, 8], "done"])"), array({key(unresolved, "warmYaw"), key(unresolved, "cause")})));
+    EXPECT_TRUE(json_eq(json(R"([[8, 8], "search_exhausted"])"),
+                        array({key(unresolved, "warmYaw"), key(unresolved, "cause")})));
     const Value second =
         invoke(request, fail("Unknown branch retried"), accepts(true), resuming(key(first, "repairState")));
     EXPECT_TRUE(json_eq(array({unresolved_list, kNull}), array({key(key(second, "repairState"), "unresolved"), key(second, "best")})));
@@ -950,7 +1000,8 @@ TEST(RepairResumeTests, ACancelledSolveStaysInFlightAndAResumeRepeatsIt) {
 
 TEST(RepairResumeTests, ChangedStartOrCorridorDiscardsIncompatibleState) {
     const Value first =
-        invoke(route(), returns(json(kUnknown)), accepts(true), resuming(kNull, nullptr, json(R"({"corridor": 1})")));
+        invoke(route(), returns(json(kUnknown)), accepts(true),
+               resuming(kNull, nullptr, json(R"({"solveIdentity": "corridor1"})")));
     for (const std::string change : {"start", "scope"}) {
         SCOPED_TRACE(change);
         Value request = route();
@@ -958,7 +1009,7 @@ TEST(RepairResumeTests, ChangedStartOrCorridorDiscardsIncompatibleState) {
             const Object initial = with(fields(key(request, "initial")), "velocity", json("[0.1, 0, 0]"));
             request = object(with(fields(request), "initial", object(initial)));
         }
-        const Value scope = object({{"corridor", integer_value(change == "scope" ? 2 : 1)}});
+        const Value scope = object({{"solveIdentity", text(change == "scope" ? "corridor2" : "corridor1")}});
         std::vector<Value> seen;
         const Find find = [&](const Value& r, const RouteSearch&) {
             seen.push_back(r);
@@ -1083,8 +1134,8 @@ TEST(RepairResumeTests, UnknownPointCountsAsInfeasibleAndTheClimbMovesOn) {
 std::unique_ptr<ConstraintVariants> uneven_corners() {
     const std::unique_ptr<ConstraintVariants> base = front_faces(2, kClimbTicks);
     VariantInputs inputs = base->inputs();
-    inputs.reference = json("[[-1, 0], [-1, 0.35], [-1, 0], [-1, 0.45], [-1, 0.25], [-1, 0.49], [-1, 0]]");
-    return std::make_unique<ConstraintVariants>(std::move(inputs), base->obstacles(), kNull);
+    inputs.reference = std::vector<std::array<double, 2>>{{-1, 0}, {-1, .35}, {-1, 0}, {-1, .45}, {-1, .25}, {-1, .49}, {-1, 0}};
+    return std::make_unique<ConstraintVariants>(std::move(inputs), base->obstacles(), nullptr);
 }
 
 TEST(RepairResumeTests, ClimbWaitsForANeighbourTheGeneratorEmitsLater) {
@@ -1173,7 +1224,9 @@ TEST(RepairResumeTests, FallbacksKeepAtMostTwoCloseLosersWithTheSameTicks) {
         const int family = static_cast<int>(found - roles.begin());
         requests.push_back(family);
         if (family == 5)
-            return object({{"status", text("feasible")}, {"termination", text("done")}, {"attempts", json("[]")},
+            return object({{"status", text("feasible")},
+                           {"termination", text("search_exhausted")},
+                           {"attempts", json("[]")},
                            {"best", object(with(fields(best(real(10.1))), "plan", json(R"({"ticks": 3})")))}});
         return outcome(real(values.at(static_cast<std::size_t>(family))));
     });
@@ -1218,26 +1271,28 @@ TEST(RepairResumeTests, AReservedPointIsChosenOnlyWithoutAFavouredOne) {
 
 TEST(RepairResumeTests, NodeAlternativesKeepEachBranchChoiceAndItsCloseTimings) {
     const auto variant = [](const std::string& name, const char* choice, const Value& value) {
-        return object({{"branch", text(name)}, {"best", object(with(fields(best(value)), "alternativeBranchKey", text(choice)))}});
+        AcceptedVariant v;
+        v.branch = name;
+        v.best = test::route_best(object(with(fields(best(value)), "alternativeBranchKey", text(choice))));
+        return v;
     };
-    const Value incumbent = json(R"({"rows": [], "passages": [], "hits": []})");
-    const Array accepted = {variant(branch_key({}, {}, {}), "a", integer_value(10)), variant("a1", "a", real(9.9)),
-                            variant("a2", "a", real(9.8)),  variant("a3", "a", real(9.75)),
-                            variant("b0", "b", real(9.95)), variant("b1", "b", real(9.0)),
-                            variant("b2", "b", real(9.9)),  variant("c0", "c", real(5.))};
-    const Array held = node_alternatives(accepted, incumbent, key(route(), "objective"));
+    const std::vector<AcceptedVariant> accepted = {
+        variant(branch_key({}), "a", integer_value(10)), variant("a1", "a", real(9.9)),
+        variant("a2", "a", real(9.8)),                         variant("a3", "a", real(9.75)),
+        variant("b0", "b", real(9.95)),                        variant("b1", "b", real(9.0)),
+        variant("b2", "b", real(9.9)),                         variant("c0", "c", real(5.))};
+    const ObjectiveSense sense = route_from_value(route()).objective.sense;
+    const std::vector<AcceptedVariant> held = node_alternatives(accepted, RepairBranch{}, sense);
     // Choice a: the incumbent's two close timings; b: its best plus its one timing within 0.3; c: its best.
     Array branches;
-    for (const Value& v : held) branches.push_back(key(v, "branch"));
+    for (const AcceptedVariant& v : held) branches.push_back(text(v.branch));
     EXPECT_TRUE(json_eq(json(R"(["b0", "a1", "b2", "a2", "c0"])"), array(branches)));
     // A reserved branch choice is held too, after every favoured one, however well it ranks.
-    Array with_reserve = accepted;
-    with_reserve.push_back(object({{"branch", text("r0")},
-                                   {"best", object(with(with(fields(best(real(11.))), "alternativeBranchKey", text("r")),
-                                                        "reserved", boolean(true)))}}));
+    std::vector<AcceptedVariant> with_reserve = accepted;
+    with_reserve.push_back(variant("r0", "r", real(11.)));
+    with_reserve.back().best.reserved = true;
     branches.clear();
-    for (const Value& v : node_alternatives(with_reserve, incumbent, key(route(), "objective")))
-        branches.push_back(key(v, "branch"));
+    for (const AcceptedVariant& v : node_alternatives(with_reserve, RepairBranch{}, sense)) branches.push_back(text(v.branch));
     EXPECT_TRUE(json_eq(json(R"(["b0", "a1", "b2", "a2", "c0", "r0"])"), array(branches)));
 }
 
@@ -1339,10 +1394,11 @@ TEST(RepairResumeTests, WalkWithoutAConfirmedCandidateRejectsTheNode) {
     const Walk w = walk(twin, source.get(), twin.first_points(2), {10, 9}, {{0, std::nullopt}, {1, std::nullopt}});
     EXPECT_EQ((std::vector<int>{0, 1}), w.walks);
     EXPECT_TRUE(is_null(key(w.result, "best")));
-    const Value policy = policy_spec(json(R"({"purpose": "node", "stopOnFeasible": false, "rankEqualCost": true,
+    const SolvePolicy policy = policy_spec(json(R"({"purpose": "node", "stopOnFeasible": false, "rankEqualCost": true,
                                              "oracleRejection": true, "numerical": "relaxed"})"),
                                      false);
-    EXPECT_TRUE(json_eq(text("oracle_rejected"), key(outcome(w.result, "node", policy), "status")));
+    EXPECT_TRUE(json_eq(text("oracle_rejected"),
+                        codec::encode(outcome(test::solve_result(w.result), "node", policy).status)));
 }
 
 // The budget is the loop request count L of the uninterrupted run (roles and unknown variants), so the walk's first
@@ -1382,7 +1438,7 @@ TEST(RepairResumeTests, WithoutClimbingEveryAlternativeIsSolved) {
 
 // One repair with an incumbent seed, without work hooks.
 Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error = false, bool cancel = false) {
-    const Value request = json(R"({"constraints": [], "passages": [], "hitEvents": [],
+    const Value request = json(R"({"constraints": [],
                                    "objective": {"axis": "X", "sense": "MAX"}})");
     std::vector<Value> calls;
     RepairOptions o;
@@ -1391,25 +1447,32 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
     o.retries = 0;
     o.rank_equal_cost = true;
     o.optimize_goal = true;
-    o.route_search = [&](const Value& branch, const SolveHooks&, const RouteSearch& search, bool) {
+    o.route_search = [&](const Route& branch_route, const SolveHooks&, const RouteSearch& search, bool) {
+        const Value branch = to_value(branch_route);
         calls.push_back(branch);
         if (calls.size() == 1) {
-            search.on_candidate(best(integer_value(valid_seed ? 1 : 2)));
+            search.on_candidate(test::route_best(best(integer_value(valid_seed ? 1 : 2))));
             const char* status = error ? "error" : cancel ? "cancelled" : "feasible";
-            return object({{"status", text(status)}, {"termination", text(status)}, {"attempts", json("[]")},
-                           {"best", error || cancel ? kNull : best(integer_value(2))}});
+            const char* termination = error ? "error" : cancel ? "cancelled" : "search_exhausted";
+            return test::solve_result(object({{"status", text(status)}, {"termination", text(termination)},
+                                              {"attempts", json("[]")},
+                                              {"best", error || cancel ? kNull : best(integer_value(2))}}));
         }
-        return object({{"status", text("feasible")}, {"termination", text("done")}, {"attempts", json("[]")},
-                       {"best", best(integer_value(3))}});
+        return test::solve_result(object({{"status", text("feasible")}, {"termination", text("search_exhausted")},
+                                          {"attempts", json("[]")}, {"best", best(integer_value(3))}}));
     };
-    o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
-    o.candidate_filter = [repair](const Value&, const Value& candidate, const Value&) {
-        const bool accepted = !json_equal(key(candidate, "objective"), integer_value(2));
-        return object({{"accepted", boolean(accepted)},
-                       {"alternatives", repair ? json(R"([[{"t1": 0, "mode": "X", "cmp": "GE", "rhs": 0}]])")
-                                               : json("[]")}});
+    o.vertical_check = [](const Route&, const Profile&, const Plan&) { return vertical(); };
+    o.candidate_filter = [repair](const Plan&, const Candidate& candidate, const VerticalCheck&) {
+        FilterVerdict verdict;
+        verdict.accepted = !json_equal(value(candidate.objective), integer_value(2));
+        verdict.alternatives.emplace();
+        if (repair)
+            verdict.alternatives->push_back(
+                constraint_rows_from_value(json(R"([{"t1": 0, "mode": "X", "cmp": "GE", "rhs": 0}])")));
+        return verdict;
     };
-    const Value result = solve_contact_branches(request, json("{}"), json("[]"), SolveHooks{}, o, nullptr);
+    const Value result =
+        to_value(solve_contact_branches(test::repair_route(request), {}, {}, SolveHooks{}, o, nullptr));
     if (valid_seed) {
         EXPECT_TRUE(json_eq(integer_value(repair ? 3 : 1), key(key(key(result, "best"), "candidate"), "objective")));
         EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
@@ -1438,8 +1501,12 @@ RepairOptions anchor_options(const Find& find, bool patch_vertical) {
     o.seconds = 1;
     o.candidate_seconds = .1;
     o.retries = 0;
-    o.route_search = [find](const Value& r, const SolveHooks&, const RouteSearch& search, bool) { return find(r, search); };
-    if (patch_vertical) o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
+    o.route_search = [find](const Route& r_route, const SolveHooks&, const RouteSearch& search, bool) {
+        const Value r = to_value(r_route);
+        return test::solve_result(find(r, search));
+    };
+    if (patch_vertical)
+        o.vertical_check = [](const Route&, const Profile&, const Plan&) { return vertical(); };
     return o;
 }
 
@@ -1455,8 +1522,8 @@ TEST(AnchorRepairTests, StopPolicyKeepsValidationAndCannotReusePolishedContext) 
         o.rank_equal_cost = false;
         o.candidate_filter = accepts(true);
         o.stop_on_feasible = stop_on_feasible;
-        o.resume_state = resume_state;
-        return solve_contact_branches(route(), json("{}"), json("[]"), SolveHooks{}, o, nullptr);
+        o.resume_state = test::repair_state(resume_state);
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
     };
     const Value first = invoke_with(true, kNull);
     const Value second = invoke_with(false, key(first, "repairState"));
@@ -1466,12 +1533,12 @@ TEST(AnchorRepairTests, StopPolicyKeepsValidationAndCannotReusePolishedContext) 
 
 TEST(AnchorRepairTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
     const auto invoke_with = [](const char* backend, const Value& resume_state = kNull) {
-        const Value scope = object({{"solvePolicy", policy_spec(object({{"numerical", text(backend)}}), false)}});
         RepairOptions o = anchor_options(returns(outcome()), true);
-        o.repair_scope = scope;
+        o.repair_scope.emplace();
+        o.repair_scope->solve_policy = policy_spec(object({{"numerical", text(backend)}}), false);
         o.candidate_filter = accepts(true);
-        o.resume_state = resume_state;
-        return solve_contact_branches(route(), json("{}"), json("[]"), SolveHooks{}, o, nullptr);
+        o.resume_state = test::repair_state(resume_state);
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
     };
     const Value relaxed = invoke_with("relaxed");
     EXPECT_TRUE(is_truthy(key(key(invoke_with("relaxed", key(relaxed, "repairState")), "repairResume"), "compatible")));
@@ -1489,7 +1556,7 @@ TEST(AnchorRepairTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPend
                                        {"attempts", array({object({{"diagnostics", array({diagnostic})}})})}});
         RepairOptions o = anchor_options(returns(response), false);
         o.oracle_rejection = true;
-        return solve_contact_branches(route(), json("{}"), json("[]"), SolveHooks{}, o, nullptr);
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
     };
     const Value rejected = key(invoke_with("Infeasible_Problem_Detected"), "repairState");
     const Value limited = key(invoke_with("Maximum_CpuTime_Exceeded"), "repairState");
@@ -1508,13 +1575,13 @@ TEST(AnchorRepairTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPend
 }
 
 TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
-    const Value certificate = json(R"({"reason": "disk_control_relaxation_infeasible"})");
+    const Value certificate = json(R"({"reason": "vertical_schedule"})");
     const auto invoke_with = [&](const char* termination) {
         const Value response = object({{"status", text("unknown")}, {"best", kNull}, {"termination", text(termination)},
                                        {"attempts", array({object({{"status", text("blocked")}, {"certificate", certificate}})})}});
         RepairOptions o = anchor_options(returns(response), false);
         o.oracle_rejection = true;
-        return solve_contact_branches(route(), json("{}"), json("[]"), SolveHooks{}, o, nullptr);
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
     };
     const Value proven = invoke_with("search_exhausted");
     const Value& completed_list = key(key(proven, "repairState"), "completed");
@@ -1523,8 +1590,9 @@ TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
     EXPECT_TRUE(json_eq(array({boolean(true), boolean(false), array({certificate})}),
                       array({key(completed, "proven"), key(completed, "oracleRejected"), key(completed, "certificates")})));
     EXPECT_TRUE(json_eq(json("[]"), key(key(proven, "repairState"), "unresolved")));
-    const Value policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
-    EXPECT_TRUE(json_eq(text("oracle_rejected"), key(pkc::outcome(proven, "model", policy), "status")));
+    const SolvePolicy policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
+    EXPECT_TRUE(json_eq(text("oracle_rejected"),
+                        codec::encode(pkc::outcome(test::solve_result(proven), "model", policy).status)));
     const Value interrupted = key(invoke_with("deadline"), "repairState");
     EXPECT_FALSE(is_truthy(key(first_of(key(interrupted, "completed")), "proven")));
     EXPECT_EQ(1u, length(key(interrupted, "unresolved")));

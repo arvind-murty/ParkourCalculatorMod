@@ -18,6 +18,7 @@
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/vertical.hpp"
+#include "coefficient_records.hpp"
 #include "schema.hpp"
 #include "support/values.hpp"
 #include "value_ops.hpp"
@@ -101,7 +102,12 @@ TEST(JavaBridgeTests, OutOfDomainForwardsAreTheMarkedRows) {
 }
 
 TEST(JavaBridgeTests, CoefficientsReplyLikeJava) {
-    EXPECT_GT(replies_like_java("", [](const Value& request) { return compile_coefficients(request); }), 0);
+    EXPECT_GT(replies_like_java("",
+                                [](const Value& request) {
+                                    return codec::encode(compile_coefficients(
+                                        codec::from_value<CoefficientRequest>(request, "request")));
+                                }),
+              0);
 }
 
 // A recorded scene's face table, each solid named "s<index>"; a scene whose solids do not make one gets the empty
@@ -111,9 +117,9 @@ SceneGeometry face_table(const Value& request) {
         const Value& solids = key(key(request, "scene"), "solids");
         std::vector<std::string> ids;
         for (std::size_t i = 0; i < items(solids).size(); ++i) ids.push_back("s" + std::to_string(i));
-        return SceneGeometry(solids, std::move(ids));
+        return SceneGeometry(codec::from_value<std::vector<Box>>(solids, "solids"), std::move(ids));
     } catch (const std::exception&) {
-        return SceneGeometry(array({}), {});
+        return SceneGeometry(std::vector<Box>{}, {});
     }
 }
 
@@ -147,7 +153,7 @@ std::optional<Value> named_contacts(const SceneGeometry& geometry, const Value& 
             std::set<std::string> faces;
             for (const Value& box : items(*boxes))
                 for (const Face* f : faces_holding(geometry, solid_index(key(request, "scene"), box), axis, sign))
-                    if (std::abs(num(f->plane).value - num(at(contact, "plane")).value) <= 1e-9 || get(contact, "movementCase"))
+                    if (std::abs(f->plane - num(at(contact, "plane"))) <= 1e-9 || get(contact, "movementCase"))
                         faces.insert(f->name);
             if (faces.size() != 1) {
                 std::string names;
@@ -201,9 +207,9 @@ TEST(JavaBridgeTests, SceneChecksReplyLikeJava) {
             if (k == "clips") continue;
             const Value& mine = key(native, k);
             if (k == "positionError" || k == "velocityError") {
-                EXPECT_NEAR(num(v).value, num(mine).value, 1e-9) << k;
+                EXPECT_NEAR(num(v), num(mine), 1e-9) << k;
             } else if (k == "actualPosition") {
-                for (std::size_t i = 0; i < 3; ++i) EXPECT_NEAR(num(items(v)[i]).value, num(items(mine)[i]).value, 1e-9) << k;
+                for (std::size_t i = 0; i < 3; ++i) EXPECT_NEAR(num(items(v)[i]), num(items(mine)[i]), 1e-9) << k;
             } else {
                 EXPECT_TRUE(identical(v, mine)) << k;
             }
@@ -262,9 +268,10 @@ TEST(CompilerServiceTests, MalformedRequestsAreInvalidArguments) {
     Object check = fields(json(R"({"action": "sceneCheck", "positions": [[0, 0, 0]], "movement": [[0, 0]],
                                    "expectedGround": [true, true]})"));
     put(check, "scene", scene);
-    EXPECT_THROW(check_scene(SceneGeometry(key(scene, "solids"), {"s0"}), object(check), 5.), std::invalid_argument);
-    EXPECT_THROW(compile_coefficients(json(R"({"grounded": [true], "jump": [true], "inputs": {"forward": 0.5, "strafe": 0.0}})")),
-                 std::invalid_argument);
+    EXPECT_THROW(check_scene(face_table(object(check)), object(check), 5.), std::invalid_argument);
+    const CoefficientRequest legacy{
+        {true}, {true}, InputPolicy{.5, 0., false, false, false}, false, {}, {}, false};
+    EXPECT_THROW(compile_coefficients(legacy), std::invalid_argument);
 }
 
 }  // namespace

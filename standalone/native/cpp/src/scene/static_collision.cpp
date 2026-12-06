@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "../value_ops.hpp"
+#include "records.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
@@ -27,22 +28,30 @@ const char* const kSceneFields[] = {"version", "profile", "bounds", "solids", "l
                                     "metadata"};
 const int kTangentAxes[3][2] = {{1, 2}, {0, 2}, {0, 1}};
 
-double scene_number(const Value& value) {  // _number
+double scene_number(const Value& value) {
     if (auto* i = std::get_if<std::int64_t>(&value.data)) return static_cast<double>(*i);
     if (auto* d = std::get_if<double>(&value.data))
         if (std::isfinite(*d)) return *d;
     fail("Nonfinite scene number");
 }
 
-Aabb box_of(const Value* value) {  // _box
-    if (!value || !is_list(*value) || items(*value).size() != 6) fail("A box needs six finite bounds");
-    Aabb box{};
-    for (int i = 0; i < 6; ++i) box[i] = scene_number(items(*value)[i]);
+Aabb checked_box(const Aabb& box) {
+    for (double v : box)
+        if (!std::isfinite(v)) fail("Nonfinite scene number");
     if (!(box[0] < box[3] && box[1] < box[4] && box[2] < box[5])) fail("A box must have positive volume");
     return box;
 }
 
-Cell cell_of(const Value* value) {  // _cell
+Aabb box_of(const Value* value) {
+    if (!value || !is_list(*value) || items(*value).size() != 6) fail("A box needs six finite bounds");
+    Aabb box{};
+    for (int i = 0; i < 6; ++i) box[i] = scene_number(items(*value)[i]);
+    return checked_box(box);
+}
+
+Aabb box_of(const Box& box) { return checked_box({box[0], box[1], box[2], box[3], box[4], box[5]}); }
+
+Cell cell_of(const Value* value) {
     if (!value || !is_list(*value) || items(*value).size() != 3) fail("A cell needs three integer coordinates");
     Cell cell{};
     for (int i = 0; i < 3; ++i) {
@@ -84,17 +93,12 @@ double edge_step(double value) {
     return value > 0 ? value - 0.05 : value + 0.05;
 }
 
-double num(const Value& value) {
-    double out;
-    if (!numeric(value, out)) fail("expected a number");
-    return out;
-}
-
 std::size_t direction(int axis, std::int64_t sign) { return static_cast<std::size_t>(2 * axis + (sign > 0)); }
 
 }  // namespace
 
-StaticScene::StaticScene(const SceneGeometry& geometry, const Value* value, const Value* modeled) : geometry_(geometry) {
+StaticScene::StaticScene(const SceneGeometry& geometry, const Value* value, const std::vector<std::string>* modeled)
+    : geometry_(geometry) {
     if (!value || !is_object(*value)) fail("Expected a collision scene object");
     const Object& scene = fields(*value);
     for (const auto& entry : scene)
@@ -107,12 +111,10 @@ StaticScene::StaticScene(const SceneGeometry& geometry, const Value* value, cons
     bounds_ = box_of(get(scene, "bounds"));
     step_height_ = kStepHeight;
     if (const Value* step = get(scene, "stepHeight")) step_height_ = f32(scene_number(*step));
-    if (step_height_ != 0. && step_height_ != kStepHeight) fail("stepHeight must be 0 or the widened float 0.6F");
-    // The solids are scene input: validated here, collided with through the face table built from them.
     const Value* solids = get(scene, "solids");
     if (!solids || !is_list(*solids)) fail("A scene needs a solids list");
-    for (const auto& solid : items(*solids))
-        if (!contains_box(bounds_, box_of(&solid))) fail("Solid outside scene bounds");
+    std::vector<Aabb> boxes;
+    for (const auto& solid : items(*solids)) boxes.push_back(box_of(&solid));
     if (const Value* ladders = get(scene, "ladders"); ladders && is_truthy(*ladders))
         for (const auto& cell : items(*ladders)) ladders_.insert(cell_of(&cell));
     if (const Value* surfaces = get(scene, "surfaces"); surfaces && is_truthy(*surfaces))
@@ -121,12 +123,31 @@ StaticScene::StaticScene(const SceneGeometry& geometry, const Value* value, cons
             if (!(0 < slip && slip <= 1)) fail("Invalid slipperiness");
             cell_of(get(fields(surface), "cell"));
         }
-    std::set<std::string> names;
-    if (modeled)
-        for (const auto& name : items(*modeled)) names.insert(as_text(name));
+    check(boxes, modeled);
+}
+
+StaticScene::StaticScene(const SceneGeometry& geometry, const CollisionScene& scene,
+                         const std::vector<std::string>* modeled)
+    : geometry_(geometry) {
+    if (scene.version != 1 || scene.profile != "minecraft-1.8.9") fail("Expected scene version 1, minecraft-1.8.9");
+    bounds_ = box_of(scene.bounds);
+    step_height_ = f32(scene.step_height);
+    std::vector<Aabb> boxes;
+    for (const Box& solid : scene.solids) boxes.push_back(box_of(solid));
+    if (scene.ladders) ladders_.insert(scene.ladders->begin(), scene.ladders->end());
+    check(boxes, modeled);
+}
+
+void StaticScene::check(const std::vector<Aabb>& solids, const std::vector<std::string>* modeled) {
+    if (step_height_ != 0. && step_height_ != kStepHeight) fail("stepHeight must be 0 or the widened float 0.6F");
+    // The solids are scene input: validated here, collided with through the face table built from them.
+    for (const Aabb& box : solids)
+        if (!contains_box(bounds_, box)) fail("Solid outside scene bounds");
+    const std::set<std::string> names = modeled ? std::set<std::string>(modeled->begin(), modeled->end())
+                                                : std::set<std::string>{};
     for (int axis = 0; axis < 3; ++axis)
         for (std::int64_t sign : {-1, 1})
-            for (const Face& face : geometry.faces(axis, sign))
+            for (const Face& face : geometry_.faces(axis, sign))
                 if (!modeled || names.count(face.name)) faces_[direction(axis, sign)].push_back(&face);
 }
 
@@ -147,7 +168,7 @@ bool StaticScene::inside(const Vector& p) const {
     bool top = false;
     for (std::int64_t sign : {-1, 1})  // undersides first: a top at the same plane wins
         for (const Face* face : faces_[direction(1, sign)]) {
-            const double plane = num(face->plane);
+            const double plane = face->plane;
             if (plane < p[1] || plane > nearest || !overlaps(*face, at)) continue;
             if (plane == p[1]) return false;
             nearest = plane;
@@ -175,7 +196,7 @@ double StaticScene::clip(Aabb& region, double value, int axis, std::vector<Clip>
     const Face* hit = nullptr;
     // The faces meeting the move: facing against it, at or ahead of the region.
     for (const Face* face : faces_[direction(axis, value > 0 ? -1 : 1)]) {
-        const double plane = num(face->plane);
+        const double plane = face->plane;
         double gap;
         if (value > 0) {
             if (region[axis + 3] > plane || (gap = plane - region[axis + 3]) >= value) continue;
@@ -187,7 +208,7 @@ double StaticScene::clip(Aabb& region, double value, int axis, std::vector<Clip>
         hit = face;
     }
     if (hit) {
-        region[axis] = region[axis + 3] = num(hit->plane);
+        region[axis] = region[axis + 3] = hit->plane;
         if (clips) clips->push_back({hit, axis, requested, value, center(region)});
     } else {
         region[axis] += value;
@@ -254,56 +275,41 @@ Motion StaticScene::move(const Vector& point, const Vector& velocity, bool groun
 
 namespace {
 
-Vector vector_of(const Value& value) {  // _vector
+Vector vector_of(const Value& value) {  // the replay checks finiteness where it reads each vector
     if (!is_list(value) || items(value).size() != 3) fail("Expected X/Y/Z");
     Vector v{};
     for (int i = 0; i < 3; ++i) {
         const Value& item = items(value)[i];
-        if (std::holds_alternative<bool>(item.data) || !numeric(item, v[i]) || !std::isfinite(v[i]))
-            fail("Nonfinite scene check");
+        if (std::holds_alternative<bool>(item.data) || !numeric(item, v[i])) fail("Nonfinite scene check");
     }
     return v;
 }
 
-double field(const Object& event, const char* key, double fallback) {  // `fallback` when absent
-    const Value* value = get(event, key);
-    return value ? num(*value) : fallback;
+const Vector& finite(const Vector& v) {
+    if (!std::isfinite(v[0]) || !std::isfinite(v[1]) || !std::isfinite(v[2])) fail("Nonfinite scene check");
+    return v;
 }
 
-int axis_of(const Object& event) { return static_cast<int>(field(event, "axis", 0)); }
-
-bool has(const Object& event, const char* key) {  // present and not null
-    const Value* value = get(event, key);
-    return value && !is_null(*value);
+double num(const Value& value) {
+    double out;
+    if (!numeric(value, out)) fail("expected a number");
+    return out;
 }
 
-bool truthy(const Object& event, const char* key) {  // false when absent
-    const Value* value = get(event, key);
-    return value && is_truthy(*value);
-}
-
-// The contact's face of the table; null for a contact naming none (ladder geometry names a surface id, legacy inputs
-// name no face), which is matched by axis, direction and plane only.
-const Face* face_of(const StaticScene& scene, const Object& event) {
-    const Value* name = get(event, "face");
-    const auto* text = name ? std::get_if<std::string>(&name->data) : nullptr;
-    return text ? scene.geometry().find_face(*text) : nullptr;
+// The contact's face of the table; null for a contact naming none (ladder geometry and legacy inputs carry boxes),
+// which is matched by axis, direction and plane only.
+const Face* face_of(const StaticScene& scene, const SceneContact& contact) {
+    return contact.face ? scene.geometry().find_face(*contact.face) : nullptr;
 }
 
 // Ladder geometry has no face table: its contacts carry their blocks' collision boxes. The point at a clip is on such a
 // contact when one of its boxes, expanded to player space, has its face toward the move on the contact's plane and
 // strictly holds the point on that face's tangent axes (the blocks' own check: the clip met a member box or one
 // coplanar with it that the player overlaps).
-bool on_boxes(const Object& contact, int axis, const Vector& at) {
-    const Value* boxes = get(contact, "boxes");
-    if (!boxes || !is_list(*boxes)) return false;
-    const double plane = field(contact, "plane", 0.), direction = field(contact, "direction", 0);
-    for (const Value& value : items(*boxes)) {
-        if (!is_list(value) || items(value).size() != 6) continue;
-        Aabb b{};
-        for (int i = 0; i < 6; ++i) b[i] = num(items(value)[i]);
+bool on_boxes(const SceneContact& contact, int axis, const Vector& at) {
+    for (const Box& b : contact.boxes.value_or(std::vector<Box>{})) {
         const Aabb e{b[0] - kHalfWidth, b[1] - kBodyHeight, b[2] - kHalfWidth, b[3] + kHalfWidth, b[4], b[5] + kHalfWidth};
-        bool holds = (direction > 0 ? e[axis] : e[axis + 3]) == plane;
+        bool holds = (contact.direction > 0 ? e[axis] : e[axis + 3]) == contact.plane;
         for (int t : kTangentAxes[axis]) holds = holds && e[t] < at[t] && at[t] < e[t + 3];
         if (holds) return true;
     }
@@ -319,8 +325,8 @@ bool triggered_by(const StaticScene& scene, const Face& face, const std::vector<
         const std::int64_t sign = c.requested > 0 ? -1 : 1;  // the side's outward normal, against the move
         const double along = c.axis == 0 ? c.at[2] : c.at[0];
         for (const Edge& edge : all) {
-            if (edge.axis != c.axis || edge.sign != sign || along < edge.lo.value - kEdgeTolerance ||
-                along > edge.hi.value + kEdgeTolerance)
+            if (edge.axis != c.axis || edge.sign != sign || along < edge.lo - kEdgeTolerance ||
+                along > edge.hi + kEdgeTolerance)
                 continue;
             for (const Face* side : scene.geometry().sides(face, edge))
                 if (side == c.face) return true;
@@ -329,36 +335,36 @@ bool triggered_by(const StaticScene& scene, const Face& face, const std::vector<
     return false;
 }
 
-bool contact_mismatch(const StaticScene& scene, const std::vector<const Object*>& events, double move_y,
+bool contact_mismatch(const StaticScene& scene, const std::vector<const SceneContact*>& events, double move_y,
                       const Motion& hit) {
-    if (hit.stepped && std::none_of(events.begin(), events.end(), [](const Object* e) {
-            return truthy(*e, "step") || has(*e, "movementCase");
+    if (hit.stepped && std::none_of(events.begin(), events.end(), [](const SceneContact* e) {
+            return e->step.value_or(false) || e->movement_case;
         }))
         return true;
     if (!hit.stepped && hit.vertical && move_y > 0 &&
-        std::none_of(events.begin(), events.end(), [](const Object* e) { return field(*e, "axis", 0) == 1; }))
+        std::none_of(events.begin(), events.end(), [](const SceneContact* e) { return e->axis == 1; }))
         return true;
     bool axis_x = false, axis_z = false;
-    for (const Object* e : events) {
-        axis_x = axis_x || field(*e, "axis", 0) == 0;
-        axis_z = axis_z || field(*e, "axis", 0) == 2;
+    for (const SceneContact* e : events) {
+        axis_x = axis_x || e->axis == 0;
+        axis_z = axis_z || e->axis == 2;
     }
     if (hit.blocked_x != axis_x || hit.blocked_z != axis_z) return true;
-    for (const Object* e : events) {
-        const Object& event = *e;
-        int axis = axis_of(event);
-        double plane = field(event, "plane", 0.);
+    for (const SceneContact* e : events) {
+        const SceneContact& event = *e;
+        const auto axis = static_cast<int>(event.axis);
+        const double plane = event.plane;
         const Face* face = face_of(scene, event);
-        if (has(event, "movementCase")) {
+        if (event.movement_case) {
             if (!hit.stepped || (face && !triggered_by(scene, *face, hit.step_triggers)) || axis != 1 ||
                 std::abs(hit.position[1] - plane) > kReplayTolerance)
                 return true;
             continue;
         }
-        if (truthy(event, "step")) {
+        if (event.step.value_or(false)) {
             const bool supported = face && overlaps(*face, {hit.position[0], hit.position[2], hit.position[0],
                                                             hit.position[2]});
-            if (!hit.stepped || axis != 1 || field(event, "direction", 0) != -1 || (face && !supported) ||
+            if (!hit.stepped || axis != 1 || event.direction != -1 || (face && !supported) ||
                 std::abs(hit.position[1] - plane) > kReplayTolerance)
                 return true;
             continue;
@@ -366,122 +372,160 @@ bool contact_mismatch(const StaticScene& scene, const std::vector<const Object*>
         const Clip* last = nullptr;
         for (const auto& c : hit.clips)
             if (c.axis == axis) last = &c;
-        if (!last || last->requested == last->value || last->requested * field(event, "direction", 0) <= 0 ||
+        if (!last || last->requested == last->value || last->requested * static_cast<double>(event.direction) <= 0 ||
             std::abs(hit.position.at(axis) - plane) > kReplayTolerance)
             return true;
-        if (face ? last->face != face : has(event, "boxes") && !on_boxes(event, axis, last->at)) return true;
+        if (face ? last->face != face : event.boxes && !on_boxes(event, axis, last->at)) return true;
     }
     return false;
 }
 
-Value vector_value(const Vector& v) { return array({real(v[0]), real(v[1]), real(v[2])}); }
+SceneCheck failed(std::optional<std::int64_t> tick, SceneCheckReason reason) {
+    SceneCheck out;
+    out.tick = tick;
+    out.reason = reason;
+    return out;
+}
 
-}  // namespace
-
-Value check_scene(const SceneGeometry& geometry, const Value& request_value, std::optional<double> seconds) {
+SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, std::optional<double> seconds) {
     using Clock = std::chrono::steady_clock;
     const auto started = Clock::now();
-    const Object& request = fields(request_value);
-    const Value* modeled = get(request, "modeledFaces");
-    StaticScene scene(geometry, get(request, "scene"), modeled && !is_null(*modeled) ? modeled : nullptr);
-    const Value* positions = get(request, "positions");
-    const Value* movement = get(request, "movement");
-    const Value* ground = get(request, "expectedGround");
-    if (!movement || !is_list(*movement) || !positions || !is_list(*positions) || !ground || !is_list(*ground))
-        fail("Scene check needs positions, movement and expectedGround");
-    const std::size_t n = items(*movement).size();
-    if (items(*positions).size() != n + 1 || items(*ground).size() != n + 1)
+    const std::size_t n = request.movement.size();
+    if (request.positions.size() != n + 1 || request.expected_ground.size() != n + 1)
         fail("Scene check arrays have inconsistent lengths");
-    auto optional_list = [&](const char* key) -> const Array* {
-        const Value* value = get(request, key);
-        return value && !is_null(*value) ? &items(*value) : nullptr;
-    };
-    const Array *sneak = optional_list("sneak"), *ladder = optional_list("ladderTicks");
-    const Array *velocities = optional_list("velocities"), *friction = optional_list("friction");
-    std::map<double, std::vector<const Object*>> contacts;
-    if (const Value* events = get(request, "contacts"); events && is_truthy(*events))
-        for (const auto& event_value : items(*events)) {
-            const Object& event = fields(event_value);
-            // A contact's face is where it touches: its axis, the side facing its move and its plane. A case's plane
-            // is its feet height after the step instead (a grind's face is the low underside).
-            if (const Face* face = face_of(scene, event); face && !has(event, "movementCase"))
-                if (face->axis != axis_of(event) || face->sign != -field(event, "direction", 0) ||
-                    std::abs(num(face->plane) - field(event, "plane", 0.)) > kReplayTolerance)
-                    fail("Contact face does not match the scene");
-            contacts[field(event, "state", 0)].push_back(&event);
-        }
-    const Array& expected_ground = items(*ground);
-    Vector point = scene.start(vector_of(items(*positions)[0]));
-    if (ladder && (ladder->size() != n + 1 ||
-                   !json_equal(boolean(scene.ladder(vector_of(items(*positions)[0]))), (*ladder)[0])))
-        return object({{"feasible", boolean(false)}, {"reason", text("initial_ladder_membership")}});
+    std::map<std::int64_t, std::vector<const SceneContact*>> contacts;
+    for (const SceneContact& c : request.contacts) {
+        // A contact's face is where it touches: its axis, the side facing its move and its plane. A case's plane is its
+        // feet height after the step instead (a grind's face is the low underside).
+        if (const Face* face = face_of(scene, c); face && !c.movement_case)
+            if (face->axis != c.axis || face->sign != -c.direction || std::abs(face->plane - c.plane) > kReplayTolerance)
+                fail("Contact face does not match the scene");
+        contacts[c.state].push_back(&c);
+    }
+    const std::vector<bool>& expected_ground = request.expected_ground;
+    const std::optional<std::vector<bool>>& ladder = request.ladder_ticks;
+    Vector point = scene.start(finite(request.positions[0]));
+    if (ladder && (ladder->size() != n + 1 || scene.ladder(request.positions[0]) != (*ladder)[0]))
+        return failed(std::nullopt, SceneCheckReason::initial_ladder_membership);
     for (std::size_t t = 0; t < n; ++t) {
         if (seconds && std::chrono::duration<double>(Clock::now() - started).count() > *seconds)
-            throw Timeout("Scene check exceeded the budget");
-        const Value& move = items(*movement)[t];
-        bool sneaking = sneak && is_truthy((*sneak)[t]);
-        const auto tick = integer_value(static_cast<std::int64_t>(t));
+            throw Timeout(Termination::deadline, "Scene check exceeded the budget");
+        const Vector& move = request.movement[t];
+        const bool sneaking = request.sneak && request.sneak->at(t);
+        const auto tick = static_cast<std::int64_t>(t);
         if (scene.ladder(point)) {
-            const Array& m = items(move);
-            if (std::abs(num(m[0])) > kCap || std::abs(num(m[2])) > kCap || num(m[1]) < -.15 ||
-                (sneaking && num(m[1]) < 0))
-                return object({{"feasible", boolean(false)}, {"tick", tick}, {"reason", text("ladder_cap_contract")}});
+            if (std::abs(move[0]) > kCap || std::abs(move[2]) > kCap || move[1] < -.15 || (sneaking && move[1] < 0))
+                return failed(tick, SceneCheckReason::ladder_cap_contract);
         }
         Motion hit;
         try {
-            hit = scene.move(point, vector_of(move), is_truthy(expected_ground[t]), sneaking);
+            hit = scene.move(point, finite(move), expected_ground[t], sneaking);
         } catch (const std::invalid_argument& error) {
-            return object({{"feasible", boolean(false)}, {"tick", tick}, {"reason", text("scene_query")},
-                           {"message", text(error.what())}});
+            SceneCheck out = failed(tick, SceneCheckReason::scene_query);
+            out.message = error.what();
+            return out;
         }
-        Vector expected = vector_of(items(*positions)[t + 1]);
+        const Vector& expected = finite(request.positions[t + 1]);
         const Vector& position = hit.position;
         double error = std::max({std::abs(position[0] - expected[0]), std::abs(position[1] - expected[1]),
                                  std::abs(position[2] - expected[2])});
-        bool occupancy = ladder && !json_equal(boolean(scene.ladder(position)), (*ladder)[t + 1]);
+        bool occupancy = ladder && scene.ladder(position) != (*ladder)[t + 1];
         double velocity_error = 0.;
-        if (velocities) {
-            Vector target = vector_of((*velocities)[t + 1]);
-            double f = num((*friction)[t]);
+        if (request.velocities) {
+            const Vector& target = finite(request.velocities->at(t + 1));
+            const double f = request.friction.value().at(t);
             velocity_error = std::max({std::abs(hit.velocity[0] * f - target[0]),
                                        std::abs((hit.velocity[1] - kGravity) * kYDrag - target[1]),
                                        std::abs(hit.velocity[2] * f - target[2])});
         }
-        static const std::vector<const Object*> kEmpty;
-        auto found = contacts.find(static_cast<double>(t + 1));
-        bool mismatch = contact_mismatch(scene, found == contacts.end() ? kEmpty : found->second,
-                                         num(items(move)[1]), hit);
-        bool ground_differs = !json_equal(boolean(hit.on_ground), expected_ground[t + 1]);
+        static const std::vector<const SceneContact*> kEmpty;
+        auto found = contacts.find(tick + 1);
+        bool mismatch = contact_mismatch(scene, found == contacts.end() ? kEmpty : found->second, move[1], hit);
+        bool ground_differs = hit.on_ground != expected_ground[t + 1];
         if (mismatch || occupancy || velocity_error > kReplayTolerance || error > kReplayTolerance || ground_differs) {
             const std::vector<Clip>& diagnostics = hit.stepped ? hit.step_triggers : hit.clips;
             std::map<int, std::size_t> last;
             for (std::size_t i = 0; i < diagnostics.size(); ++i) last[diagnostics[i].axis] = i;
-            Array clips;
+            SceneCheck out =
+                failed(tick, hit.stepped ? SceneCheckReason::unplanned_step : SceneCheckReason::scene_collision);
+            std::vector<SceneClip>& clips = out.clips.emplace();
             for (std::size_t i = 0; i < diagnostics.size(); ++i) {
                 const Clip& c = diagnostics[i];
                 if (i != last[c.axis] || (hit.stepped && c.axis == 1)) continue;
                 if (c.axis == 1 && std::abs(position[1] - expected[1]) <= kReplayTolerance && !ground_differs) continue;
                 const std::size_t rectangle =
                     cover_rectangle(*c.face, c.at[kTangentAxes[c.axis][0]], c.at[kTangentAxes[c.axis][1]]);
-                clips.push_back(object({{"face", text(c.face->name)},
-                                        {"rectangle", integer_value(static_cast<std::int64_t>(rectangle))},
-                                        {"axis", integer_value(c.axis)},
-                                        {"direction", integer_value(c.requested > 0 ? 1 : -1)},
-                                        {"position", vector_value(c.at)}}));
+                clips.push_back({c.face->name, static_cast<std::int64_t>(rectangle), c.axis,
+                                 c.requested > 0 ? 1 : -1, c.at});
             }
-            return object({{"feasible", boolean(false)},
-                           {"tick", tick},
-                           {"reason", text(hit.stepped ? "unplanned_step" : "scene_collision")},
-                           {"positionError", real(error)},
-                           {"contactMismatch", boolean(mismatch)},
-                           {"occupancyMismatch", boolean(occupancy)},
-                           {"velocityError", real(velocity_error)},
-                           {"actualPosition", vector_value(position)},
-                           {"clips", array(std::move(clips))}});
+            out.position_error = error;
+            out.contact_mismatch = mismatch;
+            out.occupancy_mismatch = occupancy;
+            out.velocity_error = velocity_error;
+            out.actual_position = position;
+            return out;
         }
         point = hit.position;
     }
-    return object({{"feasible", boolean(true)}, {"ticks", integer_value(static_cast<std::int64_t>(n))}});
+    SceneCheck out;
+    out.feasible = true;
+    out.ticks = static_cast<std::int64_t>(n);
+    return out;
+}
+
+}  // namespace
+
+SceneCheck check_scene(const SceneGeometry& geometry, const CollisionScene& scene, const SceneCheckRequest& request,
+                       std::optional<double> seconds) {
+    const auto& modeled = request.modeled_faces;
+    return replay(StaticScene(geometry, scene, modeled ? &*modeled : nullptr), request, seconds);
+}
+
+Value to_value(const SceneCheck& check) { return codec::encode(check); }
+
+Value check_scene(const SceneGeometry& geometry, const Value& request_value, std::optional<double> seconds) {
+    const Object& message = fields(request_value);
+    std::optional<std::vector<std::string>> modeled;
+    if (const Value* names = get(message, "modeledFaces"); names && !is_null(*names)) {
+        modeled.emplace();
+        for (const Value& name : items(*names)) modeled->push_back(as_text(name));
+    }
+    const StaticScene scene(geometry, get(message, "scene"), modeled ? &*modeled : nullptr);
+    const Value* positions = get(message, "positions");
+    const Value* movement = get(message, "movement");
+    const Value* ground = get(message, "expectedGround");
+    if (!movement || !is_list(*movement) || !positions || !is_list(*positions) || !ground || !is_list(*ground))
+        fail("Scene check needs positions, movement and expectedGround");
+    if (items(*positions).size() != items(*movement).size() + 1 || items(*ground).size() != items(*movement).size() + 1)
+        fail("Scene check arrays have inconsistent lengths");
+    SceneCheckRequest request;
+    const auto vectors = [](const Array& values) {
+        std::vector<Vector> out;
+        for (const Value& v : values) out.push_back(vector_of(v));
+        return out;
+    };
+    const auto flags = [](const Array& values) {
+        std::vector<bool> out;
+        for (const Value& v : values) out.push_back(is_truthy(v));
+        return out;
+    };
+    const auto listed = [&](const char* key) -> const Array* {
+        const Value* value = get(message, key);
+        return value && !is_null(*value) ? &items(*value) : nullptr;
+    };
+    request.positions = vectors(items(*positions));
+    request.movement = vectors(items(*movement));
+    request.expected_ground = flags(items(*ground));
+    if (const Array* sneak = listed("sneak")) request.sneak = flags(*sneak);
+    if (const Array* ladder = listed("ladderTicks")) request.ladder_ticks = flags(*ladder);
+    if (const Array* velocities = listed("velocities")) request.velocities = vectors(*velocities);
+    if (const Array* friction = listed("friction")) {
+        request.friction.emplace();
+        for (const Value& f : *friction) request.friction->push_back(num(f));
+    }
+    if (const Value* events = get(message, "contacts"); events && is_truthy(*events))
+        request.contacts = codec::from_value<std::vector<SceneContact>>(*events, "contacts");
+    return to_value(replay(scene, request, seconds));
 }
 
 }  // namespace pkc

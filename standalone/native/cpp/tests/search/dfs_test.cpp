@@ -20,6 +20,10 @@
 
 #include <gtest/gtest.h>
 
+#include "codec.hpp"
+#include "program_records.hpp"
+#include "search/dfs_state_records.hpp"
+
 #include "pkc/canonical.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
@@ -40,7 +44,12 @@
 #include "pkc/search/repair.hpp"
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/work.hpp"
+#include "movement/settings_records.hpp"
 #include "search/application_internal.hpp"
+#include "search/application_records.hpp"
+#include "search/anchors/guide_records.hpp"
+#include "search/result_records.hpp"
+#include "support/repair.hpp"
 #include "support/movement.hpp"
 #include "support/numerics.hpp"
 #include "support/search.hpp"
@@ -64,20 +73,17 @@ Value anchor_policy_request() {
         "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})");
 }
 
-Value scene() { return prepare_scene(anchor_policy_request()); }
+Scene scene() { return prepare_scene(anchor_policy_request()); }
 
 Value filled(const Value& item, std::int64_t n) { return array(Array(static_cast<std::size_t>(n), item)); }
 
-Value solid_of(const Value& s, const std::string& block) {
-    for (const Value& b : items(key(s, "blocks")))
-        if (as_text(key(b, "id")) == block)
-            return items(key(key(s, "collisionScene"), "solids")).at(static_cast<std::size_t>(as_int(key(b, "solidIndex"))));
-    throw std::out_of_range("no block " + block);
+Value solid_of(const Scene& s, const std::string& block) {
+    return to_value(s.collision_scene.value().solids.at(support_named(s, block).solid_index.value()));
 }
 
 // The empty program on the start block.
-Value empty_history(const Value& s) {
-    Object p = fields(empty_program(key(s, "initial"), 0.));
+Value empty_history(const Scene& s) {
+    Object p = fields(to_value(empty_program(s.initial, 0.)));
     Object profile = fields(key(object(p), "profile"));
     put(profile, "duration", integer_value(0));
     put(profile, "position", filled(real(1.), 1));
@@ -88,12 +94,12 @@ Value empty_history(const Value& s) {
     put(profile, "ladderTicks", filled(boolean(false), 1));
     put(profile, "contactEvents", json("[]"));
     put(p, "profile", object(profile));
-    put(p, "terminalSupport", key(s, "startBlock"));
+    put(p, "terminalSupport", text(s.start_block));
     return object(p);
 }
 
 // The parent extended by an n-tick program onto `target`.
-Value extend(const Value& s, const Value& parent, const std::string& target, std::int64_t n, bool extra = false) {
+Value extend(const Scene& s, const Value& parent, const std::string& target, std::int64_t n, bool extra = false) {
     Object p = fields(empty_history(s));
     Object profile = fields(key(object(p), "profile"));
     const std::int64_t start = as_int(key(key(parent, "profile"), "duration"));
@@ -175,7 +181,7 @@ struct Leg {  // one logged evaluate_program call
     Value options, program;
     std::int64_t frame;
     Value policy() const { return is_null(options) ? json(R"({"purpose": "node"})") : key(options, "policy"); }
-    std::string candidate() const { return candidate_key(program); }
+    std::string candidate() const { return candidate_key(program_from_value(program)); }
 };
 
 struct TreeRun;
@@ -186,7 +192,7 @@ struct Tree {
     std::int64_t calls = 20;
     double seconds = 30;
     bool minimum_run_pruning = false;
-    Value motion = json("{}");
+    MotionBound motion;
     std::int64_t requests_per_evaluation = 1;
     std::shared_ptr<double> clock;  // a fake clock; null: the real clock
     double advance = 0;
@@ -200,9 +206,9 @@ struct Tree {
     std::function<Value(std::int64_t frame, const Value& program, const Value& options, bool node, SearchWork& work,
                         TreeRun& out)>
         evaluate;
-    std::function<Value(const Value& saved)> transfer;  // in place of the public transfer_bounds
+    std::function<TransferBounds(const TransferBounds& saved)> transfer;  // in place of the public transfer_bounds
     // a faked program source in place of the real frontier
-    std::function<DfsHooks::ProgramSource(const Value& target_scene, const std::vector<Value>& parents,
+    std::function<DfsHooks::ProgramSource(const Scene& target_scene, const std::vector<Program>& parents,
                                           Generation& generation, const DfsHooks::NodeEvaluator& evaluate_node)>
         frame_source;
 };
@@ -240,7 +246,7 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
     Object plan{{"ticks", integer_value(n)}, {"walls", array({})}};
     Object alternatives;
     // The repair's rows: the route's own constraints, which a kept node retains.
-    Object route = fields(json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}, "constraints": []})"));
+    Object route = fields(json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})"));
     if (hook) {
         const Value extra = hook(n);
         put(plan, "walls", key(extra, "walls"));
@@ -254,11 +260,11 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
     Object best{{"candidate", object(std::move(candidate))}, {"plan", object(std::move(plan))},
                 {"route", object(std::move(route))}};
     for (const auto& [k, v] : alternatives) put(best, k, v);
-    return object(std::move(best));
+    return to_value(test::route_best(object(std::move(best))));
 }
 
 Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, const Value& repair) {
-    Object result{{"status", text("feasible")}, {"termination", text("done")}, {"best", best},
+    Object result{{"status", text("feasible")}, {"termination", text("search_exhausted")}, {"best", best},
                   {"work", object({{"solverCalls", integer_value(requests)}})}, {"fullSceneValidated", boolean(true)},
                   {"nodeFeasibility", object({{"status", text("feasible")}, {"model", text(std::to_string(n))}})}};
     if (!is_null(repair)) put(result, "repairState", repair);
@@ -266,46 +272,42 @@ Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, cons
 }
 
 // A preparation for the faked programs (extend), which the real gate rejects as incomplete.
-Value faked_preparation() { return json(R"({"route": {}})"); }
+// A preparation the stubbed solves never read.
+std::shared_ptr<const Preparation> faked_preparation() { return std::make_shared<const Preparation>(); }
 
 // The session search_event_routes builds for one scene: the scene with its filtered movement types, the task, and the
 // guide plan with its encounter groups.
 struct Session {
-    Value scene, task, policy, guide_plan;
+    Scene scene;
+    FaceGoal task;
+    AnchorPolicy policy;
+    GuidePlan guide_plan;
 };
 
 Session session_of(const Value& request, const Value& anchor_search) {
     Session s;
-    Value scene = prepare_scene(request);
+    Scene scene = prepare_scene(request);
     s.task = goal_spec(scene, kNull);
     s.policy = anchor_settings(anchor_search, scene);
-    Object cfg = fields(movement_settings(scene));
-    Array types;
-    for (const Value& type : items(at(cfg, "types")))
-        if (as_text(type) == "normal" || as_text(type) == "ceiling" || as_text(type) == "stepping") types.push_back(type);
-    put(cfg, "types", array(std::move(types)));
-    s.scene = object(with(fields(scene), "movementSearch", object(std::move(cfg))));
-    Object guides = fields(build_guides(s.scene, s.task, s.policy));
+    s.scene = scene;
+    s.scene.movement_search = movement_search(event_movement_settings(scene));
+    s.guide_plan = build_guides(s.scene, s.task, s.policy);
     InteractionGate tables(s.scene);
-    std::vector<std::string> names;
-    for (const Value& n : items(at(guides, "anchors"))) names.push_back(as_text(n));
-    put(guides, "groups", encounter_groups(names, tables));
-    s.guide_plan = object(std::move(guides));
+    s.guide_plan.groups = encounter_groups(s.guide_plan.anchors, tables);
     return s;
 }
 
 TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     TreeRun out;
     const Session session = session_of(t.request, t.anchor_search);
-    const Value& scene = session.scene;
-    const Value settings = semantic_settings(session.policy);
+    const Scene& scene = session.scene;
     auto anchors = std::make_shared<AnchorScene>(scene);
-    auto adapter = std::make_shared<AnchorAdapter>(scene, session.task, session.policy, session.guide_plan, settings, anchors);
+    auto adapter = std::make_shared<AnchorAdapter>(scene, session.task, session.policy, session.guide_plan, anchors);
     auto gate = std::make_shared<InteractionGate>(scene);
-    out.task_face = as_text(key(session.task, "face"));
+    out.task_face = session.task.face;
 
     // search_goals' fresh state (application.cpp:682-706), or the saved one with the next session.
-    Object seed = fields(empty_program(key(scene, "initial"), 0.));
+    Object seed = fields(to_value(empty_program(scene.initial, 0.)));
     put(seed, "terminalSupport", text(gate->geometry().start_face(scene).name));
     Object state;
     if (!is_null(resume)) {
@@ -326,7 +328,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     get_or_insert(state, "hardLatches", object({}));
     get_or_insert(state, "latchRevision", integer_value(0));
     get_or_insert(state, "nodeResults", object({}));
-    const Value observability = key(session.policy, "observability");
+    const Value observability = boolean(session.policy.observability);
     get_or_insert(state, "observations", object({{"enabled", observability}, {"decisions", object({})}}));
     put(state, "observations", object(with(fields(at(state, "observations")), "enabled", observability)));
     put(state, "session", integer_value(as_int(at(state, "session")) + 1));
@@ -340,7 +342,9 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     // A driven clock is the DFS deadline's only clock: the real SearchWork reads the real one.
     auto work = std::make_shared<SearchWork>(t.calls, clock ? std::nullopt : std::optional<double>(started + t.seconds));
     out.work = work;
-    const auto stub = [&t, &out, work, clock](std::int64_t frame, const Value& p, const Value& options, bool node) -> Value {
+    const auto stub = [&t, &out, work, clock](std::int64_t frame, const Program& typed, const Value& options,
+                                              bool node) -> Value {
+        const Value p = to_value(typed);
         if (t.evaluate) return t.evaluate(frame, p, options, node, *work, out);
         const std::int64_t n = duration_of(p);
         const double objective = t.objective ? t.objective(p, frame) : -static_cast<double>(sneaks(p));
@@ -350,7 +354,8 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
             work->count("workerLaunches");
             out.frame_ends.push_back(Leg{support_of(p), n, options, p, frame});
             const Value physical = t.final ? t.final(p, options, best) : best;
-            return object({{"status", text(is_null(physical) ? "unknown" : "feasible")}, {"termination", text("done")},
+            return object({{"status", text(is_null(physical) ? "unknown" : "feasible")},
+                           {"termination", text("search_exhausted")},
                            {"best", physical}, {"work", json(R"({"workerLaunches": 1})")},
                            {"fullSceneValidated", boolean(!is_null(physical))}});
         }
@@ -379,70 +384,79 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     h.check = [work] { work->check(); };
     h.solver_calls = [work] { return work->counts("solverCalls"); };
     h.count = [work](const std::string& name, std::int64_t by) { work->count(name, by); };
-    h.accepted = [work](const Value&) { work->accepted(); };
-    h.termination = [work] { return work->termination ? text(*work->termination) : kNull; };
+    h.accepted = [work] { work->accepted(); };
+    h.termination = [work] { return work->termination; };
     if (t.frame_source) {
-        h.prepare = [](const Value&) { return faked_preparation(); };
-        h.prepare_leg = [](const Value&, const Value&) { return faked_preparation(); };
+        h.prepare = [](const Program&) { return faked_preparation(); };
+        h.prepare_leg = [](const Program&, const std::string&) { return faked_preparation(); };
     } else {
         // A null preparation would end the leg before the stub runs, so the harness insists the real one succeeds.
-        auto prepared = [](Value p) {
-            if (is_null(p)) ADD_FAILURE() << "real route preparation returned null";
+        auto prepared = [](std::shared_ptr<const Preparation> p) {
+            if (!p) ADD_FAILURE() << "real route preparation returned null";
             return p;
         };
-        h.prepare = [&preparation, scene, prepared](const Value& program) {
+        h.prepare = [&preparation, scene, prepared](const Program& program) {
             return prepared(preparation.prepare(program, scene, false));
         };
-        h.prepare_leg = [&preparation, scene, prepared](const Value& program, const Value& landing) {
-            return prepared(preparation.prepare(program, object(with(fields(scene), "goalFace", landing)), true));
+        h.prepare_leg = [&preparation, scene, prepared](const Program& program, const std::string& landing) {
+            Scene leg = scene;
+            leg.goal_face = landing;
+            return prepared(preparation.prepare(program, leg, true));
         };
     }
-    h.solve_override = stub;
-    h.transfer_bounds = [&t, scene, guide_plan = session.guide_plan](const Value& saved) {
+    h.solve_override = [stub](std::int64_t frame, const Program& program, const LegArgs* args, bool node) {
+        // The stubs read the leg's arguments as JSON; a decision check has none.
+        const Value options = args ? object({{"landing", text(args->landing)},
+                                             {"policy", codec::encode(args->policy)},
+                                             {"guideObjective", args->guide_objective
+                                                                    ? to_value(*args->guide_objective)
+                                                                    : kNull},
+                                             {"finalRoute", args->final_route ? to_value(*args->final_route)
+                                                                              : kNull}})
+                                   : kNull;
+        return test::solve_result(stub(frame, program, options, node));
+    };
+    h.transfer_bounds = [&t, scene, guide_plan = session.guide_plan](const TransferBounds& saved) {
         return t.transfer ? t.transfer(saved) : transfer_bounds(scene, guide_plan, t.motion, saved);
     };
     h.frame_source = t.frame_source;
     // DfsOptions as search_goals sets them (application.cpp:745-766), with find_checkpoint_route's defaults.
     DfsOptions o;
     o.scene = scene;
-    o.cfg = key(scene, "movementSearch");
+    o.cfg = movement_settings(scene);
     o.motion = t.motion;
     o.guide_plan = session.guide_plan;
     o.anchor_policy = session.policy;
-    o.policy_settings = settings;
-    o.faces_id = text("faces:" + digest(gate->geometry().faces_value()));
-    for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(r);
+    o.faces_id = "faces:" + digest(gate->geometry().faces_value());
+    for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(program_from_value(r));
     o.task_face = out.task_face;
-    o.initial_jump_inputs = kNull;
-    for (const char* name : {"maxJumps", "maxTotalRunTicks", "maxRunTicksPerJump"})
-        if (const Value* cap = get(fields(t.request), name)) o.caps.emplace_back(name, *cap);
-    o.caps.emplace_back("initialJumpInputs", kNull);
+    o.caps = search_caps(fields(t.request));
     o.minimum_run_pruning = t.minimum_run_pruning;
     o.started = started;
     o.deadline = started + t.seconds;
     o.candidate_seconds = 1;
     o.score_seconds = t.seconds;
     o.batch_size = 24;
-    o.numerical_backend = "relaxed_pipeline";
+    o.numerical_backend = NumericalBackend::relaxed_pipeline;
     o.prior_calls = prior_calls;
     o.initial_expanded = initial_expanded;
     o.comparison_policy = 1;
     DfsSearch search(dfs_state_from_value(object(std::move(state))), std::move(o), std::move(h), gate, anchors, adapter);
-    const std::string termination = search.run();
-    const Value dfs = search.state();
+    const Termination termination = search.run().termination;
+    const Value dfs = to_value(search.state());
     const Value& best = key(dfs, "best");
     std::int64_t restorations = 0;
     for (const Value& r : items(key(dfs, "minimumRunExclusions"))) restorations += is_truthy(get_or_null(fields(r), "restored"));
     const std::string status = !is_null(best)                ? "feasible"
-                               : termination == "cancelled" ? "cancelled"
-                               : termination == "error"     ? "error"
+                               : termination == Termination::cancelled ? "cancelled"
+                               : termination == Termination::error     ? "error"
                                                             : "unknown";
     out.result = object(
         {{"status", text(status)},
-         {"termination", text(termination)},
+         {"termination", codec::encode(termination)},
          {"best", best},
          {"searchState", object({{"dfs", dfs}})},
-         {"adapter", object({{"guidePlan", session.guide_plan}})},
+         {"adapter", object({{"guidePlan", codec::encode(session.guide_plan)}})},
          {"anchorSearch",
           object({{"runDeferrals", integer_value(static_cast<std::int64_t>(items(key(dfs, "minimumRunExclusions")).size()))},
                   {"runRestorations", integer_value(restorations)}})}});
@@ -491,7 +505,7 @@ testing::AssertionResult anchors_before_finishes(const std::vector<Leg>& legs) {
     return testing::AssertionSuccess();
 }
 
-double objective_of(const Value& best) { return num(key(key(best, "candidate"), "objective")).value; }
+double objective_of(const Value& best) { return num(key(key(best, "candidate"), "objective")); }
 
 // A fallback variant of `best`: its repair chose one more row, X >= rhs at tick 1, named 'fallback'.
 Value fallback_best(const Value& best, double rhs) {
@@ -504,6 +518,12 @@ Value fallback_best(const Value& best, double rhs) {
     constraints.push_back(row);
     return object(with(with(fields(best), "plan", set_key(key(best, "plan"), "walls", array(std::move(walls)))), "route",
                        set_key(key(best, "route"), "constraints", array(std::move(constraints)))));
+}
+
+// The accepted variant "<n>:<i>" holding fallback_best(best, -100 - i).
+Value fallback_variant(const Value& best, std::int64_t n, int i) {
+    const std::string branch = std::to_string(n) + ":" + std::to_string(i);
+    return to_value(AcceptedVariant{branch, test::route_best(fallback_best(best, -100. - i)), {}, {}, RepairBranch{}, {}});
 }
 
 // A node solve's best for `p`: a physical witness with `objective`.
@@ -531,7 +551,7 @@ std::function<double(const Value&, std::int64_t)> first_finish_rule() {
     auto first = std::make_shared<std::map<std::int64_t, std::string>>();
     return [first](const Value& p, std::int64_t frame) {
         if (support_of(p) != kFinish) return 0.;
-        const std::string key = candidate_key(p);
+        const std::string key = candidate_key(program_from_value(p));
         const auto [it, inserted] = first->emplace(frame, key);
         return inserted || it->second == key ? 0. : -1.;
     };
@@ -569,27 +589,28 @@ std::function<void(const Value&)> cancel_on(const std::shared_ptr<bool>& cancel,
 
 // A setup arrival: on the start block, a hop that lands back on start, then a jump that lands on A, generated with the
 // normal choices (no gate).
-Value setup_arrival(const Value& prepared) {
-    const Value base = object(with(fields(prepared), "goalFace", text(kAnchor)));
+Value setup_arrival(const Scene& prepared) {
+    Scene base = prepared;
+    base.goal_face = kAnchor;
     auto scene = std::make_shared<const GenerationScene>(base);
     const auto step = [&scene](const Program& parent, const std::string& support) {
         GenerationContext context;
         context.program = std::make_shared<Program>(parent);
         context.state = boundary_state(parent);
         context.max_inputs = 30;
-        context.threshold = Num{0., false};
+        context.threshold = 0.;
         context.scene = scene;
-        for (const MovementChoice& c : generate_choices("normal", context))
-            if (c.terminal_support.value && *c.terminal_support.value == support && !c.profile.jump.empty() &&
+        for (const MovementChoice& c : generate_choices(MovementType::normal, context))
+            if (c.terminal_support && *c.terminal_support == support && !c.profile.jump.empty() &&
                 c.profile.jump[0]) {
                 const std::optional<Program> child = append_choice(parent, c);
-                if (!child) throw std::invalid_argument("append_choice returned None");
+                if (!child) throw std::invalid_argument("append_choice returned no program");
                 return *child;
             }
         throw std::out_of_range("no " + support + " choice");
     };
-    Program parent = program_from_value(object(with(fields(empty_program(key(base, "initial"), 0.)), "terminalSupport",
-                                                    text("start"))));
+    Program parent = empty_program(base.initial, 0.);
+    parent.terminal_support = "start";
     parent = step(parent, "start");
     return to_value(step(parent, kAnchor));
 }
@@ -628,21 +649,20 @@ Tree recovery_tree(const Recovery& rule) {
                                                  {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                                  {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                                  {"objective", real(0.)}})},
-                           {"route", json(R"({"source": "stub", "objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
+                           {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         Object repair = fields(json(R"({"pending": [], "unresolved": [], "constraintGeneration": {"exhausted": true}})"));
         // Fallbacks on anchor-leg solves only: the real frontier's decision checks
         // would otherwise hold fallback-row branches as node alternatives.
         if (rule.fallbacks && support_of(p) == kAnchor && !node) {
             Array alternatives;
-            for (int i : {0, 1}) {
-                alternatives.push_back(object({{"branch", text(std::to_string(n) + ":" + std::to_string(i))},
-                                               {"best", fallback_best(best, -100. - i)}}));
-            }
+            for (int i : {0, 1}) alternatives.push_back(fallback_variant(best, n, i));
             put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
         }
         const std::string feasibility = rejected ? (rule.oracle ? "oracle_rejected" : "suspended") : "feasible";
-        return object({{"status", text(rejected ? "unknown" : "feasible")}, {"termination", text("done")}, {"best", best},
+        return object({{"status", text(rejected ? "unknown" : "feasible")},
+                       {"termination", text("search_exhausted")},
+                       {"best", best},
                        {"nodeFeasibility", object({{"status", text(feasibility)}, {"model", text(std::to_string(n))}})},
                        {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(!rejected)},
                        {"repairState", object(std::move(repair))}});
@@ -655,15 +675,22 @@ using test::flight;
 // The logged (terminalSupport, duration) of every evaluate_program call that is not a frame-end re-solve.
 using Calls = std::vector<std::pair<std::string, std::int64_t>>;
 
+std::vector<Value> values_of(const std::vector<Program>& programs) {
+    std::vector<Value> out;
+    for (const Program& p : programs) out.push_back(to_value(p));
+    return out;
+}
+
 // A frame source that yields `choices` from the cursor the frame's continuation keeps (`emitted`).
 DfsHooks::ProgramSource cursor_source(Generation& generation, std::vector<Value> choices) {
     if (!generation.report) {
         generation.report.emplace();
         generation.report->continuation.expanded = 1;
     }
-    return [&generation, choices = std::move(choices)]() -> std::optional<Value> {
+    return [&generation, choices = std::move(choices)]() -> std::optional<Program> {
         Continuation& saved = generation.report->continuation;
-        if (saved.emitted < static_cast<std::int64_t>(choices.size())) return choices[static_cast<std::size_t>(saved.emitted++)];
+        if (saved.emitted < static_cast<std::int64_t>(choices.size()))
+            return program_from_value(choices[static_cast<std::size_t>(saved.emitted++)]);
         saved.exhausted = true;
         return std::nullopt;
     };
@@ -692,12 +719,15 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
     t.seconds = 3;
     t.calls = 20;
     t.minimum_run_pruning = true;
-    const Value s = prepare_scene(t.request);
-    t.frame_source = [s, rule](const Value& target_scene, const std::vector<Value>& parents, Generation& generation,
+    const Scene s = prepare_scene(t.request);
+    t.frame_source = [s, rule](const Scene& target_scene, const std::vector<Program>& typed_parents,
+                                    Generation& generation,
                                const DfsHooks::NodeEvaluator&) {
+        const std::vector<Value> parents = values_of(typed_parents);
         std::vector<Value> choices;
-        if (as_text(key(target_scene, "goalFace")) == kAnchor) {
-            const Value base = set_key(s, "goalFace", text(kAnchor));
+        if (target_scene.goal_face == kAnchor) {
+            Scene base = s;
+            base.goal_face = kAnchor;
             for (std::int64_t r : {0, 1, 2}) choices.push_back(flight(base, r));
             if (rule.include_setup) choices.push_back(setup_arrival(s));
         } else {
@@ -726,14 +756,11 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
                                                      {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                                      {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                                      {"objective", real(0.)}})},
-                               {"route", json(R"({"source": "stub", "objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
+                               {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         Object repair = fields(json(R"({"pending": [], "unresolved": [], "constraintGeneration": {"exhausted": true}})"));
         if (rule.fallbacks && support_of(p) == kAnchor) {
             Array alternatives;
-            for (int i : {0, 1}) {
-                alternatives.push_back(object({{"branch", text(std::to_string(n) + ":" + std::to_string(i))},
-                                               {"best", fallback_best(best, -100. - i)}}));
-            }
+            for (int i : {0, 1}) alternatives.push_back(fallback_variant(best, n, i));
             put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
         }
@@ -749,7 +776,9 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
             if ((released || kept) && !is_null(best)) best = fallback_best(best, -100.);
         }
         const std::string feasibility = rejected ? (rule.oracle ? "oracle_rejected" : "suspended") : "feasible";
-        return object({{"status", text(rejected ? "unknown" : "feasible")}, {"termination", text("done")}, {"best", best},
+        return object({{"status", text(rejected ? "unknown" : "feasible")},
+                       {"termination", text("search_exhausted")},
+                       {"best", best},
                        {"nodeFeasibility", object({{"status", text(feasibility)}, {"model", text(std::to_string(n))}})},
                        {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(!rejected)},
                        {"repairState", object(std::move(repair))}});
@@ -802,7 +831,7 @@ std::vector<Value> frames_from(const TreeRun& r, const std::string& support) {
 
 std::set<std::string> program_keys(const TreeRun& r) {  // the minimumRunExclusions programs' candidate keys
     std::set<std::string> out;
-    for (const Value& e : items(key(r.dfs(), "minimumRunExclusions"))) out.insert(candidate_key(key(e, "program")));
+    for (const Value& e : items(key(r.dfs(), "minimumRunExclusions"))) out.insert(candidate_key(program_from_value(key(e, "program"))));
     return out;
 }
 
@@ -811,44 +840,57 @@ bool dispatched(const std::vector<Leg>& legs, const std::string& candidate) {
 }
 
 // The anchor policy scene's guide plan with anchors ["mid"], as run_tree's session builds it.
-Value anchor_policy_guides() {
+GuidePlan anchor_policy_guides() {
     return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})")).guide_plan;
+}
+
+// A decision check's outcome as the JSON the frontier once read: {status, program, alternatives, sideOutcome?}.
+Value evaluation_value(const NodeEvaluation& e) {
+    Array alternatives;
+    for (const Program& a : e.alternatives) alternatives.push_back(to_value(a));
+    Object out{{"status", codec::encode(e.status)}, {"program", to_value(e.program)},
+               {"alternatives", array(alternatives)}};
+    if (e.side_outcome) out.emplace_back("sideOutcome", codec::encode(*e.side_outcome));
+    return object(out);
 }
 
 // The decision check with the faked node solve, on faked programs.
 struct NodeCheck {
-    Value guide_plan = anchor_policy_guides();
+    GuidePlan guide_plan = anchor_policy_guides();
     std::function<Value(std::int64_t n)> node_best;
-    OrderedMap<Value> nodes;
+    OrderedMap<NodeEntry> nodes;
 
     Value operator()(const Value& p) {
-        const Value s = object(with(fields(scene()), "goalFace", text("mid")));
-        Value program = p;
+        Scene s = scene();
+        s.goal_face = "mid";
+        Program program = program_from_value(p);
         NodeHooks h;
-        h.prepare = [](const Value&) { return faked_preparation(); };
+        h.prepare = [](const Program&) { return faked_preparation(); };
         h.begin = [] {};
-        h.assign = [&program](const Value& repair) { program = set_key(program, "repairState", repair); };
-        h.settle = [&program](const Value& repair) { program = set_key(program, "repairState", repair); };
-        h.observe = [](const Value&, const std::string&, double, const Value&) {};
-        h.replay = [](const Value&, const Value&) {};
-        h.store = [this](const std::string& identity, const Value& record, const Value&, const Value&) {
+        h.assign = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
+        h.settle = [&program](const NodeHooks::Repair& repair) { program.repair_state = repair; };
+        h.observe = [](const std::string&, NodeStatus, double, const std::optional<WorkSummary>&) {};
+        h.replay = [](const std::vector<std::array<double, 2>>&, const std::string&) {};
+        h.store = [this](const std::string& identity, const NodeEntry& record, const NodeResult&,
+                         const std::optional<pkc::Recovery>&) {
             nodes[identity] = record;
         };
-        h.solve_override = [this](const Value& q) {
+        h.solve_override = [this](const Program& typed) {
+            const Value q = to_value(typed);
             Value repair;
             const Value best = stub_best(q, -static_cast<double>(sneaks(q)), node_best, false, &repair);
-            return stub_answer(best, duration_of(q), 1, repair);
+            return test::solve_result(stub_answer(best, duration_of(q), 1, repair));
         };
         NodeOptions o;
-        const Value* saved = nodes.find(as_text(key(p, "decisionNode")));
-        o.saved = saved ? *saved : kNull;
+        if (const NodeEntry* saved = nodes.find(as_text(key(p, "decisionNode")))) o.saved = *saved;
         o.guide_plan = guide_plan;
         o.span = 0;
         o.solve_interval = 1;
-        o.numerical = "relaxed_pipeline";
-        o.frame = integer_value(0);
-        const NodeEvaluation checked = evaluate_node(s, p, h, o);
-        return checked.input_program ? set_key(checked.result, "program", program) : checked.result;
+        o.numerical = NumericalBackend::relaxed_pipeline;
+        o.frame = 0;
+        NodeEvaluation checked = evaluate_node(s, program, h, o);
+        if (checked.input_program) checked.program = program;
+        return evaluation_value(checked);
     }
 };
 
@@ -875,7 +917,9 @@ Value solve(const Value& fixture, std::optional<double> seconds = std::nullopt, 
     SolveCaseOptions options;
     options.worker = worker();
     options.seconds = seconds;
-    options.resume_state = resume_state;
+    if (!is_null(resume_state)) options.load_resume_state = [resume_state] {
+        return codec::from_value<EventSearchState>(resume_state, "state");
+    };
     return key(solve_case(fixture, options), "result");
 }
 
@@ -988,7 +1032,7 @@ double top_face_far_edge(InteractionGate& gate, const std::string& name) {
         if (o.name == name) found.push_back(&o);
     if (found.size() != 1) throw std::runtime_error("" + std::to_string(found.size()) + " faces " + name);
     double edge = -std::numeric_limits<double>::infinity();
-    for (const Value& region : found[0]->regions) edge = std::max(edge, num(items(region).at(2)).value);
+    for (const Region& region : found[0]->regions) edge = std::max(edge, region.at(2));
     return edge;
 }
 
@@ -1009,7 +1053,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     const TreeRun a = run_tree(t);
     const Value root = frame_root(a, 0);
     EXPECT_TRUE(json_eq(boolean(false), key(root, "decisionTurnaround")));
-    // ordinary(root): the minimum-run search ran for the root's decision.
+    // The minimum-run search ran for the root's decision.
     const std::vector<Value> frame0 = minimum_run_entries(a, 0);
     EXPECT_TRUE(has_entry_for_node(entries_keyed(frame0, R"(["anchor", "mid"])"), get_or_null(fields(root), "decisionNode")));
     // A root with decisionTurnaround is not ordinary: an anchor child frame whose root lies in mid's turnaround
@@ -1030,39 +1074,39 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     EXPECT_FALSE(has_entry_for_node(b_frame1, get_or_null(fields(b_child), "decisionNode")));
 
     const Session session = session_of(t.request, t.anchor_search);
-    const Value& s = session.scene;
+    const Scene& s = session.scene;
     const AnchorScene anchors(s);
     InteractionGate gate(s);
     const Program rp = program_from_value(root);
-    ASSERT_TRUE(rp.terminal_support.value.has_value());
+    ASSERT_TRUE(rp.terminal_support.has_value());
     const std::string next = anchors.next_anchor(rp, {"mid"}, "goal");
-    const std::string face = *rp.terminal_support.value;
-    using Targets = std::set<std::pair<std::string, std::optional<std::string>>>;
+    const std::string face = *rp.terminal_support;
+    const EntryKey mid{EntryKind::anchor, "mid"};
     EXPECT_TRUE((anchors.advantageous_targets(rp, program_from_value(extend(s, root, "mid", 10)), next) ==
-                 Targets{{"anchor", std::string("mid")}}));
+                 std::set<EntryKey>{mid}));
     EXPECT_TRUE(anchors.advantageous_targets(rp, program_from_value(extend(s, root, "goal", 10)), next).empty());
     EXPECT_EQ("mid", next);
     EXPECT_EQ("start", face);
-    std::vector<std::string> types;
-    for (const Value& type : items(key(key(s, "movementSearch"), "types"))) types.push_back(as_text(type));
-    std::vector<std::string> candidate_keys;
-    for (const Value& e : advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, Num{0., false}))
-        candidate_keys.push_back(as_text(key(e, "key")));
-    EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), R"(["anchor", "mid"])"));
+    const std::vector<MovementType> types = s.movement_search.value().types.value();
+    std::vector<EntryKey> candidate_keys;
+    for (const AdvantageousEntry& e :
+         advantageous_candidates(gate, face, rp.profile.position.back(), next, types, 0.))
+        candidate_keys.push_back(e.key);
+    EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), mid));
 
-    const Value initial_velocity = key(key(s, "initial"), "velocity");
+    const Value initial_velocity = key(to_value(s.initial), "velocity");
     EXPECT_TRUE(json_eq(array({items(initial_velocity).at(0), items(initial_velocity).at(2)}), key(root, "decisionVelocity")));
     // back(root, hop) and fits(root, hop): the jump back onto start is held, measured against start's top face.
     GenerationContext context;
     context.program = std::make_shared<const Program>(rp);
     context.state = boundary_state(rp);
     context.max_inputs = 20;
-    context.threshold = Num{0., false};
+    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> hop;
-    for (const MovementChoice& choice : generate_choices("normal", context)) {
+    for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         auto child = append_choice(rp, choice, 20);
-        if (child && child->profile.grounded.back() && child->terminal_support.value == std::optional<std::string>("start")) {
+        if (child && child->profile.grounded.back() && child->terminal_support == std::optional<std::string>("start")) {
             hop = std::move(child);
             break;
         }
@@ -1073,12 +1117,13 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     ASSERT_EQ(1u, held.size());
     EXPECT_EQ("held", as_text(key(held[0], "outcome")));
     EXPECT_TRUE(json_eq(get_or_null(fields(root), "decisionNode"), key(held[0], "node")));
-    EXPECT_EQ(top_face_far_edge(gate, "start") - num(items(key(root, "decisionPoint")).at(0)).value, num(key(held[0], "room")).value);
+    EXPECT_EQ(top_face_far_edge(gate, "start") - num(items(key(root, "decisionPoint")).at(0)),
+              num(key(held[0], "room")));
     EXPECT_EQ(hop->profile.duration, as_int(key(held[0], "total")));
     // back with no terminalSupport on either: the face comes from the visited owner.
     Program bare_root = rp, bare_hop = *hop;
-    bare_root.terminal_support.value.reset();
-    bare_hop.terminal_support.value.reset();
+    bare_root.terminal_support.reset();
+    bare_hop.terminal_support.reset();
     const auto root_launch = anchors.launch(bare_root), hop_launch = anchors.launch(bare_hop);
     ASSERT_TRUE(root_launch.has_value());
     ASSERT_TRUE(hop_launch.has_value());
@@ -1107,8 +1152,8 @@ TEST(AnchorDFSTests, AJumpOntoABlockMergedIntoTheLaunchFaceLandsBackOnThatFace) 
     ASSERT_EQ(1u, held.size());
     EXPECT_EQ("held", as_text(key(held[0], "outcome")));
     EXPECT_TRUE(json_eq(decision_node, key(held[0], "node")));
-    const double room = num(key(held[0], "room")).value;
-    ASSERT_LT(room, kSameFaceFitFactor * num(key(held[0], "jump")).value);
+    const double room = num(key(held[0], "room"));
+    ASSERT_LT(room, kSameFaceFitFactor * num(key(held[0], "jump")));
     InteractionGate gate(prepare_scene(t.request));
     EXPECT_EQ(top_face_far_edge(gate, "pad+rest") - 2.5, room);
 }
@@ -1218,7 +1263,7 @@ TEST(AnchorDFSTests, LatchResumeKeepsExactParentAndDoesNotRepeatScoredNodes) {
 // transition in a later session.
 TEST(AnchorDFSTests, ResumeKeepsNestedIncumbentEvenWithoutTimeForAServiceSlice) {
     REQUIRE_WORKER();
-    const Value fixture = object({{"request", prepare_scene(object(flat_request()))},
+    const Value fixture = object({{"request", to_value(prepare_scene(object(flat_request())))},
                                   {"anchorSearch", json(R"({"anchors": []})")},
                                   {"settings", json(R"({"seconds": 5, "score_seconds": 2, "max_solver_calls": 20,
                                                         "score_call_limit": 4, "max_candidates": 4})")}});
@@ -1256,7 +1301,7 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
     Object root = fields(stack.at(0));
     Array records;
     for (const Value& r : items(at(root, "records"))) records.push_back(object(with(fields(r), "tried", boolean(true))));
-    const Value s = prepare_scene(scene_f());
+    const Scene s = prepare_scene(scene_f());
     const Value template_record = items(at(root, "records")).at(0);
     for (std::int64_t n = out.q; n < out.q + 3; ++n) {
         const Value p = extend(s, empty_history(s), kAnchor, n);
@@ -1267,15 +1312,18 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
         put(record, "arrival", integer_value(n));
         put(record, "ticks", integer_value(n));
         put(record, "tried", boolean(false));
-        put(record, "witness", object({{"plan", object({{"ticks", integer_value(n)}, {"walls", array({})}})},
-                                       {"route", json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")},
-                                       {"candidate", object({{"yaw", filled_value(real(0.), n)},
-                                                             {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
-                                                             {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
-                                                             {"objective", real(0.)}})}}));
+        const Value witness =
+            object({{"plan", object({{"ticks", integer_value(n)}, {"walls", array({})}})},
+                    {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")},
+                    {"candidate", object({{"yaw", filled_value(real(0.), n)},
+                                          {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
+                                          {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
+                                          {"objective", real(0.)}})}});
+        put(record, "witness", to_value(test::route_best(witness)));
         if (refinement) {
             erase(record, "witness");
-            put(record, "program", set_key(p, "repairState", json(R"({"pending": [{"branch": "unfinished"}]})")));
+            const Value unfinished = to_value(*test::repair_state(json(R"({"pending": [{}]})")));
+            put(record, "program", set_key(p, "repairState", unfinished));
         }
         records.push_back(object(std::move(record)));
     }
@@ -1289,9 +1337,13 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
     const std::int64_t remaining = equal ? T - out.q : T - out.q + 4;
     Tree t;
     std::int64_t* calls = &out.bound_calls;
-    t.transfer = [calls, remaining](const Value&) {
+    t.transfer = [calls, remaining](const TransferBounds&) {
         ++*calls;
-        return object({{"goal→finish", object({{"ticks", integer_value(remaining)}, {"id", text("test")}})}});
+        TransferBounds bounds;
+        TransferBound& bound = bounds["goal→finish"];
+        bound.ticks = remaining;
+        bound.id = "test";
+        return bounds;
     };
     t.on_progress = [cancel = t.cancel](const Value& state) {
         const Value& last = items(key(state, "transitions")).back();
@@ -1317,9 +1369,10 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
 // checked == [11] becomes one transfer-bound read and queued-q's candidate as the only new time-bound exclusion.
 TEST(AnchorDFSTests, TimeBoundChecksOnlySelectedArrivalNotOtherQueuedRecords) {
     const LazyQueue r = check_lazy_queue_bound(false, false);
-    const Value s = prepare_scene(scene_f());
+    const Scene s = prepare_scene(scene_f());
     ASSERT_EQ(1u, items(r.excluded).size());
-    EXPECT_EQ(candidate_key(extend(s, empty_history(s), kAnchor, r.q)), as_text(key(items(r.excluded)[0], "id")));
+    EXPECT_EQ(candidate_key(program_from_value(extend(s, empty_history(s), kAnchor, r.q))),
+              as_text(key(items(r.excluded)[0], "id")));
     EXPECT_EQ("candidate_exclusion", as_text(key(items(key(r.result.dfs(), "transitions")).back(), "kind")));
 }
 
@@ -1367,15 +1420,10 @@ TEST(AnchorDFSTests, GlobalLatchAcceptsSetupAfterCertifierAndBacktracking) {
 // The context digest search_event_routes checks a resumed state against (application.cpp:883-917, with solve_case's
 // filter), rebuilt with anchorPolicy.hardJumpPolicyVersion set to `hard_jump_version`.
 std::string event_context(const Value& fixture, std::int64_t hard_jump_version) {
-    const Value scene = prepare_scene(key(fixture, "request"));
+    const Scene scene = prepare_scene(key(fixture, "request"));
     const Value* search = get(fields(fixture), "anchorSearch");
-    const Value policy = anchor_settings(search && is_truthy(*search) ? *search : object({}), scene);
-    Object cfg = fields(movement_settings(scene));
-    Array types;
-    for (const Value& type : items(at(cfg, "types")))
-        if (as_text(type) == "normal" || as_text(type) == "ceiling" || as_text(type) == "stepping") types.push_back(type);
-    put(cfg, "types", array(std::move(types)));
-    for (const char* name : {"maxPrefixes", "maxQueuedPrefixes", "maxChoicesPerType", "expansionsPerProposal"}) erase(cfg, name);
+    const AnchorPolicy policy = anchor_settings(search && is_truthy(*search) ? *search : object({}), scene);
+    const MovementSettings cfg = event_movement_settings(scene);
     Object anchor = fields(semantic_settings(policy));
     put(anchor, "hardJumpPolicyVersion", integer_value(hard_jump_version));
     const Value settings = get_or_null(fields(fixture), "settings");
@@ -1386,13 +1434,13 @@ std::string event_context(const Value& fixture, std::int64_t hard_jump_version) 
                           {"anchorPolicy", object(std::move(anchor))},
                           {"constraintPolicy", integer_value(16)},
                           {"numericalPolicy", integer_value(1)},
-                          {"scene", without_key(scene, "movementSearch")},
-                          {"task", goal_spec(scene, get_or_null(fields(fixture), "terminalGoal"))},
+                          {"scene", scene_without_search(scene)},
+                          {"task", codec::encode(goal_spec(scene, get_or_null(fields(fixture), "terminalGoal")))},
                           {"roots", kNull},
                           {"filter", object({{"initialJumpInputs", kNull},
-                                             {"searchHorizon", key(movement_settings(scene), "maxInputs")}})},
+                                             {"searchHorizon", integer_value(cfg.domain.max_inputs)}})},
                           {"minimumRuns", boolean(minimum ? is_truthy(*minimum) : true)},
-                          {"domain", object(std::move(cfg))},
+                          {"domain", codec::encode(cfg.domain)},
                           {"postAlarm", text(post ? as_text(*post) : "pipeline")}}));
 }
 
@@ -1426,7 +1474,7 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
     const Value derived = json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9, "name": "contact:region"})");
     const Value choice = json(R"({"kind": "face", "faces": ["w0 X-"], "begin": 0, "end": 5, "sides": [[["X", 1, 0.25]]]})");
     NodeCheck check;
-    check.node_best = [&](std::int64_t n) {
+    check.node_best = [&](std::int64_t) {
         return object({{"walls", array({json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25, "name": "avoidance"})"),
                                         json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1, "name": "avoidance"})"), kept,
                                         derived})},
@@ -1435,7 +1483,7 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
                        {"alternativeBranchChoices", array({choice})},
                        {"alternativeBranchKey", text("choice:a")}});
     };
-    const Value s = scene();
+    const Scene s = scene();
     Object p = fields(extend(s, empty_history(s), "mid", 10));
     put(p, "decisionNode", text("node:10"));
     Object profile = fields(at(p, "profile"));
@@ -1468,7 +1516,7 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
     const auto choice = [](std::int64_t n, double rhs, const std::string& branch, double value) {
         const Value row = object({{"t1", integer_value(3)}, {"mode", text("X")},
                                   {"cmp", text("GE")}, {"rhs", real(rhs)}, {"name", text("avoidance")}});
-        return object({{"candidate", object({{"yaw", filled_value(real(0.), n)},
+        return to_value(test::route_best(object({{"candidate", object({{"yaw", filled_value(real(0.), n)},
                                              {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                              {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                              {"objective", real(value)}})},
@@ -1477,7 +1525,10 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
                        {"route", object({{"objective", json(R"({"axis": "X", "sense": "MAX"})")},
                                          {"constraints", array({row})}})},
                        {"alternativeRows", array({row})},
-                       {"alternativeBranchKey", text(branch)}});
+                       {"alternativeBranchKey", text(branch)}})));
+    };
+    const auto accepted = [](const std::string& branch, const Value& best) {
+        return to_value(AcceptedVariant{branch, route_best_from_value(best), {}, {}, RepairBranch{}, {}});
     };
     NodeCheck check;
     check.node_best = [&](std::int64_t n) {
@@ -1485,12 +1536,12 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
         return object({{"walls", key(key(winner, "plan"), "walls")},
                        {"alternativeRows", key(winner, "alternativeRows")},
                        {"alternativeBranchKey", text("a")},
-                       {"repairState", object({{"incumbent", json(R"({"rows": [], "passages": [], "hits": []})")},
+                       {"repairState", object({{"incumbent", to_value(RepairBranch{})},
                                                {"acceptedVariants",
-                                                array({object({{"branch", text(branch_key({}, {}, {}))}, {"best", winner}}),
-                                                       object({{"branch", text("other")}, {"best", other}})})}})}});
+                                                array({accepted(branch_key({}), winner),
+                                                       accepted("other", other)})}})}});
     };
-    const Value s = scene();
+    const Scene s = scene();
     const Value result = check(object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10"))));
     const Array& alternatives = items(key(result, "alternatives"));
     ASSERT_EQ(1u, alternatives.size());
@@ -1516,7 +1567,7 @@ TEST(AnchorDFSTests, ADecisionChecksReservedHitPointsWaitLastAsItsReleasedSolve)
                        {"repairState", json(R"({"incumbent": null, "acceptedVariants": [], "completed": [{"branch": "x"}],
                                                 "hitPoints": [{"key": "h", "serial": null}], "expansionDue": false})")}});
     };
-    const Value s = scene();
+    const Scene s = scene();
     const Value input = object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10")));
     const Value result = check(input);
     const Array& alternatives = items(key(result, "alternatives"));
@@ -1529,23 +1580,27 @@ TEST(AnchorDFSTests, ADecisionChecksReservedHitPointsWaitLastAsItsReleasedSolve)
     const Value& repair = key(reserve, "repairState");
     EXPECT_TRUE(is_truthy(key(repair, "expansionDue")));
     EXPECT_TRUE(json_eq(json("[]"), key(repair, "acceptedVariants")));
-    EXPECT_TRUE(json_eq(json(R"([{"branch": "x"}])"), key(repair, "completed")));
-    EXPECT_TRUE(json_eq(json(R"([{"key": "h", "serial": null}])"), key(repair, "hitPoints")));
+    ASSERT_EQ(1u, items(key(repair, "completed")).size());
+    EXPECT_EQ("x", as_text(key(items(key(repair, "completed")).at(0), "branch")));
+    ASSERT_EQ(1u, items(key(repair, "hitPoints")).size());
+    const Value& point = items(key(repair, "hitPoints")).at(0);
+    EXPECT_EQ("h", as_text(key(point, "key")));
+    EXPECT_TRUE(is_null(get_or_null(fields(point), "serial")));
 }
 
 // The probe's program goes to evaluate_node directly (H-N).
 TEST(AnchorDFSTests, InterruptedNodeClimbIsSuspendedNotDecided) {
     NodeCheck check;
-    check.node_best = [](std::int64_t n) {
+    check.node_best = [](std::int64_t) {
         return object({{"walls", array({})},
-                       {"repairState", json(R"({"pending": [{"rows": [], "passages": [], "hits": [], "score": 0.0}], "completed": []})")}});
+                       {"repairState", json(R"({"pending": [{"rows": [], "score": 0.0}], "completed": []})")}});
     };
-    const Value s = scene();
+    const Scene s = scene();
     const Value result = check(object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10"))));
     EXPECT_EQ("suspended", as_text(key(result, "status")));
     EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
     EXPECT_EQ(nullptr, get(fields(key(result, "program")), "settledThrough"));
-    EXPECT_TRUE(json_eq(json(R"([{"rows": [], "passages": [], "hits": [], "score": 0.0}])"),
+    EXPECT_TRUE(json_eq(json(R"([{"score": 0.0, "rows": [], "warmYaw": null}])"),
                       key(key(key(result, "program"), "repairState"), "pending")));
 }
 
@@ -1558,14 +1613,18 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
         return object({{"walls", array({})},
                        {"positions", array(std::move(positions))}});
     };
-    const Value s = scene();
+    const Scene s = scene();
     const Value p = extend(s, empty_history(s), "mid", 10);
     const auto variant = [&](const std::string& node, bool forward, std::int64_t t1, const std::string& cmp, double rhs) {
         Object q = fields(p);
         put(q, "decisionNode", text(node));
-        put(q, "sideVariant", object({{"forward", boolean(forward)},
+        put(q, "sideVariant", object({{"key", text("0123456789abcdef")},
+                                      {"forward", boolean(forward)},
                                       {"row", object({{"mode", text("Z")}, {"t1", integer_value(t1)}, {"cmp", text(cmp)},
-                                                      {"rhs", real(rhs)}, {"name", text("case:outside")}})}}));
+                                                      {"rhs", real(rhs)}, {"name", text("case:outside")}})},
+                                      {"case", text("normal_step")},
+                                      {"face", text("mid")},
+                                      {"side", text(cmp == "LE" ? "Z-" : "Z+")}}));
         return object(std::move(q));
     };
     Object outcomes;
@@ -1579,26 +1638,29 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
     const Value held = check(variant("node:held", false, 4, "LE", 1.));
     EXPECT_TRUE(json_eq(json(R"({"3LE": "slack", "4LE": "tight", "5LE": "slack", "4GE": "tight", "again": "tight"})"),
                       object(outcomes)));
-    const Value* saved = check.nodes.find("node:4GE");
+    const NodeEntry* saved = check.nodes.find("node:4GE");
     ASSERT_NE(nullptr, saved);
-    EXPECT_EQ("tight", as_text(key(*saved, "sideOutcome")));
+    EXPECT_EQ(std::optional<SideOutcome>(SideOutcome::tight), saved->side_outcome);
     EXPECT_EQ("feasible", as_text(key(held, "status")));
     EXPECT_EQ(nullptr, get(fields(held), "sideOutcome"));
 }
 
 TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
-    const Value s = scene();
+    const Scene s = scene();
     // The first frame's root (the probe's parent): the empty start program, which the DFS gives no decisionDepth.
     const Value p = extend(s, empty_history(s), "mid", 10);
     Object q = fields(p);
     put(q, "decisionNode", text("node:forward"));
-    put(q, "sideVariant", json(R"({"forward": true, "row": {"mode": "Z", "t1": 4, "cmp": "LE", "rhs": 1.0, "name": "case:outside"}})"));
+    put(q, "sideVariant", json(R"({"key": "0123456789abcdef", "forward": true,
+        "row": {"mode": "Z", "t1": 4, "cmp": "LE", "rhs": 1.0, "name": "case:outside"},
+        "case": "normal_step", "face": "mid", "side": "Z-"})"));
     NodeOptions options;
     options.solve_interval = 2;  // run_tree(interval=2): solveEveryDecisionLevels
-    const NodeEvaluation checked =
-        evaluate_node(object(with(fields(s), "goalFace", text("mid"))), object(q), NodeHooks{}, options);
-    EXPECT_TRUE(json_eq(json(R"(["untested", "tight"])"),
-                      array({key(checked.result, "status"), key(checked.result, "sideOutcome")})));
+    Scene mid = s;
+    mid.goal_face = "mid";
+    const NodeEvaluation checked = evaluate_node(mid, program_from_value(object(q)), NodeHooks{}, options);
+    EXPECT_EQ(NodeStatus::untested, checked.status);
+    EXPECT_EQ(std::optional<SideOutcome>(SideOutcome::tight), checked.side_outcome);
 }
 
 
@@ -1648,11 +1710,11 @@ TEST(AnchorDFSTests, EveryChosenWitnessGetsAFullStrengthFrameEndSolve) {
     EXPECT_EQ("anchor", as_text(key(r.frame_ends[0].policy(), "purpose")));
     EXPECT_EQ(kFinish, r.frame_ends[1].support);
     EXPECT_EQ("terminal", as_text(key(r.frame_ends[1].policy(), "purpose")));
-    EXPECT_TRUE(json_eq(json(R"({"purpose": "terminal", "stopOnFeasible": false, "rankEqualCost": false,
+    EXPECT_TRUE(json_eq(json(R"({"version": 1, "purpose": "terminal", "stopOnFeasible": false, "rankEqualCost": false,
                                "oracleRejection": true, "numerical": "full_strength"})"),
                       r.frame_ends[1].policy()));
-    EXPECT_TRUE(json_eq(json(R"({"source": "relaxed", "objective": {"axis": "X", "sense": "MAX"}, "constraints": []})"),
-                      key(r.frame_ends[1].options, "finalRoute")));
+    const Value witness_route = json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})");
+    EXPECT_TRUE(json_eq(to_value(test::repair_route(witness_route)), key(r.frame_ends[1].options, "finalRoute")));
     const Value kinds = frame_end_kinds(r);
     ASSERT_EQ(items(kinds).size(), r.frame_ends.size());
     for (std::size_t i = 0; i < r.frame_ends.size(); ++i) {
@@ -1703,7 +1765,7 @@ TEST(AnchorDFSTests, AnAnchorChildFrameStartsFromTheFrameEndAnswer) {
 }
 
 // The parent extended by a `ticks`-tick program onto `block`, sneaking on the `sneaks` ticks.
-Value sneaking(const Value& s, const Value& parent, const std::string& block, std::int64_t ticks,
+Value sneaking(const Scene& s, const Value& parent, const std::string& block, std::int64_t ticks,
                const std::vector<std::int64_t>& sneaks) {
     const Value p = extend(s, parent, block, ticks);
     Array sneak = items(key(key(p, "profile"), "sneak"));
@@ -1721,14 +1783,16 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
     t.request = object(std::move(request));
     t.anchor_search = json(R"({"anchors": ["mid"], "observability": true, "solveEveryDecisionLevels": 1})");
     t.seconds = 3;
-    const Value s = scene();
+    const Scene s = scene();
     auto generated = std::make_shared<std::vector<std::vector<Value>>>();
-    t.frame_source = [s, generated](const Value& target_scene, const std::vector<Value>& parents, Generation& generation,
+    t.frame_source = [s, generated](const Scene& target_scene, const std::vector<Program>& typed_parents,
+                                    Generation& generation,
                                     const DfsHooks::NodeEvaluator&) {
+        const std::vector<Value> parents = values_of(typed_parents);
         generated->push_back(parents);
         const Value& parent = parents.at(0);
         std::vector<Value> choices;
-        if (as_text(key(target_scene, "goalFace")) == "mid")
+        if (target_scene.goal_face == "mid")
             choices = {sneaking(s, parent, "mid", 10, {0}), sneaking(s, parent, "mid", 10, {})};
         else
             choices = {extend(s, parent, "goal", 20, duration_of(parent) == 11)};
@@ -1816,7 +1880,7 @@ TEST(AnchorDFSTests, ARejectedFinishFallsBackToTheFramesNextOne) {
     EXPECT_EQ(1, r.counts("frameEndRejections"));
     Array restored;
     for (const Value& tr : r.transitions("restore_run")) restored.push_back(key(tr, "recovery"));
-    EXPECT_TRUE(json_eq(json(R"([{"reason": "frame_best_failed", "frameBestTick": null}])"), array(restored)));
+    EXPECT_TRUE(json_eq(json(R"([{"reason": "frame_best_failed"}])"), array(restored)));
 }
 
 // frameEndRejections == 2 becomes the number of finish frame ends (the scored finish and its reserve, at least two).
@@ -1841,7 +1905,7 @@ TEST(AnchorDFSTests, ResumeRepeatsAnInterruptedFrameEndSolveAndReusesAConfirmedO
     Tree t;
     t.relaxed = true;
     t.final = [log, cancel = t.cancel](const Value& p, const Value&, const Value&) -> Value {
-        log->emplace_back(support_of(p), candidate_key(p));
+        log->emplace_back(support_of(p), candidate_key(program_from_value(p)));
         const auto finishes = std::count_if(log->begin(), log->end(), [](const auto& e) { return e.first == kFinish; });
         if (support_of(p) == kFinish && finishes == 1) {
             *cancel = true;
@@ -1996,14 +2060,15 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
     Object request = fields(key(raw, "request"));
     put(request, "initial",
         object(with(with(fields(at(request, "initial")), "position", key(solved, "position")), "velocity", key(solved, "velocity"))));
-    const Value s = prepare_scene(object(std::move(request)));
+    const Scene s = prepare_scene(object(std::move(request)));
     const auto generation_scene = std::make_shared<const GenerationScene>(s);
-    const auto context = [&generation_scene](const Program& p, const Value& decision_point) {
+    const auto context = [&generation_scene](const Program& p,
+                                             const std::optional<std::vector<double>>& decision_point) {
         GenerationContext c;
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.max_inputs = 40;
-        c.threshold = Num{0., false};
+        c.threshold = 0.;
         c.scene = generation_scene;
         c.decision_point = decision_point;
         return c;
@@ -2014,52 +2079,54 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         Program p = root;
         for (int i = 0; i < k; ++i) {
             std::vector<Program> next;
-            for (const MovementChoice& c : generate_choices("normal", context(p, kNull))) {
+            for (const MovementChoice& c : generate_choices(MovementType::normal, context(p, std::nullopt))) {
                 if (c.profile.duration != 1 || std::any_of(c.profile.jump.begin(), c.profile.jump.end(), [](bool j) { return j; }))
                     continue;
                 auto q = append_choice(p, c, 40);
-                if (q && q->terminal_support.value == std::optional<std::string>("start")) next.push_back(std::move(*q));
+                if (q && q->terminal_support == std::optional<std::string>("start")) next.push_back(std::move(*q));
             }
             if (next.size() != 1) throw std::runtime_error("" + std::to_string(next.size()) + " run ticks");
             p = std::move(next[0]);
         }
         std::vector<MovementChoice> boosts;
-        for (const MovementChoice& c : generate_choices("stepping", context(p, get_or_null(root.annotations, "decisionPoint"))))
-            if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == "slab_boost" && c.side_variant &&
-                is_truthy(get_or_null(fields(*c.side_variant), "forward")))
+        for (const MovementChoice& c : generate_choices(MovementType::stepping, context(p, root.notes.decision_point)))
+            if (!c.profile.case_events.empty() &&
+                c.profile.case_events.back().movement_case == MovementCase::slab_boost &&
+                c.side_variant && c.side_variant->forward)
                 boosts.push_back(c);
         if (boosts.size() != 1) throw std::runtime_error("" + std::to_string(boosts.size()) + " forward slab boosts");
         const auto appended = append_choice(p, boosts[0], 40);
         if (!appended) throw std::runtime_error("the forward slab boost does not append");
         Object child = fields(to_value(*appended));
         for (const char* f : {"decisionPoint", "decisionVelocity", "decisionPointTick"})
-            if (const Value* v = get(root.annotations, f)) put(child, f, *v);
-        const Object tag = fields(*boosts[0].side_variant);
+            if (const Value* v = get(fields(root_value), f)) put(child, f, *v);
+        SideVariant tag = *boosts[0].side_variant;
+        tag.row.t1 = p.profile.duration;
         put(child, "decisionNode", text("forward:" + std::to_string(k)));
-        put(child, "decisionParent", get_or_null(root.annotations, "decisionNode"));
+        put(child, "decisionParent", get_or_null(fields(root_value), "decisionNode"));
         put(child, "decisionDepth", integer_value(1));
         put(child, "lastSolvedDepth", integer_value(0));
         put(child, "needsNodeSolve", boolean(true));
-        put(child, "sideVariant",
-            object(with(tag, "row", object(with(fields(at(tag, "row")), "t1", integer_value(p.profile.duration))))));
+        put(child, "sideVariant", codec::encode(tag));
         return object(std::move(child));
     };
     std::map<int, Value> found;
     SolveCaseOptions options;
     options.worker = worker();
     options.seconds = 60;
-    options.frame_source = [&](const Value&, const std::vector<Value>& parents, Generation& generation,
+    options.frame_source = [&](const Scene&, const std::vector<Program>& parents, Generation& generation,
                                const DfsHooks::NodeEvaluator& evaluate_node) {
         if (found.empty())
             for (int k : {3, 5}) {
-                Value program = forward(parents.at(0), k);
-                OrderedMap<Value> nodes;
-                const Value result = evaluate_node(program, nodes);
-                found[k] = array({get_or_null(fields(result), "status"), get_or_null(fields(result), "sideOutcome")});
+                Program program = program_from_value(forward(to_value(parents.at(0)), k));
+                OrderedMap<NodeEntry> nodes;
+                const NodeEvaluation result = evaluate_node(program, nodes);
+                found[k] = array({codec::encode(result.status),
+                                  result.side_outcome ? codec::encode(*result.side_outcome) : kNull});
             }
         return cursor_source(generation, {});
     };
-    solve_case(object({{"request", s}, {"anchorSearch", json(R"({"anchors": []})")}}), options);
+    solve_case(object({{"request", to_value(s)}, {"anchorSearch", json(R"({"anchors": []})")}}), options);
     // Measured in the production search: the row is 0.3309 clear after 3 run ticks and binds after 5.
     ASSERT_EQ(2u, found.size());
     EXPECT_TRUE(json_eq(json(R"(["feasible", "slack"])"), found.at(3)));
@@ -2079,7 +2146,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
         {"id": "start", "boxes": [[0, 0, 0, 1, 1, 1]]}, {"id": "mid", "boxes": [[2, 0, 0, 3, 2, 1]]},
         {"id": "goal", "boxes": [[4, 0, 0, 5, 3, 1]]}], "movementSearch": {"types": ["normal"], "maxInputs": 30}})");
     t.anchor_search = json(R"({"anchors": ["mid"]})");
-    t.motion = json(R"({"movementAfterSupportCheck": 0.5})");
+    t.motion = test::motion(json(R"({"movementAfterSupportCheck": 0.5})"));
     t.seconds = 2;
     t.calls = 100;
     t.evaluate = [](std::int64_t frame, const Value& p, const Value& options, bool node, SearchWork& work,
@@ -2096,8 +2163,8 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
                                                          {"objective", real(0.)}})},
                                    {"plan", object(std::move(plan))},
                                    {"profile", key(p, "profile")},
-                                   {"route", json(R"({"source": "stub", "objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
-        return object({{"status", text("feasible")}, {"termination", text("done")}, {"best", best},
+                                   {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
+        return object({{"status", text("feasible")}, {"termination", text("search_exhausted")}, {"best", best},
                        {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(true)}});
     };
     auto published = std::make_shared<std::vector<std::string>>();

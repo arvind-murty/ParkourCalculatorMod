@@ -8,11 +8,11 @@ intentional wall hits will be designed fresh for the search
 ([M2, M6](../DEFERRED_WORK.md#explicit-deferrals-and-solver-follow-ups)); this note records the old design as
 inspiration, not as a target to restore.
 
-`prepare_route` and `schedule` (for a saved route that skipped preparation) refuse non-empty `passages`, `hitEvents`
-and `ladderEvents`, and `compile_program` and the gate's preparation refuse ladder programs, all throwing
-`Unsupported` with "... is not supported (deprecated; see docs/design/ROUTE_EVENT_EVALUATION.md)". The repair's
-passage Y check and passage branch key keep the same refusal for saved branch state
-(`native/cpp/src/search/repair.cpp`). Guards that sat behind these entry points (`find_route`'s and both DFS checks of
+`prepare_route` refuses non-empty `passages`, `hitEvents` and `ladderEvents`; `schedule` also refuses typed ladder
+events, and `compile_program` and the gate's preparation refuse ladder programs, all throwing `Unsupported` with
+"... is not supported (deprecated; see docs/design/ROUTE_EVENT_EVALUATION.md)". Empty passage/hit request fields are
+discarded at parsing; routes and repair records store neither. A repair branch's key contains only its constraint
+rows, without passage/hit placeholders. Guards that sat behind these entry points (`find_route`'s and both DFS checks of
 a prepared route) could no longer fire and were removed. The deleted `outside` helper also took the `outside`
 assertions of the kept expanded-box test (`ObstacleGeometryTests.BodyClearanceUsesTheHeadAndTheActualBottom` in
 `native/cpp/tests/scene/normalize_test.cpp`).
@@ -70,12 +70,10 @@ Deleted tests: `HitEventTests.RelativeHitAndAllAvoidanceRowsFollowInsertedRuns`,
 `LadderCeilingNumericalTests.FreshJointSolvesForClimbingAndEachEndpointStopCombination`), the two airborne-ladder
 solves, the mixed approach-ladder-air solve and the corner-probe blockage orders.
 
-Kept on purpose: the repair's branch `passages` and `hits` fields and the `branch_key` format, which saved
-checkpoints store (`native/cpp/src/search/repair.cpp:1757`); the plan's empty `passageFailures` and the attempts' zero
-`wallHitGeneration`, which the expected-output fixtures record (`tests/fixtures/expected/programs.json.gz`,
-`gate.json.gz`); the integer-gate branch of `gate_timeline`, which the saved composition evidence reads
-(`native/cpp/src/search/repair.cpp:195`, `native/cpp/tests/movement/ladder/episodes_test.cpp`); and ladder composition
-and ladder physics
+Historical composition and interleaved-blockage evidence still reads integer gates through the test-only
+`test::authored_gate_timeline` helper (`native/cpp/tests/support/repair.cpp`). Production repair times the generated
+encounter passages by their switch phases (`gate_timeline`, `native/cpp/src/search/repair.cpp`). Ladder composition
+and ladder physics remain
 ([movement units](MOVEMENT_UNITS.md)).
 
 ## Evidence to start from

@@ -4,7 +4,6 @@
 #include <array>
 #include <map>
 #include <string>
-#include <tuple>
 #include <vector>
 
 #include "../schema.hpp"
@@ -17,245 +16,183 @@ const double kHalfWidth = f32(0.6) / 2;  // half the player's width
 const double kBodyHeight = f32(1.8);     // the player's height
 constexpr int kTangentAxes[3][2] = {{1, 2}, {0, 2}, {0, 1}};  // each axis's two tangent axes
 
-int axis_index(const std::string& axis) { return axis == "X" ? 0 : axis == "Y" ? 1 : 2; }
-
-Array listed(const Object& event, const char* key) {
-    const Value* value = get(event, key);
-    return value ? items(*value) : Array{};
-}
+int axis_index(Axis axis) { return axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2; }
 
 }  // namespace
 
-Value expanded_face(const Array& box, int axis, const Num& clearance) {
-    Num half = flt(kHalfWidth);
-    std::array<Num, 6> expanded = {sub(num(box[0]), half), sub(num(box[1]), flt(kBodyHeight)), sub(num(box[2]), half),
-                                   add(num(box[3]), half), num(box[4]), add(num(box[5]), half)};
+Region expanded_face(const Box& box, int axis, double clearance) {
+    double half = kHalfWidth;
+    std::array<double, 6> expanded = {box[0] - half, box[1] - kBodyHeight, box[2] - half,
+                                   box[3] + half, box[4], box[5] + half};
     int u = kTangentAxes[axis][0], v = kTangentAxes[axis][1];
-    Num shrink_u = u == 1 ? whole(0) : clearance, shrink_v = v == 1 ? whole(0) : clearance;
-    return array({value(add(expanded[u], shrink_u)), value(add(expanded[v], shrink_v)),
-                  value(sub(expanded[u + 3], shrink_u)), value(sub(expanded[v + 3], shrink_v))});
+    double shrink_u = u == 1 ? 0. : clearance, shrink_v = v == 1 ? 0. : clearance;
+    return {expanded[u] + shrink_u, expanded[v] + shrink_v, expanded[u + 3] - shrink_u,
+            expanded[v + 3] - shrink_v};
 }
 
-Array merge_contacts(const Array& contacts, bool scene, std::optional<std::int64_t> axis) {
-    static const char* kKeys[] = {"plane", "direction", "step", "case", "lowerHeight",
-                                  "higherHeight", "clearance", "movementCase"};
-    struct Entry {
-        Value first;
-        std::optional<Object> merged;  // first's fields once a scene union extends them
-    };
-    // Keyed by (state, axis): the axis is a number (route contacts) or a name (contact events).
-    struct KeyLess {
-        bool operator()(const std::pair<std::int64_t, Value>& a, const std::pair<std::int64_t, Value>& b) const {
-            if (a.first != b.first) return a.first < b.first;
-            double x, y;
-            if (numeric(a.second, x) && numeric(b.second, y)) return x < y;
-            return as_text(a.second) < as_text(b.second);
-        }
-    };
-    std::map<std::pair<std::int64_t, Value>, Entry, KeyLess> merged;
-    for (const auto& contact_value : contacts) {
-        const auto& contact = fields(contact_value);
-        std::pair<std::int64_t, Value> key{as_int(at(contact, "state")), axis ? integer_value(*axis) : at(contact, "axis")};
-        auto [found, inserted] = merged.try_emplace(key, Entry{contact_value, std::nullopt});
+std::vector<ContactEvent> merge_contact_events(std::vector<ContactEvent> events) {
+    const auto plane = [](const ContactEvent& e) { return e.plane ? std::optional(*e.plane) : std::nullopt; };
+    std::map<std::pair<std::int64_t, Axis>, std::size_t> merged;
+    for (std::size_t i = 0; i < events.size(); ++i) {
+        auto [found, inserted] = merged.try_emplace({events[i].offset, events[i].axis}, i);
         if (inserted) continue;
-        Entry& entry = found->second;
-        const Object& previous = entry.merged ? *entry.merged : fields(entry.first);
-        bool conflict = false;
-        for (const char* k : kKeys) conflict |= !json_equal(get_or_null(previous, k), get_or_null(contact, k));
-        // Scene contacts on one face merge; a ladder ceiling event's names none and merges with any.
-        const Value &face = get_or_null(previous, "face"), &other = get_or_null(contact, "face");
-        if (!scene || (!is_null(face) && !is_null(other))) conflict |= !json_equal(face, other);
-        if (conflict) fail("Conflicting contacts on one input axis");
-        if (scene) {
-            const bool adopt = is_null(face) && !is_null(other);
-            if (!entry.merged) entry.merged = fields(entry.first);
-            if (adopt) put(*entry.merged, "face", other);
-            for (const char* field : {"boxes", "regions"}) {  // boxes: ladder geometry's contacts only
-                if (!get(*entry.merged, field) && !get(contact, field)) continue;
-                Array union_values = items(get_or_insert(*entry.merged, field, array({})));
-                if (const Value* extra = get(contact, field))
-                    for (const auto& v : items(*extra))
-                        if (!contains(union_values, v)) union_values.push_back(v);
-                put(*entry.merged, field, array(std::move(union_values)));
-            }
-        }
+        const ContactEvent& previous = events[found->second];
+        if (plane(previous) != plane(events[i]) || previous.direction != events[i].direction ||
+            previous.face != events[i].face)
+            fail("Conflicting contacts on one input axis");
     }
-    Array result;
+    std::vector<ContactEvent> result;
     result.reserve(merged.size());
-    for (auto& [key, entry] : merged) result.push_back(entry.merged ? object(std::move(*entry.merged)) : entry.first);
+    for (const auto& [slot, index] : merged) result.push_back(std::move(events[index]));
     return result;
 }
 
-void validate_contact_events(Object& route) {
-    const Value& listed_events = get_or_insert(route, "contactEvents", array({}));
-    if (!is_list(listed_events)) fail("contactEvents must be a list");
-    Array events = items(listed_events);
-    const std::int64_t duration = as_int(at(fields(at(route, "profile")), "duration"));
-    std::vector<std::pair<std::int64_t, std::string>> keys;  // merge key per event
-    for (auto& event_value : events) {
-        if (!is_object(event_value)) fail("A contact event requires an X/Y/Z face");
-        Object event = fields(event_value);
-        const auto* axis_text = std::get_if<std::string>(&get_or_null(event, "axis").data);
-        if (!axis_text || (*axis_text != "X" && *axis_text != "Y" && *axis_text != "Z"))
-            fail("A contact event requires an X/Y/Z face");
-        const std::string axis_name = *axis_text;
-        std::int64_t offset = integer(get_or_null(event, "offset"), "contact input", 0, duration - 1);
-        const auto* direction_value = std::get_if<std::int64_t>(&get_or_null(event, "direction").data);
-        if (!direction_value || (*direction_value != -1 && *direction_value != 1))
-            fail("Contact direction must be -1 or 1");
-        const std::int64_t direction = *direction_value;  // copied: the edits below can move the event's fields
-        int axis = axis_index(axis_name);
-        if (const Value* box = get(event, "box")) {
-            Value held = *box;
-            erase(event, "box");
-            put(event, "boxes", array({held}));
-            put(event, "regions", array({expanded_face(items(held), axis, flt(kSolverMargin))}));
+void validate_contact_events(std::vector<ContactEvent>& events, std::int64_t duration, bool shared_movement) {
+    const auto in_range = [](std::int64_t value, const char* name, std::int64_t lower, std::int64_t upper) {
+        if (value < lower || value > upper) fail(std::string(name) + " is out of range");
+    };
+    for (ContactEvent& event : events) {
+        if (event.axis != Axis::x && event.axis != Axis::y && event.axis != Axis::z) fail("A contact event requires an X/Y/Z face");
+        in_range(event.offset, "contact input", 0, duration - 1);
+        if (event.direction != -1 && event.direction != 1) fail("Contact direction must be -1 or 1");
+        const int axis = axis_index(event.axis);
+        if (event.box) {
+            event.boxes = std::vector<Box>{*event.box};
+            event.regions = std::vector<Region>{expanded_face(*event.box, axis, kSolverMargin)};
+            event.box.reset();
         }
-        // A contact names its face; ladder geometry (no face table) and legacy inputs carry their collision boxes.
-        const Value* boxes = get(event, "boxes");
-        const Value* face = get(event, "face");
-        if ((!face || !std::holds_alternative<std::string>(face->data)) &&
-            (!boxes || !is_list(*boxes) || items(*boxes).empty()))
+        if (!event.face && (!event.boxes || event.boxes->empty()))
             fail("A contact needs its face or its actual finite collision boxes");
-        double width = axis == 1 ? kBodyHeight : kHalfWidth;
-        for (const auto& box_value : boxes ? items(*boxes) : Array{}) {
-            if (!is_list(box_value) || items(box_value).size() != 6) fail("A contact needs an actual finite collision box");
-            const Array& box = items(box_value);
-            std::array<Num, 6> b;
-            for (int i = 0; i < 6; ++i) b[i] = number(box[i], "contact box");
+        const double width = axis == 1 ? kBodyHeight : kHalfWidth;
+        for (const Box& b : event.boxes.value_or(std::vector<Box>{})) {
             for (int a = 0; a < 3; ++a)
-                if (b[a].value >= b[a + 3].value) fail("Contact box must have positive volume");
-            Num plane = direction > 0 ? sub(b[axis], flt(width)) : add(b[axis + 3], axis == 1 ? whole(0) : flt(width));
-            if (!json_equal(get_or_null(event, "plane"), value(plane))) fail("Contact plane must match its actual finite face");
+                if (b[a] >= b[a + 3]) fail("Contact box must have positive volume");
+            double plane = event.direction > 0 ? b[axis] - width
+                                            : b[axis + 3] + (axis == 1 ? 0. : width);
+            if (!event.plane || *event.plane != plane)
+                fail("Contact plane must match its actual finite face");
         }
-        const Value* regions = get(event, "regions");
-        if (!regions || !is_list(*regions) || items(*regions).empty()) fail("A contact needs at least one finite region");
-        for (const auto& region_value : items(*regions)) {
-            if (!is_list(region_value) || items(region_value).size() != 4 ||
-                num(items(region_value)[0]).value > num(items(region_value)[2]).value ||
-                num(items(region_value)[1]).value > num(items(region_value)[3]).value)
+        if (!event.regions || event.regions->empty()) fail("A contact needs at least one finite region");
+        for (const Region& r : *event.regions)
+            if (r[0] > r[2] || r[1] > r[3])
                 fail("A contact region must be a finite tangent rectangle");
-            for (const auto& v : items(region_value)) number(v, "contact region");
-        }
-        const std::string role = as_text(get_or_insert(event, "role", text("contact")));
-        if (role != "contact" && role != "reversal" && role != "climb" && role != "ceiling" && role != "landing" &&
-            role != "step")
-            fail("Unsupported contact role");
-        if (((role == "reversal" || role == "climb") && axis == 1) ||
-            ((role == "ceiling" || role == "landing" || role == "step") && axis != 1))
+        if (!event.role) event.role = ContactRole::contact;
+        const ContactRole role = *event.role;
+        if (((role == ContactRole::reversal || role == ContactRole::climb) && axis == 1) ||
+            ((role == ContactRole::ceiling || role == ContactRole::landing || role == ContactRole::step) && axis != 1))
             fail("Contact role does not match its axis");
-        if ((role == "ceiling" && direction != 1) || ((role == "landing" || role == "step") && direction != -1))
+        if ((role == ContactRole::ceiling && event.direction != 1) ||
+            ((role == ContactRole::landing || role == ContactRole::step) && event.direction != -1))
             fail("Contact role does not match its direction");
-        for (const auto& t : listed(event, "avoidOffsets")) integer(t, "contact avoidance input", 0, duration);
-        Array rows = listed(event, "avoidBefore");
-        for (const auto& row : listed(event, "avoidAfter")) rows.push_back(row);
-        for (const auto& row_value : rows) {
-            const Object& row = fields(row_value);
-            const auto* mode = std::get_if<std::string>(&get_or_null(row, "mode").data);
-            const auto* cmp = std::get_if<std::string>(&get_or_null(row, "cmp").data);
-            if (!mode || (*mode != "X" && *mode != "Z") || !cmp || (*cmp != "GE" && *cmp != "LE" && *cmp != "EQ"))
-                fail("Contact avoidance requires positional rows");
-            integer(get_or_null(row, "t1"), "avoidance state", 0, duration);
-            number(get_or_null(row, "rhs"), "avoidance boundary");
-        }
-        keys.emplace_back(offset + 1, axis_name);
-        event_value = object(std::move(event));
-    }
-    if (!events.empty() && !is_truthy(get_or_null(route, "sharedMovement")))
-        fail("Contact combinations require shared movement compilation");
-    // merge_contacts with axis=axis: only its conflict check matters.
-    static const char* kKeys[] = {"plane", "direction", "step", "case", "lowerHeight",
-                                  "higherHeight", "clearance", "movementCase", "face"};
-    for (std::size_t i = 0; i < keys.size(); ++i)
-        for (std::size_t j = 0; j < i; ++j)
-            if (keys[i] == keys[j]) {
-                for (const char* k : kKeys)
-                    if (!json_equal(get_or_null(fields(events[j]), k), get_or_null(fields(events[i]), k)))
-                        fail("Conflicting contacts on one input axis");
-                break;  // the first event with this key is the one merged into
+        for (std::int64_t t : event.avoid_offsets.value_or(std::vector<std::int64_t>{}))
+            in_range(t, "contact avoidance input", 0, duration);
+        for (const auto* rows : {&event.avoid_before, &event.avoid_after}) {
+            if (!*rows) continue;
+            for (const ConstraintRow& row : **rows) {
+                if (row.mode != ConstraintMode::x && row.mode != ConstraintMode::z)
+                    fail("Contact avoidance requires positional rows");
+                if (!row.t1) fail("avoidance state is out of range");
+                in_range(*row.t1, "avoidance state", 0, duration);
             }
-    put(route, "contactEvents", array(std::move(events)));
+        }
+    }
+    if (!events.empty() && !shared_movement) fail("Contact combinations require shared movement compilation");
+    // Events on one input slot (offset, axis) must agree, as merging them would require.
+    for (std::size_t i = 0; i < events.size(); ++i)
+        for (std::size_t j = 0; j < i; ++j) {
+            const ContactEvent &a = events[j], &b = events[i];
+            if (a.offset != b.offset || a.axis != b.axis) continue;
+            if (*a.plane != *b.plane || a.direction != b.direction || a.face != b.face)
+                fail("Conflicting contacts on one input axis");
+            break;  // the first event on this slot is the one merged into
+        }
 }
 
-Value bounding_region(const Array& regions) {
+Region bounding_region(const std::vector<Region>& regions) {
     auto pick = [&](int k, bool smallest) {
-        Value best = items(regions.at(0))[k];
+        double best = regions.at(0)[k];
         for (std::size_t i = 1; i < regions.size(); ++i) {
-            const Value& candidate = items(regions[i])[k];
-            if (smallest ? num(candidate).value < num(best).value : num(candidate).value > num(best).value)
-                best = candidate;
+            double candidate = regions[i][k];
+            if (smallest ? candidate < best : candidate > best) best = candidate;
         }
         return best;
     };
-    return array({pick(0, true), pick(1, true), pick(2, false), pick(3, false)});
+    return {pick(0, true), pick(1, true), pick(2, false), pick(3, false)};
 }
 
-Array finite_rows(int axis, const Array& region, const Object& at) {
-    Array rows;
+namespace {
+std::vector<ConstraintRow> finite_rows(int axis, const Region& region, const ConstraintRow& at) {
+    std::vector<ConstraintRow> rows;
     for (int k = 0; k < 2; ++k) {
         int a = kTangentAxes[axis][k];
         if (a == 1) continue;
-        for (const char* cmp : {"GE", "LE"}) {
-            bool le = std::string(cmp) == "LE";
-            Object row = {{"mode", text(std::string(1, "XYZ"[a]))}, {"cmp", text(cmp)},
-                          {"rhs", region.at(k + 2 * le)}, {"name", text("contact:region")}};
-            for (const auto& field : at) row.push_back(field);
-            rows.push_back(object(std::move(row)));
+        for (Comparison cmp : {Comparison::greater_equal, Comparison::less_equal}) {
+            bool le = cmp == Comparison::less_equal;
+            ConstraintRow row = at;
+            row.cmp = cmp;
+            row.mode = coordinate_mode(static_cast<Axis>(a));
+            row.name = "contact:region";
+            row.rhs = region.at(k + 2 * le);
+            rows.push_back(std::move(row));
         }
     }
     return rows;
 }
+}  // namespace
 
-Array contact_region_rows(const Object& event) {
-    const std::string& axis_name = as_text(at(event, "axis"));
-    const bool step = as_text(at(event, "role")) == "step";
-    const std::int64_t region_offset = as_int(at(event, "offset")) + (axis_name == "Z" || (axis_name == "Y" && step));
-    return finite_rows(axis_index(axis_name), items(bounding_region(items(at(event, "regions")))),
-                       {{"t1", integer_value(region_offset)}});
+std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t t1) {
+    ConstraintRow at;
+    at.t1 = t1;
+    return finite_rows(axis, region, at);
 }
 
-CompiledContacts compile_contact_events(const Object& route) {
+std::vector<ConstraintRow> contact_region_rows(const ContactEvent& event) {
+    const bool step = event.role == ContactRole::step;
+    const std::int64_t region_offset = event.offset + (event.axis == Axis::z || (event.axis == Axis::y && step));
+    return finite_rows(axis_index(event.axis), bounding_region(*event.regions), region_offset);
+}
+
+CompiledContacts compile_contact_events(const Route& route) {
     CompiledContacts out;
-    const Num margin = flt(kSolverMargin);
-    const std::int64_t ticks = as_int(at(fields(at(route, "profile")), "duration"));
-    for (const auto& event_value : listed(route, "contactEvents")) {
-        const Object& event = fields(event_value);
-        const std::int64_t tick = as_int(at(event, "offset"));
-        const std::string& axis_name = as_text(at(event, "axis"));
-        int axis = axis_index(axis_name);
-        bool step = as_text(at(event, "role")) == "step";
-        Object scene = {{"state", integer_value(tick + 1)}, {"axis", integer_value(axis)},
-                        {"plane", at(event, "plane")},      {"direction", at(event, "direction")},
-                        {"regions", at(event, "regions")}};
-        if (const Value* face = get(event, "face")) scene.emplace_back("face", *face);
-        if (const Value* boxes = get(event, "boxes")) scene.emplace_back("boxes", *boxes);  // ladder geometry
-        if (step) scene.emplace_back("step", boolean(true));
-        out.scene.push_back(object(std::move(scene)));
+    const double margin = kSolverMargin;
+    const std::int64_t ticks = route.profile.profile.duration;
+    for (const ContactEvent& event : route.contact_events) {
+        const std::int64_t tick = event.offset;
+        const int axis = axis_index(event.axis);
+        const bool step = event.role == ContactRole::step;
+        double plane = *event.plane;
+        const std::int64_t direction = event.direction;
+        SceneContact& scene = out.scene.emplace_back();
+        scene.state = tick + 1;
+        scene.axis = axis;
+        scene.plane = plane;
+        scene.direction = direction;
+        scene.face = event.face;
+        scene.boxes = event.boxes;  // ladder geometry
+        scene.regions = event.regions;
+        if (step) scene.step = true;
         if (axis == 1) {
-            Object vertical = {{"state", integer_value(tick + 1)}, {"plane", at(event, "plane")},
-                               {"direction", at(event, "direction")}};
-            if (step) vertical.emplace_back("step", boolean(true));
-            out.vertical.push_back(object(std::move(vertical)));
+            VerticalContact vertical{tick + 1, direction, plane};
+            if (step) vertical.step = true;
+            out.vertical.push_back(std::move(vertical));
         } else {
-            out.horizontal.push_back(object({{"state", integer_value(tick + 1)}, {"axis", integer_value(axis / 2)},
-                                             {"plane", at(event, "plane")}, {"direction", at(event, "direction")}}));
+            out.horizontal.push_back({tick + 1, axis / 2, plane, static_cast<double>(direction)});
         }
         for (auto& row : contact_region_rows(event)) out.rows.push_back(std::move(row));
-        std::int64_t direction = as_int(at(event, "direction"));
-        for (const auto& avoid : listed(event, "avoidOffsets"))
-            if (axis != 1)
-                out.rows.push_back(object({{"mode", text(axis_name)}, {"t1", integer_value(as_int(avoid))},
-                                           {"cmp", text(direction > 0 ? "LE" : "GE")}, {"rhs", at(event, "plane")},
-                                           {"name", text("contact:avoid")}}));
-        Array avoidance = listed(event, "avoidBefore");
-        for (const auto& row : listed(event, "avoidAfter")) avoidance.push_back(row);
-        for (const auto& row : avoidance)
-            out.rows.push_back(object(with(fields(row), "name", text("contact:avoidance"))));
-        if (as_text(at(event, "role")) == "reversal" && tick + 2 <= ticks)
-            out.rows.push_back(object({{"mode", text(axis_name)}, {"t1", integer_value(tick + 2)},
-                                       {"cmp", text(direction > 0 ? "LE" : "GE")},
-                                       {"rhs", value(sub(num(at(event, "plane")), mul(whole(direction), margin)))},
-                                       {"name", text("contact:reverse")}}));
+        const Comparison away = direction > 0 ? Comparison::less_equal : Comparison::greater_equal;
+        if (axis != 1)
+            for (std::int64_t avoid : event.avoid_offsets.value_or(std::vector<std::int64_t>{}))
+                out.rows.push_back(ConstraintRow{away, coordinate_mode(event.axis), "contact:avoid", plane, avoid});
+        for (const auto* rows : {&event.avoid_before, &event.avoid_after}) {
+            if (!*rows) continue;
+            for (ConstraintRow row : **rows) {
+                row.name = "contact:avoidance";
+                out.rows.push_back(std::move(row));
+            }
+        }
+        if (event.role == ContactRole::reversal && tick + 2 <= ticks)
+            out.rows.push_back(ConstraintRow{away, coordinate_mode(event.axis), "contact:reverse",
+                                             plane - static_cast<double>(direction) * margin, tick + 2});
     }
     return out;
 }

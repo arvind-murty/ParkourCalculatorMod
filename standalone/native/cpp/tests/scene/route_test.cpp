@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -43,16 +44,17 @@ Value true_indices(const Value& flags) {
     return array(out);
 }
 
-bool has_check(const Value& plan, const char* literal) { return contains(items(key(plan, "supportChecks")), json(literal)); }
-
 TEST(ScheduleTests, AuthoredRegionsAreNotExpandedTwice) {
-    EXPECT_EQ(2., center_bounds(fields(json(R"({"centerBounds": [2, 2.4, -0.3, 1.3], "top": 0.5})")))[0].value);
+    RouteBlock block;
+    block.center_bounds = Region{2., 2.4, -0.3, 1.3};
+    block.top = .5;
+    EXPECT_EQ(2., center_bounds(block)[0]);
 }
 
 // The program's flags are the plan's; the start is checked and bounded at tick 0, the final landing (pre-collision
 // phase: the state before it lands) is checked but has no rows: its contact or named case bounds its region.
 TEST(ScheduleTests, ProgramFlagsAndTheFinalLandingCheckedWithoutRows) {
-    const Value plan = schedule(prepare_route(route()));
+    const Value plan = to_value(schedule(prepare_route(route())));
     EXPECT_TRUE(json_eq(json("12"), key(plan, "ticks")));
     EXPECT_TRUE(json_eq(json("[0]"), true_indices(key(plan, "grounded"))));
     EXPECT_TRUE(json_eq(json("[0]"), true_indices(key(plan, "jump"))));
@@ -65,8 +67,9 @@ TEST(ScheduleTests, ProgramFlagsAndTheFinalLandingCheckedWithoutRows) {
 }
 
 TEST(ScheduleTests, RouteConstraintsAreWallsAtTheirTicks) {
-    const Value r = prepare_route(with_field(route(), "constraints", json(R"([{"t1": 2, "mode": "Z", "cmp": "LE", "rhs": 1}])")));
-    const Array walls = walls_named(schedule(r), "route");
+    const Route r =
+        prepare_route(with_field(route(), "constraints", json(R"([{"t1": 2, "mode": "Z", "cmp": "LE", "rhs": 1}])")));
+    const Array walls = walls_named(to_value(schedule(r)), "route");
     ASSERT_EQ(1u, walls.size());
     EXPECT_TRUE(json_eq(json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 1, "name": "route"})"), walls[0]));
     EXPECT_THROW(prepare_route(with_field(route(), "constraints", json(R"([{"t1": 13, "mode": "Z", "cmp": "LE", "rhs": 1}])"))),
@@ -74,21 +77,21 @@ TEST(ScheduleTests, RouteConstraintsAreWallsAtTheirTicks) {
 }
 
 TEST(ScheduleTests, DiagonalPolicyOnlyChangesGuessesNotFacingConstraints) {
-    const Value r = prepare_route(with_field(route(), "inputs", json(R"({"force45": true})")));
-    const Value p = schedule(r);
-    Array expected(12, real(-45.));
-    expected[0] = real(-90.);  // the jump input keeps the plain facing
-    EXPECT_TRUE(json_eq(array(expected), initial_guess(r, p, nullptr)));
+    const Route r = prepare_route(with_field(route(), "inputs", json(R"({"force45": true})")));
+    const Plan p = schedule(r);
+    std::vector<double> expected(12, -45.);
+    expected[0] = -90.;  // the jump input keeps the plain facing
+    EXPECT_EQ(expected, initial_guess(r, p, nullptr));
     bool facing = false;
-    for (const Value& w : items(key(p, "walls"))) facing = facing || as_text(key(w, "mode")) == "F";
+    for (const ConstraintRow& w : p.walls) facing = facing || w.mode == ConstraintMode::facing;
     EXPECT_FALSE(facing);
 }
 
 TEST(ScheduleTests, CandidatesHaveIndependentArraysAndSourceIsUnchanged) {
     const Value source = route();
     const Value original = test::json(dumps(source, false, false));
-    const Value r = prepare_route(source);
-    const Value first = schedule(r), second = schedule(r);
+    const Route r = prepare_route(source);
+    const Value first = to_value(schedule(r)), second = to_value(schedule(r));
     // The edits of `first` go to copies of its arrays.
     Array grounded = items(key(first, "grounded"));
     grounded[0] = boolean(false);
@@ -125,9 +128,9 @@ TEST(ScheduleTests, UnsupportedPhysicsIsNotSilentlyIgnored) {
 }
 
 // The deprecated route events (docs/design/ROUTE_EVENT_EVALUATION.md) are refused, both when a route is prepared and
-// when a saved route that skipped preparation is scheduled.
+// when a route that skipped preparation is scheduled; empty obsolete lists are dropped, not stored.
 TEST(ScheduleTests, DeprecatedRouteEventsAreRefusedNotIgnored) {
-    const Value prepared = prepare_route(route());
+    const Route prepared = prepare_route(route());
     auto refused = [](const auto& call) {
         try {
             call();
@@ -138,10 +141,15 @@ TEST(ScheduleTests, DeprecatedRouteEventsAreRefusedNotIgnored) {
     };
     for (const char* field : {"passages", "hitEvents", "ladderEvents"}) {
         SCOPED_TRACE(field);
-        const Value events = json(R"([{"offset": 0}])");
-        EXPECT_TRUE(refused([&] { prepare_route(with_field(route(), field, events)); }));
-        EXPECT_TRUE(refused([&] { schedule(with_field(prepared, field, events)); }));
+        EXPECT_TRUE(refused([&] { prepare_route(with_field(route(), field, json(R"([{"offset": 0}])"))); }));
     }
+    for (const char* field : {"passages", "hitEvents"}) {
+        const Value encoded = to_value(prepare_route(with_field(route(), field, json("[]"))));
+        EXPECT_EQ(get(fields(encoded), field), nullptr);
+    }
+    Route with_ladder = prepared;
+    with_ladder.ladder_events.emplace_back();
+    EXPECT_TRUE(refused([&] { schedule(with_ladder); }));
 }
 
 }  // namespace

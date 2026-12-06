@@ -404,6 +404,8 @@ phase covers are never fed to the authored full-leg passage compiler: actual row
 are in the route constraints. `best.passages`, timeline and descriptive counts
 also expose the selected covers. Authored route passages are refused
 ([route event evaluation](ROUTE_EVENT_EVALUATION.md)).
+A repair branch key is the digest of its distinct, sorted (t1, mode, cmp, rhs) rows only; selected encounter passages
+remain separate typed records. Obsolete authored-route passage/hit fields and their constant diagnostic counts are not stored.
 
 The `ConstraintVariants` state's `metrics` record actual phase checks/exclusions,
 options built (`optionsBuilt`), taken (`optionLeaves`), ruled out when taken

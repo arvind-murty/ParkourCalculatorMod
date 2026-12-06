@@ -1,11 +1,26 @@
 // Independent check of a selected vertical/contact schedule.
 #pragma once
 
+#include <vector>
+
+#include "pkc/scene/route.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-// validate_vertical_schedule(route, profile, plan): {feasible, vertical, y, vy, onGround}.
-Value validate_vertical_schedule(const Value& route, const Value& profile, const Value& plan);
+// The check of a plan's vertical schedule against the program's profile: the simulated heights, vertical speeds and
+// ground flags of its setup, and whether they match the profile and the plan's grounded inputs.
+struct VerticalCheck {
+    bool feasible = false;
+    VerticalSetup vertical;
+    std::vector<double> y, vy;
+    std::vector<bool> on_ground;
+};
+
+VerticalCheck validate_vertical_schedule(const Route& route, const Profile& profile, const Plan& plan);
+Value to_value(const VerticalCheck& check);
+
+// The check's setup with its heights and vertical speeds as the reference a solve uses.
+VerticalSetup with_reference(const VerticalCheck& check);
 
 }  // namespace pkc
