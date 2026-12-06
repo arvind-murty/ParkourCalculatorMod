@@ -62,8 +62,7 @@ Scene prepare_scene(const Value& request) {
     const std::string scene_model = *model_text;
     put(scene, "objective", objective_spec(get(scene, "objective")));
     const Value& blocks_value = get_or_null(scene, "blocks");
-    if (!is_list(blocks_value) || items(blocks_value).size() < 2 || items(blocks_value).size() > 64)
-        fail("Supply 2 through 64 candidate supports");
+    if (!is_list(blocks_value) || items(blocks_value).size() < 2) fail("Supply at least 2 candidate supports");
     const bool solid_scene = scene_model == "collision_boxes";
     if (solid_scene) {
         integer(get_or_insert(scene, "maxWallHits", integer_value(2)), "maxWallHits", 0, 8);
@@ -73,7 +72,6 @@ Scene prepare_scene(const Value& request) {
         integer(get_or_insert(scene, "maxCombinedEvents", integer_value(3)), "maxCombinedEvents", 1, 32);
         if (!is_bool(get_or_insert(scene, "ceilingHits", boolean(true)))) fail("ceilingHits must be boolean");
         scene = fields(normalize_geometry(object(std::move(scene))));
-        if (items(at(scene, "blocks")).size() > 64) fail("Supply at most 64 collision blocks");
     } else if (get(scene, "collisionScene") || get(scene, "geometryBounds")) {
         fail("Full geometry requires sceneModel=collision_boxes");
     }
