@@ -14,7 +14,7 @@
 
 namespace pkc {
 
-enum class NumericalObjectiveKind { position, motion };
+enum class NumericalObjectiveKind { position, motion, coast };
 enum class ObjectiveMode { configured, constant_zero };
 
 struct NumericalObjective {
@@ -23,6 +23,7 @@ struct NumericalObjective {
     std::optional<double> custom_yaw;  // scores the position along this facing instead of the axis
     std::int64_t tick = 0;
     NumericalObjectiveKind type = NumericalObjectiveKind::position;
+    std::optional<double> coast;  // COAST: scores position + coast * velocity at the tick
     double smooth_lambda{};
 };
 

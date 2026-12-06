@@ -24,14 +24,15 @@ namespace pkc {
 // A disk content row: (X or Z, state, the other state of a difference row or null, PLUS or MINUS, cmp, rhs).
 using DiskRow = std::tuple<ConstraintMode, std::int64_t, std::optional<std::int64_t>, RowOperation, Comparison, double>;
 
-// A content's objective at `tick`: an axis and sense, or a custom yaw (MOTION: the move into the tick); an objective
-// value's missing fields are null.
+// A content's objective at `tick`: an axis and sense, or a custom yaw (MOTION: the move into the tick; COAST: the
+// position plus `coast` times the velocity); an objective value's missing fields are null.
 struct DiskObjective {
     std::int64_t tick = 0;
     std::optional<Axis> axis;
     std::optional<ObjectiveSense> sense;
     std::optional<double> custom_yaw;
     std::optional<NumericalObjectiveKind> type;
+    std::optional<double> coast;
 };
 
 inline constexpr std::int64_t kModelVersion = 1;  // the disk content's model version

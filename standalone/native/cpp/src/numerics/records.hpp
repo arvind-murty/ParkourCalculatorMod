@@ -47,8 +47,9 @@ struct EnumNames<ObjectiveMode> {
 
 template <>
 struct EnumNames<NumericalObjectiveKind> {
-    inline static constexpr std::array<std::pair<NumericalObjectiveKind, std::string_view>, 2> values{{
-        {NumericalObjectiveKind::position, "POSITION"}, {NumericalObjectiveKind::motion, "MOTION"}}};
+    inline static constexpr std::array<std::pair<NumericalObjectiveKind, std::string_view>, 3> values{{
+        {NumericalObjectiveKind::position, "POSITION"}, {NumericalObjectiveKind::motion, "MOTION"},
+        {NumericalObjectiveKind::coast, "COAST"}}};
 };
 
 template <>
@@ -143,6 +144,7 @@ void describe(R& o, V& v, NumericalObjective*) {
     v.opt("customYaw", o.custom_yaw);
     v.req("tick", o.tick);
     v.req("type", o.type);
+    v.opt("coast", o.coast);
     v.req("smoothLambda", o.smooth_lambda);
 }
 
@@ -205,6 +207,7 @@ void describe(R& o, V& v, DiskObjective*) {
     v.req("sense", o.sense);
     v.req("customYaw", o.custom_yaw);
     v.req("type", o.type);
+    v.opt("coast", o.coast);  // coast objectives only
 }
 
 template <class R, class V>

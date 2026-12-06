@@ -36,6 +36,12 @@ Problem plan_problem(const Route& route, const Plan& plan, const Coefficients& c
     problem.objective.sense = objective.sense;
     problem.objective.custom_yaw = objective.custom_yaw;
     problem.objective.tick = plan.ticks;
+    if (objective.coast) {
+        if (!objective.custom_yaw || *objective.coast < 0)
+            fail("A coast objective needs customYaw and a coast factor of at least zero");
+        problem.objective.type = NumericalObjectiveKind::coast;
+        problem.objective.coast = objective.coast;
+    }
     return problem;
 }
 

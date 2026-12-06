@@ -136,6 +136,7 @@ void describe(R& o, V& v, Objective*) {
     v.req("axis", o.axis);
     v.req("sense", o.sense);
     v.opt("customYaw", o.custom_yaw);
+    v.opt("coast", o.coast);
 }
 
 template <class R, class V>

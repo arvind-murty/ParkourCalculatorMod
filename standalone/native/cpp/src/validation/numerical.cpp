@@ -191,6 +191,8 @@ Candidate replay(const Problem& problem, const std::vector<double>& yaw, const s
         Pair point = positions[tick];
         if (objective.type == NumericalObjectiveKind::motion && tick > 0)
             point = {point[0] - positions[tick - 1][0], point[1] - positions[tick - 1][1]};
+        if (objective.type == NumericalObjectiveKind::coast)
+            point = {point[0] + *objective.coast * velocities[tick][0], point[1] + *objective.coast * velocities[tick][1]};
         score = -std::sin(angle) * point[0] + std::cos(angle) * point[1];
     }
     finite(score, "objective");

@@ -82,7 +82,8 @@ struct Cost {
 };
 
 Cost cost_of(const DiskObjective* objective, std::int64_t n, std::size_t columns,
-             const std::function<std::size_t(int, std::int64_t)>& pos, const std::array<double, 2>& position) {
+             const std::function<std::size_t(int, std::int64_t)>& pos,
+             const std::function<std::size_t(int, std::int64_t)>& vel, const std::array<double, 2>& position) {
     Cost out{std::vector<double>(columns, 0.)};
     if (!objective) return out;
     const std::int64_t tick = objective->tick;
@@ -92,10 +93,13 @@ Cost cost_of(const DiskObjective* objective, std::int64_t n, std::size_t columns
         const double angle = radians(*objective->custom_yaw);
         const double weights[2] = {-std::sin(angle), std::cos(angle)};
         const bool motion = objective->type == NumericalObjectiveKind::motion && tick > 0;
+        // A coast objective adds coast * velocity (velocity columns are absolute, not offsets).
+        const double coast = objective->type == NumericalObjectiveKind::coast ? objective->coast.value() : 0.;
         out.offset = motion ? 0. : weights[0] * position[0] + weights[1] * position[1];
         for (int axis = 0; axis < 2; ++axis) {
             out.cost[pos(axis, tick)] += out.sign * weights[axis];
             if (motion) out.cost[pos(axis, tick - 1)] -= out.sign * weights[axis];
+            if (coast != 0.) out.cost[vel(axis, tick)] += out.sign * coast * weights[axis];
         }
     } else {
         const int axis = objective->axis.value() == Axis::x ? 0 : 1;
@@ -114,7 +118,7 @@ DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned ma
     const std::int64_t n = content.ticks;
     const std::size_t width = 3 * n + 2;
     std::function<std::size_t(int, std::int64_t)> pos = [&](int axis, std::int64_t t) { return axis * width + t; };
-    auto vel = [&](int axis, std::int64_t t) { return axis * width + n + 1 + t; };
+    std::function<std::size_t(int, std::int64_t)> vel = [&](int axis, std::int64_t t) { return axis * width + n + 1 + t; };
     auto control = [&](int axis, std::int64_t t) { return axis * width + 2 * (n + 1) + t; };
     Block equalities, inequalities;
     const std::array<double, 2>& position = content.position;
@@ -180,7 +184,7 @@ DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned ma
         inequalities.row({{control(0, cut.tick), -cut.nx}, {control(1, cut.tick), -cut.nz}}, -cut.rhs);
     const std::size_t columns = 2 * width;
     if (level) {
-        const Cost weights = cost_of(&level->objective, n, columns, pos, position);
+        const Cost weights = cost_of(&level->objective, n, columns, pos, vel, position);
         const bool maximized = level->objective.sense.value() == ObjectiveSense::maximize;
         std::vector<std::pair<std::size_t, double>> entries;
         for (std::size_t i = 0; i < columns; ++i)
@@ -218,7 +222,7 @@ DiskProblem::DiskProblem(const DiskSpec& content, double time_limit, unsigned ma
         }
         colptr[c + 1] = rowval.size();
     }
-    Cost objective = cost_of(content.objective ? &*content.objective : nullptr, n, columns, pos, position);
+    Cost objective = cost_of(content.objective ? &*content.objective : nullptr, n, columns, pos, vel, position);
     cost_ = std::move(objective.cost);
     offset_ = objective.offset;
     sense_ = objective.sign;
@@ -348,9 +352,13 @@ std::optional<DiskSpec> spec(const Model& model, const NumericalObjective* own,
     out.contacts = model.contacts;
     out.initial_intervals = {model.initial_intervals};
     if (own) {
-        out.objective = DiskObjective{own->tick, {own->axis}, {own->sense}, {own->custom_yaw}, {own->type}};
+        out.objective =
+            DiskObjective{own->tick, {own->axis}, {own->sense}, {own->custom_yaw}, {own->type}, own->coast};
     } else if (objective) {
-        out.objective = DiskObjective{n, {objective->axis}, {objective->sense}, {objective->custom_yaw}, {}};
+        std::optional<NumericalObjectiveKind> type;
+        if (objective->coast) type = NumericalObjectiveKind::coast;
+        out.objective =
+            DiskObjective{n, {objective->axis}, {objective->sense}, {objective->custom_yaw}, type, objective->coast};
     }
     return out;
 }
