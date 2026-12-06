@@ -427,7 +427,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.motion = t.motion;
     o.guide_plan = session.guide_plan;
     o.anchor_policy = session.policy;
-    o.faces_id = "faces:" + digest(gate->geometry().faces_value());
+    o.faces_id = gate->geometry().table_id();
     for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(program_from_value(r));
     o.task_face = out.task_face;
     o.caps = search_caps(fields(t.request));

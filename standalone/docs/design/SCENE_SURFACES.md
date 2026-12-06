@@ -42,7 +42,8 @@ of that name, `#1`, `#2`, ... on every one of them, ordered by plane, then the c
 
 Lookups: `faces(axis, sign)` (every face), `contact_faces(axis, sign)` (those with `regions`, which the generators
 offer), `face(name)`, `find_face(name)`, `face_by_id(id)` and `block_top(block)` (the top of a block the scene input
-declares: an anchor, the start or the goal). `faces_value()` serializes the table (members as block ids) for reports.
+declares: an anchor, the start or the goal). `all_faces()` lists the table for reports (`spatial/surface_records.hpp`
+writes every field but the members: a name already joins its blocks' ids), and `table_id()` is its digest.
 
 ## Edges, sides and walls
 

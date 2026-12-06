@@ -10,6 +10,7 @@
 #include <stdexcept>
 
 #include "../spatial/event_route_records.hpp"
+#include "../spatial/surface_records.hpp"
 #include "../work_records.hpp"
 #include "application_records.hpp"
 #include "anchors/guide_records.hpp"
@@ -488,9 +489,6 @@ bool same_initial(const SceneInitial& a, const SceneInitial& b) {
            a.previous_horizontal_collision == b.previous_horizontal_collision;
 }
 
-// The id of the scene's face table: the geometry the search's frames and goals name faces in.
-std::string face_table_id(const Scene& scene) { return "faces:" + digest(scene_geometry(scene).faces_value()); }
-
 // The corridor the event search runs the anchor DFS under: the scene's face table, with no request or guide.
 EventCorridor search_corridor(const std::string& faces_id) {
     EventCorridor corridor;
@@ -652,10 +650,11 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
 Object session_report(const EventSearchState& state, const SessionSummary& last, const EventTotals& totals,
                       const Settings& settings) {
     const DfsState& dfs = *state.dfs;
+    const std::string faces_id = scene_geometry(state.task.scene).table_id();
     const Value adapter_summary = object({{"eventAudits", integer_value(totals.event_audits)},
                                           {"requiredEventRejections", integer_value(totals.required_event_rejections)},
                                           {"backend", text("anchor_goals_v1")},
-                                          {"faces", text(face_table_id(state.task.scene))},
+                                          {"faces", text(faces_id)},
                                           {"filtering", text("physical_constraints_and_required_events")},
                                           {"anchorPolicy", codec::encode(state.anchor_policy.value())},
                                           {"guidePlan", codec::encode(state.guide_plan.value())},
@@ -665,7 +664,7 @@ Object session_report(const EventSearchState& state, const SessionSummary& last,
         for (const std::shared_ptr<Frame>& frame : *group) generations.push_back(frame->generation);
     return Object{{"windows", codec::encode(dfs.windows)},
                   {"finalAttempts", codec::encode(dfs.final_attempts)},
-                  {"corridor", codec::encode(search_corridor(face_table_id(state.task.scene)))},
+                  {"corridor", codec::encode(search_corridor(faces_id))},
                   {"adapter", adapter_summary},
                   {"movementGeneration", codec::encode(generations)},
                   {"totalExpandedPrefixes", integer_value(dfs.expanded)},
@@ -736,7 +735,7 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
     put(report, "best", codec::encode(state.best));
     put(report, "searchState", codec::encode(state));
     put(report, "task", codec::encode(state.task));
-    put(report, "faces", scene_geometry(state.task.scene).faces_value());  // reports name faces from this table
+    put(report, "faces", codec::encode(scene_geometry(state.task.scene).all_faces()));  // reports name faces from it
     WorkCounts work;
     for (const char* k : kNumericalCounts) work[k] = 0;
     for (const auto& [name, n] : totals.numerical.items) work[name] = n;
@@ -859,7 +858,7 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     s.scene = scene;
     s.motion = *state.motion;
     s.task = task;
-    s.faces_id = face_table_id(scene);
+    s.faces_id = scene_geometry(scene).table_id();
     s.anchor_policy = anchor_policy;
     s.guide_plan = std::move(guide_plan);
     s.checkpoint_identity = checkpoint_identity;

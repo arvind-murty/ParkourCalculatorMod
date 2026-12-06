@@ -44,7 +44,7 @@ struct ContactOption {
 struct Face {
     std::string name;
     std::string id;                     // "surface:<geometry key of axis, sign, plane, cover>"
-    int axis = 0;                       // 0 X, 1 Y, 2 Z
+    std::int64_t axis = 0;              // 0 X, 1 Y, 2 Z
     std::int64_t sign = 0;              // the outward normal's sign along `axis`
     double plane{};                     // the expanded boxes' plane
     std::vector<std::int64_t> members;  // sorted solid indices
@@ -117,7 +117,8 @@ public:
     // start and goal blocks' tops.
     const Face& start_face(const Scene& scene) const;
     const Face& goal_face(const Scene& scene) const;
-    Value faces_value() const;  // every face as {name, id, axis, sign, plane, members (block ids), cover, regions}
+    std::vector<Face> all_faces() const;  // every face, by direction (X-, X+, Y-, Y+, Z-, Z+), as reports list them
+    std::string table_id() const;         // "faces:" + the digest of all_faces: the geometry frames and goals name
     // The side faces along an edge of a top or underside `face`: facing the edge's sign on its line, with a cover
     // rectangle overlapping the edge (at any height: a block above can hide a side's top, as a roof over a step).
     std::vector<const Face*> sides(const Face& face, const Edge& edge) const;

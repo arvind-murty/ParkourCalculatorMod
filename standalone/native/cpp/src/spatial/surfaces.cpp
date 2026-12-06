@@ -11,7 +11,9 @@
 
 #include "../schema.hpp"
 #include "../value_ops.hpp"
+#include "pkc/canonical.hpp"
 #include "pkc/spatial/regions.hpp"
+#include "surface_records.hpp"
 #include "pkc/vertical.hpp"
 #include "sorted_set.hpp"
 
@@ -339,12 +341,6 @@ std::vector<Component> components_of(const std::vector<NumBox>& boxes, int axis,
     return result;
 }
 
-Array rect_values(const std::vector<Rect>& rects) {
-    Array out;
-    for (const auto& r : rects) out.push_back(rect_value(r));
-    return out;
-}
-
 std::size_t direction(int axis, std::int64_t sign) { return static_cast<std::size_t>(2 * axis + (sign > 0)); }
 
 }  // namespace
@@ -616,22 +612,12 @@ const Face& SceneGeometry::goal_face(const Scene& scene) const {
     return scene.goal_face ? face(*scene.goal_face) : block_top(scene.goal_block);
 }
 
-Value SceneGeometry::faces_value() const {
-    Array out;
-    for (const auto& direction_faces : faces_)
-        for (const Face& f : direction_faces) {
-            Array members;
-            for (auto m : f.members) members.push_back(text(block_ids_[static_cast<std::size_t>(m)]));
-            out.push_back(object({{"name", text(f.name)},
-                                  {"id", text(f.id)},
-                                  {"axis", text(std::string(1, "XYZ"[f.axis]))},
-                                  {"sign", integer_value(f.sign)},
-                                  {"plane", real(f.plane)},
-                                  {"members", array(std::move(members))},
-                                  {"cover", array(rect_values(f.cover))},
-                                  {"regions", array(rect_values(f.regions))}}));
-        }
-    return array(std::move(out));
+std::vector<Face> SceneGeometry::all_faces() const {
+    std::vector<Face> out;
+    for (const auto& direction_faces : faces_) out.insert(out.end(), direction_faces.begin(), direction_faces.end());
+    return out;
 }
+
+std::string SceneGeometry::table_id() const { return "faces:" + digest(codec::encode(all_faces())); }
 
 }  // namespace pkc

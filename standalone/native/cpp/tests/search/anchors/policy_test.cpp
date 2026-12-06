@@ -186,12 +186,11 @@ std::map<std::pair<std::int64_t, std::int64_t>, Value> groups(const Value& reque
 Value member_blocks(const Value& request, const Value& group) {
     const Scene s = prepare_scene(request);
     const SceneGeometry geometry = scene_geometry(s);
+    std::vector<std::string> ids(s.blocks.size());
+    for (const Support& b : s.blocks) ids.at(static_cast<std::size_t>(b.solid_index.value())) = b.id;
     std::set<std::string> blocks;
-    const Value faces = geometry.faces_value();  // members as block ids
     for (const Value& name : items(key(group, "members")))
-        for (const Value& f : items(faces))
-            if (json_equal(key(f, "name"), name))
-                for (const Value& b : items(key(f, "members"))) blocks.insert(as_text(b));
+        for (const std::int64_t m : geometry.face(as_text(name)).members) blocks.insert(ids.at(static_cast<std::size_t>(m)));
     Array out;
     for (const auto& b : blocks) out.push_back(text(b));
     return array(std::move(out));
