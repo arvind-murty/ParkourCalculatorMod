@@ -176,7 +176,7 @@ public:
 
 private:
     Scene scene_;
-    SceneGeometry geometry_;  // with its face table
+    const SceneGeometry& geometry_;  // the scene's face table, owned by scene_
 };
 
 // The anchor guides' point classification and decision and onward objectives.

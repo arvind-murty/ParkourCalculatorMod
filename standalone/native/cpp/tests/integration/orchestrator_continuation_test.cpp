@@ -244,7 +244,7 @@ TEST(ViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired) {
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     EXPECT_TRUE(prefix_viability(geometry, scene, p, {"goal"}, 20, std::nullopt).dead);
     EXPECT_FALSE(prefix_viability(geometry, scene, p, {}, 20, std::nullopt).dead);
     Object request = flat_request();
@@ -493,8 +493,9 @@ std::vector<Value> take(ConstraintVariants& source, std::size_t n) {  // up to n
 TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGuess) {
     // ConstraintVariants' plan argument only rides in its arguments; the native constructor takes none.
     VariantInputs inputs;
-    inputs.solids = codec::from_value<std::vector<Box>>(json("[[0.0, 0.0, -0.2, 1.0, 5.0, 0.2]]"), "solids");
-    inputs.owners = {"w0"};
+    inputs.geometry = std::make_shared<const SceneGeometry>(
+        codec::from_value<std::vector<Box>>(json("[[0.0, 0.0, -0.2, 1.0, 5.0, 0.2]]"), "solids"),
+        std::vector<std::string>{"w0"});
     inputs.envelopes = envelopes(json(R"({"ticks": 4, "position": [-2.0, 0.0], "velocity": [1.0, 0.0],
                                           "magnitude": [0.3, 0.3, 0.3, 0.3], "friction": [0.9, 0.9, 0.9, 0.9],
                                           "walls": []})"),

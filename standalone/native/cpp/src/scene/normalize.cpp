@@ -29,6 +29,18 @@ bool allowed(const std::string& key) {
 
 bool is_bool(const Value& value) { return std::holds_alternative<bool>(value.data); }
 
+// The prepared scene; a collision scene's solids are validated here, once, before its face table is used.
+Scene prepared(Object scene) {
+    Scene out = scene_from_value(object(std::move(scene)));
+    if (out.collision_scene) {
+        const Box& b = out.collision_scene->bounds;
+        for (const Box& s : out.collision_scene->solids)
+            if (!(s[0] >= b[0] && s[1] >= b[1] && s[2] >= b[2] && s[3] <= b[3] && s[4] <= b[4] && s[5] <= b[5]))
+                fail("Solid outside scene bounds");
+    }
+    return out;
+}
+
 }  // namespace
 
 Scene prepare_scene(const Value& request) {
@@ -159,10 +171,10 @@ Scene prepare_scene(const Value& request) {
     if (is_truthy(get_or_null(scene, "climbableCells"))) {
         if (!solid_scene) fail("Climbable cells require collision_boxes");
         put(scene, "ladderSearch", codec::encode(ladder_settings(get(scene, "ladderSearch"))));
-        return scene_from_value(object(std::move(scene)));
+        return prepared(std::move(scene));
     }
     if (get(scene, "ladderSearch")) fail("Ladder search needs supplied climbable cells");
-    return scene_from_value(object(std::move(scene)));
+    return prepared(std::move(scene));
 }
 
 }  // namespace pkc

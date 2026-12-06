@@ -196,6 +196,7 @@ Scene scene_of(const Value& solids) {
         const std::string id = "b" + std::to_string(i);
         scene.blocks.push_back({id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
     }
+    scene.geometry = build_scene_geometry(scene);
     return scene;
 }
 
@@ -211,7 +212,7 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
     c.forward = forward;
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
         const Value profile = to_value(choice.profile);
         const Array& events = items(key(profile, "caseEvents"));
@@ -473,7 +474,7 @@ Value solve(const Scene& scene, const Program& program, const SolveHooks& compil
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = scene.collision_scene;
-    options.solid_blocks = solid_blocks(scene);
+    options.faces = scene.geometry;
     const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
     return to_value(solve_contact_branches(route, route.profile, checks, compiler, options, nullptr));
 }
@@ -524,7 +525,7 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
         for (const Value& c : items(at(missing, "sceneContacts")))
             if (!is_truthy(get_or_null(fields(c), "movementCase"))) kept.push_back(c);
         put(missing, "sceneContacts", array(kept));
-        const SceneGeometry faces = scene_geometry(scene);
+        const SceneGeometry& faces = scene_geometry(scene);
         EXPECT_FALSE(is_truthy(key(test::geometry_check(to_value(scene.collision_scene.value()), missing,
                                                         fields(candidate), vertical, compiler, 3, &faces),
                                    "feasible")));

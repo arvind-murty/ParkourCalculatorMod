@@ -73,7 +73,7 @@ std::vector<ConstraintRow> avoid_contact_rows(std::int64_t tick, const std::stri
 
 std::vector<ContactCheck> floor_checks(const Scene& scene, const RouteProfile& route_profile,
                                        const Envelopes* envelopes) {
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     // The program lands on the scene's goal face (a frame's goalFace).
     const Face& goal = geometry.goal_face(scene);
     const double target_top = goal.plane;

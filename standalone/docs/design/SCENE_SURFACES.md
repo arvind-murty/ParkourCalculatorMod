@@ -3,9 +3,12 @@
 [surfaces.hpp](../../native/cpp/include/pkc/spatial/surfaces.hpp) holds `SceneGeometry`: the scene's collision solids
 expanded into player space (half the player's width on X and Z, the body height below), the faces of the face table
 below, the touching groups of blocks, and the free sides [avoidance](AVOIDANCE_PASSAGES.md) builds around a hit
-face's blocks. `scene_geometry(scene)` builds it
+face's blocks. `build_scene_geometry(scene)` builds it
 from a normalized scene's `collisionScene` solids, naming each solid by the block whose `solidIndex` it is (a scene
-block is one box, so one solid). The gate, the generators' scene and the anchor scene each hold one.
+block is one box, so one solid). Decoding a collision scene builds it once and stores it on the scene
+(`Scene::geometry`, shared by the scene's copies, never saved); everything reads it there through
+`scene_geometry(scene)`. `prepare_scene` checks once that every solid lies inside the collision scene's bounds. The
+table is never copied: faces point at one another.
 
 ## Faces
 

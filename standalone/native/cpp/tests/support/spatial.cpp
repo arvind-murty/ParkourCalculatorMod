@@ -21,6 +21,7 @@ Scene scene_for(const Array& solids, const Value& bounds) {
         const std::string id = std::to_string(i);
         scene.blocks.push_back({id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
     }
+    scene.geometry = build_scene_geometry(scene);
     return scene;
 }
 

@@ -247,6 +247,7 @@ SceneGeometry::SceneGeometry(const std::vector<Box>& solids) {
     for (const Box& s : solids)
         boxes_.push_back({s[0] - kHalfWidth, s[1] - kBodyHeight, s[2] - kHalfWidth,
                           s[3] + kHalfWidth, s[4], s[5] + kHalfWidth});
+    table_id_ = "faces:" + digest(codec::encode(all_faces()));
 }
 
 namespace {
@@ -361,6 +362,7 @@ SceneGeometry::SceneGeometry(const std::vector<Box>& solids, std::vector<std::st
     block_ids_ = std::move(block_ids);
     table_ = true;
     build_faces();
+    table_id_ = "faces:" + digest(codec::encode(all_faces()));
 }
 
 void SceneGeometry::build_faces() {
@@ -587,11 +589,16 @@ std::vector<const Face*> SceneGeometry::touching_faces(const Face& face) const {
     return out;
 }
 
-SceneGeometry scene_geometry(const Scene& scene) {
-    const std::vector<Box>& solids = scene.collision_scene.value().solids;
-    std::vector<std::string> ids(solids.size());
+std::shared_ptr<const SceneGeometry> build_scene_geometry(const Scene& scene) {
+    const CollisionScene& collision = scene.collision_scene.value();
+    std::vector<std::string> ids(collision.solids.size());
     for (const Support& block : scene.blocks) ids.at(static_cast<std::size_t>(block.solid_index.value())) = block.id;
-    return SceneGeometry(solids, std::move(ids));
+    return std::make_shared<const SceneGeometry>(collision.solids, std::move(ids));
+}
+
+const SceneGeometry& scene_geometry(const Scene& scene) {
+    if (!scene.geometry) fail("The scene has no face table: only collision_boxes scenes have one");
+    return *scene.geometry;
 }
 
 const Face& SceneGeometry::block_top(const std::string& block) const {
@@ -618,6 +625,6 @@ std::vector<Face> SceneGeometry::all_faces() const {
     return out;
 }
 
-std::string SceneGeometry::table_id() const { return "faces:" + digest(codec::encode(all_faces())); }
+std::string SceneGeometry::table_id() const { return table_id_; }
 
 }  // namespace pkc

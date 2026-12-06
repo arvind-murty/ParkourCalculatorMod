@@ -13,8 +13,9 @@ repeated jumps on the current face are generated.
 
 ## The three layers
 
-1. **Geometry and anchor faces.** `spatial/surfaces` builds one `SceneGeometry` per scene: the face table (every
-   merged player-space face, uniquely named), free rectangles and obstacle clusters
+1. **Geometry and anchor faces.** `spatial/surfaces` builds one `SceneGeometry` per scene, once, when the scene is
+   decoded, and the scene holds it: the face table (every merged player-space face, uniquely named), free rectangles
+   and obstacle clusters
    ([scene surfaces](design/SCENE_SURFACES.md)). The anchor adapter (`search/anchors/adapter`) turns the anchor faces
    into one frame goal at a time (a landing on a face) and builds the guide plan with its encounter groups
    (`search/anchors/policy`). An anchor guide point is a soft objective and turn cue, not a solver wall; the geometry

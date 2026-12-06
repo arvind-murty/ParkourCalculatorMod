@@ -6,6 +6,7 @@
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/scene/static_collision.hpp"
+#include "pkc/spatial/surfaces.hpp"
 
 namespace pkc::codec {
 
@@ -168,6 +169,9 @@ void describe(R& s, V& v, Scene*) {
     v.opt("climbableCells", s.climbable_cells);
     v.opt("ladderSearch", s.ladder_search);
     v.opt("movementSearch", s.movement_search);
+    // The face table is not part of the JSON: every decoded collision scene builds its own, once.
+    if constexpr (std::is_same_v<V, Reader>)
+        if (s.collision_scene) s.geometry = build_scene_geometry(s);
 }
 
 

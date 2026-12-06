@@ -68,8 +68,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         marked = now;
     };
     const SolvePolicy& policy = options.policy;
-    std::vector<std::string> owners(scene.collision_scene.value().solids.size());  // each solid's block id
-    for (const Support& b : scene.blocks) owners.at(static_cast<std::size_t>(b.solid_index.value())) = b.id;
 
     Plan plan = schedule(route);
     if (!vertical.feasible) {
@@ -117,13 +115,12 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     VariantInputs inputs;
     inputs.route = route;
     inputs.profile = variant_profile(profile.profile);
-    inputs.solids = scene.collision_scene.value().solids;
+    inputs.geometry = scene.geometry;
     inputs.through = program.profile.duration;
     inputs.envelopes = envelopes;
     inputs.checks = checks;
     inputs.walk_offs = walk_offs;
     inputs.reference = {reference_check.positions};
-    inputs.owners = owners;
     inputs.objective = route.guide_objective.value_or(route.objective);
     inputs.guide_point = route.guide_point;
     inputs.settled = program.settled_through.value_or(0);
@@ -146,7 +143,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.oracle_rejection = policy.oracle_rejection;
     repair.climb_families = options.climb_families;
     repair.geometry = scene.collision_scene;
-    repair.solid_blocks = owners;
+    repair.faces = scene.geometry;
     repair.resume_state = program.repair_state;
     repair.repair_scope = RepairScope{identity, policy, 14};
     repair.numerical = hooks.numerical;

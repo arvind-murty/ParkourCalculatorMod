@@ -143,7 +143,7 @@ private:
 
     Scene scene_;
     std::string scene_digest_;  // the scene's digest without movementSearch, for preparation keys
-    SceneGeometry geometry_;
+    const SceneGeometry& geometry_;  // the scene's face table, owned by scene_
     GateMetrics metrics_;
     std::map<std::optional<std::string>, FaceTable> face_tables_;
     std::map<double, Trace> jump_traces_;

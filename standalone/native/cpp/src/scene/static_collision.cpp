@@ -122,24 +122,23 @@ StaticScene::StaticScene(const SceneGeometry& geometry, const Value* value) : ge
             if (!(0 < slip && slip <= 1)) fail("Invalid slipperiness");
             cell_of(get(fields(surface), "cell"));
         }
-    check(boxes);
+    check();
+    // A message's solids are its input: validated here, collided with through the face table built from them.
+    for (const Aabb& box : boxes)
+        if (!contains_box(bounds_, box)) fail("Solid outside scene bounds");
 }
 
+// A prepared scene's solids were validated once, when its face table was built (build_scene_geometry).
 StaticScene::StaticScene(const SceneGeometry& geometry, const CollisionScene& scene) : geometry_(geometry) {
     if (scene.version != 1 || scene.profile != "minecraft-1.8.9") fail("Expected scene version 1, minecraft-1.8.9");
     bounds_ = box_of(scene.bounds);
     step_height_ = f32(scene.step_height);
-    std::vector<Aabb> boxes;
-    for (const Box& solid : scene.solids) boxes.push_back(box_of(solid));
     if (scene.ladders) ladders_.insert(scene.ladders->begin(), scene.ladders->end());
-    check(boxes);
+    check();
 }
 
-void StaticScene::check(const std::vector<Aabb>& solids) {
+void StaticScene::check() {
     if (step_height_ != 0. && step_height_ != kStepHeight) fail("stepHeight must be 0 or the widened float 0.6F");
-    // The solids are scene input: validated here, collided with through the face table built from them.
-    for (const Aabb& box : solids)
-        if (!contains_box(bounds_, box)) fail("Solid outside scene bounds");
     for (int axis = 0; axis < 3; ++axis)
         for (std::int64_t sign : {-1, 1})
             for (const Face& face : geometry_.faces(axis, sign)) faces_[direction(axis, sign)].push_back(&face);

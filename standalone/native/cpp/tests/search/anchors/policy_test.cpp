@@ -185,7 +185,7 @@ std::map<std::pair<std::int64_t, std::int64_t>, Value> groups(const Value& reque
 // The blocks of a group's member faces, sorted.
 Value member_blocks(const Value& request, const Value& group) {
     const Scene s = prepare_scene(request);
-    const SceneGeometry geometry = scene_geometry(s);
+    const SceneGeometry& geometry = scene_geometry(s);
     std::vector<std::string> ids(s.blocks.size());
     for (const Support& b : s.blocks) ids.at(static_cast<std::size_t>(b.solid_index.value())) = b.id;
     std::set<std::string> blocks;
@@ -719,7 +719,7 @@ TEST(AnchorPolicyTests, AMergedAnchorFaceIsReachedThroughEitherMember) {
 // Landing on any member of a merged goal face is a landing prefix on that face.
 TEST(AnchorPolicyTests, ALandingOnAMergedGoalMemberEndsOnTheGoalFace) {
     const Scene s = flush_scene(block_json("pad", "[7, 0, 0, 8, 1, 1]"));
-    const SceneGeometry geometry = scene_geometry(s);
+    const SceneGeometry& geometry = scene_geometry(s);
     const Face& goal = geometry.goal_face(s);
     ASSERT_EQ("goal+pad", goal.name);
     const std::vector<LandingPrefix> prefixes = landing_prefixes(history(s, {"start", "pad"}), goal, false);
@@ -738,7 +738,7 @@ TEST(AnchorPolicyTests, ANotchedGoalKeepsItsTerminalPointOnTheFace) {
         "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})"));
     const GuidePlan guides = build_guides(s, goal_spec(s, kNull), anchor_settings(json("{}"), s));
     const GuidePoint& point = guides.points.back();
-    const SceneGeometry geometry = scene_geometry(s);
+    const SceneGeometry& geometry = scene_geometry(s);
     const Face& goal = geometry.goal_face(s);
     double far = -INFINITY;
     bool on = false;
@@ -767,7 +767,7 @@ TEST(AnchorPolicyTests, TheFaceTableNamesMergedTopsAndCutPieces) {
     // wall stands through C's top and cuts it in two; E is flush with C's right piece only.
     const Scene s = flush_scene(block_json("C", "[10, 0, 0, 13, 1, 1]") + block_json("W", "[11, 0, 0, 12, 3, 1]") +
                                 block_json("E", "[13, 0, 0, 14, 1, 1]"));
-    const SceneGeometry geometry = scene_geometry(s);
+    const SceneGeometry& geometry = scene_geometry(s);
     auto tops = [&](const std::string& block) {
         std::vector<std::string> out;
         for (const Face* f : faces_of(geometry, support_named(s, block).solid_index.value(), 1, 1)) out.push_back(f->name);

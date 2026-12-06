@@ -69,6 +69,7 @@ Scene box_scene(const Value& solids, const Named& tops) {
         scene.blocks.push_back({tops[i].first, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]},
                                 num(tops[i].second)});
     }
+    scene.geometry = build_scene_geometry(scene);
     return scene;
 }
 
@@ -435,7 +436,7 @@ TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
                                          array({integer_value(0), real(1 + kBodyHeight), integer_value(0), integer_value(1),
                                                 integer_value(3), integer_value(1)})}),
                                   {{"floor", integer_value(1)}, {"roof", integer_value(3)}});
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     const std::vector<const Face*> floors = faces_of(geometry, 0, 1, 1);
     ASSERT_EQ(1u, floors.size());
     EXPECT_EQ(1u, floors[0]->regions.size());
@@ -492,7 +493,7 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
     Named all{{"start", json("[0, 0, 0, 2, 1, 2]")}, {"goal", json("[8, -1, 8, 9, 0, 9]")}};
     all.insert(all.end(), blocks.begin(), blocks.end());
     const Scene scene = prepare_scene(boxes_request(json("[1, 1, 1]"), json("[0, -0.0784000015258789, 0]"), 0, all));
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     Program program;
     program.profile.grounded = {true, true};
     program.profile.ladder_ticks = {false, false};

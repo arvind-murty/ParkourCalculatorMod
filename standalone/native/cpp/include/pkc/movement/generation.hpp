@@ -35,8 +35,7 @@ struct Forward {  // an ordinary decision's point and the moves its guide leg al
 // gate reads it.
 struct GenerationScene {
     explicit GenerationScene(Scene scene);
-    Scene scene;
-    SceneGeometry geometry;  // with its face table
+    Scene scene;  // with its face table
 };
 
 struct GenerationContext {

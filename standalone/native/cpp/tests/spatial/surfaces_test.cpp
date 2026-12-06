@@ -181,7 +181,7 @@ TEST(FaceTableTests, TheTableIsContactOptionsOverEverySolid) {
         std::vector<std::string> ids(solids.size());
         for (const Support& b : scene.blocks) ids.at(static_cast<std::size_t>(b.solid_index.value())) = b.id;
         expect_table_matches_contact_options(solids, ids);
-        const SceneGeometry geometry = scene_geometry(scene);
+        const SceneGeometry& geometry = scene_geometry(scene);
         for (const Face& f : geometry.all_faces()) EXPECT_EQ(&geometry.face(f.name), geometry.face_by_id(f.id));
     }
 }

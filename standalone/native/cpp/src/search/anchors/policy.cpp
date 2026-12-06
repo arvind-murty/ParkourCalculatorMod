@@ -438,7 +438,7 @@ std::optional<std::array<double, 2>> unit(double x, double z) {
 
 
 GuidePlan build_guides(const Scene& scene, const FaceGoal& task, const AnchorPolicy& policy) {
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     GuidePlan plan;
     std::vector<std::string>& names = plan.anchors;
     names.push_back(geometry.start_face(scene).name);
@@ -522,7 +522,7 @@ AnchorPolicy anchor_settings(const Value& value, const Scene& scene) {
         std::find(anchors.begin(), anchors.end(), goal) != anchors.end())
         fail("Initial and terminal supports are implicit endpoints");
     // Anchors are declared as blocks and searched as their top faces (SceneGeometry::block_top).
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     Array faces;
     for (const auto& a : anchors) faces.push_back(text(geometry.block_top(a).name));
     put(result, "anchors", array(std::move(faces)));

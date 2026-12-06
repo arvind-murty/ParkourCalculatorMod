@@ -46,8 +46,8 @@ public:
     Motion move(const Vector& point, const Vector& velocity, bool grounded, bool sneak) const;
 
 private:
-    // The step height and solid bounds, and the faces, shared by both constructors.
-    void check(const std::vector<Aabb>& solids);
+    // The step height and the faces, shared by both constructors.
+    void check();
     void check_bounds(const Aabb& region) const;  // the player's body over `region` lies inside the bounds
     bool occupied(const Aabb& point) const;        // a bounds-checked inside test
     // Moves `region` (a single value on `axis`) by `value` along `axis`, stopped by the nearest face it meets: then it

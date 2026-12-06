@@ -1097,7 +1097,7 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     // Each support check holds the position on its route entry's face ("<face name>@<index>"): inside one of the
     // cover's player-space rectangles.
     bool support = true;
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     for (const auto& [tick, block, kind] : scheduled.support_checks) {
         const std::array<double, 2>& at_tick = replayed.positions.at(static_cast<std::size_t>(tick));
         const std::string& id = route.blocks.at(static_cast<std::size_t>(block)).id;

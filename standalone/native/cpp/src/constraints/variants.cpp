@@ -99,9 +99,8 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                          {"profile", codec::encode(profile)},
                          {"through", integer_value(through_)},
                          {"checks", codec::encode(inputs_.checks)},
-                         {"solids", codec::encode(inputs_.solids)},
+                         {"faces", text(inputs_.geometry->table_id())},
                          {"envelope", text(interaction_context_key(inputs_.envelopes))},
-                         {"owners", codec::encode(inputs_.owners)},
                          {"settled", integer_value(inputs_.settled)},
                          {"walkOffs", codec::encode(inputs_.walk_offs)},
                          {"guidePoint", codec::encode(inputs_.guide_point)},
@@ -114,7 +113,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
             fail("Incompatible constraint-generation continuation (policy" + std::to_string(kGenerationPolicy) + "/state" +
                  std::to_string(kVariantStateVersion) + ")");
     }
-    geometry_ = std::make_shared<const SceneGeometry>(inputs_.solids, inputs_.owners);
     if (saved) {
         state_ = std::move(saved);
         return;

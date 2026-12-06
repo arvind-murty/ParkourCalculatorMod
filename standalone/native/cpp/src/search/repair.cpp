@@ -477,7 +477,6 @@ private:
     const SolveHooks& hooks_;
     const RepairOptions& o_;
     ConstraintVariants* source_;  // the root generator; null for a finalization re-solve
-    std::shared_ptr<const SceneGeometry> scene_;  // without a root generator: the scene that names hit faces
 
     double deadline_ = 0;
     std::vector<Entry> queue_;
@@ -827,9 +826,8 @@ Route RepairLoop::build_branch(const RepairBranch& b, const Yaw& warm_yaw) const
 }
 
 const SceneGeometry& RepairLoop::scene() {
-    if (source_) return source_->geometry();
-    if (!scene_) scene_ = std::make_shared<const SceneGeometry>(o_.geometry.value().solids, o_.solid_blocks.value());
-    return *scene_;
+    if (!o_.faces) fail("A repair with scene checks needs the scene's face table");
+    return *o_.faces;
 }
 
 SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
@@ -1203,8 +1201,7 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const HitPoint& record,
     inputs.route = typed_route;
     inputs.route.contact_events = inputs.profile.contact_events;
     inputs.route.ladder_events.clear();
-    inputs.solids = o_.geometry.value().solids;
-    inputs.owners = o_.solid_blocks.value();
+    inputs.geometry = o_.faces;
     inputs.envelopes = reachable_envelopes(analysed, vertical.y, std::nullopt);
     inputs.envelopes.model = analysed;
     inputs.through = ticks;

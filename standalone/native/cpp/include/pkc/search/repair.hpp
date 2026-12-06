@@ -73,7 +73,7 @@ struct RepairOptions {
     std::optional<bool> stop_on_feasible;
     bool oracle_rejection = false, climb_families = false;
     std::optional<CollisionScene> geometry;
-    std::optional<std::vector<std::string>> solid_blocks;  // each solid's block
+    std::shared_ptr<const SceneGeometry> faces;  // the scene's face table (geometry's solids, named)
     std::optional<RepairScope> repair_scope;
     std::shared_ptr<const RepairState> resume_state;                // may be null
     NumericalSolve numerical, confirm;  // may be empty: the plain numerical solve, no confirmation walk

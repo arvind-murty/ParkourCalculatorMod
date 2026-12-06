@@ -406,9 +406,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
 
 }  // namespace
 
-GenerationScene::GenerationScene(Scene scene_value)
-    : scene(std::move(scene_value)),
-      geometry(scene_geometry(scene)) {}
+GenerationScene::GenerationScene(Scene scene_value) : scene(std::move(scene_value)) {}
 
 namespace {
 
@@ -423,7 +421,7 @@ const Scene& context_scene(const GenerationContext& context) {
     return context.gate ? context.gate->scene() : own_scene(context).scene;
 }
 const SceneGeometry& context_geometry(const GenerationContext& context) {
-    return context.gate ? context.gate->geometry() : own_scene(context).geometry;
+    return context.gate ? context.gate->geometry() : scene_geometry(own_scene(context).scene);
 }
 const std::vector<Face>& context_top_faces(const GenerationContext& context) {
     return context_geometry(context).contact_faces(1, 1);

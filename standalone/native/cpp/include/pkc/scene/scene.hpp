@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -12,6 +13,8 @@
 #include "pkc/value.hpp"
 
 namespace pkc {
+
+class SceneGeometry;  // spatial/surfaces.hpp
 
 using BlockCell = std::array<std::int64_t, 3>;  // integer block coordinates
 
@@ -84,9 +87,13 @@ struct Scene {
     std::optional<std::vector<BlockCell>> climbable_cells;
     std::optional<LadderSettings> ladder_search;
     std::optional<MovementSearch> movement_search;
+    // The face table of a collision_boxes scene, built once when the scene is decoded (build_scene_geometry); copies
+    // share it. Not part of the scene's JSON.
+    std::shared_ptr<const SceneGeometry> geometry;
 };
 
-// A prepared scene's JSON, strictly: unknown keys and wrong types throw std::invalid_argument naming the path.
+// A prepared scene's JSON, strictly: unknown keys and wrong types throw std::invalid_argument naming the path. A
+// collision_boxes scene gets its face table.
 Scene scene_from_value(const Value& value);
 Value to_value(const Scene& scene);
 Value to_value(const Support& support);

@@ -164,6 +164,7 @@ std::pair<Scene, GuidePlan> transfer_ceiling_scene(double x) {
     const std::int64_t index = static_cast<std::int64_t>(solids.size());
     solids.push_back({x, 2.9, -2., x + 1, 3.9, 2.});
     s.blocks.push_back({"ceiling", index, {x, x + 1, -2., 2.}, 3.9});
+    s.geometry = build_scene_geometry(s);
     const GuidePlan g = test::guide_plan(json(R"({"anchors": ["start", "goal"], "coverPhase": "pre_or_post", "covers": {
         "start": [[-2.3, 1, -2.3, 3.3, 1, 2.3]], "goal": [[4.7, 1, -1.3, 6.3, 1, 1.3]]}})"));
     return {s, g};
@@ -208,6 +209,7 @@ TEST(TransferTimeBoundTests, NoOrdinaryProfileAndUnknownCeilingLaunchBoundsAreNo
             s.collision_scene.value().solids.at(static_cast<std::size_t>(b.solid_index.value()))[4] = 4.;
             break;
         }
+    s.geometry = build_scene_geometry(s);
     Gate raised(std::make_shared<InteractionGate>(s), cache, compiler, 1);
     const Value r = codec::encode(transfer_bound(s, g, "start", "goal", {}, raised, {}));
     EXPECT_TRUE(json_eq(json(R"([0, "no_ordinary_profile"])"), array({key(r, "ticks"), key(r, "reason")})));

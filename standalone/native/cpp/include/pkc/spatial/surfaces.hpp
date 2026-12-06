@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -103,6 +104,11 @@ public:
                                                               // face table
     // The same, with the face table named by each solid's block id.
     SceneGeometry(const std::vector<Box>& solids, std::vector<std::string> block_ids);
+    // Built once and never changed; faces point at one another, so the table moves but is never copied.
+    SceneGeometry(const SceneGeometry&) = delete;
+    SceneGeometry& operator=(const SceneGeometry&) = delete;
+    SceneGeometry(SceneGeometry&&) = default;
+    SceneGeometry& operator=(SceneGeometry&&) = default;
 
     // The face table (requires block ids): every face of a direction, and those with regions to stand or press on.
     const std::vector<Face>& faces(int axis, std::int64_t sign) const;
@@ -138,11 +144,15 @@ private:
     std::vector<NumBox> boxes_;
     std::vector<std::string> block_ids_;
     bool table_ = false;  // built with block ids (a scene of no solids has an empty table)
+    std::string table_id_;
     std::array<std::vector<Face>, 6> faces_, contact_faces_;  // by direction: 2 * axis + (sign > 0)
     std::map<std::string, std::pair<std::size_t, std::size_t>> by_name_, by_id_;  // (direction, index)
 };
 
 // The scene's geometry with its face table: collisionScene solids, each named by the block whose solidIndex it is.
-SceneGeometry scene_geometry(const Scene& scene);
+// Decoding a scene calls it once.
+std::shared_ptr<const SceneGeometry> build_scene_geometry(const Scene& scene);
+// The scene's face table (Scene::geometry); fails when the scene has none.
+const SceneGeometry& scene_geometry(const Scene& scene);
 
 }  // namespace pkc
