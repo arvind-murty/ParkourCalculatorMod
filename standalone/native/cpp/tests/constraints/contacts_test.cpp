@@ -33,7 +33,7 @@
 #include "search/application_internal.hpp"
 #include "schema.hpp"
 #include "search/repair_internal.hpp"
-#include "support/block_table.hpp"
+#include "support/generation.hpp"
 #include "support/movement.hpp"
 #include "support/random.hpp"
 #include "support/spatial.hpp"

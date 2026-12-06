@@ -17,7 +17,7 @@
 #include "pkc/spatial/regions.hpp"
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
-#include "support/block_table.hpp"
+#include "support/generation.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 
