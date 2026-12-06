@@ -290,9 +290,10 @@ struct AnchorFrontier {
 
     AnchorFrontier(std::function<NodeEvaluation(Program&, OrderedMap<NodeEntry>&)> evaluate,
                    const std::optional<Continuation>& continuation = std::nullopt, std::int64_t limit = 15,
-                   bool latched = false)
+                   bool latched = false, std::function<void(const Value& event)> record = {})
         : run(flat_scene()) {
         run.evaluate = std::move(evaluate);
+        run.record = std::move(record);
         run.caps.max_total_run_ticks = 2.;
         run.latched = latched;
         run.eligible = [this](Program& p) { return run.node_eligible(p); };
@@ -316,7 +317,7 @@ struct AnchorFrontier {
 };
 
 NodeEvaluation evaluation(NodeStatus status, const Program& p, std::vector<Program> alternatives = {}) {
-    return NodeEvaluation{status, p, std::move(alternatives), std::nullopt, true};
+    return NodeEvaluation{status, p, std::move(alternatives), std::nullopt, true, std::nullopt};
 }
 
 NodeEvaluation feasible(Program& p) { return evaluation(NodeStatus::feasible, p); }
@@ -375,6 +376,25 @@ TEST(FrontierTests, MultipleSameBlockJumpsGeneratedAndNoSolveForRunTicks) {
     // Run ticks can construct longer preparations but never dispatch by themselves.
     for (const Program& p : calls) EXPECT_GE(local_counts(p).J, 1);
     for (const Program& p : calls) EXPECT_GE(p.notes.decision_depth.value(), 1);
+}
+
+TEST(FrontierTests, ANodeSolvedRecordCarriesWhatTheSolveOptimizedAndTheKeptValue) {
+    const Objective objective{Axis::z, ObjectiveSense::minimize, 0.5, std::nullopt};
+    const double value = -2.25;
+    std::int64_t solved = 0;
+    AnchorFrontier source(
+        [&](Program& p, OrderedMap<NodeEntry>&) {
+            return NodeEvaluation{NodeStatus::feasible, p, {}, std::nullopt, true, NodeSolveObjective{objective, value}};
+        },
+        std::nullopt, 15, false,
+        [&](const Value& event) {
+            if (as_text(key(event, "fate")) != "node_solved") return;
+            ++solved;
+            EXPECT_TRUE(json_eq(codec::encode(objective), key(event, "solvedObjective")));
+            EXPECT_EQ(value, number(key(event, "objective")));
+        });
+    source.list();
+    EXPECT_GT(solved, 0);
 }
 
 TEST(FrontierTests, EveryPrunedChildNamesTheNodeWhoseExpansionGeneratedIt) {
@@ -668,7 +688,7 @@ SideRun side_frontier(const SideOptions& o) {
             return s == "oracle_rejected" ? NodeStatus::oracle_rejected : NodeStatus::exhausted;
         };
         if (status != "slack" && status != "tight")
-            return NodeEvaluation{node_of(status), program, {}, std::nullopt, false};
+            return NodeEvaluation{node_of(status), program, {}, std::nullopt, false, std::nullopt};
         std::vector<Program> held;
         if (o.alternative && forward) {
             const std::string node = **p.notes.decision_node;
@@ -679,7 +699,7 @@ SideRun side_frontier(const SideOptions& o) {
             h.notes.needs_node_solve = true;
             held.push_back(std::move(h));
         }
-        NodeEvaluation result{NodeStatus::feasible, program, std::move(held), std::nullopt, false};
+        NodeEvaluation result{NodeStatus::feasible, program, std::move(held), std::nullopt, false, std::nullopt};
         if (forward) result.side_outcome = side_of(status);
         return result;
     };

@@ -9,7 +9,9 @@
 
 #include "pkc/program.hpp"
 #include "pkc/reachability/viability.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/screen.hpp"
+#include "pkc/search/comparison.hpp"
 #include "pkc/search/exclusions.hpp"
 #include "pkc/search/goals.hpp"
 #include "pkc/search/ordered_route.hpp"
@@ -71,6 +73,7 @@ struct CandidateEvent {
     std::optional<ScreenProof> proof, unused_extension_proof;
     std::optional<std::string> reserve, full_move_key;
     std::optional<std::optional<SameFaceFit>> fit;
+    std::optional<ComparisonLabel> label;  // the checked program's priority label (DfsSearch::priority)
 };
 
 struct FrameParent {  // a frame's or discovery's parent
@@ -119,6 +122,7 @@ struct FateEvent : TransitionDetails {
     // Absent: no query field; present null: the node table has no query, emitted as {}.
     std::optional<std::optional<NodeFeasibility>> query;
     std::optional<std::vector<RecordedAlternative>> alternatives;
+    std::optional<Objective> solved_objective;  // what a node solve optimized; `objective` is the kept witness's value
 };
 
 using SearchEvent = std::variant<CandidateEvent, FateEvent>;

@@ -99,7 +99,9 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     // A forward side variant reports whether its keep-outside row is tight (sideOutcome); an unsolved one is.
     const std::optional<SideVariant> side_variant = program.notes.side_variant;  // a copy: `program` is edited below
     const bool forward = side_variant && side_variant->forward;
-    auto unchanged = [&](NodeStatus status) { return NodeEvaluation{status, program, {}, std::nullopt, true}; };
+    auto unchanged = [&](NodeStatus status) {
+        return NodeEvaluation{status, program, {}, std::nullopt, true, std::nullopt};
+    };
     if (!solve_due(program.notes, options.solve_interval)) {
         NodeEvaluation untested = unchanged(NodeStatus::untested);
         if (forward) untested.side_outcome = SideOutcome::tight;
@@ -109,7 +111,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         if (saved->status == NodeStatus::oracle_rejected) return unchanged(NodeStatus::oracle_rejected);
         if (saved->status == NodeStatus::feasible) {  // the saved program carries physical rows and a free-yaw seed
             NodeEvaluation out{NodeStatus::feasible, saved->program.value(),
-                               saved->alternatives.value_or(std::vector<Program>{}), std::nullopt, false};
+                               saved->alternatives.value_or(std::vector<Program>{}), std::nullopt, false,
+                               std::nullopt};
             if (forward) out.side_outcome = saved->side_outcome.value();
             return out;
         }
@@ -131,6 +134,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             hooks.progress(repair);
         };
     SolveResult result;
+    std::optional<Objective> solved_objective;
     if (hooks.solve_override && prepared) {
         result = hooks.solve_override(program);
     } else if (NodeSolve solve = hooks.begin_solve(); !prepared) {
@@ -147,6 +151,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             route.guide_objective = solve.objective;
         }
         if (solve.guide_point) route.guide_point = solve.guide_point;
+        solved_objective = route.guide_objective.value_or(route.objective);
         EvaluateHooks evaluate = solve.hooks;
         evaluate.on_progress = on_progress;
         EvaluateOptions eo;
@@ -284,7 +289,12 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     if (status == NodeStatus::feasible && record_repair)
         record.repair_state = record_repair;
     hooks.store(identity, record, NodeResult{parent, depth, std::nullopt, query}, recovery);
-    return NodeEvaluation{status, std::move(program), std::move(alternatives), side_outcome, input_program};
+    std::optional<NodeSolveObjective> solved;
+    if (solved_objective)
+        solved = NodeSolveObjective{*solved_objective, status == NodeStatus::feasible
+                                                           ? std::optional<double>{best->candidate.objective}
+                                                           : std::nullopt};
+    return NodeEvaluation{status, std::move(program), std::move(alternatives), side_outcome, input_program, solved};
 }
 
 }  // namespace pkc

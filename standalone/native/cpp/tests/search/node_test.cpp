@@ -26,6 +26,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/frontier.hpp"
 #include "search/application_internal.hpp"
+#include "search/comparison_records.hpp"
 #include "search/exclusion_records.hpp"
 #include "search/result_records.hpp"
 #include "support/search.hpp"
@@ -154,7 +155,7 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     FrontierRun run(scene);
     if (o.screen) run.screen = [&o](Program& p) { return o.screen(p); };
     run.evaluate = [](Program& p, OrderedMap<NodeEntry>&) {
-        return NodeEvaluation{NodeStatus::feasible, p, {}, std::nullopt, true};
+        return NodeEvaluation{NodeStatus::feasible, p, {}, std::nullopt, true, std::nullopt};
     };
     run.policy_context = DecisionPolicy{};
     run.seconds = 20;
@@ -439,6 +440,24 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
     EXPECT_GT(fates["queued"], 0);
     EXPECT_GT(sources["minimum_runs"], 0);
     EXPECT_EQ(0, fates["accepted"]);  // an accepted move's fate is settled where it is queued
+    // A queued program's label is its queue priority's (the frame's span starts at tick 0).
+    std::map<std::string, Value> labels;
+    for (const Value& event : events)
+        if (as_text(key(event, "event")) == "candidate" && !is_null(key(event, "candidate")))
+            labels[as_text(key(event, "candidate"))] = key(event, "label");
+    EXPECT_FALSE(on.state.pending.empty());
+    for (const Program& p : on.state.pending) {
+        const std::string id = candidate_key(p);
+        const ComparisonLabel l = comparison_label(p, 0, std::nullopt, id,
+                                                   p.notes.priority_turnaround.value_or(false)
+                                                       ? ComparisonMode::turnaround : ComparisonMode::ordinary);
+        const Value expected = object({{"T", codec::encode(l.T)}, {"start", codec::encode(l.start)},
+                                       {"J", codec::encode(l.J)}, {"R", codec::encode(l.R)},
+                                       {"A", codec::encode(l.A)}, {"tickCost", codec::encode(l.tick_cost)},
+                                       {"mode", codec::encode(l.mode)}});
+        ASSERT_EQ(1u, labels.count(id)) << id;
+        EXPECT_TRUE(json_eq(expected, labels[id])) << id;
+    }
 }
 
 TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {

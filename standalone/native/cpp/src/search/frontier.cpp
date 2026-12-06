@@ -554,6 +554,10 @@ std::optional<Program> Frontier::run() {
                         const std::optional<std::string> solved = node_id(program);
                         const NodeEntry* stored = solved && !solved->empty() ? s.nodes->find(*solved) : nullptr;
                         if (stored && stored->query) *event.query = *stored->query;
+                        if (result.solved) {
+                            event.solved_objective = result.solved->objective;
+                            event.objective = result.solved->value;
+                        }
                         record(taken, SearchEventKind::node_solved, std::move(event));
                     }
                     if (status == NodeStatus::suspended || status == NodeStatus::error) {

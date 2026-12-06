@@ -24,12 +24,19 @@ enum class SideOutcome { failed, slack, tight };
 
 // A decision check's outcome (search/dfs.hpp): the program the search continues from and the branch choices that wait
 // behind it.
+// For the search records: what a node solve optimized, and the kept witness's value when it found one.
+struct NodeSolveObjective {
+    Objective objective;
+    std::optional<double> value;
+};
+
 struct NodeEvaluation {
     NodeStatus status = NodeStatus::untested;
     Program program;
     std::vector<Program> alternatives;
     std::optional<SideOutcome> side_outcome;  // a forward side variant's: tight or slack
     bool input_program = true;                // `program` is the checked program, with every assign applied
+    std::optional<NodeSolveObjective> solved;  // absent when this call solved nothing (a saved node)
 };
 
 using SideForward = std::tuple<std::optional<std::string>, AxisSide>;  // [decision node, side]

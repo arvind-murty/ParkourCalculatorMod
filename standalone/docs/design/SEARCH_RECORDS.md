@@ -46,6 +46,7 @@ final fate is its last event.
 | `source`, `rule` | `expansion` with `{type, ordinal}`, or `minimum_runs` with `{role, level[, entry]}`: `role` `base` (a run-tick base), `move` (an entry's move, `entry` its key) or `scan` (a scanned landing); `level` counts the run-tick bases below it. |
 | `movement` | `{type, cases, ticks, runTicks, jump, support, target, side}` of the appended choice. |
 | `moveKey` | `move_key(parent, program)` (`program.hpp`): the text the learned search's dataset matches moves by. `fullMoveKey` is the whole choice's key when the checked program is its projection onto a goal landing. |
+| `label` | The checked program's queue-priority counts (`comparison_label` from the frame's span start, as `DfsSearch::priority`): `{T, start, J, R, A, tickCost, mode}`, `T` the program's ticks and `J`/`R`/`A` its jump, run and air ticks from `start`. Absent without a program. |
 | `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved (the projected arrival may differ from the candidate), `unusedExtensionProof` the full choice's screen proof when only its projection passed, `fit` a held same-face hop's fit. |
 
 Fates at generation: `invalid` (`proof.reason` `no_program` or `entry_impossible`), `duplicate` (already queued),
@@ -61,7 +62,7 @@ The frontier's events carry the program's `node`:
 | `emitted` | A complete program leaves the frontier for scoring. |
 | `policy_rejected_at_take` | The program filter refused it when taken from the queue (`proof`). |
 | `limit_drop` | Taken at the input or interaction limit (`limit`). |
-| `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` the held branch programs `{candidate, node}`. |
+| `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` the held branch programs `{candidate, node}`; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
 | `expanded` | Its children are being generated. |
 | `released` | A held alternative went back into the queue. |
 | `side_settled` | A held side variant was queued or held behind slack forwards (`outcome`). |
@@ -76,6 +77,19 @@ DFS record id is a score key: those events name the program's candidate id and k
 Filter refusals carry the filter's actual proof (time bound, `global_single_jump_latch`, `frame_best_reached`,
 `higher_ticks_without_structural_advantage`, `accepted_program`, `initial_jump_inputs`, `stage_policy`), where the
 saved exclusion only says `search_policy`.
+
+## Quantities for research
+
+What the search already keeps in the report is not repeated in the records; join on the ids:
+
+| Quantity | Where |
+| --- | --- |
+| A solved node's decision point, velocity, point tick and source (the kept witness's last tick) | report `result.searchState.dfs.frames[]` by `id` (`frame`), then `generation.continuation.nodes[node].program`: `decisionPoint`, `decisionVelocity`, `decisionPointTick`, `decisionPointSource`; `node` from `node_solved` |
+| A node solve's objective and kept value | `node_solved` `solvedObjective` and `objective` |
+| A candidate's comparison counts | `candidate` `label` |
+| A frame's anchor span | report `result.searchState.dfs.frames[]` by `id` (`frame`): `semanticCursor` `{anchorIndex, groupEnd, spanStart}` |
+| The guide plan | report `result.anchorSearch.guidePlan` (one per solve; its `id` is the plan's digest) |
+| A scored arrival's objective value | report frame `records[]` by `id` (the event's `record`, else `candidate`): `witness.candidate.objective` |
 
 ## Physics and policy fates
 

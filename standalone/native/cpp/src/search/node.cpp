@@ -502,6 +502,9 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
         event.node = node(*program);
         event.movement.target = program->terminal_support;
         event.move_key = move_key(parent, *program);
+        const bool turnaround = program->notes.priority_turnaround.value_or(false);
+        event.label = comparison_label(*program, search.frame.span_start, std::nullopt, *event.candidate,
+                                       turnaround ? ComparisonMode::turnaround : ComparisonMode::ordinary);
     }
     event.fate = fate;
     event.proof = checked.proof;
