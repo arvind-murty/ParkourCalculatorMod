@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -17,9 +18,15 @@ FALLBACK_GAP = 0.3
 REPORT_TOOL = STANDALONE_ROOT / 'build/native/cpp/pkc_report'
 
 
+MODES, COMPARISONS = ('DXZ', 'DZX', 'F', 'X', 'Y', 'Z'), ('EQ', 'GE', 'LE')  # the solver's enum order
+
+
 def branch_key(rows):
-    """The key the solver files a repair branch's choices under (native/cpp/include/pkc/search/repair.hpp)."""
-    return json.dumps(sorted({(r['t1'], r['mode'], r['cmp'], r['rhs']) for r in rows}), sort_keys=True)
+    """The key the solver files a repair branch's choices under (search/repair.cpp branch_key): the digest of its
+    distinct (t1, mode, cmp, rhs) in the solver's order."""
+    rows = sorted({(r['t1'], MODES.index(r['mode']), COMPARISONS.index(r['cmp']), r['rhs']) for r in rows})
+    text = json.dumps([[t1, MODES[mode], COMPARISONS[cmp], rhs] for t1, mode, cmp, rhs in rows], sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def read_report(path, tool=REPORT_TOOL):
@@ -103,9 +110,11 @@ def item_label(item):
     return (name.split(':')[1] if name.startswith('event:') else name or 'route guard'), [min(ticks),max(ticks)] if ticks else None
 
 
-def family_sides(choices, family, regions=()):
-    first = family['points'][family['order'][0]]['keys'][0]
-    chosen = {tuple(r) for r in json.loads(first)}
+def family_sides(choices, rows_by_key, family, regions=()):
+    """A family's sides: its first point's obstacle choices and the contact rectangles its rows pick. `rows_by_key` maps
+    a branch key to the branch's rows (its completed branches)."""
+    first = family['points'][0]['keys'][0]
+    chosen = {(r['t1'],r['mode'],r['cmp'],r['rhs']) for r in rows_by_key.get(first,[])}
     rectangles = [f'{item["face"].upper()}: '+region_text(option) for item in regions for option in item['rows']
                   if all((r['t1'],r['mode'],r['cmp'],r['rhs']) in chosen for r in option)]
     return '; '.join([f'{p["owner"].upper()}: '+' then '.join(side(f) for f in p['faces'])
@@ -143,15 +152,16 @@ def repair_trace(repair, final=False):
                                        optionRows=e['optionRows'],passage=e['passage'])
                                   if 'item' in e else {}))
                           for e in generation.get('screenExclusions',[])],
-        alternatives=[dict(branch=c['branch'],rows=json.loads(c['branch']),status=c['status'],validation=c.get('validationStatus'),
+        alternatives=[dict(branch=c['branch'],rows=c['rows'],status=c['status'],validation=c.get('validationStatus'),
                            oracleRejected=c.get('oracleRejected',False),proven=c.get('proven',False),
                            certificates=[e['reason'] for e in c.get('certificates',[])],
                            solves=[dict(problemHash=h,**attempts.get(h,{})) for h in c.get('problemHashes',[])])
                       for c in repair.get('completed',[])],
-        families=[dict(sides=family_sides(repair.get('interactionChoices',{}),f,
+        families=[dict(sides=family_sides(repair.get('interactionChoices',{}),
+                                          {c['branch']:c['rows'] for c in repair.get('completed',[])},f,
                                           [i for i in items if i.get('role') == 'contact_region']),
-                       points=[dict({k:f['points'][n][k] for k in ('switches','status','rank','objective','keys')},
-                                    held=len(f['points'][n]['held'])) for n in f['order']])
+                       points=[dict({k:p[k] for k in ('switches','status','rank','objective','keys')},
+                                    held=len(p['held'])) for p in f['points']])
                   for f in (repair.get('families') or {}).values()],
         kept=branch_key(repair['incumbent']['rows'])
              if repair.get('incumbent') else None,
@@ -225,7 +235,7 @@ def route_trace(state, scene=None):
                 owners[record['candidateKey']] = record
                 for c in repair['completed']:
                     for h in c.get('problemHashes',[]):
-                        accepted[h] = json.loads(c['branch'])
+                        accepted[h] = c['rows']
         parent = records.get((frame.get('parent') or {}).get('candidate'))
         walls = (parent.get('witness') or {}).get('plan',{}).get('walls',[]) if parent else []
         retained = [{k:v for k,v in w.items() if k in ('mode','t1','t2','op','cmp','rhs','name')} for w in walls

@@ -428,6 +428,7 @@ void describe(R& n, V& v, RepairNode*) {
 template <class R, class V>
 void describe(R& c, V& v, CompletedBranch*) {
     v.req("branch", c.branch);
+    v.req("rows", c.rows);
     v.req("status", c.status);
     v.req("validationStatus", c.validation_status);
     v.req("problemHashes", c.problem_hashes);

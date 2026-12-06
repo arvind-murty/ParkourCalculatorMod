@@ -1516,7 +1516,7 @@ SolveResult RepairLoop::run() {
         const std::vector<RouteAttempt> tried = result.attempts.value_or(std::vector<RouteAttempt>{});
         inner_attempts_.insert(inner_attempts_.end(), tried.begin(), tried.end());
         const bool has_best = result.best.has_value();
-        CompletedBranch completion{key, result.status,
+        CompletedBranch completion{key, rows, result.status,
                                    has_best ? BranchValidation::not_run : BranchValidation::no_candidate,
                                    {}, {}, {}, {}};
         for (const RouteAttempt& a : tried)

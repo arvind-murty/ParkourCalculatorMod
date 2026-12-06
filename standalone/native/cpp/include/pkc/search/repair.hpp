@@ -225,7 +225,8 @@ struct RepairNode {
 enum class BranchValidation { accepted, no_candidate, not_run, rejected };
 
 struct CompletedBranch {
-    std::string branch;
+    std::string branch;               // branch_key(rows)
+    std::vector<ConstraintRow> rows;  // the rows the branch adds, for reports (the key is only their digest)
     NumericalStatus status = NumericalStatus::unknown;
     // Its candidate's audit: no candidate, not run yet, accepted, or rejected (by the rejection's reason when there is
     // one).
