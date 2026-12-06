@@ -524,7 +524,8 @@ private:
             if (k == name) return f.get();
         return nullptr;
     }
-    ObjectiveSense sense() const { return route_.objective.sense; }
+    // The optimized objective's: a guided route's `objective` is a maximizing placeholder.
+    ObjectiveSense sense() const { return route_.guide_objective.value_or(route_.objective).sense; }
     static void metrics_add(std::vector<std::pair<std::string, std::int64_t>>& into, const std::string& k,
                             std::int64_t v) {
         auto found = std::find_if(into.begin(), into.end(), [&](const auto& e) { return e.first == k; });

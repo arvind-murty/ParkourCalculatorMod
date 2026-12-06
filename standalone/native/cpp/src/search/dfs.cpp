@@ -248,7 +248,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         // Other branch choices and close switch timings wait, best first, until this branch dies.
         record_repair = result.repair_state;
         std::vector<std::string> known{candidate_key(updated)};
-        const ObjectiveSense sense = best->route.value().objective.sense;
+        const Route& solved = best->route.value();
+        const ObjectiveSense sense = solved.guide_objective.value_or(solved.objective).sense;
         for (const AcceptedVariant& variant :
              node_alternatives(repair.accepted_variants, repair.incumbent, sense)) {
             Program held = branch_program(variant.best);

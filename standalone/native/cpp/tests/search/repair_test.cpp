@@ -178,6 +178,7 @@ struct Sourced {
                              double seconds)>
         check_scene;  // the patched check_geometry's answer
     std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
+    Value request_route = route();
 };
 
 // The patched find_route, told whether it is the confirmation walk's call.
@@ -215,7 +216,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
         return test::solve_result(find(request, confirmation));
     };
     r.vertical_check = [vertical = o.vertical](const Route&, const Profile&, const Plan&) { return vertical; };
-    return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, hooks, r, variants));
+    return to_value(solve_contact_branches(test::repair_route(o.request_route), {}, {}, hooks, r, variants));
 }
 
 // A climbing repair on option_source(n): value(i) answers twin variant i
@@ -226,9 +227,11 @@ struct Climb {
 };
 
 Climb climb(const Twin& twin, ConstraintVariants* source, const std::function<std::optional<double>(std::size_t)>& value,
-            std::int64_t solves, bool climb_families = true, const Value& resume_state = kNull) {
+            std::int64_t solves, bool climb_families = true, const Value& resume_state = kNull,
+            const Value& request_route = route()) {
     Climb out;
     Sourced o;
+    o.request_route = request_route;
     o.work = std::make_shared<SearchWork>(solves);
     o.seconds = 30;  // bounds generation of the larger sources, not the contract
     o.climb_families = climb_families;
@@ -1102,6 +1105,30 @@ TEST(RepairResumeTests, SwitchTickFamilyClimbsFromItsFirstPointToThePeak) {
     EXPECT_EQ(0., objective_of(c.result));
     EXPECT_TRUE(json_eq(integer_value(static_cast<std::int64_t>(family.size() - expected.size())),
                       key(key(c.result, "avoidanceMetrics"), "heldUnsolved")));
+}
+
+// A node or arrival solve's route keeps a maximizing placeholder in `objective` and optimizes `guideObjective`
+// (search/dfs.cpp evaluate_node, search/dfs_search.cpp): a minimized guide objective climbs to the valley.
+TEST(RepairResumeTests, AMinimizedGuideObjectiveClimbsToTheValleyDespiteAMaximizingPlaceholder) {
+    const Twin twin(test::option_source(kClimbTicks));
+    const std::vector<std::size_t> family = twin.points(single_switch_family(twin));
+    ASSERT_GE(family.size(), 5u);
+    const std::int64_t t0 = switch_tick(twin, family.front());
+    const auto peak = peak_at_first(twin, family);
+    Route guided = test::repair_route(route());
+    guided.guide_objective = Objective{Axis::z, ObjectiveSense::minimize, std::nullopt, std::nullopt};
+    const std::unique_ptr<ConstraintVariants> source = test::option_source(kClimbTicks);
+    const Climb c = climb(
+        twin, source.get(),
+        [&peak](std::size_t i) -> std::optional<double> {
+            const std::optional<double> v = peak(i);
+            return v ? std::optional<double>{-*v} : std::nullopt;
+        },
+        kClimbSolves, true, kNull, to_value(guided));
+    std::vector<std::size_t> expected{family.front()};
+    for (std::size_t i : around(twin, family, t0)) expected.push_back(i);
+    EXPECT_EQ(expected, only(c.requests, family));
+    EXPECT_EQ(0., objective_of(c.result));
 }
 
 // F's first point is unknown and the others peak at its second point t1; requests are restricted to F and so are the
