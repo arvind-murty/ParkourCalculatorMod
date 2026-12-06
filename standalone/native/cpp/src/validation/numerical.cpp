@@ -37,6 +37,29 @@ namespace {
 
 std::int64_t cap_branch(double value) { return value < -kCap ? -1 : value > kCap ? 1 : 0; }  // the clamp branch: -1, 0 or 1
 
+// The wall's left side minus its rhs at the replayed positions and facings (wrapped for a facing wall).
+double wall_residual(const ConstraintRow& wall, const std::vector<Pair>& positions, const std::vector<double>& yaw) {
+    const ConstraintMode mode = wall.mode;
+    const std::int64_t t1 = *wall.t1;
+    const std::optional<std::int64_t>& t2 = wall.t2;
+    auto sign = [&] { return static_cast<double>(wall.op == RowOperation::plus ? 1 : -1); };
+    double lhs{};
+    if (mode == ConstraintMode::x || mode == ConstraintMode::z) {
+        const int axis = mode == ConstraintMode::x ? 0 : 1;
+        lhs = positions[t1][axis];
+        if (t2) lhs = lhs + sign() * positions[*t2][axis];
+    } else if (mode == ConstraintMode::facing) {
+        lhs = yaw[t1];
+        if (t2) lhs = lhs + sign() * yaw[*t2];
+    } else {
+        const Pair &a = positions[t1], &b = positions[t2.value()];
+        const double dx = std::fabs(a[0] - b[0]), dz = std::fabs(a[1] - b[1]);
+        lhs = mode == ConstraintMode::dxz ? dx - dz : dz - dx;
+    }
+    const double residual = lhs - wall.rhs;
+    return mode == ConstraintMode::facing ? wrap(residual) : residual;
+}
+
 // Single recurrence, contact, wall and vertical check; controls[t] is tick t's acceleration.
 Candidate replay(const Problem& problem, const std::vector<double>& yaw, const std::vector<Pair>& controls) {
     const std::int64_t n = problem.ticks;
@@ -155,23 +178,7 @@ Candidate replay(const Problem& problem, const std::vector<double>& yaw, const s
     for (const ConstraintRow& wall : problem.walls) {
         const ConstraintMode mode = wall.mode;
         const std::int64_t t1 = *wall.t1;
-        const std::optional<std::int64_t>& t2 = wall.t2;
-        auto sign = [&] { return static_cast<double>(wall.op == RowOperation::plus ? 1 : -1); };
-        double lhs{};
-        if (mode == ConstraintMode::x || mode == ConstraintMode::z) {
-            const int axis = mode == ConstraintMode::x ? 0 : 1;
-            lhs = positions[t1][axis];
-            if (t2) lhs = lhs + sign() * positions[*t2][axis];
-        } else if (mode == ConstraintMode::facing) {
-            lhs = yaw[t1];
-            if (t2) lhs = lhs + sign() * yaw[*t2];
-        } else {
-            const Pair &a = positions[t1], &b = positions[t2.value()];
-            const double dx = std::fabs(a[0] - b[0]), dz = std::fabs(a[1] - b[1]);
-            lhs = mode == ConstraintMode::dxz ? dx - dz : dz - dx;
-        }
-        double residual = lhs - wall.rhs;
-        if (mode == ConstraintMode::facing) residual = wrap(residual);
+        const double residual = wall_residual(wall, positions, yaw);
         finite(residual, "constraint residual");
         const Comparison cmp = wall.cmp;
         const double violation = cmp == Comparison::equal ? std::fabs(residual)
@@ -291,6 +298,18 @@ std::vector<std::array<double, 2>> raw_movement(const Problem& problem, const Ca
         raw.push_back(row);
     }
     return raw;
+}
+
+std::vector<double> wall_slacks(const Problem& problem, const std::vector<Pair>& positions,
+                                const std::vector<double>& yaw) {
+    std::vector<double> out;
+    for (const ConstraintRow& wall : problem.walls) {
+        const double residual = wall_residual(wall, positions, yaw);
+        out.push_back(wall.cmp == Comparison::equal               ? -std::fabs(residual)
+                      : wall.cmp == Comparison::greater_equal ? residual
+                                                              : -residual);
+    }
+    return out;
 }
 
 Value to_value(const Candidate& candidate) { return codec::encode(candidate); }

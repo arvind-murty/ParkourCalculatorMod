@@ -1069,26 +1069,40 @@ bool same_points(const std::vector<std::array<double, 2>>& a, const std::vector<
     });
 }
 
-// The best candidate's witness replayed on the scene.
-WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler& compiler) {
-    const SolveHooks hooks = compiler.hooks();
-    const Route& route = best.route.value();
+// The numerical problem the witness was solved on, rebuilt from its route and profile, with its vertical check.
+std::pair<WitnessProblem, VerticalCheck> rebuild_witness_problem(const Scene& scene, const RouteBest& best,
+                                                                 Compiler& compiler, double seconds) {
+    WitnessProblem out{best.route.value(), std::nullopt, std::nullopt};
+    const Route& route = out.route;
     if (!same_initial(route.initial, scene.initial))
         throw std::invalid_argument("Replay changed the original initial state");
     Plan scheduled = schedule(route);
-    const VerticalCheck check = validate_vertical_schedule(route, best.profile.value().profile, scheduled);
-    WitnessReplay out;
-    if (!check.feasible) {
-        out.reason = WitnessReplayReason::vertical_replay;
-        return out;
-    }
+    VerticalCheck check = validate_vertical_schedule(route, best.profile.value().profile, scheduled);
+    if (!check.feasible) return {std::move(out), std::move(check)};
     scheduled.vertical = check.vertical;
-    // A work-only run replays without the compile and scene-check budgets, as it solves without them.
-    const double seconds = work_only() ? INFINITY : 5;
-    const Candidate& witness = best.candidate;
     Problem problem =
         plan_problem(route, scheduled, compiler.compile(coefficient_request(route, scheduled), seconds), scene.initial);
     problem.vertical = check.vertical;
+    out.plan = std::move(scheduled);
+    out.problem = std::move(problem);
+    return {std::move(out), std::move(check)};
+}
+
+// The best candidate's witness replayed on the scene.
+WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler& compiler) {
+    const SolveHooks hooks = compiler.hooks();
+    // A work-only run replays without the compile and scene-check budgets, as it solves without them.
+    const double seconds = work_only() ? INFINITY : 5;
+    auto [rebuilt, check] = rebuild_witness_problem(scene, best, compiler, seconds);
+    WitnessReplay out;
+    if (!rebuilt.problem) {
+        out.reason = WitnessReplayReason::vertical_replay;
+        return out;
+    }
+    const Route& route = rebuilt.route;
+    const Plan& scheduled = *rebuilt.plan;
+    const Candidate& witness = best.candidate;
+    Problem& problem = *rebuilt.problem;
     problem.yaw = witness.yaw;
     // A relaxed search witness replays its own acceleration vectors.
     Candidate replayed = witness.model == CandidateModel::relaxed_disk
@@ -1131,6 +1145,49 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
 WitnessReplay replay_witness(const Scene& scene, const RouteBest& best) {
     Compiler compiler(false);
     return replay_witness(scene, best, compiler);
+}
+
+WitnessProblem witness_problem(const Scene& scene, const RouteBest& best) {
+    Compiler compiler(false);
+    return rebuild_witness_problem(scene, best, compiler, INFINITY).first;
+}
+
+ProgramSolve solve_program(const Scene& scene, const Program& program, const SolveCaseOptions& options, double seconds,
+                           const std::optional<Objective>& objective) {
+    Run run{options};
+    run.core = std::make_shared<InteractionGate>(scene);
+    Gate gate(run.core, run.gate_cache, run.counted, 1);
+    const auto work = std::make_shared<SearchWork>();
+    ProgramSolve out;
+    NodeHooks h;
+    h.prepare = [&gate, &scene](const Program& p) { return gate.prepare(p, scene, false); };
+    h.begin = [] {};
+    h.begin_solve = [&run, &gate, &work, seconds, &objective] {
+        NodeSolve solve = solve_services(run, gate, work, NumericalBackend::relaxed_pipeline, seconds);
+        solve.objective = objective;
+        // A node query's candidate check accepts once the prior anchors are audited; this check has no anchors.
+        FilterVerdict verdict;
+        verdict.accepted = true;
+        verdict.required_events_satisfied = true;
+        verdict.task_satisfied = false;
+        verdict.validation = EventValidation::exact_node_prior_anchors_only;
+        verdict.alternatives.emplace();
+        solve.hooks.candidate = [verdict](const Plan&, const Candidate&, const VerticalCheck&, const SolveScope&) {
+            return verdict;
+        };
+        return solve;
+    };
+    h.assign = [&out](const NodeHooks::Repair& repair) { out.repair_state = repair; };
+    h.settle = h.assign;
+    h.observe = [](const std::string&, NodeStatus, double, const std::optional<WorkSummary>&) {};
+    h.replay = [](const std::vector<std::array<double, 2>>&, const std::string&) {};
+    h.store = [](const std::string&, const NodeEntry&, const NodeResult&, const std::optional<Recovery>&) {};
+    NodeOptions o;
+    o.guide_plan.id = "probe";
+    o.numerical = NumericalBackend::relaxed_pipeline;
+    o.frame = 0;
+    out.evaluation = evaluate_node(scene, program, h, o);
+    return out;
 }
 
 Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {

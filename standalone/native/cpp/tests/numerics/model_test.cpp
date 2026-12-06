@@ -132,6 +132,40 @@ TEST(ModelTests, CustomMotionObjectiveUsesDisplacement) {
     EXPECT_TRUE(almost_equal(number(key(result, "objective")), 0.05));
 }
 
+// wall_slacks reads each wall at validate's replay with validate's own residual: a wall whose rhs is its left side
+// there has zero slack in every mode, and a wall the replay satisfies (violates) by d has slack d (-d).
+TEST(ModelTests, WallSlacksAreTheReplayedResidualsWithTheirComparisonSign) {
+    const Problem request = prepare_problem(object(problem()));
+    const Candidate checked = validate(request, {10., -20.});
+    const auto& p = checked.positions;
+    const auto row = [](ConstraintMode mode, Comparison cmp, std::int64_t t1, std::optional<std::int64_t> t2,
+                        double rhs) {
+        ConstraintRow r;
+        r.mode = mode;
+        r.cmp = cmp;
+        r.t1 = t1;
+        r.t2 = t2;
+        r.op = RowOperation::plus;
+        r.rhs = rhs;
+        return r;
+    };
+    const double dxz = std::fabs(p[1][0] - p[2][0]) - std::fabs(p[1][1] - p[2][1]);
+    Problem walled = request;
+    walled.walls = {row(ConstraintMode::x, Comparison::greater_equal, 1, {}, p[1][0]),
+                    row(ConstraintMode::z, Comparison::less_equal, 2, {}, p[2][1]),
+                    row(ConstraintMode::facing, Comparison::equal, 1, {}, checked.yaw[1]),
+                    row(ConstraintMode::dxz, Comparison::greater_equal, 1, 2, dxz),
+                    row(ConstraintMode::x, Comparison::greater_equal, 2, {}, p[2][0] - 0.5),
+                    row(ConstraintMode::x, Comparison::less_equal, 2, {}, p[2][0] - 0.5),
+                    row(ConstraintMode::z, Comparison::equal, 2, {}, p[2][1] + 0.25)};
+    const std::vector<double> slacks = wall_slacks(walled, p, checked.yaw);
+    ASSERT_EQ(walled.walls.size(), slacks.size());
+    for (std::size_t i = 0; i < 4; ++i) EXPECT_EQ(0., slacks[i]) << i;
+    EXPECT_TRUE(almost_equal(slacks[4], 0.5));
+    EXPECT_TRUE(almost_equal(slacks[5], -0.5));
+    EXPECT_TRUE(almost_equal(slacks[6], -0.25));
+}
+
 TEST(ModelTests, CoastObjectiveProjectsPositionPlusCoastedVelocity) {
     Object request = problem();
     const Value coast = updated(at(request, "objective"), {{"customYaw", integer_value(-90)},
