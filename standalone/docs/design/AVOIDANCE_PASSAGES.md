@@ -1,22 +1,31 @@
 # Geometry-driven avoidance passages
 
 The avoidance generator assigns meaningful collision-phase covers within selected
-landing segments. Anchor search generates them conflict-driven (below); collision
-repair uses the same implementation over every obstacle.
+landing segments, one hit face at a time: every solve repairs the faces its branches
+hit in a repair tree (below), with the same implementation for every caller.
 See [measurements and validation](../../research/geometry-passages/README.md) and the
 [discussion with concrete B6 examples](../../research/early-passage-screen/B6_QUESTIONS_AND_ANSWERS.md).
 
 ## Contract
 
-- One encounter per obstacle cluster (touching solids) per landing segment; its sides are the maximal free rectangles
-  around the cluster's members active at the player's height. Free pieces narrower than 0.012 are dropped.
-- A segment's obstacles come only from its launch block's block table; one flight cannot touch other solids.
-- In anchor search an obstacle gets passages only once a solve hits it; obstacles no solve touches are ignored.
-- One builder serves generation and collision repair; later domains are conditioned on actual earlier rows.
+- One encounter per hit face per landing segment, built from the face alone (its plane and cover; never its
+  blocks). At each move its sides are built around the part of the face at the player's height that the player can
+  reach then: the face's own side, past each end of that part and in each gap between its pieces (for a top or
+  underside, the free rectangles around it). Gaps narrower than 0.012 are dropped.
+- A side's rows are named `avoidance:<face>`, the hit face they avoid, so a reader takes the obstacle from the row.
+  The name is not part of a row's identity: rows with the same bound are one row.
+- A face gets passages only once a solve hits it (a hit is keyed `[stretch, face]`); faces no solve touches are
+  ignored. The hit makes the branch a hit point, which the solve may expand into a repair node avoiding that face
+  on top of the branch's rows.
+- Each encounter's options are staying back (the face's own side on every move where the face is at the player's
+  height) or going past it at one corner (one position in front of the face and past one of its ends; nothing before
+  or after) or over or under it; the anchor guide point decides which half is favoured, and the other half's points
+  are reserved.
+- One builder serves every solve; later domains are conditioned on actual earlier rows.
 - No local avoidance, repair, switch-count or retention caps; global budgets keep unfinished work lazy.
 - Each side family's switch timings are climbed on optimized solves; the best point is kept with up to 2 close
   fallbacks (same ticks, objective within 0.3 blocks). A decision check keeps the best point for the stretches it
-  settled and holds the other choices until the branch below dies.
+  settled and holds the other choices until the branch below dies; reserves come back only after them.
 
 ## Movement, geometry and the passage domain
 
@@ -25,39 +34,90 @@ selected Y history and finite contact regions determine what needs avoiding.
 An airborne ceiling query does not begin a new landing segment. A later selected
 landing can introduce another encounter with the same obstacle.
 
-Each obstacle cluster receives a cover for its potentially interacting phases in
-the segment. A cluster (`spatial/surfaces`) is a set of solids whose expanded
-boxes overlap or touch, so the player cannot pass between them; Real11's B5, B6
-and B7 are one cluster. At each phase the cluster's members active at the
-player's height (open Y overlap) form a union of rectangles, and its sides are
-every maximal free rectangle around that union: a half-plane such as `Z ≤ c`, or
-a corner or slot bounded by two to four planes. Every free sweep lies inside some
-side, a face two flush solids share is one side, and a side never runs through a
-neighbour (B7's `X+` plane against B6 is not offered on its own). Free pieces
-narrower than 0.012 are numerical artifacts and are dropped (see
-[decisions](../DECISIONS_AND_PLANS.md)).
+Each hit face receives a cover for its potentially interacting phases in its
+segment. The item is the face (`faces`, named `owner`) from the scene face table
+(`spatial/surfaces`); its geometry is the face's plane and cover rectangles, never
+the blocks that made it. At each move (tick phase) the face's pieces at the player's
+height (a side face's cover rectangles whose height overlaps the move's; a top or
+underside only during a Y move that crosses its plane) are clipped to the move's
+reachable x/z range, and those the envelope can reach (a closed
+`interaction_reachability` query flat at the face's plane) carry the move's sides
+(`face_sides`): the face's own side (its outward half-plane, H), a side past each
+end of those pieces along the face's horizontal tangent, and one in each gap
+between them (for a top or underside, every maximal free rectangle around them).
+Gaps narrower than 0.012 are numerical artifacts and are dropped (see
+[decisions](../DECISIONS_AND_PLANS.md)). A move where no piece is reachable is
+covered; one where none is at the player's height is clear. Another block the
+face does not cover is not avoided until a solve hits one of its own faces: an end
+that another block clips is still an end, and going past it into that block is a
+later hit.
 
-A segment's obstacles are built only from the solids in the block table of the
-segment's launch block ([obstacle relevance](OBSTACLE_RELEVANCE.md)): one flight from
-that block cannot touch any other solid, so their space is free for that segment
-(the obstacle group is a subset of the encounter group). The
-segment's clusters are the touching groups of those solids (`basis` on the item),
-so dropping an unreachable member can split a cluster. `segment_solids` (`search/engine`)
-gives each segment its table solids; a segment after a ladder tick, or longer than
-the table's flight (an open terminal or free fall past every top), uses every
-scope solid. Clusters
-are built with `SceneGeometry::near` candidates instead of all solid pairs.
+Sides of different moves whose regions nest describe one place (`same`), for
+example the end of a merged face that moves when the player rises above one of
+its blocks. All requirements share the original motion model.
 
-The domain uses one encounter per cluster per segment, with simple horizontal
-side walks connected by fixed vertical clearance or already-owned separating
-requirements. Sides of different active sets whose regions nest describe one
-place (west of B7 below its top lies inside west of B6 above it), so moving
-between them continues the same side rather than revisiting one. Two sides may
-follow each other directly only when their regions intersect, unless a
-vertical-clear phase lies between them (for one box this is the old opposite-face
-rule). An entry can be its exit. No independent encounter-revisit producer or
-arbitrary numerical switch-count cap is present. All cluster requirements share
-the original motion model.
+### Stay back or go past
+
+A face can only be crossed by a move along its own axis A (X for an X face, Z for a
+Z face, Y for a top or underside). The options (`build_options`):
+
+- **Stay back** (side faces): H's rows on every move where the face is at the
+  player's height (both ends of each move, `phase_states`); a move whose side the
+  rows so far already prove needs none. A move where H is not offered and nothing is
+  proved, or where H's rows are ruled out, leaves no stay back.
+- **Go past one corner** at tick k: where tick k's A move starts, the player is both
+  in front of the face (H) and past one of its ends or in a gap (an edge side E: a
+  side touching H's half-plane without lying inside it). H's and E's bounds hold on
+  that one position only (a bound on coordinate c holds at the smallest state of
+  `phase_states(k, A, c)`); nothing before or after it is constrained. For an X face
+  both are at state k; for a Z face H's z is at k and E's x at k+1, since x moves
+  first. A corner family is one direction along the face from the hit (u_h, the hit
+  position on the face's horizontal tangent) and one opening in that direction: the
+  nearest to u_h, the next, and so on. At each tick it sits past that opening at the
+  height of that tick's A move, so an end that moves as the player rises over one of
+  a merged face's blocks stays one family. An opening containing u_h belongs to no
+  direction (over or under covers it). A corner is built where its own rows are
+  reachable (`interaction_reachability`), whether or not H's rows hold for the whole
+  move.
+- **Go over or under** the hit part (the face's cover at u_h, the vertical run holding
+  the hit height): H's bound where the A move starts, from the first tick after the
+  hit whose A move has the hit part below or above the player (by its closed or open
+  height edges), on while it stays so. A family climbed forward only.
+- **A top or underside** (no H): beside it at the Y move that hit it (else the first
+  Y move crossing it that the envelope does not settle), leaving by the walk-off's
+  faces of its cover's bounding box toward the landing ending the hit's jump
+  (`leave_sets`, shared with the walk-off): one row past an edge per option. A face
+  whose row is ruled out is blocked, and the next set is tried.
+
+**The switch window** decides where corners and over/under sit, from the landing ending
+the hit's stretch (`landing_side`): all of its regions behind the face's plane
+(beyond), the hit's stretch, corners starting at the hit tick and climbing both ways;
+all in front of it (before), the next stretch, starting at the landing tick (z-facing)
+or the one after it (x-facing) and climbing forward only; otherwise (straddling, or no
+landing ends the stretch) the generator's whole horizon from the hit tick, both ways.
+A family with no corner at its start starts at its first later corner and climbs
+forward only. Window moves outside the stretch are prepared for corners only.
+
+A second corner (going on round the block) is never part of an option: a solve that
+then runs into another face of the block hits that face, which gets its own repair
+node. Options are built once per encounter. Each family's start comes first, then the
+existing priority (the hitting solve's squared violation of the rows), fewer sides, a
+later corner; one with the same effective rows as an earlier one is dropped
+(`duplicateOptions`). A corner or over/under option carries its family key, switch
+tick and climb mode (`EncounterOption`), which the variant's `family`, `switches` and
+`forward` carry to the repair's climb.
+
+Stay back is the stay-back half unless a clear move follows its last row (the face
+is gone past over or under it); every other option goes past. A face across Y (a top
+or underside) has no stay back. Each returned option is tagged with its half
+(`stayBack` and `waysPast` metrics). The favoured half is
+the one toward the anchor guide point (decision checks: `decision_target`; anchor
+legs: the frame's landing; else the objective's direction): stay back when that
+point lies on the face's outward side, else go past. A variant with any choice in
+the other half carries `reserve`; its accepted point is `reserved`, and every
+choice among accepted points (`point_less`) takes favoured points first, then
+`candidate_rank`, so reserved points are held by the same holders as other close
+alternatives and come back only after the favoured ones died.
 
 Infer entry/exit regions from finite support geometry. Ordinary landing overlap
 precedes that input's horizontal motion, so its next-state envelope may extend
@@ -66,11 +126,9 @@ supplies Z− entry; a genuinely ambiguous source can admit both X-first and Z-f
 This metadata adds no position or facing pin. Destination geometry and existing
 requirements decide whether another exit face is needed.
 
-A cross has one horizontal face transition; a wide passage has two. Vertical
-clearance can produce H→Y+→H, Y+→H, H→Y− or Y−→H, with unnecessary ends trimmed.
-Mixed horizontal/vertical and interleaved obstacles use the same representation.
-A wholly over/under-clear segment emits no horizontal rows. A fixed Y history can
-produce more than the old three transitions; counts are descriptions, not resources.
+A wholly over/under-clear segment emits no horizontal rows. Mixed
+horizontal/vertical and interleaved obstacles use the same representation, one
+encounter per hit face.
 
 ## Exact phase rows and conditional traversal
 
@@ -82,22 +140,15 @@ produce more than the old three transitions; counts are descriptions, not resour
 | X at input t | t and t+1 | t |
 | Z at input t | t+1 | t and t+1 |
 
-`constraints/encounters` asks `block_interaction` about each active
-member at potential phases and builds that phase's sides around the members it
-cannot rule out (the rest cannot be touched then, so their space is free at that
-phase); it builds side requirements only there (one row per side bound and phase
-state), and preserves known vertical-clear windows, where no member is active. A
-phase where every active member is ruled out is covered by the sides the full
-active set already satisfies. Entry and exit faces still use the full active set;
-`same` relates the nested regions of different member sets. It does not build full-horizon face permutations or switch labels on
-inactive ticks. A known entry remains geometry metadata when its inequalities
-are already entailed.
-
-A proved-clear intervening side can disappear from the unresolved choice list.
-Preserve it as a bridge: its omission must not reject the following exit face.
-Do not confuse such an already-owned bridge with phases covered by the current
-run's newly chosen rows, which do not restart the walk at every input. Named
-step/grind probe uncertainty is also preserved; endpoint Y is not a probe model.
+`constraints/encounters` asks `interaction_reachability` about each of the face's
+pieces at the player's height at potential moves. A move where no piece is reachable
+is covered by the sides that already hold there. Otherwise each side's own check
+excludes a side the approach cannot reach then; it builds side requirements only
+there (one row per side bound and phase state), and preserves known vertical-clear
+windows, where the face is not at the player's height. Entry and exit faces use the
+same pieces. A known entry remains geometry metadata when its inequalities are
+already entailed. Named step/grind probe uncertainty is preserved; endpoint Y is not
+a probe model.
 
 `ConstraintVariants` operates as follows:
 
@@ -123,11 +174,11 @@ are conditioned separately from the saved gate62 sibling. Neither branch borrows
 the other's bounds. Analysis/preparation caches are disposable accelerators and
 are keyed by the exact base context and effective accumulated requirements.
 
-Canonicalization includes remaining items and continuation capabilities. A row
-hash alone cannot merge unfinished face walks. Once an encounter is assigned,
-nominal switch counts do not create another branch. Completed stronger covers
-can be omitted only when a weaker cover entails them under the same capabilities.
-Guide preferences and timeouts never establish exclusions.
+Canonicalization includes remaining items and continuation capabilities. Once an
+encounter is assigned, nominal switch counts do not create another branch. An
+option is never dropped because a weaker one was returned: options leave moves
+free, so a weaker option's solution can run into the face where a stricter one's
+would not. Guide preferences and timeouts never establish exclusions.
 
 ## Contact regions
 
@@ -136,11 +187,12 @@ taller neighbour) is one generator choice with a `regionChoices` entry in its
 profile. Inside the DFS the generator first drops every rectangle the shared
 `InteractionGate` approach envelope cannot reach at the contact tick
 (`reachable_option`, `movement/generation`); a choice left with one rectangle has no
-entry, and one left with none is not generated. `ConstraintVariants` adds one `contact_region` item per entry inside the
-scope, before the cluster items, and walks it first.
+entry, and one left with none is not generated. The root generator adds one `contact_region` item per entry inside the
+scope and walks it first.
 Each rectangle is its own family, so the switch climb never mixes them, and a
-rectangle is screened jointly with every later item. A repair source refines one
-solved branch and adds no region items.
+rectangle is screened jointly with every later item. A repair node keeps the rectangle
+its path chose: it starts from the path's rows (`VariantInputs::fixed`) and builds only
+its hit face's item.
 
 Independent rectangles are screened as an ordered batch against one approach.
 Encounter preparation likewise batches active-member checks and then candidate
@@ -150,36 +202,79 @@ rebuilds the bounds before downstream batches.
 
 ## Run-off walk-off items
 
-A run-off's creation screen chooses which face of its launch block it leaves by and
-carries that choice on the program (`walkOffs`, [obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)).
-The node solve does not treat leaving the launch block as a generic floor check:
-`search/engine` drops the floor checks on the selection's solids at its tick, and
-`ConstraintVariants` adds one `walk_off` item per selection between `settled` and
-`through`, with one option per carried face. One face is a fixed row in effect; a
-diagonal tie's two faces branch. These items never join conflict-driven obstacles or
-the switch climb, and choose their exact rows (`kind='walk_off'`).
+A run-off's creation screen chooses which side of its launch face it leaves by and
+carries that choice on the program (`walkOffs` `{offset, face, options}`, [obstacle
+relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). The node solve does not treat
+leaving the launch face as a generic floor check: `search/engine` drops the floor checks
+on the selection's face at its tick, and `ConstraintVariants` adds one `walk_off` item
+per selection between `settled` and `through`, with one option per carried side. One
+side is a fixed row in effect; a diagonal tie's two sides branch.
 
-## Conflict-driven obstacles in anchor search
+Floor checks (`constraints/contacts` `floor_checks`) are per top face: an
+`earlier_floor` check when a descending move crosses the face's plane unplanned, an
+`unplanned_stair` check when input 0 could step onto it, one `{offset, face, region,
+reason}` per cover rectangle. The root keeps a check when its face is modeled by the
+solve scope; its rows (`avoid_contact_rows`) are named `<reason>:<face>`. These items never join the hit faces or the switch
+climb, and choose their exact rows (`kind='walk_off'`).
 
-Anchor search (`search/engine`) gives `ConstraintVariants` an obstacle set,
-initially empty, so contact checks, contact regions and walk-off choices are
-enumerated up front but obstacle clusters are not. A decision check or anchor leg
-first solves its program without avoidance rows. When an accepted point's scene
-replay hits a solid, the repair loop (`search/repair` `grow`) adds it to the set
-as `[stretch begin, solid]` and restarts the generator over the larger set. The
-stretch is the one whose encounter sweeps the colliding movement (its movements run
-from its begin to one before its end), so a movement into a landing belongs to the
-stretch before the landing, whose rows reach the landing state. That stretch's cluster
-around the solid then gets its passages, families and switch ticks. Families and the
-switch climb therefore stay joint over every obstacle hit so far. The previous generator's
-unsolved branches are dropped, since the new one emits them refined, and accepted
-points stay. A hit on a settled stretch is repaired the same way and keeps that
-stretch's settled rows; a hit on an obstacle already in the set has no repair. Obstacles no solve touches never get items: the optimum without them
-bounds every variant, so they can be ignored safely. Partial
-combinations are screened by intervals only, because every branch is solved and the
-solve is the relaxation check. The set and the emitted branches persist
-(`constraintGeneration.obstacles`, `generatedBranches`). Up-front enumeration of every obstacle was slower for
-equal best relaxed objectives ([evidence](../../research/encounter-groups/README.md)).
+## The repair tree
+
+Every solve (decision check, anchor leg, final frame, finalization re-solve) runs the
+same repair loop (`search/repair` `RepairLoop`), a depth-first tree of generators.
+The root is the caller's generator (`search/engine`) with no hit face, so contact
+checks, contact regions and walk-off choices are enumerated up front but faces are
+not; a finalization re-solve has no generator and its root is its fixed branch. A
+first solve therefore runs without avoidance rows.
+
+When an accepted point's scene replay meets a face, the scene check reports that
+face (the hit face), the clip's direction, where the clipped move stopped and the
+lowest cover rectangle holding that point
+([collision on faces](SCENE_SURFACES.md#collision-on-faces)). The stretch is the one whose
+encounter sweeps the colliding movement (its movements run from its begin to one
+before its end), so a movement into a landing belongs to the stretch before the
+landing, whose rows reach the landing state. The hit (`Obstacle`) is its stretch
+begin, face, tick and the point where the clipped move stopped; its key in a branch's
+path adds the index of the face's cover rectangle holding that point (the lowest on a
+shared edge), `[begin, face, tick, rectangle]`. Every clip makes the branch a **hit
+point** (`repair_hit`), a face the path already repaired included: an option holds one
+position, so the player can meet the face again, and that meeting gets its own repair.
+Only the same key again in one path (the repair did not move the hit) is pruned
+(termination `enumerated_obstacle_hit`) and logged in the repair state's `repeatedHits`
+(face, tick, rectangle, path, branch) and the `repeatedHits` metric, a sentinel for
+investigation. Going on round a block's second corner is a hit on its next face. The
+switch climb ranks a hit point by its own objective, as a clean one.
+
+Expanding a hit point runs a **repair node**: `ConstraintVariants::child(hit, rows)`,
+the root's inputs, building only that face's item, on top of the point's rows (which hold
+every rectangle, walk-off and contact check chosen on the path; `VariantInputs::fixed`; a finalization node rebuilds its inputs from the clipped plan,
+`for_plan`). Its variants keep those rows and add the face's; its families are keyed
+with the node and climb like the root's. A further hit below opens a node below it,
+so a hit on a settled stretch is repaired the same way and keeps that stretch's rows.
+
+Once nothing is left to pull (queue empty, root exhausted, no node running, so every
+family is settled) a **decision point** chooses what to expand. The pool is every
+usable clean point and each family's candidate: a family's best live point when that
+is an unexpanded hit point (an expanded one stays live while its node runs or while a
+clean point or a live hit point descends from it), so a family's other timings wait
+until its best's subtree is dead. Top overall is the keep rule over the pool
+(favoured first, then `candidate_rank`; the first and up to `kFallbackLimit` 2 more
+with its ticks and an objective within `kFallbackGap` 0.3). The decision point
+expands one candidate in top overall, from the most recently expanded node first, best
+first; one node runs at a time, and the loop ends when top overall holds no
+candidate. A hit point's objective is that of a solve that ignored the face it hit,
+and its descendants only add rows, so a hit point outside top overall cannot produce a
+better clean point than those already kept. Without a clean point the pool holds only
+candidates, so expansion goes on until a subtree yields one or none is left.
+
+Hit points never expanded are the solve's reserves (`hitPoints`). They come back only
+after everything chosen died ([execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#repair-reserves)):
+`released_reserves` clears the state's clean points and sets `expansionDue`, so the
+resumed solve, which repeats no request, expands the best of them. Faces no solve
+touches never get items: the optimum without them bounds every variant, so they can be
+ignored safely. Partial combinations are screened by intervals only, because every
+branch is solved and the solve is the relaxation check. Up-front enumeration of every
+obstacle was slower for equal best relaxed objectives
+([evidence](../../research/encounter-groups/README.md)).
 
 ## Unknown probes and shared collision repair
 
@@ -188,14 +283,13 @@ Their internal Y probes remain uncertain. Keep the selected prerequisites and
 let the existing named-case scene replay judge them; rejected uncertain repair
 work remains unresolved rather than acquiring an absence certificate.
 
-Collision-driven repair (callers without an initial generator, such as the
-frame-end re-solve of a fixed branch)
-uses `ConstraintVariants` `for_plan` after an observed mismatch. It builds bounds
-with the real compiler and selected vertical schedule for that fixed allocation,
-then assigns every applicable box jointly. It uses the same phase builder and
-maps rows back to event-relative offsets. There is no second bounded permutation
-implementation. Earlier facings and later numerical run allocation remain adjustable;
-shared scene validation still judges the result.
+Without an initial generator (the frame-end re-solve of a fixed branch), a repair
+node's generator comes from `for_plan`: bounds from the real compiler and the
+selected vertical schedule of the clipped plan, the branch's rows fixed, the hit face
+its one item, and screens refined by the disk relaxation (`VariantInputs::refine`).
+It uses the same phase builder; its rows carry program ticks. There is no second
+bounded permutation implementation. Earlier facings remain adjustable; shared scene
+validation still judges the result.
 
 ## Budgets, continuation and compatibility
 
@@ -205,25 +299,29 @@ limits, periodic slices or branch rotation. Per-request numerical timeouts and
 unrelated movement/wall-hit domain settings keep their separate meanings.
 
 The frontier saves a selected option before interruptible analysis, publishes a
-complete expansion atomically and retains untried siblings. Repair-source inputs
-and cursors survive JSON/checkpoint persistence; ephemeral infinity-containing
-envelopes are rebuilt. A saved source counts as pending in outcome classification.
+complete expansion atomically and retains untried siblings. The repair tree's hit
+points and running node (with its generator cursor) survive JSON/checkpoint
+persistence (repair state version 4: `hitPoints`, `node`, `expansionDue`); ephemeral
+infinity-containing envelopes are rebuilt. A running node or a due expansion counts
+as pending in outcome classification.
 Completed exact requests are not dispatched again unless explicitly retrying
 unresolved work under its own contract.
 
 ## Choosing among alternatives
 
 Each emitted variant carries a `family`, a digest of every chosen item with its
-side keys (or the effective key of a non-passage option such as a landing
-rectangle), and `switches`, the input of every side change in item order. Variants
-of one family differ only in when they switch. In rank mode with `climb_families`
-(anchor legs and the last leg of the anchor search) `solve_contact_branches`
-solves a family's first arrival, then the held variants one switch input away from
-its best point, until neither neighbour improves; a family without a feasible
+side keys or, for a corner or over/under, its family key (or the effective key of a
+non-passage option such as a landing rectangle), `switches`, the input of every side
+change in item order, and `forward`. Variants of one family differ only in when they
+switch. In rank mode with `climb_families` (anchor legs and the last leg of the anchor
+search) `solve_contact_branches` solves a family's first arrival (its start), then the
+held variants one switch input away from its best point (only the later one for a
+`forward` family), until neither neighbour improves; a family without a feasible
 point visits its next held point in arrival order, and an unknown outcome counts as
-infeasible. Variants never visited are counted as `heldUnsolved`. A family from a
-collision-repair source is keyed with that source and climbs separately. Every
-family is climbed, the best accepted alternative by `candidate_rank` is kept, and
+infeasible; a hit point ranks by its objective. Variants never visited are counted as
+`heldUnsolved`. A family of a repair node is keyed with that node and climbs
+separately. Every family is climbed, the best accepted alternative (favoured first,
+then `candidate_rank`) is kept, and
 up to `kFallbackLimit` (2) others with the same ticks and an objective within
 `kFallbackGap` (0.3 blocks) are saved as `fallbackVariants` for the DFS to restore
 if a later leg fails. On the relaxed backend these are relaxed points; an alarmed one is answered at full
@@ -250,12 +348,13 @@ best point as the branch's intermediate choice for the stretches it settled, and
 holds the other choices.
 `ConstraintVariants` `branch_choice` defines what an accepted variant chooses:
 
-- an obstacle item whose landing segment is closed (it ends before `through`, or
-  at a grounded `through`) chooses its side family `dict(kind='cluster',
-  clusterId, begin, end, sides)` (the same side keys the climb's `family` uses);
-- a `contact_region` item chooses its exact rows (`kind='region'`, `surface`,
-  `offset`); a contact check chooses its exact rows (`kind='contact'`), and so does
-  a walk-off item (`kind='walk_off'`, `solids`, `offset`).
+- a face item whose landing segment is closed (it ends before `through`, or
+  at a grounded `through`) chooses its side family `{kind: face, faces, begin, end,
+  sides}` (the same side keys the climb's `family` uses); a repair node's variant
+  carries its path's choices before its own;
+- a `contact_region` item chooses its exact rows (`kind='region'`, `face`,
+  `offset`); a contact check chooses its exact rows (`kind='contact'`, identified by
+  `face` and `offset`), and so does a walk-off item (`kind='walk_off'`, `face`, `offset`).
 
 Each variant carries `branchChoices` (those choices, canonically sorted) and
 `branchKey`. The decision check (`search/dfs` node evaluation) computes the
@@ -265,20 +364,21 @@ witness's exact rows (avoidance, contact-region, contact-check and contact-repai
 rows) before it as retained position constraints; rows at or after it, which
 belong to the open stretch, are dropped, and so are `regionChoices` before it.
 The program records `settledThrough`; `append_choice` passes it to children and
-`truncate_program` clamps it. Group-end arrivals already keep every row up to the
+`truncate_program` clamps it. Group-end arrivals already keep every repair row up to the
 arrival and record `settledThrough` = the arrival tick. Every later solve builds
-`ConstraintVariants(settled=settledThrough)`, which creates no contact-check item
-before the settled tick and no item for an obstacle stretch ending by it, so a
-settled choice is never re-decided. Scene validation of every solve still covers
-those stretches: a re-solve can drift into an obstacle no settled row covers, and
-that obstacle then gets an item on its settled stretch like any conflict-driven
-hit (`obstacle_key`, `grow`).
+`ConstraintVariants(settled=settledThrough)`, which creates no contact-check or
+walk-off item before the settled tick, and a hit face's item exists only once a
+solve hits it, so a settled choice is never re-decided. Scene validation of every solve still covers
+those stretches: a re-solve can drift into a face no settled row covers, and that
+face then gets a repair node on its settled stretch like any other hit
+(`obstacle_key`).
 The other choices are held, not queued (`search/repair` `node_alternatives`):
 accepted variants are grouped by `branchKey` (open stretches are re-decided
 later, so families that differ only there are one choice), and each group keeps
 its best point plus up to `kFallbackLimit` (2) others with the same ticks and an
-objective within `kFallbackGap` (0.3) of it, all ordered by `candidate_rank`
-without the winner. Each becomes a solved program built like the winner (its own
+objective within `kFallbackGap` (0.3) of it, all ordered favoured first, then by
+`candidate_rank`, without the winner. The solve's reserved hit points wait after
+them as one more held program ([repair reserves](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#repair-reserves)). Each becomes a solved program built like the winner (its own
 settled rows) with its own `decisionNode` and the winner's `decisionParent`; one
 that equals an earlier program is dropped. The frontier keeps them per node in its
 continuation (`alternatives`, with `decisionParents`) and queues the next one only
@@ -295,28 +395,32 @@ resume continues the same climb before the node's choice is used.
 
 ## Diagnostics and measurements
 
-Generated descriptions carry `clusterId`, `members`, `blockId` (the cluster's
-block names joined with `+`), side dicts as `faces` (`key`, `bounds` with
-per-bound owners, `region`, and `axis` `X`/`Z`, `XZ` for a corner or `Y` for a
-vertical-clear pseudo-side), `phaseSpans` with side keys and `switchPhases`; repair adds
-`phaseReferences` for retiming. Integer gates are convenient labels. These new
+Generated descriptions carry `owner` (the face's name), side dicts as `faces` (`key`,
+`bounds`, `region`, and `axis` `X`/`Z`, `XZ` for a corner or slot or `Y` for a
+vertical-clear pseudo-side), `phaseSpans` with side keys and `switchPhases` (program
+phases). A corner option's two sides share its one phase, the face's side first, so
+its family is [H, E] and its corner tick the switch. Integer gates are convenient labels. These new
 phase covers are never fed to the authored full-leg passage compiler: actual rows
 are in the route constraints. `best.passages`, timeline and descriptive counts
 also expose the selected covers. Authored route passages are refused
 ([route event evaluation](ROUTE_EVENT_EVALUATION.md)).
-A repair branch key is the digest of its distinct, sorted (leg, offset, mode, cmp, rhs) rows only; selected
-encounter passages remain separate typed
-records. Obsolete authored-route passage/hit fields and their constant diagnostic counts are not stored.
+A repair branch key is the digest of its distinct, sorted (t1, mode, cmp, rhs) rows only; selected encounter passages
+remain separate typed records. Obsolete authored-route passage/hit fields and their constant diagnostic counts are not stored.
 
 The `ConstraintVariants` state's `metrics` record actual phase checks/exclusions,
-meaningful nodes/children/options, duplicates/dominance and analysis cache work.
+options built (`optionsBuilt`), taken (`optionLeaves`), ruled out when taken
+(`optionsRuledOut`) and duplicate (`duplicateOptions`), and analysis cache work.
 The state also lists what those counts summarize: `encounterLog` holds each
 prepared encounter's sides, possible, covered and vertical-clear phases and the
 sides its reachability screen excluded at each phase; `droppedOptions` holds each duplicate
-or dominated cover with its rows; a `screenExclusions` entry for a rejected option
+option with its rows; a `screenExclusions` entry for a rejected option
 names the item it assigned, the option rows and the passage.
 Timings distinguish preparation, generation and conditional analysis; inclusive
-times overlap. `avoidanceMetrics` combines completed/pending sources.
+times overlap. `avoidanceMetrics` combines the root's, the finished nodes' and the
+running node's metrics, and counts the tree: `hitPoints`, `repairNodes` (expanded hit
+points), `reservedHits` (never expanded), `repeatedHits` (pruned repeats of a path's
+hit), `heldUnsolved`, `reservedAccepted` and
+`reservedChosen` (accepted and chosen points of a reserved half).
 `tools.profiling` records conditional propagation/relaxation screen calls, copies/persistence,
 solver wrappers/workers and instrumentation overhead. Do not exhaust a lazy
 catalogue just to count its hypothetical size.

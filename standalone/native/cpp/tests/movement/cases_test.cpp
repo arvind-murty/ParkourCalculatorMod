@@ -194,7 +194,7 @@ Scene scene_of(const Value& solids) {
     for (std::size_t i = 0; i < scene.collision_scene->solids.size(); ++i) {
         const Box& box = scene.collision_scene->solids[i];
         const std::string id = "b" + std::to_string(i);
-        scene.blocks.push_back({id, id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
+        scene.blocks.push_back({id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
     }
     return scene;
 }
@@ -211,11 +211,13 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
     c.forward = forward;
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
+    const SceneGeometry geometry = scene_geometry(scene);
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
         const Value profile = to_value(choice.profile);
         const Array& events = items(key(profile, "caseEvents"));
         if (events.size() != 1) throw std::invalid_argument("expected one case event");
-        if (!contains(items(key(events[0], "boxes")), items(solids).at(1))) continue;
+        const std::vector<std::int64_t>& members = geometry.face(as_text(key(events[0], "face"))).members;
+        if (!std::binary_search(members.begin(), members.end(), 1)) continue;  // the target block's face
         Side rows;
         for (const Value& r : items(key(profile, "positionConstraints"))) {
             const std::string& name = as_text(key(r, "name"));
@@ -331,64 +333,41 @@ std::vector<std::string> fixture_names() {
     return out;
 }
 
-Value tail(const Value& list, std::size_t from) {  // list[from:]
-    const Array& all = items(list);
-    return array(Array(all.begin() + static_cast<std::ptrdiff_t>(std::min(from, all.size())), all.end()));
-}
-
 Value head(const Value& list, std::size_t to) {  // list[:to]
     const Array& all = items(list);
     return array(Array(all.begin(), all.begin() + static_cast<std::ptrdiff_t>(std::min(to, all.size()))));
 }
 
-TEST(SteppingCaseTests, GeneratedUnitsRetimeAllCaseControlsConstraintsAndSceneContacts) {
+TEST(SteppingCaseTests, GeneratedUnitsCarryAllCaseControlsConstraintsAndSceneContacts) {
     for (const std::string& name : fixture_names()) {
         SCOPED_TRACE(name);
         const Value data = fixture(name);
         const Scene scene = prepare_scene(key(data, "request"));
         const Program program = fixture_program(name);
-        Route route = compile_program(scene, program, true);
-        route.max_total_run_ticks = 2;
-        route.run_bounds = {{{0, 2}}};
-        const Value a = to_value(schedule(route, {0})), b = to_value(schedule(route, {2}));
+        const Route route = compile_program(scene, scene_geometry(scene), program, true);
+        const Plan typed_plan = schedule(route);
+        const Value plan = to_value(typed_plan);
         const Value profile = to_value(program.profile);
-        EXPECT_TRUE(json_eq(key(profile, "duration"), key(a, "ticks")));
+        EXPECT_TRUE(json_eq(key(profile, "duration"), key(plan, "ticks")));
         const Value grounded = key(profile, "grounded");
-        EXPECT_TRUE(json_eq(head(grounded, items(grounded).size() - 1), tail(key(b, "grounded"), 2)));
-        EXPECT_TRUE(json_eq(key(profile, "jump"), tail(key(b, "jump"), 2)));
-        Array shifted;
-        for (const Value& u : items(key(a, "movementUnits"))) shifted.push_back(test::shifted_unit(u, 2));
-        EXPECT_TRUE(json_eq(tail(key(b, "movementUnits"), 1), array(shifted)));
-        Array moved;
-        for (const Value& c : items(key(a, "sceneContacts")))
-            moved.push_back(object(with(fields(c), "state", integer_value(as_int(key(c, "state")) + 2))));
-        EXPECT_TRUE(json_eq(key(b, "sceneContacts"), array(moved)));
-        const std::vector<LegProfile>& profiles = *route.vertical_profiles;
-        EXPECT_TRUE(validate_vertical_schedule(route, profiles, plan_from_value(b)).feasible);
-        const Value partial = to_value(schedule(route, {2}, ScheduleStage::run));
-        EXPECT_TRUE(json_eq(json("2"), key(partial, "ticks")));
-        EXPECT_TRUE(validate_vertical_schedule(route, profiles, plan_from_value(partial)).feasible);
+        EXPECT_TRUE(json_eq(head(grounded, items(grounded).size() - 1), key(plan, "grounded")));
+        EXPECT_TRUE(json_eq(key(profile, "jump"), key(plan, "jump")));
+        EXPECT_TRUE(validate_vertical_schedule(route, route.profile.profile, typed_plan).feasible);
         Array typed;
-        for (const Value& u : items(key(a, "movementUnits"))) {
+        for (const Value& u : items(key(plan, "movementUnits"))) {
             const std::string type = as_text(key(u, "type"));
             if (type == "stepping" || type == "ceiling") typed.push_back(key(u, "case"));
         }
         EXPECT_TRUE(json_eq(array({key(data, "case")}), array(typed)));
         const Value* rows = get(fields(profile), "positionConstraints");
-        for (const Value& row : rows ? items(*rows) : Array{}) {
-            const Value wanted = object(with(fields(row), "t1", integer_value(as_int(key(row, "t1")) + 2)));
-            bool found = false;
-            for (const Value& wall : items(key(b, "walls"))) found = found || json_equal(wanted, wall);
-            EXPECT_TRUE(found) << canonical_json(wanted);
-        }
+        for (const Value& row : rows ? items(*rows) : Array{})
+            EXPECT_TRUE(contains(items(key(plan, "walls")), row)) << canonical_json(row);
         Object broken = fields(to_value(route));
-        Array vertical_profiles = items(at(broken, "verticalProfiles"));
-        Object first = fields(vertical_profiles.at(0));
+        Object first = fields(at(broken, "profile"));
         Array units = items(at(first, "generatedUnits"));
         units.at(0) = object(with(fields(units.at(0)), "jumpInputs", json("[199]")));
         put(first, "generatedUnits", array(units));
-        vertical_profiles.at(0) = object(first);
-        put(broken, "verticalProfiles", array(vertical_profiles));
+        put(broken, "profile", object(first));
         EXPECT_THROW(prepare_route(object(broken)), std::invalid_argument);
     }
 }
@@ -455,11 +434,21 @@ TEST(SteppingCaseTests, LadderOwnershipSurvivesTypedAirOverlay) {
     EXPECT_THROW(test::overlay_program(units, doubled), std::invalid_argument);
 }
 
+// The corner of a top face entered across its X edge facing -x_direction and passed at its Z edge facing z_escape.
+Corner corner_of(const Face& face, std::int64_t x_direction, std::int64_t z_escape) {
+    Corner corner;
+    for (const Edge& e : edges(face)) {
+        if (e.axis == 0 && e.sign == -x_direction) corner.x = e;
+        if (e.axis == 2 && e.sign == z_escape) corner.z = e;
+    }
+    return corner;
+}
+
 TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
-    const Box box = codec::from_value<Box>(json("[0.85, 1, 0, 1.15, 1.5, 0.55]"), "box");
+    const SceneGeometry geometry(test::boxes_of(json("[[0.85, 1, 0, 1.15, 1.5, 0.55]]")), {"b"});
     for (std::int64_t direction : {-1, 1})
         for (std::int64_t escape : {-1, 1}) {
-            const auto rows = corner_rows(box, 4, 5, direction, escape, {});
+            const auto rows = corner_rows(corner_of(geometry.face("b"), direction, escape), 4, 5, direction);
             ASSERT_GE(rows.size(), 2u);
             EXPECT_EQ(ConstraintMode::x, rows[0].mode);
             EXPECT_EQ(std::optional<std::int64_t>(4), rows[0].t1);
@@ -471,22 +460,22 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
 }
 
 using test::worker;
+using test::face_table;
 using test::route_compiler;
+using test::solid_blocks;
 
 // The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's
 // floor checks.
 Value solve(const Scene& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
-    const Route route = compile_program(scene, program, true);
-    const std::vector<LegProfile>& profiles = *route.vertical_profiles;
+    const Route route = compile_program(scene, scene_geometry(scene), program, true);
     RepairOptions options;
     options.seconds = seconds;
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = scene.collision_scene;
-    const std::vector<ContactCheck> checks = floor_checks(scene, {scene.start_block, scene.goal_block},
-                                      profiles, nullptr);
-    return to_value(
-        solve_contact_branches(route, profiles, checks, compiler, options, nullptr));
+    options.solid_blocks = solid_blocks(scene);
+    const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
+    return to_value(solve_contact_branches(route, route.profile, checks, compiler, options, nullptr));
 }
 
 // The best's vertical with the candidate's y, vy and onGround.
@@ -535,9 +524,10 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
         for (const Value& c : items(at(missing, "sceneContacts")))
             if (!is_truthy(get_or_null(fields(c), "movementCase"))) kept.push_back(c);
         put(missing, "sceneContacts", array(kept));
-        EXPECT_FALSE(is_truthy(
-            key(test::geometry_check(to_value(scene.collision_scene.value()), missing, fields(candidate), vertical,
-                                     compiler, 3), "feasible")));
+        const SceneGeometry faces = scene_geometry(scene);
+        EXPECT_FALSE(is_truthy(key(test::geometry_check(to_value(scene.collision_scene.value()), missing,
+                                                        fields(candidate), vertical, compiler, 3, &faces),
+                                   "feasible")));
         const std::string kind = as_text(key(data, "case"));
         if (kind == "grind" || kind == "corner_jump_cancel") {
             bool collided = false;
@@ -569,9 +559,12 @@ TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCan
         Array contacts;
         for (const Value& c : items(at(plan, "sceneContacts"))) {
             Object contact = fields(c);
-            Array boxes;
-            for (const Value& box : items(at(contact, "boxes"))) boxes.push_back(swap_box(box));
-            put(contact, "boxes", array(boxes));
+            if (const Value* face = get(contact, "face")) {  // a side's name ends " X±" or " Z±"
+                std::string name = as_text(*face);
+                const std::size_t side = name.find_last_of("XZ");
+                if (side != std::string::npos && side > 0 && name[side - 1] == ' ') name[side] = name[side] == 'X' ? 'Z' : 'X';
+                put(contact, "face", text(name));
+            }
             const std::int64_t axis = as_int(at(contact, "axis"));
             if (axis == 0 || axis == 2) put(contact, "axis", integer_value(2 - axis));
             contacts.push_back(object(contact));
@@ -582,8 +575,10 @@ TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCan
         for (const Value& box : items(at(geometry, "solids"))) solids.push_back(swap_box(box));
         put(geometry, "solids", array(solids));
         put(geometry, "bounds", swap_box(at(geometry, "bounds")));
+        const SceneGeometry swapped(test::boxes_of(array(solids)), solid_blocks(scene));
         EXPECT_FALSE(is_truthy(key(test::geometry_check(object(geometry), plan, candidate, vertical_of(best),
-                                                        compiler, 3), "feasible")));
+                                                        compiler, 3, &swapped),
+                                   "feasible")));
     }
 }
 
@@ -730,18 +725,20 @@ TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
     // jump cancel stays blocked at the X face; beside the ceiling both work.
     const Value under = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                  "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]})");
-    const StaticScene scene(&under);
+    const SceneGeometry under_faces = face_table(under);
+    const StaticScene scene(under_faces, &under, nullptr);
     for (const auto& [z, top] : {std::pair{.5, false}, std::pair{1.5, true}}) {
-        const Motion move = scene.move(scene.start_box({1.6, 1., z}), {.3, .42, 0.}, true, false);
+        const Motion move = scene.move(scene.start({1.6, 1., z}), {.3, .42, 0.}, true, false);
         EXPECT_EQ(top, move.position[1] == 1.5) << z;
     }
     const Value corner_spec = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                        "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 1], [1, 3, 0, 2, 4, 2]]})");
     const Value cleared_spec = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                         "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 1], [1, 3.3, 0, 2, 4, 2]]})");
-    const StaticScene corner_scene(&corner_spec), cleared(&cleared_spec);
+    const SceneGeometry corner_faces = face_table(corner_spec), cleared_faces = face_table(cleared_spec);
+    const StaticScene corner_scene(corner_faces, &corner_spec, nullptr), cleared(cleared_faces, &cleared_spec, nullptr);
     for (const auto& [s, cancelled] : {std::pair{&corner_scene, false}, std::pair{&cleared, true}}) {
-        const Motion move = s->move(s->start_box({1.6, 1., 1.1}), {.3, .42, .25}, true, false);
+        const Motion move = s->move(s->start({1.6, 1., 1.1}), {.3, .42, .25}, true, false);
         EXPECT_EQ((std::pair{cancelled, cancelled}), (std::pair{move.stepped, move.position[1] == 1.}));
     }
 }
@@ -806,25 +803,11 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
         GenerationContext c = context(program, gate);
         c.max_inputs = 20;
         if (reject) c.feet_allowed_fn = [block](const std::string& n) { return n != block; };
-        std::optional<Box> solid;
-        for (const Support& b : scene.blocks)
-            if (b.id == block) {
-                solid = scene.collision_scene.value().solids.at(b.solid_index.value());
-                break;
-            }
-        if (!solid) throw std::runtime_error("no block " + block);
-        auto same = [&](const Box& box) {
-            for (std::size_t i = 0; i < 6; ++i)
-                if (box[i] != (*solid)[i]) return false;
-            return true;
-        };
+        const std::string top = gate.geometry().block_top(block).name;
         std::set<MovementCase> touched;
         for (const MovementChoice& choice : generate_choices(MovementType::stepping, c))
-            for (const CaseEvent& event : choice.profile.case_events) {
-                std::vector<Box> boxes = event.boxes;
-                if (event.lower_boxes) boxes.insert(boxes.end(), event.lower_boxes->begin(), event.lower_boxes->end());
-                if (std::any_of(boxes.begin(), boxes.end(), same)) touched.insert(event.movement_case);
-            }
+            for (const CaseEvent& event : choice.profile.case_events)
+                if (event.face == top || event.lower_face == top) touched.insert(event.movement_case);
         return std::make_pair(touched, owners);
     };
     const std::vector<std::tuple<std::string, std::string, std::set<MovementCase>>> rows{
@@ -883,11 +866,11 @@ TEST(ExposureTests, CornerRowsSpanTheMergedSide) {
         for (const auto& [cmp, rhs] : found) out.push_back(array({text(cmp), real(rhs)}));
         return array(out);
     };
-    EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 2.2999]])"), tangent(corner_rows(target, 0, 1, 1, -1, {}))));
+    const SceneGeometry alone(std::vector<Box>{target}, {"target"}), merged(std::vector<Box>{target, wall}, {"target", "wall"});
+    EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 2.2999]])"),
+                        tangent(corner_rows(corner_of(alone.face("target"), 1, -1), 0, 1, 1))));
     EXPECT_TRUE(json_eq(json(R"([["GE", -0.2999], ["LE", 3.2999]])"),
-                      tangent(corner_rows(target, 0, 1, 1, -1, {target, wall}))));
-    EXPECT_TRUE(json_eq(to_value(corner_rows(target, 0, 1, 1, -1, {})),
-                      to_value(corner_rows(target, 0, 1, 1, -1, {target}))));
+                        tangent(corner_rows(corner_of(merged.face("target+wall"), 1, -1), 0, 1, 1))));
 }
 
 
@@ -898,10 +881,7 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     const Value solids = json("[[-3, 0, -3, 6, 1, 3], [0, 2.9, -2, 2, 4, 2], [2, 2.9, -2, 4, 4, 2]]");
     const std::vector<std::string> names{"floor", "c1", "c2"};
     Scene scene = scene_of(solids);
-    for (std::size_t i = 0; i < names.size(); ++i) {
-        scene.blocks[i].id = names[i];
-        scene.blocks[i].source_block = names[i];
-    }
+    for (std::size_t i = 0; i < names.size(); ++i) scene.blocks[i].id = names[i];
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};

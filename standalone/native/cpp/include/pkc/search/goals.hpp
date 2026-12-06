@@ -1,4 +1,4 @@
-// Task goals and landing prefixes of a program on a goal block.
+// Task goals and landing prefixes of a program on a goal face.
 #pragma once
 
 #include <string>
@@ -6,7 +6,8 @@
 
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
-#include "pkc/spatial/event_routes.hpp"
+#include "pkc/spatial/regions.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/value.hpp"
 
@@ -14,22 +15,28 @@ namespace pkc {
 
 struct EventCorridor;  // search/anchors/adapter.hpp
 
+// A search task's goal: a landing on a face of the scene's face table.
+struct FaceGoal {
+    GoalKind kind = GoalKind::landing;
+    std::string face;
+};
+
 struct LandingPrefix {
     Program program;
     bool reused = false;  // the full program itself, not a truncated copy (reuse_full)
 };
 
-// The landing task (null spec: the scene's goal block); an invalid spec throws std::invalid_argument.
-GoalSpec goal_spec(const Scene& scene, const Value& spec);
+// The landing task: the top face of the spec's block (null spec: the scene's goal block); an invalid spec throws
+// std::invalid_argument.
+FaceGoal goal_spec(const Scene& scene, const Value& spec);
 
 // The goal's key on the stage's corridor.
-std::string goal_key(const Scene& scene, const GoalSpec& spec, const EventCorridor& corridor);
+std::string goal_key(const Scene& scene, const FaceGoal& goal, const EventCorridor& corridor);
 
-// Whether the vertical schedule ends on the ground at the top of block `block_id`.
-bool landing_satisfied(const Scene& scene, const std::string& block_id, const VerticalCheck& vertical);
+// Whether the vertical schedule ends on the ground at a landing face's plane.
+bool landing_satisfied(double plane, const VerticalCheck& vertical);
 
-// Each prefix ending on the block's top.
-std::vector<LandingPrefix> landing_prefixes(const Scene& scene, const Program& program, const std::string& block_id,
-                                            bool reuse_full);
+// Each prefix ending on the goal face.
+std::vector<LandingPrefix> landing_prefixes(const Program& program, const Face& goal, bool reuse_full);
 
 }  // namespace pkc

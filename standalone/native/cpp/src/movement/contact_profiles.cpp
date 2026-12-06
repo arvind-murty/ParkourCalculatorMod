@@ -24,7 +24,14 @@ std::vector<std::int64_t> all_members(const std::vector<Box>& solids) {
     return members;
 }
 
-std::string solid_names(const FaceOption& option, const std::optional<std::vector<std::string>>& block_ids) {
+// A ladder geometry option's contact event with its collision solids (it has no face table).
+ContactEvent with_boxes(ContactEvent event, const std::vector<Box>& solids, const Face& option) {
+    event.boxes.emplace();
+    for (const std::int64_t i : option.members) event.boxes->push_back(solids.at(static_cast<std::size_t>(i)));
+    return event;
+}
+
+std::string solid_names(const Face& option, const std::optional<std::vector<std::string>>& block_ids) {
     std::set<std::string> names;
     for (const std::int64_t i : option.members)
         names.insert(block_ids && !block_ids->empty() ? block_ids->at(static_cast<std::size_t>(i))
@@ -34,21 +41,29 @@ std::string solid_names(const FaceOption& option, const std::optional<std::vecto
     return joined;
 }
 
-// What makes two contact opportunities the same: leg, offset, axis, plane, direction, role, surface, regions, boxes.
-using OpportunityKey = std::tuple<std::int64_t, std::int64_t, Axis, double, std::int64_t, ContactRole,
-                                  std::optional<std::string>, std::vector<Region>, std::vector<Box>>;
-// What makes two chosen contacts give the same profile: offset, axis, direction, plane, surface, regions.
+// What makes two contact opportunities the same: offset, axis, plane, direction, role, face, regions, boxes.
+using OpportunityKey = std::tuple<std::int64_t, Axis, double, std::int64_t, ContactRole, std::optional<std::string>,
+                                  std::vector<Region>, std::vector<Box>>;
+// What makes two chosen contacts give the same profile: offset, axis, direction, plane, face, regions.
 using ChosenKey = std::tuple<std::int64_t, Axis, std::int64_t, double, std::optional<std::string>,
                              std::vector<Region>>;
 
 }  // namespace
 
-std::vector<FaceOption> solid_contact_options(const std::vector<Box>& solids, int axis, std::int64_t sign,
-                                              double clearance, const std::vector<std::int64_t>& members) {
+std::vector<Face> solid_contact_options(const std::vector<Box>& solids, int axis, std::int64_t sign, double clearance,
+                                        const std::vector<std::int64_t>& members) {
     const SceneGeometry geometry(solids);
-    std::vector<FaceOption> out;
-    for (const ContactOption& option : geometry.contact_options(axis, sign, clearance, members))
-        out.push_back(face_option(option, solids));
+    std::vector<Face> out;
+    for (const ContactOption& option : geometry.contact_options(axis, sign, clearance, members)) {
+        Face face;  // no face table here (ladder geometry): id, plane, members and regions only
+        face.id = option.surface;
+        face.axis = axis;
+        face.sign = sign;
+        face.plane = option.plane;
+        face.members = option.members;
+        face.regions = option.regions;
+        out.push_back(std::move(face));
+    }
     return out;
 }
 
@@ -56,22 +71,23 @@ std::pair<double, double> wall_heights(const Region& region, Axis axis) {
     return axis == Axis::x ? std::pair{region[0], region[2]} : std::pair{region[1], region[3]};
 }
 
-std::vector<FaceOption> ceiling_options(const std::vector<Box>& solids) {
+std::vector<Face> ceiling_options(const std::vector<Box>& solids) {
     return solid_contact_options(solids, 1, -1, kSolverMargin, all_members(solids));
 }
 
 std::vector<ContactEvent> ceiling_opportunities(const std::vector<Box>& solids, std::int64_t horizon) {
-    const std::vector<FaceOption> options = ceiling_options(solids);
+    const std::vector<Face> options = ceiling_options(solids);
     std::vector<ContactEvent> out;
     for (std::int64_t tick = 0; tick < horizon; ++tick)
-        for (const FaceOption& option : options)
-            out.push_back(contact_event(option, Axis::y, 1, tick, ContactRole::ceiling,
-                                        solid_names(option, std::nullopt)));
+        for (const Face& option : options)
+            out.push_back(with_boxes(contact_event(option, Axis::y, 1, tick, ContactRole::ceiling,
+                                                   solid_names(option, std::nullopt)),
+                                     solids, option));
     return out;
 }
 
-std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trace, const std::vector<bool>& ladder,
-                                           const FaceOption& option, std::int64_t start) {
+std::vector<ContactEvent> ceiling_sequence(const std::vector<Box>& solids, std::int64_t ticks, const Trace& trace,
+                                           const std::vector<bool>& ladder, const Face& option, std::int64_t start) {
     const VerticalTrace& config = trace.vertical;
     std::vector<VerticalContact> contacts;
     for (const VerticalContact& c : config.contacts)
@@ -92,7 +108,7 @@ std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trac
                                                [&](const VerticalContact& c) { return c.state == tick + 1; });
             if (existing != contacts.end() && (existing->plane != plane || existing->direction != 1)) return {};
             if (existing == contacts.end()) contacts.push_back({tick + 1, 1, option.plane});
-            selected.push_back(contact_event(option, Axis::y, 1, tick, ContactRole::ceiling));
+            selected.push_back(with_boxes(contact_event(option, Axis::y, 1, tick, ContactRole::ceiling), solids, option));
         }
         const StepResult step = vertical_step(vertical_rows(contacts), jumps, config.sneak, config.threshold, tick, y,
                                               vy, on_ladder, ground, 0);
@@ -180,26 +196,27 @@ std::optional<Profile> contact_profile(double source_top, const std::optional<do
 std::vector<ContactEvent> contact_opportunities(const std::vector<Box>& solids, std::int64_t horizon,
                                                 const std::optional<std::vector<std::string>>& block_ids,
                                                 bool ceilings, bool horizontal) {
-    struct Face {
+    struct Directed {
         Axis axis;
         std::int64_t direction;
-        FaceOption option;
+        Face option;
     };
-    std::vector<Face> faces;
+    std::vector<Directed> faces;
     for (const std::int64_t direction : {1, -1})
         for (Axis axis : {Axis::x, Axis::z, Axis::y}) {
             const bool y = axis == Axis::y;
             if (!((!y && horizontal) || (y && ceilings && direction > 0))) continue;
-            for (FaceOption& option : solid_contact_options(solids, axis_index(axis), -direction, kSolverMargin,
-                                                            all_members(solids)))
+            for (Face& option : solid_contact_options(solids, axis_index(axis), -direction, kSolverMargin,
+                                                      all_members(solids)))
                 faces.push_back({axis, direction, std::move(option)});
         }
     std::vector<ContactEvent> out;
     for (std::int64_t tick = 0; tick < horizon; ++tick)
-        for (const Face& face : faces)
-            out.push_back(contact_event(face.option, face.axis, face.direction, tick,
-                                        face.axis == Axis::y ? ContactRole::ceiling : ContactRole::contact,
-                                        solid_names(face.option, block_ids)));
+        for (const Directed& face : faces)
+            out.push_back(with_boxes(contact_event(face.option, face.axis, face.direction, tick,
+                                                   face.axis == Axis::y ? ContactRole::ceiling : ContactRole::contact,
+                                                   solid_names(face.option, block_ids)),
+                                     solids, face.option));
     return out;
 }
 
@@ -241,8 +258,7 @@ ContactCombinations::ContactCombinations(const std::vector<ContactEvent>& opport
     State& s = *state_;
     std::set<OpportunityKey> seen;
     for (const ContactEvent& e : opportunities) {
-        if (seen.emplace(e.leg.value(), e.offset, e.axis, e.plane.value(), e.direction,
-                         e.role.value_or(ContactRole::contact), e.surface,
+        if (seen.emplace(e.offset, e.axis, e.plane.value(), e.direction, e.role.value_or(ContactRole::contact), e.face,
                          e.regions.value(), e.boxes.value())
                 .second)
             s.pool.push_back(e);
@@ -279,20 +295,17 @@ std::optional<std::vector<ContactEvent>> ContactCombinations::next() {
         ++s.inspected;
         std::vector<ContactEvent> chosen;
         for (const std::size_t i : stream->chosen) chosen.push_back(s.pool[i]);
-        std::set<std::int64_t> legs;
         std::set<std::pair<std::int64_t, Axis>> slots;
         std::int64_t low = INT64_MAX, high = INT64_MIN;
         for (const ContactEvent& event : chosen) {
-            legs.insert(event.leg.value());
             slots.insert({event.offset, event.axis});
             low = std::min(low, event.offset);
             high = std::max(high, event.offset);
         }
-        if (legs.size() != 1 || slots.size() != chosen.size()) continue;
-        const std::int64_t leg = *legs.begin();
+        if (slots.size() != chosen.size()) continue;
         if (!s.independent && high - low > 1 &&
             std::none_of(s.ladder_windows.begin(), s.ladder_windows.end(), [&](const LadderWindow& w) {
-                return w.leg == leg && w.start <= low && high <= w.end;
+                return w.start <= low && high <= w.end;
             }))
             continue;
         try {
@@ -330,8 +343,7 @@ ContactProfiles generate_contact_profiles(double source_top, const std::optional
         if (!profile) continue;
         std::vector<ChosenKey> key;
         for (const ContactEvent& e : *chosen)
-            key.emplace_back(e.offset, e.axis, e.direction, e.plane.value(),
-                             e.surface, e.regions.value());
+            key.emplace_back(e.offset, e.axis, e.direction, e.plane.value(), e.face, e.regions.value());
         if (seen.insert(std::move(key)).second) out.profiles.push_back(std::move(*profile));
     }
     return out;

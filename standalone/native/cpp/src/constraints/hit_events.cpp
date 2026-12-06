@@ -18,12 +18,9 @@ void validate_hits(Object& route) {
     get_or_insert(route, "ceilingEvents", array({}));
 }
 
-void validate_ceiling_events(const std::vector<CeilingEvent>& ceilings, const std::vector<std::int64_t>& airtimes,
-                             bool shared_movement) {
+void validate_ceiling_events(const std::vector<CeilingEvent>& ceilings, std::int64_t duration, bool shared_movement) {
     for (const CeilingEvent& c : ceilings) {
-        if (c.leg < 0 || c.leg >= static_cast<std::int64_t>(airtimes.size())) fail("ceiling leg is out of range");
-        if (c.offset < 0 || c.offset > airtimes[static_cast<std::size_t>(c.leg)] - 2)
-            fail("ceiling input offset is out of range");
+        if (c.offset < 0 || c.offset > duration - 2) fail("ceiling input offset is out of range");
         if (c.boxes.empty() || c.regions.empty()) fail("A ceiling needs its member boxes and regions");
         for (const Box& box : c.boxes) {
             if (c.plane != box[1] - f32(1.8))
@@ -35,12 +32,10 @@ void validate_ceiling_events(const std::vector<CeilingEvent>& ceilings, const st
     }
 }
 
-CompiledHits compile_hits(const Route& route, const std::vector<PlanEvent>& events) {
+CompiledHits compile_hits(const Route& route) {
     CompiledHits out;
     for (const CeilingEvent& ceiling : route.ceiling_events) {
-        if (ceiling.leg >= static_cast<std::int64_t>(events.size()) || !events[ceiling.leg].landing) continue;
-        const std::int64_t jump = events[ceiling.leg].jump;
-        const std::int64_t tick = jump + ceiling.offset;
+        const std::int64_t tick = ceiling.offset;
         SceneContact& scene = out.scene_contacts.emplace_back();
         scene.state = tick + 1;
         scene.axis = 1;
@@ -50,10 +45,7 @@ CompiledHits compile_hits(const Route& route, const std::vector<PlanEvent>& even
         scene.regions = ceiling.regions;
         for (auto& row : finite_rows(1, bounding_region(ceiling.regions), tick)) out.rows.push_back(std::move(row));
         if (ceiling.avoid_before)
-            for (ConstraintRow choice : *ceiling.avoid_before) {
-                *choice.t1 += jump;
-                out.rows.push_back(std::move(choice));
-            }
+            out.rows.insert(out.rows.end(), ceiling.avoid_before->begin(), ceiling.avoid_before->end());
     }
     return out;
 }

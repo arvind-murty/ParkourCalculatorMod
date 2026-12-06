@@ -18,12 +18,6 @@
 namespace pkc::codec {
 
 template <>
-struct EnumNames<RunOffFailure> {
-    inline static constexpr std::array<std::pair<RunOffFailure, std::string_view>, 1> values{{
-        {RunOffFailure::still_supported, "run_off_still_supported"}}};
-};
-
-template <>
 struct EnumNames<PolicyPurpose> {
     inline static constexpr std::array<std::pair<PolicyPurpose, std::string_view>, 3> values{{
         {PolicyPurpose::anchor, "anchor"}, {PolicyPurpose::node, "node"}, {PolicyPurpose::terminal, "terminal"}}};
@@ -88,7 +82,7 @@ struct EnumNames<RepairCheckReason> {
     inline static constexpr std::array<std::pair<RepairCheckReason, std::string_view>, 4> values{{
         {RepairCheckReason::candidate_filter, "candidate_filter"},
         {RepairCheckReason::enumerated_obstacle_hit, "enumerated_obstacle_hit"},
-        {RepairCheckReason::obstacle_added, "obstacle_added"},
+        {RepairCheckReason::repair_hit, "repair_hit"},
         {RepairCheckReason::vertical_schedule_mismatch, "vertical_schedule_mismatch"}}};
 };
 
@@ -108,8 +102,15 @@ struct EnumNames<BranchValidation> {
 };
 
 PKC_RECORD(VerdictVisits);
+PKC_RECORD(ObservedVisit);
 PKC_RECORD(FilterVerdict);
 PKC_RECORD(SupportFailure);
+
+template <class R, class V>
+void describe(R& o, V& v, ObservedVisit*) {
+    v.req("tick", o.tick);
+    v.req("face", o.face);
+}
 
 template <class R, class V>
 void describe(R& s, V& v, VerdictVisits*) {
@@ -141,6 +142,7 @@ PKC_RECORD(RouteBest);
 PKC_RECORD(ContactConflictLog);
 PKC_RECORD(ContactAttempt);
 PKC_RECORD(RepairResume);
+PKC_RECORD(HitPathEntry);
 PKC_RECORD(BranchMeta);
 PKC_RECORD(RepairBranch);
 PKC_RECORD(AvoidanceMetrics);
@@ -148,7 +150,9 @@ PKC_RECORD(SolveReachability);
 PKC_RECORD(AcceptedVariant);
 PKC_RECORD(RepairMember);
 PKC_RECORD(RepairFamily);
-PKC_RECORD(RepairSource);
+PKC_RECORD(HitPoint);
+PKC_RECORD(RepeatedHit);
+PKC_RECORD(RepairNode);
 PKC_RECORD(CompletedBranch);
 PKC_RECORD(RepairState);
 PKC_RECORD(RepairScope);
@@ -225,26 +229,21 @@ void describe(R& a, V& v, RouteAttempt*) {
     v.opt("diagnostics", a.diagnostics);
     v.opt("certificate", a.certificate);
     v.opt("error", a.error);
-    v.req("allocation", a.allocation);
-    v.req("stage", a.stage);
-    v.req("leg", a.leg);
 }
 PKC_RECORD(SolveResult);
 
 template <class R, class V>
 void describe(R& b, V& v, RouteBest*) {
-    v.req("allocation", b.allocation);
-    v.req("cost", b.cost);
     v.req("candidate", b.candidate);
     v.req("problemHash", b.problem_hash);
     v.req("plan", b.plan);
-    v.opt("groundRunTicks", b.ground_run_ticks);
     v.opt("route", b.route);
     v.opt("geometryCheck", b.geometry_check);
     v.opt("alternativeRows", b.alternative_rows);
+    v.opt("reserved", b.reserved);
     v.opt("alternativeBranchChoices", b.alternative_branch_choices);
     v.opt("alternativeBranchKey", b.alternative_branch_key);
-    v.opt("profiles", b.profiles);
+    v.opt("profile", b.profile);
     v.opt("contactChecks", b.contact_checks);
     v.opt("passages", b.passages);
     v.opt("ceilingEvents", b.ceiling_events);
@@ -261,20 +260,14 @@ template <class R, class V>
 void describe(R& r, V& v, SolveResult*) {
     v.req("status", r.status);
     v.req("best", r.best);
-    v.opt("lowerBound", r.lower_bound);
-    v.opt("minimumProven", r.minimum_proven);
     v.opt("unresolved", r.unresolved);
     v.opt("unknownAttempts", r.unknown_attempts);
     v.opt("attempts", r.attempts);
-    v.opt("backtracks", r.backtracks);
-    v.opt("unresolvedEqualCost", r.unresolved_equal_cost);
     v.req("termination", r.termination);
     v.opt("message", r.message);
     v.opt("elapsedSeconds", r.elapsed_seconds);
-    v.opt("searchPolicy", r.search_policy);
     v.opt("validationLevel", r.validation_level);
     v.opt("gameReplay", r.game_replay);
-    v.opt("mandatoryGroundTicks", r.mandatory_ground_ticks);
     v.opt("contactAttempts", r.contact_attempts);
     v.opt("error", r.error);
     v.opt("repairState", r.repair_state);
@@ -293,7 +286,7 @@ void describe(R& r, V& v, SolveResult*) {
 
 template <class R, class V>
 void describe(R& c, V& v, ContactConflictLog*) {
-    v.req("block", c.block);
+    v.req("face", c.face);
     v.req("state", c.state);
     v.req("reason", c.reason);
 }
@@ -324,6 +317,12 @@ template <class R, class V>
 void describe(R& m, V& v, AvoidanceMetrics*) {
     v.req("generationIncomplete", m.generation_incomplete);
     v.req("heldUnsolved", m.held_unsolved);
+    v.req("hitPoints", m.hit_points);
+    v.req("repeatedHits", m.repeated_hits);
+    v.req("repairNodes", m.repair_nodes);
+    v.req("reservedHits", m.reserved_hits);
+    v.req("reservedAccepted", m.reserved_accepted);
+    v.req("reservedChosen", m.reserved_chosen);
     v.extra(m.counts);
 }
 
@@ -333,11 +332,23 @@ void describe(R& r, V& v, SolveReachability*) {
 }
 
 template <class R, class V>
+void describe(R& h, V& v, HitPathEntry*) {
+    v.req("begin", h.begin);
+    v.req("face", h.face);
+    v.req("tick", h.tick);
+    v.req("rectangle", h.rectangle);
+}
+
+template <class R, class V>
 void describe(R& m, V& v, BranchMeta*) {
     v.req("family", m.family);
     v.req("switches", m.switches);
+    v.req("forward", m.forward);
     v.req("branchChoices", m.branch_choices);
     v.req("branchKey", m.branch_key);
+    v.req("reserve", m.reserve);
+    v.req("path", m.path);
+    v.req("origin", m.origin);
 }
 
 template <class R, class V>
@@ -376,18 +387,42 @@ void describe(R& f, V& v, RepairFamily*) {
     v.req("points", f.points);
     v.req("source", f.source);
     v.req("done", f.done);
+    v.req("forward", f.forward);
 }
 
 template <class R, class V>
-void describe(R& s, V& v, RepairSource*) {
-    v.req("route", s.route);
-    v.req("plan", s.plan);
-    v.req("vertical", s.vertical);
-    v.req("candidate", s.candidate);
-    v.req("score", s.score);
-    v.req("rows", s.rows);
-    v.req("meta", s.meta);
-    v.opt("state", s.state);
+void describe(R& p, V& v, HitPoint*) {
+    v.req("key", p.key);
+    v.req("origin", p.origin);
+    v.req("hit", p.hit);
+    v.req("rectangle", p.rectangle);
+    v.req("path", p.path);
+    v.req("score", p.score);
+    v.req("rows", p.rows);
+    v.req("meta", p.meta);
+    v.req("selected", p.selected);
+    v.req("warmYaw", p.warm_yaw);
+    v.req("rank", p.rank);
+    v.req("reserved", p.reserved);
+    v.req("serial", p.serial);
+    v.opt("route", p.route);
+    v.opt("plan", p.plan);
+    v.opt("vertical", p.vertical);
+    v.opt("candidate", p.candidate);
+    v.opt("collision", p.collision);
+}
+
+template <class R, class V>
+void describe(R& h, V& v, RepeatedHit*) {
+    v.req("hit", h.hit);
+    v.req("path", h.path);
+    v.req("branch", h.branch);
+}
+
+template <class R, class V>
+void describe(R& n, V& v, RepairNode*) {
+    v.req("point", n.point);
+    v.opt("state", n.state);
 }
 
 template <class R, class V>
@@ -415,15 +450,10 @@ void describe(R& r, V& v, RepairRouteContext*) {
     v.req("initial", r.initial);
     v.req("blocks", r.blocks);
     v.req("inputs", r.inputs);
-    v.req("kinds", r.kinds);
-    v.req("landingPhases", r.landing_phases);
-    v.req("contactEntries", r.contact_entries);
-    v.req("walkOffExits", r.walk_off_exits);
-    v.req("maxTotalRunTicks", r.max_total_run_ticks);
-    v.req("runBounds", r.run_bounds);
     v.req("ladderEvents", r.ladder_events);
     v.opt("sharedMovement", r.shared_movement);
     v.opt("physicsThreshold", r.physics_threshold);
+    v.opt("guidePoint", r.guide_point);
 }
 
 template <class R, class V>
@@ -445,7 +475,7 @@ template <class R, class V>
 void describe(R& c, V& v, RepairContext*) {
     v.req("route", c.route);
     v.req("constraints", c.constraints);
-    v.req("profiles", c.profiles);
+    v.req("profile", c.profile);
     v.req("geometry", c.geometry);
     v.req("scope", c.scope);
     v.req("objective", c.objective);
@@ -457,8 +487,11 @@ template <class R, class V>
 void describe(R& s, V& v, RepairState*) {
     v.req("version", s.version);
     v.req("context", s.context);
-    v.req("repairSources", s.repair_sources);
-    v.req("sourcesCompletedMetrics", s.sources_completed_metrics);
+    v.req("node", s.node);
+    v.req("hitPoints", s.hit_points);
+    v.req("repeatedHits", s.repeated_hits);
+    v.req("expansionDue", s.expansion_due);
+    v.req("nodesCompletedMetrics", s.nodes_completed_metrics);
     v.req("pending", s.pending);
     v.req("unresolved", s.unresolved);
     v.req("seen", s.seen);
@@ -473,9 +506,9 @@ void describe(R& s, V& v, RepairState*) {
     v.req("interactionChoices", s.interaction_choices);
     v.req("interactionAlternatives", s.interaction_alternatives);
     v.opt("constraintGeneration", s.constraint_generation);
-    v.opt("generatedBranches", s.generated_branches);
     v.req("attemptLog", s.attempt_log);
     v.req("contactLog", s.contact_log);
+    v.opt("reservesReleased", s.reserves_released);
 }
 
 }  // namespace pkc::codec

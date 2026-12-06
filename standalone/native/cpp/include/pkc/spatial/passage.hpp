@@ -32,11 +32,10 @@ constexpr std::optional<Axis> single_axis(EncounterAxis axis) {
     return std::nullopt;
 }
 
-// A cluster side an encounter can touch; its region's unbounded edges are null.
+// A side of a hit face an encounter can touch; its region's unbounded edges are null.
 struct EncounterSide {
     SideKey key;
     std::vector<SideBound> bounds;
-    std::vector<std::int64_t> owners;
     std::array<std::optional<double>, 4> region;
     EncounterAxis axis = EncounterAxis::x;  // X, Z, Y, or XZ for a corner
     std::int64_t direction = 0;
@@ -48,20 +47,14 @@ struct BlockageCounts {
     std::int64_t horizontal = 0, vertical = 0, total = 0;
 };
 
-// A passage switch on a plan: its leg, the offset from that leg's jump and the movement phase (0 Y, 1 X, 2 Z).
-struct PhaseReference {
-    std::int64_t leg = 0, offset = 0, phase = 0;
-};
-
-// One encounter's passage over its stretch: the faces it passes in order and the phases it switches at.
+// One encounter's passage over its stretch: the hit face it avoids (`owner`), the sides it passes in order and the
+// phases it switches at.
 // A passage's kind by its horizontal blockages (vertical_passage none, cross_neo one, wide_neo two, long_neo more), or
 // plain passage for one a variant observed.
 enum class PassageKind { cross_neo, long_neo, passage, vertical_passage, wide_neo };
 
 struct Passage {
-    std::int64_t leg = 0, cluster_id = 0;
-    std::vector<std::int64_t> members;
-    std::string block_id;
+    std::string owner;
     std::array<std::int64_t, 2> segment{};
     std::vector<EncounterSide> faces;
     std::vector<std::int64_t> gates, switch_phases;  // each switch's tick, and its phase 3 * tick + Y/X/Z
@@ -70,20 +63,19 @@ struct Passage {
     PassageKind kind = PassageKind::passage;
     BlockageCounts blockage_counts;
     std::int64_t blockage_count = 0;
-    std::optional<std::vector<PhaseReference>> phase_references;  // set once a plan places the switches
 };
 
-// One switch of a passage on a plan: its block and leg, the plan states the switch spans, its movement phase, the
-// face axes it switches between ("X->Z") and whether the vertical takes part.
+// One switch of a passage on a plan: its hit face, the plan states the switch spans, its movement phase, the face axes
+// it switches between ("X->Z") and whether the vertical takes part.
 struct GateEvent {
-    std::string block_id;
-    std::int64_t leg = 0, first_state = 0, second_state = 0, phase = 0;
+    std::string owner;
+    std::int64_t first_state = 0, second_state = 0, phase = 0;
     std::string type, kind;
 };
 
-// A block's blockage counts summed over the passages through it.
+// A hit face's blockage counts summed over the passages around it.
 struct BlockageUsage {
-    std::string block_id;
+    std::string owner;
     std::int64_t horizontal = 0, vertical = 0, total = 0;
 };
 

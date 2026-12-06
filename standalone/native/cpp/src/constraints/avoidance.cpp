@@ -8,9 +8,9 @@
 
 namespace pkc {
 
-double face_clearance(const Route& route, std::int64_t leg, std::int64_t offset, const SideBound& face) {
+double face_clearance(const Route& route, std::int64_t tick, const SideBound& face) {
     for (const ContactEvent& hit : route.contact_events)
-        if (hit.leg == leg && hit.offset + 1 == offset && hit.axis == face.axis &&
+        if (hit.offset + 1 == tick && hit.axis == face.axis &&
             *hit.plane == face.plane && hit.direction == -face.direction)
             return 0.;
     return kSolverMargin;

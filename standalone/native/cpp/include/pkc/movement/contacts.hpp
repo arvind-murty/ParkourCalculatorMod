@@ -17,7 +17,7 @@
 
 namespace pkc {
 
-// One contact event's part of a contact signature: offset, axis, direction, plane, boxes, surface, regions, role.
+// One contact event's part of a contact signature: offset, axis, direction, plane, boxes, face, regions, role.
 using ContactKey = std::tuple<std::int64_t, Axis, std::int64_t, double, std::vector<Box>, std::optional<std::string>,
                               std::vector<Region>, ContactRole>;
 // The contact signature of `events`: their keys, sorted. Two event sets with equal signatures make the same contacts.
@@ -66,9 +66,8 @@ std::vector<T> interleave_families(const std::vector<T>& values, const Key& key,
 }
 
 struct ContactStops {
-    std::function<bool()> deadline_passed;            // empty: no deadline
-    std::function<bool()> cancelled;                  // empty: never
-    std::function<bool(const Box& box)> box_allowed;  // empty: every box
+    std::function<bool()> deadline_passed;  // empty: no deadline
+    std::function<bool()> cancelled;        // empty: never
 };
 
 // A trace a contact search runs along: its inputs, vertical trace and ladder ticks, with the ladder units of the

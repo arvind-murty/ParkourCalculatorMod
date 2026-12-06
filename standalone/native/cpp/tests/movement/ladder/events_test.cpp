@@ -112,9 +112,7 @@ TEST(SavedLadderEvidenceTests, SavedCandidatesRevalidateScalarYAndWholeSceneCont
         // The evidence predates plans carrying movement units and the current ladder event record; the vertical check
         // reads neither.
         const Plan saved_plan = plan_from_value(test::with_field(key(e, "plan"), "movementUnits", array({})));
-        const Route saved_route = test::evidence_route(key(e, "route"));
-        const std::vector<LegProfile> saved_profiles = test::leg_profiles(key(e, "profiles"));
-        EXPECT_TRUE(validate_vertical_schedule(saved_route, saved_profiles, saved_plan).feasible);
+        EXPECT_TRUE(test::evidence_vertical_check(key(e, "route"), key(e, "profile"), saved_plan).feasible);
         EXPECT_TRUE(is_truthy(key(check(e), "feasible")));
     }
 }

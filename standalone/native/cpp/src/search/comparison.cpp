@@ -21,7 +21,7 @@ const ScopeRequest* scope_of(const ComparisonLabel& label) {
 
 bool same_scope(const ScopeRequest* a, const ScopeRequest* b) {
     if (!a || !b) return a == b;
-    return a->purpose == b->purpose && a->modeled_blocks == b->modeled_blocks && a->through == b->through;
+    return a->purpose == b->purpose && a->modeled_faces == b->modeled_faces && a->through == b->through;
 }
 
 // Contract: docs/design/TIME_PROGRESS_FRONTIER.md#contract

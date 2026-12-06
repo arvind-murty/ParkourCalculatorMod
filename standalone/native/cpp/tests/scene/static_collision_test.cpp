@@ -35,9 +35,10 @@ Value r(double v) { return real(v); }
 Value i(std::int64_t v) { return integer_value(v); }
 Value point(const Value& x, const Value& y, const Value& z) { return array({x, y, z}); }
 
-Value contact(std::int64_t state, std::int64_t axis, double plane, const Value& box) {
+// A contact moving + along `axis` onto `face` (scene_check names solid i "s<i>").
+Value contact(std::int64_t state, std::int64_t axis, double plane, const std::string& face) {
     return object({{"state", integer_value(state)}, {"axis", integer_value(axis)}, {"plane", real(plane)},
-                   {"direction", integer_value(1)}, {"boxes", array({box})}});
+                   {"direction", integer_value(1)}, {"face", text(face)}});
 }
 
 Value box_scene(const Value& solids) {
@@ -65,41 +66,61 @@ TEST(SharedContactTests, HitCancelsSprintWithCarriedAirFactor) {
     EXPECT_TRUE(std::all_of(sprinting.begin(), sprinting.end(), [](bool s) { return s; }));
 }
 
+// A grounded route that runs past its face's player-space edge is rejected by the replay's per-tick ground check, so the
+// start, like every face, needs no support rows of its own; on an L-shaped face the missing corner is not support. Each
+// tick sweeps Y first, so the tick after leaving the face is the one that falls.
+TEST(SharedContactTests, ReplayRejectsGroundedTicksOffTheFace) {
+    const double fall = -0.0784000015258789;  // the grounded vertical move, clipped back to the top
+    auto run = [&](const Value& scene, double x0, double z0, double dx, double dz) {
+        Array positions, movement;
+        for (int t = 0; t <= 3; ++t) positions.push_back(point(r(x0 + t * dx), i(1), r(z0 + t * dz)));
+        for (int t = 0; t < 3; ++t) movement.push_back(point(r(dx), r(fall), r(dz)));
+        return feasible(scene_check(scene, array(positions), array(movement), json("[true, true, true, true]"), 5));
+    };
+    const Value block = box_scene(json("[[0, 0, 0, 1, 1, 1]]"));
+    EXPECT_TRUE(run(block, .2, .5, .3, 0));    // ends at x 1.1, inside the expanded edge 1.3
+    EXPECT_FALSE(run(block, .2, .5, .6, 0));   // x 1.4 at tick 2, past the edge 1.3, so tick 3 falls
+    const Value l_shape = box_scene(json("[[0, 0, 0, 2, 1, 1], [0, 0, 1, 1, 1, 2]]"));
+    EXPECT_TRUE(run(l_shape, .2, 1.5, .3, 0));    // along the arm at z 1.5, ends at x 1.1
+    EXPECT_FALSE(run(l_shape, .5, 1.6, .5, .1));  // into the missing corner (x 1.5, z 1.8) at tick 2
+}
+
 TEST(SharedContactTests, RawWallClipAndOutwardFollowingMovement) {
     const Value box = json("[1, 0, -1, 2, 5, 1]");
     const Value scene = box_scene(array({box}));
     const double plane = 1 - kHalfWidth;
     const Value positions = array({point(r(.5), i(2), i(0)), point(r(plane), i(2), i(0)), point(r(plane - .1), i(2), i(0))});
     const Value movement = json("[[0.4, 0, 0], [-0.1, 0, 0]]");
-    const Value contacts = array({contact(1, 0, plane, box)});
+    const Value contacts = array({contact(1, 0, plane, "s0 X-")});
     const Value ground = json("[false, false, false]");
     const Value checked = scene_check(scene, positions, movement, ground, 5, contacts);
     EXPECT_TRUE(feasible(checked)) << canonical_json(checked);
     EXPECT_FALSE(feasible(scene_check(scene, positions, movement, ground, 5)));
     const Value touch = array({point(r(plane - .5), i(0), i(0)), point(r(-.1), i(0), i(0))});
     EXPECT_FALSE(feasible(scene_check(scene, positions, touch, ground, 5, contacts)));
-    const Value late = array({contact(2, 0, plane, box)});
+    const Value late = array({contact(2, 0, plane, "s0 X-")});
     EXPECT_FALSE(feasible(scene_check(scene, positions, movement, ground, 5, late)));
 }
 
 TEST(SharedContactTests, FiniteFaceAndNearerWallRejectSelectedHit) {
     const Value box = json("[1, 0, -1, 2, 5, 1]");
     const double plane = 1 - kHalfWidth;
-    const Value contacts = array({contact(1, 0, plane, box)});
     const Value ground = json("[false, false]");
     Value checked = scene_check(box_scene(array({box})), array({point(r(.5), i(2), i(3)), point(r(plane), i(2), i(3))}),
-                                json("[[0.4, 0, 0]]"), ground, 5, contacts);
+                                json("[[0.4, 0, 0]]"), ground, 5, array({contact(1, 0, plane, "s0 X-")}));
     EXPECT_FALSE(feasible(checked));
+    // The nearer wall s0 hides s1's whole X- face, so the contact names no face of the table: its plane decides.
     checked = scene_check(box_scene(array({json("[0.9, 0, -1, 1, 5, 1]"), box})), array({point(r(.5), i(2), i(0)), point(r(plane), i(2), i(0))}),
-                          json("[[0.4, 0, 0]]"), ground, 5, contacts);
+                          json("[[0.4, 0, 0]]"), ground, 5, array({contact(1, 0, plane, "s1 X-")}));
     EXPECT_FALSE(feasible(checked));
 }
 
 TEST(SharedContactTests, PairedContactsUseNewXForZAndRepeatedHitIsRejected) {
+    // xwall hides zwall's Z- face beyond x 0.7: the player pressed against xwall at x 0.7 meets that hidden edge.
     const Value xwall = json("[1, 0, -1, 2, 5, 2]"), zwall = json("[0.9, 0, 1, 2, 5, 2]");
     const Value scene = box_scene(array({xwall, zwall}));
     const double plane = 1 - kHalfWidth;
-    const Value contacts = array({contact(1, 0, plane, xwall), contact(1, 2, plane, zwall)});
+    const Value contacts = array({contact(1, 0, plane, "s0 X-"), contact(1, 2, plane, "s1 Z-")});
     Array positions{point(r(.5), i(2), r(.5)), point(r(plane), i(2), r(plane)), point(r(plane - .1), i(2), r(plane - .1))};
     const Value ground = json("[false, false, false]");
     Value checked = scene_check(scene, array(positions), json("[[0.4, 0, 0.4], [-0.1, 0, -0.1]]"), ground, 5, contacts);
@@ -109,10 +130,44 @@ TEST(SharedContactTests, PairedContactsUseNewXForZAndRepeatedHitIsRejected) {
     EXPECT_FALSE(feasible(checked));
 }
 
+// The player is its feet point against the faces' player-space covers. A cover edge another block hides is closed (the
+// point there collides, as Minecraft's boxes overlap) and a block's own outer edge is open (the point touches).
+TEST(SharedContactTests, HiddenCoverEdgesCollideAndOuterEdgesTouch) {
+    const double fall = -0.0784000015258789, wall = 1 - kHalfWidth;
+    // Floor A x 0-1, floor B x 1-2, wall W on B: W's X- face starts at height 1, A's top ends at x 0.7.
+    const Value scene = box_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1], [1, 1, 0, 2, 3, 1]]"));
+    // Standing on A, a move into W stops at its face; pressed against W, A still holds the feet.
+    const Value into = array({point(r(.5), i(1), r(.5)), point(r(wall), i(1), r(.5)), point(r(wall), i(1), r(.5))});
+    const Value movement = array({point(r(.4), r(fall), i(0)), point(r(.1), r(fall), i(0))});
+    const Value contacts = array({contact(1, 0, wall, "s2 X-"), contact(2, 0, wall, "s2 X-")});
+    const Value checked = scene_check(scene, into, movement, json("[true, true, true]"), 5, contacts);
+    EXPECT_TRUE(feasible(checked)) << canonical_json(checked);
+    // A lone block's top edge is its own: feet exactly at its expanded edge (x 1 + the half-width) are off it and fall.
+    const Value block = box_scene(json("[[0, 0, 0, 1, 1, 1]]"));
+    const Value edge = array({point(r(1 + kHalfWidth), i(1), r(.5)), point(r(1 + kHalfWidth), r(1 + fall), r(.5))});
+    const Value off = scene_check(block, edge, array({point(i(0), r(fall), i(0))}), json("[true, false]"), 5);
+    EXPECT_TRUE(feasible(off)) << canonical_json(off);
+    // Two tops of an L-shaped face meet along x 1.3 inside the face: a fall there lands.
+    const Value l_shape = box_scene(json("[[0, 0, 0, 2, 1, 1], [0, 0, 1, 1, 1, 2]]"));
+    const Value seam = array({point(r(1.3), r(1.5), r(1.2)), point(r(1.3), i(1), r(1.2))});
+    EXPECT_TRUE(feasible(scene_check(l_shape, seam, json("[[0, -0.6, 0]]"), json("[false, true]"), 5,
+                                     json(R"([{"state": 1, "axis": 1, "direction": -1, "plane": 1, "face": "s0+s1"}])"))));
+}
+
+// The start must be outside every obstacle: standing on a top or with the head at an underside is outside, a point
+// 0.01 into a block's expanded box is inside.
+TEST(SharedContactTests, AStartOnAFaceIsOutsideAndOneInsideIsRejected) {
+    const Value scene = box_scene(json("[[0, 0, 0, 1, 1, 1], [0, 2.8, 0, 1, 3.8, 1]]"));
+    const Value stay = json("[[0, -0.0784000015258789, 0]]"), ground = json("[true, true]");
+    EXPECT_TRUE(feasible(scene_check(scene, json("[[0.5, 1, 0.5], [0.5, 1, 0.5]]"), stay, ground, 5)));
+    EXPECT_THROW(scene_check(scene, json("[[0.5, 0.99, 0.5], [0.5, 0.99, 0.5]]"), stay, ground, 5), std::invalid_argument);
+    EXPECT_THROW(scene_check(scene, json("[[1.29, 0.5, 0.5], [1.29, 0.5, 0.5]]"), stay, ground, 5), std::invalid_argument);
+}
+
 using test::almost_equal;
 using test::replaced;
 
-// The compiler's scene check (5 s budget) with `contract`.
+// The compiler's scene check (5 s budget) with `contract`, on the scene's face table (solid i named "s<i>").
 Value check(const Value& scene, const Value& positions, const Value& movement, const Value& ground,
             const Value& contacts, const Object& contract = {}) {
     for (const auto& [name, _] : contract)
@@ -121,7 +176,7 @@ Value check(const Value& scene, const Value& positions, const Value& movement, c
     Object message{{"action", text("sceneCheck")}, {"scene", scene},        {"positions", positions},
                    {"movement", movement},         {"expectedGround", ground}, {"contacts", contacts}};
     for (const auto& [name, v] : contract) put(message, name, v);
-    return check_scene(object(message), 5.);
+    return check_scene(test::face_table(scene), object(message), 5.);
 }
 
 // ---- ladder scene checks and the ladder coefficient compile; tests/coefficients_test.cpp holds the recorded replies.
@@ -181,6 +236,26 @@ TEST(LadderBridgeTests, CoplanarClimbPartsRequireTheDeclaredFacePlaneAndOverlap)
         SCOPED_TRACE(canonical_json(wrong));
         const Value changed = object(with(fields(contact), "boxes", array({wrong})));
         EXPECT_FALSE(feasible(check(scene, positions, movement, ground, array({changed}))));
+    }
+}
+
+// Coplanar wall parts are one merged face; a contact naming another face of that plane (apart from where the player
+// meets the wall) does not match, and one naming a face of another plane or side is invalid.
+TEST(SharedContactTests, CoplanarWallPartsAreOneFaceTheContactMustName) {
+    const Value lower = json("[1, 0, -1, 2, 2, 2]"), upper = json("[1, 2, -1, 2, 4, 2]"), apart = json("[1, 6, -1, 2, 8, 2]");
+    Object scene_fields = fields(json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -5, -5, 5, 10, 5]})"));
+    put(scene_fields, "solids", array({lower, upper, apart, json("[3, 0, -1, 4, 4, 2]")}));
+    const Value scene = object(scene_fields);
+    const double plane = 1 - kHalfWidth;
+    const Value positions = array({json("[0.6, 1.8, 0.5]"), array({real(plane), real(1.8), real(.5)})});
+    const Value movement = json("[[0.15, 0, 0]]");
+    const Value ground = json("[false, false]");
+    const Value checked = check(scene, positions, movement, ground, array({contact(1, 0, plane, "s0+s1 X-")}));
+    EXPECT_TRUE(feasible(checked)) << canonical_json(checked);
+    EXPECT_FALSE(feasible(check(scene, positions, movement, ground, array({contact(1, 0, plane, "s2 X-")}))));
+    for (const char* wrong : {"s3 X-", "s0+s1 X+"}) {
+        SCOPED_TRACE(wrong);
+        EXPECT_THROW(check(scene, positions, movement, ground, array({contact(1, 0, plane, wrong)})), std::invalid_argument);
     }
 }
 

@@ -71,8 +71,9 @@ Deleted tests: `HitEventTests.RelativeHitAndAllAvoidanceRowsFollowInsertedRuns`,
 solves, the mixed approach-ladder-air solve and the corner-probe blockage orders.
 
 Historical composition and interleaved-blockage evidence still reads integer gates through the test-only
-`test::authored_gate_timeline` helper (`native/cpp/tests/support/repair.cpp`). Production repair uses the generated
-encounter passages and their phase references. Ladder composition and ladder physics remain
+`test::authored_gate_timeline` helper (`native/cpp/tests/support/repair.cpp`). Production repair times the generated
+encounter passages by their switch phases (`gate_timeline`, `native/cpp/src/search/repair.cpp`). Ladder composition
+and ladder physics remain
 ([movement units](MOVEMENT_UNITS.md)).
 
 ## Evidence to start from

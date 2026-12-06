@@ -69,7 +69,7 @@ void describe(R& e, V& v, GateExclusion*) {
 
 template <class R, class V>
 void describe(R& f, V& v, FloorExclusion*) {
-    v.req("block", f.block);
+    v.req("face", f.face);
     v.req("top", f.top);
     v.req("checkedInputs", f.checked_inputs);
     v.req("maxFeetY", f.max_feet_y);
@@ -81,7 +81,7 @@ void describe(R& d, V& v, Viability*) {
     v.req("dead", d.dead);
     v.req("reason", d.reason);
     v.opt("remaining", d.remaining);
-    v.opt("block", d.block);
+    v.opt("face", d.face);
     v.opt("input", d.input);
     v.opt("through", d.through);
     v.opt("enabledTypes", d.enabled_types);

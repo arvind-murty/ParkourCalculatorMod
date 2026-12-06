@@ -25,24 +25,9 @@ bool slice_equals(const std::vector<double>& values, std::int64_t first, std::in
 
 }  // namespace
 
-VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<LegProfile>& profiles,
-                                         const Plan& plan) {
+VerticalCheck validate_vertical_schedule(const Route& route, const Profile& profile, const Plan& plan) {
     const std::int64_t n = plan.ticks;
-    const std::vector<PlanEvent>& events = plan.events;
-    const std::size_t pairs = std::min(events.size(), profiles.size());
-    std::vector<VerticalContact> contacts;
-    for (std::size_t i = 0; i < pairs; ++i) {
-        const PlanEvent& event = events[i];
-        const Profile& profile = profiles[i].profile;
-        const std::int64_t jump = event.jump;
-        if (event.landing)
-            for (VerticalContact contact : profile.contacts) {
-                contact.state += jump;
-                contacts.push_back(std::move(contact));
-            }
-        for (std::int64_t tick = event.landed; tick < jump; ++tick)
-            contacts.push_back({tick + 1, -1, profile.position.at(0)});
-    }
+    std::vector<VerticalContact> contacts = profile.contacts;
     if (plan.vertical_contacts)
         contacts.insert(contacts.end(), plan.vertical_contacts->begin(), plan.vertical_contacts->end());
     std::vector<VerticalContact> merged = merge_vertical_contacts(contacts);
@@ -72,27 +57,13 @@ VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<L
     problem.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt, n, NumericalObjectiveKind::position, {}};
     problem.vertical = vertical;
     Candidate checked = validate(problem, problem.yaw);
-    bool terminal_ground = true;
-    if (!profiles.empty() && plan.stage == ScheduleStage::jump) {
-        // the profile of the plan's last event; no events reads the last profile.
-        const std::size_t last = events.empty() ? profiles.size() - 1 : events.size() - 1;
-        const Profile& last_profile = profiles.at(last).profile;
-        terminal_ground = last_profile.grounded.back();
-    }
-    bool matched = true;
+    // The movement program fixes its own terminal ground and its whole vertical trace.
     std::vector<double> y = checked.y.value(), vy = checked.vy.value();
     std::vector<bool> on_ground = checked.on_ground.value();
-    for (std::size_t i = 0; i < pairs; ++i) {
-        const PlanEvent& event = events[i];
-        const Profile& profile = profiles[i].profile;
-        if (event.landing) {
-            const std::int64_t first = event.jump, end = *event.landing + 1;
-            matched = matched && slice_equals(y, first, end, profile.position) &&
-                      slice_equals(vy, first, end, profile.velocity);
-        }
-    }
+    const bool matched =
+        slice_equals(y, 0, n + 1, profile.position) && slice_equals(vy, 0, n + 1, profile.velocity);
     std::vector<bool> grounded = plan.grounded;
-    grounded.push_back(terminal_ground);
+    grounded.push_back(profile.grounded.back());
     const bool feasible = matched && checked.feasible && on_ground == grounded;
     return VerticalCheck{feasible, std::move(vertical), std::move(y), std::move(vy), std::move(on_ground)};
 }

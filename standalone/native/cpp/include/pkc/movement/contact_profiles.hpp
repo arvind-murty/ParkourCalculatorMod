@@ -16,19 +16,22 @@
 
 namespace pkc {
 
-// The contact options of a geometry of `solids` alone on `axis` and `sign`, with `clearance`, among `members`.
-std::vector<FaceOption> solid_contact_options(const std::vector<Box>& solids, int axis, std::int64_t sign,
-                                              double clearance, const std::vector<std::int64_t>& members);
+// The contact options of a geometry of `solids` alone on `axis` and `sign`, with `clearance`, among `members`, as
+// faces without a face table: id, plane, members and regions only (ladder geometry).
+std::vector<Face> solid_contact_options(const std::vector<Box>& solids, int axis, std::int64_t sign, double clearance,
+                                        const std::vector<std::int64_t>& members);
 // The height span [lo, hi) of a wall's tangent rectangle on `axis` (X walls run along Y in the rectangle's first pair).
 std::pair<double, double> wall_heights(const Region& region, Axis axis);
 
 // Ceiling options with every solid a member and kSolverMargin clearance.
-std::vector<FaceOption> ceiling_options(const std::vector<Box>& solids);
+std::vector<Face> ceiling_options(const std::vector<Box>& solids);
 // Every ceiling opportunity within `horizon`.
 std::vector<ContactEvent> ceiling_opportunities(const std::vector<Box>& solids, std::int64_t horizon);
-// The ceiling sequence of `option` along a trace of `ticks` inputs (with its ladder ticks) from input `start`.
-std::vector<ContactEvent> ceiling_sequence(std::int64_t ticks, const Trace& trace, const std::vector<bool>& ladder,
-                                           const FaceOption& option, std::int64_t start = 0);
+// The ceiling sequence of `option` (one of `solids`' ceiling options) along a trace of `ticks` inputs (with its ladder
+// ticks) from input `start`.
+std::vector<ContactEvent> ceiling_sequence(const std::vector<Box>& solids, std::int64_t ticks, const Trace& trace,
+                                           const std::vector<bool>& ladder, const Face& option,
+                                           std::int64_t start = 0);
 
 // The contact profile between the two tops through `events`: none when it does not hold.
 struct ContactProfileOptions {
@@ -47,9 +50,9 @@ std::vector<ContactEvent> contact_opportunities(const std::vector<Box>& solids, 
                                                 const std::optional<std::vector<std::string>>& block_ids = std::nullopt,
                                                 bool ceilings = true, bool horizontal = true);
 
-// A leg's ladder window [start, end]: contacts more than one input apart combine only inside one.
+// A ladder window [start, end]: contacts more than one input apart combine only inside one.
 struct LadderWindow {
-    std::int64_t leg = 0, start = 0, end = 0;
+    std::int64_t start = 0, end = 0;
 };
 
 // The contact combinations of `opportunities` as a lazy stream: consumers stop early.

@@ -19,6 +19,7 @@
 #include "pkc/search/application.hpp"
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/vertical.hpp"
+#include "pkc/search/goals.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
 #include "search/bounds/remaining_internal.hpp"
@@ -27,6 +28,8 @@
 
 namespace pkc {
 namespace {
+
+using test::with_event_faces;
 
 using test::json;
 using test::key;
@@ -62,7 +65,9 @@ Real11 real11() {
     s.movement_search.value().types =
         std::vector<MovementType>{MovementType::normal, MovementType::ceiling, MovementType::stepping};
     const AnchorPolicy policy = codec::from_value<AnchorPolicy>(key(x, "policy"), "policy");
-    const GuidePlan g = build_guides(route_domain_from_value(key(x, "domain")), policy);
+    const FaceGoal task =
+        goal_spec(s, object({{"kind", text("landing")}, {"block", key(key(key(x, "domain"), "task"), "block")}}));
+    const GuidePlan g = build_guides(s, task, policy);
     return {s, g, transfer_bounds(s, g, test::motion(key(x, "motion")))};
 }
 
@@ -115,7 +120,8 @@ TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAn
 
 TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezingAWitness) {
     const Real11 r = real11();
-    const Program parent = program_from_value(key(key(key(data(), "contexts"), "b3->b4"), "parent"));
+    const Program parent =
+        program_from_value(with_event_faces(key(key(key(data(), "contexts"), "b3->b4"), "parent"), to_value(r.s)));
     GenerationContext ctx;  // maxInputs 3, threshold 0 (event_choice reads it)
     ctx.program = std::make_shared<const Program>(parent);
     ctx.state = boundary_state(parent);
@@ -157,7 +163,7 @@ std::pair<Scene, GuidePlan> transfer_ceiling_scene(double x) {
     std::vector<Box>& solids = s.collision_scene.value().solids;
     const std::int64_t index = static_cast<std::int64_t>(solids.size());
     solids.push_back({x, 2.9, -2., x + 1, 3.9, 2.});
-    s.blocks.push_back({"ceiling", "ceiling", index, {x, x + 1, -2., 2.}, 3.9});
+    s.blocks.push_back({"ceiling", index, {x, x + 1, -2., 2.}, 3.9});
     const GuidePlan g = test::guide_plan(json(R"({"anchors": ["start", "goal"], "coverPhase": "pre_or_post", "covers": {
         "start": [[-2.3, 1, -2.3, 3.3, 1, 2.3]], "goal": [[4.7, 1, -1.3, 6.3, 1, 1.3]]}})"));
     return {s, g};
@@ -195,12 +201,15 @@ TEST(TransferTimeBoundTests, NoOrdinaryProfileAndUnknownCeilingLaunchBoundsAreNo
     GateCache cache;
     Gate service(std::make_shared<InteractionGate>(s), cache, compiler, 1);
     EXPECT_EQ(0, transfer_bound(s, g, "start", "goal", {}, service, {}).ticks);
+    // A goal 4 high: no ordinary jump reaches it (the gate reads the raised solid).
     for (Support& b : s.blocks)
         if (b.id == "goal") {
             b.top = 4.;
+            s.collision_scene.value().solids.at(static_cast<std::size_t>(b.solid_index.value()))[4] = 4.;
             break;
         }
-    const Value r = codec::encode(transfer_bound(s, g, "start", "goal", {}, service, {}));
+    Gate raised(std::make_shared<InteractionGate>(s), cache, compiler, 1);
+    const Value r = codec::encode(transfer_bound(s, g, "start", "goal", {}, raised, {}));
     EXPECT_TRUE(json_eq(json(R"([0, "no_ordinary_profile"])"), array({key(r, "ticks"), key(r, "reason")})));
 }
 

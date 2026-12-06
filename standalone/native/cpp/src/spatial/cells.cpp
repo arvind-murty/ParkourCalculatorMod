@@ -218,8 +218,8 @@ Decomposition decompose(const Scene& scene, std::int64_t max_cells, std::optiona
     all.insert(all.end(), kept.begin(), kept.end());
     std::vector<NumBox> cells = sorted_set(all);
     if (static_cast<std::int64_t>(cells.size()) > max_cells) fail("Cell decomposition exceeded max_cells");
-    std::map<std::int64_t, std::string> owners;  // {solidIndex: sourceBlock or id}; the last block wins
-    for (const Support& b : scene.blocks) owners[b.solid_index.value()] = b.source_block.value_or(b.id);
+    std::map<std::int64_t, std::string> owners;  // {solidIndex: block id}
+    for (const Support& b : scene.blocks) owners[b.solid_index.value()] = b.id;
     std::vector<ContactPatch> contacts = contact_patches(cells, solids, owners);
     const std::size_t base_count = cells.size();
     std::vector<std::vector<std::int64_t>> parents;

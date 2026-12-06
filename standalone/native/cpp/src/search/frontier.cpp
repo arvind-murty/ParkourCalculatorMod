@@ -118,11 +118,6 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
                          {"settings", codec::encode(settings.domain)},  // a resume may change the budget
                          {"roots", array(std::move(roots))},
                          {"threshold", real(options_.threshold)}};
-    if (options_.stop_supports) {
-        Array supports;
-        for (const std::string& s : *options_.stop_supports) supports.push_back(text(s));
-        put(context_value, "stopSupports", array(std::move(supports)));
-    }
     put(context_value, "version", integer_value(4));
     put(context_value, "decisionPolicy", decision_policy_key(options_.policy_context));
     const std::string context = digest(object(std::move(context_value)));
@@ -146,11 +141,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     const double x = options_.scene.initial.position[0], z = options_.scene.initial.position[2];
     initial_bounds_ = {x, x, z, z};
     types_ = settings.domain.types;
-    if (options_.stop_supports && !options_.stop_supports->empty()) {
-        goal_blocks_ = *options_.stop_supports;
-    } else {
-        goal_blocks_ = {options_.scene.goal_block};
-    }
+    goal_face_ = scene_geometry(options_.scene).goal_face(options_.scene).name;
     max_prefixes_ = settings.max_prefixes;
     max_queued_prefixes_ = settings.max_queued_prefixes;
     max_choices_per_type_ = settings.max_choices_per_type;
@@ -160,8 +151,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
 
 bool Frontier::complete(const Program& p) const {
     if (!p.profile.grounded.back()) return false;
-    const std::optional<std::string>& support = p.terminal_support;
-    if (!support || std::find(goal_blocks_.begin(), goal_blocks_.end(), *support) == goal_blocks_.end()) return false;
+    if (p.terminal_support != goal_face_) return false;
     return p.profile.duration > 0;
 }
 
@@ -241,9 +231,7 @@ void Frontier::minimum_runs(ExpansionState& e) {
     std::string context_id;
     const NodeSearch native = hooks_.node_search(context_id);
     const MinimumRuns result =
-        pkc::minimum_runs(native, e.program, e.reached, e.landings,
-                          options_.stop_supports.value_or(std::vector<std::string>{}), initial_bounds_, max_inputs_,
-                          seen_, hooks_.budget);
+        pkc::minimum_runs(native, e.program, e.reached, e.landings, initial_bounds_, max_inputs_, seen_, hooks_.budget);
     hooks_.apply(result.effects, context_id);
     if (hooks_.record)
         for (const CandidateEvent& event : result.candidates) hooks_.record(event);
@@ -275,7 +263,7 @@ void Frontier::hold_same_face(ExpansionState& e) {
         (*state_->alternatives)[digest(array({node_value(node), text("sameFace"), node_value(node_id(child))}))] =
             std::move(alternative);
         if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
-        MinimumRunLog log{node, entry_key(EntryKind::same_face, fit.face.value()),
+        MinimumRunLog log{node, EntryKey{EntryKind::same_face, fit.face.value()},
                           {0}, {fit.total.value()}, {}, {}, 0, 0, MinimumRunOutcome::held, {node_id(child)},
                           fit.room, fit.jump};
         state_->minimum_run_candidates->push_back(std::move(log));
@@ -409,9 +397,8 @@ void Frontier::expand(ExpansionState& e) {
     std::string context_id;
     const NodeSearch search = hooks_.node_search(context_id);
     const Expansion batch =
-        expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), e.cursor,
-                    options_.stop_supports.value_or(std::vector<std::string>{}), initial_bounds_, max_inputs_,
-                    max_choices_per_type_, !state_->ready.empty(), e.reached.has_value(), seen_, hooks_.budget);
+        expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), e.cursor, initial_bounds_,
+                    max_inputs_, max_choices_per_type_, !state_->ready.empty(), e.reached.has_value(), seen_, hooks_.budget);
     for (const ProposalRecord& record : batch.records) hooks_.apply(record.effects, context_id);
     const std::optional<std::string> node = node_id(e.program);
     for (const ProposalRecord& record : batch.records) {

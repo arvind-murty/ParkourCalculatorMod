@@ -247,9 +247,8 @@ TEST(MovementContactTests, SameConsecutiveAndIndependentContactsPreserveAllAxisT
     Array events;
     for (const auto& [t, a] : std::vector<std::pair<std::int64_t, std::string>>{{0, "X"}, {4, "Z"}}) {
         const int index = a == "X" ? 0 : a == "Y" ? 1 : 2;
-        events.push_back(object({{"leg", integer_value(0)}, {"offset", integer_value(t)}, {"axis", text(a)},
+        events.push_back(object({{"offset", integer_value(t)}, {"axis", text(a)},
                                  {"plane", integer_value(0)}, {"direction", integer_value(1)}, {"boxes", array({box})},
-                                 {"surface", kNull},
                                  {"regions", array({test::face_region(items(box), index, 1e-6)})}}));
     }
     auto has_pair = [&](bool independent) {  // some combination of at most two events has two
@@ -303,9 +302,9 @@ TEST(MovementContactTests, FinalAirContactRecomputesLandingWithoutMovingEarlierA
 
 TEST(MovementContactTests, ExistingContactsAreRetainedAndConflictingNormalsAreNotEmitted) {
     const Value box = json("[0, 0, 0, 1, 1, 1]");
-    const Value event = object({{"leg", integer_value(0)}, {"offset", integer_value(0)}, {"axis", text("X")},
+    const Value event = object({{"offset", integer_value(0)}, {"axis", text("X")},
                                 {"plane", real(-.3)}, {"direction", integer_value(1)}, {"boxes", array({box})},
-                                {"surface", kNull}, {"regions", array({test::face_region(items(box), 0, 1e-6)})},
+                                {"regions", array({test::face_region(items(box), 0, 1e-6)})},
                                 {"role", text("contact")}});
     const Value result = variants({box}, 2, 64, 3, {event});
     const Value all = key(result, "variants");

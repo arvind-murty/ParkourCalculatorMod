@@ -49,11 +49,11 @@ enum class LadderExitKind { bottom, side, top };
 enum class LadderTerminal { airborne, landed };
 enum class MinimumRunSearchKind { dominated, next, scan, widen };
 
-// The scope a program asks its solves to model: their purpose (preliminary or complete), the blocks and the prefix of
+// The scope a program asks its solves to model: their purpose (preliminary or complete), the faces and the prefix of
 // ticks; a field left out takes the full program's.
 struct ScopeRequest {
     std::optional<SolvePurpose> purpose;
-    std::optional<std::vector<std::string>> modeled_blocks;
+    std::optional<std::vector<std::string>> modeled_faces;
     std::optional<std::int64_t> through;
 };
 
@@ -62,8 +62,7 @@ struct SolveScope {
     std::int64_t version = 1;
     SolvePurpose purpose = SolvePurpose::complete;
     std::int64_t through = 0;
-    std::vector<std::int64_t> solid_indices;
-    std::vector<std::string> modeled_blocks;
+    std::vector<std::string> modeled_faces;
 };
 
 
@@ -128,18 +127,20 @@ struct VerticalContact {  // profile.contacts, trace.vertical.contacts
 struct ContactEvent {  // profile and route contactEvents
     Axis axis = Axis::x;
     std::int64_t direction = 0, offset = 0;
-    std::optional<std::int64_t> leg, state, solid_index;  // state: ladder-ceiling contacts
+    std::optional<std::int64_t> state, solid_index;  // state: ladder-ceiling contacts
     std::optional<double> plane;
     std::optional<Box> box;  // an authored single box; validation turns it into boxes and regions
-    std::optional<std::vector<Box>> boxes;
+    std::optional<std::vector<Box>> boxes;  // ladder geometry only (it has no face table)
     std::optional<std::vector<Region>> regions;
-    std::optional<std::string> surface;
+    // The face table's name of the contacted face; a ladder geometry face's surface id (it has no face table).
+    std::optional<std::string> face;
+    // block_id, solid_index: ladder and wall-hit events only
     std::optional<ContactRole> role;
     std::optional<std::string> block_id;
     std::optional<ContactEffect> effect;
     std::optional<std::string> owner_region;
     std::optional<MovementType> owner_type, successor_type;
-    // A route event's avoidance: input offsets kept off the face, and leg-relative rows before and after it.
+    // The event's avoidance: input offsets kept off the face, and rows by state before and after it.
     std::optional<std::vector<std::int64_t>> avoid_offsets;
     std::optional<std::vector<ConstraintRow>> avoid_before, avoid_after;
 };
@@ -150,9 +151,8 @@ struct CaseEvent {  // profile.caseEvents
     std::int64_t input = 0;
     double plane{};
     Anchors anchors;
-    std::vector<Box> boxes;
-    std::optional<std::vector<Box>> lower_boxes;  // the lower face's boxes
     std::optional<double> clearance, lower_height, higher_height;
+    std::optional<std::string> face, lower_face;  // the face table's names of the case's face and its lower face
 };
 
 // movementUnits / generatedUnits entries. Ladder units add region and state
@@ -176,14 +176,14 @@ struct MovementUnit {
 
 struct RegionChoice {
     std::int64_t offset = 0;
-    std::string owner, surface;
+    std::string face;
     std::vector<std::vector<ConstraintRow>> options;
 };
 
 struct WalkOff {
     std::int64_t offset = 0;
     std::vector<ConstraintRow> options;
-    std::vector<std::int64_t> solids;
+    std::string face;  // the launch face
 };
 
 struct Profile {
@@ -326,12 +326,11 @@ struct RestoredRun {
 };
 
 // The kind of a minimum-run target: an anchor or ceiling jump, an advantageous case (grind, slab boost, corner jump
-// cancel), a run-off landing or step-up, a same-face jump, or a scan. Declared in name order, which orders keys.
+// cancel), a run-off landing or step-up, a same-face jump, or a scan.
 enum class EntryKind { anchor, ceiling, corner_jump_cancel, grind, landing, same_face, scan, slab_boost, step };
 
 // A minimum-run target: its kind and the face, owners or scan target it names (none for a slab boost or corner cancel
-// on no face). Saved as the JSON list text ["kind", "name"] (null name when absent) and ordered as that text: by
-// kind, then named before unnamed, then by name; entry_key admits only names that keep that order.
+// on no face). Saved as the JSON list text ["kind", "name"] (null name when absent).
 struct EntryKey {
     EntryKind kind = EntryKind::anchor;
     std::optional<std::string> name;
@@ -339,8 +338,6 @@ struct EntryKey {
 bool operator==(const EntryKey& a, const EntryKey& b);
 bool operator!=(const EntryKey& a, const EntryKey& b);
 bool operator<(const EntryKey& a, const EntryKey& b);
-// A key whose name is printable ASCII without `"` or `\` (std::invalid_argument otherwise).
-EntryKey entry_key(EntryKind kind, std::optional<std::string> name);
 
 // An advantageous move from a launch toward the next owner (search/node.hpp advantageous_candidates): its key, its
 // fastest airtime, the face a run-off or step-up reaches (null for a jump), and a run-off's tick limit.

@@ -217,7 +217,7 @@ struct TreeRun {
     Value result;
     std::shared_ptr<SearchWork> work;
     std::vector<Leg> legs, nodes, frame_ends;
-    std::string task_block;
+    std::string task_face;
     const Value& dfs() const { return key(key(result, "searchState"), "dfs"); }
     std::int64_t counts(const std::string& name) const { return work->counts(name); }
     std::vector<Value> transitions(const std::string& kind) const {
@@ -232,8 +232,8 @@ Value filled_value(const Value& item, std::int64_t n) { return array(Array(stati
 
 // The faked node solve's best for program `p`: the witness point, plus the hook's walls,
 // events, alternatives and positions. `repair` gets the hook's repairState.
-Value stub_best(const Value& p, double objective, const std::function<Value(std::int64_t)>& hook, bool node,
-                bool relaxed_model, Value* repair) {
+Value stub_best(const Value& p, double objective, const std::function<Value(std::int64_t)>& hook, bool relaxed_model,
+                Value* repair) {
     const std::int64_t n = duration_of(p);
     Object candidate{{"yaw", filled_value(real(0.), n)},
                      {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
@@ -244,24 +244,21 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
         put(candidate, "controls", filled_value(json("[0.0, 0.0]"), n));
     }
     Object plan{{"ticks", integer_value(n)}, {"walls", array({})}};
-    // A decision check reads the plan's events (dfs.cpp:267), so node answers carry them.
-    if (node && !hook)
-        put(plan, "events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                           {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})}));
     Object alternatives;
+    // The repair's rows: the route's own constraints, which a kept node retains.
+    Object route = fields(json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})"));
     if (hook) {
         const Value extra = hook(n);
         put(plan, "walls", key(extra, "walls"));
-        put(plan, "events", key(extra, "events"));
         for (const auto& [k, v] : fields(extra)) {
             if (k.rfind("alternative", 0) == 0) alternatives.emplace_back(k, v);
             if (k == "positions") put(candidate, "positions", v);
             if (k == "repairState" && repair) *repair = v;
+            if (k == "constraints") put(route, "constraints", v);
         }
     }
-    Object best{{"candidate", object(std::move(candidate))}, {"plan", object(std::move(plan))}, {"allocation", json("[0]")},
-                {"cost", integer_value(0)},
-                {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")}};
+    Object best{{"candidate", object(std::move(candidate))}, {"plan", object(std::move(plan))},
+                {"route", object(std::move(route))}};
     for (const auto& [k, v] : alternatives) put(best, k, v);
     return to_value(test::route_best(object(std::move(best))));
 }
@@ -278,45 +275,40 @@ Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, cons
 // A preparation the stubbed solves never read.
 std::shared_ptr<const Preparation> faked_preparation() { return std::make_shared<const Preparation>(); }
 
-// The session search_event_routes builds for one scene (application.cpp:877-962): the scene with its filtered movement
-// types, the route domain and graph, and the guide plan with its encounter groups.
+// The session search_event_routes builds for one scene: the scene with its filtered movement types, the task, and the
+// guide plan with its encounter groups.
 struct Session {
     Scene scene;
-    RouteDomain data;
-    EventGraph graph;
+    FaceGoal task;
     AnchorPolicy policy;
     GuidePlan guide_plan;
 };
 
-Session session_of(const Value& request, const Value& anchor_search, double seconds) {
+Session session_of(const Value& request, const Value& anchor_search) {
     Session s;
     Scene scene = prepare_scene(request);
-    const GoalSpec task = goal_spec(scene, kNull);
+    s.task = goal_spec(scene, kNull);
     s.policy = anchor_settings(anchor_search, scene);
     s.scene = scene;
     s.scene.movement_search = movement_search(event_movement_settings(scene));
-    s.data = build_route_domain(s.scene, std::optional<GoalSpec>{task}, seconds, 20000, kMovementTypes);
-    s.graph = build_event_graph(s.data);
-    s.guide_plan = build_guides(s.data, s.policy);
-    const Scene& domain_scene = s.data.scene;
-    InteractionGate tables(domain_scene);
-    s.guide_plan.groups = encounter_groups(domain_scene, s.guide_plan.anchors, tables, AnchorScene(domain_scene));
+    s.guide_plan = build_guides(s.scene, s.task, s.policy);
+    InteractionGate tables(s.scene);
+    s.guide_plan.groups = encounter_groups(s.guide_plan.anchors, tables);
     return s;
 }
 
 TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     TreeRun out;
-    const Session session = session_of(t.request, t.anchor_search, t.seconds);
+    const Session session = session_of(t.request, t.anchor_search);
     const Scene& scene = session.scene;
     auto anchors = std::make_shared<AnchorScene>(scene);
-    auto adapter =
-        std::make_shared<AnchorAdapter>(session.data, session.graph, session.policy, session.guide_plan, anchors);
+    auto adapter = std::make_shared<AnchorAdapter>(scene, session.task, session.policy, session.guide_plan, anchors);
     auto gate = std::make_shared<InteractionGate>(scene);
-    out.task_block = session.data.task.value().block;
+    out.task_face = session.task.face;
 
     // search_goals' fresh state (application.cpp:682-706), or the saved one with the next session.
     Object seed = fields(to_value(empty_program(scene.initial, 0.)));
-    put(seed, "terminalSupport", text(scene.start_block));
+    put(seed, "terminalSupport", text(gate->geometry().start_face(scene).name));
     Object state;
     if (!is_null(resume)) {
         state = fields(resume);
@@ -358,7 +350,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
         const double objective = t.objective ? t.objective(p, frame) : -static_cast<double>(sneaks(p));
         const bool frame_end = !node && !is_null(get_or_null(fields(options), "finalRoute"));
         if (frame_end) {
-            const Value best = stub_best(p, objective, node ? t.node_best : t.leg_best, node, false, nullptr);
+            const Value best = stub_best(p, objective, node ? t.node_best : t.leg_best, false, nullptr);
             work->count("workerLaunches");
             out.frame_ends.push_back(Leg{support_of(p), n, options, p, frame});
             const Value physical = t.final ? t.final(p, options, best) : best;
@@ -373,8 +365,8 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
         }
         (node ? out.nodes : out.legs).push_back(Leg{support_of(p), n, node ? kNull : options, p, frame});
         Value repair;
-        const Value best = stub_best(p, objective, node ? t.node_best : t.leg_best, node,
-                                     t.relaxed && support_of(p) == out.task_block, &repair);
+        const Value best = stub_best(p, objective, node ? t.node_best : t.leg_best,
+                                     t.relaxed && support_of(p) == out.task_face, &repair);
         return stub_answer(best, n, t.requests_per_evaluation, repair);
     };
     GateCache gate_cache;
@@ -408,7 +400,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
         };
         h.prepare_leg = [&preparation, scene, prepared](const Program& program, const std::string& landing) {
             Scene leg = scene;
-            leg.goal_block = landing;
+            leg.goal_face = landing;
             return prepared(preparation.prepare(program, leg, true));
         };
     }
@@ -435,9 +427,9 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     o.motion = t.motion;
     o.guide_plan = session.guide_plan;
     o.anchor_policy = session.policy;
-    o.domain_id = session.data.domain_id.value();
+    o.faces_id = gate->geometry().table_id();
     for (const Value& r : items(at(state, "initialRoots"))) o.roots.push_back(program_from_value(r));
-    o.task_block = out.task_block;
+    o.task_face = out.task_face;
     o.caps = search_caps(fields(t.request));
     o.minimum_run_pruning = t.minimum_run_pruning;
     o.started = started;
@@ -515,6 +507,25 @@ testing::AssertionResult anchors_before_finishes(const std::vector<Leg>& legs) {
 
 double objective_of(const Value& best) { return num(key(key(best, "candidate"), "objective")); }
 
+// A fallback variant of `best`: its repair chose one more row, X >= rhs at tick 1, named 'fallback'.
+Value fallback_best(const Value& best, double rhs) {
+    const Value row = object({{"t1", integer_value(1)}, {"mode", text("X")},
+                              {"cmp", text("GE")}, {"rhs", real(rhs)}, {"name", text("fallback")}});
+    Array walls = items(key(key(best, "plan"), "walls"));
+    walls.push_back(object({{"mode", text("X")}, {"t1", integer_value(1)}, {"cmp", text("GE")}, {"rhs", real(rhs)},
+                            {"name", text("fallback")}}));
+    Array constraints = items(key(key(best, "route"), "constraints"));
+    constraints.push_back(row);
+    return object(with(with(fields(best), "plan", set_key(key(best, "plan"), "walls", array(std::move(walls)))), "route",
+                       set_key(key(best, "route"), "constraints", array(std::move(constraints)))));
+}
+
+// The accepted variant "<n>:<i>" holding fallback_best(best, -100 - i).
+Value fallback_variant(const Value& best, std::int64_t n, int i) {
+    const std::string branch = std::to_string(n) + ":" + std::to_string(i);
+    return to_value(AcceptedVariant{branch, test::route_best(fallback_best(best, -100. - i)), {}, {}, RepairBranch{}, {}});
+}
+
 // A node solve's best for `p`: a physical witness with `objective`.
 Value physical(const Value& p, double objective) {
     const std::int64_t n = duration_of(p);
@@ -523,8 +534,7 @@ Value physical(const Value& p, double objective) {
                                          {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                          {"objective", real(objective)}})},
                    {"plan", object({{"ticks", integer_value(n)}, {"walls", array({})}})},
-                   {"allocation", json("[0]")},
-                   {"cost", integer_value(0)}});
+                   {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
 }
 
 // The (kind, depth) of every frame-end transition.
@@ -581,7 +591,7 @@ std::function<void(const Value&)> cancel_on(const std::shared_ptr<bool>& cancel,
 // normal choices (no gate).
 Value setup_arrival(const Scene& prepared) {
     Scene base = prepared;
-    base.goal_block = kAnchor;
+    base.goal_face = kAnchor;
     auto scene = std::make_shared<const GenerationScene>(base);
     const auto step = [&scene](const Program& parent, const std::string& support) {
         GenerationContext context;
@@ -633,34 +643,19 @@ Tree recovery_tree(const Recovery& rule) {
         const bool rejected = rule.reject_first && finish && (rule.reject_all ? !fallback_row : frame == **first_frame);
         Value best = kNull;
         Object plan{{"ticks", integer_value(n)}, {"walls", key(key(p, "profile"), "positionConstraints")}};
-        // A decision check reads the plan's events (dfs.cpp:267), so node answers carry them.
-        if (node)
-            put(plan, "events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                               {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})}));
         if (!rejected)
             best = object({{"plan", object(std::move(plan))},
                            {"candidate", object({{"yaw", filled_value(real(0.), n)},
                                                  {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                                  {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                                  {"objective", real(0.)}})},
-                           {"allocation", json("[0]")},
-                           {"cost", integer_value(0)},
-                           {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")}});
+                           {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         Object repair = fields(json(R"({"pending": [], "unresolved": [], "constraintGeneration": {"exhausted": true}})"));
         // Fallbacks on anchor-leg solves only: the real frontier's decision checks
         // would otherwise hold fallback-row branches as node alternatives.
         if (rule.fallbacks && support_of(p) == kAnchor && !node) {
             Array alternatives;
-            for (int i : {0, 1}) {
-                Array walls = items(key(key(best, "plan"), "walls"));
-                walls.push_back(object({{"mode", text("X")}, {"t1", integer_value(1)}, {"cmp", text("GE")},
-                                        {"rhs", real(-100. - i)}, {"name", text("fallback")}}));
-                const RouteBest held = test::route_best(object(
-                    with(fields(best), "plan",
-                         object({{"ticks", integer_value(n)}, {"walls", array(std::move(walls))}}))));
-                const std::string branch = std::to_string(n) + ":" + std::to_string(i);
-                alternatives.push_back(to_value(AcceptedVariant{branch, held, {}, {}, RepairBranch{}, {}}));
-            }
+            for (int i : {0, 1}) alternatives.push_back(fallback_variant(best, n, i));
             put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
         }
@@ -706,6 +701,8 @@ struct RecoveryRun {
     bool reject_first = true, oracle = true, include_setup = false;
     std::int64_t finish_tick = 30;
     bool fallbacks = false, reject_all = false;
+    // Anchor solves reserve one hit point; the solve resuming its release answers with a fallback row.
+    bool reserves = false;
 };
 
 // run_recovery_tree with a faked program source and node solve: frame 0 (goal) yields flight(r) for
@@ -728,9 +725,9 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
                                const DfsHooks::NodeEvaluator&) {
         const std::vector<Value> parents = values_of(typed_parents);
         std::vector<Value> choices;
-        if (target_scene.goal_block == kAnchor) {
+        if (target_scene.goal_face == kAnchor) {
             Scene base = s;
-            base.goal_block = kAnchor;
+            base.goal_face = kAnchor;
             for (std::int64_t r : {0, 1, 2}) choices.push_back(flight(base, r));
             if (rule.include_setup) choices.push_back(setup_arrival(s));
         } else {
@@ -752,31 +749,31 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
         const bool rejected = rule.reject_first && support_of(p) == kFinish && n == rule.finish_tick &&
                               (rule.reject_all || is_truthy(items(key(key(p, "profile"), "jump")).at(12)));
         const Value walls = key(key(p, "profile"), "positionConstraints");
-        const Value best =
+        Value best =
             rejected ? kNull
                      : object({{"plan", object({{"ticks", integer_value(n)}, {"walls", walls}})},
                                {"candidate", object({{"yaw", filled_value(real(0.), n)},
                                                      {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                                      {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                                      {"objective", real(0.)}})},
-                               {"allocation", json("[0]")},
-                               {"cost", integer_value(0)},
-                               {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")}});
+                               {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         Object repair = fields(json(R"({"pending": [], "unresolved": [], "constraintGeneration": {"exhausted": true}})"));
         if (rule.fallbacks && support_of(p) == kAnchor) {
             Array alternatives;
-            for (int i : {0, 1}) {
-                Array fallback_walls = items(walls);
-                fallback_walls.push_back(object({{"mode", text("X")}, {"t1", integer_value(1)}, {"cmp", text("GE")},
-                                                 {"rhs", real(-100. - i)}, {"name", text("fallback")}}));
-                const RouteBest held = test::route_best(object(with(
-                    fields(best), "plan",
-                    object({{"ticks", integer_value(n)}, {"walls", array(std::move(fallback_walls))}}))));
-                const std::string branch = std::to_string(n) + ":" + std::to_string(i);
-                alternatives.push_back(to_value(AcceptedVariant{branch, held, {}, {}, RepairBranch{}, {}}));
-            }
+            for (int i : {0, 1}) alternatives.push_back(fallback_variant(best, n, i));
             put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
+        }
+        if (rule.reserves && support_of(p) == kAnchor) {
+            const Value& saved = get_or_null(fields(p), "repairState");
+            const bool released = is_object(saved) && is_truthy(get_or_null(fields(saved), "expansionDue"));
+            // A frame-end re-solve keeps the witness's rows (its final route's constraints).
+            bool kept = false;
+            if (is_object(options) && is_object(get_or_null(fields(options), "finalRoute")))
+                for (const Value& row : items(key(key(options, "finalRoute"), "constraints")))
+                    kept = kept || json_equal(get_or_null(fields(row), "name"), text("fallback"));
+            put(repair, "hitPoints", json(released ? R"([{"serial": 1}])" : R"([{"serial": null}])"));
+            if ((released || kept) && !is_null(best)) best = fallback_best(best, -100.);
         }
         const std::string feasibility = rejected ? (rule.oracle ? "oracle_rejected" : "suspended") : "feasible";
         return object({{"status", text(rejected ? "unknown" : "feasible")},
@@ -844,7 +841,7 @@ bool dispatched(const std::vector<Leg>& legs, const std::string& candidate) {
 
 // The anchor policy scene's guide plan with anchors ["mid"], as run_tree's session builds it.
 GuidePlan anchor_policy_guides() {
-    return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})"), 30).guide_plan;
+    return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})")).guide_plan;
 }
 
 // A decision check's outcome as the JSON the frontier once read: {status, program, alternatives, sideOutcome?}.
@@ -865,7 +862,7 @@ struct NodeCheck {
 
     Value operator()(const Value& p) {
         Scene s = scene();
-        s.goal_block = "mid";
+        s.goal_face = "mid";
         Program program = program_from_value(p);
         NodeHooks h;
         h.prepare = [](const Program&) { return faked_preparation(); };
@@ -881,7 +878,7 @@ struct NodeCheck {
         h.solve_override = [this](const Program& typed) {
             const Value q = to_value(typed);
             Value repair;
-            const Value best = stub_best(q, -static_cast<double>(sneaks(q)), node_best, true, false, &repair);
+            const Value best = stub_best(q, -static_cast<double>(sneaks(q)), node_best, false, &repair);
             return test::solve_result(stub_answer(best, duration_of(q), 1, repair));
         };
         NodeOptions o;
@@ -1030,9 +1027,9 @@ bool has_entry_for_node(const std::vector<Value>& entries, const Value& node) {
 
 // The largest x_hi of the regions of the one merged top face named `name`.
 double top_face_far_edge(InteractionGate& gate, const std::string& name) {
-    std::vector<const FaceOption*> found;
-    for (const FaceOption& o : gate.top_faces())
-        if (face_name(o, gate.owners()) == name) found.push_back(&o);
+    std::vector<const Face*> found;
+    for (const Face& o : gate.top_faces())
+        if (o.name == name) found.push_back(&o);
     if (found.size() != 1) throw std::runtime_error("" + std::to_string(found.size()) + " faces " + name);
     double edge = -std::numeric_limits<double>::infinity();
     for (const Region& region : found[0]->regions) edge = std::max(edge, region.at(2));
@@ -1043,8 +1040,6 @@ double top_face_far_edge(InteractionGate& gate, const std::string& name) {
 std::function<Value(std::int64_t)> best_at(const char* point) {
     return [point](std::int64_t n) {
         return object({{"walls", array({})},
-                       {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                 {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})},
                        {"positions", filled(json(point), n + 1)}});
     };
 }
@@ -1078,14 +1073,14 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     ASSERT_FALSE(b_frame1.empty());
     EXPECT_FALSE(has_entry_for_node(b_frame1, get_or_null(fields(b_child), "decisionNode")));
 
-    const Session session = session_of(t.request, t.anchor_search, t.seconds);
+    const Session session = session_of(t.request, t.anchor_search);
     const Scene& s = session.scene;
     const AnchorScene anchors(s);
     InteractionGate gate(s);
     const Program rp = program_from_value(root);
     ASSERT_TRUE(rp.terminal_support.has_value());
     const std::string next = anchors.next_anchor(rp, {"mid"}, "goal");
-    const std::string face = anchors.support_face(*rp.terminal_support);
+    const std::string face = *rp.terminal_support;
     const EntryKey mid{EntryKind::anchor, "mid"};
     EXPECT_TRUE((anchors.advantageous_targets(rp, program_from_value(extend(s, root, "mid", 10)), next) ==
                  std::set<EntryKey>{mid}));
@@ -1095,7 +1090,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     const std::vector<MovementType> types = s.movement_search.value().types.value();
     std::vector<EntryKey> candidate_keys;
     for (const AdvantageousEntry& e :
-         advantageous_candidates(gate, anchors, face, rp.profile.position.back(), next, types, 0.))
+         advantageous_candidates(gate, face, rp.profile.position.back(), next, types, 0.))
         candidate_keys.push_back(e.key);
     EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), mid));
 
@@ -1319,9 +1314,7 @@ LazyQueue check_lazy_queue_bound(bool refinement, bool equal) {
         put(record, "tried", boolean(false));
         const Value witness =
             object({{"plan", object({{"ticks", integer_value(n)}, {"walls", array({})}})},
-                    {"allocation", json("[0]")},
-                    {"cost", integer_value(0)},
-                    {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")},
+                    {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")},
                     {"candidate", object({{"yaw", filled_value(real(0.), n)},
                                           {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                           {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
@@ -1474,16 +1467,18 @@ TEST(AnchorDFSTests, IncompatibleOldLatchPolicyIsRejectedOnResume) {
 
 // The probe's program goes to evaluate_node directly (H-N) instead of through the faked DFS.
 TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
-    const Value settled = json(R"({"leg": 0, "offset": 3, "mode": "X", "cmp": "GE", "rhs": 0.25, "name": "avoidance"})");
-    const Value unsettled = json(R"({"leg": 0, "offset": 6, "mode": "Z", "cmp": "GE", "rhs": 0.1, "name": "avoidance"})");
-    const Value kept = json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75, "name": "route:0"})");
-    const Value choice = json(R"({"kind": "cluster", "clusterId": 0, "begin": 0, "end": 5, "sides": [[["X", 1, 0.25]]]})");
+    const Value settled = json(R"({"t1": 3, "mode": "X", "cmp": "GE", "rhs": 0.25, "name": "avoidance"})");
+    const Value unsettled = json(R"({"t1": 6, "mode": "Z", "cmp": "GE", "rhs": 0.1, "name": "avoidance"})");
+    const Value kept = json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75, "name": "route"})");
+    // A region row compiled from the program itself, never kept.
+    const Value derived = json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9, "name": "contact:region"})");
+    const Value choice = json(R"({"kind": "face", "faces": ["w0 X-"], "begin": 0, "end": 5, "sides": [[["X", 1, 0.25]]]})");
     NodeCheck check;
-    check.node_best = [&](std::int64_t n) {
+    check.node_best = [&](std::int64_t) {
         return object({{"walls", array({json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25, "name": "avoidance"})"),
-                                        json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1, "name": "avoidance"})"), kept})},
-                       {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                 {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})},
+                                        json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1, "name": "avoidance"})"), kept,
+                                        derived})},
+                       {"constraints", array({settled, unsettled, json(R"({"t1": 2, "mode": "Z", "cmp": "LE", "rhs": 0.75})")})},
                        {"alternativeRows", array({settled, unsettled})},
                        {"alternativeBranchChoices", array({choice})},
                        {"alternativeBranchKey", text("choice:a")}});
@@ -1499,7 +1494,7 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
     put(profile, "grounded", array(std::move(grounded)));
     Array region_choices;
     for (int t : {3, 7})
-        region_choices.push_back(object({{"surface", text("s")}, {"owner", text("mid")}, {"offset", integer_value(t)},
+        region_choices.push_back(object({{"face", text("mid")}, {"offset", integer_value(t)},
                                          {"options", json("[[]]")}}));
     put(profile, "regionChoices", array(std::move(region_choices)));
     put(p, "profile", object(std::move(profile)));
@@ -1508,6 +1503,7 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75})")));
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25})")));
     EXPECT_FALSE(contains_value(walls, json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1})")));
+    EXPECT_FALSE(contains_value(walls, json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9})")));
     EXPECT_TRUE(json_eq(integer_value(5), key(key(result, "program"), "settledThrough")));
     Array offsets;
     for (const Value& c : items(key(key(key(result, "program"), "profile"), "regionChoices"))) offsets.push_back(key(c, "offset"));
@@ -1518,19 +1514,16 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
 // The probe's program goes to evaluate_node directly (H-N).
 TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
     const auto choice = [](std::int64_t n, double rhs, const std::string& branch, double value) {
-        const Value row = object({{"leg", integer_value(0)}, {"offset", integer_value(3)}, {"mode", text("X")},
+        const Value row = object({{"t1", integer_value(3)}, {"mode", text("X")},
                                   {"cmp", text("GE")}, {"rhs", real(rhs)}, {"name", text("avoidance")}});
         return to_value(test::route_best(object({{"candidate", object({{"yaw", filled_value(real(0.), n)},
                                              {"positions", filled_value(json("[0.5, 0.5]"), n + 1)},
                                              {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                              {"objective", real(value)}})},
                        {"plan", object({{"ticks", integer_value(n)},
-                                        {"walls", array({object(with(fields(row), "t1", integer_value(3)))})},
-                                        {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                                  {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})}})},
-                       {"allocation", json("[0]")},
-                       {"cost", integer_value(0)},
-                       {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")},
+                                        {"walls", array({row})}})},
+                       {"route", object({{"objective", json(R"({"axis": "X", "sense": "MAX"})")},
+                                         {"constraints", array({row})}})},
                        {"alternativeRows", array({row})},
                        {"alternativeBranchKey", text(branch)}})));
     };
@@ -1541,7 +1534,6 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
     check.node_best = [&](std::int64_t n) {
         const Value winner = choice(n, .25, "a", 1.), other = choice(n, .5, "b", .5);
         return object({{"walls", key(key(winner, "plan"), "walls")},
-                       {"events", key(key(winner, "plan"), "events")},
                        {"alternativeRows", key(winner, "alternativeRows")},
                        {"alternativeBranchKey", text("a")},
                        {"repairState", object({{"incumbent", to_value(RepairBranch{})},
@@ -1565,12 +1557,42 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
 }
 
 // The probe's program goes to evaluate_node directly (H-N).
+TEST(AnchorDFSTests, ADecisionChecksReservedHitPointsWaitLastAsItsReleasedSolve) {
+    // The solve reserved a hit point: after the node alternatives, the input program waits with the repair state
+    // released (its clean points cleared, everything solved kept), so a later node solve resumes it and expands the
+    // reserve.
+    NodeCheck check;
+    check.node_best = [](std::int64_t) {
+        return object({{"walls", array({})},
+                       {"repairState", json(R"({"incumbent": null, "acceptedVariants": [], "completed": [{"branch": "x"}],
+                                                "hitPoints": [{"key": "h", "serial": null}], "expansionDue": false})")}});
+    };
+    const Scene s = scene();
+    const Value input = object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10")));
+    const Value result = check(input);
+    const Array& alternatives = items(key(result, "alternatives"));
+    ASSERT_EQ(1u, alternatives.size());
+    const Value& reserve = alternatives.back();
+    EXPECT_EQ(digest(array({text("node:10"), text("repairReserve")})), as_text(key(reserve, "decisionNode")));
+    EXPECT_EQ("node:10", as_text(key(reserve, "alternativeOf")));
+    EXPECT_TRUE(json_eq(key(input, "profile"), key(reserve, "profile")));
+    EXPECT_TRUE(json_eq(get_or_null(fields(input), "needsNodeSolve"), get_or_null(fields(reserve), "needsNodeSolve")));
+    const Value& repair = key(reserve, "repairState");
+    EXPECT_TRUE(is_truthy(key(repair, "expansionDue")));
+    EXPECT_TRUE(json_eq(json("[]"), key(repair, "acceptedVariants")));
+    ASSERT_EQ(1u, items(key(repair, "completed")).size());
+    EXPECT_EQ("x", as_text(key(items(key(repair, "completed")).at(0), "branch")));
+    ASSERT_EQ(1u, items(key(repair, "hitPoints")).size());
+    const Value& point = items(key(repair, "hitPoints")).at(0);
+    EXPECT_EQ("h", as_text(key(point, "key")));
+    EXPECT_TRUE(is_null(get_or_null(fields(point), "serial")));
+}
+
+// The probe's program goes to evaluate_node directly (H-N).
 TEST(AnchorDFSTests, InterruptedNodeClimbIsSuspendedNotDecided) {
     NodeCheck check;
-    check.node_best = [](std::int64_t n) {
+    check.node_best = [](std::int64_t) {
         return object({{"walls", array({})},
-                       {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                 {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})},
                        {"repairState", json(R"({"pending": [{"rows": [], "score": 0.0}], "completed": []})")}});
     };
     const Scene s = scene();
@@ -1589,8 +1611,6 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
         Array positions(static_cast<std::size_t>(n + 1), json("[0.5, 0.5]"));
         positions.at(4) = json("[0.5, 0.9997]");
         return object({{"walls", array({})},
-                       {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                 {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})},
                        {"positions", array(std::move(positions))}});
     };
     const Scene s = scene();
@@ -1637,7 +1657,7 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
     NodeOptions options;
     options.solve_interval = 2;  // run_tree(interval=2): solveEveryDecisionLevels
     Scene mid = s;
-    mid.goal_block = "mid";
+    mid.goal_face = "mid";
     const NodeEvaluation checked = evaluate_node(mid, program_from_value(object(q)), NodeHooks{}, options);
     EXPECT_EQ(NodeStatus::untested, checked.status);
     EXPECT_EQ(std::optional<SideOutcome>(SideOutcome::tight), checked.side_outcome);
@@ -1650,8 +1670,9 @@ TEST(AnchorDFSTests, GroupEndArrivalKeepsAvoidanceRowsAndSettlesThroughArrival) 
     t.leg_best = [](std::int64_t n) {
         return object({{"walls", array({object({{"mode", text("X")}, {"t1", integer_value(n - 2)}, {"cmp", text("GE")},
                                                 {"rhs", real(.25)}, {"name", text("avoidance")}})})},
-                       {"events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                                 {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})})}});
+                       {"constraints", array({object({{"t1", integer_value(n - 2)},
+                                                      {"mode", text("X")}, {"cmp", text("GE")}, {"rhs", real(.25)},
+                                                      {"name", text("avoidance")}})})}});
     };
     const TreeRun r = run_tree(t);
     ASSERT_FALSE(is_null(key(r.result, "best")));
@@ -1692,7 +1713,7 @@ TEST(AnchorDFSTests, EveryChosenWitnessGetsAFullStrengthFrameEndSolve) {
     EXPECT_TRUE(json_eq(json(R"({"version": 1, "purpose": "terminal", "stopOnFeasible": false, "rankEqualCost": false,
                                "oracleRejection": true, "numerical": "full_strength"})"),
                       r.frame_ends[1].policy()));
-    const Value witness_route = json(R"({"objective": {"axis": "X", "sense": "MAX"}})");
+    const Value witness_route = json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})");
     EXPECT_TRUE(json_eq(to_value(test::repair_route(witness_route)), key(r.frame_ends[1].options, "finalRoute")));
     const Value kinds = frame_end_kinds(r);
     ASSERT_EQ(items(kinds).size(), r.frame_ends.size());
@@ -1771,7 +1792,7 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
         generated->push_back(parents);
         const Value& parent = parents.at(0);
         std::vector<Value> choices;
-        if (target_scene.goal_block == "mid")
+        if (target_scene.goal_face == "mid")
             choices = {sneaking(s, parent, "mid", 10, {0}), sneaking(s, parent, "mid", 10, {})};
         else
             choices = {extend(s, parent, "goal", 20, duration_of(parent) == 11)};
@@ -1983,6 +2004,18 @@ TEST(AnchorDFSTests, FailedFinishRestoresAFallbackBeforeSlowerRuns) {
     EXPECT_TRUE(json_eq(integer_value(31), key(key(key(r.result, "best"), "plan"), "ticks")));
 }
 
+// The goal leg's solve reserved a hit point and kept no fallback: once its finish fails, the reserve is released and
+// the leg's solve resumes on the refine path, whose new best leads to an accepted finish.
+TEST(AnchorDFSTests, FailedFinishReleasesTheLegsReservesAfterItsFallbacks) {
+    RecoveryRun rule;
+    rule.reserves = true;
+    auto calls = std::make_shared<Calls>();
+    const TreeRun r = run_tree(recovery_source_tree(rule, calls));
+    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["goal", 12], ["finish", 31]])"), call_list(*calls)));
+    EXPECT_EQ(1u, r.transitions("restore_reserve").size());
+    EXPECT_TRUE(json_eq(integer_value(31), key(key(key(r.result, "best"), "plan"), "ticks")));
+}
+
 // The setup arrival joins frame 0's saved queue (with_injected); best ticks are the accepted finish's duration instead of
 // 51.
 TEST(AnchorDFSTests, EveryFailedRecordKeepsItsFallbacks) {
@@ -2124,19 +2157,13 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
             (node ? out.nodes : out.legs).push_back(Leg{support_of(p), n, node ? kNull : options, p, frame});
         }
         Object plan{{"ticks", integer_value(n)}, {"walls", array({})}};
-        // A decision check reads the plan's events (dfs.cpp:267), so node answers carry them.
-        if (node)
-            put(plan, "events", array({object({{"jump", integer_value(0)}, {"landed", integer_value(0)},
-                                               {"landing", integer_value(n)}, {"runTicks", integer_value(0)}})}));
         const Value best = object({{"candidate", object({{"yaw", filled_value(real(0.), n)},
                                                          {"positions", filled_value(json("[0.5, 0.0]"), n + 1)},
                                                          {"velocity", filled_value(json("[0.0, 0.0]"), n + 1)},
                                                          {"objective", real(0.)}})},
                                    {"plan", object(std::move(plan))},
-                                   {"profiles", array({key(p, "profile")})},
-                                   {"allocation", json("[0]")},
-                                   {"cost", integer_value(0)},
-                                   {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}})")}});
+                                   {"profile", key(p, "profile")},
+                                   {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         return object({{"status", text("feasible")}, {"termination", text("search_exhausted")}, {"best", best},
                        {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(true)}});
     };
@@ -2178,7 +2205,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
     std::size_t mid = 0;
     for (const char* group : {"stack", "goalQueue"})
         for (const Value& f : items(key(dfs, group)))
-            mid += json_equal(key(f, "owner"), key(root, "owner")) && as_text(key(key(f, "goal"), "block")) == "mid";
+            mid += json_equal(key(f, "owner"), key(root, "owner")) && as_text(key(key(f, "goal"), "face")) == "mid";
     EXPECT_EQ(1u, mid);
     EXPECT_NO_THROW(dumps(dfs, false, false));
 }

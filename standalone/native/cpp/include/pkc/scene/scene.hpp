@@ -15,11 +15,10 @@ namespace pkc {
 
 using BlockCell = std::array<std::int64_t, 3>;  // integer block coordinates
 
-// A candidate support: a rectangle on top of a block. In collision_boxes scenes each one is the top of one collision
-// solid, named after the block it came from.
+// A candidate support: a rectangle on top of a block. In collision_boxes scenes each one is the top of its block's one
+// collision solid.
 struct Support {
     std::string id;
-    std::optional<std::string> source_block;
     std::optional<std::int64_t> solid_index;
     Region bounds{};  // minX, maxX, minZ, maxZ
     double top{};
@@ -69,6 +68,8 @@ struct Scene {
     std::optional<Box> geometry_bounds;
     SceneInitial initial;
     std::string start_block, goal_block;
+    // A frame's or a transfer's start and goal faces; unset, the start and goal blocks' tops.
+    std::optional<std::string> start_face, goal_face;
     std::vector<Support> blocks;  // the start block first
     InputPolicy inputs;
     Objective objective;

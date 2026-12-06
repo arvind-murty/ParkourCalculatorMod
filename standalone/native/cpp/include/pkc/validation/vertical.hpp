@@ -8,8 +8,8 @@
 
 namespace pkc {
 
-// The check of a plan's vertical schedule against the profiles: the simulated heights, vertical speeds and ground
-// flags of its setup, and whether they match the profiles and the plan's grounded inputs.
+// The check of a plan's vertical schedule against the program's profile: the simulated heights, vertical speeds and
+// ground flags of its setup, and whether they match the profile and the plan's grounded inputs.
 struct VerticalCheck {
     bool feasible = false;
     VerticalSetup vertical;
@@ -17,8 +17,7 @@ struct VerticalCheck {
     std::vector<bool> on_ground;
 };
 
-VerticalCheck validate_vertical_schedule(const Route& route, const std::vector<LegProfile>& profiles,
-                                         const Plan& plan);
+VerticalCheck validate_vertical_schedule(const Route& route, const Profile& profile, const Plan& plan);
 Value to_value(const VerticalCheck& check);
 
 // The check's setup with its heights and vertical speeds as the reference a solve uses.

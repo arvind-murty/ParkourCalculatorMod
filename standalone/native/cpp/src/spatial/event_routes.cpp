@@ -62,7 +62,7 @@ bool has(const std::vector<T>& values, const T& value) {
     return std::find(values.begin(), values.end(), value) != values.end();
 }
 
-const std::string& owner_of(const Support& block) { return block.source_block ? *block.source_block : block.id; }
+const std::string& owner_of(const Support& block) { return block.id; }
 
 }  // namespace
 
@@ -208,7 +208,7 @@ std::vector<SupportEpisode> support_episodes(const RouteDomain& data, const Prof
     for (const ContactEvent& e : profile.contact_events)
         if (e.axis == Axis::y && e.direction == -1)
             events.push_back({e.offset, 0, e.boxes ? &*e.boxes : nullptr, nullptr});
-    for (const CaseEvent& e : profile.case_events) events.push_back({e.input, 1, &e.boxes, &e});
+    for (const CaseEvent& e : profile.case_events) events.push_back({e.input, 1, nullptr, &e});  // a case names a face
     std::stable_sort(events.begin(), events.end(), [](const Event& a, const Event& b) {
         return std::tie(a.tick, a.named) < std::tie(b.tick, b.named);
     });
@@ -315,18 +315,8 @@ ObservedRoute observed_route(const RouteDomain& data, const Profile& profile,
     for (const std::vector<Passage>& bundle : passage_alternatives) {
         std::vector<ObservedPassage> variant;
         for (const Passage& passage : bundle) {
-            // The domain faces of a face bound: the members' features on its axis, side and plane.
-            const auto matching = [&](Axis axis, std::int64_t direction, double plane) {
-                const std::int64_t index = axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2;
-                std::vector<std::string> matches;
-                for (const DomainFeature& f : data.features)
-                    if (std::find(passage.members.begin(), passage.members.end(), f.solid_index) !=
-                            passage.members.end() &&
-                        f.axis == index && f.side == direction &&
-                        f.bounds[static_cast<std::size_t>(f.axis)] == plane)
-                        matches.push_back(f.id);
-                return matches;
-            };
+            // The domain faces of a face bound: none, since a passage names its hit face, not member solids.
+            const auto matching = [](Axis, std::int64_t, double) { return std::vector<std::string>{}; };
             std::vector<std::vector<std::string>> features;
             for (const EncounterSide& face : passage.faces) {
                 std::vector<std::string> matches;

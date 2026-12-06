@@ -15,6 +15,8 @@
 
 namespace pkc {
 
+inline constexpr double kRowWidening = 1e-7;  // how far a state box tightened by a row sits outside that row
+
 using Interval = std::array<double, 2>;  // [lo, hi]
 
 struct SpaceBox {  // keys X, Y, Z
@@ -110,7 +112,7 @@ struct RowRequirement {
 // excluded with their verdicts), a row or region outside the reachable range at a tick and phase on an axis
 // (interaction_row_unreachable, interaction_region_unreachable), a region farther than the travel radius
 // (interaction_distance_unreachable), or the disk relaxation infeasible (disk_control_relaxation_infeasible). The gate
-// adds a run-off's launch support it cannot leave (launch_support_not_left, with the support's solids).
+// adds a run-off's launch face it cannot leave (launch_support_not_left, with the face).
 struct ReachVerdict {
     bool ruled_out = false;
     ProofReason reason = ProofReason::not_ruled_out;
@@ -121,7 +123,7 @@ struct ReachVerdict {
     std::optional<std::variant<RowRequirement, std::array<double, 2>>> required;  // a row's, or a region's range
     std::optional<double> gap, travel_upper_bound;
     std::optional<std::string> relaxation, status;
-    std::optional<std::vector<std::int64_t>> solids;
+    std::optional<std::string> face;
     std::optional<std::vector<ReachVerdict>> alternatives;
 };
 

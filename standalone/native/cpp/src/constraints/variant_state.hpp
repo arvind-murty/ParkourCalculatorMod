@@ -22,39 +22,55 @@
 
 namespace pkc {
 
-// The faces an encounter can touch at one movement phase (3 * tick + Y/X/Z), each with its rows and cost.
+// The sides of the hit face at one movement phase (3 * tick + Y/X/Z): the offered ones with their rows and cost, and
+// every side of the move, offered or not (a corner's own rows decide its availability). An extra phase is a window
+// move outside the stretch, for corners only.
 struct EncounterPhase {
     std::int64_t at = 0;
     OrderedMap<std::vector<ConstraintRow>> options;  // by side index
     OrderedMap<double> costs;
+    std::vector<std::int64_t> sides;
+    bool extra = false;
 };
 
 struct RequiredStates {
     std::vector<std::int64_t> x, z;
 };
 
+// A contact check's face and offset.
 struct CheckIdentity {
-    std::int64_t solid = 0, offset = 0;
+    std::string face;
+    std::int64_t offset = 0;
 };
 
 enum class VariantRole { contact_region, walk_off };
 
+// Which half of a hit face's options the guide point favours; the other half is a reserve.
+enum class Half { go_past, stay_back };
+
+// The hit part of a side face (its run of pieces holding the hit): its player-space height, whether its lower and
+// upper edges are closed, and the sides over its top and under its bottom.
+struct HitPart {
+    double bottom{}, top{};
+    std::array<bool, 2> closed{};
+    std::int64_t over = 0, under = 0;
+};
+
 // One item a variant picks an option for, flat as the saved state keeps it: a contact region, walk-off or contact
-// check (with `rows`, its fixed options, once prepared), or an obstacle cluster's encounter on a stretch.
+// check (with `rows`, its fixed options, once prepared), or a hit face's encounter on a stretch.
 struct VariantItem {
     std::optional<ContactCheck> contact_check;  // an unprepared contact check
     std::optional<CheckIdentity> identity;
     std::optional<std::vector<std::vector<ConstraintRow>>> rows;
     std::optional<VariantRole> role;  // contact_region or walk_off
-    std::optional<std::string> surface;
-    std::optional<std::vector<std::int64_t>> solids;
-    // An encounter: the cluster and the stretch begin..end it sweeps.
-    std::optional<std::int64_t> cluster_id;
-    std::optional<std::vector<std::int64_t>> basis, members;
-    std::optional<std::vector<std::string>> names;
+    std::optional<std::string> face;  // a contact region's or walk-off's face
+    std::optional<std::int64_t> offset;
+    // An encounter: the hit face, the stretch begin..end it sweeps and the hit's tick and position.
+    std::optional<std::vector<std::string>> faces;
     std::optional<std::int64_t> begin, end;
     std::optional<std::string> owner;
-    std::optional<std::int64_t> offset;
+    std::optional<std::int64_t> hit_tick;
+    std::optional<std::array<double, 3>> hit_position;
     // A prepared encounter (prepare_encounter).
     std::optional<std::vector<EncounterSide>> sides;
     std::optional<std::vector<EncounterPhase>> phases;
@@ -65,37 +81,57 @@ struct VariantItem {
     std::optional<std::vector<std::int64_t>> entry_faces, exit_faces;
     std::optional<RequiredStates> required;
     std::optional<std::vector<std::tuple<std::int64_t, MovementPhase>>> possible_phases;  // [tick, phase]
-    std::optional<std::vector<double>> suffix_cost;
+    // A top or underside: the sides past each edge of its cover's bounding box ("X-", "X+", "Z-", "Z+") and that box.
+    std::optional<OrderedMap<std::int64_t>> leave_sides;
+    std::optional<Region> footprint;
+    // The switch window [lo, hi] where corners and over/under may sit, the tick corners start at and whether they
+    // climb forward only.
+    std::optional<std::array<std::int64_t, 2>> window;
+    std::optional<std::int64_t> start;
+    std::optional<bool> forward;
+    std::optional<HitPart> hit_part;
+    // The stay-back region, the face's outward half-plane [x0, z0, x1, z1] (null unbounded); none across Y.
+    std::optional<std::array<std::optional<double>, 4>> stay_back;
+    std::optional<Half> favoured;
 };
 
-// An item's option: its rows, and for an encounter the passage they describe.
+// An item's option: its rows, for an encounter the passage they describe, and for a climbed way past its family, the
+// tick it sits on and whether it steps forward only; `half` is the stay-back or go-past half it belongs to.
 struct VariantOption {
     std::vector<ConstraintRow> rows;
     std::optional<Passage> passage;
+    std::optional<WayPastFamily> family;
+    std::optional<std::vector<std::int64_t>> switches;
+    std::optional<bool> forward;
+    std::optional<Half> half;
 };
 
-// One partial side walk of an encounter cover (encounter_option's pending entries).
-struct EncounterWalk {
-    std::int64_t at = 0;
+// One built encounter option, not yet proved or deduplicated (encounter_option's pending entries).
+struct EncounterOption {
     std::vector<ConstraintRow> rows;
-    std::vector<std::int64_t> history;
     std::vector<std::array<std::int64_t, 3>> spans;  // [first phase, last phase, side index]
+    std::optional<WayPastFamily> family;  // a climbed way past's (none: stay back or a top/underside side)
+    std::int64_t switch_tick = 0;         // a climbed way past: the tick it sits on
+    bool forward = false;                 // a climbed way past: its climb steps forward only
 };
 
-// A node's option cursor: {index} for an item with rows, else an encounter cover's walk.
+// A node's option cursor: {index} for an item with rows, else an encounter item's built options (next one last) and
+// the effective keys of those already returned.
 struct VariantCursor {
-    std::optional<std::vector<EncounterWalk>> pending;
-    std::optional<std::vector<std::string>> seen, completed;
-    std::optional<std::vector<std::vector<ConstraintRow>>> covers;  // completed rows lists
     std::optional<std::int64_t> index;
+    std::optional<std::vector<EncounterOption>> pending;
+    std::optional<std::vector<std::string>> completed;
 };
 
-// The option a node chose for an item: an encounter's side keys and switch ticks, else its rows' effective key, with
-// the decision the branch records when it has one.
+// The option a node chose for an item: an encounter's side keys (or a climbed way past's family) and switch ticks,
+// else its rows' effective key, with the decision the branch records when it has one; a reserve is an option of the
+// half the guide point did not favour.
 struct VariantChoice {
     std::int64_t item = 0;
     std::optional<std::vector<SideKey>> sides;
+    std::optional<WayPastFamily> family;
     std::optional<std::vector<std::int64_t>> switches;
+    std::optional<bool> forward, reserve;
     std::optional<std::string> key;
     std::optional<BranchChoice> branch;
 };
@@ -126,20 +162,22 @@ struct ScreenExclusion {
     std::optional<Passage> passage;
 };
 
-// An encounter whose preparation left phases uncertain: the cluster, its members, the stretch it sweeps and the phases.
+// An encounter whose preparation left phases uncertain: the hit face, the stretch it sweeps and the phases.
 struct UncertainInteraction {
-    std::int64_t cluster_id = 0;
-    std::vector<std::int64_t> members;
+    std::vector<std::string> faces;
     std::array<std::int64_t, 2> segment{};
     std::vector<std::int64_t> phases;
 };
 
 // One prepared encounter as the generation log records it.
 struct EncounterLogEntry {
-    std::int64_t cluster_id = 0;
-    std::vector<std::int64_t> members;
-    std::vector<std::string> names;
+    std::vector<std::string> faces;
     std::string owner;
+    Half favoured = Half::go_past;
+    std::int64_t hit_tick = 0;
+    std::array<std::int64_t, 2> window{};
+    std::int64_t start = 0;
+    bool forward = false;
     std::array<std::int64_t, 2> segment{};
     std::vector<EncounterSide> sides;
     std::vector<std::tuple<std::int64_t, MovementPhase>> possible_phases;
@@ -152,8 +190,7 @@ enum class DropReason { dominated, duplicate };
 
 // An encounter option the walk dropped, and why.
 struct DroppedOption {
-    std::int64_t cluster_id = 0;
-    std::vector<std::int64_t> members;
+    std::vector<std::string> faces;
     std::array<std::int64_t, 2> segment{};
     DropReason reason = DropReason::duplicate;
     std::vector<ConstraintRow> rows;
@@ -170,7 +207,7 @@ struct ConstraintVariants::State {
     bool exhausted = false;
     std::optional<std::vector<std::array<double, 2>>> reference;
     std::int64_t preparation_steps = 0, duplicate_variants = 0;
-    std::optional<Obstacles> obstacles;
+    Obstacles obstacles;
     OrderedMap<std::int64_t> metrics;
     std::vector<UncertainInteraction> uncertain_interactions;
     VariantTimings timings;
@@ -190,7 +227,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
 // The next encounter option of a prepared item at `cursor`.
 std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const VariantItem& item,
                                               VariantCursor& cursor, const Envelopes& envelopes);
-// Rows in canonical form, and whether one row set entails another.
+// Rows in canonical form, and whether one row set entails another (up to the row widening).
 std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows);
 bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>& selected,
                    const std::vector<ConstraintRow>& required);
@@ -205,20 +242,11 @@ struct EnumNames<VariantRole> {
         {VariantRole::contact_region, "contact_region"}, {VariantRole::walk_off, "walk_off"}}};
 };
 
-PKC_RECORD(VariantProfile);
-PKC_RECORD(EncounterPhase);
-PKC_RECORD(RequiredStates);
-PKC_RECORD(CheckIdentity);
-PKC_RECORD(VariantItem);
-PKC_RECORD(VariantChoice);
-PKC_RECORD(VariantOption);
-PKC_RECORD(EncounterWalk);
-PKC_RECORD(VariantCursor);
-PKC_RECORD(VariantNode);
-PKC_RECORD(VariantTimings);
-PKC_RECORD(ScreenExclusion);
-PKC_RECORD(UncertainInteraction);
-PKC_RECORD(EncounterLogEntry);
+template <>
+struct EnumNames<Half> {
+    inline static constexpr std::array<std::pair<Half, std::string_view>, 2> values{{
+        {Half::go_past, "go_past"}, {Half::stay_back, "stay_back"}}};
+};
 
 template <>
 struct EnumNames<DropReason> {
@@ -226,8 +254,32 @@ struct EnumNames<DropReason> {
         {DropReason::dominated, "dominated"}, {DropReason::duplicate, "duplicate"}}};
 };
 
+PKC_RECORD(Obstacle);
+PKC_RECORD(VariantProfile);
+PKC_RECORD(EncounterPhase);
+PKC_RECORD(RequiredStates);
+PKC_RECORD(CheckIdentity);
+PKC_RECORD(HitPart);
+PKC_RECORD(VariantItem);
+PKC_RECORD(VariantChoice);
+PKC_RECORD(VariantOption);
+PKC_RECORD(EncounterOption);
+PKC_RECORD(VariantCursor);
+PKC_RECORD(VariantNode);
+PKC_RECORD(VariantTimings);
+PKC_RECORD(ScreenExclusion);
+PKC_RECORD(UncertainInteraction);
+PKC_RECORD(EncounterLogEntry);
 PKC_RECORD(DroppedOption);
 PKC_RECORD(ConstraintVariants::State);
+
+template <class R, class V>
+void describe(R& o, V& v, Obstacle*) {
+    v.req("begin", o.begin);
+    v.req("face", o.face);
+    v.req("tick", o.tick);
+    v.req("position", o.position);
+}
 
 template <class R, class V>
 void describe(R& p, V& v, VariantProfile*) {
@@ -242,6 +294,8 @@ void describe(R& p, V& v, EncounterPhase*) {
     v.req("at", p.at);
     v.req("options", p.options);
     v.req("costs", p.costs);
+    v.req("sides", p.sides);
+    v.req("extra", p.extra);
 }
 
 template <class R, class V>
@@ -252,15 +306,27 @@ void describe(R& r, V& v, RequiredStates*) {
 
 template <class R, class V>
 void describe(R& c, V& v, CheckIdentity*) {
-    v.req("solid", c.solid);
+    v.req("face", c.face);
     v.req("offset", c.offset);
+}
+
+template <class R, class V>
+void describe(R& h, V& v, HitPart*) {
+    v.req("bottom", h.bottom);
+    v.req("top", h.top);
+    v.req("closed", h.closed);
+    v.req("over", h.over);
+    v.req("under", h.under);
 }
 
 template <class R, class V>
 void describe(R& c, V& v, VariantChoice*) {
     v.req("item", c.item);
     v.opt("sides", c.sides);
+    v.opt("family", c.family);
     v.opt("switches", c.switches);
+    v.opt("forward", c.forward);
+    v.opt("reserve", c.reserve);
     v.opt("key", c.key);
     v.opt("branch", c.branch);
 }
@@ -271,16 +337,14 @@ void describe(R& i, V& v, VariantItem*) {
     v.opt("identity", i.identity);
     v.opt("rows", i.rows);
     v.opt("role", i.role);
-    v.opt("surface", i.surface);
-    v.opt("solids", i.solids);
-    v.opt("clusterId", i.cluster_id);
-    v.opt("basis", i.basis);
-    v.opt("members", i.members);
-    v.opt("names", i.names);
+    v.opt("face", i.face);
+    v.opt("offset", i.offset);
+    v.opt("faces", i.faces);
     v.opt("begin", i.begin);
     v.opt("end", i.end);
     v.opt("owner", i.owner);
-    v.opt("offset", i.offset);
+    v.opt("hitTick", i.hit_tick);
+    v.opt("hitPosition", i.hit_position);
     v.opt("sides", i.sides);
     v.opt("phases", i.phases);
     v.opt("verticalClear", i.vertical_clear);
@@ -291,30 +355,40 @@ void describe(R& i, V& v, VariantItem*) {
     v.opt("exitFaces", i.exit_faces);
     v.opt("required", i.required);
     v.opt("possiblePhases", i.possible_phases);
-    v.opt("suffixCost", i.suffix_cost);
+    v.opt("leaveSides", i.leave_sides);
+    v.opt("footprint", i.footprint);
+    v.opt("window", i.window);
+    v.opt("start", i.start);
+    v.opt("forward", i.forward);
+    v.opt("hitPart", i.hit_part);
+    v.opt("stayBack", i.stay_back);
+    v.opt("favoured", i.favoured);
 }
 
 template <class R, class V>
 void describe(R& o, V& v, VariantOption*) {
     v.req("rows", o.rows);
     v.opt("passage", o.passage);
+    v.opt("family", o.family);
+    v.opt("switches", o.switches);
+    v.opt("forward", o.forward);
+    v.opt("half", o.half);
 }
 
 template <class R, class V>
-void describe(R& w, V& v, EncounterWalk*) {
-    v.req("at", w.at);
-    v.req("rows", w.rows);
-    v.req("history", w.history);
-    v.req("spans", w.spans);
+void describe(R& o, V& v, EncounterOption*) {
+    v.req("rows", o.rows);
+    v.req("spans", o.spans);
+    v.opt("family", o.family);
+    v.req("switch", o.switch_tick);
+    v.req("forward", o.forward);
 }
 
 template <class R, class V>
 void describe(R& c, V& v, VariantCursor*) {
-    v.opt("pending", c.pending);
-    v.opt("seen", c.seen);
-    v.opt("completed", c.completed);
-    v.opt("covers", c.covers);
     v.opt("index", c.index);
+    v.opt("pending", c.pending);
+    v.opt("completed", c.completed);
 }
 
 template <class R, class V>
@@ -348,18 +422,20 @@ void describe(R& e, V& v, ScreenExclusion*) {
 
 template <class R, class V>
 void describe(R& u, V& v, UncertainInteraction*) {
-    v.req("clusterId", u.cluster_id);
-    v.req("members", u.members);
+    v.req("faces", u.faces);
     v.req("segment", u.segment);
     v.req("phases", u.phases);
 }
 
 template <class R, class V>
 void describe(R& e, V& v, EncounterLogEntry*) {
-    v.req("clusterId", e.cluster_id);
-    v.req("members", e.members);
-    v.req("names", e.names);
+    v.req("faces", e.faces);
     v.req("owner", e.owner);
+    v.req("favoured", e.favoured);
+    v.req("hitTick", e.hit_tick);
+    v.req("window", e.window);
+    v.req("start", e.start);
+    v.req("forward", e.forward);
     v.req("segment", e.segment);
     v.req("sides", e.sides);
     v.req("possiblePhases", e.possible_phases);
@@ -371,8 +447,7 @@ void describe(R& e, V& v, EncounterLogEntry*) {
 
 template <class R, class V>
 void describe(R& d, V& v, DroppedOption*) {
-    v.req("clusterId", d.cluster_id);
-    v.req("members", d.members);
+    v.req("faces", d.faces);
     v.req("segment", d.segment);
     v.req("reason", d.reason);
     v.req("rows", d.rows);
@@ -392,7 +467,7 @@ void describe(R& s, V& v, ConstraintVariants::State*) {
     v.req("reference", s.reference);
     v.req("preparationSteps", s.preparation_steps);
     v.req("duplicateVariants", s.duplicate_variants);
-    v.opt("obstacles", s.obstacles);
+    v.req("obstacles", s.obstacles);
     v.req("metrics", s.metrics);
     v.req("uncertainInteractions", s.uncertain_interactions);
     v.req("timings", s.timings);

@@ -44,7 +44,10 @@ void describe(R& w, V& v, InteractionWindow*) {
 
 template <class R, class V>
 void describe(R& q, V& v, InteractionQuery*) {
-    v.req("box", q.box);
+    v.opt("box", q.box);
+    v.opt("face", q.face);
+    v.opt("rectangle", q.rectangle);
+    v.opt("region", q.region);
     v.req("role", q.role);
     v.opt("interior", q.interior);
     v.opt("owner", q.owner);
@@ -70,9 +73,9 @@ template <class R, class V>
 void describe(R& p, V& v, ProgramProof*) {
     v.req("reason", p.reason);
     v.opt("input", p.input);
+    v.opt("face", p.face);
     v.opt("boxes", p.boxes);
     v.opt("proof", p.proof);
-    v.opt("solids", p.solids);
     v.opt("relaxation", p.relaxation);
     v.opt("status", p.status);
 }

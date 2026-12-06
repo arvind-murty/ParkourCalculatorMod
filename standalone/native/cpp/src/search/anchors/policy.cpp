@@ -17,110 +17,55 @@
 namespace pkc {
 namespace {
 
-std::vector<double> key_of(const Box& box) {
-    std::vector<double> out;
-    for (double n : box) out.push_back(n);
-    return out;
-}
-
-Value boxes_value(const std::vector<Box>& boxes) {
-    Array out;
-    for (const auto& box : boxes) {
-        Array b;
-        for (double n : box) b.push_back(value(n));
-        out.push_back(array(std::move(b)));
-    }
-    return array(std::move(out));
-}
-
-std::string joined(const std::set<std::string>& names) {
-    std::string out;
-    for (const auto& n : names) out += (out.empty() ? "" : "+") + n;
-    return out;
-}
-
 const std::set<MovementCase> kFeetCases{
     MovementCase::normal_step, MovementCase::slab_boost, MovementCase::blip, MovementCase::blip_up,
     MovementCase::corner_jump_cancel, MovementCase::corner_blip, MovementCase::corner_blip_up};
 
+// A top face's cover as flat boxes [x0, plane, z0, x1, plane, z1] (player space).
+std::vector<NumBox> cover_boxes(const Face& top) {
+    std::vector<NumBox> out;
+    for (const Rect& c : top.cover) out.push_back({c[0], top.plane, c[1], c[2], top.plane, c[3]});
+    return out;
+}
+
+// The bounding box of a top face's cover, as a flat box.
+NumBox cover_bounds(const Face& top) {
+    const std::vector<NumBox> boxes = cover_boxes(top);
+    NumBox out = boxes.at(0);
+    for (const NumBox& b : boxes)
+        for (std::size_t k = 0; k < 3; ++k) {
+            out[k] = std::min(out[k], b[k]);
+            out[k + 3] = std::max(out[k + 3], b[k + 3]);
+        }
+    return out;
+}
+
 }  // namespace
 
-AnchorScene::AnchorScene(Scene scene)
-    : scene_(std::move(scene)), geometry_(scene_.collision_scene.value().solids), owners_(solid_owners(scene_)) {
-    const std::vector<Box>& solids = scene_.collision_scene->solids;
-    std::vector<std::int64_t> owned;  // solid_owners' keys in first-appearance order
-    for (const Support& block : scene_.blocks) {
-        block_owner_.emplace(block.id, block.source_block.value_or(block.id));
-        block_solid_.emplace(block.id, block.solid_index.value());
-        const std::int64_t solid = *block.solid_index;
-        if (std::find(owned.begin(), owned.end(), solid) == owned.end()) owned.push_back(solid);
-    }
-    for (auto i : owned) solid_index_[key_of(solids.at(i))] = i;
-    for (const Support& block : scene_.blocks) box_owner_[key_of(solids.at(*block.solid_index))] = owner(block.id);
-    for (const auto& option : scene_contact_options(scene_, geometry_, 1, 1)) {
-        const std::set<std::int64_t> members(option.members.begin(), option.members.end());
-        const std::string name = face_name(option, owners_);
-        for (auto i : option.members) faces_[i].emplace_back(members, name);
-    }
-}
-
-std::string AnchorScene::owner(const std::string& block) const {
-    auto found = block_owner_.find(block);
-    return found == block_owner_.end() ? block : found->second;
-}
-
-std::optional<std::string> AnchorScene::face(const std::vector<Box>& boxes) const {
-    std::set<std::int64_t> found;
-    for (const auto& b : boxes)
-        if (auto i = solid_index_.find(key_of(b)); i != solid_index_.end()) found.insert(i->second);
-    if (found.empty()) return std::nullopt;
-    std::set<std::string> names;
-    bool whole = false;
-    if (auto entry = faces_.find(*found.begin()); entry != faces_.end())
-        for (const auto& [members, name] : entry->second)
-            if (std::includes(members.begin(), members.end(), found.begin(), found.end())) {
-                names.insert(name);
-                whole = whole || members == found;
-            }
-    if (names.size() == 1 && !whole) return *names.begin();
-    std::set<std::string> owners;
-    for (auto i : found)
-        if (auto o = owners_.find(i); o != owners_.end()) owners.insert(o->second.begin(), o->second.end());
-    return joined(owners);
-}
-
-std::string AnchorScene::support_face(const std::string& support) const {
-    auto solid = block_solid_.find(support);
-    if (solid == block_solid_.end()) return support;
-    return *face({scene_.collision_scene->solids.at(solid->second)});
-}
+AnchorScene::AnchorScene(Scene scene) : scene_(std::move(scene)), geometry_(scene_geometry(scene_)) {}
 
 std::vector<Visit> AnchorScene::visits(const Program& program) const {
     const Profile& profile = program.profile;
-    std::vector<std::tuple<std::int64_t, int, std::string, const std::vector<Box>*>> events;
-    static const std::vector<Box> kEmpty;
+    std::vector<std::tuple<std::int64_t, int, std::string, std::string>> events;  // (tick, kind, tie-break, face)
     for (const auto& e : profile.contact_events)
-        if (e.axis == Axis::y && e.direction == -1)
-            events.emplace_back(e.offset, 0, digest(to_value(e)), e.boxes ? &*e.boxes : &kEmpty);
+        if (e.axis == Axis::y && e.direction == -1 && e.face)
+            events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face);
     for (const auto& e : profile.case_events) {
         const std::int64_t t = e.input + 1;
-        if (e.lower_boxes)
-            events.emplace_back(e.input, 1, digest(object({{"boxes", boxes_value(*e.lower_boxes)}})), &*e.lower_boxes);
-        if (!e.boxes.empty() && profile.grounded.at(t)) {
-            double top = -INFINITY;
-            for (const auto& b : e.boxes) top = std::max(top, b[4]);
-            if (std::fabs(profile.position.at(t) - top) <= 1e-7)
-                events.emplace_back(e.input, 2, digest(to_value(e)), &e.boxes);
-        }
+        if (e.lower_face) events.emplace_back(e.input, 1, *e.lower_face, *e.lower_face);
+        if (!e.face || !profile.grounded.at(t)) continue;
+        // A case visits its face when the feet end on it: a top at the feet' height (never a grind's underside).
+        const Face& f = geometry_.face(*e.face);
+        if (f.axis == 1 && f.sign > 0 && std::fabs(profile.position.at(t) - f.plane) <= 1e-7)
+            events.emplace_back(e.input, 2, digest(to_value(e)), *e.face);
     }
     std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) {
         return std::tie(std::get<0>(a), std::get<1>(a), std::get<2>(a)) <
                std::tie(std::get<0>(b), std::get<1>(b), std::get<2>(b));
     });
-    std::vector<Visit> result{{0, support_face(scene_.start_block)}};
-    for (const auto& [tick, _, __, boxes] : events)
-        if (auto found = face(*boxes)) result.emplace_back(tick + 1, *found);
-    if (program.terminal_support) result.emplace_back(profile.duration, support_face(*program.terminal_support));
+    std::vector<Visit> result{{0, geometry_.start_face(scene_).name}};
+    for (const auto& [tick, _, __, name] : events) result.emplace_back(tick + 1, name);
+    if (program.terminal_support) result.emplace_back(profile.duration, *program.terminal_support);
     return result;
 }
 
@@ -140,9 +85,8 @@ std::vector<Visit> AnchorScene::feet_touches(const Program& program) const {
     std::vector<Visit> result;
     for (const auto& e : program.profile.case_events) {
         if (!kFeetCases.count(e.movement_case)) continue;
-        if (auto found = face(e.boxes)) result.emplace_back(e.input + 1, *found);
-        if (e.lower_boxes)
-            if (auto found = face(*e.lower_boxes)) result.emplace_back(e.input + 1, *found);
+        if (e.face) result.emplace_back(e.input + 1, *e.face);
+        if (e.lower_face) result.emplace_back(e.input + 1, *e.lower_face);
     }
     std::sort(result.begin(), result.end());
     return result;
@@ -177,8 +121,7 @@ Audit AnchorScene::audit(const Program& program, const std::vector<std::string>&
                          std::optional<std::int64_t> reached) const {
     Audit result;
     result.visits = visit_state(program);
-    std::vector<std::string> required;
-    for (const auto& a : anchors) required.push_back(owner(a));
+    const std::vector<std::string>& required = anchors;
     std::size_t index = 0;
     for (const auto& [tick, name] : visits(program))
         if (std::find(required.begin() + static_cast<std::ptrdiff_t>(std::min(index, required.size())), required.end(),
@@ -202,46 +145,37 @@ Audit AnchorScene::audit(const Program& program, const std::vector<std::string>&
 std::string AnchorScene::next_anchor(const Program& program, const std::vector<std::string>& anchors,
                                      const std::string& task) const {
     const std::size_t reached = static_cast<std::size_t>(audit(program, anchors).reached);
-    return owner(reached < anchors.size() ? anchors[reached] : task);
+    return reached < anchors.size() ? anchors[reached] : task;
 }
 
 std::set<EntryKey> AnchorScene::advantageous_targets(const Program& base, const Program& child,
                                                      const std::string& next_owner) const {
     const Profile& p = child.profile;
     const std::int64_t start = base.profile.duration;
-    auto owners = [&](const std::vector<Box>& boxes) {
-        std::set<std::string> names;
-        for (const auto& b : boxes)
-            if (auto o = box_owner_.find(key_of(b)); o != box_owner_.end()) names.insert(o->second);
-        return joined(names);
-    };
     std::set<EntryKey> keys;
-    if (p.grounded.back() && child.terminal_support && owner(*child.terminal_support) == next_owner)
-        keys.insert(entry_key(EntryKind::anchor, next_owner));
+    if (p.grounded.back() && child.terminal_support == next_owner)
+        keys.insert(EntryKey{EntryKind::anchor, next_owner});
     if (!p.jump.at(start)) return keys;
     for (const auto& e : p.contact_events)
-        if (e.role == ContactRole::ceiling && e.offset >= start)
-            keys.insert(entry_key(EntryKind::ceiling, owners(e.boxes.value())));
+        if (e.role == ContactRole::ceiling && e.offset >= start) keys.insert(EntryKey{EntryKind::ceiling, e.face});
     for (const auto& e : p.case_events)
         if (e.input >= start) {
-            if (e.movement_case == MovementCase::grind) keys.insert(entry_key(EntryKind::grind, owners(e.boxes)));
-            if (e.movement_case == MovementCase::slab_boost)
-                keys.insert(entry_key(EntryKind::slab_boost, face(e.boxes)));
+            if (e.movement_case == MovementCase::grind) keys.insert(EntryKey{EntryKind::grind, e.face});
+            if (e.movement_case == MovementCase::slab_boost) keys.insert(EntryKey{EntryKind::slab_boost, e.face});
             if (e.movement_case == MovementCase::corner_jump_cancel)
-                keys.insert(entry_key(EntryKind::corner_jump_cancel, face(e.boxes)));
+                keys.insert(EntryKey{EntryKind::corner_jump_cancel, e.face});
         }
     return keys;
 }
 
 TransferStructure AnchorScene::transfer_structure(const Program& program, std::int64_t start,
-                                                  const std::string& source_block, const std::string& target_block,
+                                                  const std::string& source, const std::string& target,
                                                   bool complete, bool until_arrival) const {
     const Profile& p = program.profile;
     const std::int64_t n = p.duration;
     std::vector<std::int64_t> launches;
     for (std::int64_t t = start; t < n; ++t)
         if (p.grounded[t] && p.jump[t]) launches.push_back(t);
-    const std::string source = owner(source_block), target = owner(target_block);
     std::vector<Visit> contacts;
     for (auto& v : visits(program))
         if (start < v.first && v.first <= n) contacts.push_back(v);
@@ -344,31 +278,22 @@ bool within_caps(const SearchCaps& caps, const Program& program) { return !caps_
 GuidePoint AnchorScene::decision_point(const Program& program, const GuidePlan& guides) const {
     const std::string name = visits(program).back().second;
     for (std::size_t k = 0; k < guides.anchors.size(); ++k)
-        if (owner(guides.anchors[k]) == name) return guides.points.at(k);
-    const std::set<std::string> owners =
-        face_owners(scene_contact_options(scene_, geometry_, 1, 1), owners_, std::optional<std::string>(name));
-    const std::vector<Box>& solids = scene_.collision_scene->solids;
-    std::vector<const Box*> chosen;
-    for (const Support& b : scene_.blocks)
-        if (owners.count(owner(b.id))) chosen.push_back(&solids.at(*b.solid_index));
-    double top = (*chosen.front())[4];
-    for (const Box* s : chosen)
-        if ((*s)[4] > top) top = (*s)[4];
-    double x0 = INFINITY, x1 = -INFINITY, z0 = INFINITY, z1 = -INFINITY;
-    for (const Box* s : chosen)
-        if ((*s)[4] == top) {
-            x0 = std::min(x0, (*s)[0]);
-            x1 = std::max(x1, (*s)[3]);
-            z0 = std::min(z0, (*s)[2]);
-            z1 = std::max(z1, (*s)[5]);
-        }
-    return {(x0 + x1) / 2, top, (z0 + z1) / 2};
+        if (guides.anchors[k] == name) return guides.points.at(k);
+    // Another face's decision point: its cover's point nearest the centre of the cover's bounding box.
+    const Face& face = geometry_.face(name);
+    const NumBox box = cover_bounds(face);
+    return nearest(cover_boxes(face), {(box[0] + box[3]) / 2, face.plane, (box[2] + box[5]) / 2});
 }
 
 Objective AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
                                          const std::vector<std::string>& anchors) const {
     return decision_objective(guides, audit(program, anchors).reached, decision_point(program, guides),
                               scene_.objective);
+}
+
+std::optional<GuidePoint> AnchorScene::program_target(const Program& program, const GuidePlan& guides,
+                                                      const std::vector<std::string>& anchors) const {
+    return decision_target(guides, audit(program, anchors).reached, decision_point(program, guides));
 }
 
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point) {
@@ -416,9 +341,7 @@ Objective toward(double dx, double dz, const Objective& fallback) {
 
 }  // namespace
 
-// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
-Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
-                             const Objective& fallback) {
+std::optional<GuidePoint> decision_target(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point) {
     const double px = point[0], pz = point[2];
     std::int64_t i = reached + 1;
     const GuideTurn* turn = nullptr;
@@ -433,9 +356,16 @@ Objective decision_objective(const GuidePlan& guides, std::int64_t reached, cons
                 ++i;
                 break;
             }
-    if (i >= static_cast<std::int64_t>(guides.points.size())) return fallback;
-    const GuidePoint& target = guides.points[static_cast<std::size_t>(i)];
-    return toward(target[0] - px, target[2] - pz, fallback);
+    if (i >= static_cast<std::int64_t>(guides.points.size())) return std::nullopt;
+    return guides.points[static_cast<std::size_t>(i)];
+}
+
+// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
+Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
+                             const Objective& fallback) {
+    const std::optional<GuidePoint> target = decision_target(guides, reached, point);
+    if (!target) return fallback;
+    return toward((*target)[0] - point[0], (*target)[2] - point[2], fallback);
 }
 
 Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback) {
@@ -485,37 +415,16 @@ GuidePoint nearest(const std::vector<NumBox>& cover, const GuidePoint& point) {
 
 namespace {
 
-const Support& block_named(const Scene& scene, const std::string& id) {
-    for (const Support& b : scene.blocks)
-        if (b.id == id) return b;
-    throw std::runtime_error("No block " + dumps(text(id), false, true));
-}
-
-const Box& solid_of(const Scene& scene, const Support& block) {
-    return scene.collision_scene.value().solids.at(static_cast<std::size_t>(block.solid_index.value()));
-}
-
-std::vector<NumBox> landing_cover(const RouteDomain& data, const std::string& block) {
-    const Support& b = block_named(data.scene, block);
-    std::vector<NumBox> out;
-    for (const SupportComponent& s : data.geometry.supports)
-        if (std::find(s.solids.begin(), s.solids.end(), b.solid_index.value()) != s.solids.end() &&
-            s.height == b.top)
-            out.insert(out.end(), s.cover.begin(), s.cover.end());
-    return out;
-}
-
-GuidePoint terminal_point(const RouteDomain& data) {
-    const Scene& scene = data.scene;
-    if (!data.task) fail("Anchor search requires a finite physical landing task");
-    const Support& b = block_named(scene, data.task->block);
-    const Box& box = solid_of(scene, b);
+// The terminal anchor guide point: the goal face's cover point nearest the middle of the cover bounding box's far
+// edge along the objective (for a rectangular face, that edge's midpoint).
+GuidePoint terminal_point(const Scene& scene, const Face& goal) {
     const std::size_t axis = scene.objective.axis == Axis::x ? 0 : 2, other = 2 - axis;
     const bool high = scene.objective.sense == ObjectiveSense::maximize;
-    GuidePoint point{0., b.top, 0.};
+    const NumBox box = cover_bounds(goal);
+    GuidePoint point{0., goal.plane, 0.};
     point[axis] = box[high ? axis + 3 : axis];
     point[other] = (box[other] + box[other + 3]) / 2;
-    return point;
+    return nearest(cover_boxes(goal), point);
 }
 
 // The unit vector along (x, z), or nullopt for no length.
@@ -528,26 +437,20 @@ std::optional<std::array<double, 2>> unit(double x, double z) {
 }  // namespace
 
 
-GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy) {
-    const Scene& scene = data.scene;
+GuidePlan build_guides(const Scene& scene, const FaceGoal& task, const AnchorPolicy& policy) {
+    const SceneGeometry geometry = scene_geometry(scene);
     GuidePlan plan;
     std::vector<std::string>& names = plan.anchors;
-    names.push_back(scene.start_block);
+    names.push_back(geometry.start_face(scene).name);
     names.insert(names.end(), policy.anchors.begin(), policy.anchors.end());
-    names.push_back(data.task.value().block);
+    names.push_back(task.face);
     const std::size_t n = names.size();
     std::vector<GuidePoint>& points = plan.points;
     points.resize(n);
-    points[n - 1] = terminal_point(data);
-    for (const std::string& name : names) plan.covers[name] = landing_cover(data, name);
+    points[n - 1] = terminal_point(scene, geometry.face(names[n - 1]));
+    for (const std::string& name : names) plan.covers[name] = cover_boxes(geometry.face(name));
     for (std::size_t i = n - 2; i > 0; --i) points[i] = nearest(*plan.covers.find(names[i]), points[i + 1]);
     points[0] = scene.initial.position;
-    for (const std::string& name : names) {
-        std::vector<Box> boxes;
-        for (const Support& b : scene.blocks)
-            if (b.id == name) boxes.push_back(solid_of(scene, b));
-        plan.physical_footprints[name] = std::move(boxes);
-    }
     for (std::size_t i = 1; i + 1 < n; ++i) {
         const GuidePoint &s = points[i - 1], &e = points[i], &nx = points[i + 1];
         const auto incoming = unit(e[0] - s[0], e[2] - s[2]);
@@ -558,7 +461,9 @@ GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy) {
         if (angle <= policy.turnaround.degrees) continue;
         const auto normal = unit((*incoming)[0] + (*away)[0], (*incoming)[1] + (*away)[1]);
         if (!normal) continue;
-        const Box& box = solid_of(scene, block_named(scene, names[i]));
+        // The footprint is the anchor face's cover bounding box, in player space; the turn margin is a separate
+        // heuristic on top of it.
+        const NumBox box = cover_bounds(geometry.face(names[i]));
         GuideTurn turn;
         double offset = 0.;
         bool first = true;
@@ -598,11 +503,7 @@ AnchorPolicy anchor_settings(const Value& value, const Scene& scene) {
         if (!get(result, k)) fail("Unsupported anchorSearch fields");
     for (const auto& [k, v] : fields(value)) put(result, k, v);
     std::set<std::string> names;
-    std::map<std::string, std::int64_t> solid;  // the last block of an id
-    for (const Support& b : scene.blocks) {
-        names.insert(b.id);
-        solid[b.id] = b.solid_index.value();
-    }
+    for (const Support& b : scene.blocks) names.insert(b.id);
     const Value& anchors_value = at(result, "anchors");
     bool valid = is_list(anchors_value);
     std::vector<std::string> anchors;
@@ -620,27 +521,11 @@ AnchorPolicy anchor_settings(const Value& value, const Scene& scene) {
     if (std::find(anchors.begin(), anchors.end(), start) != anchors.end() ||
         std::find(anchors.begin(), anchors.end(), goal) != anchors.end())
         fail("Initial and terminal supports are implicit endpoints");
-    // Visits name merged faces, so an anchor is only reached if its top is a whole face of its own (user, 2026-11-22).
-    const SceneGeometry geometry(scene.collision_scene.value().solids);
-    const std::vector<FaceOption> tops = scene_contact_options(scene, geometry, 1, 1);
-    const SolidOwners owners = solid_owners(scene);
-    const AnchorScene named(scene);
-    std::vector<std::string> checked = anchors;
-    checked.push_back(start);
-    checked.push_back(goal);
-    for (const auto& a : checked) {
-        std::set<std::string> shared;
-        for (const auto& f : tops)
-            if (std::find(f.members.begin(), f.members.end(), solid.at(a)) != f.members.end())
-                for (std::int64_t i : f.members)
-                    if (auto o = owners.find(i); o != owners.end()) shared.insert(o->second.begin(), o->second.end());
-        shared.erase(named.owner(a));
-        if (!shared.empty()) {
-            std::string listed;
-            for (const auto& o : shared) listed += (listed.empty() ? "" : ", ") + o;
-            fail(a + " shares its top face with " + listed + "; declare them as one block");
-        }
-    }
+    // Anchors are declared as blocks and searched as their top faces (SceneGeometry::block_top).
+    const SceneGeometry geometry = scene_geometry(scene);
+    Array faces;
+    for (const auto& a : anchors) faces.push_back(text(geometry.block_top(a).name));
+    put(result, "anchors", array(std::move(faces)));
     if (!json_equal(at(result, "version"), integer_value(1)) ||
         !json_equal(at(result, "feasibilityPolicy"), text("numerical_oracle")))
         fail("Unsupported anchor policy: version must be 1 and feasibilityPolicy 'numerical_oracle'");
@@ -685,27 +570,14 @@ Value decision_policy_key(const std::optional<DecisionPolicy>& policy) {
                    {"score", text(policy->score)}});
 }
 
-std::vector<EncounterGroup> encounter_groups(const Scene& scene, const std::vector<std::string>& names,
-                                             InteractionGate& gate, const AnchorScene& anchors) {
-    std::map<std::string, std::int64_t> solid;
-    std::map<std::int64_t, std::vector<std::string>> by_solid;
-    for (const Support& b : scene.blocks) {
-        solid[b.id] = b.solid_index.value();
-        by_solid[solid[b.id]].push_back(b.id);
-    }
-    std::vector<std::int64_t> indices;
-    for (const auto& [i, ids] : by_solid) indices.push_back(i);
-    const std::vector<Box>& solids = scene.collision_scene.value().solids;
-    const auto table = [&](const std::string& name) -> const FaceTable& {
-        // A block id names the face its solid's top is on.
-        std::optional<std::string> key = name;
-        if (auto s = solid.find(name); s != solid.end()) key = anchors.face({solids.at(static_cast<std::size_t>(s->second))});
-        return gate.reachable_faces(key);
-    };
+std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& names, InteractionGate& gate) {
+    const SceneGeometry& geometry = gate.geometry();
+    const auto table = [&](const std::string& face) -> const FaceTable& { return gate.reachable_faces(face); };
+    const auto face_of = [&](const std::string& name) -> const Face& { return geometry.face(name); };
+    // The faces, of any direction, whose cover touches `name`'s.
     const auto neighbours = [&](const std::string& name) {
         std::set<std::string> out;
-        for (std::int64_t i : gate.geometry().touching(solid.at(name), indices))
-            for (const auto& n : by_solid.at(i)) out.insert(n);
+        for (const Face* f : geometry.touching_faces(face_of(name))) out.insert(f->name);
         return out;
     };
     std::vector<EncounterGroup> groups;
@@ -716,28 +588,27 @@ std::vector<EncounterGroup> encounter_groups(const Scene& scene, const std::vect
             std::set<std::string> frontier;
             for (const auto& m : members)
                 for (const auto& c : neighbours(m))
-                    if (!members.count(c) && std::any_of(landings.begin(), landings.end(),
-                                                         [&](const std::string& l) { return table(l).blocks.count(c) > 0; }))
+                    if (!members.count(c) && std::any_of(landings.begin(), landings.end(), [&](const std::string& l) {
+                            return table(l).reach.count(c) > 0;
+                        }))
                         frontier.insert(c);
             if (frontier.empty()) break;
             members.insert(frontier.begin(), frontier.end());
             for (bool grown = true; grown;) {
                 std::set<std::string> added;
                 for (const auto& c : members)
-                    if (!landings.count(c) && std::any_of(landings.begin(), landings.end(), [&](const std::string& l) {
-                            return table(l).landing.count(c) > 0;
-                        }))
+                    if (!landings.count(c) && face_of(c).axis == 1 && face_of(c).sign > 0 &&
+                        std::any_of(landings.begin(), landings.end(),
+                                    [&](const std::string& l) { return table(l).landing.count(c) > 0; }))
                         added.insert(c);
                 landings.insert(added.begin(), added.end());
                 grown = !added.empty();
             }
         }
-        std::set<std::string> owners;
-        for (const auto& l : landings) owners.insert(anchors.owner(l));
         std::optional<std::size_t> reached;
         for (std::size_t m = first + 1; m < names.size(); ++m)
-            if (owners.count(anchors.owner(names[m]))) reached = m;
-        if (!reached) fail("No later guide point belongs to a landing's owner");
+            if (landings.count(names[m])) reached = m;
+        if (!reached) fail("No later anchor face is a landing");
         const std::size_t last = *reached - 1;
         EncounterGroup group{static_cast<std::int64_t>(first), static_cast<std::int64_t>(last), {},
                              {members.begin(), members.end()}, {landings.begin(), landings.end()}};

@@ -82,8 +82,7 @@ double miss(const ContactEvent& event, const ContactSeed& seed) {
 ContactSignature contact_signature(const std::vector<ContactEvent>& events) {
     ContactSignature out;
     for (const ContactEvent& e : events)
-        out.emplace_back(e.offset, e.axis, e.direction, e.plane.value(), e.boxes.value(),
-                         e.surface, e.regions.value(),
+        out.emplace_back(e.offset, e.axis, e.direction, e.plane.value(), e.boxes.value(), e.face, e.regions.value(),
                          e.role.value_or(ContactRole::contact));
     std::sort(out.begin(), out.end());
     return out;
@@ -113,24 +112,19 @@ ContactVariants contact_variants(const std::vector<Box>& solids, std::int64_t ho
         out.termination = cancelled_now ? ContactTermination::cancelled : ContactTermination::deadline;
         return out;
     }
-    const auto allowed = [&](const std::vector<Box>& boxes) {
-        return std::any_of(boxes.begin(), boxes.end(), [&](const Box& box) { return stops.box_allowed(box); });
-    };
-    const std::vector<FaceOption> options = ceiling_options(solids);
+    const std::vector<Face> options = ceiling_options(solids);
     std::vector<std::vector<ContactEvent>> predictions;
     for (const ContactSeed& seed : seeds)
-        for (const FaceOption& option : options) {
-            if (stops.box_allowed && !allowed(option.boxes)) continue;
-            for (std::vector<ContactEvent>& p :
-                 predict_ceiling_sequences(seed.ticks, seed.trace, seed.ladder_ticks, seed.phases, option, start, end))
+        for (const Face& option : options)
+            for (std::vector<ContactEvent>& p : predict_ceiling_sequences(solids, seed.ticks, seed.trace,
+                                                                          seed.ladder_ticks, seed.phases, option,
+                                                                          start, end))
                 predictions.push_back(std::move(p));
-        }
     std::vector<ContactEvent> opportunities;
     for (std::vector<ContactEvent> found :
          {contact_opportunities(solids, horizon, std::nullopt, false, true), ceiling_opportunities(solids, horizon)})
         for (ContactEvent& e : found)
-            if (start <= e.offset && e.offset < end && (!stops.box_allowed || allowed(e.boxes.value())))
-                opportunities.push_back(std::move(e));
+            if (start <= e.offset && e.offset < end) opportunities.push_back(std::move(e));
     std::vector<std::pair<double, ContactEvent>> ranked;
     for (ContactEvent& e : opportunities) {
         std::optional<double> best;

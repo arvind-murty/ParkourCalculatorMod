@@ -82,9 +82,11 @@ std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs() {
             original = current_events(key(key(p, "record"), "decision_program"));
             break;
         }
-    Program prefix = truncate_program(program_from_value(original.value()), 21);
+    const Scene opening_scene = prepare_scene(key(opening, "request"));
+    Program prefix =
+        truncate_program(program_from_value(with_event_faces(original.value(), to_value(opening_scene))), 21);
     prefix.terminal_support = "b2";
-    return {{scene, {empty_program(to_value(scene.initial))}}, {prepare_scene(key(opening, "request")), {prefix}}};
+    return {{scene, {empty_program(to_value(scene.initial))}}, {opening_scene, {prefix}}};
 }
 
 Value random_box_request(Random& rng) {

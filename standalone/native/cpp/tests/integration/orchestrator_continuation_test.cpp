@@ -190,6 +190,7 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
     }
 }
 
+using test::flat_request;
 using test::flat_scene;
 
 // Up to `limit` distinct programs (no gate) of the scene's movement types that end exactly at `tick`, shortest first.
@@ -244,10 +245,35 @@ TEST(ScopeAndViabilityTests, CompleteScopeCannotSilentlyOmitABlock) {
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     Program p = found[0];
-    p.solve_scope = ScopeRequest{SolvePurpose::complete, std::vector<std::string>{scene.start_block}, std::nullopt};
+    const std::vector<std::string> start{"start"};  // the start block's top face
+    p.solve_scope = ScopeRequest{SolvePurpose::complete, start, std::nullopt};
     EXPECT_THROW(solve_scope(scene, p), std::invalid_argument);
     p.solve_scope->purpose = SolvePurpose::preliminary;
-    EXPECT_EQ(std::vector<std::int64_t>{0}, solve_scope(scene, p).solid_indices);
+    EXPECT_EQ(start, solve_scope(scene, p).modeled_faces);
+    p.solve_scope->modeled_faces = std::vector<std::string>{"nowhere"};
+    EXPECT_THROW(solve_scope(scene, p), std::invalid_argument);
+}
+
+TEST(ScopeAndViabilityTests, AMergedFaceIsOneModeledFaceAndAnOmittedScopeModelsEveryFace) {
+    // `next` sits flush against the start block at its height: their tops merge into one face; `buried` lies under it.
+    Object request = flat_request();
+    Array blocks = items(at(request, "blocks"));
+    blocks.push_back(json(R"({"id": "next", "boxes": [[3, 0, -2, 4, 1, 2]]})"));
+    blocks.push_back(json(R"({"id": "buried", "boxes": [[0, -0.5, 0, 0.25, -0.25, 0.25]]})"));
+    put(request, "blocks", array(blocks));
+    const Scene scene = prepare_scene(object(request));
+    const std::vector<Program> found = programs(scene, 2);
+    ASSERT_FALSE(found.empty());
+    Program p = found[0];
+    p.solve_scope = ScopeRequest{SolvePurpose::preliminary, std::vector<std::string>{"next+start"}, std::nullopt};
+    EXPECT_EQ(std::vector<std::string>{"next+start"}, solve_scope(scene, p).modeled_faces);
+    const SceneGeometry geometry = scene_geometry(scene);
+    std::set<std::string> names;
+    for (int axis = 0; axis < 3; ++axis)
+        for (std::int64_t sign : {-1, 1})
+            for (const Face& f : geometry.faces(axis, sign)) names.insert(f.name);
+    p.solve_scope = ScopeRequest{SolvePurpose::complete, std::nullopt, std::nullopt};
+    EXPECT_EQ(std::vector<std::string>(names.begin(), names.end()), solve_scope(scene, p).modeled_faces);
 }
 
 TEST(ScopeAndViabilityTests, SelectedContactMustBelongToTheModeledScope) {
@@ -255,12 +281,12 @@ TEST(ScopeAndViabilityTests, SelectedContactMustBelongToTheModeledScope) {
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());
     Program p = found[0];
-    p.solve_scope = ScopeRequest{SolvePurpose::preliminary, std::vector<std::string>{scene.start_block}, std::nullopt};
+    p.solve_scope = ScopeRequest{SolvePurpose::preliminary, std::vector<std::string>{"start"}, std::nullopt};
     ContactEvent contact;
-    contact.boxes = std::vector<Box>{scene.collision_scene->solids.at(0)};
+    contact.face = "start";
     p.profile.contact_events.push_back(contact);
     EXPECT_NO_THROW(solve_scope(scene, p));
-    p.profile.contact_events.back().boxes = std::vector<Box>{scene.collision_scene->solids.back()};
+    p.profile.contact_events.back().face = "goal";
     EXPECT_THROW(solve_scope(scene, p), std::invalid_argument);
 }
 
@@ -269,10 +295,15 @@ TEST(ScopeAndViabilityTests, FallBelowEveryFloorIsDeadOnlyWhenAContactIsRequired
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
-    EXPECT_TRUE(prefix_viability(scene, p, {"goal"}, 20, std::nullopt).dead);
-    EXPECT_FALSE(prefix_viability(scene, p, {}, 20, std::nullopt).dead);
-    scene.blocks.push_back({"lower", "lower", 2, {-2., 2., -2., 2.}, -4.});
-    EXPECT_FALSE(prefix_viability(scene, p, {"goal"}, 20, std::nullopt).dead);
+    const SceneGeometry geometry = scene_geometry(scene);
+    EXPECT_TRUE(prefix_viability(geometry, scene, p, {"goal"}, 20, std::nullopt).dead);
+    EXPECT_FALSE(prefix_viability(geometry, scene, p, {}, 20, std::nullopt).dead);
+    Object request = flat_request();
+    Array blocks = items(at(request, "blocks"));
+    blocks.push_back(json(R"({"id": "lower", "boxes": [[-2, -5, -2, 2, -4, 2]]})"));
+    put(request, "blocks", array(blocks));
+    const Scene lower = prepare_scene(object(request));
+    EXPECT_FALSE(prefix_viability(scene_geometry(lower), lower, p, {"goal"}, 20, std::nullopt).dead);
 }
 
 TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
@@ -280,7 +311,9 @@ TEST(ScopeAndViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
     const std::vector<Program> found = programs(scene, 2);
     ASSERT_FALSE(found.empty());  // programs(scene, 2)[0]
     const Program p = falling(found[0]);
-    EXPECT_FALSE(prefix_viability(scene, p, {"goal"}, 20, std::vector<MovementType>{MovementType::ladder_climb}).dead);
+    EXPECT_FALSE(prefix_viability(scene_geometry(scene), scene, p, {"goal"}, 20,
+                                  std::vector<MovementType>{MovementType::ladder_climb})
+                     .dead);
 }
 
 using test::saved_and_resumed;
@@ -319,10 +352,10 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     hooks.node_search = [scene, settings, &gate, &anchors, choices, screen](std::string&) {
         NodeSearch search;
         NodeFrame& f = search.frame;
+        f.goal_face = gate.geometry().goal_face(scene).name;
         f.scene = scene;
-        f.goal_block = scene.goal_block;
-        f.goal_blocks = {f.goal_block};
-        f.task_block = f.goal_block;
+        f.scene.goal_face = f.goal_face;
+        f.task_face = f.goal_face;
         f.transfers = {};
         f.guide_plan.anchors = {"start", "goal"};
         f.max_inputs = settings.domain.max_inputs;
@@ -512,13 +545,16 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
     // ConstraintVariants' plan argument only rides in its arguments; the native constructor takes none.
     VariantInputs inputs;
     inputs.solids = codec::from_value<std::vector<Box>>(json("[[0.0, 0.0, -0.2, 1.0, 5.0, 0.2]]"), "solids");
+    inputs.owners = {"w0"};
     inputs.envelopes = envelopes(json(R"({"ticks": 4, "position": [-2.0, 0.0], "velocity": [1.0, 0.0],
                                           "magnitude": [0.3, 0.3, 0.3, 0.3], "friction": [0.9, 0.9, 0.9, 0.9],
                                           "walls": []})"),
                                  json("[1.0, 1.0, 1.0, 1.0, 1.0]"));
     inputs.through = 4;
-    inputs.solid_indices = {0};
-    ConstraintVariants source(inputs, std::nullopt, nullptr);
+    inputs.refine = true;
+    // The player runs from x = -2 into the wall's X- face.
+    const Obstacles hit{{0, "w0 X-"}};
+    ConstraintVariants source(inputs, hit, nullptr);
     const std::optional<Variant> first_variant = source.next();
     ASSERT_TRUE(first_variant.has_value());
     const std::optional<Value> first = codec::encode(*first_variant);
@@ -526,7 +562,7 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
     const std::vector<Value> expected = take(source, 6);
     VariantInputs restored_inputs = inputs;
     restored_inputs.reference = {std::vector<std::array<double, 2>>(5, {99., 99.})};
-    ConstraintVariants restored(restored_inputs, std::nullopt, variant_state_from_value(saved));
+    ConstraintVariants restored(restored_inputs, hit, variant_state_from_value(saved));
     const std::vector<Value> actual = take(restored, 6);
     EXPECT_TRUE(json_eq(array(Array(expected.begin(), expected.end())), array(Array(actual.begin(), actual.end()))));
     EXPECT_FALSE(actual.empty());

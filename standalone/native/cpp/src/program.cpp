@@ -177,7 +177,7 @@ ShiftedProfileParts shifted_parts(const Profile& old, const Profile& tail, std::
     for (RegionChoice entry : tail.region_choices.value_or(std::vector<RegionChoice>{})) {
         entry.offset += cut;
         for (auto& rows : entry.options)
-            for (auto& row : rows) *row.offset += cut;
+            for (auto& row : rows) *row.t1 += cut;
         out.region_choices.push_back(std::move(entry));
     }
     return out;
@@ -688,18 +688,7 @@ bool operator<(const ConstraintRow& a, const ConstraintRow& b) {
 bool operator==(const EntryKey& a, const EntryKey& b) { return a.kind == b.kind && a.name == b.name; }
 bool operator!=(const EntryKey& a, const EntryKey& b) { return !(a == b); }
 
-bool operator<(const EntryKey& a, const EntryKey& b) {
-    if (a.kind != b.kind) return a.kind < b.kind;
-    if (a.name.has_value() != b.name.has_value()) return a.name.has_value();  // `"` sorts before `null`
-    return a.name && *a.name < *b.name;
-}
-
-EntryKey entry_key(EntryKind kind, std::optional<std::string> name) {
-    // Below `"`, the closing quote would sort after the character; `"` and `\` are escaped in the text.
-    if (name && std::any_of(name->begin(), name->end(), [](char c) { return c <= '"' || c > '~' || c == '\\'; }))
-        pkc::fail("An entry name must be printable ASCII without quotes or backslashes: " + *name);
-    return {kind, std::move(name)};
-}
+bool operator<(const EntryKey& a, const EntryKey& b) { return std::tie(a.kind, a.name) < std::tie(b.kind, b.name); }
 
 std::string move_key(const Program& parent, const Program& child) {
     std::string out;
@@ -709,10 +698,9 @@ std::string move_key(const Program& parent, const Program& child) {
     for (const CaseEvent& e : child.profile.case_events)
         out += "|case:" + std::string(codec::enum_name(e.movement_case)) + "@" + std::to_string(e.input);
     for (const ContactEvent& e : child.profile.contact_events) {
-        const std::string surface = e.surface.value_or("");
         const std::string role = e.role ? std::string(codec::enum_name(*e.role)) : "";
         out += "|contact:" + std::string(codec::enum_name(e.axis)) + std::to_string(e.direction) + ":" + role + ":" +
-               surface;
+               e.face.value_or("");
     }
     const std::vector<ConstraintRow>& rows = child.profile.position_constraints;
     for (std::size_t r = parent.profile.position_constraints.size(); r < rows.size(); ++r)

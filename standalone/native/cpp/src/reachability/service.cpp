@@ -27,7 +27,27 @@
 namespace pkc {
 namespace {
 
-const double kBodyHeight = f32(1.8);  // the player's height
+// The horizontal rectangles [x0, z0, x1, z1] a face's tangent rectangles [u0, v0, u1, v1] project to: a side's are
+// segments.
+std::vector<Region> horizontal(const Face& face, const std::vector<Rect>& rects) {
+    std::vector<Region> out;
+    for (const Rect& r : rects) {
+        if (face.axis == 0) out.push_back({face.plane, r[1], face.plane, r[3]});  // tangents Y, Z
+        else if (face.axis == 1) out.push_back(r);                               // tangents X, Z
+        else out.push_back({r[0], face.plane, r[2], face.plane});                // tangents X, Y
+    }
+    return out;
+}
+
+// The least horizontal distance between two sets of rectangles (infinite when either is empty).
+double gap(const std::vector<Region>& a, const std::vector<Region>& b) {
+    double least = std::numeric_limits<double>::infinity();
+    for (const auto& p : a)
+        for (const auto& q : b)
+            least = std::min(least, std::hypot(std::max({0., q[0] - p[2], p[0] - q[2]}),
+                                               std::max({0., q[1] - p[3], p[1] - q[3]})));
+    return least;
+}
 
 // Last run-off walk-off tick without a carried face selection, or nullopt.
 std::optional<std::int64_t> walk_off_tick(const Program& program) {
@@ -44,17 +64,18 @@ std::optional<std::int64_t> walk_off_tick(const Program& program) {
     return cut;
 }
 
-// The boxes a run-off from `cut` first lands on; none without a landing.
-std::vector<Box> landing_boxes(const Program& program, std::int64_t cut) {
-    std::optional<std::pair<std::int64_t, const std::vector<Box>*>> first;  // the earliest tick, the first of equals
+// The regions (player space) a run-off from `cut` first lands on: a landing or step contact's, or a case's lower
+// face's; none when it lands on none.
+std::vector<Region> landing_regions(const SceneGeometry& geometry, const Program& program, std::int64_t cut) {
+    std::optional<std::pair<std::int64_t, const std::vector<Region>*>> first;  // the earliest tick, the first of equals
     for (const auto& e : program.profile.contact_events)
-        if (e.offset >= cut && (e.role == ContactRole::landing || e.role == ContactRole::step) && e.boxes &&
+        if (e.offset >= cut && (e.role == ContactRole::landing || e.role == ContactRole::step) && e.regions &&
             (!first || e.offset < first->first))
-            first = {e.offset, &*e.boxes};
+            first = {e.offset, &*e.regions};
     for (const auto& e : program.profile.case_events)
-        if (e.input >= cut && e.lower_boxes && (!first || e.input < first->first))
-            first = {e.input, &*e.lower_boxes};
-    return first ? *first->second : std::vector<Box>{};
+        if (e.input >= cut && e.lower_face && (!first || e.input < first->first))
+            first = {e.input, &geometry.face(*e.lower_face).regions};
+    return first ? *first->second : std::vector<Region>{};
 }
 
 // The coefficients of a coefficient request: the gate's coefficient compiler seam, or compile_coefficients.
@@ -66,7 +87,7 @@ Coefficients compiled(const std::function<Coefficients(const CoefficientRequest&
 }  // namespace
 
 const std::set<std::string>& FaceTable::of(FaceTableKind kind) const {
-    if (kind == FaceTableKind::blocks) return blocks;
+    if (kind == FaceTableKind::reach) return reach;
     if (kind == FaceTableKind::landing) return landing;
     if (kind == FaceTableKind::stepping) return stepping;
     return ceiling;
@@ -75,9 +96,7 @@ const std::set<std::string>& FaceTable::of(FaceTableKind kind) const {
 InteractionGate::InteractionGate(Scene scene)
     : scene_(std::move(scene)),
       scene_digest_(digest(scene_without_search(scene_))),
-      geometry_(scene_.collision_scene.value().solids),
-      top_faces_(scene_contact_options(scene_, geometry_, 1, 1)),
-      owners_(solid_owners(scene_)) {}
+      geometry_(scene_geometry(scene_)) {}
 
 void InteractionGate::count(const std::string& metric, std::int64_t by) {
     metrics_.counts[metric] += by;
@@ -120,67 +139,49 @@ void InteractionGate::remember_answer(const std::string& kind, const std::string
 const FaceTable& InteractionGate::reachable_faces(const std::optional<std::string>& name) {
     if (auto found = face_tables_.find(name); found != face_tables_.end()) return found->second;
     const std::clock_t started = std::clock();
-    double lowest = std::numeric_limits<double>::infinity();
-    std::map<std::int64_t, std::vector<std::string>> by_solid;
-    std::map<std::string, double> tops;
-    std::map<std::string, std::int64_t> solid_of;
-    for (const Support& block : scene_.blocks) {
-        const std::string& id = block.id;
-        const double top = block.top;
-        lowest = std::min(lowest, top);
-        by_solid[*block.solid_index].push_back(id);
-        tops[id] = top;
-        solid_of[id] = *block.solid_index;
-    }
     FaceTable table;
-    std::vector<std::pair<std::string, double>> primaries;
-    const std::set<std::string> owners = face_owners(top_faces_, owners_, name);
-    auto near = [&](const NumBox& box, double radius) {
-        const double foot[4] = {box[0], box[2], box[3], box[5]};
-        std::vector<std::int64_t> found;
-        for (auto i : geometry_.near(foot[0] - radius, foot[1] - radius, foot[2] + radius, foot[3] + radius)) {
-            const NumBox& other = geometry_.boxes()[i];
-            const double dx = std::max({0., other[0] - foot[2], foot[0] - other[3]});
-            const double dz = std::max({0., other[2] - foot[3], foot[1] - other[5]});
-            if (std::hypot(dx, dz) <= radius) found.push_back(i);
-        }
-        return found;
-    };
-    for (const Support& block : scene_.blocks) {
-        if (!owners.count(block.source_block.value_or(block.id))) continue;
-        const std::string& id = block.id;
-        table.blocks.insert(id);
-        const double feet = block.top;
+    if (name) {
+        const Face& launch = geometry_.face(*name);
+        if (launch.axis != 1 || launch.sign < 0) fail("A launch face must be a top face: " + *name);
+        const double feet = launch.plane, peak = feet + jump_rise();
+        double lowest = std::numeric_limits<double>::infinity();
+        for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, f.plane);
         auto trace = jump_traces_.find(feet);
         if (trace == jump_traces_.end()) {
-            const ScalarState state{true, block.top, false, -kGravity * kYDrag};
+            const ScalarState state{true, launch.plane, false, -kGravity * kYDrag};
             trace = jump_traces_.emplace(feet, replay(state, 200, true, {}, {}, 0.)).first;
         }
         const auto descent = first_descent(trace->second, lowest);
         const std::int64_t flight = descent ? *descent + 1 : 200;
-        table.ticks = table.ticks ? std::min(*table.ticks, flight) : flight;
-        for (auto i : near(geometry_.boxes()[*block.solid_index], .4 + .7 + .4 * (flight - 1))) {
-            const double bottom = geometry_.boxes()[i][1] + kBodyHeight;
-            if (bottom > feet + kBodyHeight + jump_rise()) continue;
-            auto names = by_solid.find(i);
-            if (names == by_solid.end()) continue;
-            table.blocks.insert(names->second.begin(), names->second.end());
-            if (feet + kBodyHeight <= bottom) table.ceiling.insert(names->second.begin(), names->second.end());
-            for (const auto& n : names->second)
-                if (tops[n] <= feet + jump_rise()) {
-                    table.landing.insert(n);
-                    primaries.emplace_back(n, feet + jump_rise());
-                }
+        // The faces of any direction whose covers lie within `radius` of the rectangles `from`, horizontally.
+        auto near = [&](const std::vector<Region>& from, double radius) {
+            std::vector<const Face*> found;
+            if (from.empty()) return found;
+            for (int axis = 0; axis < 3; ++axis)
+                for (std::int64_t sign : {-1, 1})
+                    for (const Face& f : geometry_.faces(axis, sign))
+                        if (gap(from, horizontal(f, f.cover)) <= radius) found.push_back(&f);
+            return found;
+        };
+        // A face's lowest player-space point: a top or underside's plane, a side face's lowest cover height.
+        auto bottom = [](const Face& f) {
+            if (f.axis == 1) return f.plane;
+            double low = std::numeric_limits<double>::infinity();
+            for (const Rect& r : f.cover) low = std::min(low, r[f.axis == 0 ? 0 : 1]);
+            return low;
+        };
+        table.reach.insert(launch.name);
+        for (const Face* f : near(horizontal(launch, launch.regions), .4 + .7 + .4 * (flight - 1))) {
+            if (bottom(*f) > peak) continue;
+            table.reach.insert(f->name);
+            if (f->axis == 1 && f->sign > 0 && f->plane <= peak) table.landing.insert(f->name);
+            if (f->axis == 1 && f->sign < 0 && feet <= f->plane) table.ceiling.insert(f->name);
         }
+        table.stepping = table.landing;
+        for (const auto& n : table.landing)
+            for (const Face* f : near(horizontal(geometry_.face(n), geometry_.face(n).cover), .4))
+                if (f->axis == 1 && f->sign > 0 && f->plane <= peak + kStepHeight) table.stepping.insert(f->name);
     }
-    table.stepping = table.landing;
-    for (const auto& [n, peak] : primaries)
-        for (auto i : near(geometry_.boxes()[solid_of[n]], .4))
-            if (auto names = by_solid.find(i); names != by_solid.end())
-                for (const auto& other : names->second)
-                    if (tops[other] <= peak + kStepHeight) table.stepping.insert(other);
-    for (const auto& n : table.blocks) table.solids.insert(solid_of[n]);
-    for (const auto& n : table.ceiling) table.ceiling_solids.insert(solid_of[n]);
     count("blockTableBuilds");  // reports and profiling read these metric names
     double seconds = static_cast<double>(std::clock() - started) / CLOCKS_PER_SEC;
     metrics_.block_table_seconds = metrics_.block_table_seconds.value_or(0.) + seconds;
@@ -195,7 +196,7 @@ std::shared_ptr<const GatePrepared> InteractionGate::prepared(const std::shared_
     const std::string key =
         digest(array({boolean(require_complete), text(physics), text(scene_digest_)}));  // complete, program, scene
     return cached<GatePrepared>("prepared:" + key, "preparation", [&]() -> std::shared_ptr<const GatePrepared> {
-        auto result = gate_prepare(scene_, *program, require_complete);
+        auto result = gate_prepare(scene_, geometry_, *program, require_complete);
         if (!result) return nullptr;
         return std::make_shared<const GatePrepared>(GatePrepared{program, std::move(*result), key});
     });
@@ -219,7 +220,7 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
             return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
         });
         return std::make_shared<const GateAnalysis>(analyze_prepared(
-            prepared->result, *coefficients, true,
+            prepared->result, *coefficients,
             program->parent_ticks ? std::optional<std::int64_t>(*program->parent_ticks) : std::nullopt, key));
     })};
 }
@@ -233,7 +234,7 @@ std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& 
                                              [&]() -> std::shared_ptr<const Coefficients> {
         return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
     });
-    const Model model = analysis_model(prepared, *coefficients, false);
+    const Model model = analysis_model(prepared, *coefficients);
     const std::vector<double>& y = vertical.y;
     const std::string key = interaction_context_key(model, y, scope);
     return cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
@@ -251,7 +252,7 @@ std::optional<ProgramProof> InteractionGate::required(const std::shared_ptr<cons
         out.reason = ProofReason::vertical_schedule;
         return out;
     }
-    return required_proof(*analysis, *program);
+    return required_proof(*analysis, *program, geometry_);
 }
 
 template <class T>
@@ -289,7 +290,7 @@ std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationConte
     };
     const std::int64_t horizon = remember<std::int64_t>(prefix + "horizon/" + std::to_string(context.max_inputs), [&] {
         double lowest = std::numeric_limits<double>::infinity();
-        for (const Support& b : scene_.blocks) lowest = std::min(lowest, b.top);
+        for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, f.plane);
         std::optional<std::int64_t> landing;
         for (const auto& a : approaches(context))
             if (a.jumping == jumping) {
@@ -359,21 +360,21 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
     return proofs;
 }
 
-bool InteractionGate::walk_off(const GenerationContext& context, const std::vector<Box>& landing_boxes,
+bool InteractionGate::walk_off(const GenerationContext& context, const std::vector<Region>& landing_regions,
                                const GateLabel& label) {
     if (answer_query)
         if (std::optional<ReachVerdict> proof = answer_query(label, false)) return !proof->ruled_out;
     const std::shared_ptr<const Envelopes> envelope = approach(context, 0, false);
     if (!envelope) return true;
     const std::int64_t cut = context.program->profile.duration;
-    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing_boxes);
+    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing_regions);
     ++checked;
     if (!faces || !faces->options.empty()) return true;
     ReachVerdict proof;
     proof.ruled_out = true;
     proof.reason = ProofReason::launch_support_not_left;
     proof.tick = cut;
-    proof.solids = faces->solids;
+    proof.face = faces->face;
     exclusions.push_back(
         {label.owner, label.role, std::nullopt, {context.frame_id}, faces->region, cut, proof, std::nullopt});
     return false;
@@ -410,18 +411,9 @@ std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<cons
     route.guide_objective = objective;
     route.constraints.insert(route.constraints.end(), rows.begin(), rows.end());
     // derive_footprints with the table compiler: its footprints are route_footprints'.
-    const std::vector<Region> footprints = route_footprints(route.blocks, false);
-    bool standing = false;
-    for (std::size_t i = 0; i < route.blocks.size(); ++i) {
-        standing = standing || route.blocks[i].standing_bounds;
-        route.blocks[i].derived_footprint = footprints.at(i);
-    }
-    if (standing) {
-        const std::vector<Region> standing_footprints = route_footprints(route.blocks, true);
-        for (std::size_t i = 0; i < route.blocks.size(); ++i)
-            route.blocks[i].derived_standing_footprint = standing_footprints.at(i);
-    }
-    Plan plan = schedule(route, {0});
+    const std::vector<Region> footprints = route_footprints(route.blocks);
+    for (std::size_t i = 0; i < route.blocks.size(); ++i) route.blocks[i].derived_footprint = footprints.at(i);
+    Plan plan = schedule(route);
     plan.vertical = prepared->result.plan.vertical;
     return disk_screen(numerical_problem(route, plan, analysis.coefficients, nullptr), {}, nullptr, DiskLimits{});
 }
@@ -460,14 +452,14 @@ std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::
         std::optional<WalkOffFaces> faces;
         if (cut)
             faces = walk_off_faces(scene_, geometry_, *program, *cut, analysis->envelopes,
-                                   landing_boxes(*program, *cut));
+                                   landing_regions(geometry_, *program, *cut));
         if (!faces) return made(wall_hits ? std::nullopt : relax({}));
         const WalkOffFaces& f = *faces;
         if (f.options.empty()) {
             ProgramProof proof;
             proof.reason = ProofReason::launch_support_not_left;
             proof.input = *cut;
-            proof.solids = f.solids;
+            proof.face = f.face;
             return made(std::move(proof));
         }
         std::vector<ConstraintRow> kept;
@@ -485,34 +477,27 @@ std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::
             if (checked && !f.diagonal) break;
         }
         if (kept.empty()) return made(std::move(proof));
-        return made(std::nullopt, WalkOff{*cut, kept, f.solids});
+        return made(std::nullopt, WalkOff{*cut, kept, f.face});
     });
     return *verdict;
 }
 
-std::vector<FaceOption> candidate_faces(const GenerationContext& context, FaceTableKind kind) {
+std::vector<Face> candidate_faces(const GenerationContext& context, FaceTableKind kind) {
     if (!context.launch_face) return context_top_faces(context);
     InteractionGate* gate = context.gate;
     if (!gate) return context_top_faces(context);
     const std::set<std::string>& kept = gate->reachable_faces(*context.launch_face).of(kind);
-    std::set<std::int64_t> solids;
-    for (const Support& b : gate->scene().blocks)
-        if (kept.count(b.id)) solids.insert(*b.solid_index);
-    std::vector<FaceOption> out;
-    for (const auto& f : gate->top_faces())
-        if (std::any_of(f.members.begin(), f.members.end(), [&](std::int64_t m) { return solids.count(m); }))
-            out.push_back(f);
+    std::vector<Face> out;
+    for (const Face& f : gate->top_faces())
+        if (kept.count(f.name)) out.push_back(f);
     return out;
 }
 
-bool candidate_option(const GenerationContext& context, const FaceOption& option, CandidateSolids kind) {
+bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind) {
     if (!context.launch_face) return true;
     InteractionGate* gate = context.gate;
     if (!gate) return true;
-    const FaceTable& table = gate->reachable_faces(*context.launch_face);
-    const std::set<std::int64_t>& solids =
-        kind == CandidateSolids::ceiling_solids ? table.ceiling_solids : table.solids;
-    return std::any_of(option.members.begin(), option.members.end(), [&](std::int64_t m) { return solids.count(m); });
+    return gate->reachable_faces(*context.launch_face).of(kind).count(option.name) > 0;
 }
 
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
@@ -527,10 +512,13 @@ std::vector<bool> bounds_allowed_many(const GenerationContext& context, const st
     return out;
 }
 
-bool interaction_allowed(const GenerationContext& context, const Box& box, std::int64_t tick, const GateLabel& label,
+bool interaction_allowed(const GenerationContext& context, const Face& face, std::int64_t tick, const GateLabel& label,
                          bool jumping) {
-    return bounds_allowed_many(context, {expanded_box(box)}, tick, label, jumping,
-                               {MovementPhase::y, MovementPhase::x, MovementPhase::z})[0];
+    std::vector<Box> bounds;
+    for (std::size_t k = 0; k < face.cover.size(); ++k) bounds.push_back(contact_region(face, k));
+    const std::vector<bool> allowed = bounds_allowed_many(context, bounds, tick, label, jumping,
+                                                          {MovementPhase::y, MovementPhase::x, MovementPhase::z});
+    return std::find(allowed.begin(), allowed.end(), true) != allowed.end();
 }
 
 bool behind_decision(const GenerationContext& context, const Region& region, std::int64_t tick, bool jumping,
@@ -579,9 +567,10 @@ bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t si
     return true;
 }
 
-bool walk_off_allowed(const GenerationContext& context, const std::vector<Box>& landing_boxes, const GateLabel& label) {
+bool walk_off_allowed(const GenerationContext& context, const std::vector<Region>& landing_regions,
+                      const GateLabel& label) {
     InteractionGate* gate = context.gate;
-    return !gate || gate->walk_off(context, landing_boxes, label);
+    return !gate || gate->walk_off(context, landing_regions, label);
 }
 
 }  // namespace pkc

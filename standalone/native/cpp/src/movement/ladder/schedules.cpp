@@ -278,7 +278,7 @@ private:
 
 std::vector<ContactEvent> checked_events(const std::vector<ContactEvent>& events, std::int64_t n) {
     std::vector<ContactEvent> checked = events;
-    validate_contact_events(checked, {n}, true);
+    validate_contact_events(checked, n, true);
     return checked;
 }
 

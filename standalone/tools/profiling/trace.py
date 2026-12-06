@@ -19,7 +19,7 @@ REPORT_TOOL = STANDALONE_ROOT / 'build/native/cpp/pkc_report'
 
 def branch_key(rows):
     """The key the solver files a repair branch's choices under (native/cpp/include/pkc/search/repair.hpp)."""
-    return json.dumps(sorted({(r['leg'], r['offset'], r['mode'], r['cmp'], r['rhs']) for r in rows}), sort_keys=True)
+    return json.dumps(sorted({(r['t1'], r['mode'], r['cmp'], r['rhs']) for r in rows}), sort_keys=True)
 
 
 def read_report(path, tool=REPORT_TOOL):
@@ -81,7 +81,7 @@ def encounter_trace(entry):
         return side(entry['sides'][i])
     def phase(at):
         return [at//3,PHASES[at%3]]
-    return dict(owner=entry['owner'],members=entry['members'],segment=entry['segment'],
+    return dict(owner=entry['owner'],faces=entry['faces'],segment=entry['segment'],
                 possiblePhases=entry['possiblePhases'],
                 coveredPhases=[dict(phase=phase(at),certainFaces=[face(i) for i in certain])
                                for at,certain in entry['coveredPhases']],
@@ -91,24 +91,24 @@ def encounter_trace(entry):
 
 
 def item_label(item):
-    if 'clusterId' in item:
+    if 'faces' in item:
         return item.get('owner'), [item['begin'],item['end']]
     if 'contactCheck' in item:
         return 'contact check', [item['contactCheck']['offset']]*2
     rows = [r for option in item.get('rows',[]) for r in option]
-    ticks = [r.get('t1',r.get('offset')) for r in rows]
+    ticks = [r['t1'] for r in rows]
     name = rows[0].get('name','') if rows else ''
     if item.get('role') == 'contact_region':
-        name = item['owner']+' region'
+        name = item['face']+' region'
     return (name.split(':')[1] if name.startswith('event:') else name or 'route guard'), [min(ticks),max(ticks)] if ticks else None
 
 
 def family_sides(choices, family, regions=()):
     first = family['points'][family['order'][0]]['keys'][0]
     chosen = {tuple(r) for r in json.loads(first)}
-    rectangles = [f'{item["owner"].upper()}: '+region_text(option) for item in regions for option in item['rows']
-                  if all((r['leg'],r['offset'],r['mode'],r['cmp'],r['rhs']) in chosen for r in option)]
-    return '; '.join([f'{p["blockId"].upper()}: '+' then '.join(side(f) for f in p['faces'])
+    rectangles = [f'{item["face"].upper()}: '+region_text(option) for item in regions for option in item['rows']
+                  if all((r['t1'],r['mode'],r['cmp'],r['rhs']) in chosen for r in option)]
+    return '; '.join([f'{p["owner"].upper()}: '+' then '.join(side(f) for f in p['faces'])
                       for p in choices.get(first,[])]+rectangles) or 'no obstacle sides'
 
 
@@ -126,18 +126,17 @@ def repair_trace(repair, final=False):
                 for a in repair.get('attemptLog',[]) if 'problemHash' in a}
     items = generation.get('items',[])
     return dict(
-        encounters=[dict(owner=i['owner'],members=i['members'],begin=i['begin'],end=i['end'])
-                    for i in items if 'clusterId' in i],
+        encounters=[dict(owner=i['owner'],faces=i['faces'],begin=i['begin'],end=i['end'])
+                    for i in items if 'faces' in i],
         contactChecks=sum('contactCheck' in i for i in items),
-        contactRegions=[dict(ticks=sorted({r['offset'] for option in i['rows'] for r in option}),owner=i['owner'],
-                             surface=i['surface'],options=i['rows']) for i in items if i.get('role') == 'contact_region'],
+        contactRegions=[dict(ticks=sorted({r['t1'] for option in i['rows'] for r in option}),face=i['face'],
+                             options=i['rows']) for i in items if i.get('role') == 'contact_region'],
         generatorMetrics=generation.get('metrics',{}),
         preparedEncounters=[encounter_trace(e) for e in generation.get('encounterLog',[])],
-        faceOwners=sorted({(e['owner'],name,b['axis'],'GE' if b['direction'] > 0 else 'LE',b['plane'])
+        faceOwners=sorted({(e['owner'],e['owner'],b['axis'],'GE' if b['direction'] > 0 else 'LE',b['plane'])
                            for e in generation.get('encounterLog',[]) if e['possiblePhases']
-                           for s in e['sides'] for b in s['bounds']
-                           for name in {dict(zip(e['members'],e['names']))[o] for o in b['owners']}}),
-        droppedOptions=[dict(d,owner=next((i['owner'] for i in items if i.get('clusterId') == d['clusterId']),None))
+                           for s in e['sides'] for b in s['bounds']}),
+        droppedOptions=[dict(d,owner=next((i['owner'] for i in items if i.get('faces') == d['faces']),None))
                         for d in generation.get('droppedOptions',[])],
         screenRejections=[dict(rowsHash=e['rowsHash'],**e['proof'],
                                **(dict(zip(('encounter','segment'),item_label(items[e['item']])),
@@ -162,7 +161,7 @@ def repair_trace(repair, final=False):
 
 
 def block_names(scene):
-    """Collision solid -> its prepared support ID, including any sub-box suffix."""
+    """Collision solid -> its block id; a scene block is one box."""
     solids = ((scene or {}).get('collisionScene') or {}).get('solids', [])
     return {tuple(solids[block['solidIndex']]):block['id'] for block in (scene or {}).get('blocks', [])
             if 'solidIndex' in block}
@@ -179,9 +178,10 @@ SIDE_ROWS = dict(grind=[('grind:outside',0,'XZ')], normal_step=[('case:outside',
 
 def movement(profile, names):
     def where(event):
-        boxes = event['boxes'] if 'boxes' in event else [event['box']] if 'box' in event else []  # reports before member boxes
+        # An event names its face; ladder events and reports before faces name blocks or carry boxes.
+        boxes = event['boxes'] if 'boxes' in event else [event['box']] if 'box' in event else []
         members = sorted({names.get(tuple(box),'unnamed box') for box in boxes}) or ['unnamed box']
-        return dict(block=event.get('blockId') or '+'.join(members),
+        return dict(block=event.get('blockId') or event.get('face') or '+'.join(members),
                     tick=event.get('offset'))
     events = profile.get('contactEvents',[])
     def case(event):
@@ -189,18 +189,20 @@ def movement(profile, names):
         entries = [r['mode']+('+' if r['cmp'] == 'GE' else '-') for name,after,axes in SIDE_ROWS.get(event.get('case'),[])
                    for r in profile.get('positionConstraints',[])
                    if r.get('name') == name and r.get('t1') == tick+after and r['mode'] in axes]
-        lower = '+'.join(sorted({names.get(tuple(box),'unnamed box') for box in event.get('lowerBoxes',[])}))
+        lower = event.get('lowerFace')
         # A step's take-off keeps out from under each low ceiling (`ceiling_clear:<owner>` rows).
         ceilings = [(r['name'].split(':',1)[1],r['mode']+('+' if r['cmp'] == 'GE' else '-'))
                     for r in profile.get('positionConstraints',[])
                     if r.get('name','').startswith('ceiling_clear:') and r.get('t1') == tick]
         return dict(case=event.get('case'),tick=tick,entries=entries,ceilings=ceilings,
-                    **({'block':where(event)['block']} if 'boxes' in event else {}),**({'lower':lower} if lower else {}))
+                    # The face's blocks: a grind's face is an underside ("b3 under"), named like the others.
+                    **({'block':event['face'].split(' ')[0]} if 'face' in event else {}),
+                    **({'lower':lower} if lower else {}))
     return dict(jumps=[t for t,jump in enumerate(profile.get('jump',[])) if jump],
                 landings=[where(e) for e in events if e.get('role') == 'landing'],
                 ceilings=[where(e) for e in events if e.get('role') == 'ceiling'],
-                # A hit moving +X meets the box's X- face.
-                walls=[dict(where(e),face=e['axis']+('-' if e['direction'] > 0 else '+'))
+                # A hit moving +X meets the box's X- face; a named face is already that side.
+                walls=[dict(where(e),face=None if 'face' in e else e['axis']+('-' if e['direction'] > 0 else '+'))
                        for e in events if e.get('role') == 'contact'],
                 cases=[case(e) for e in profile.get('caseEvents',[])])
 
@@ -269,7 +271,8 @@ def steps(profile, start, names, sides=()):
             out.append((t+1,f'walks off {block.upper()} after t{t}'))
         t += 1
     out += [(c['tick'],f'hits the ceiling of {c["block"].upper()} t{c["tick"]}') for c in m['ceilings'] if c['tick'] >= start]
-    out += [(w['tick'],f'hits {w["block"].upper()}\'s {w["face"]} face t{w["tick"]}') for w in m['walls'] if w['tick'] >= start]
+    out += [(w['tick'],f'hits {w["block"].upper()}' + (f'\'s {w["face"]} face' if w['face'] else '') + f' t{w["tick"]}')
+            for w in m['walls'] if w['tick'] >= start]
     out += [(c['tick'],case_text(c)) for c in m['cases'] if c['tick'] is not None and c['tick'] >= start]
     out += [(p['segment'][0],'keeps to '+', then '.join(' and '.join(f'the {face} side of {blocks}' for blocks,face in bounds)
                                                      for bounds in p['faces'])+
@@ -323,15 +326,8 @@ def node_trace(state, scene=None):
             program = node['program']
             repair = node.get('repairState') or program.get('repairState')
             kept = (repair or {}).get('incumbent')
-            solids = {}
-            for e in ((repair or {}).get('constraintGeneration') or {}).get('encounterLog',[]):
-                for i,name in zip(e['members'],e['names']):
-                    # Members are in box order, so a block's repeated name is its next box.
-                    solids.setdefault(i,name if e['names'].count(name) == 1 else f'{name}#{e["names"][:e["members"].index(i)].count(name)}')
-            def owners(bound, block):
-                # An over or under side (vertical_side) names no solids: it is the passage block's.
-                return '+'.join(sorted({solids.get(o,'?').upper() for o in bound['owners']})) or block.upper()
-            sides = [dict(segment=p['segment'],faces=[[(owners(b,p['blockId']),side(b)) for b in f.get('bounds') or [f]]
+            # Every side of a passage avoids its one hit face, the passage owner.
+            sides = [dict(segment=p['segment'],faces=[[(p['owner'].upper(),side(b)) for b in f.get('bounds') or [f]]
                                                       for f in p['faces']])
                      for p in (repair.get('interactionChoices',{}).get(branch_key(kept['rows']),[])
                                if kept else [])]
@@ -496,9 +492,9 @@ def rows_text(rows, owners=()):
     parts = {}
     for row in rows:
         if isinstance(row,(list,tuple)):
-            tick, axis, cmp, rhs = row[1], row[2], row[3], row[4]
+            tick, axis, cmp, rhs = row
         else:
-            tick, axis, cmp, rhs = row.get('t1',row.get('offset')), row['mode'], row['cmp'], row['rhs']
+            tick, axis, cmp, rhs = row['t1'], row['mode'], row['cmp'], row['rhs']
         parts.setdefault((axis,cmp,rhs),[]).append(tick)
     text = []
     for (axis,cmp,rhs),ticks in sorted(parts.items(),key=lambda kv:min(kv[1])):
@@ -595,7 +591,7 @@ def movement_text(m):
 
 def row_owners(repair):
     faces = [(name.upper(),a,c,plane) for _,name,a,c,plane in repair['faceOwners']]
-    regions = [(f'{region["owner"].upper()} region',r['mode'],r['cmp'],r['rhs']) for region in repair.get('contactRegions',[])
+    regions = [(f'{region["face"].upper()} region',r['mode'],r['cmp'],r['rhs']) for region in repair.get('contactRegions',[])
                for option in region['options'] for r in option]
     return faces+regions
 
@@ -628,7 +624,7 @@ def repair_lines(repair, goal, request_index):
     contact_regions = repair.get('contactRegions',[])
     if decisions or contact_regions:
         lines += ['Decisions:','']+[f'- which sides of {o.upper()} to keep (segment t{a}-{b})' for o,a,b in decisions]+[
-            f'- which of {r["owner"].upper()}\'s {len(r["options"])} face rectangles to touch at '
+            f'- which of {r["face"].upper()}\'s {len(r["options"])} face rectangles to touch at '
             f't{", t".join(map(str,r["ticks"]))}: '+' or '.join(region_text(o) for o in r['options'])
             for r in contact_regions]+['']
     rejected = repair['screenRejections']
@@ -646,7 +642,7 @@ def repair_lines(repair, goal, request_index):
         lines += [f'Options dropped without solving: {len(dropped)} ('+
                   ', '.join(f'{n} {k}' for k,n in Counter(d['reason'] for d in dropped).most_common())+').','']
         lines += table(['#','Decision','Reason','Option'],
-            [[i,f'{(d["owner"] or "cluster "+str(d["clusterId"])).upper()} sides t{d["segment"][0]}-{d["segment"][1]}',
+            [[i,f'{d["owner"].upper()} sides t{d["segment"][0]}-{d["segment"][1]}',
               d['reason'],rows_text(d['rows'],row_owners(repair))]
              for i,d in enumerate(dropped,1)])
     choice = interacting or any(a['rows'] for a in repair['alternatives'])
@@ -845,7 +841,7 @@ def render(report, requests, routes, stop, trees):
                   f'{screens.get("infeasible", 0)} proved infeasible.','']
     names = block_names((result.get('task') or {}).get('scene'))
     if names:
-        lines += ['## Blocks','','Collision boxes in world coordinates, exact; a block of several boxes lists each.','']
+        lines += ['## Blocks','','Collision boxes in world coordinates, exact.','']
         lines += table(['Block','X','Y','Z'],
                        [[name.upper()]+[f'[{box[i]}, {box[i+3]}]' for i in range(3)] for box,name in names.items()])
     lines += ['## Route tree','','Each frame extends one parent route to the next anchor. Route `F.N` is route N of frame F.','']

@@ -20,23 +20,17 @@
 
 namespace pkc {
 
-Model analysis_model(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal) {
+Model analysis_model(const Preparation& prepared, const Coefficients& coefficients) {
     const Plan& plan = prepared.plan;
     Model model = plan_model(prepared.route, plan, coefficients, prepared.route.initial);
-    if (open_terminal)
-        model.walls.erase(std::remove_if(model.walls.begin(), model.walls.end(),
-                                         [](const ConstraintRow& row) {
-                                             return row.name && row.name->rfind("landing:1:", 0) == 0;
-                                         }),
-                          model.walls.end());
     model.vertical = prepared.vertical.vertical;
     model.ladder_ticks = plan.ladder_ticks.value_or(std::vector<bool>(plan.ticks + 1, false));
     return model;
 }
 
-GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal,
+GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& coefficients,
                               std::optional<std::int64_t> parent_ticks, std::string key) {
-    GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficients, open_terminal), {}, coefficients,
+    GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficients), {}, coefficients,
                           prepared.vertical.y};
     analysis.envelopes = reachable_envelopes(analysis.model, analysis.y, parent_ticks);
     analysis.envelopes.model_key = digest(codec::encode(coefficients));
@@ -60,7 +54,7 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
     InteractionStatus status = InteractionStatus::unknown;
     InteractionReason reason = InteractionReason::unknown_motion_family;
     if (!query.windows.empty()) {
-        const Box expanded = expanded_box(query.box);
+        const Box expanded = query.region ? *query.region : expanded_box(query.box.value());
         bool all = true;
         for (const InteractionWindow& w : query.windows) {
             ReachVerdict checked;
@@ -82,7 +76,8 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
     return proof;
 }
 
-std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program) {
+std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program,
+                                           const SceneGeometry& geometry) {
     if (const std::optional<ReachContradiction>& contradiction = analysis.envelopes.contradiction) {
         ProgramProof out;
         out.reason = ProofReason::required_interaction_unreachable;
@@ -90,14 +85,27 @@ std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const P
         out.proof = contradiction_verdict(*contradiction);
         return out;
     }
-    auto check = [&](const std::vector<Box>& boxes, std::int64_t tick) -> std::optional<ProgramProof> {
+    // An event's face by its cover rectangles, or, without one of the table (ladder geometry), its boxes.
+    auto check = [&](const std::optional<std::string>& name, const std::vector<Box>& boxes,
+                     std::int64_t tick) -> std::optional<ProgramProof> {
+        const std::vector<InteractionWindow> windows{
+            {tick, MovementPhase::y}, {tick, MovementPhase::x}, {tick, MovementPhase::z}};
+        std::vector<InteractionQuery> queries;
         ProgramProof out;
         out.reason = ProofReason::required_interaction_unreachable;
         out.input = tick;
-        out.boxes = boxes;
-        for (const Box& box : boxes) {
-            const InteractionQuery query{box, InteractionRole::required_contact, false, std::nullopt,
-                                         {{tick, MovementPhase::y}, {tick, MovementPhase::x}, {tick, MovementPhase::z}}};
+        if (const Face* face = name ? geometry.find_face(*name) : nullptr) {
+            for (std::size_t k = 0; k < face->cover.size(); ++k)
+                queries.push_back({std::nullopt, face->name, face->cover[k], contact_region(*face, k),
+                                   InteractionRole::required_contact, false, std::nullopt, windows});
+            out.face = face->name;
+        } else {
+            for (const Box& box : boxes)
+                queries.push_back({box, std::nullopt, std::nullopt, std::nullopt, InteractionRole::required_contact,
+                                   false, std::nullopt, windows});
+            out.boxes = boxes;
+        }
+        for (const InteractionQuery& query : queries) {
             InteractionProof proof = query_interaction(query, analysis.envelopes, analysis.key);
             if (proof.status != InteractionStatus::absent) return std::nullopt;
             if (!out.proof) out.proof = std::move(proof);
@@ -105,11 +113,13 @@ std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const P
         return out;
     };
     for (const auto& event : program.profile.contact_events) {
-        if (!event.boxes) continue;
-        if (auto proof = check(*event.boxes, event.offset)) return proof;
+        if (!event.boxes && !(event.face && geometry.find_face(*event.face))) continue;
+        if (auto proof = check(event.face, event.boxes.value_or(std::vector<Box>{}), event.offset)) return proof;
     }
-    for (const auto& event : program.profile.case_events)
-        if (auto proof = check(event.boxes, event.input)) return proof;
+    for (const auto& event : program.profile.case_events) {
+        if (!(event.face && geometry.find_face(*event.face))) continue;
+        if (auto proof = check(event.face, {}, event.input)) return proof;
+    }
     return std::nullopt;
 }
 

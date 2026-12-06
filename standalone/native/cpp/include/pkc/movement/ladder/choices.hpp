@@ -54,7 +54,7 @@ struct LadderContext {
     std::optional<std::int64_t> max_inputs, max_entry_inputs;
     std::function<bool(const LadderRegion& region)> region_allowed;
     std::function<void()> check_budget;
-    ContactStops stops;  // deadline, cancel event and box_allowed
+    ContactStops stops;  // deadline and cancel event
 };
 
 // The ladder choices of `kind`, filling the context's ladder `pools` and appending to its generation `records`.

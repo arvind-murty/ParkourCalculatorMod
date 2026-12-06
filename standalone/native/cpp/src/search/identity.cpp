@@ -15,6 +15,7 @@
 #include "pkc/program.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/search/engine.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
@@ -33,35 +34,26 @@ SolveScope solve_scope(const Scene& scene, const Program& program) {
     const std::int64_t n = program.profile.duration;
     scope.through = request.through.value_or(n);
     if (!(0 < scope.through && scope.through <= n)) fail("Solve scope must cover a nonempty prefix of the program");
-    std::set<std::string> names;
-    for (const Support& b : scene.blocks) {
-        names.insert(b.id);
-        names.insert(b.source_block.value());
+    const SceneGeometry geometry = scene_geometry(scene);
+    std::set<std::string> names;  // every face of the scene
+    for (int axis = 0; axis < 3; ++axis)
+        for (std::int64_t sign : {-1, 1})
+            for (const Face& f : geometry.faces(axis, sign)) names.insert(f.name);
+    // Omitted, the scope models every face; given, the named faces.
+    std::set<std::string> modeled = names;
+    if (request.modeled_faces) {
+        for (const std::string& name : *request.modeled_faces)
+            if (!names.count(name)) fail("Unknown modeled face");
+        modeled.clear();
+        modeled.insert(request.modeled_faces->begin(), request.modeled_faces->end());
+        for (const ContactEvent& event : program.profile.contact_events) {
+            if (event.offset >= scope.through) continue;
+            if (!event.face || !modeled.count(*event.face)) fail("Selected contacts must belong to the modeled scene");
+        }
     }
-    const std::vector<std::string> requested =
-        request.modeled_blocks ? *request.modeled_blocks : std::vector<std::string>(names.begin(), names.end());
-    for (const std::string& name : requested)
-        if (!names.count(name)) fail("Unknown modeled block");
-    const auto modeled = [&](const std::string& name) {
-        return std::find(requested.begin(), requested.end(), name) != requested.end();
-    };
-    const std::vector<Box>& solids = scene.collision_scene.value().solids;
-    for (const Support& block : scene.blocks)
-        if (modeled(block.id) || modeled(block.source_block.value()))
-            scope.solid_indices.push_back(block.solid_index.value());
-    if (scope.purpose == SolvePurpose::complete &&
-        (scope.through != n || scope.solid_indices.size() != solids.size()))
+    if (scope.purpose == SolvePurpose::complete && (scope.through != n || modeled.size() != names.size()))
         fail("Complete solves must model the full declared scene and horizon");
-    for (const ContactEvent& event : program.profile.contact_events) {
-        if (event.offset >= scope.through) continue;
-        for (const Box& box : event.boxes.value())
-            if (std::none_of(scope.solid_indices.begin(), scope.solid_indices.end(), [&](std::int64_t i) {
-                    return same_box(solids.at(static_cast<std::size_t>(i)), box);
-                }))
-                fail("Selected contacts must belong to the modeled scene");
-    }
-    const std::set<std::string> sorted(requested.begin(), requested.end());
-    scope.modeled_blocks.assign(sorted.begin(), sorted.end());
+    scope.modeled_faces.assign(modeled.begin(), modeled.end());
     return scope;
 }
 

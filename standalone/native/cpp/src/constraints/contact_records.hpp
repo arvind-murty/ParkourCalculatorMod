@@ -18,9 +18,8 @@ PKC_RECORD(ContactCheck);
 
 template <class R, class V>
 void describe(R& c, V& v, ContactCheck*) {
-    v.req("leg", c.leg);
     v.req("offset", c.offset);
-    v.req("block", c.block);
+    v.req("face", c.face);
     v.req("region", c.region);
     v.req("reason", c.reason);
 }

@@ -28,9 +28,9 @@ struct ProfileTimeline {
 
 bool is_ladder_type(MovementType type);  // effects are not standalone movement types
 MovementUnit movement_unit(MovementType kind, std::int64_t start, std::int64_t end);
-// A leg without ladders: one normal unit.
+// A program without ladders: one normal unit.
 std::vector<MovementUnit> movement_program(std::int64_t ticks);
-// A leg's units around its ladder events.
+// A program's units around its ladder events.
 std::vector<MovementUnit> movement_program(std::int64_t ticks, const std::vector<LadderEvent>& events);
 // The units of a ladder schedule, in `region` when given.
 std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std::optional<std::string>& region);

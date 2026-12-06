@@ -34,7 +34,7 @@ struct TextCodec<EntryKey> {
         const Array& parts = items(list);
         if (parts.size() != 2) throw std::invalid_argument("an entry key is a [kind, name] list");
         const EntryKind kind = from_value<EntryKind>(parts[0], "kind");
-        return entry_key(kind, is_null(parts[1]) ? std::nullopt : std::optional<std::string>(as_text(parts[1])));
+        return {kind, is_null(parts[1]) ? std::nullopt : std::optional<std::string>(as_text(parts[1]))};
     }
 };
 
@@ -297,7 +297,7 @@ void describe(R& r, V& v, RestoredRun*) {
 template <class R, class V>
 void describe(R& s, V& v, ScopeRequest*) {
     v.opt("purpose", s.purpose);
-    v.opt("modeledBlocks", s.modeled_blocks);
+    v.opt("modeledFaces", s.modeled_faces);
     v.opt("through", s.through);
 }
 
@@ -306,8 +306,7 @@ void describe(R& s, V& v, SolveScope*) {
     v.req("version", s.version);
     v.req("purpose", s.purpose);
     v.req("through", s.through);
-    v.req("solidIndices", s.solid_indices);
-    v.req("modeledBlocks", s.modeled_blocks);
+    v.req("modeledFaces", s.modeled_faces);
 }
 
 template <class R, class V>
@@ -349,14 +348,13 @@ void describe(R& e, V& v, ContactEvent*) {
     v.req("axis", e.axis);
     v.req("direction", e.direction);
     v.req("offset", e.offset);
-    v.opt("leg", e.leg);
     v.opt("state", e.state);
     v.opt("solidIndex", e.solid_index);
     v.opt("plane", e.plane);
     v.opt("box", e.box);
     v.opt("boxes", e.boxes);
     v.opt("regions", e.regions);
-    v.opt("surface", e.surface);
+    v.opt("face", e.face);
     v.opt("role", e.role);
     v.opt("blockId", e.block_id);
     v.opt("effect", e.effect);
@@ -375,8 +373,8 @@ void describe(R& e, V& v, CaseEvent*) {
     v.req("input", e.input);
     v.req("plane", e.plane);
     v.req("anchors", e.anchors);
-    v.req("boxes", e.boxes);
-    v.opt("lowerBoxes", e.lower_boxes);
+    v.opt("face", e.face);
+    v.opt("lowerFace", e.lower_face);
     v.opt("clearance", e.clearance);
     v.opt("lowerHeight", e.lower_height);
     v.opt("higherHeight", e.higher_height);
@@ -409,8 +407,7 @@ void describe(R& u, V& v, MovementUnit*) {
 template <class R, class V>
 void describe(R& c, V& v, RegionChoice*) {
     v.req("offset", c.offset);
-    v.req("owner", c.owner);
-    v.req("surface", c.surface);
+    v.req("face", c.face);
     v.req("options", c.options);
 }
 
@@ -418,7 +415,7 @@ template <class R, class V>
 void describe(R& w, V& v, WalkOff*) {
     v.req("offset", w.offset);
     v.req("options", w.options);
-    v.req("solids", w.solids);
+    v.req("face", w.face);
 }
 
 template <class R, class V>

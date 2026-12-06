@@ -1,5 +1,6 @@
 #include "support/spatial.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -18,7 +19,7 @@ Scene scene_for(const Array& solids, const Value& bounds) {
         const Box box = box_of(solids[i]);
         collision.solids.push_back(box);
         const std::string id = std::to_string(i);
-        scene.blocks.push_back({id, id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
+        scene.blocks.push_back({id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
     }
     return scene;
 }
@@ -60,6 +61,13 @@ std::vector<std::size_t> locate(const Decomposition& d, const std::array<double,
     const std::vector<Cell> all = cells(d);
     for (std::size_t i = 0; i < all.size(); ++i)
         if (contains_point(all[i].bounds, point)) out.push_back(i);
+    return out;
+}
+
+std::vector<const Face*> faces_of(const SceneGeometry& geometry, std::int64_t solid, int axis, std::int64_t sign) {
+    std::vector<const Face*> out;
+    for (const Face& f : geometry.faces(axis, sign))
+        if (std::binary_search(f.members.begin(), f.members.end(), solid)) out.push_back(&f);
     return out;
 }
 

@@ -130,7 +130,7 @@ TEST(LadderRegionTests, DISABLED_RepeatedLadderCeilingEventsRegenerateTheComplet
     const Value walls = test::climb_walls(col, json("[[1, 0, -2, 2, 6, 2]]"));
     const Value wall = items(walls).at(0);
     const Value ceiling = json("[-2, 4.0, -2, 3, 5, 3]");
-    const Array contacts = test::ceiling_sequence(s, test::ceiling_options({ceiling}).at(0));
+    const Array contacts = test::ceiling_sequence({ceiling}, s, test::ceiling_options({ceiling}).at(0));
     EXPECT_GT(contacts.size(), 1u);
     const Value changed = test::with_contacts(s, contacts, col, wall, integer_value(0), 40);
     ASSERT_FALSE(is_null(changed));  // the lines below index it
@@ -181,9 +181,7 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
         // The evidence predates plans carrying movement units and the current ladder event record; the vertical check
         // reads neither.
         const Plan saved_plan = plan_from_value(test::with_field(key(e, "plan"), "movementUnits", array({})));
-        const Route saved_route = test::evidence_route(key(e, "route"));
-        const std::vector<LegProfile> saved_profiles = test::leg_profiles(key(e, "profiles"));
-        EXPECT_TRUE(validate_vertical_schedule(saved_route, saved_profiles, saved_plan).feasible);
+        EXPECT_TRUE(test::evidence_vertical_check(key(e, "route"), key(e, "profile"), saved_plan).feasible);
         const Object vertical{{"vertical", key(p, "vertical")}, {"y", key(c, "y")}, {"vy", key(c, "vy")},
                               {"onGround", key(c, "onGround")}};
         const Value checked =
@@ -198,9 +196,7 @@ TEST(CompositionEvidenceTests, SavedMultipleLadderCeilingTransferAndContactBlock
             EXPECT_FALSE(grounded);
         }
         if (name == "contact-blockage") {
-            const Array gates =
-                test::authored_gate_timeline(items(key(key(e, "route"), "passages")),
-                                             items(key(key(e, "plan"), "events")));
+            const Array gates = test::authored_gate_timeline(items(key(key(e, "route"), "passages")));
             ASSERT_FALSE(gates.empty());
             EXPECT_TRUE(json_eq(key(items(key(key(e, "plan"), "sceneContacts")).at(0), "state"), key(gates[0], "firstState")));
             EXPECT_EQ(2u, gates.size());

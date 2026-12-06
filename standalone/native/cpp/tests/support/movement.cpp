@@ -3,6 +3,7 @@
 #include <map>
 #include <memory>
 
+#include "pkc/movement/units.hpp"
 #include "pkc/vertical.hpp"
 #include "codec.hpp"
 #include "program_records.hpp"
@@ -45,8 +46,17 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     return c;
 }
 
-std::vector<LegProfile> leg_profiles(const Value& profiles) {
-    return codec::from_value<std::vector<LegProfile>>(profiles, "profiles");
+Profile evidence_profile(const Value& profile) {
+    Object saved = fields(profile);
+    for (const char* name : {"profileKind", "sourceBlock", "targetBlock"}) erase(saved, name);  // the old route profile's
+    Profile out = codec::from_value<Profile>(merged(codec::encode(Profile{}), object(std::move(saved))), "profile");
+    if (out.duration > 0) {  // left-out per-tick flags as a plain program's: no Sneak, no ladder, one normal unit
+        const auto n = static_cast<std::size_t>(out.duration);
+        if (out.sneak.empty()) out.sneak.assign(n, false);
+        if (out.ladder_ticks.empty()) out.ladder_ticks.assign(n + 1, false);
+        if (out.generated_units.empty()) out.generated_units = pkc::movement_program(out.duration);
+    }
+    return out;
 }
 
 Value stepping_fixture(const std::string& name) {

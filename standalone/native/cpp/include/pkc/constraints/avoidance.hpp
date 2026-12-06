@@ -17,9 +17,8 @@ namespace pkc {
 BlockageCounts blockage_counts(const std::vector<EncounterSide>& chain);
 PassageKind passage_kind(const std::vector<EncounterSide>& chain);
 
-// No clearance against a face a contact event hits there, else the solver
-// margin.
-double face_clearance(const Route& route, std::int64_t leg, std::int64_t offset, const SideBound& face);
+// No clearance against a face a contact event hits at state `tick`, else the solver margin.
+double face_clearance(const Route& route, std::int64_t tick, const SideBound& face);
 // State coordinates of an ordinary Y/X/Z collision sweep.
 std::vector<std::int64_t> phase_states(std::int64_t tick, MovementPhase phase, Axis axis);
 // Drops the legacy passageCaps and refuses authored route passages.

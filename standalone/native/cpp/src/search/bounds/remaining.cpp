@@ -94,22 +94,21 @@ RemainingBound remaining_bound(const GuidePlan& guides, std::int64_t span, const
         if (i == span && !vertical_reached) {
             if (p.position.empty() || p.velocity.empty()) continue;
             if (p.grounded.back() && supported_by(i)) {
-                if (std::fabs(p.position.back() - r->source_top) > 1e-7 ||
+                if (std::fabs(p.position.back() - r->source_plane) > 1e-7 ||
                     std::fabs(p.velocity.back() - (-kGravity * kYDrag)) > 1e-7)
                     continue;
                 reason = TransferTermReason::grounded_source;
             } else if (!p.grounded.back()) {
-                std::int64_t boundary = 0;
+                std::int64_t boundary = 0;  // after the last landing on the source face
                 for (const auto& e : p.contact_events)
-                    if (e.axis == Axis::y && e.direction == -1 && e.boxes)
-                        for (const Box& box : *e.boxes)
-                            if (same_box(box, r->source_box)) boundary = std::max(boundary, e.offset + 1);
+                    if (e.axis == Axis::y && e.direction == -1 && e.face == r->source)
+                        boundary = std::max(boundary, e.offset + 1);
                 std::vector<std::int64_t> launches;
                 for (std::int64_t t = boundary; t < n_ticks; ++t)
                     if (p.grounded[t] && p.jump[t]) launches.push_back(t);
                 if (launches.size() != 1) continue;
                 const std::int64_t launch = launches[0];
-                if (std::fabs(p.position[launch] - r->source_top) > 1e-7) continue;
+                if (std::fabs(p.position[launch] - r->source_plane) > 1e-7) continue;
                 if (std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) { return e.input >= launch; }))
                     continue;
                 if (std::any_of(p.contact_events.begin(), p.contact_events.end(), [&](const ContactEvent& e) {

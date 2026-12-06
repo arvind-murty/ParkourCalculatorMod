@@ -693,7 +693,7 @@ TEST(MinimumRunTickTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksTo
     const auto airborne = [](const Program& p) { return !grounded_end(p); };
     Outcome r = frontier(s);
     const std::int64_t N = min_of(durations(r.emitted, [](const Program&) { return true; }));
-    const Value lid = text(R"(["ceiling", "lid"])");
+    const Value lid = text(R"(["ceiling", "lid under"])");
     EXPECT_TRUE(json_eq(array({array({lid, integer_value(1), text("dominated")})}), candidates(r.state, kNull, lid)));
     EXPECT_TRUE(contains(reserves(r.state), array({text("dominated"), lid, integer_value(1)})));
     for (const Program& p : r.state.pending) EXPECT_FALSE(local_counts(p).R && !grounded_end(p));
@@ -758,7 +758,7 @@ TEST(MinimumRunTickTests, ACeilingJumpBeatsWithItsBuiltLandingNotTheTable) {
     // The table puts a lid hit's landing on ledge, the highest top start reaches; with ledge screened out the
     // built hits land back on start, later, and the jump-now hit no longer beats its run-up.
     const Scene s = ceil35(4.3, 2.4);
-    const char* lid = R"(["ceiling", "lid"])";
+    const char* lid = R"(["ceiling", "lid under"])";
     Outcome r = frontier(s);
     const Value table = only(with_key(r.state, lid));
     EXPECT_TRUE(json_eq(json(R"([1, "dominated"])"), array({key(table, "k"), key(table, "outcome")})));

@@ -1,5 +1,4 @@
-// The anchor policy's program readers. An AnchorScene holds the face names and
-// owners derived from one scene.
+// The anchor policy's program readers. An AnchorScene reads a program's visits on one scene's face table.
 #pragma once
 
 #include <array>
@@ -17,6 +16,7 @@
 #include "pkc/scene/scene.hpp"
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/comparison.hpp"
+#include "pkc/search/goals.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/spatial/event_routes.hpp"
@@ -100,14 +100,12 @@ struct GuideTurn {
 };
 
 // Guide pairs `first` through `last` searched as one frame: the landings reachable from the first pair's target
-// through touching blocks, and the anchors from that target to the first later anchor a landing owns.
+// through touching faces, and the anchors from that target to the first later anchor face that is a landing.
 struct EncounterGroup {
     std::int64_t first = 0, last = 0;
     std::vector<std::string> anchors, members, landings;
 };
 
-// The guide over the start, the anchors and the task: each one's landing point, landing cover and footprint, and the
-// sharp turns between them.
 // A request's caps on the programs the search admits; an absent cap admits any program.
 struct SearchCaps {
     std::optional<double> max_jumps, max_total_run_ticks, max_run_ticks_per_jump;
@@ -117,13 +115,14 @@ struct SearchCaps {
 
 enum class CoverPhase { pre_or_post, pre, post };
 
+// The guide over the start, the anchors and the task: each one's landing point and landing cover (its top face's
+// cover, player space), and the sharp turns between them.
 struct GuidePlan {
     std::int64_t version = 2;
     std::vector<std::string> anchors;
     std::vector<GuidePoint> points;
     OrderedMap<std::vector<NumBox>> covers;
     CoverPhase cover_phase = CoverPhase::pre_or_post;
-    OrderedMap<std::vector<Box>> physical_footprints;
     std::vector<GuideTurn> turns;
     std::string id;               // "guides:" and the digest of the fields above
     std::optional<std::vector<EncounterGroup>> groups;  // the anchors' encounter groups, once grouped
@@ -150,9 +149,6 @@ class AnchorScene {
 public:
     explicit AnchorScene(Scene scene);
 
-    std::string owner(const std::string& block) const;
-    std::optional<std::string> face(const std::vector<Box>& boxes) const;
-    std::string support_face(const std::string& support) const;
     std::vector<Visit> visits(const Program& program) const;
     std::optional<Visit> launch(const Program& program, std::optional<std::int64_t> begin = std::nullopt,
                                 std::optional<std::int64_t> end = std::nullopt) const;
@@ -171,25 +167,24 @@ public:
     // The objective toward the next required anchor (decision_objective).
     Objective program_objective(const Program& program, const GuidePlan& guides,
                                 const std::vector<std::string>& anchors) const;
+    // The anchor guide point program_objective aims at, or none when it falls back to the scene objective.
+    std::optional<GuidePoint> program_target(const Program& program, const GuidePlan& guides,
+                                             const std::vector<std::string>& anchors) const;
     // The minimum-run targets `child` reaches past `base`; a slab boost or corner cancel on no face has no name.
     std::set<EntryKey> advantageous_targets(
         const Program& base, const Program& child, const std::string& next_owner) const;
 
 private:
     Scene scene_;
-    SceneGeometry geometry_;
-    SolidOwners owners_;
-    std::map<std::string, std::string> block_owner_;      // first block of an id: sourceBlock or id
-    std::map<std::string, std::int64_t> block_solid_;     // first block of an id: its solid
-    std::map<std::vector<double>, std::int64_t> solid_index_;  // owned solids by their box (the last of equal boxes)
-    std::map<std::vector<double>, std::string> box_owner_;     // box_owners: the last block on a box names it
-    std::map<std::int64_t, std::vector<std::pair<std::set<std::int64_t>, std::string>>> faces_;
+    SceneGeometry geometry_;  // with its face table
 };
 
 // The anchor guides' point classification and decision and onward objectives.
 // `point` keeps its numbers' kinds in the label.
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point);
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, double x, double z);
+// The guide point a decision at `point` aims at (the next unreached one, past a turn it is inside), or none.
+std::optional<GuidePoint> decision_target(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point);
 Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
                              const Objective& fallback);
 Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback);
@@ -204,8 +199,8 @@ struct LegClass {
 };
 LegClass leg_class(double dx, double dz);
 
-// The guide plan over the start, the anchors and the task.
-GuidePlan build_guides(const RouteDomain& data, const AnchorPolicy& policy);
+// The guide plan over the start face, the anchors and the task's goal face.
+GuidePlan build_guides(const Scene& scene, const FaceGoal& task, const AnchorPolicy& policy);
 
 // The anchor policy `value` declares for `scene`; an invalid policy throws std::invalid_argument.
 AnchorPolicy anchor_settings(const Value& value, const Scene& scene);
@@ -226,8 +221,8 @@ SearchCaps search_caps(const Object& request);
 // Why a program breaks the caps: accepted_program (the jump or run caps) or initial_jump_inputs, else none.
 std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Program& program);
 bool within_caps(const SearchCaps& caps, const Program& program);
-// The encounter groups of the named faces, their face tables read from `gate` (a gate of the same scene).
-std::vector<EncounterGroup> encounter_groups(const Scene& scene, const std::vector<std::string>& names,
-                                             InteractionGate& gate, const AnchorScene& anchors);
+// The encounter groups of the named faces (the start, the anchors and the goal), over the faces of `gate`'s scene and
+// their reachability tables.
+std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& names, InteractionGate& gate);
 
 }  // namespace pkc

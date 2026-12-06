@@ -25,10 +25,8 @@ using test::json_eq;
 
 using test::scene_for;
 
-Scene task_scene(const Value& solids_value, const std::vector<std::string>& owners = {},
-                 const Value& bounds = json("[-5, -5, -5, 6, 6, 6]")) {
+Scene task_scene(const Value& solids_value, const Value& bounds = json("[-5, -5, -5, 6, 6, 6]")) {
     Scene scene = scene_for(items(solids_value), bounds);
-    for (std::size_t i = 0; i < owners.size() && i < scene.blocks.size(); ++i) scene.blocks[i].source_block = owners[i];
     scene.initial.position = {.5, 1., .5};
     scene.start_block = "0";
     scene.goal_block = std::to_string(scene.blocks.size() - 1);
@@ -90,7 +88,7 @@ TEST(RouteRegionTests, LinesPointsAndSliversAreDroppedButExactDoublesKept) {
 TEST(RouteRegionTests, SupportBesideAFlushWallIsOneRectangle) {
     // Real11's B5 under B6: the zero-width line where the player's box meets
     // B5's top beside B6's east face is not a second landing rectangle.
-    const Scene scene = task_scene(json("[[730, 0, -1096, 731, 6, -1095], [730, 0, -1095, 731, 20, -1094]]"), {},
+    const Scene scene = task_scene(json("[[730, 0, -1096, 731, 6, -1095], [730, 0, -1095, 731, 20, -1094]]"),
                                    json("[720, -5, -1105, 740, 30, -1085]"));
     const std::vector<SupportComponent> supports = support_components(decomposed(scene));
     std::vector<const SupportComponent*> low;
@@ -155,27 +153,13 @@ TEST(RouteRegionTests, LocalRefinementPreservesFreeVolumeBoundariesAndResidualAi
     EXPECT_FALSE(locate(after, {4, 3, 4}).empty());
 }
 
-TEST(RouteRegionTests, ExposedComponentKeysSurviveSameOwnerBoxSplit) {
-    const Scene whole = task_scene(json("[[0, 0, 0, 2, 1, 1]]"), {"floor"});
-    const Scene split = task_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 1, 1]]"), {"floor", "floor"});
-    const auto a = support_components(decomposed(whole)), b = support_components(decomposed(split));
-    auto key_cover = [](const std::vector<SupportComponent>& supports) {
-        Array out;
-        for (const SupportComponent& s : supports) out.push_back(array({text(s.key), key(to_value(s), "cover")}));
-        return array(out);
-    };
-    EXPECT_TRUE(json_eq(key_cover(a), key_cover(b)));
-    ASSERT_FALSE(b.empty());
-    EXPECT_EQ((std::vector<std::int64_t>{0, 1}), b.at(0).solids);
-}
-
-TEST(RouteRegionTests, CoveredTopNotSupportAndDisconnectedSameOwnerStaysSeparate) {
+TEST(RouteRegionTests, CoveredTopNotSupportAndDisconnectedFloorsStaySeparate) {
     const Scene scene = task_scene(json("[[0, 0, 0, 2, 1, 2], [0, 1, 0, 1, 3, 1], [4, 0, 0, 5, 1, 1]]"),
-                                   {"floor", "obstacle", "floor"}, json("[-5, -5, -5, 8, 7, 6]"));
+                                   json("[-5, -5, -5, 8, 7, 6]"));
     const std::vector<SupportComponent> surfaces = support_components(decomposed(scene));
     std::vector<const SupportComponent*> floors;
     for (const SupportComponent& s : surfaces)
-        if (s.owner == "floor") floors.push_back(&s);
+        if (s.owner != "1") floors.push_back(&s);  // blocks 0 and 2 are the floors
     EXPECT_EQ(2u, floors.size());
     EXPECT_FALSE(std::any_of(floors.begin(), floors.end(),
                              [](const SupportComponent* s) { return any_contains(s->cover, {.5, 1, .5}); }));

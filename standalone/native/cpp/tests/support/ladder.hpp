@@ -42,9 +42,9 @@ Value schedule_constraints(const Value& schedule, const Value& region, const Val
 // The ceiling functions (movement/ladder/ceiling.hpp, ceiling_sequence) on fixture JSON, each result as JSON.
 std::pair<Array, Array> own_ceiling_contacts(const Array& contacts, const Array& units);
 Value own_schedule_ceilings(const Value& schedule, const Value& region_id);
-Array predict_ceiling_sequences(const Value& schedule, const FaceOption& option, std::int64_t start,
+Array predict_ceiling_sequences(const Array& solids, const Value& schedule, const Face& option, std::int64_t start,
                                 std::optional<std::int64_t> end);
-Array ceiling_sequence(const Value& schedule, const FaceOption& option, std::int64_t start = 0);
+Array ceiling_sequence(const Array& solids, const Value& schedule, const Face& option, std::int64_t start = 0);
 
 // The ladder schedule, contact and choice functions on fixture JSON, each result as JSON (null for none). Fixture
 // events and schedules are completed from the records' defaults.
@@ -65,9 +65,9 @@ Value contact_profile(const Value& source_top, const Value& target_top, const Ar
                       const ContactProfileOptions& options);
 Array ceiling_opportunities(const Array& solids, std::int64_t horizon);
 Array contact_opportunities(const Array& solids, std::int64_t horizon, bool ceilings, bool horizontal);
-std::vector<FaceOption> ceiling_options(const Array& solids);
-std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, double clearance,
-                                              const std::vector<std::int64_t>& members);
+std::vector<Face> ceiling_options(const Array& solids);
+std::vector<Face> solid_contact_options(const Array& solids, int axis, std::int64_t sign, double clearance,
+                                        const std::vector<std::int64_t>& members);
 ContactSignature contact_signature(const Array& events);
 Value ladder_event_choice(const Value& event, std::int64_t start = 0);
 Value with_contacts(const Value& schedule, const Array& extra, const Value& column, const Value& wall,

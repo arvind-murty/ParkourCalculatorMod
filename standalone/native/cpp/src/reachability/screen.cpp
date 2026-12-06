@@ -40,9 +40,9 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
             const double rhs = row.rhs;
             // max/min keep the first argument on ties.
             if (cmp == Comparison::greater_equal || cmp == Comparison::equal)
-                if (rhs - 1e-7 > range[0]) range[0] = rhs - 1e-7;
+                if (rhs - kRowWidening > range[0]) range[0] = rhs - kRowWidening;
             if (cmp == Comparison::less_equal || cmp == Comparison::equal)
-                if (rhs + 1e-7 < range[1]) range[1] = rhs + 1e-7;
+                if (rhs + kRowWidening < range[1]) range[1] = rhs + kRowWidening;
         }
     }
     ReachVerdict checked =

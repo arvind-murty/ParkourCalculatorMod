@@ -135,7 +135,7 @@ void describe(R& b, V& v, RemainingBound*) {
 
 template <class R, class V>
 void describe(R& c, V& v, CeilingCheck*) {
-    v.req("solid", c.solid);
+    v.req("face", c.face);
     v.req("input", c.input);
     v.req("status", c.status);
     v.req("proof", c.proof);
@@ -146,8 +146,8 @@ void describe(R& t, V& v, TransferBound*) {
     v.req("version", t.version);
     v.req("source", t.source);
     v.req("target", t.target);
-    v.req("sourceTop", t.source_top);
-    v.req("sourceBox", t.source_box);
+    v.req("sourcePlane", t.source_plane);
+    v.req("sourceCover", t.source_cover);
     v.req("threshold", t.threshold);
     v.req("assumption", t.assumption);
     v.req("ticks", t.ticks);
@@ -224,7 +224,6 @@ void describe(R& g, V& v, GuidePlan*) {
     v.req("points", g.points);
     v.req("covers", g.covers);
     v.req("coverPhase", g.cover_phase);
-    v.req("physicalFootprints", g.physical_footprints);
     v.req("turns", g.turns);
     v.req("id", g.id);
     v.opt("groups", g.groups);

@@ -17,27 +17,19 @@
 #include "schema.hpp"
 #include "search/application_internal.hpp"
 #include "search/exclusion_records.hpp"
+#include "support/movement.hpp"
 #include "support/values.hpp"
 #include "support/process.hpp"
 
 namespace pkc::test {
 
-Value route(int jumps) {
-    Array blocks, airtimes, run_bounds;
-    for (int i = 0; i < jumps + 1; ++i)
-        blocks.push_back(object({{"bounds", array({integer_value(3 * i), integer_value(3 * i + 1), integer_value(0),
-                                                   integer_value(1)})},
-                                 {"top", integer_value(1)}}));
-    for (int i = 0; i < jumps; ++i) {
-        airtimes.push_back(integer_value(12));
-        run_bounds.push_back(json("[0, 2]"));
-    }
-    return object({{"version", integer_value(1)},
-                   {"initial", json(R"({"position": [0.5, 1, 0.5], "velocity": [0, 0, 0], "yaw": -90})")},
-                   {"blocks", array(blocks)},
-                   {"airtimes", array(airtimes)},
-                   {"runBounds", array(run_bounds)},
-                   {"maxTotalRunTicks", integer_value(4)}});
+Value route() {
+    const std::optional<Profile> jump = ordinary_jump_program_profile(1., 1., .005);  // its whole vertical trace
+    return object({{"version", integer_value(2)},
+                   {"initial", json(R"({"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0],
+                                        "yaw": -90})")},  // at rest, as the trace starts
+                   {"blocks", json(R"([{"bounds": [0, 1, 0, 1], "top": 1}, {"bounds": [3, 4, 0, 1], "top": 1}])")},
+                   {"profile", codec::encode(evidence_profile(codec::encode(jump.value())))}});
 }
 
 Object flat_request() {
@@ -74,14 +66,14 @@ NodeSearch FrontierRun::node_search() {
     NodeSearch search;
     search.records = static_cast<bool>(record);
     NodeFrame& f = search.frame;
+    f.goal_face = gate.geometry().goal_face(scene).name;
     f.scene = scene;
-    f.goal_block = scene.goal_block;
-    f.goal_blocks = {f.goal_block};
-    f.task_block = f.goal_block;
+    f.scene.goal_face = f.goal_face;
+    f.task_face = f.goal_face;
     if (latched) f.hard_latches.insert("start→goal");
     f.latch_revision = latched ? 1 : 0;
     f.transfers = {};
-    f.guide_plan.anchors = {scene.start_block, f.goal_block};
+    f.guide_plan.anchors = {gate.geometry().start_face(scene).name, f.goal_face};
     f.guide_plan.points = guide_points;
     f.turnaround_margin = .3;
     f.motion = MotionBound{};

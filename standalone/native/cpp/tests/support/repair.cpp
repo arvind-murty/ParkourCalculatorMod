@@ -36,9 +36,10 @@ Value attempt(const Value& stub) {
 // A repair state stub over a default state, its branches, completed branches and generator state over theirs.
 Value repair_state_stub(const Value& stub) {
     Object out = fields(merged(to_value(RepairState{}), stub));
-    const Value branch = codec::encode(RepairBranch{}), completed = codec::encode(CompletedBranch{});
+    const Value branch = codec::encode(RepairBranch{}), completed = codec::encode(CompletedBranch{}),
+                point = codec::encode(HitPoint{});
     for (const auto& [name, defaults] :
-         {std::pair{"pending", branch}, {"unresolved", branch}, {"completed", completed}}) {
+         {std::pair{"pending", branch}, {"unresolved", branch}, {"completed", completed}, {"hitPoints", point}}) {
         Array filled;
         for (const Value& item : items(at(out, name))) filled.push_back(merged(defaults, item));
         put(out, name, array(std::move(filled)));
@@ -50,33 +51,23 @@ Value repair_state_stub(const Value& stub) {
     return object(std::move(out));
 }
 
-const Value kEvent = json(R"({"leg": 0, "landed": 0, "jump": 0, "landing": null, "runTicks": 0, "kind": "jump"})");
-
 }  // namespace
 
 Route repair_route(const Value& stub) { return route_from_value(merged(to_value(Route{}), stub)); }
 
-Array authored_gate_timeline(const Array& passages, const Array& events) {
+Array authored_gate_timeline(const Array& passages) {
     const auto order = [](const std::string& axis) { return axis == "Y" ? 0 : axis == "X" ? 1 : axis == "Z" ? 2 : -1; };
     std::vector<Object> timeline;
     for (const auto& p_value : passages) {
         const Object& passage = fields(p_value);
         const Array& faces = items(at(passage, "faces"));
-        const std::int64_t leg = as_int(at(passage, "leg"));
-        if (leg >= static_cast<std::int64_t>(events.size())) continue;
-        const Object& event = fields(events[leg]);
-        if (is_null(at(event, "landing"))) continue;
         const Array& gates = items(at(passage, "gates"));
         for (std::size_t i = 0; i + 1 < faces.size() && i < gates.size(); ++i) {
             const Object &first = fields(faces[i]), &second = fields(faces[i + 1]);
             const std::string &fa = as_text(at(first, "axis")), &sa = as_text(at(second, "axis"));
             if (order(fa) < 0 || order(sa) < 0) fail("Unknown face axis '" + (order(fa) < 0 ? fa : sa) + "'");
-            const std::int64_t state = as_int(at(event, "jump")) + as_int(gates[i]);
-            const Value& block = get_or_null(passage, "blockId");
-            const Value& solid = get_or_null(passage, "solidIndex");
-            const Value block_id = get(passage, "blockId") ? block
-                : text("solid:" + (is_null(solid) ? std::string("null") : std::to_string(as_int(solid))));
-            timeline.push_back({{"blockId", block_id}, {"solidIndex", solid}, {"leg", at(passage, "leg")},
+            const std::int64_t state = as_int(gates[i]);
+            timeline.push_back({{"owner", at(passage, "owner")},
                                 {"firstState", integer_value(state)},
                                 {"secondState", integer_value(state + (order(fa) > order(sa)))},
                                 {"type", text(fa + "->" + sa)},
@@ -84,7 +75,7 @@ Array authored_gate_timeline(const Array& passages, const Array& events) {
         }
     }
     std::stable_sort(timeline.begin(), timeline.end(), [](const Object& a, const Object& b) {
-        for (const char* key : {"firstState", "secondState", "blockId", "leg"})
+        for (const char* key : {"firstState", "secondState", "owner"})
             if (int c = json_compare(at(a, key), at(b, key))) return c < 0;
         return false;
     });
@@ -99,9 +90,6 @@ RouteBest route_best(const Value& stub) {
     Object best = fields(stub);
     const Value* stub_plan = get(best, "plan");
     Object plan = fields(merged(to_value(Plan{}), stub_plan ? *stub_plan : object({})));
-    Array events;
-    for (const Value& e : items(at(plan, "events"))) events.push_back(merged(kEvent, e));
-    put(plan, "events", array(std::move(events)));
     const Value* stub_route = get(best, "route");
     const std::optional<Route> route =
         stub_route && !is_null(*stub_route) ? std::optional<Route>(repair_route(*stub_route)) : std::nullopt;
@@ -150,7 +138,7 @@ Value route() {
 }
 
 Value best(const Value& value) {
-    return object({{"allocation", json("[0]")}, {"cost", integer_value(0)}, {"plan", json(R"({"ticks": 2, "events": []})")},
+    return object({{"plan", json(R"({"ticks": 2})")},
                    {"candidate", object({{"yaw", array({value, value})}, {"positions", json("[[0, 0], [0, 0], [0, 0]]")},
                                          {"velocity", json("[[0, 0], [0, 0], [0, 0]]")}, {"friction", json("[0, 0]")},
                                          {"objective", value}})}});
@@ -206,8 +194,8 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
         work->before_solve();
         return solve_result(find(r, search));
     };
-    o.vertical_check = [](const Route&, const std::vector<LegProfile>&, const Plan&) { return vertical(); };
-    return to_value(solve_contact_branches(repair_route(request), {}, {}, hooks, o, nullptr));
+    o.vertical_check = [](const Route&, const Profile&, const Plan&) { return vertical(); };
+    return to_value(solve_contact_branches(repair_route(request), RouteProfile{}, {}, hooks, o, nullptr));
 }
 
 }  // namespace pkc::test::repair_resume

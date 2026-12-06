@@ -37,6 +37,8 @@ struct LegArgs {
     std::string landing;
     SolvePolicy policy;
     std::optional<Objective> guide_objective;  // the stage's progress objective; absent in the final frame
+    // The frame's landing anchor guide point: decides stay back vs go past at each hit face; absent in the final frame.
+    std::optional<GuidePoint> guide_point;
     double seconds = 0;
     std::optional<double> candidate_seconds;
     bool progress = false, own_work = false;
@@ -100,9 +102,9 @@ struct DfsOptions {
     MotionBound motion;
     AnchorPolicy anchor_policy;  // the adapter's
     GuidePlan guide_plan;
-    std::string domain_id;         // the adapter domain's domainId
+    std::string faces_id;          // the digest of the scene's face table
     std::vector<Program> roots;    // the first frame's parents
-    std::string task_block;
+    std::string task_face;
     SearchCaps caps;  // the admitted programs' caps
     bool minimum_run_pruning = false;
     double deadline = 0, started = 0, candidate_seconds = 0, score_seconds = 0;
@@ -139,10 +141,10 @@ private:
     // A search-records fate event of `candidate` in `f` when records are on.
     void record(const Frame& f, const std::string& candidate, SearchEventKind fate, FateEvent event = {});
     FramePtr frame(std::int64_t index, const std::vector<Program>& parents, const std::optional<FrameParent>& parent,
-                   const std::optional<EventCursor>& cursor);
+                   const std::optional<AnchorCursor>& cursor);
     FramePtr make_frame(std::int64_t index, const std::vector<Program>& parents,
-                        const std::optional<FrameParent>& parent, const GoalSpec& goal, const GoalRequest& goal_request,
-                        const EventCursor& semantic_cursor, const std::string& owner);
+                        const std::optional<FrameParent>& parent, const FaceGoal& goal, const GoalRequest& goal_request,
+                        const AnchorCursor& semantic_cursor, const std::string& owner);
     void expand_discovery(Discovery& discovery);
     const Stage& stage(Frame& f);
     std::optional<Objective> guide_objective(Frame& f);
@@ -170,7 +172,7 @@ private:
     bool numerical_pending(const Record& r) const;
     bool final_frame(const Frame& f) const;
     void generate(Frame& f);
-    LegArgs evaluation_args(Frame& f, const Program& program);
+    LegArgs evaluation_args(Frame& f);
     SolveResult evaluate_leg(Frame& f, const Program& program, const LegArgs& args);  // see DfsHooks::evaluate
     RecordPtr score(Frame& f, const SharedProgram& program, const RecordPtr& old);
     void refine(Frame& f, const RecordPtr& pending);

@@ -78,8 +78,10 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
                           .first->second;
         const Comparison cmp = row.cmp;
         double rhs = row.rhs;
-        if (cmp == Comparison::greater_equal || cmp == Comparison::equal) range[0] = std::max(range[0], rhs - 1e-7);
-        if (cmp == Comparison::less_equal || cmp == Comparison::equal) range[1] = std::min(range[1], rhs + 1e-7);
+        if (cmp == Comparison::greater_equal || cmp == Comparison::equal)
+            range[0] = std::max(range[0], rhs - kRowWidening);
+        if (cmp == Comparison::less_equal || cmp == Comparison::equal)
+            range[1] = std::min(range[1], rhs + kRowWidening);
     }
     std::array<double, 2> p_lo = model.position, p_hi = p_lo;
     std::array<double, 2> v_lo = model.velocity, v_hi = v_lo;
@@ -285,7 +287,7 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
         const Comparison cmp = row.cmp;
         const bool lower = cmp == Comparison::greater_equal || cmp == Comparison::equal,
                    upper = cmp == Comparison::less_equal || cmp == Comparison::equal;
-        if ((lower && hi < rhs - 1e-7) || (upper && lo > rhs + 1e-7)) {
+        if ((lower && hi < rhs - kRowWidening) || (upper && lo > rhs + kRowWidening)) {
             ReachVerdict out = ruled_out(ProofReason::interaction_row_unreachable);
             out.tick = t;
             out.phase = MovementPhase::state;
@@ -295,8 +297,8 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
             return out;
         }
         if (!row.t2)
-            tightened[{t, axis}] = {lower ? std::max(lo, rhs - 1e-7) : lo,
-                                    upper ? std::min(hi, rhs + 1e-7) : hi};
+            tightened[{t, axis}] = {lower ? std::max(lo, rhs - kRowWidening) : lo,
+                                    upper ? std::min(hi, rhs + kRowWidening) : hi};
     }
     const std::optional<std::array<double, 2>>& origin = envelopes.origin;
     for (const InteractionRegion& region : interaction.regions) {

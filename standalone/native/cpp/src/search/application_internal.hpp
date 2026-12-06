@@ -56,15 +56,15 @@ public:
         return invoke("compile", seconds, [&] { return compile_coefficients(request); });
     }
 
-    std::vector<Region> footprints(const std::vector<RouteBlock>& blocks, double seconds, bool standing) {
-        return invoke(standing ? "derive_standing_footprints" : "derive_footprints", seconds,
-                      [&] { return route_footprints(blocks, standing); });
+    std::vector<Region> footprints(const std::vector<RouteBlock>& blocks, double seconds) {
+        return invoke("derive_footprints", seconds, [&] { return route_footprints(blocks); });
     }
 
-    SceneCheck check_scene(const CollisionScene& geometry, const SceneCheckRequest& request, double seconds) {
+    SceneCheck check_scene(const SceneGeometry& faces, const CollisionScene& geometry, const SceneCheckRequest& request,
+                           double seconds) {
         const double deadline = seconds_now() + seconds;
         const SceneCheck result = invoke("check_scene", seconds, [&] {
-            return pkc::check_scene(geometry, request, deadline - seconds_now());
+            return pkc::check_scene(faces, geometry, request, deadline - seconds_now());
         });
         if (counted_ && !result.feasible) count("sceneValidationFailures");
         return result;
@@ -75,13 +75,11 @@ public:
         SolveHooks h;
         h.compile = [this](const CoefficientRequest& request, double seconds) { return compile(request, seconds); };
         h.derive_footprints = [this](const std::vector<RouteBlock>& blocks, double seconds) {
-            return footprints(blocks, seconds, false);
+            return footprints(blocks, seconds);
         };
-        h.derive_standing_footprints = [this](const std::vector<RouteBlock>& blocks, double seconds) {
-            return footprints(blocks, seconds, true);
-        };
-        h.check_scene = [this](const CollisionScene& geometry, const SceneCheckRequest& request, double seconds) {
-            return check_scene(geometry, request, seconds);
+        h.check_scene = [this](const SceneGeometry& faces, const CollisionScene& geometry,
+                               const SceneCheckRequest& request, double seconds) {
+            return check_scene(faces, geometry, request, seconds);
         };
         return h;
     }
@@ -148,7 +146,7 @@ public:
                                                {"program", text(program_physics_key(typed))},
                                                {"complete", boolean(require_complete)}}));
         const auto prepared = cached<Preparation>("prepared\x1f" + key, "preparation", [&] {
-            std::optional<Preparation> result = gate_prepare(scene, typed, require_complete);
+            std::optional<Preparation> result = gate_prepare(scene, core->geometry(), typed, require_complete);
             if (!result) return std::shared_ptr<const Preparation>();
             result->key = key;
             return std::make_shared<const Preparation>(std::move(*result));
@@ -159,8 +157,8 @@ public:
         return own;
     }
 
-    // The model analysis of an open-terminal preparation from `intervals`, without a prepared key, scope or parent
-    // ticks: the transfer-time bound's analysis.
+    // The model analysis of a preparation from `intervals`, without a prepared key, scope or parent ticks: the
+    // transfer-time bound's analysis.
     std::shared_ptr<const GateAnalysis> analyze_open(const Preparation& prepared,
                                                      const std::array<std::array<double, 2>, 4>& intervals) {
         const CoefficientRequest request = coefficient_request(prepared.route, prepared.plan);
@@ -168,7 +166,7 @@ public:
             *cached<Coefficients>("coefficients\x1f" + digest(codec::encode(request)), "coefficient", [&] {
                 return std::make_shared<const Coefficients>(compiler_.compile(request, seconds_));
             });
-        Model model = analysis_model(prepared, coefficients, true);
+        Model model = analysis_model(prepared, coefficients);
         model.initial_intervals = intervals;
         const std::vector<double>& y = prepared.vertical.y;
         const std::string key = interaction_context_key(model, y, nullptr);

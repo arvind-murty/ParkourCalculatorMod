@@ -63,7 +63,7 @@ NodeFeasibility outcome(const SolveResult& result, const std::string& model, con
     std::set<std::string> unresolved;
     for (const RepairBranch& branch : repair.unresolved)
         unresolved.insert(branch_key(branch.rows));
-    const bool settled = repair.pending.empty() && repair.repair_sources.empty() && !repair.in_flight;
+    const bool settled = repair.pending.empty() && !repair.node && !repair.expansion_due && !repair.in_flight;
     const bool generated = !generation || generation->exhausted;
     auto rejected = [](const CompletedBranch& c) {
         return c.oracle_rejected.value_or(false) || c.proven.value_or(false);

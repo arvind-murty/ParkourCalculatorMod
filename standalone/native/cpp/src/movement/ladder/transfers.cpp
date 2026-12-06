@@ -175,7 +175,7 @@ LadderExtensions append_ladder_programs(const LadderComposition& prefix, const L
     LadderSchedules generated = generate_ladder_schedules(prepared, {stops.deadline_passed, stops.cancelled});
     MixedSchedulePool mixed =
         mixed_schedule_pool(prepared, options.solids, generated.schedules, options.max_contact_variants,
-                            options.max_events, {stops.deadline_passed, stops.cancelled, {}});
+                            options.max_events, {stops.deadline_passed, stops.cancelled});
     std::vector<LadderSchedule> schedules = std::move(generated.schedules);
     for (LadderSchedule& m : mixed.schedules) schedules.push_back(std::move(m));
     mixed.schedules.clear();
@@ -272,7 +272,7 @@ FinishedPrograms finish_programs(const LadderComposition& prefix, double target_
     if (cut >= seed.ticks) return out;
     out.final_air = contact_variants(solids, seed.ticks, {seed}, cut, std::nullopt, prefix.profile.contact_events,
                                      std::min<std::int64_t>(256, max_contact_variants), max_events,
-                                     {stops.deadline_passed, stops.cancelled, {}});
+                                     {stops.deadline_passed, stops.cancelled});
     for (const std::vector<ContactEvent>& contacts : out.final_air->variants) {
         if (stopped(stops)) return out;
         if (std::optional<LadderComposition> changed =

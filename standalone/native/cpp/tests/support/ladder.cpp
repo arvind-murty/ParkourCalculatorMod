@@ -136,15 +136,16 @@ Value own_schedule_ceilings(const Value& schedule, const Value& region_id) {
     return codec::encode(pkc::own_schedule_ceilings(
         schedule_of(schedule), is_null(region_id) ? std::nullopt : std::optional(as_text(region_id))));
 }
-Array predict_ceiling_sequences(const Value& schedule, const FaceOption& option, std::int64_t start,
+Array predict_ceiling_sequences(const Array& solids, const Value& schedule, const Face& option, std::int64_t start,
                                 std::optional<std::int64_t> end) {
     const LadderSchedule s = schedule_of(schedule);
-    return items(codec::encode(pkc::predict_ceiling_sequences(s.ticks, s.trace, s.ladder_ticks,
+    return items(codec::encode(pkc::predict_ceiling_sequences(solids_of(array(solids)), s.ticks, s.trace, s.ladder_ticks,
                                                               pkc::ladder_units(s, std::nullopt), option, start, end)));
 }
-Array ceiling_sequence(const Value& schedule, const FaceOption& option, std::int64_t start) {
+Array ceiling_sequence(const Array& solids, const Value& schedule, const Face& option, std::int64_t start) {
     const LadderSchedule s = schedule_of(schedule);
-    return items(codec::encode(pkc::ceiling_sequence(s.ticks, s.trace, s.ladder_ticks, option, start)));
+    return items(
+        codec::encode(pkc::ceiling_sequence(solids_of(array(solids)), s.ticks, s.trace, s.ladder_ticks, option, start)));
 }
 
 namespace {
@@ -191,7 +192,7 @@ std::vector<Array> contact_combinations(const Array& pool, std::int64_t max_even
                                         const Array& ladder_windows, bool independent) {
     std::vector<LadderWindow> windows;
     for (const Value& w : ladder_windows)
-        windows.push_back({as_int(at(fields(w), "leg")), as_int(at(fields(w), "start")), as_int(at(fields(w), "end"))});
+        windows.push_back({as_int(at(fields(w), "start")), as_int(at(fields(w), "end"))});
     ContactCombinations stream(contact_events_from_value(array(pool)), max_events, limit, windows, {}, independent);
     std::vector<Array> out;
     while (auto chosen = stream.next()) out.push_back(items(codec::encode(*chosen)));
@@ -219,9 +220,9 @@ Array contact_opportunities(const Array& solids, std::int64_t horizon, bool ceil
     return items(
         codec::encode(pkc::contact_opportunities(boxes_of(solids), horizon, std::nullopt, ceilings, horizontal)));
 }
-std::vector<FaceOption> ceiling_options(const Array& solids) { return pkc::ceiling_options(boxes_of(solids)); }
-std::vector<FaceOption> solid_contact_options(const Array& solids, int axis, std::int64_t sign, double clearance,
-                                              const std::vector<std::int64_t>& members) {
+std::vector<Face> ceiling_options(const Array& solids) { return pkc::ceiling_options(boxes_of(solids)); }
+std::vector<Face> solid_contact_options(const Array& solids, int axis, std::int64_t sign, double clearance,
+                                        const std::vector<std::int64_t>& members) {
     return pkc::solid_contact_options(boxes_of(solids), axis, sign, clearance, members);
 }
 ContactSignature contact_signature(const Array& events) {

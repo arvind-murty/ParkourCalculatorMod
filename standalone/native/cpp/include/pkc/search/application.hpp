@@ -22,7 +22,7 @@ namespace pkc {
 
 class ConstraintVariants;
 
-enum class EventSearchKind { event_route_search };
+enum class EventSearchKind { anchor_search };
 
 // One session's allocation of work, including whether its DFS advanced.
 struct RouteAllocation {
@@ -34,18 +34,16 @@ struct RouteAllocation {
 
 struct SearchTask {
     Scene scene;
-    GoalSpec goal;
+    FaceGoal goal;
     SearchCaps caps;
 };
 
 SearchTask prepare_search_task(const Value& fixture);
 
 struct EventSearchState {
-    std::int64_t schema = 3;
-    EventSearchKind kind = EventSearchKind::event_route_search;
+    std::int64_t schema = 4;
+    EventSearchKind kind = EventSearchKind::anchor_search;
     std::string context;
-    RouteDomain domain;
-    EventGraph graph;
     std::optional<DfsState> dfs;
     std::optional<std::vector<Program>> initial_roots;
     SearchTask task;

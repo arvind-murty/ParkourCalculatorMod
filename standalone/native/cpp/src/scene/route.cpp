@@ -1,4 +1,4 @@
-// Routes and their schedules.
+// Routes and their schedules. A route is one movement program from a start support to a goal support.
 #include "pkc/validation/numerical.hpp"
 #include "pkc/scene/route.hpp"
 
@@ -38,30 +38,19 @@ void check_rectangle(const Value* bounds, const char* shape, const char* bound, 
     if (num(b[0]) >= num(b[1]) || num(b[2]) >= num(b[3])) fail(empty);
 }
 
-Array nulls(std::size_t n) { return Array(n, kNull); }
-
 }  // namespace
 
-bool supports(const RouteBlock& block, double x, double z, SupportKind kind) {
-    auto overlaps = [&](const Region& b) {
-        return x + kHalfWidth > b[0] && x - kHalfWidth < b[1] && z + kHalfWidth > b[2] &&
-               z - kHalfWidth < b[3];
-    };
-    if (kind == SupportKind::run && block.standing_bounds) return overlaps(*block.standing_bounds);
+bool supports(const RouteBlock& block, double x, double z) {
     if (const auto& b = block.center_bounds) return (*b)[0] < x && x < (*b)[1] && (*b)[2] < z && z < (*b)[3];
-    return overlaps(block.bounds.value());
+    const Region& b = block.bounds.value();
+    return x + kHalfWidth > b[0] && x - kHalfWidth < b[1] && z + kHalfWidth > b[2] && z - kHalfWidth < b[3];
 }
 
-Region center_bounds(const RouteBlock& block, SupportKind kind) {
-    auto widened = [](const Region& b) {
-        const double half = kHalfWidth;
-        return Region{b[0] - half, b[1] + half, b[2] - half, b[3] + half};
-    };
-    if (kind == SupportKind::run && block.derived_standing_footprint) return *block.derived_standing_footprint;
-    if (kind == SupportKind::run && block.standing_bounds) return widened(*block.standing_bounds);
+Region center_bounds(const RouteBlock& block) {
     if (block.derived_footprint) return *block.derived_footprint;
     if (block.center_bounds) return *block.center_bounds;
-    return widened(block.bounds.value());
+    const Region& b = block.bounds.value();
+    return {b[0] - kHalfWidth, b[1] + kHalfWidth, b[2] - kHalfWidth, b[3] + kHalfWidth};
 }
 
 Route route_from_value(const Value& value) { return codec::from_value<Route>(value, "route"); }
@@ -93,12 +82,17 @@ std::vector<SceneContact> merge_contacts(const std::vector<SceneContact>& contac
         auto [found, inserted] = merged.try_emplace({c.state, c.axis}, c);
         if (inserted) continue;
         SceneContact& m = found->second;
+        // Scene contacts on one face merge; a ladder ceiling event's names none and merges with any.
         if (m.plane != c.plane || m.direction != c.direction || m.step != c.step ||
-            m.movement_case != c.movement_case)
+            m.movement_case != c.movement_case || (m.face && c.face && *m.face != *c.face))
             fail("Conflicting contacts on one input axis");
-        for (const Box& box : c.boxes)
-            if (std::none_of(m.boxes.begin(), m.boxes.end(), [&](const Box& b) { return same_box(b, box); }))
-                m.boxes.push_back(box);
+        if (!m.face) m.face = c.face;
+        if (c.boxes) {  // ladder geometry's contacts only
+            if (!m.boxes) m.boxes.emplace();
+            for (const Box& box : *c.boxes)
+                if (std::none_of(m.boxes->begin(), m.boxes->end(), [&](const Box& b) { return same_box(b, box); }))
+                    m.boxes->push_back(box);
+        }
         if (!c.regions) continue;
         if (!m.regions) m.regions.emplace();
         for (const Region& region : *c.regions)
@@ -120,90 +114,22 @@ void validate_route_start(const Route& route) {
         fail("The initial player must overlap the start block");
 }
 
-Route prepare_route(const Value& request) {
-    if (!is_object(request)) fail("Expected a version 1 block route");
-    Object route = fields(request);
-    erase(route, "source");  // Original requests retain provenance outside the typed route and resume context.
-    const auto* version = std::get_if<std::int64_t>(&get_or_null(route, "version").data);
-    if (!version || *version != 1) fail("Expected a version 1 block route");
-    put(route, "objective", objective_spec(get(route, "objective")));
-    erase(route, "supportClearance");  // a legacy cap no stage reads, as prepare_scene drops it
-    if (const Value* required = get(route, "terminalSupportRequired"); required && !is_bool(*required))
-        fail("terminalSupportRequired must be boolean");
-    const Value* threshold = get(route, "physicsThreshold");
-    if (number(threshold ? *threshold : real(.005), "physicsThreshold") < 0)
-        fail("physicsThreshold must be nonnegative");
-    const Value& blocks_value = get_or_null(route, "blocks");
-    if (!is_list(blocks_value) || items(blocks_value).size() < 2)
-        fail("Supply a start block and at least one landing block");
-    Array blocks;
-    for (std::size_t i = 0; i < items(blocks_value).size(); ++i) {
-        const Value& block_value = items(blocks_value)[i];
-        if (!is_object(block_value)) fail("Invalid block");
-        Object block = fields(block_value);
-        const Value& id = get_or_insert(block, "id", text(std::to_string(i)));
-        auto* id_text = std::get_if<std::string>(&id.data);
-        if (!id_text || id_text->empty()) fail("Block IDs must be nonempty strings");
-        if ((get(block, "bounds") != nullptr) == (get(block, "centerBounds") != nullptr))
-            fail("Supply either collision bounds or an explicit center region");
-        const Value* bounds = get(block, "bounds");
-        check_rectangle(bounds ? bounds : get(block, "centerBounds"), "Block bounds must be [minX, maxX, minZ, maxZ]",
-                        "block bound", "Block bounds are empty");
-        if (const Value* standing = get(block, "standingBounds"))
-            check_rectangle(standing, "Standing support needs four bounds", "standing bound", "Standing support is empty");
-        number(get_or_null(block, "top"), "block top");
-        blocks.push_back(object(std::move(block)));
-    }
-    put(route, "blocks", array(blocks));
-    const Value& airtimes_value = get_or_null(route, "airtimes");
-    if (!is_list(airtimes_value) || items(airtimes_value).size() != blocks.size() - 1)
-        fail("Supply one valid airtime per transition");
-    const Array airtimes = items(airtimes_value);
-    const std::size_t legs = airtimes.size();
-    const Value kinds_value = get_or_insert(route, "kinds", array(Array(legs, text("jump"))));
-    if (!is_list(kinds_value) || items(kinds_value).size() != legs ||
-        std::any_of(items(kinds_value).begin(), items(kinds_value).end(),
-                    [](const Value& k) { return !is_text(k, {"jump", "walk_off", "step", "movement"}); }))
-        fail("Transition kinds must be jump, walk_off, step or movement");
-    const Array& kinds = items(kinds_value);
-    std::vector<std::int64_t> durations;
-    for (std::size_t i = 0; i < legs; ++i) {
-        const std::string& kind = as_text(kinds[i]);
-        durations.push_back(integer(airtimes[i], "airtime", kind == "jump" ? 2 : 1, 200));
-        if (kind == "step" && durations.back() != 1) fail("A prescribed step takes one grounded movement input");
-    }
-    Array default_phases;
-    for (const auto& k : kinds) default_phases.push_back(text(as_text(k) == "step" ? "post" : "pre"));
-    const Value phases = get_or_insert(route, "landingPhases", array(default_phases));
-    if (!is_list(phases) || items(phases).size() != legs ||
-        std::any_of(items(phases).begin(), items(phases).end(), [](const Value& p) { return !is_text(p, {"pre", "post"}); }))
-        fail("Landing phases must be pre or post");
-    const Value entries = get_or_insert(route, "contactEntries", array(nulls(legs)));
-    if (!is_list(entries) || items(entries).size() != legs) fail("Supply one optional contact entry per transition");
-    for (std::size_t i = 0; i < legs; ++i) {
-        const Value& entry_value = items(entries)[i];
-        if (is_null(entry_value)) continue;
-        if (!is_object(entry_value)) fail("Invalid contact entry face");
-        const Object& entry = fields(entry_value);
-        const auto* direction = std::get_if<std::int64_t>(&get_or_null(entry, "direction").data);
-        if (!is_text(get_or_null(entry, "axis"), {"X", "Z"}) || !direction || (*direction != -1 && *direction != 1))
-            fail("Invalid contact entry face");
-        std::int64_t from = integer(get_or_null(entry, "outsideFrom"), "outsideFrom", 0, durations[i] - 1);
-        std::int64_t through = integer(get_or_null(entry, "outsideThrough"), "outsideThrough", from, durations[i] - 1);
-        integer(get_or_null(entry, "enter"), "entry state", through + 1, durations[i]);
-    }
-    const Value exits = get_or_insert(route, "walkOffExits", array(nulls(legs)));
-    if (!is_list(exits) || items(exits).size() != legs) fail("Supply one optional run-off exit per transition");
-    for (std::size_t i = 0; i < legs; ++i) {
-        const Value& exit_value = items(exits)[i];
-        if (is_null(exit_value)) continue;
-        if (as_text(kinds[i]) != "walk_off" || !is_object(exit_value) ||
-            !is_text(get_or_null(fields(exit_value), "axis"), {"X", "Z"}))
-            fail("Invalid run-off exit");
-        const auto* direction = std::get_if<std::int64_t>(&get_or_null(fields(exit_value), "direction").data);
-        if (!direction || (*direction != -1 && *direction != 1)) fail("Run-off direction must be -1 or 1");
-    }
-    const Value& initial_value = get_or_null(route, "initial");
+Value prepare_support(const Value& block_value, std::size_t index) {
+    if (!is_object(block_value)) fail("Invalid block");
+    Object block = fields(block_value);
+    const Value& id = get_or_insert(block, "id", text(std::to_string(index)));
+    auto* id_text = std::get_if<std::string>(&id.data);
+    if (!id_text || id_text->empty()) fail("Block IDs must be nonempty strings");
+    if ((get(block, "bounds") != nullptr) == (get(block, "centerBounds") != nullptr))
+        fail("Supply either collision bounds or an explicit center region");
+    const Value* bounds = get(block, "bounds");
+    check_rectangle(bounds ? bounds : get(block, "centerBounds"), "Block bounds must be [minX, maxX, minZ, maxZ]",
+                    "block bound", "Block bounds are empty");
+    number(get_or_null(block, "top"), "block top");
+    return object(std::move(block));
+}
+
+Value prepare_initial(const Value& initial_value, const Object& start) {
     if (!is_object(initial_value)) fail("Supply an initial state");
     Object initial = fields(initial_value);
     for (const char* key : {"position", "velocity"}) {
@@ -212,8 +138,14 @@ Route prepare_route(const Value& request) {
         for (const auto& v : items(values)) number(v, std::string("initial ") + key);
     }
     number(get_or_insert(initial, "yaw", real(0.0)), "initial yaw");
-    put(route, "initial", object(std::move(initial)));
-    const Value& inputs_value = get_or_insert(route, "inputs", object({}));
+    const Array& position = items(at(initial, "position"));
+    const RouteBlock block = codec::from_value<RouteBlock>(object(start), "block");
+    if (std::abs(num(position[1]) - block.top) > 1e-7) fail("The initial feet height must equal the start block top");
+    if (!supports(block, num(position[0]), num(position[2]))) fail("The initial player must overlap the start block");
+    return object(std::move(initial));
+}
+
+Value prepare_inputs(const Value& inputs_value) {
     if (!is_object(inputs_value)) fail("Invalid input policy");
     Object inputs = fields(inputs_value);
     for (auto [key, fallback] : {std::pair{"forward", f32(0.98)}, std::pair{"strafe", 0.0}})
@@ -223,278 +155,133 @@ Route prepare_route(const Value& request) {
         if (!is_bool(get_or_insert(inputs, key, boolean(fallback)))) fail(std::string(key) + " must be boolean");
     if (std::abs(num(at(inputs, "forward")) - f32(0.98)) > 1e-7 || num(at(inputs, "strafe")) != 0)
         fail("The first route family uses forward movement without strafe");
-    put(route, "inputs", object(std::move(inputs)));
-    const Value total = get_or_insert(route, "maxTotalRunTicks", integer_value(40));
-    integer(total, "maxTotalRunTicks", 0, 1000);
-    Array default_bounds;
-    for (std::size_t i = 0; i < legs; ++i) default_bounds.push_back(array({integer_value(0), total}));
-    const Value run_bounds = get_or_insert(route, "runBounds", array(default_bounds));
-    if (!is_list(run_bounds) || items(run_bounds).size() != legs) fail("Supply one run bound pair per transition");
-    for (const auto& bounds : items(run_bounds)) {
-        if (!is_list(bounds) || items(bounds).size() != 2) fail("Run bounds must be [min,max]");
-        std::int64_t lo = integer(items(bounds)[0], "minimum run ticks", 0, 1000);
-        integer(items(bounds)[1], "maximum run ticks", lo, 1000);
+    return object(std::move(inputs));
+}
+
+Route prepare_route(const Value& request) {
+    if (!is_object(request)) fail("Expected a version 2 program route");
+    Object route = fields(request);
+    erase(route, "source");  // Original requests retain provenance outside the typed route and resume context.
+    const auto* version = std::get_if<std::int64_t>(&get_or_null(route, "version").data);
+    if (!version || *version != 2) fail("Expected a version 2 program route");
+    put(route, "objective", objective_spec(get(route, "objective")));
+    if (const Value* required = get(route, "terminalSupportRequired"); required && !is_bool(*required))
+        fail("terminalSupportRequired must be boolean");
+    const Value* threshold = get(route, "physicsThreshold");
+    if (number(threshold ? *threshold : real(.005), "physicsThreshold") < 0)
+        fail("physicsThreshold must be nonnegative");
+    const Value& blocks_value = get_or_null(route, "blocks");
+    if (!is_list(blocks_value) || items(blocks_value).size() != 2) fail("Supply a start block and a landing block");
+    Array blocks;
+    for (std::size_t i = 0; i < items(blocks_value).size(); ++i)
+        blocks.push_back(prepare_support(items(blocks_value)[i], i));
+    put(route, "blocks", array(blocks));
+    const Value& profile_value = get_or_null(route, "profile");
+    if (!is_object(profile_value)) fail("Supply the route's movement profile");
+    const Object& profile = fields(profile_value);
+    const std::int64_t duration = integer(get_or_null(profile, "duration"), "duration", 1, 200);
+    // grounded holds every state, including the landing; jump holds every input.
+    for (auto [key, size] : {std::pair{"grounded", duration + 1}, std::pair{"jump", duration}}) {
+        const Value& flags = get_or_null(profile, key);
+        if (!is_list(flags) || static_cast<std::int64_t>(items(flags).size()) != size)
+            fail(std::string("The profile's ") + key + " flags do not match its duration");
     }
+    if (!is_text(get_or_null(profile, "landingPhase"), {"pre", "post"})) fail("Landing phases must be pre or post");
+    put(route, "initial", prepare_initial(get_or_null(route, "initial"), fields(blocks[0])));
+    put(route, "inputs", prepare_inputs(get_or_insert(route, "inputs", object({}))));
     if (is_truthy(get_or_null(route, "obstacles"))) fail("Obstacle scenes require the integration replay adapter");
     for (const char* field : {"ladderTicks", "ladderPattern", "contacts", "vertical"})
         if (get(route, field))
             fail(std::string(field) + " needs a retiming adapter; it cannot be omitted from the compiled request");
     const Value constraints_value = get_or_insert(route, "constraints", array({}));
     if (!is_list(constraints_value)) fail("Constraints must be a list");
-    Array constraints;
     for (const auto& row_value : items(constraints_value)) {
         if (!is_object(row_value)) fail("Invalid route constraint");
-        Object row = fields(row_value);
-        integer(get_or_null(row, "leg"), "constraint leg", 0, legs - 1);
-        integer(get_or_insert(row, "offset", integer_value(0)), "constraint offset", 0, 1000);
-        const Value* phase = get(row, "phase");
-        if ((phase && !is_text(*phase, {"departure", "run"})) || !is_text(get_or_null(row, "mode"), {"X", "Z"}))
-            fail("Only departure/run X/Z constraints are supported");
+        const Object& row = fields(row_value);
+        integer(get_or_null(row, "t1"), "constraint tick", 0, duration);
+        if (!is_text(get_or_null(row, "mode"), {"X", "Z"})) fail("Only X/Z constraints are supported");
         if (!is_text(get_or_null(row, "cmp"), {"GE", "LE", "EQ"})) fail("Invalid route comparison");
         number(get_or_null(row, "rhs"), "constraint rhs");
-        constraints.push_back(object(std::move(row)));
     }
-    put(route, "constraints", array(std::move(constraints)));
     validate_passages(route);
     validate_hits(route);
     validate_ladder_events(route);
     get_or_insert(route, "contactEvents", array({}));
     Route prepared = route_from_value(object(std::move(route)));
-    validate_route_start(prepared);
     const bool shared = prepared.shared_movement.value_or(false);
-    validate_ceiling_events(prepared.ceiling_events, prepared.airtimes, shared);
-    validate_contact_events(prepared.contact_events, prepared.airtimes, shared);
+    validate_ceiling_events(prepared.ceiling_events, duration, shared);
+    validate_contact_events(prepared.contact_events, duration, shared);
     prepared.movement_units = route_movement_units(prepared);
     return prepared;
 }
 
-Plan schedule(const Route& route, const std::vector<std::int64_t>& allocation, ScheduleStage stage) {
+std::vector<ConstraintRow> route_constraint_walls(const Route& route) {
+    std::vector<ConstraintRow> walls;
+    for (const ConstraintRow& row : route.constraints)
+        walls.push_back(ConstraintRow{row.cmp, row.mode, row.name.value_or("route"), row.rhs, row.t1});
+    return walls;
+}
+
+Plan schedule(const Route& route) {
     if (!route.ladder_events.empty())
         throw Unsupported("a route with ladder events is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
-    const std::vector<std::int64_t>& airtimes = route.airtimes;
-    const std::vector<RouteKind>& kinds = route.kinds;
-    const std::vector<RouteBlock>& blocks = route.blocks;
-    if (allocation.empty() || allocation.size() > airtimes.size())
-        fail("Invalid allocation or stage");
-    const std::vector<LegProfile> no_profiles;
-    const std::vector<LegProfile>& profiles = route.vertical_profiles ? *route.vertical_profiles : no_profiles;
-    std::vector<bool> grounded, jump;
-    std::vector<PlanEvent> events;
-    std::vector<SupportCheck> supports_at = {{0, 0, SupportKind::initial}};
-    std::vector<std::pair<std::int64_t, std::int64_t>> exit_checks;
-    std::int64_t state = 0;
-    const bool terminal = route.terminal_support_required.value_or(true);
-    for (std::size_t i = 0; i < allocation.size(); ++i) {
-        const std::array<std::int64_t, 2>& bounds = route.run_bounds[i];
-        std::int64_t extra = check_range(allocation[i], "run ticks", bounds[0], bounds[1]);
-        std::int64_t landing = state;
-        for (std::int64_t k = 0; k < extra; ++k) {
-            supports_at.emplace_back(state, i, SupportKind::run);
-            grounded.push_back(true);
-            jump.push_back(false);
-            ++state;
-        }
-        std::int64_t fire = state;
-        const RouteKind kind = kinds[i];
-        auto event = [&](std::optional<std::int64_t> landed_at) {
-            return PlanEvent{static_cast<std::int64_t>(i), landing, fire, {landed_at}, extra, kinds[i]};
-        };
-        if (stage == ScheduleStage::run && i == allocation.size() - 1) {
-            events.push_back(event(std::nullopt));
-            break;
-        }
-        std::int64_t airtime = airtimes[i];
-        if (i < profiles.size()) {
-            const Profile& profile = profiles[i].profile;
-            grounded.insert(grounded.end(), profile.grounded.begin(), profile.grounded.end() - 1);
-            jump.insert(jump.end(), profile.jump.begin(), profile.jump.end());
-        } else {
-            grounded.push_back(true);
-            for (std::int64_t k = 1; k < airtime; ++k) grounded.push_back(false);
-            jump.push_back(kind == RouteKind::jump);
-            for (std::int64_t k = 1; k < airtime; ++k) jump.push_back(false);
-        }
-        if (kind == RouteKind::walk_off) {
-            if (fire > 0) supports_at.emplace_back(fire - 1, i, SupportKind::run);
-            exit_checks.emplace_back(fire, i);
-        }
-        state += airtime;
-        if (terminal || i + 1 < airtimes.size()) {
-            bool post = route.landing_phases[i] == LandingPhase::post;
-            supports_at.emplace_back(post ? state : state - 1, i + 1, SupportKind::landing);
-        }
-        events.push_back(event(state));
-    }
-    std::int64_t allocated = 0;
-    for (auto a : allocation) allocated += a;
-    if (allocated > route.max_total_run_ticks) fail("Allocation exceeds the total run-tick limit");
-    std::vector<ConstraintRow> walls;
-    const double clearance = kSolverMargin;
-    std::set<SupportCheck> checked(supports_at.begin(), supports_at.end());
-    for (const auto& [tick, index, kind] : checked) {
-        auto bounds = center_bounds(blocks.at(index), kind);
+    const Profile& profile = route.profile.profile;
+    const std::int64_t ticks = profile.duration;
+    Plan plan;
+    plan.ticks = ticks;
+    plan.grounded.assign(profile.grounded.begin(), profile.grounded.end() - 1);
+    plan.jump = profile.jump;
+    plan.support_checks = {{0, 0, SupportKind::initial}};
+    std::vector<ConstraintRow>& walls = plan.walls;
+    {
+        const Region bounds = center_bounds(route.blocks.at(0));
         for (int a = 0; a < 2; ++a) {
             const Axis axis = a == 0 ? Axis::x : Axis::z;
-            double lower = std::nextafter(bounds[2 * a], INFINITY) + clearance;
-            double upper = std::nextafter(bounds[2 * a + 1], -INFINITY) - clearance;
-            std::string name = std::string(codec::enum_name(kind)) + ":" + std::to_string(index) + ":" +
-                               std::string(codec::enum_name(axis));
-            walls.push_back(ConstraintRow{Comparison::greater_equal, coordinate_mode(axis), name + ":lo", lower, tick});
-            walls.push_back(ConstraintRow{Comparison::less_equal, coordinate_mode(axis), name + ":hi", upper, tick});
+            const double lower = std::nextafter(bounds[2 * a], INFINITY) + kSolverMargin;
+            const double upper = std::nextafter(bounds[2 * a + 1], -INFINITY) - kSolverMargin;
+            const std::string name = "initial:0:" + std::string(codec::enum_name(axis));
+            walls.push_back(ConstraintRow{Comparison::greater_equal, coordinate_mode(axis), name + ":lo", lower, 0});
+            walls.push_back(ConstraintRow{Comparison::less_equal, coordinate_mode(axis), name + ":hi", upper, 0});
         }
     }
-    for (const auto& [tick, index] : exit_checks) {
-        auto source = center_bounds(blocks.at(index), SupportKind::run);
-        auto target = center_bounds(blocks.at(index + 1));
-        const std::optional<WalkOffExit>& exit = route.walk_off_exits[index];
-        Axis axis;
-        std::int64_t direction;
-        if (!exit) {
-            double dx = target[0] + target[1] - source[0] - source[1];
-            double dz = target[2] + target[3] - source[2] - source[3];
-            bool along_x = std::abs(dx) > std::abs(dz);
-            axis = along_x ? Axis::x : Axis::z;
-            direction = (along_x ? dx : dz) >= 0 ? 1 : -1;
-        } else {
-            axis = exit->axis;
-            direction = exit->direction;
-        }
-        int k = axis == Axis::x ? 0 : 2;
-        double edge = direction > 0 ? source[k + 1] : source[k];
-        walls.push_back(ConstraintRow{direction > 0 ? Comparison::greater_equal : Comparison::less_equal, coordinate_mode(axis), "walk_off:" + std::to_string(index),
-                                      edge + static_cast<double>(direction) * clearance, tick});
-    }
-    for (const PlanEvent& event : events) {
-        if (!event.landing) continue;
-        std::int64_t leg = event.leg, fire = event.jump;
-        if (!route.contact_entries[leg]) continue;
-        const ContactEntry& entry = *route.contact_entries[leg];
-        auto target = center_bounds(blocks.at(leg + 1));
-        Axis axis = entry.axis;
-        std::int64_t direction = entry.direction;
-        int k = axis == Axis::x ? 0 : 2;
-        double edge = direction > 0 ? target[k + 1] : target[k];
-        std::string outside = "contact_outside:" + std::to_string(leg);
-        for (std::int64_t offset = entry.outside_from; offset <= entry.outside_through; ++offset)
-            walls.push_back(ConstraintRow{direction > 0 ? Comparison::greater_equal : Comparison::less_equal, coordinate_mode(axis), outside,
-                                          edge + static_cast<double>(direction) * clearance, fire + offset});
-        std::int64_t tick = fire + entry.enter;
-        supports_at.emplace_back(tick, leg + 1, SupportKind::contact);
-        std::string enter = "contact_enter:" + std::to_string(leg);
-        for (int a = 0; a < 2; ++a) {
-            const ConstraintMode name = a == 0 ? ConstraintMode::x : ConstraintMode::z;
-            walls.push_back(ConstraintRow{Comparison::greater_equal, name, enter, target[2 * a] + clearance, tick});
-            walls.push_back(ConstraintRow{Comparison::less_equal, name, enter, target[2 * a + 1] - clearance, tick});
-        }
-    }
-    for (const ConstraintRow& row : route.constraints) {
-        std::int64_t leg = *row.leg;
-        if (leg >= static_cast<std::int64_t>(events.size())) continue;
-        const PlanEvent& event = events[leg];
-        bool run = row.phase == RouteRowPhase::run;
-        std::int64_t offset = *row.offset;
-        if (run) {
-            if (offset >= event.run_ticks) continue;
-        } else if (!event.landing) {
-            continue;
-        }
-        std::int64_t tick = (run ? event.landed : event.jump) + offset;
-        if (!run && tick > *event.landing) fail("Constraint lies beyond its transition");
-        walls.push_back(ConstraintRow{row.cmp, row.mode, row.name.value_or("route:" + std::to_string(leg)), row.rhs,
-                                      tick});
-    }
-    CompiledHits hits = compile_hits(route, events);
+    // The final landing is checked but has no rows of its own: its contact or named case bounds its region.
+    if (route.terminal_support_required.value_or(true))
+        plan.support_checks.emplace_back(profile.landing_phase == LandingPhase::post ? ticks : ticks - 1, 1,
+                                         SupportKind::landing);
+    for (ConstraintRow& row : route_constraint_walls(route)) walls.push_back(std::move(row));
+    CompiledHits hits = compile_hits(route);
     walls.insert(walls.end(), hits.rows.begin(), hits.rows.end());
     std::vector<SceneContact> scene_contacts = std::move(hits.scene_contacts);
-    Plan plan;
-    std::vector<bool> ladder, sneak;
-    bool masked = false;  // the plan carries ladderTicks and sneak
-    for (std::size_t i = 0; i < std::min(events.size(), profiles.size()); ++i) {
-        const PlanEvent& event = events[i];
-        if (!event.landing) continue;
-        const Profile& profile = profiles[i].profile;
-        std::int64_t leg = event.leg, offset = event.jump;
-        std::int64_t duration = airtimes[leg];
-        for (ConstraintRow row : profile.position_constraints) {
-            *row.t1 += offset;
-            walls.push_back(std::move(row));
+    walls.insert(walls.end(), profile.position_constraints.begin(), profile.position_constraints.end());
+    for (const CaseEvent& c : profile.case_events) {
+        if (c.movement_case == MovementCase::normal_step || c.movement_case == MovementCase::slab_boost) {
+            const auto owns = [&](const ContactEvent& e) {
+                return e.role == ContactRole::step && e.offset == c.input && e.plane == c.plane && e.face == c.face;
+            };
+            if (std::any_of(route.contact_events.begin(), route.contact_events.end(), owns)) continue;
         }
-        for (const CaseEvent& c : profile.case_events) {
-            if (c.movement_case == MovementCase::normal_step || c.movement_case == MovementCase::slab_boost) {
-                const auto owns = [&](const ContactEvent& e) {
-                    if (e.leg != leg || e.role != ContactRole::step || e.offset != c.input ||
-                        *e.plane != c.plane)
-                        return false;
-                    for (const Box& b : c.boxes)
-                        for (const Box& event_box : *e.boxes)
-                            if (same_box(b, event_box)) return true;
-                    return false;
-                };
-                bool owned = std::any_of(route.contact_events.begin(), route.contact_events.end(), owns);
-                if (owned) continue;
-            }
-            SceneContact& contact = scene_contacts.emplace_back();
-            contact.state = offset + c.input + 1;
-            contact.axis = 1;
-            contact.direction = -1;
-            contact.plane = c.plane;
-            contact.boxes = c.boxes;
-            contact.movement_case = c.movement_case;
-        }
-        const std::vector<bool>& occupied = profile.ladder_ticks;
-        const std::vector<bool>& selected = profile.sneak;
-        if (static_cast<std::int64_t>(occupied.size()) != duration + 1 ||
-            static_cast<std::int64_t>(selected.size()) != duration)
-            fail("Profile medium/input arrays have inconsistent lengths");
-        auto any = [](const std::vector<bool>& flags) { return std::find(flags.begin(), flags.end(), true) != flags.end(); };
-        if (any(occupied) || any(selected)) {
-            if (!masked) {
-                ladder.assign(state + 1, false);
-                sneak.assign(state, false);
-                masked = true;
-            }
-            for (std::size_t t = 0; t < occupied.size(); ++t) ladder.at(offset + t) = ladder.at(offset + t) || occupied[t];
-            for (std::size_t t = 0; t < selected.size(); ++t) sneak.at(offset + t) = sneak.at(offset + t) || selected[t];
-        }
+        SceneContact& contact = scene_contacts.emplace_back();
+        contact.state = c.input + 1;
+        contact.axis = 1;
+        contact.direction = -1;
+        contact.plane = c.plane;
+        contact.face = c.face;
+        contact.movement_case = c.movement_case;
     }
-    if (masked) {
-        plan.ladder_ticks = ladder;
-        plan.sneak = sneak;
+    if (static_cast<std::int64_t>(profile.ladder_ticks.size()) != ticks + 1 ||
+        static_cast<std::int64_t>(profile.sneak.size()) != ticks)
+        fail("Profile medium/input arrays have inconsistent lengths");
+    auto any = [](const std::vector<bool>& flags) { return std::find(flags.begin(), flags.end(), true) != flags.end(); };
+    if (any(profile.ladder_ticks) || any(profile.sneak)) {
+        plan.ladder_ticks = profile.ladder_ticks;
+        plan.sneak = profile.sneak;
     }
-    CompiledContacts compiled = compile_contact_events(route, events, state);
+    CompiledContacts compiled = compile_contact_events(route);
     walls.insert(walls.end(), compiled.rows.begin(), compiled.rows.end());
     scene_contacts.insert(scene_contacts.end(), compiled.scene.begin(), compiled.scene.end());
     if (!compiled.vertical.empty()) plan.vertical_contacts = merge_vertical_contacts(compiled.vertical);
-    std::vector<std::vector<MovementUnit>> relative;
-    if (route.movement_units) {
-        relative = *route.movement_units;
-    } else {
-        for (std::size_t leg = 0; leg < airtimes.size(); ++leg) relative.push_back(movement_program(airtimes[leg]));
-    }
-    for (const PlanEvent& event : events) {
-        const std::int64_t landed = event.landed, fire = event.jump;
-        if (event.run_ticks) {
-            MovementUnit& run = plan.movement_units.emplace_back();
-            run.type = MovementType::normal;
-            run.start = landed;
-            run.end = fire;
-            run.grounded_inputs.emplace();
-            for (std::int64_t t = landed; t < fire; ++t) run.grounded_inputs->push_back(t);
-        }
-        if (event.landing)
-            for (const MovementUnit& unit : relative.at(event.leg))
-                plan.movement_units.push_back(shifted_unit(unit, fire));
-    }
-    plan.ticks = state;
-    plan.grounded = std::move(grounded);
-    plan.jump = std::move(jump);
-    plan.events = std::move(events);
-    plan.support_checks.assign(supports_at.begin(), supports_at.end());
-    for (const auto& [tick, index] : exit_checks) plan.exit_checks.push_back({tick, index});
-    plan.walls = std::move(walls);
-    plan.allocation = allocation;
-    plan.stage = stage;
+    plan.movement_units = route.movement_units ? *route.movement_units : movement_program(ticks);
     plan.contacts = merge_contacts(compiled.horizontal);
     plan.scene_contacts = merge_contacts(scene_contacts);
     return plan;
@@ -507,18 +294,13 @@ std::vector<double> initial_guess(const Route& route, const Plan& plan, const Ca
     std::vector<double> result(static_cast<std::size_t>(ticks), yaw);
     const std::vector<double>* prior = parent ? &parent->yaw : nullptr;
     if (prior) std::copy_n(prior->begin(), std::min(prior->size(), result.size()), result.begin());
-    for (const PlanEvent& event : plan.events) {
-        std::int64_t leg = event.leg;
-        auto target = center_bounds(blocks.at(leg + 1));
-        auto source = center_bounds(blocks.at(leg));
-        double dx = (target[0] + target[1] - source[0] - source[1]) / 2;
-        double dz = (target[2] + target[3] - source[2] - source[3]) / 2;
-        double facing = dx != 0 || dz != 0 ? kRadToDeg * std::atan2(-dx, dz) : yaw;
-        std::int64_t start = event.landed;
-        std::int64_t end = event.landing.value_or(event.jump);
-        if (prior) start = std::max<std::int64_t>(start, prior->size());
-        for (std::int64_t t = start; t < end && t < ticks; ++t) result[t] = facing;
-        yaw = facing;
+    // Face from the start's centre toward the goal's on every tick the parent did not fix.
+    const Region target = center_bounds(blocks.at(1)), source = center_bounds(blocks.at(0));
+    const double dx = (target[0] + target[1] - source[0] - source[1]) / 2;
+    const double dz = (target[2] + target[3] - source[2] - source[3]) / 2;
+    if (dx != 0 || dz != 0) {
+        const double facing = kRadToDeg * std::atan2(-dx, dz);
+        for (std::int64_t t = prior ? static_cast<std::int64_t>(prior->size()) : 0; t < ticks; ++t) result[t] = facing;
     }
     if (route.inputs.force45) {
         for (std::size_t t = 0; t < result.size(); ++t)

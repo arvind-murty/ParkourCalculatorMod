@@ -26,7 +26,6 @@ struct EnumNames<EncounterAxis> {
 PKC_RECORD(SideBound);
 PKC_RECORD(EncounterSide);
 PKC_RECORD(BlockageCounts);
-PKC_RECORD(PhaseReference);
 PKC_RECORD(Passage);
 PKC_RECORD(GateEvent);
 PKC_RECORD(BlockageUsage);
@@ -36,14 +35,12 @@ void describe(R& b, V& v, SideBound*) {
     v.req("axis", b.axis);
     v.req("direction", b.direction);
     v.req("plane", b.plane);
-    v.req("owners", b.owners);
 }
 
 template <class R, class V>
 void describe(R& s, V& v, EncounterSide*) {
     v.req("key", s.key);
     v.req("bounds", s.bounds);
-    v.req("owners", s.owners);
     v.req("region", s.region);
     v.req("axis", s.axis);
     v.req("direction", s.direction);
@@ -58,18 +55,8 @@ void describe(R& c, V& v, BlockageCounts*) {
 }
 
 template <class R, class V>
-void describe(R& p, V& v, PhaseReference*) {
-    v.req("leg", p.leg);
-    v.req("offset", p.offset);
-    v.req("phase", p.phase);
-}
-
-template <class R, class V>
 void describe(R& p, V& v, Passage*) {
-    v.req("leg", p.leg);
-    v.req("clusterId", p.cluster_id);
-    v.req("members", p.members);
-    v.req("blockId", p.block_id);
+    v.req("owner", p.owner);
     v.req("segment", p.segment);
     v.req("faces", p.faces);
     v.req("gates", p.gates);
@@ -80,13 +67,11 @@ void describe(R& p, V& v, Passage*) {
     v.req("kind", p.kind);
     v.req("blockageCounts", p.blockage_counts);
     v.req("blockageCount", p.blockage_count);
-    v.opt("phaseReferences", p.phase_references);
 }
 
 template <class R, class V>
 void describe(R& g, V& v, GateEvent*) {
-    v.req("blockId", g.block_id);
-    v.req("leg", g.leg);
+    v.req("owner", g.owner);
     v.req("firstState", g.first_state);
     v.req("secondState", g.second_state);
     v.req("phase", g.phase);
@@ -96,7 +81,7 @@ void describe(R& g, V& v, GateEvent*) {
 
 template <class R, class V>
 void describe(R& u, V& v, BlockageUsage*) {
-    v.req("blockId", u.block_id);
+    v.req("owner", u.owner);
     v.req("horizontal", u.horizontal);
     v.req("vertical", u.vertical);
     v.req("total", u.total);

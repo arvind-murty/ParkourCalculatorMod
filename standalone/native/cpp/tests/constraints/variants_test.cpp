@@ -43,7 +43,7 @@ using test::expect_invalid;
 
 TEST(OptionKeyTests, SignedZeroAndNonpreferredExactTimingsRemainDistinct) {
     auto owner = option_source();
-    const ConstraintRow row{Comparison::greater_equal, ConstraintMode::z, {}, -0.0, {}, {}, {}, {}, 1};
+    const ConstraintRow row{Comparison::greater_equal, ConstraintMode::z, {}, -0.0, 1};
     ConstraintRow positive = row;
     positive.rhs = 0.;
     EXPECT_NE(owner->effective_key({row}), owner->effective_key({positive}));
@@ -113,7 +113,7 @@ TEST(OptionKeyTests, OldRawFaceCursorsAreExplicitlyRejected) {
 
 // GlobalBudgetTests: find_route is RepairOptions::route_search, `work` the SolveHooks work hooks over a SearchWork.
 TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCallBudget) {
-    std::unique_ptr<ConstraintVariants> generated = option_source(8);
+    std::unique_ptr<ConstraintVariants> generated = test::front_faces(2, 8);  // over 145 alternatives
     std::vector<std::string> requests;
     const auto invoke = [&](ConstraintVariants* variants, std::int64_t count, const Value& state) {
         auto work = std::make_shared<SearchWork>(count);
@@ -135,15 +135,15 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
                 "diagnostics": [{"status": "unknown", "termination": "worker_finished",
                                  "workerStatus": "Infeasible_Problem_Detected"}]}]})"));
         };
-        const Value route = json(R"({"constraints": [], "maxTotalRunTicks": 0,
+        const Value route = json(R"({"constraints": [],
             "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
-        return to_value(solve_contact_branches(test::repair_route(route), {}, {}, hooks, o, variants));
+        return to_value(solve_contact_branches(test::repair_route(route), RouteProfile{}, {}, hooks, o, variants));
     };
     const Value first = invoke(generated.get(), 140, kNull);
     EXPECT_EQ(140u, requests.size());
     EXPECT_TRUE(json_eq(text("numerical_call_limit"), key(first, "termination")));
     const Value state = round_trip(key(first, "repairState"));
-    std::unique_ptr<ConstraintVariants> resumed = option_source(8, key(state, "constraintGeneration"));
+    std::unique_ptr<ConstraintVariants> resumed = test::front_faces(2, 8, key(state, "constraintGeneration"));
     const Value second = invoke(resumed.get(), 5, state);
     EXPECT_EQ(145u, requests.size());
     EXPECT_EQ(145u, std::set<std::string>(requests.begin(), requests.end()).size());
@@ -164,15 +164,17 @@ std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kN
                                                          std::function<void(const Value&)> observe_option = {}) {
     VariantInputs inputs;
     inputs.solids = codec::from_value<std::vector<Box>>(json("[[1.0, 0.0, -0.2, 2.0, 3.0, 0.2]]"), "solids");
+    inputs.owners = {"w0"};
     inputs.envelopes = context_envelopes();
     inputs.through = 3;
-    inputs.solid_indices = {0};
     inputs.check = std::move(check);
     if (observe_option)
         inputs.observe_option = [observe = std::move(observe_option)](const VariantItem& item) {
             observe(to_value(item));
         };
-    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, variant_state_from_value(state));
+    inputs.refine = true;  // the screens these expectations were derived with
+    return std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{{0, "w0 X-"}},
+                                                variant_state_from_value(state));
 }
 
 // The envelopes with phase 0's X window widened: X [-1000., 1000.] and Y [-inf, inf].
@@ -206,7 +208,7 @@ std::unique_ptr<ConstraintVariants> staged(const Value& alternatives, const Valu
 
 // A row on leg 0 at `offset`: `axis` GE `value`.
 Value ge_row(const char* axis, std::int64_t offset, double value) {
-    return object({{"leg", integer_value(0)}, {"offset", integer_value(offset)}, {"mode", text(axis)},
+    return object({{"t1", integer_value(offset)}, {"mode", text(axis)},
                    {"cmp", text("GE")}, {"rhs", real(value)}});
 }
 
@@ -234,7 +236,7 @@ TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingN
     ASSERT_EQ(1u, result.size());
     EXPECT_EQ(2, downstream);  // One option, then exhaustion; never the bad prefix.
     Array seen;
-    for (const Value& r : items(key(result[0], "rows"))) seen.push_back(array({key(r, "mode"), key(r, "offset"), key(r, "rhs")}));
+    for (const Value& r : items(key(result[0], "rows"))) seen.push_back(array({key(r, "mode"), key(r, "t1"), key(r, "rhs")}));
     const Array expected = items(json(R"([["X", 1, -0.1], ["Z", 1, 0.2]])"));
     EXPECT_TRUE(same_set(expected, seen)) << canonical_json(array(seen));
     const Value state = codec::encode(owner->state());
@@ -324,7 +326,7 @@ TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExact
         });
         std::vector<Value> actual;
         try {
-            for (int i = 0; i < 12; ++i) {
+            for (std::size_t i = 0; i < expected.size(); ++i) {
                 auto v = current->next();
                 if (!v) throw std::logic_error("not found");  // the owner is exhausted
                 actual.push_back(codec::encode(*v));
@@ -332,7 +334,7 @@ TEST(InteractionNormalizationTests, InterruptedPhaseCoverPreparationResumesExact
         } catch (const Timeout&) {
         }
         auto restored = normalization_source(round_trip(codec::encode(current->state())));
-        for (const Value& v : drain(*restored, 12 - actual.size())) actual.push_back(v);
+        for (const Value& v : drain(*restored, expected.size() - actual.size())) actual.push_back(v);
         EXPECT_TRUE(json_eq(list_of(expected), list_of(actual)));
     }
 }

@@ -29,15 +29,12 @@ double monotonic() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-std::int64_t sum(const std::vector<std::int64_t>& values, std::size_t from = 0) {
-    std::int64_t total = 0;
-    for (std::size_t i = from; i < values.size(); ++i) total += values[i];
-    return total;
-}
-
-std::int64_t step_kinds(const Route& route) {
-    return std::count(route.kinds.begin(), route.kinds.end(), RouteKind::step);
-}
+// The route's solve: a feasible one's candidate and plan, and its attempt log entry.
+struct RouteProbe {
+    std::optional<Candidate> candidate;
+    std::optional<Plan> plan;
+    RouteAttempt attempt;
+};
 
 }  // namespace
 
@@ -67,153 +64,10 @@ void derive_footprints(Route& route, const SolveHooks& hooks, double seconds) {
     std::vector<RouteBlock>& blocks = route.blocks;
     const std::vector<Region> footprints = hooks.derive_footprints(blocks, seconds);
     if (footprints.size() != blocks.size()) fail("The footprint compiler returned the wrong number of supports");
-    bool standing = false;
-    for (std::size_t i = 0; i < blocks.size(); ++i) {
-        blocks[i].derived_footprint = footprints[i];
-        standing = standing || blocks[i].standing_bounds;
-    }
-    if (standing) {
-        const std::vector<Region> standing_footprints = hooks.derive_standing_footprints(blocks, seconds);
-        for (std::size_t i = 0; i < std::min(blocks.size(), standing_footprints.size()); ++i)
-            blocks[i].derived_standing_footprint = standing_footprints[i];
-    }
+    for (std::size_t i = 0; i < blocks.size(); ++i) blocks[i].derived_footprint = footprints[i];
 }
 
 }  // namespace
-
-SolveResult search_allocations(const Route& route, const RouteEvaluate& evaluate, double seconds, bool improve,
-                              bool rank_equal_cost, const SolveHooks& hooks) {
-    if (seconds <= 0) fail("Search seconds must be positive");
-    const double started = monotonic(), deadline = started + seconds;
-    std::vector<RouteAttempt> attempts, unresolved;
-    std::optional<RouteBest> best;
-    std::int64_t backtracks = 0;
-    std::optional<Termination> stopped;
-    std::vector<std::int64_t> minima;
-    for (const auto& bounds : route.run_bounds) minima.push_back(bounds[0]);
-    const std::int64_t max_total = route.max_total_run_ticks;
-    const auto legs = route.airtimes.size();
-    const ObjectiveSense sense = route.objective.sense;
-
-    auto interrupted = [&] {
-        if (hooks.is_cancelled()) {
-            stopped = Termination::cancelled;
-            return true;
-        }
-        if (monotonic() >= deadline) {
-            stopped = Termination::deadline;
-            return true;
-        }
-        return false;
-    };
-    auto probe = [&](const std::vector<std::int64_t>& allocation, ScheduleStage stage, const Candidate* parent) {
-        RouteProbe result = evaluate(allocation, stage, parent, std::max(0.001, deadline - monotonic()));
-        RouteAttempt& logged = result.attempt;
-        logged.allocation = allocation;
-        logged.stage = stage;
-        logged.leg = static_cast<std::int64_t>(allocation.size()) - 1;
-        attempts.push_back(logged);
-        if (logged.status == AttemptStatus::unknown) unresolved.push_back(logged);
-        return result;
-    };
-    std::function<void(const std::vector<std::int64_t>&, const Candidate*)> visit =
-        [&](const std::vector<std::int64_t>& prefix, const Candidate* parent) {
-            const std::size_t index = prefix.size();
-            const std::int64_t lo = route.run_bounds[index][0], hi = route.run_bounds[index][1];
-            for (std::int64_t extra = lo; extra <= hi; ++extra) {
-                if (interrupted()) return;
-                std::vector<std::int64_t> allocation = prefix;
-                allocation.push_back(extra);
-                const std::int64_t cost = sum(allocation);
-                const std::int64_t floor = cost + sum(minima, index + 1);
-                if (floor > max_total) break;
-                if (best && (floor > best->cost || (!rank_equal_cost && floor == best->cost))) break;
-                const Candidate* seed = parent;
-                RouteProbe run;
-                if (extra) {
-                    run = probe(allocation, ScheduleStage::run, parent);
-                    const AttemptStatus status = run.attempt.status;
-                    if (status == AttemptStatus::error) {
-                        stopped = Termination::error;
-                        return;
-                    }
-                    if (status == AttemptStatus::cancelled) {
-                        stopped = Termination::cancelled;
-                        return;
-                    }
-                    if (status == AttemptStatus::blocked || status == AttemptStatus::unknown) break;
-                    seed = run.candidate ? &*run.candidate : nullptr;
-                }
-                if (interrupted()) return;
-                const RouteProbe result = probe(allocation, ScheduleStage::jump, seed);
-                const AttemptStatus status = result.attempt.status;
-                if (status == AttemptStatus::error) {
-                    stopped = Termination::error;
-                    return;
-                }
-                if (status == AttemptStatus::cancelled) {
-                    stopped = Termination::cancelled;
-                    return;
-                }
-                if (status != AttemptStatus::feasible) continue;
-                if (index + 1 == legs) {
-                    const bool better_objective =
-                        rank_equal_cost && best && cost == best->cost &&
-                        (sense == ObjectiveSense::maximize ? 1 : -1) *
-                                (result.candidate->objective - best->candidate.objective) > 0;
-                    if (!best || cost < best->cost || better_objective) {
-                        RouteBest found;
-                        found.allocation = allocation;
-                        found.cost = cost;
-                        found.candidate = *result.candidate;
-                        found.problem_hash = std::optional<std::string>{result.attempt.problem_hash};
-                        found.plan = *result.plan;
-                        best = std::move(found);
-                    }
-                    if (!rank_equal_cost && (!improve || cost == sum(minima))) {
-                        stopped = improve ? Termination::lower_bound_reached : Termination::first_feasible;
-                        return;
-                    }
-                } else {
-                    visit(allocation, result.candidate ? &*result.candidate : nullptr);
-                    if (stopped) return;
-                }
-            }
-            ++backtracks;
-        };
-    visit({}, nullptr);
-    if (!stopped) interrupted();
-    const std::int64_t lower = sum(minima);
-    std::vector<RouteAttempt> cheaper, equal;
-    for (const RouteAttempt& item : unresolved) {
-        const std::int64_t floor = sum(item.allocation) + sum(minima, item.allocation.size());
-        if (!best || floor < best->cost) cheaper.push_back(item);
-        if (best && floor == best->cost) equal.push_back(item);
-    }
-    bool declared = false;
-    for (const RouteBlock& b : route.blocks) declared = declared || b.center_bounds;
-    const NumericalStatus status = best                    ? NumericalStatus::feasible
-                                   : stopped == Termination::cancelled ? NumericalStatus::cancelled
-                                   : stopped == Termination::error     ? NumericalStatus::error
-                                                            : NumericalStatus::unknown;
-    SolveResult out;
-    out.status = status;
-    out.minimum_proven = best && best->cost == lower;
-    out.best = std::move(best);
-    out.lower_bound = lower;
-    out.unresolved = std::move(cheaper);
-    out.unknown_attempts = static_cast<std::int64_t>(unresolved.size());
-    out.attempts = std::move(attempts);
-    out.backtracks = backtracks;
-    out.unresolved_equal_cost = std::move(equal);
-    out.termination = stopped.value_or(Termination::search_exhausted);
-    out.elapsed_seconds = monotonic() - started;
-    out.search_policy = "first-failure-increment-backtrack";
-    out.validation_level = declared ? "continuous_horizontal_declared_regions_with_supplied_airtimes"
-                                    : "continuous_horizontal_support_with_supplied_airtimes";
-    out.game_replay = "not_run";
-    return out;
-}
 
 Value to_value(const RouteBest& best) { return codec::encode(best); }
 Value to_value(const SolveResult& result) { return codec::encode(result); }
@@ -242,7 +96,6 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
     if (search.retries < 0 || search.retries > 10) fail("Retry count must be between zero and ten");
     if (hooks.derive_footprints && !hooks.is_cancelled())
         derive_footprints(route, hooks, std::min(search.seconds, search.candidate_seconds));
-    const auto legs = route.airtimes.size();
     const NumericalSolve& numerical = search.numerical ? search.numerical : hooks.solve;
 
     auto outcome = [](AttemptStatus status, std::optional<Candidate> candidate = std::nullopt,
@@ -251,31 +104,23 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
         probe.attempt.status = status;
         return probe;
     };
-    auto evaluate = [&](const std::vector<std::int64_t>& allocation, ScheduleStage stage, const Candidate* parent,
-                        double available) -> RouteProbe {
+    // The route's one numerical solve, with up to `retries` fallback attempts.
+    auto evaluate = [&](double available) -> RouteProbe {
         const double start = monotonic();
-        Plan scheduled = schedule(route, allocation, stage);
-        if (!scheduled.ticks) {
-            const std::array<double, 3>& position = route.initial.position;
-            Candidate start;
-            start.positions = {{position[0], position[2]}};
-            return outcome(AttemptStatus::feasible, std::move(start), scheduled);
-        }
+        Plan scheduled = schedule(route);
         try {
-            if (route.vertical_profiles && !route.vertical_profiles->empty()) {
-                const VerticalCheck vertical = validate_vertical_schedule(route, *route.vertical_profiles, scheduled);
-                if (!vertical.feasible) {
-                    RouteProbe blocked = outcome(AttemptStatus::blocked, std::nullopt, scheduled);
-                    blocked.attempt.certificate = AttemptCertificate{CertificateReason::vertical_schedule};
-                    return blocked;
-                }
-                scheduled.vertical = with_reference(vertical);
+            const VerticalCheck vertical = validate_vertical_schedule(route, route.profile.profile, scheduled);
+            if (!vertical.feasible) {
+                RouteProbe blocked = outcome(AttemptStatus::blocked, std::nullopt, scheduled);
+                blocked.attempt.certificate = AttemptCertificate{CertificateReason::vertical_schedule};
+                return blocked;
             }
+            scheduled.vertical = with_reference(vertical);
             const Coefficients coefficients = hooks.compile(
                 coefficient_request(route, scheduled), std::max(0.001, std::min(available, search.candidate_seconds)));
-            Problem problem = numerical_problem(route, scheduled, coefficients, parent);
+            Problem problem = numerical_problem(route, scheduled, coefficients, nullptr);
             if (hooks.work_proposal) hooks.work_proposal(problem);
-            const bool polish = search.optimize_goal && stage == ScheduleStage::jump && allocation.size() == legs;
+            const bool polish = search.optimize_goal;
             const bool early_stop = search.stop_on_feasible ? *search.stop_on_feasible : !polish;
             const std::vector<double> fallback =
                 polish ? objective_seed(problem) : initial_guess(route, scheduled, nullptr);
@@ -295,13 +140,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 std::vector<SupportFailure> failed;
                 for (const auto& [tick, block, kind] : scheduled.support_checks) {
                     const std::array<double, 2>& p = positions.at(tick);
-                    if (!supports(blocks.at(block), p[0], p[1], kind))
-                        failed.push_back({tick, block, kind});
-                }
-                for (const auto& [tick, block] : scheduled.exit_checks) {
-                    const std::array<double, 2>& p = positions.at(tick);
-                    if (supports(blocks.at(block), p[0], p[1], SupportKind::run))
-                        failed.push_back({tick, block, RunOffFailure::still_supported});
+                    if (!supports(blocks.at(block), p[0], p[1])) failed.push_back({tick, block, kind});
                 }
                 if (failures) failures->insert(failures->end(), failed.begin(), failed.end());
                 if (!candidate.feasible || !failed.empty()) return std::nullopt;
@@ -312,16 +151,13 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                 return candidate;
             };
             auto publish = [&](const Candidate& candidate) {
-                if (!search.on_candidate || stage != ScheduleStage::jump || allocation.size() != legs) return;
+                if (!search.on_candidate) return;
                 auto checked = checked_candidate(problem, candidate, nullptr);
                 if (!checked) return;
                 RouteBest found;
-                found.allocation = allocation;
-                found.cost = sum(allocation);
                 found.candidate = std::move(*checked);
                 found.problem_hash = std::optional<std::string>{fingerprint(problem)};
                 found.plan = scheduled;
-                found.ground_run_ticks = sum(allocation) + step_kinds(route);
                 found.route = route;
                 search.on_candidate(std::move(found));
             };
@@ -393,16 +229,51 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
             return failed;
         }
     };
-    const double remaining = std::max(1e-9, search.seconds - (monotonic() - started));
-    SolveResult result = search_allocations(route, evaluate, remaining, search.improve, search.rank_equal_cost, hooks);
-    result.elapsed_seconds = monotonic() - started;
-    const std::int64_t mandatory = step_kinds(route);
-    result.mandatory_ground_ticks = mandatory;
-    if (result.best) {
-        result.best->ground_run_ticks = result.best->cost + mandatory;
-        result.best->route = route;
+    const double deadline = started + search.seconds;
+    std::optional<Termination> stopped;
+    auto interrupted = [&] {
+        if (hooks.is_cancelled())
+            stopped = Termination::cancelled;
+        else if (monotonic() >= deadline)
+            stopped = Termination::deadline;
+        return stopped.has_value();
+    };
+    std::vector<RouteAttempt> attempts, unresolved;
+    std::optional<RouteBest> best;
+    if (!interrupted()) {
+        RouteProbe result = evaluate(std::max(0.001, deadline - monotonic()));
+        const AttemptStatus status = result.attempt.status;
+        attempts.push_back(result.attempt);
+        if (status == AttemptStatus::unknown) unresolved.push_back(result.attempt);
+        if (status == AttemptStatus::error) stopped = Termination::error;
+        if (status == AttemptStatus::cancelled) stopped = Termination::cancelled;
+        if (status == AttemptStatus::feasible) {
+            RouteBest found;
+            found.candidate = std::move(*result.candidate);
+            found.problem_hash = std::optional<std::string>{result.attempt.problem_hash};
+            found.plan = std::move(*result.plan);
+            found.route = route;
+            best = std::move(found);
+        }
+        if (!stopped) interrupted();
     }
-    return result;
+    bool declared = false;
+    for (const RouteBlock& b : route.blocks) declared = declared || b.center_bounds;
+    SolveResult out;
+    out.status = best                                ? NumericalStatus::feasible
+                 : stopped == Termination::cancelled ? NumericalStatus::cancelled
+                 : stopped == Termination::error     ? NumericalStatus::error
+                                                     : NumericalStatus::unknown;
+    out.best = std::move(best);
+    out.unknown_attempts = static_cast<std::int64_t>(unresolved.size());
+    out.unresolved = std::move(unresolved);
+    out.attempts = std::move(attempts);
+    out.termination = stopped.value_or(Termination::search_exhausted);
+    out.elapsed_seconds = monotonic() - started;
+    out.validation_level = declared ? "continuous_horizontal_declared_regions_with_supplied_airtimes"
+                                    : "continuous_horizontal_support_with_supplied_airtimes";
+    out.game_replay = "not_run";
+    return out;
 }
 
 }  // namespace pkc

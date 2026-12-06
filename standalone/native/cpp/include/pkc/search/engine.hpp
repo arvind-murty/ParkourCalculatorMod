@@ -28,7 +28,6 @@ struct EvaluateHooks {
     std::function<std::shared_ptr<const GateAnalysis>(const Route& route, const Plan& plan,
                                                       const VerticalCheck& vertical, const SolveScope& scope)>
         analyze_model;
-    std::function<const FaceTable&(const std::string& face)> reachable_faces;  // the gate's table of `face`
     // The adapter's partial candidate check, scoped to `scope` and bound to the program
     CandidateCheck candidate;
     std::function<void()> check_generation;  // the variants' cancellation, work and deadline check
@@ -46,18 +45,18 @@ struct EvaluateHooks {
 
 struct EvaluateOptions {
     double seconds = 3, candidate_seconds = 1;
-    std::optional<std::string> required_landing;  // the block a leg solve must land on
-    std::optional<Route> final_route;             // the witness's route a frame-end re-solve repairs
+    std::optional<double> required_landing;  // the plane a frame's solve must end grounded on
+    std::optional<Route> final_route;        // the witness's route a frame-end re-solve repairs
     SolvePolicy policy;      // the validated policy (policy_spec)
     std::optional<EventCorridor> adapter_identity;  // the adapter's corridor
     bool node_query = false, climb_families = false;
     OrderedMap<double> timings;  // seconds by phase: the marks taken before the call; this call adds its own
 };
 
-// evaluate_program's result for a preparation's route (with any guide objective applied), profiles and vertical
+// evaluate_program's result for a preparation's route (with any guide objective applied), profile and vertical
 // schedule.
 SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
-                              const std::vector<LegProfile>& profiles, const VerticalCheck& vertical,
+                              const RouteProfile& profile, const VerticalCheck& vertical,
                               const EvaluateHooks& hooks, const EvaluateOptions& options);
 
 // The numerical counters of `diagnostics` as an ordered {counter: count}.

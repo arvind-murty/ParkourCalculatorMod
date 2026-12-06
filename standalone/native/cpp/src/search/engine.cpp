@@ -1,6 +1,5 @@
-// One node solve after the gate's preparation, segment solids and numerical counts.
+// One node solve after the gate's preparation, and numerical counts.
 #include "pkc/search/engine.hpp"
-#include "engine_internal.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -31,24 +30,6 @@ double monotonic() {
 
 }  // namespace
 
-std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
-    const Scene& scene, const Program& program, const VariantProfile& profile, std::int64_t through,
-    const std::function<const FaceTable&(const std::string&)>& reachable_faces) {
-    std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> result;
-    const auto segments = landing_segments(profile, through);
-    if (segments.empty()) return result;
-    const AnchorScene anchors(scene);
-    for (const auto& [begin, end] : segments) {
-        const auto found = anchors.launch(program, begin, end);
-        if (!found) continue;
-        const FaceTable& table = reachable_faces(found->second);
-        if (end - found->first > table.ticks.value()) continue;
-        // landing_segments ascend, so the list stays sorted by begin
-        result.emplace_back(begin, std::vector<std::int64_t>(table.solids.begin(), table.solids.end()));
-    }
-    return result;
-}
-
 WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
     WorkCounts counts;  // a key exists once incremented, even by zero
     auto bump = [&](const std::string& key, std::int64_t by) { counts[key] += by; };
@@ -77,7 +58,7 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
 }
 
 SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
-                              const std::vector<LegProfile>& profiles, const VerticalCheck& vertical,
+                              const RouteProfile& profile, const VerticalCheck& vertical,
                               const EvaluateHooks& hooks, const EvaluateOptions& options) {
     OrderedMap<double> timings = options.timings;
     double marked = monotonic();
@@ -89,10 +70,10 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const SolvePolicy& policy = options.policy;
     const SolveScope scope = solve_scope(scene, program);
     const std::int64_t through = scope.through;
-    std::vector<std::string> owners;
-    for (const Support& b : scene.blocks) owners.push_back(b.source_block.value());
+    std::vector<std::string> owners(scene.collision_scene.value().solids.size());  // each solid's block id
+    for (const Support& b : scene.blocks) owners.at(static_cast<std::size_t>(b.solid_index.value())) = b.id;
 
-    Plan plan = schedule(route, {0});
+    Plan plan = schedule(route);
     if (!vertical.feasible) {
         SolveResult unscheduled;
         unscheduled.status = NumericalStatus::unknown;
@@ -118,14 +99,11 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     std::vector<ContactCheck> checks;
-    const std::vector<std::int64_t>& solid_indices = scope.solid_indices;
-    for (ContactCheck& c : floor_checks(scene, {scene.start_block, scene.goal_block}, profiles, &envelopes)) {
-        const std::int64_t solid = c.block.solid_index.value();
-        if (std::find(solid_indices.begin(), solid_indices.end(), solid) == solid_indices.end() || c.offset >= through)
-            continue;
-        const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(), [&](const WalkOff& w) {
-            return c.offset == w.offset && std::find(w.solids.begin(), w.solids.end(), solid) != w.solids.end();
-        });
+    const std::vector<std::string>& modeled = scope.modeled_faces;
+    for (ContactCheck& c : floor_checks(scene, profile, &envelopes)) {
+        if (std::find(modeled.begin(), modeled.end(), c.face) == modeled.end() || c.offset >= through) continue;
+        const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(),
+                                          [&](const WalkOff& w) { return c.offset == w.offset && w.face == c.face; });
         if (!replaced) checks.push_back(std::move(c));
     }
     const std::string identity =
@@ -144,20 +122,20 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
 
     VariantInputs inputs;
     inputs.route = route;
-    inputs.profile = variant_profile(profiles.at(0).profile);
+    inputs.profile = variant_profile(profile.profile);
     inputs.solids = scene.collision_scene.value().solids;
     inputs.through = through;
-    inputs.solid_indices = scope.solid_indices;
+    inputs.modeled_faces = scope.modeled_faces;
     inputs.envelopes = envelopes;
     inputs.checks = checks;
     inputs.walk_offs = walk_offs;
     inputs.reference = {reference_check.positions};
     inputs.owners = owners;
     inputs.objective = route.guide_objective.value_or(route.objective);
+    inputs.guide_point = route.guide_point;
     inputs.settled = program.settled_through.value_or(0);
-    inputs.segment_solids = segment_solids(scene, program, inputs.profile, through, hooks.reachable_faces);
     inputs.check = hooks.check_generation;
-    // Conflict-driven: obstacles join the generator only once a solve hits them.
+    // The repair tree's root: no hit face; each face a solve hits gets a repair node of its own.
     std::unique_ptr<ConstraintVariants::State> saved_generation;
     if (same_policy && program.repair_state && program.repair_state->constraint_generation)
         saved_generation = std::make_unique<ConstraintVariants::State>(*program.repair_state->constraint_generation);
@@ -169,7 +147,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.seconds = options.seconds;
     repair.candidate_seconds = options.candidate_seconds;
     repair.retries = 0;
-    repair.improve = true;
     repair.rank_equal_cost = policy.rank_equal_cost;
     repair.optimize_goal = true;
     repair.stop_on_feasible = policy.stop_on_feasible;
@@ -188,7 +165,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         // Anchor search always validates a partial corridor: its frames see only their own goal.
         FilterVerdict verdict = hooks.candidate(p, c, v, scope);
         if (verdict.accepted && options.required_landing &&
-            !landing_satisfied(scene, *options.required_landing, full_vertical)) {
+            !landing_satisfied(*options.required_landing, full_vertical)) {
             verdict.accepted = false;
             verdict.reason = std::optional<AnchorFilterReason>{AnchorFilterReason::spatial_goal_not_satisfied};
         }
@@ -197,7 +174,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     // Finalization re-solves a relaxed witness's own branch route with IPOPT.
     ConstraintVariants* initial_variants = options.final_route ? nullptr : &variants;
     SolveResult result =
-        solve_contact_branches(repair_route, profiles, checks, hooks.solve, repair, initial_variants);
+        solve_contact_branches(repair_route, profile, checks, hooks.solve, repair, initial_variants);
     if (hooks.observe_repair)
         hooks.observe_repair(repair_route, initial_variants != nullptr, policy, result.best);
     mark("physicalSearchAndValidation");

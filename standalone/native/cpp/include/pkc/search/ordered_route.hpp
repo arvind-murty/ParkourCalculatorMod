@@ -1,4 +1,4 @@
-// Run-allocation search over one scheduled route, with the services it calls (compiler, numerical solver, work budget)
+// The numerical solve of one scheduled route, with the services it calls (compiler, numerical solver, work budget)
 // as hooks. Routes with passages, wall hits or ladder events throw Unsupported.
 #pragma once
 
@@ -17,6 +17,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/spatial/event_routes.hpp"
 #include "pkc/spatial/passage.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/numerics/model.hpp"
@@ -36,11 +37,11 @@ using NumericalSolve =
 // std::runtime_error.
 struct SolveHooks {
     std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
-    // each support's derived footprint (route_footprints), and its standing footprint
-    std::function<std::vector<Region>(const std::vector<RouteBlock>& blocks, double seconds)> derive_footprints,
-        derive_standing_footprints;
-    // the compiler's scene check of the replayed positions, movement and ground
-    std::function<SceneCheck(const CollisionScene& geometry, const SceneCheckRequest& request, double seconds)>
+    // each support's derived footprint (route_footprints)
+    std::function<std::vector<Region>(const std::vector<RouteBlock>& blocks, double seconds)> derive_footprints;
+    // the compiler's scene check of the replayed positions, movement and ground on the scene's face table
+    std::function<SceneCheck(const SceneGeometry& faces, const CollisionScene& geometry,
+                             const SceneCheckRequest& request, double seconds)>
         check_scene;
     NumericalSolve solve;  // the numerical solve (numerics/solver.hpp)
     std::function<void()> work_check, work_accepted;  // work_accepted counts an accepted witness
@@ -58,6 +59,12 @@ struct VerdictVisits {
     bool valid = true;
 };
 
+// A visit of the goal face a candidate check observed: the tick the program lands on it.
+struct ObservedVisit {
+    std::int64_t tick = 0;
+    std::string face;
+};
+
 // The candidate check's verdict on a solved point (search/anchors/adapter.hpp): whether it is accepted, why not, and
 // what the check observed. Each check fills its own fields; `alternatives` are further branch rows to try.
 // Why the anchor audit or the candidate filter rejects a candidate (the audit's three, then the filter's own).
@@ -70,8 +77,9 @@ enum class AnchorFilterReason {
 };
 
 // The repair loop's own reasons to set a solved point aside: its vertical schedule fails, the candidate filter
-// rejects it without a reason, or its collision added an obstacle or hit an already enumerated one.
-enum class RepairCheckReason { candidate_filter, enumerated_obstacle_hit, obstacle_added, vertical_schedule_mismatch };
+// rejects it without a reason, or its collision hit a face: a new hit point to repair, or a face its branch already
+// enumerates.
+enum class RepairCheckReason { candidate_filter, enumerated_obstacle_hit, repair_hit, vertical_schedule_mismatch };
 // Why the repair loop's audit rejected a point without conflicts.
 using PointRejection = std::variant<RepairCheckReason, AnchorFilterReason>;
 
@@ -84,7 +92,7 @@ struct FilterVerdict {
     std::optional<bool> required_events_satisfied, task_satisfied;
     std::optional<GuideCommitment> guide_classification;
     std::optional<EventValidation> validation;
-    std::optional<std::vector<SupportEpisode>> observed_events;
+    std::optional<std::vector<ObservedVisit>> observed_events;
     std::optional<std::vector<std::vector<ConstraintRow>>> alternatives;
 };
 
@@ -92,21 +100,20 @@ struct FilterVerdict {
 using CandidateCheck = std::function<FilterVerdict(const Plan& plan, const Candidate& candidate,
                                                    const VerticalCheck& vertical, const SolveScope& scope)>;
 
-// A route search's witness: the cheapest allocation's candidate and the plan it solved. The repair loop adds the
-// branch it solved and the checks it passed (repair.cpp enrich_point), the node solve its validation scope.
+// A route search's witness: the route's candidate and the plan it solved. The repair loop adds the branch it solved
+// and the checks it passed (repair.cpp enrich_point), and marks a point of the half the guide point did not favour
+// reserved; the node solve adds its validation scope.
 struct RouteBest {
-    std::vector<std::int64_t> allocation;
-    std::int64_t cost = 0;
     Candidate candidate;
     std::optional<std::string> problem_hash;  // the solved problem's hash
     Plan plan;
-    std::optional<std::int64_t> ground_run_ticks;
     std::optional<Route> route;
     std::optional<SceneCheck> geometry_check;
     std::optional<std::vector<ConstraintRow>> alternative_rows;
+    std::optional<bool> reserved;
     std::optional<std::vector<BranchChoice>> alternative_branch_choices;
     std::optional<std::string> alternative_branch_key;
-    std::optional<std::vector<LegProfile>> profiles;
+    std::optional<RouteProfile> profile;
     std::optional<std::vector<ContactCheck>> contact_checks;
     std::optional<std::vector<Passage>> passages;
     std::optional<std::vector<CeilingEvent>> ceiling_events;
@@ -119,12 +126,10 @@ struct RouteBest {
     std::optional<SolveScope> validation_scope;
 };
 
-enum class RunOffFailure { still_supported };
-
-// A support or exit check a solved candidate failed: the state, the block index and the check's kind.
+// A support check a solved candidate failed: the state, the block index and the check's kind.
 struct SupportFailure {
     std::int64_t state = 0, block = 0;
-    std::variant<SupportKind, RunOffFailure> kind;
+    SupportKind kind = SupportKind::landing;
 };
 
 struct NumericalCallOptions {
@@ -157,24 +162,21 @@ struct NumericalDiagnostic {
 enum class CertificateReason { vertical_schedule };
 
 struct AttemptCertificate {
-    CertificateReason reason = CertificateReason::vertical_schedule;  // why the allocation cannot be solved
+    CertificateReason reason = CertificateReason::vertical_schedule;  // why the route cannot be solved
 };
 
-// One probe of the allocation search: an allocation's stage and its outcome (feasible, unknown, blocked, error or
-// cancelled). A blocked probe carries its certificate.
+// The route's solve: its outcome (feasible, unknown, blocked, error or cancelled). A blocked one carries its
+// certificate.
 struct RouteAttempt {
     AttemptStatus status = AttemptStatus::unknown;
-    std::vector<std::int64_t> allocation;
-    ScheduleStage stage = ScheduleStage::jump;
-    std::int64_t leg = 0;
     std::optional<std::string> problem_hash, error;
     std::optional<std::vector<NumericalDiagnostic>> diagnostics;
     std::optional<AttemptCertificate> certificate;
 };
 
-// A contact the repair loop's audit found the candidate breaking: the block's id, the state and why.
+// A contact the repair loop's audit found the candidate breaking: the face, the state and why.
 struct ContactConflictLog {
-    std::string block;
+    std::string face;
     std::int64_t state = 0;
     ContactCheckReason reason = ContactCheckReason::earlier_floor;
 };
@@ -195,10 +197,13 @@ struct ContactAttempt {
 };
 
 // The repair's avoidance counters by name, whether its generation stopped before exhausting, and how many held
-// family branches it left unsolved.
+// family branches it left unsolved; its repair tree's hit points (expanded into repair nodes or left as reserves),
+// pruned repeated hits, and the reserved points it accepted and chose.
 struct AvoidanceMetrics {
     bool generation_incomplete = false;
     std::int64_t held_unsolved = 0;
+    std::int64_t hit_points = 0, repeated_hits = 0, repair_nodes = 0, reserved_hits = 0, reserved_accepted = 0,
+                 reserved_chosen = 0;
     OrderedMap<std::int64_t> counts;
 };
 
@@ -256,19 +261,13 @@ struct NodeFeasibility {
 struct SolveResult {
     NumericalStatus status = NumericalStatus::unknown;
     std::optional<RouteBest> best;
-    std::optional<std::int64_t> lower_bound;
-    std::optional<bool> minimum_proven;
-    std::optional<std::vector<RouteAttempt>> unresolved;  // the unknown attempts cheaper than the best
+    std::optional<std::vector<RouteAttempt>> unresolved;  // the unknown attempts
     std::optional<std::int64_t> unknown_attempts;
     std::optional<std::vector<RouteAttempt>> attempts;
-    std::optional<std::int64_t> backtracks;
-    std::optional<std::vector<RouteAttempt>> unresolved_equal_cost;
     Termination termination = Termination::search_exhausted;
     std::optional<std::string> message;  // the budget that ended a repair, when it named itself (Timeout::message)
     std::optional<double> elapsed_seconds;
-    std::optional<std::string> search_policy;
     std::optional<std::string> validation_level, game_replay;
-    std::optional<std::int64_t> mandatory_ground_ticks;
     std::optional<std::vector<ContactAttempt>> contact_attempts;
     std::optional<std::string> error;
     std::shared_ptr<const RepairState> repair_state;  // the repair loop's state when it returned; may be null
@@ -294,13 +293,13 @@ SolveResult solve_result_from_value(const Value& value);
 struct RouteSearch {
     double seconds = 60, candidate_seconds = 2;
     std::int64_t retries = 1;
-    bool improve = false, rank_equal_cost = false, optimize_goal = false;
+    bool optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     NumericalSolve numerical;                             // empty: hooks.solve
     std::function<void(const RouteBest& best)> on_candidate;  // may be empty
 };
 
-// The best run-tick allocation of a prepared route: each allocation's schedule solved within the search budget.
+// The route's one numerical solve within the search budget, its candidate checked on the route's supports.
 SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& search);
 
 // A best candidate's rank: [ticks, objective], a maximized objective negated so that smaller ranks first.

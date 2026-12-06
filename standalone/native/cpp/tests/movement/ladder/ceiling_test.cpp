@@ -45,6 +45,7 @@
 #include "support/movement.hpp"
 #include "support/compiler.hpp"
 #include "support/ladder.hpp"
+#include "support/spatial.hpp"
 #include "tools/executable.hpp"
 #include "support/values.hpp"
 #include "codec.hpp"
@@ -69,12 +70,17 @@ using test::file_sha256;
 using test::replaced;
 using test::flags;
 
-// The ceiling options of `solids` among `members`, and a ceiling contact of an option at a tick.
-std::vector<FaceOption> ceiling_options(const Array& solids, const std::vector<std::int64_t>& members) {
+// The ceiling options of `solids` among `members`, and a ceiling contact of an option of `solids` at a tick, carrying
+// its members' boxes as ladder geometry's contacts do.
+std::vector<Face> ceiling_options(const Array& solids, const std::vector<std::int64_t>& members) {
     return test::solid_contact_options(solids, 1, -1, kSolverMargin, members);
 }
-Value ceiling_contact(const FaceOption& option, std::int64_t tick) {
-    return codec::encode(contact_event(option, Axis::y, 1, tick, ContactRole::ceiling));
+Value ceiling_contact(const Array& solids, const Face& option, std::int64_t tick) {
+    ContactEvent event = contact_event(option, Axis::y, 1, tick, ContactRole::ceiling);
+    std::vector<Box> boxes;
+    for (const std::int64_t m : option.members) boxes.push_back(test::box_of(solids.at(static_cast<std::size_t>(m))));
+    event.boxes = std::move(boxes);
+    return codec::encode(event);
 }
 
 // trace_ladder_schedule's arguments, with their defaults.
@@ -135,7 +141,6 @@ Value current_events(const Value& node) {
         put(o, "boxes", array({box}));
         if (!get(o, "case")) {
             const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
-            put(o, "surface", kNull);
             put(o, "regions", array({test::face_region(items(box), axis, kSolverMargin)}));
         }
     }
@@ -180,10 +185,10 @@ ClimbingCase climbing_case(bool beginning = false, bool ending = false) {
         if (!wall && is(key(w, "axis"), "X") && json_equal(key(w, "direction"), integer_value(1))) wall = w;
     if (!wall) throw std::runtime_error("no +X climb wall");
     const std::vector<bool> hits{!beginning, true, !ending, false};
-    const FaceOption option = ceiling_options(items(solids), {2}).at(0);
+    const Face option = ceiling_options(items(solids), {2}).at(0);
     Array finite;
     for (const std::int64_t t : beginning ? std::vector<std::int64_t>{0} : std::vector<std::int64_t>{0, 1})
-        finite.push_back(ceiling_contact(option, t));
+        finite.push_back(ceiling_contact(items(solids), option, t));
     Array contacts;
     for (const Value& e : finite)
         contacts.push_back(object({{"state", integer_value(as_int(key(e, "offset")) + 1)}, {"plane", key(e, "plane")},
@@ -270,7 +275,8 @@ TEST(LadderCeilingTests, OwnershipIsIdempotentFiniteAndDoesNotRewriteControlsOrP
 }
 
 TEST(LadderCeilingTests, OnlyClimbingSuccessorsAreAcceptedAndStopsStayInsideClimbing) {
-    const Value contact = ceiling_contact(test::ceiling_options(items(json("[[-1, 4, -1, 1, 5, 1]]"))).at(0), 0);
+    const Array roof = items(json("[[-1, 4, -1, 1, 5, 1]]"));
+    const Value contact = ceiling_contact(roof, test::ceiling_options(roof).at(0), 0);
     const Value first = json(R"({"type": "ladder_climb", "start": 0, "end": 1, "hitInputs": [], "stopInputs": [0]})");
     const std::vector<std::optional<std::string>> kinds{"normal", "stepping", "ceiling", "ladder_fall", std::nullopt};
     for (const auto& kind : kinds) {
@@ -343,10 +349,10 @@ TEST(LadderCeilingTests, RepeatedPredictionIncludesPrefixesAndRejectsLastClimbIn
         return array(out);
     };
     const Array sequences =
-        test::predict_ceiling_sequences(schedule, test::ceiling_options({box}).at(0), 0, std::nullopt);
+        test::predict_ceiling_sequences({box}, schedule, test::ceiling_options({box}).at(0), 0, std::nullopt);
     EXPECT_TRUE(json_eq(json("[[0, 1, 2], [0], [0, 1]]"), offsets(sequences)));
     EXPECT_TRUE(json_eq(json("[[1, 2], [1]]"),
-                      offsets(test::predict_ceiling_sequences(schedule, test::ceiling_options({box}).at(0), 1, 3))));
+                      offsets(test::predict_ceiling_sequences({box}, schedule, test::ceiling_options({box}).at(0), 1, 3))));
     bool before_last = true;
     for (const Value& s : sequences)
         for (const Value& c : items(s)) before_last = before_last && !json_equal(key(c, "offset"), integer_value(3));
@@ -411,7 +417,7 @@ TEST(LadderCeilingTests, RegenerationOwnsTheChangedExitAndRejectsDirectFallSucce
                                 2 < as_int(key(u, "end")));
     EXPECT_TRUE(climbing);
     Array events = items(key(schedule, "contactEvents"));
-    events.push_back(ceiling_contact(test::ceiling_options({box}).at(0), 2));
+    events.push_back(ceiling_contact({box}, test::ceiling_options({box}).at(0), 2));
     const Value changed = object(with(fields(schedule), "contactEvents", array(events)));
     EXPECT_THROW(test::own_schedule_ceilings(changed, kNull), std::invalid_argument);
 }
@@ -421,11 +427,12 @@ TEST(LadderCeilingTests, ComposedEntryCeilingTransfersOwnershipWithoutDuplicateC
     const Value initial = object({{"position", integer_value(1)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)},
                                   {"previousHorizontalCollision", boolean(false)}});
     const Value box = json("[1, 0, 0, 2, 3, 1]");
-    const Value wall = object({{"leg", integer_value(0)}, {"offset", integer_value(0)}, {"axis", text("X")},
+    const Value wall = object({{"offset", integer_value(0)}, {"axis", text("X")},
                                {"direction", integer_value(1)}, {"plane", real(.7)}, {"boxes", array({box})},
-                               {"surface", kNull}, {"regions", array({test::face_region(items(box), 0, 1e-6)})},
+                               {"regions", array({test::face_region(items(box), 0, 1e-6)})},
                                {"role", text("contact")}});
-    const Value ceiling = ceiling_contact(test::ceiling_options(items(json("[[-1, 3, -1, 2, 4, 2]]"))).at(0), 0);
+    const Array roof = items(json("[[-1, 3, -1, 2, 4, 2]]"));
+    const Value ceiling = ceiling_contact(roof, test::ceiling_options(roof).at(0), 0);
     ChoiceParts parts;
     parts.finite = contact_events_from_value(array({wall, ceiling}));
     VerticalContact contact;

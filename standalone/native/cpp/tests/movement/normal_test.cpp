@@ -156,7 +156,6 @@ TEST(GenericCompositionTests, UnboundedRepeatedEventTypesShareTheSameAppendContr
         event.movement_case = MovementCase::normal_step;
         event.input = 0;
         event.plane = y + .5;
-        event.boxes = {{0., y, 0., 1., y + .5, 1.}};
         event.anchors = {{"hit", 1}};
         const auto choice = named_choice(context, MovementType::stepping, context.state, event, false, {}, {},
                                          std::to_string(index), {});
@@ -187,7 +186,6 @@ TEST(GenericCompositionTests, GrindCanEndInAirThenChooseAnotherMovementType) {
     grind.input = 0;
     grind.plane = 1.;
     grind.clearance = .1;
-    grind.boxes = {{1., 2.9, 0., 2., 4., 1.}};
     grind.anchors = {{"jump", 1}};
     auto choice = named_choice(context, MovementType::ceiling, context.state, grind, true, {}, {}, std::nullopt, {});
     ASSERT_TRUE(choice.has_value());
@@ -281,7 +279,7 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
 TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAndRefinesOwnership) {
     const Program empty = empty_program(scalar_value(initial()));
     ChoiceParts parts;
-    parts.finite = contact_events_from_value(json(R"([{"leg": 0, "offset": 0, "axis": "X", "direction": 1, "plane": 0.7,
+    parts.finite = contact_events_from_value(json(R"([{"offset": 0, "axis": "X", "direction": 1, "plane": 0.7,
                                                        "box": [1, 0, 0, 2, 3, 1], "role": "contact"}])"));
     const auto choice = event_choice(GenerationContext{}, MovementType::normal, initial(), 1, true, parts);
     ASSERT_TRUE(choice.has_value());
@@ -372,10 +370,10 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     hooks.node_search = [scene, settings, &gate, &anchors, generation_scene, choices](std::string&) {
         NodeSearch search;
         NodeFrame& f = search.frame;
+        f.goal_face = gate.geometry().goal_face(scene).name;
         f.scene = scene;
-        f.goal_block = scene.goal_block;
-        f.goal_blocks = {f.goal_block};
-        f.task_block = f.goal_block;
+        f.scene.goal_face = f.goal_face;
+        f.task_face = f.goal_face;
         f.transfers = {};
         f.guide_plan.anchors = {"start", "goal"};
         f.max_inputs = settings.domain.max_inputs;
@@ -490,18 +488,16 @@ Program select(const Program& program, const Scene& scene, MovementType kind,
 // GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with the scene's floor
 // checks.
 Value numerical_solve(const Scene& scene, const Program& program) {
-    const Route route = compile_program(scene, program, true);
-    const std::vector<LegProfile>& profiles = *route.vertical_profiles;
+    const Route route = compile_program(scene, scene_geometry(scene), program, true);
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 2;
     options.retries = 1;
     options.geometry = scene.collision_scene;
-    const std::vector<ContactCheck> checks = floor_checks(scene, {scene.start_block, scene.goal_block},
-                                      profiles, nullptr);
-    const Value result = to_value(
-        solve_contact_branches(route, profiles, checks, route_compiler(), options,
-                               nullptr));
+    options.solid_blocks = test::solid_blocks(scene);
+    const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
+    const Value result =
+        to_value(solve_contact_branches(route, route.profile, checks, route_compiler(), options, nullptr));
     if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);
         throw std::runtime_error("status is not feasible");
@@ -577,10 +573,8 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
     const Scene scene = prepare_scene(test::fixture("movement/generic-repeat-ceiling.json"));
     Program program = default_program(scene);
     program = select(program, scene, MovementType::ceiling, [](const Value& c) {
-        for (const Value& e : items(case_events(c))) {
-            const Value boxes = key(e, "boxes");
-            if (json_equal(key(e, "case"), text("grind")) && json_equal(items(items(boxes).at(0)).at(0), real(.85))) return true;
-        }
+        for (const Value& e : items(case_events(c)))
+            if (json_equal(key(e, "case"), text("grind")) && json_equal(key(e, "face"), text("ceiling under"))) return true;
         return false;
     });
     program = select(program, scene, MovementType::stepping, [](const Value& c) {
@@ -594,10 +588,8 @@ TEST(GenericNumericalTests, RepeatedCeilingTypeWithBlipAndGroundMovementBetween)
                    json_equal(get_or_null(fields(c), "terminalSupport"), text("raised"));
         });
     program = select(program, scene, MovementType::ceiling, [](const Value& c) {
-        for (const Value& e : items(key(key(c, "profile"), "contactEvents"))) {
-            const Value boxes = key(e, "boxes");
-            if (json_equal(items(items(boxes).at(0)).at(1), real(2.85))) return true;
-        }
+        for (const Value& e : items(key(key(c, "profile"), "contactEvents")))
+            if (json_equal(key(e, "face"), text("second_ceiling under"))) return true;
         return false;
     });
     program = select(program, scene, MovementType::normal, [&](const Value& c) {

@@ -76,13 +76,11 @@ std::vector<ContactEvent> climb_contacts(const std::vector<bool>& hit, const Tra
         });
         if (part == wall.parts.end()) fail("Climb hit has no finite face");
         ContactEvent contact;
-        contact.leg = 0;
         contact.offset = static_cast<std::int64_t>(t);
         contact.axis = wall.axis;
         contact.plane = wall.plane;
         contact.direction = wall.direction;
         contact.boxes = std::vector<Box>{part->box};
-        contact.surface.reset();
         contact.regions = std::vector<Region>{expanded_face(part->box, axis_index(wall.axis), kSolverMargin)};
         contact.role = ContactRole::climb;
         contacts.push_back(std::move(contact));

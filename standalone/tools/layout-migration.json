@@ -5916,7 +5916,8 @@
       "old": "autonomy/fixtures/backtrack.json",
       "new": "tests/fixtures/movement/backtrack.json",
       "originalSha256": "d3fdab3e2dc1e32c42b9affa9edd58984e6d50bcb3a4049bd97db7d1269b4da2",
-      "immutable": true
+      "immutable": false,
+      "retired": "2026-12-05"
     },
     {
       "old": "autonomy/fixtures/blocks-flat-two-jumps.json",
@@ -6066,7 +6067,7 @@
       "old": "autonomy/fixtures/ladder-thin-top.json",
       "new": "tests/fixtures/movement/ladder-thin-top.json",
       "originalSha256": "2e149bd5484acfe5f1b66c9e0d70208ff6828e2f38ff0ff3b986429575b60eac",
-      "immutable": true
+      "immutable": false
     },
     {
       "old": "autonomy/fixtures/ladder-top.json",
@@ -6127,7 +6128,8 @@
       "old": "autonomy/fixtures/one-required-run-tick.json",
       "new": "tests/fixtures/movement/one-required-run-tick.json",
       "originalSha256": "512d4627d4d46d2cf6e9b3087704fe7ceab8e05d8638829bb5b2e1e803b1572b",
-      "immutable": true
+      "immutable": false,
+      "retired": "2026-12-05"
     },
     {
       "old": "autonomy/fixtures/stepping/blip-wall.json",
@@ -6193,13 +6195,15 @@
       "old": "autonomy/fixtures/turning-two-jumps.json",
       "new": "tests/fixtures/movement/turning-two-jumps.json",
       "originalSha256": "0d9cdbbf9032d479023631ffa2c94e470376c7e5ef60d68ea9250a74faf66ea4",
-      "immutable": true
+      "immutable": false,
+      "retired": "2026-12-05"
     },
     {
       "old": "autonomy/fixtures/two-jumps.json",
       "new": "tests/fixtures/movement/two-jumps.json",
       "originalSha256": "57a92f9afe724cabd495d05f7566b67a1f7bcec29f277b15990447243f75bfd2",
-      "immutable": true
+      "immutable": false,
+      "retired": "2026-12-05"
     },
     {
       "old": "autonomy/fixtures/two-ladders.json",

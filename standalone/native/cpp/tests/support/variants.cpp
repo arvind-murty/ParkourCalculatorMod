@@ -59,11 +59,34 @@ std::unique_ptr<ConstraintVariants> option_source(int n, const Value& state, std
     const Value y = reals(std::vector<double>(n + 1, 1.));
     VariantInputs inputs;
     inputs.solids = codec::from_value<std::vector<Box>>(json("[[0.0, 0.0, -0.2, 1.0, 3.0, 0.2]]"), "solids");
+    inputs.owners = {"w0"};
     inputs.envelopes = envelopes(model, y);
     inputs.through = n;
-    inputs.solid_indices = {0};
     inputs.check = std::move(check);
-    return std::make_unique<ConstraintVariants>(std::move(inputs), std::nullopt, variant_state_from_value(state));
+    inputs.refine = true;  // the screens these sources' expectations were derived with
+    // The player starts at x = -1 and runs into the wall's X- face.
+    return std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{{0, "w0 X-"}},
+                                                variant_state_from_value(state));
+}
+
+std::unique_ptr<ConstraintVariants> walls(int count, Obstacles obstacles, const Value& state, int ticks) {
+    const std::unique_ptr<ConstraintVariants> base = option_source(ticks);
+    VariantInputs inputs = base->inputs();
+    inputs.refine = false;  // a node solve's generator
+    inputs.solids.clear();
+    inputs.owners.clear();
+    for (int k = 0; k < count; ++k) {
+        inputs.solids.push_back({2. * k, 0., -.2, 2. * k + 1, 3., .2});
+        inputs.owners.push_back("w" + std::to_string(k));
+    }
+    inputs.through = ticks;
+    return std::make_unique<ConstraintVariants>(std::move(inputs), std::move(obstacles), variant_state_from_value(state));
+}
+
+std::unique_ptr<ConstraintVariants> front_faces(int count, int ticks, const Value& state) {
+    Obstacles hit;
+    for (int k = 0; k < count; ++k) hit.push_back({0, "w" + std::to_string(k) + " X-"});
+    return walls(count, std::move(hit), state, ticks);
 }
 
 }  // namespace pkc::test

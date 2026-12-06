@@ -29,14 +29,13 @@
 
 namespace pkc {
 
-enum class FaceTableKind { blocks, ceiling, landing, stepping };
-enum class CandidateSolids { ceiling_solids, solids };
+enum class FaceTableKind { ceiling, landing, reach, stepping };
 
+// The faces a jump from a launch face can meet, by kind (reach, landing, stepping, ceiling): docs/design/
+// OBSTACLE_RELEVANCE.md.
 struct FaceTable {
-    std::set<std::string> blocks, landing, stepping, ceiling;
-    std::set<std::int64_t> solids, ceiling_solids;
-    std::optional<std::int64_t> ticks;
-    const std::set<std::string>& of(FaceTableKind kind) const;  // table[kind] for a block-name kind
+    std::set<std::string> reach, landing, stepping, ceiling;
+    const std::set<std::string>& of(FaceTableKind kind) const;
 };
 
 struct GatePrepared {  // a preparation and the keys the gate derived from it
@@ -81,10 +80,10 @@ public:
 
     const Scene& scene() const { return scene_; }
     const SceneGeometry& geometry() const { return geometry_; }
-    const std::vector<FaceOption>& top_faces() const { return top_faces_; }
-    const SolidOwners& owners() const { return owners_; }
+    const std::vector<Face>& top_faces() const { return geometry_.contact_faces(1, 1); }
 
-    const FaceTable& reachable_faces(const std::optional<std::string>& name);  // nullopt: a face of no owners
+    // The table of a launch top face; nullopt (no launch) gives an empty table.
+    const FaceTable& reachable_faces(const std::optional<std::string>& name);
     // The preparation and analysis for the default scene; nullptr when the vertical schedule is infeasible.
     std::shared_ptr<const GatePrepared> prepared(const std::shared_ptr<const Program>& program,
                                                  bool require_complete = false);
@@ -113,8 +112,8 @@ public:
     std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
                                          const Objective& objective, const std::vector<ConstraintRow>& rows);
 
-    // Whether a no-jump run-off can leave its launch support.
-    bool walk_off(const GenerationContext& context, const std::vector<Box>& landing_boxes, const GateLabel& label);
+    // Whether a no-jump run-off can leave its launch face toward a landing (its regions, player space).
+    bool walk_off(const GenerationContext& context, const std::vector<Region>& landing_regions, const GateLabel& label);
 
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.
@@ -145,8 +144,6 @@ private:
     Scene scene_;
     std::string scene_digest_;  // the scene's digest without movementSearch, for preparation keys
     SceneGeometry geometry_;
-    std::vector<FaceOption> top_faces_;
-    SolidOwners owners_;
     GateMetrics metrics_;
     std::map<std::optional<std::string>, FaceTable> face_tables_;
     std::map<double, Trace> jump_traces_;
@@ -160,13 +157,13 @@ private:
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the
 // context's scene.
-std::vector<FaceOption> candidate_faces(const GenerationContext& context, FaceTableKind kind);
-bool candidate_option(const GenerationContext& context, const FaceOption& option,
-                      CandidateSolids kind = CandidateSolids::solids);
+std::vector<Face> candidate_faces(const GenerationContext& context, FaceTableKind kind);
+bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind);
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                       std::int64_t tick, const GateLabel& label, bool jumping,
                                       const std::vector<MovementPhase>& phases);
-bool interaction_allowed(const GenerationContext& context, const Box& box, std::int64_t tick, const GateLabel& label,
+// Whether the player can reach a top or underside face (any cover rectangle) at `tick`, in any move phase.
+bool interaction_allowed(const GenerationContext& context, const Face& face, std::int64_t tick, const GateLabel& label,
                          bool jumping);
 // Whether reaching the reachable part of this player-centre region
 // needs more than the margin of travel in a move the decision's guide leg disallows (O10).
@@ -174,6 +171,7 @@ bool behind_decision(const GenerationContext& context, const Region& region, std
                      const GateLabel& label);
 bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t sign, const Region& region,
                     const GateLabel& label);
-bool walk_off_allowed(const GenerationContext& context, const std::vector<Box>& landing_boxes, const GateLabel& label);
+bool walk_off_allowed(const GenerationContext& context, const std::vector<Region>& landing_regions,
+                      const GateLabel& label);
 
 }  // namespace pkc

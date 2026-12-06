@@ -68,7 +68,7 @@ std::pair<std::vector<ContactEvent>, std::vector<MovementUnit>> own_ceiling_cont
         effect.anchors = Anchors{{"hit", tick + 1}, {"nextClimb", tick + 1}};
         effect.plane = required(contact.plane, "plane");
         effect.boxes = required(contact.boxes, "boxes");
-        effect.surface = contact.surface;
+        effect.surface = contact.face;
         effect.regions = required(contact.regions, "regions");
         if (region) effect.region = std::optional<std::string>{region};
         if (!unit.effects) unit.effects.emplace();
@@ -90,14 +90,14 @@ LadderSchedule own_schedule_ceilings(LadderSchedule schedule, const std::optiona
     return schedule;
 }
 
-std::vector<std::vector<ContactEvent>> predict_ceiling_sequences(std::int64_t ticks, const Trace& trace,
-                                                                  const std::vector<bool>& ladder,
+std::vector<std::vector<ContactEvent>> predict_ceiling_sequences(const std::vector<Box>& solids, std::int64_t ticks,
+                                                                  const Trace& trace, const std::vector<bool>& ladder,
                                                                   const std::vector<MovementUnit>& phases,
-                                                                  const FaceOption& option, std::int64_t start,
+                                                                  const Face& option, std::int64_t start,
                                                                   std::optional<std::int64_t> end) {
     const std::int64_t last = end.value_or(ticks);
     std::vector<ContactEvent> selected;
-    for (const ContactEvent& contact : ceiling_sequence(ticks, trace, ladder, option, start)) {
+    for (const ContactEvent& contact : ceiling_sequence(solids, ticks, trace, ladder, option, start)) {
         const std::int64_t tick = contact.offset;
         if (tick >= last) continue;
         const std::optional<std::size_t> owner = unit_at(phases, tick), following = unit_at(phases, tick + 1);

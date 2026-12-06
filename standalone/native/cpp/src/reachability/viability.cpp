@@ -12,7 +12,7 @@
 
 namespace pkc {
 
-Viability prefix_viability(const Scene& scene, const Program& program,
+Viability prefix_viability(const SceneGeometry& geometry, const Scene& scene, const Program& program,
                            const std::vector<std::string>& required_contacts,
                            std::int64_t terminal_tick, const std::optional<std::vector<MovementType>>& enabled_types) {
     const auto live = [](ViabilityReason reason) {
@@ -58,16 +58,18 @@ Viability prefix_viability(const Scene& scene, const Program& program,
     double highest = trace.position.front();
     for (const auto& y : trace.position) highest = std::max(highest, y);
     std::vector<FloorExclusion> excluded;
-    for (const Support& block : scene.blocks) {
-        const Region& b = block.bounds;
-        const Box top_face{b[0], block.top, b[2], b[1], block.top, b[3]};
-        FloorExclusion floor{block.id, block.top, remaining, highest, {}};
+    for (const Face& face : geometry.faces(1, 1)) {
+        FloorExclusion floor{face.name, face.plane, remaining, highest, {}};
         for (std::int64_t t = 0; t < remaining; ++t) {
-            ReachVerdict checked =
-                interaction_reachability(envelopes, Interaction{{}, {{t, MovementPhase::y, top_face, false}}, {}});
+            Interaction reached;  // one alternative per cover rectangle at the plane
+            for (const Rect& r : face.cover)
+                reached.alternatives.push_back(
+                    Interaction{{}, {{t, MovementPhase::y, Box{r[0], face.plane, r[1], r[2], face.plane, r[3]}, false}},
+                                {}});
+            ReachVerdict checked = interaction_reachability(envelopes, reached);
             if (!checked.ruled_out) {
                 Viability out = live(ViabilityReason::possible_first_floor_contact);
-                out.block = block.id;
+                out.face = face.name;
                 out.input = t;
                 return out;
             }

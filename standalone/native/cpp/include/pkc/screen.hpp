@@ -18,8 +18,8 @@ namespace pkc {
 
 inline constexpr std::int64_t kProofPolicy = 5;  // the version stamped on gate proofs
 
-// The analysis model of a preparation with its coefficients; an open terminal drops the goal's landing rows.
-Model analysis_model(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal);
+// The analysis model of a preparation with its coefficients.
+Model analysis_model(const Preparation& prepared, const Coefficients& coefficients);
 // A program's or a route's analysis: `key` is the analysis key the gate derived from the preparation key, or the
 // model's context key.
 struct GateAnalysis {
@@ -31,7 +31,7 @@ struct GateAnalysis {
     std::vector<double> y;
 };
 
-GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& coefficients, bool open_terminal,
+GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& coefficients,
                               std::optional<std::int64_t> parent_ticks, std::string key);
 
 // A window of an interaction query: a tick and its Y, X or Z phase.
@@ -42,9 +42,13 @@ struct InteractionWindow {
 enum class InteractionRole { required_contact, unwanted_contact, approach_prerequisite };
 enum class InteractionStatus { unknown, absent, not_ruled_out };
 
-// Whether the context's motion can touch `box` in the windows, asked in a role.
+// Whether the context's motion can touch a collision `box`, or a cover `rectangle` of a `face` of the table (its
+// player-space contact `region`), in the windows, asked in a role.
 struct InteractionQuery {
-    Box box{};
+    std::optional<Box> box;
+    std::optional<std::string> face;
+    std::optional<Rect> rectangle;
+    std::optional<Box> region;
     InteractionRole role = InteractionRole::required_contact;
     std::optional<bool> interior;  // default: true for an unwanted contact only
     std::optional<std::int64_t> owner;  // the solid's index
@@ -71,20 +75,22 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
                                    const std::string& context);
 
 // Why a program cannot go on: a contact it requires is unreachable (required_interaction_unreachable at an input, with
-// the boxes and the reach verdict or interaction proof), its run-off cannot leave the launch support
-// (launch_support_not_left at an input, with the solids), its vertical schedule fails (vertical_schedule), its choice
-// does not compose (composition_rejected), or the disk relaxation is infeasible (disk_control_relaxation_infeasible,
-// with the relaxation and the solve status).
+// its face, or its boxes for ladder geometry, and the reach verdict or interaction proof), its run-off cannot leave the
+// launch face (launch_support_not_left at an input, with the face), its vertical schedule fails (vertical_schedule),
+// its choice does not compose (composition_rejected), or the disk relaxation is infeasible
+// (disk_control_relaxation_infeasible, with the relaxation and the solve status).
 struct ProgramProof {
     ProofReason reason = ProofReason::required_interaction_unreachable;
     std::optional<std::int64_t> input;
+    std::optional<std::string> face;
     std::optional<std::vector<Box>> boxes;
     std::optional<std::variant<ReachVerdict, InteractionProof>> proof;
-    std::optional<std::vector<std::int64_t>> solids;
     std::optional<std::string> relaxation, status;
 };
 
-// The rejection proof of the contacts the analysed program still requires, if any.
-std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program);
+// The rejection proof of the contacts the analysed program still requires, if any. Each event's face is checked by its
+// cover rectangles' contact regions; an event without a face of the table (ladder geometry) by its boxes.
+std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program,
+                                           const SceneGeometry& geometry);
 
 }  // namespace pkc

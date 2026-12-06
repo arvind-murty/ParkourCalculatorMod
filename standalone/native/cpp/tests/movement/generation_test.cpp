@@ -73,8 +73,8 @@ struct Ceiling {
         for (std::size_t i = 0; i < items(solids).size(); ++i) {
             const Box box = test::box_of(items(solids)[i]);
             collision.solids.push_back(box);
-            scene.blocks.push_back({"c" + std::to_string(i), std::nullopt, static_cast<std::int64_t>(i),
-                                    {box[0], box[3], box[2], box[5]}, box[4]});
+            scene.blocks.push_back(
+                {"c" + std::to_string(i), static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
         }
         scene.ceiling_hits = true;
         return scene;
@@ -168,17 +168,16 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     const auto bonk = std::find_if(ceiling.begin(), ceiling.end(), has_ceiling_event);
     ASSERT_NE(ceiling.end(), bonk);
     EXPECT_EQ(3, bonk->profile.duration);
-    Route route = compile_program(scene, *bonk, true);
+    const Route route = compile_program(scene, scene_geometry(scene), *bonk, true);
     const SolveHooks compiler = route_compiler();
     RepairOptions options;
     options.seconds = 15;
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = scene.collision_scene;
-    const std::vector<LegProfile>& profiles = *route.vertical_profiles;
-    const std::vector<ContactCheck> checks = floor_checks(scene, {"start", "goal"}, profiles, nullptr);
-    const Value result = to_value(
-        solve_contact_branches(route, profiles, checks, compiler, options, nullptr));
+    options.solid_blocks = test::solid_blocks(scene);
+    const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
+    const Value result = to_value(solve_contact_branches(route, route.profile, checks, compiler, options, nullptr));
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");
@@ -189,9 +188,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     for (const Value& c : items(key(key(candidate, "movement"), "horizontalCollision"))) collided = collided || is_truthy(c);
     EXPECT_TRUE(sprinting);
     EXPECT_FALSE(collided);
-    route.max_total_run_ticks = 2;
-    route.run_bounds = {{{0, 2}}};
-    const Value plan = to_value(schedule(route, {2}));
+    const Value plan = to_value(schedule(route));
     std::optional<std::int64_t> first_up;
     for (const Value& c : items(key(plan, "sceneContacts")))
         if (as_int(key(c, "axis")) == 1 && num(key(c, "direction")) > 0) {
@@ -199,8 +196,8 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
             first_up = first_up ? std::min(*first_up, state) : state;
         }
     ASSERT_TRUE(first_up.has_value());
-    EXPECT_EQ(3, *first_up);
-    EXPECT_TRUE(validate_vertical_schedule(route, profiles, plan_from_value(plan)).feasible);
+    EXPECT_EQ(1, *first_up);
+    EXPECT_TRUE(validate_vertical_schedule(route, route.profile.profile, plan_from_value(plan)).feasible);
     const Value missing = object(with(fields(key(best, "plan")), "sceneContacts", array({})));
     const Object vertical{{"vertical", key(best, "vertical")},
                           {"y", key(candidate, "y")},
@@ -273,10 +270,8 @@ TEST(OpenCeilingTests, TouchingCoplanarCeilingsAreOneChoiceWithBothMembers) {
     const Value profile = to_value(found[0].profile);
     const Array& events = items(key(profile, "contactEvents"));
     ASSERT_EQ(1u, events.size());
-    EXPECT_TRUE(json_eq(array({boxes, integer_value(1)}),
-                      array({key(events[0], "boxes"),
-                             integer_value(static_cast<std::int64_t>(items(key(events[0], "regions")).size()))})));
-    EXPECT_TRUE(json_eq(text("c0+c1"), key(events[0], "blockId")));
+    EXPECT_EQ(1u, items(key(events[0], "regions")).size());
+    EXPECT_TRUE(json_eq(text("c0+c1 under"), key(events[0], "face")));
 }
 
 TEST(OpenCeilingTests, LShapedCeilingIsARegionItemOnlyInsideTheWalk) {
@@ -287,19 +282,17 @@ TEST(OpenCeilingTests, LShapedCeilingIsARegionItemOnlyInsideTheWalk) {
     const Array& events = items(key(walk, "contactEvents"));
     ASSERT_EQ(1u, events.size());
     const Value& event = events[0];
-    EXPECT_TRUE(json_eq(array({array({ceiling}), integer_value(2)}),
-                      array({key(event, "boxes"),
-                             integer_value(static_cast<std::int64_t>(items(key(event, "regions")).size()))})));
+    EXPECT_TRUE(json_eq(array({text("c0 under"), integer_value(2)}),
+                      array({key(event, "face"), integer_value(static_cast<std::int64_t>(items(key(event, "regions")).size()))})));
     const Array& entries = items(key(walk, "regionChoices"));
     ASSERT_EQ(1u, entries.size());
     const Value& entry = entries[0];
-    EXPECT_TRUE(json_eq(array({key(event, "offset"), text("c0"), key(event, "surface")}),
-                      array({key(entry, "offset"), key(entry, "owner"), key(entry, "surface")})));
+    EXPECT_TRUE(json_eq(array({key(event, "offset"), text("c0 under")}), array({key(entry, "offset"), key(entry, "face")})));
     EXPECT_EQ(2u, items(key(entry, "options")).size());
     bool all = true;
     for (const Value& rows : items(key(entry, "options")))
         for (const Value& r : items(rows))
-            all = all && json_equal(key(r, "offset"), key(event, "offset")) && json_equal(key(r, "leg"), integer_value(0));
+            all = all && json_equal(key(r, "t1"), key(event, "offset"));
     EXPECT_TRUE(all);
     const std::vector<MovementChoice> legacies = choices(array({ceiling, pillar}));
     ASSERT_EQ(1u, legacies.size());

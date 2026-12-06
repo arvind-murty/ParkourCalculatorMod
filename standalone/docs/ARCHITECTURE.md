@@ -13,29 +13,28 @@ repeated jumps on the current face are generated.
 
 ## The three layers
 
-1. **Geometry and route domain.** `spatial/surfaces` builds one `SceneGeometry` per scene: merged faces, free
-   rectangles and obstacle clusters ([scene surfaces](design/SCENE_SURFACES.md)). `spatial/regions` and
-   `spatial/event_routes` build the route domain and its event graph. The anchor adapter (`search/anchors/adapter`)
-   chooses the required milestones and builds the guide plan with its encounter groups (`search/anchors/policy`).
-   A guide point is a soft objective and turn cue, not a solver wall; the domain alone does not decide dynamics,
-   contact schedule or travel time.
+1. **Geometry and anchor faces.** `spatial/surfaces` builds one `SceneGeometry` per scene: the face table (every
+   merged player-space face, uniquely named), free rectangles and obstacle clusters
+   ([scene surfaces](design/SCENE_SURFACES.md)). The anchor adapter (`search/anchors/adapter`) turns the anchor faces
+   into one frame goal at a time (a landing on a face) and builds the guide plan with its encounter groups
+   (`search/anchors/policy`). An anchor guide point is a soft objective and turn cue, not a solver wall; the geometry
+   alone does not decide dynamics, contact schedule or travel time.
 2. **Discrete program.** `movement/generation` and the normal, stepping and ceiling generators compose grounded,
    air, jump and contact choices; `program` appends a choice to an original-state program and traces its vertical
    history. The interaction gate (`reachability/service`, `gate`) shares program preparation, reach envelopes and
    screens, and the per-scene face table that removes blocks out of one flight's reach before generation.
-   The gate builds a typed one-leg route directly from the scene and program, using the shared start-support,
-   contact-event and movement-unit checks; JSON is used only when serializing the preparation.
-   Route allocation probes and their plans share `ScheduleStage`: `run` stops after the final run-up, while
-   `jump` includes the flight. `RouteKind` selects each transition; `SupportKind` selects the footprint check.
-   A failed run-off exit is distinct from a failed support check and does not select a footprint.
+   The gate builds a typed one-program route directly from the scene and program, using the shared start-support,
+   contact-event and movement-unit checks; JSON is used only when serializing the preparation. A plan's support
+   checks carry `SupportKind`: the initial support, then each landing.
    Physical selectors share `Axis` and guide moves pair an axis with a direction. Constraint rows use
    `ConstraintMode` for coordinate, facing and cross-axis rows; `MovementPhase` identifies a state or collision
    sweep. Encounter sides use `EncounterAxis`, whose `XZ` corner has two physical axes rather than one.
    Prepared scenes use `SceneModel`; profiles, routes and comparison labels share `LandingPhase` for the
    pre- or post-movement landing state. Their names are converted at serialization boundaries.
 3. **Continuous solve and validation.** Coefficients come from tables generated from the Java movement compiler
-   (`coefficients`); the finite-scene and footprint checks are `scene/static_collision` and `scene/geometry`, held
-   to the Java compiler's replies by the movement-compiler fixture ([testing](TESTING.md)). A node solve
+   (`coefficients`); the finite-scene and footprint checks are `scene/static_collision` (on the face table:
+   [collision on faces](design/SCENE_SURFACES.md#collision-on-faces)) and `scene/geometry`, held to the Java
+   compiler's replies by the movement-compiler fixture ([testing](TESTING.md)). A node solve
    (`search/engine`) runs the repair loop (`search/repair`), which chooses concrete contact and avoidance rows
    (`constraints/variants`, `constraints/encounters`) and solves each on the Clarabel disk relaxation
    (`numerics/disk`); an alarmed candidate goes through the post-alarm pipeline (`numerics/post_alarm`) or IPOPT

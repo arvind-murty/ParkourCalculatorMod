@@ -2147,344 +2147,25 @@
       }
     ]
   },
-  "profiles": [
-    {
-      "duration": 12,
-      "landingPhase": "pre",
-      "position": [
-        1,
-        1.4199999868869781,
-        1.7531999805212017,
-        2.0013359791121474,
-        2.1661092609382138,
-        2.249187078744681,
-        2.249187078744681,
-        2.1707870772188023,
-        2.0155550727022007,
-        1.7850277037892366,
-        1.4807108763316923,
-        1.104080378093037,
-        1
-      ],
-      "velocity": [
-        -0.0784000015258789,
-        0.33319999363422365,
-        0.24813599859094576,
-        0.16477328182606651,
-        0.08307781780646721,
-        0.0030162615090425808,
-        -0.0784000015258789,
-        -0.1552320045166016,
-        -0.230527368912964,
-        -0.30431682745754424,
-        -0.37663049823865513,
-        -0.44749789698341763,
-        -0.0784000015258789
-      ],
-      "grounded": [
-        true,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true
-      ],
-      "contacts": [
-        {
-          "state": 12,
-          "plane": 1,
-          "direction": -1
-        }
-      ],
-      "jump": [
-        true,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false
-      ],
-      "sourceBlock": "start@0",
-      "targetBlock": "pad@1",
-      "profileKind": "ordinary",
-      "contactEvents": [],
-      "caseEvents": [],
-      "positionConstraints": [],
-      "generatedUnits": [],
-      "sneak": [
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false
-      ],
-      "ladderTicks": [
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false
-      ]
-    },
-    {
-      "duration": 15,
-      "landingPhase": "pre",
-      "position": [
-        1,
-        1.4199999868869781,
-        1.7531999805212017,
-        2.0013359791121474,
-        2.1661092609382138,
-        2.249187078744681,
-        2.3667870810334994,
-        2.484387083322318,
-        2.6019870856111362,
-        2.7195870878999546,
-        2.837187090188773,
-        2.9547870924775914,
-        3.07238709476641,
-        3.1092350977266148,
-        3.066946139804557,
-        3
-      ],
-      "velocity": [
-        -0.0784000015258789,
-        0.33319999363422365,
-        0.24813599859094576,
-        0.16477328182606651,
-        0.08307781780646721,
-        0.11760000228881837,
-        0.11760000228881837,
-        0.11760000228881837,
-        0.11760000228881837,
-        0.11760000228881837,
-        0.11760000228881837,
-        0.11760000228881837,
-        0.03684800296020513,
-        -0.042288957922058,
-        -0.11984318109609361,
-        -0.0784000015258789
-      ],
-      "grounded": [
-        true,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true
-      ],
-      "contacts": [
-        {
-          "state": 15,
-          "plane": 3,
-          "direction": -1
-        }
-      ],
-      "jump": [
-        true,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false
-      ],
-      "sneak": [
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false
-      ],
-      "ladderTicks": [
-        false,
-        false,
-        false,
-        false,
-        false,
-        true,
-        true,
-        true,
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        false,
-        false
-      ],
-      "sourceBlock": "pad@1",
-      "targetBlock": "wall@2",
-      "profileKind": "ladder",
-      "contactEvents": [],
-      "caseEvents": [],
-      "positionConstraints": [],
-      "generatedUnits": []
-    },
-    {
-      "duration": 12,
-      "landingPhase": "pre",
-      "position": [
-        3,
-        3.419999986886978,
-        3.753199980521202,
-        4.001335979112148,
-        4.166109260938215,
-        4.249187078744682,
-        4.249187078744682,
-        4.170787077218803,
-        4.015555072702201,
-        3.7850277037892366,
-        3.4807108763316923,
-        3.104080378093037,
-        3
-      ],
-      "velocity": [
-        -0.0784000015258789,
-        0.33319999363422365,
-        0.24813599859094576,
-        0.16477328182606651,
-        0.08307781780646721,
-        0.0030162615090425808,
-        -0.0784000015258789,
-        -0.1552320045166016,
-        -0.230527368912964,
-        -0.30431682745754424,
-        -0.37663049823865513,
-        -0.44749789698341763,
-        -0.0784000015258789
-      ],
-      "grounded": [
-        true,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        true
-      ],
-      "contacts": [
-        {
-          "state": 12,
-          "plane": 3,
-          "direction": -1
-        }
-      ],
-      "jump": [
-        true,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false
-      ],
-      "sourceBlock": "wall@2",
-      "targetBlock": "goal@3",
-      "profileKind": "ordinary",
-      "contactEvents": [],
-      "caseEvents": [],
-      "positionConstraints": [],
-      "generatedUnits": [],
-      "sneak": [
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false
-      ],
-      "ladderTicks": [
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false,
-        false
-      ]
-    }
-  ],
+  "profile": {
+    "contacts": [
+      {
+        "state": 12,
+        "plane": 1,
+        "direction": -1
+      },
+      {
+        "state": 27,
+        "plane": 3,
+        "direction": -1
+      },
+      {
+        "state": 39,
+        "plane": 3,
+        "direction": -1
+      }
+    ]
+  },
   "plan": {
     "ticks": 39,
     "grounded": [
@@ -2569,32 +2250,6 @@
       false,
       false
     ],
-    "events": [
-      {
-        "leg": 0,
-        "landed": 0,
-        "jump": 0,
-        "landing": 12,
-        "runTicks": 0,
-        "kind": "jump"
-      },
-      {
-        "leg": 1,
-        "landed": 12,
-        "jump": 12,
-        "landing": 27,
-        "runTicks": 0,
-        "kind": "jump"
-      },
-      {
-        "leg": 2,
-        "landed": 27,
-        "jump": 27,
-        "landing": 39,
-        "runTicks": 0,
-        "kind": "jump"
-      }
-    ],
     "supportChecks": [
       [
         0,
@@ -2617,7 +2272,6 @@
         "landing"
       ]
     ],
-    "exitChecks": [],
     "walls": [
       {
         "mode": "X",
@@ -3145,12 +2799,6 @@
         "name": "ladder:finite_face"
       }
     ],
-    "allocation": [
-      0,
-      0,
-      0
-    ],
-    "stage": "jump",
     "contacts": [
       {
         "state": 17,
@@ -3201,98 +2849,112 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "boxes": [[
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
-        ]]
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
+        ]
       },
       {
         "state": 18,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "boxes": [[
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
-        ]]
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
+        ]
       },
       {
         "state": 19,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "boxes": [[
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
-        ]]
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
+        ]
       },
       {
         "state": 20,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "boxes": [[
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
-        ]]
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
+        ]
       },
       {
         "state": 21,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "boxes": [[
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
-        ]]
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
+        ]
       },
       {
         "state": 22,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "boxes": [[
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
-        ]]
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
+        ]
       },
       {
         "state": 23,
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "boxes": [[
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
-        ]]
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
+        ]
       }
     ],
     "ladderTicks": [

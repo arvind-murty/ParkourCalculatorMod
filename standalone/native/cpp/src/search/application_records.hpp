@@ -9,7 +9,6 @@
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/dfs_state.hpp"
-#include "pkc/spatial/event_routes.hpp"
 #include "../envelope_records.hpp"
 #include "../screen_records.hpp"
 #include "../reachability/records.hpp"
@@ -29,7 +28,7 @@ struct EnumNames<PostAlarm> {
 template <>
 struct EnumNames<EventSearchKind> {
     inline static constexpr std::array<std::pair<EventSearchKind, std::string_view>, 1> values{{
-        {EventSearchKind::event_route_search, "event_route_search"}}};
+        {EventSearchKind::anchor_search, "anchor_search"}}};
 };
 
 PKC_RECORD(CheckpointIdentity);
@@ -121,8 +120,6 @@ void describe_event_search_state(R& s, V& v, D& dfs) {
     v.req("schema", s.schema);
     v.req("kind", s.kind);
     v.req("context", s.context);
-    v.req("domain", s.domain);
-    v.req("graph", s.graph);
     v.req("dfs", dfs);
     v.req("initialRoots", s.initial_roots);
     v.req("task", s.task);

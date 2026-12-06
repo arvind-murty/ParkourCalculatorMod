@@ -10,9 +10,11 @@
 #include <stdexcept>
 
 #include "../spatial/event_route_records.hpp"
+#include "../spatial/surface_records.hpp"
 #include "../work_records.hpp"
 #include "application_records.hpp"
 #include "anchors/guide_records.hpp"
+#include "anchors/policy_internal.hpp"
 #include "result_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
@@ -42,8 +44,7 @@
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/goals.hpp"
 #include "pkc/search/repair.hpp"
-#include "pkc/spatial/event_routes.hpp"
-#include "pkc/spatial/regions.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/vertical.hpp"
@@ -208,42 +209,42 @@ std::vector<NumBox> state_covers(const GuidePlan& guides, const std::string& nam
 TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source,
                              const std::string& target, const MotionBound& motion, Gate& gate,
                              const std::function<void()>& check) {
-    const Support* a = nullptr;
-    const Support* b = nullptr;
-    for (const Support& block : scene.blocks) {  // the last block of each id
-        if (block.id == source) a = &block;
-        if (block.id == target) b = &block;
+    const SceneGeometry& geometry = gate.core->geometry();
+    const Face &from = geometry.face(source), &to = geometry.face(target);
+    // The start: the source face's cover point nearest the cover bounding box's centre.
+    std::vector<NumBox> covered;
+    for (const Rect& c : from.cover) covered.push_back({c[0], from.plane, c[1], c[2], from.plane, c[3]});
+    double x0 = INFINITY, z0 = INFINITY, x1 = -INFINITY, z1 = -INFINITY;
+    for (const NumBox& b : covered) {
+        x0 = std::min(x0, b[0]), z0 = std::min(z0, b[2]);
+        x1 = std::max(x1, b[3]), z1 = std::max(z1, b[5]);
     }
-    if (!a || !b) throw std::out_of_range("transfer bound block");
-    const Support &from = *a, &to = *b;
-    const std::vector<Box>& solids = scene.collision_scene.value().solids;
+    const GuidePoint start = nearest(covered, {(x0 + x1) / 2, from.plane, (z0 + z1) / 2});
     TransferBound record;
     record.source = source;
     record.target = target;
-    record.source_top = from.top;
-    record.source_box = solids.at(static_cast<std::size_t>(from.solid_index.value()));
+    record.source_plane = from.plane;
+    record.source_cover = from.cover;
     record.threshold = 0.;
     const auto with_reason = [&](TransferBoundReason reason) {
         record.reason = reason;
         return record;
     };
-    const auto profile = ordinary_jump_profile(from.top, to.top, 0.);
+    const auto profile = ordinary_jump_profile(from.plane, to.plane, 0.);
     if (!profile) return with_reason(TransferBoundReason::no_ordinary_profile);
     const auto& [duration, positions] = *profile;
     record.ordinary_ticks = duration;
-    const double body = f32(1.8);  // the player's height
-    struct Possible {
-        std::int64_t solid;
-        Box box{};
+    struct Possible {  // an underside the ordinary jump's head could reach between two ticks
+        const Face* face;
         std::int64_t tick;
     };
     std::vector<Possible> possible;
-    for (std::size_t i = 0; i < solids.size(); ++i) {
+    for (const Face& f : geometry.faces(1, -1)) {
         if (check) check();
-        const double plane = solids[i][1] - body;
+        const double plane = f.plane;  // the feet' height at which the head meets it
         for (std::int64_t t = 0; t + 1 < duration; ++t)
             if (positions[t] <= plane && plane < positions[t + 1]) {
-                possible.push_back({static_cast<std::int64_t>(i), solids[i], t});
+                possible.push_back({&f, t});
                 break;
             }
     }
@@ -264,13 +265,11 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
     const double speed = *motion.stored_speed_norm;
     for (const NumBox& cover : covers) {
         if (check) check();
-        const Region& bounds = from.bounds;
         Scene family_scene = scene;
-        family_scene.initial.position = {(bounds[0] + bounds[1]) / 2, from.top,
-                                         (bounds[2] + bounds[3]) / 2};
+        family_scene.initial.position = start;
         family_scene.initial.velocity = {0., rest_carry(), 0.};
-        family_scene.start_block = source;
-        family_scene.goal_block = target;
+        family_scene.start_face = source;
+        family_scene.goal_face = target;
         Program prefix = empty_program(family_scene.initial, 0.);
         prefix.terminal_support = source;
         GenerationContext context;
@@ -289,16 +288,20 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
                                                              {cover[3], cover[5]},
                                                              {-speed, -speed},
                                                              {speed, speed}}});
-        for (const Possible& c : possible) {
-            if (check) check();
-            const InteractionProof proof = query_interaction(
-                {c.box, InteractionRole::approach_prerequisite, false, c.solid, {{c.tick, MovementPhase::y}}},
-                analysis->envelopes, interaction_context_key(analysis->envelopes));
-            record.ceilings.push_back({c.solid, c.tick, proof.status, proof.id});
-            record.proof_ids.push_back(proof.id);
-            if (proof.status != InteractionStatus::absent)
-                return with_reason(TransferBoundReason::shortening_ceiling_not_excluded);
-        }
+        for (const Possible& c : possible)
+            // The underside is out of reach only when every cover rectangle is.
+            for (std::size_t k = 0; k < c.face->cover.size(); ++k) {
+                if (check) check();
+                const InteractionProof proof =
+                    query_interaction({std::nullopt, c.face->name, c.face->cover[k], contact_region(*c.face, k),
+                                       InteractionRole::approach_prerequisite, false, std::nullopt,
+                                       {{c.tick, MovementPhase::y}}},
+                                      analysis->envelopes, interaction_context_key(analysis->envelopes));
+                record.ceilings.push_back({c.face->name, c.tick, proof.status, proof.id});
+                record.proof_ids.push_back(proof.id);
+                if (proof.status != InteractionStatus::absent)
+                    return with_reason(TransferBoundReason::shortening_ceiling_not_excluded);
+            }
     }
     record.ticks = duration;
     record.status = TransferBoundStatus::bounded;
@@ -435,7 +438,6 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
                              const SolveScope& scope) {
         return core->analyze_model(route, plan, vertical, &scope);
     };
-    h.reachable_faces = [core](const std::string& face) -> const FaceTable& { return core->reachable_faces(face); };
     h.check_generation = [&run, scoped, deadline] {  // cancellation, work and deadline
         if (run.cancelled()) throw Timeout(Termination::cancelled);
         scoped->check();
@@ -459,8 +461,8 @@ struct Session {
     MotionBound motion;
     AnchorPolicy anchor_policy;
     GuidePlan guide_plan;
-    RouteDomain data;
-    EventGraph graph;
+    FaceGoal task;
+    std::string faces_id;  // the digest of the scene's face table, naming the geometry frames and goals refer to
     SearchCaps caps;
     std::int64_t event_audits = 0, required_event_rejections = 0;  // the adapter's counts
     double deadline = 0, started = 0, candidate_seconds = 1, score_seconds = 30;
@@ -487,10 +489,11 @@ bool same_initial(const SceneInitial& a, const SceneInitial& b) {
            a.previous_horizontal_collision == b.previous_horizontal_collision;
 }
 
-// The corridor the event search runs the anchor DFS under: the domain's, with no request or guide.
-EventCorridor search_corridor(const RouteDomain& data) {
+// The corridor the event search runs the anchor DFS under: the scene's face table, with no request or guide.
+EventCorridor search_corridor(const std::string& faces_id) {
     EventCorridor corridor;
-    corridor.domain_id = data.domain_id.value();
+    corridor.schema = 1;
+    corridor.faces = faces_id;
     return corridor;
 }
 
@@ -498,7 +501,7 @@ EventCorridor search_corridor(const RouteDomain& data) {
 GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work,
                         const std::optional<DfsState>& resume, const EventSearchSnapshot& outer_state) {
     Program seed = empty_program(s.scene.initial, 0.);
-    seed.terminal_support = s.scene.start_block;
+    seed.terminal_support = scene_geometry(s.scene).start_face(s.scene).name;
     const std::vector<Program> roots = resume ? resume->initial_roots : std::vector<Program>{seed};
     if (roots.empty()) throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
     for (const Program& p : roots)
@@ -519,7 +522,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
         {"roots", array(root_keys)},
         {"goals", array({})},
         {"terminal", kNull},
-        {"corridor", codec::encode(search_corridor(s.data))},
+        {"corridor", codec::encode(search_corridor(s.faces_id))},
         {"filter", codec::encode(s.checkpoint_identity)},
         {"physics", codec::encode(s.motion)},
         {"eventStagePolicy", integer_value(4)},
@@ -550,7 +553,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     if (!run.core) run.core = std::make_shared<InteractionGate>(s.scene);
     Gate gate(run.core, run.gate_cache, run.counted, s.candidate_seconds);
 
-    auto adapter = std::make_shared<AnchorAdapter>(s.data, s.graph, s.anchor_policy, s.guide_plan, anchors);
+    auto adapter = std::make_shared<AnchorAdapter>(s.scene, s.task, s.anchor_policy, s.guide_plan, anchors);
     const Scene scene_value = s.scene;
     DfsHooks h;
     h.monotonic = [] { return seconds_now(); };
@@ -587,7 +590,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     h.prepare = [&gate, scene_value](const Program& program) { return gate.prepare(program, scene_value, false); };
     h.prepare_leg = [&gate, scene_value](const Program& program, const std::string& landing) {
         Scene leg = scene_value;
-        leg.goal_block = landing;
+        leg.goal_face = landing;
         return gate.prepare(program, leg, true);
     };
     h.begin_solve = [&run, &gate, &s, work](const Program&) {
@@ -605,9 +608,9 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     o.motion = s.motion;
     o.guide_plan = s.guide_plan;
     o.anchor_policy = s.anchor_policy;
-    o.domain_id = s.data.domain_id.value();
+    o.faces_id = s.faces_id;
     o.roots = roots;
-    o.task_block = s.data.task.value().block;
+    o.task_face = s.task.face;
     o.caps = s.caps;
     o.minimum_run_pruning = s.minimum_run_pruning;
     o.deadline = s.deadline;
@@ -647,13 +650,12 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
 Object session_report(const EventSearchState& state, const SessionSummary& last, const EventTotals& totals,
                       const Settings& settings) {
     const DfsState& dfs = *state.dfs;
-    const RouteDomain& data = state.domain;
+    const std::string faces_id = scene_geometry(state.task.scene).table_id();
     const Value adapter_summary = object({{"eventAudits", integer_value(totals.event_audits)},
                                           {"requiredEventRejections", integer_value(totals.required_event_rejections)},
                                           {"backend", text("anchor_goals_v1")},
-                                          {"domainId", text(data.domain_id.value())},
+                                          {"faces", text(faces_id)},
                                           {"filtering", text("physical_constraints_and_required_events")},
-                                          {"coverage", codec::encode(data.coverage)},
                                           {"anchorPolicy", codec::encode(state.anchor_policy.value())},
                                           {"guidePlan", codec::encode(state.guide_plan.value())},
                                           {"visitScope", text("acyclic_owners_with_current_owner_hops")}});
@@ -662,7 +664,7 @@ Object session_report(const EventSearchState& state, const SessionSummary& last,
         for (const std::shared_ptr<Frame>& frame : *group) generations.push_back(frame->generation);
     return Object{{"windows", codec::encode(dfs.windows)},
                   {"finalAttempts", codec::encode(dfs.final_attempts)},
-                  {"corridor", codec::encode(search_corridor(data))},
+                  {"corridor", codec::encode(search_corridor(faces_id))},
                   {"adapter", adapter_summary},
                   {"movementGeneration", codec::encode(generations)},
                   {"totalExpandedPrefixes", integer_value(dfs.expanded)},
@@ -733,6 +735,7 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
     put(report, "best", codec::encode(state.best));
     put(report, "searchState", codec::encode(state));
     put(report, "task", codec::encode(state.task));
+    put(report, "faces", codec::encode(scene_geometry(state.task.scene).all_faces()));  // reports name faces from it
     WorkCounts work;
     for (const char* k : kNumericalCounts) work[k] = 0;
     for (const auto& [name, n] : totals.numerical.items) work[name] = n;
@@ -783,10 +786,8 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
     }
     put(report, "routeGeneration",
         object({{"backend", text(backend)},
-                {"events", integer_value(static_cast<std::int64_t>(state.graph.events.size()))},
                 {"expansions", integer_value(totals.used_expansions)},
                 {"materializations", integer_value(totals.used_materializations)},
-                {"coverage", codec::encode(state.domain.coverage)},
                 {"completeEnumeration", boolean(false)}}));
     return object(std::move(report));
 }
@@ -797,7 +798,7 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     const double started = seconds_now(), deadline = started + settings.seconds;
     const DiscoveryLimits& limits = settings.discovery;
     Scene scene = input.scene;
-    const GoalSpec& task = input.goal;
+    const FaceGoal& task = input.goal;
     const AnchorPolicy& anchor_policy = settings.anchor_policy;
     const MovementSettings cfg = event_movement_settings(scene);
     // The resolved settings replace the declared ones, so every later reader sees them whole.
@@ -818,21 +819,16 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     std::optional<EventSearchState> saved;
     if (run.options.load_resume_state) saved = run.options.load_resume_state();
     if (saved) {
-        if (saved->schema != 3 || saved->context != context)
-            throw std::invalid_argument(
-                "Incompatible automatic event continuation; cell-walk/schema6 states require their source-era runner");
+        if (saved->schema != EventSearchState{}.schema || saved->context != context)
+            throw std::invalid_argument("Incompatible automatic event continuation: another scene, task or policy");
     }
     EventSearchState state;
     if (saved) {
-        check_route_domain(saved->domain);
         state = std::move(*saved);
         scene = state.task.scene;
         scene.movement_search = resolved;
     } else {
         state.context = context;
-        state.domain =
-            build_route_domain(scene, std::optional<GoalSpec>{task}, deadline - seconds_now(), 20000, kMovementTypes);
-        state.graph = build_event_graph(state.domain);
         state.task = input;
     }
     ++state.sessions;
@@ -848,14 +844,12 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     if (!state.motion)
         state.motion = motion_bound(scene, run.counted,
                                     std::max(.001, std::min(settings.candidate_seconds, deadline - seconds_now())));
-    const RouteDomain& data = state.domain;
-    // The anchor adapter's guide plan, with its encounter groups over the domain's scene.
+    // The anchor adapter's guide plan, with its encounter groups over the scene's faces.
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups
-    GuidePlan guide_plan = build_guides(data, anchor_policy);
+    GuidePlan guide_plan = build_guides(scene, task, anchor_policy);
     {
-        const Scene& domain_scene = data.scene;
-        InteractionGate tables(domain_scene);  // its face tables only
-        guide_plan.groups = encounter_groups(domain_scene, guide_plan.anchors, tables, AnchorScene(domain_scene));
+        InteractionGate tables(scene);  // its face tables only
+        guide_plan.groups = encounter_groups(guide_plan.anchors, tables);
     }
     state.anchor_policy = anchor_policy;
     state.guide_plan = guide_plan;
@@ -863,8 +857,8 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     Session s;
     s.scene = scene;
     s.motion = *state.motion;
-    s.data = data;
-    s.graph = state.graph;
+    s.task = task;
+    s.faces_id = scene_geometry(scene).table_id();
     s.anchor_policy = anchor_policy;
     s.guide_plan = std::move(guide_plan);
     s.checkpoint_identity = checkpoint_identity;
@@ -992,7 +986,7 @@ SearchTask prepare_search_task(const Value& fixture_value) {
         for (MovementType t : *scene.movement_search->types)
             if (t != MovementType::normal && t != MovementType::ceiling && t != MovementType::stepping)
                 throw std::invalid_argument("Select only normal, ceiling and stepping movement types");
-    GoalSpec goal = goal_spec(scene, get_or_null(fixture, "terminalGoal"));
+    FaceGoal goal = goal_spec(scene, get_or_null(fixture, "terminalGoal"));
     SearchCaps caps = search_caps(request);
     if (const Value* given = get(fixture, "initialJumpInputs"); given && !is_null(*given)) {
         const std::int64_t max_inputs = movement_settings(scene).domain.max_inputs;
@@ -1081,8 +1075,8 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     const Route& route = best.route.value();
     if (!same_initial(route.initial, scene.initial))
         throw std::invalid_argument("Replay changed the original initial state");
-    Plan scheduled = schedule(route, {0});
-    const VerticalCheck check = validate_vertical_schedule(route, best.profiles.value(), scheduled);
+    Plan scheduled = schedule(route);
+    const VerticalCheck check = validate_vertical_schedule(route, best.profile.value().profile, scheduled);
     WitnessReplay out;
     if (!check.feasible) {
         out.reason = WitnessReplayReason::vertical_replay;
@@ -1101,14 +1095,23 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
                              ? validate_controls(problem, witness.controls.value())
                              : validate(problem, problem.yaw);
     replayed.raw_movement = raw_movement(problem, replayed);
+    // Each support check holds the position on its route entry's face ("<face name>@<index>"): inside one of the
+    // cover's player-space rectangles.
     bool support = true;
+    const SceneGeometry geometry = scene_geometry(scene);
     for (const auto& [tick, block, kind] : scheduled.support_checks) {
         const std::array<double, 2>& at_tick = replayed.positions.at(static_cast<std::size_t>(tick));
-        support = supports(route.blocks.at(static_cast<std::size_t>(block)), at_tick[0], at_tick[1], kind);
+        const std::string& id = route.blocks.at(static_cast<std::size_t>(block)).id;
+        const double x = at_tick[0], z = at_tick[1];
+        bool on = false;
+        for (const Rect& r : geometry.face(id.substr(0, id.rfind('@'))).cover)
+            on = on || (r[0] <= x && x <= r[2] && r[1] <= z && z <= r[3]);
+        support = on;
         if (!support) break;
     }
     replayed.friction = problem.friction;
-    out.geometry = check_geometry(scene.collision_scene.value(), scheduled, replayed, check, hooks, seconds);
+    out.geometry =
+        check_geometry(geometry, scene.collision_scene.value(), scheduled, replayed, check, hooks, seconds, nullptr);
     const bool same =
         same_points(replayed.positions, witness.positions) && same_points(replayed.velocity, witness.velocity);
     out.passed = replayed.feasible && support && out.geometry->feasible && same;

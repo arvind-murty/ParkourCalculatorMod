@@ -24,9 +24,11 @@ struct MotionBound {
 
 enum class TransferBoundStatus { unknown, bounded };
 
-// A ceiling a transfer's ordinary jump could hit, and the interaction proof of whether its launch can reach it.
+// A ceiling a transfer's ordinary jump could hit (one cover rectangle of an underside face per check), and the
+// interaction proof of whether its launch can reach it.
 struct CeilingCheck {
-    std::int64_t solid = 0, input = 0;
+    std::string face;
+    std::int64_t input = 0;
     InteractionStatus status = InteractionStatus::unknown;
     std::string proof;  // the proof's id
 };
@@ -49,10 +51,10 @@ enum class RemainingReason { partial_unknown_landing_enclosure, relaxed_remainin
 // The hard transfer time from anchor `source` to `target` (threshold 0): bounded once every ceiling that could
 // shorten the ordinary jump is proved unreachable, else unknown with the reason.
 struct TransferBound {
-    std::int64_t version = 1;
-    std::string source, target;
-    double source_top{};
-    Box source_box{};
+    std::int64_t version = 2;
+    std::string source, target;  // anchor faces
+    double source_plane{};
+    std::vector<Rect> source_cover;
     double threshold{};
     TransferAssumption assumption = TransferAssumption::hard_transfer_without_stepping;
     std::int64_t ticks = 0;

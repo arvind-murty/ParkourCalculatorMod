@@ -31,8 +31,7 @@ inline constexpr double kSameFaceFitFactor = .7;  // a same-face jump fits when 
 struct NodeFrame {
     Scene scene;  // the frame's target scene
     std::int64_t frame_id = 0;
-    std::string goal_block;
-    std::vector<std::string> goal_blocks;  // the goal's blocks, else its one block
+    std::string goal_face;  // the frame's goal: a landing on this face
     std::int64_t anchor_index = 0, group_end = 0, span_start = 0;
     std::string comparison_context_id;
     TickPeers tick_peers;
@@ -50,7 +49,7 @@ struct NodeFrame {
     MotionBound motion;
     double turnaround_margin{};
     std::vector<std::string> anchors;  // the anchor policy's
-    std::string task_block;
+    std::string task_face;  // the task goal's face
     SearchCaps caps;
     std::int64_t max_inputs = 0;
     std::vector<MovementType> types;
@@ -160,13 +159,13 @@ struct MinimumRuns {
 MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
                          const std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>>& reached,
                          const std::optional<std::vector<ExpansionLanding>>& landings,
-                         const std::vector<std::string>& stop_supports, const std::array<double, 4>& initial_bounds,
+                         const std::array<double, 4>& initial_bounds,
                          std::int64_t settings_max_inputs, const std::set<std::string>& seen,
                          const std::function<void()>& budget);
 
 // The advantageous candidates from `launch` toward `next_owner`, sorted by key. A null launch is a program on no face.
-std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, const AnchorScene& anchors,
-                                                       const std::optional<std::string>& launch, double top,
+std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, const std::optional<std::string>& launch,
+                                                       double top,
                                                        const std::string& next_owner,
                                                        const std::vector<MovementType>& types, double threshold);
 
@@ -202,7 +201,7 @@ struct Expansion {
     bool finished = false;
 };
 Expansion expand_type(const NodeSearch& search, const Program& parent, MovementType kind, std::int64_t cursor,
-                      const std::vector<std::string>& stop_supports, const std::array<double, 4>& initial_bounds,
+                      const std::array<double, 4>& initial_bounds,
                       std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
                       std::set<std::string> seen, const std::function<void()>& budget);
 

@@ -14,6 +14,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/program.hpp"
+#include "pkc/scene/route.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/search/repair.hpp"
@@ -31,6 +32,7 @@ using RowKey = std::tuple<ConstraintMode, std::optional<std::int64_t>, std::opti
 RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row.op, row.cmp, row.rhs}; }
 
 // The program's prefix retained up to a best candidate with these plan walls and facings, each wall kept once.
+// Every other wall is compiled again from the program itself.
 Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& walls, const std::vector<double>& yaw) {
     Program result = program;
     result.repair_state.reset();
@@ -46,12 +48,6 @@ Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& 
     return result;
 }
 
-// The tick a row of `event` applies at.
-double row_tick(const PlanEvent& event, const ConstraintRow& row) {
-    const bool run = row.phase.value_or(RouteRowPhase::departure) == RouteRowPhase::run;
-    return static_cast<double>(run ? event.landed : event.jump) + static_cast<double>(row.offset.value());
-}
-
 }  // namespace
 
 Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program,
@@ -65,10 +61,17 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
     std::vector<RowKey> dropped;
     for (std::size_t i = 0; i < source_rows.size() && i < source_owners.size(); ++i)
         if (source_owners[i] > n && committed < source_owners[i]) dropped.push_back(row_key(source_rows[i]));
+    // Only the walls the repair chose (its route's own constraints) are retained, matched with their names.
+    const auto chosen = [](const ConstraintRow& r) {
+        return ConstraintRow{r.cmp, r.mode, r.name, r.rhs, r.t1, r.t2, r.op};
+    };
+    std::vector<ConstraintRow> repaired;
+    for (const ConstraintRow& row : route_constraint_walls(best.route.value())) repaired.push_back(chosen(row));
     std::vector<ConstraintRow> walls;
     for (const ConstraintRow& row : best.plan.walls)
         if (*row.t1 <= n && (!row.t2 || *row.t2 <= n) &&
-            std::find(dropped.begin(), dropped.end(), row_key(row)) == dropped.end())
+            std::find(dropped.begin(), dropped.end(), row_key(row)) == dropped.end() &&
+            std::find(repaired.begin(), repaired.end(), chosen(row)) != repaired.end())
             walls.push_back(row);
     Program result = retain_prefix(program, walls, best.candidate.yaw);
     Profile& profile = result.profile;
@@ -143,6 +146,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
             route.guide_objective = solve.objective;
         }
+        if (solve.guide_point) route.guide_point = solve.guide_point;
         EvaluateHooks evaluate = solve.hooks;
         evaluate.on_progress = on_progress;
         EvaluateOptions eo;
@@ -153,8 +157,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         eo.node_query = true;
         eo.climb_families = true;
         eo.timings["programCompilation"] = prepared_at - t;
-        result = evaluate_prepared(scene, program, route, prepared->profiles, prepared->vertical,
-                                   evaluate, eo);
+        result = evaluate_prepared(scene, program, route, prepared->profile, prepared->vertical, evaluate, eo);
     }
     const NodeHooks::Repair result_repair = result.repair_state;
     if (!hooks.progress && result_repair) {
@@ -171,7 +174,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     const RepairState& repair = result_repair ? *result_repair : no_repair;
     const std::shared_ptr<const ConstraintVariants::State>& generation = repair.constraint_generation;
     if (query.status == NodeStatus::feasible &&
-        (!repair.pending.empty() || repair.in_flight || !repair.repair_sources.empty() ||
+        (!repair.pending.empty() || repair.in_flight || repair.node || repair.expansion_due ||
          (generation && !generation->exhausted)))
         // An interrupted climb has a best but has not decided the node: resume it exactly first.
         query.status = NodeStatus::suspended;
@@ -200,18 +203,13 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             // intermediate choice for this branch: the exact rows of every stretch settled (closed) at the node stay,
             // so later checks never re-decide them; the open stretch's rows go.
             RouteBest witness = chosen;
-            const std::vector<PlanEvent>& events = witness.plan.events;
-            std::vector<std::tuple<ConstraintMode, double, Comparison, double>> unsettled;
-            for (const ConstraintRow& row : witness.alternative_rows.value_or(std::vector<ConstraintRow>{})) {
-                const std::int64_t leg = row.leg.value();
-                if (leg >= static_cast<std::int64_t>(events.size())) continue;
-                const double tick = row_tick(events[leg], row);
-                if (tick >= settled) unsettled.emplace_back(row.mode, tick, row.cmp, row.rhs);
-            }
+            std::vector<std::tuple<ConstraintMode, std::int64_t, Comparison, double>> unsettled;
+            for (const ConstraintRow& row : witness.alternative_rows.value_or(std::vector<ConstraintRow>{}))
+                if (row.t1.value() >= settled) unsettled.emplace_back(row.mode, *row.t1, row.cmp, row.rhs);
             std::vector<ConstraintRow> walls;
             for (const ConstraintRow& wall : witness.plan.walls) {
-                const std::tuple<ConstraintMode, double, Comparison, double> key{
-                    wall.mode, static_cast<double>(wall.t1.value()), wall.cmp, wall.rhs};
+                const std::tuple<ConstraintMode, std::int64_t, Comparison, double> key{wall.mode, wall.t1.value(),
+                                                                                      wall.cmp, wall.rhs};
                 if (std::find(unsettled.begin(), unsettled.end(), key) == unsettled.end()) walls.push_back(wall);
             }
             witness.plan.walls = std::move(walls);
@@ -256,6 +254,16 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
                 {text(identity), text("alternative"), integer_value(static_cast<std::int64_t>(alternatives.size()))}))};
             held.notes.alternative_of = identity;
             alternatives.push_back(std::move(held));
+        }
+        // The repair's reserved hit points wait last, until this branch and every alternative died: this node's
+        // solve resumes with the clean points cleared and expands them.
+        if (record_repair && holds_reserves(*record_repair)) {
+            Program reserve = source;
+            reserve.repair_state = std::make_shared<const RepairState>(released_reserves(*record_repair));
+            reserve.notes.decision_node =
+                std::optional<std::string>{digest(array({text(identity), text("repairReserve")}))};
+            reserve.notes.alternative_of = identity;
+            alternatives.push_back(std::move(reserve));
         }
         hooks.replay(best->candidate.positions, query.model);
         program = updated;

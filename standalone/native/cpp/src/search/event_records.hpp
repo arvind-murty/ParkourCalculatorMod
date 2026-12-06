@@ -4,13 +4,22 @@
 #include "pkc/search/events.hpp"
 #include "../codec.hpp"
 #include "../program_records.hpp"
+#include "../spatial/region_records.hpp"
 #include "exclusion_records.hpp"
 
 namespace pkc::codec {
 
+PKC_RECORD(FaceGoal);
+
+template <class R, class V>
+void describe(R& g, V& v, FaceGoal*) {
+    v.req("kind", g.kind);
+    v.req("face", g.face);
+}
+
 template <>
 struct EnumNames<SearchEventKind> {
-    inline static constexpr std::array<std::pair<SearchEventKind, std::string_view>, 36> values{{
+    inline static constexpr std::array<std::pair<SearchEventKind, std::string_view>, 37> values{{
         {SearchEventKind::accepted, "accepted"}, {SearchEventKind::arrival_seen, "arrival_seen"},
         {SearchEventKind::backtrack, "backtrack"}, {SearchEventKind::candidate_exclusion, "candidate_exclusion"},
         {SearchEventKind::choose, "choose"}, {SearchEventKind::descendant_failed, "descendant_failed"},
@@ -29,7 +38,7 @@ struct EnumNames<SearchEventKind> {
         {SearchEventKind::released, "released"}, {SearchEventKind::reserve_retired, "reserve_retired"},
         {SearchEventKind::restore_alternative, "restore_alternative"},
         {SearchEventKind::restore_node_alternative, "restore_node_alternative"},
-        {SearchEventKind::restore_run, "restore_run"}, {SearchEventKind::run_base, "run_base"},
+        {SearchEventKind::restore_reserve, "restore_reserve"}, {SearchEventKind::restore_run, "restore_run"}, {SearchEventKind::run_base, "run_base"},
         {SearchEventKind::runs_reserved, "runs_reserved"}, {SearchEventKind::scored, "scored"},
         {SearchEventKind::screened, "screened"}, {SearchEventKind::side_settled, "side_settled"}}};
 };

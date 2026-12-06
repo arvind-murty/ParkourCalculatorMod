@@ -16,7 +16,6 @@
 #include "pkc/search/anchors/adapter.hpp"
 #include "pkc/search/exclusions.hpp"
 #include "pkc/search/frontier.hpp"
-#include "pkc/spatial/event_routes.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
@@ -57,7 +56,7 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<std::int64_t> arrival;
     std::optional<double> value;
     std::optional<WorkSummary> work;
-    GoalSpec goal;
+    FaceGoal goal;
     std::optional<std::string> goal_key;
     std::vector<Evaluation> evaluations;
     bool tried = false;
@@ -85,7 +84,7 @@ struct Frame {  // make_frame
     std::int64_t id = 0, index = 0;
     std::vector<Program> parents;
     std::optional<FrameParent> parent;
-    GoalSpec goal;
+    FaceGoal goal;
     FramePhase phase = FramePhase::generate;
     Generation generation;
     std::vector<SharedProgram> ready;
@@ -94,7 +93,7 @@ struct Frame {  // make_frame
     bool source_exhausted = false;
     std::int64_t batches = 0;
     GoalRequest goal_request;
-    EventCursor semantic_cursor;
+    AnchorCursor semantic_cursor;
     std::string owner;
     std::optional<StageGuide> guide;
     std::optional<std::string> score_context_key;
@@ -116,7 +115,7 @@ struct Retention {
 
 struct Window {  // a frame's saved siblings when it opens a child
     WindowCheckpoint checkpoint;
-    GoalSpec goal;
+    FaceGoal goal;
     std::int64_t frame = 0;
     std::vector<Record> candidates;  // copies
     std::vector<std::string> retained, deferred;
@@ -194,7 +193,7 @@ struct Discovery {  // the state's discovery of one owner
     std::int64_t index = 0;
     std::vector<Program> parents;
     std::optional<FrameParent> parent;
-    EventCursor cursor;
+    AnchorCursor cursor;
     bool exhausted = false;
 };
 
@@ -206,13 +205,9 @@ struct ComparisonWork {
     std::int64_t assessments = 0, cache_hits = 0, peer_checks = 0;
 };
 
-struct LocalSetupAlias {
-    std::string owner, request;
-};
-
 struct Incumbent {  // a final record's witness, flat beside the record's child as its movement program
     SharedProgram movement_program;
-    std::vector<std::string> block_ids;  // the scene's start and goal blocks
+    std::vector<std::string> face_ids;  // the scene's start and goal faces
     RouteBest witness;
 };
 
@@ -239,7 +234,6 @@ struct DfsState {
     std::optional<DiscoveryWork> discovery_work;  // set when a session's loop starts
     std::optional<ComparisonWork> comparison_work;
     std::optional<OrderedMap<ComparisonDecision>> comparison_decisions;  // by "frame:candidate"
-    std::optional<std::vector<LocalSetupAlias>> local_setup_aliases;
     std::optional<std::string> pending_goal_owner;
     std::optional<TransferBounds> transfer_time_bounds;
     std::optional<double> first_full_solution_seconds;

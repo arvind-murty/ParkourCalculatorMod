@@ -29,17 +29,9 @@ struct EnumNames<ProfileKind> {
 };
 
 template <>
-struct EnumNames<RouteKind> {
-    inline static constexpr std::array<std::pair<RouteKind, std::string_view>, 4> values{{
-        {RouteKind::jump, "jump"}, {RouteKind::movement, "movement"},
-        {RouteKind::step, "step"}, {RouteKind::walk_off, "walk_off"}}};
-};
-
-template <>
 struct EnumNames<SupportKind> {
-    inline static constexpr std::array<std::pair<SupportKind, std::string_view>, 4> values{{
-        {SupportKind::contact, "contact"}, {SupportKind::initial, "initial"},
-        {SupportKind::landing, "landing"}, {SupportKind::run, "run"}}};
+    inline static constexpr std::array<std::pair<SupportKind, std::string_view>, 2> values{{
+        {SupportKind::initial, "initial"}, {SupportKind::landing, "landing"}}};
 };
 
 template <>
@@ -48,12 +40,6 @@ struct EnumNames<SceneModel> {
         {SceneModel::collision_boxes, "collision_boxes"},
         {SceneModel::coplanar_support_planes, "coplanar_support_planes"},
         {SceneModel::support_planes, "support_planes"}}};
-};
-
-template <>
-struct EnumNames<ScheduleStage> {
-    inline static constexpr std::array<std::pair<ScheduleStage, std::string_view>, 2> values{{
-        {ScheduleStage::jump, "jump"}, {ScheduleStage::run, "run"}}};
 };
 
 template <>
@@ -112,7 +98,6 @@ void describe(R& s, V& v, MovementSearch*) {
 template <class R, class V>
 void describe(R& s, V& v, Support*) {
     v.req("id", s.id);
-    v.opt("sourceBlock", s.source_block);
     v.opt("solidIndex", s.solid_index);
     v.req("bounds", s.bounds);
     v.req("top", s.top);
@@ -161,6 +146,8 @@ void describe(R& s, V& v, Scene*) {
     v.req("initial", s.initial);
     v.req("startBlock", s.start_block);
     v.req("goalBlock", s.goal_block);
+    v.opt("startFace", s.start_face);
+    v.opt("goalFace", s.goal_face);
     v.req("blocks", s.blocks);
     v.req("inputs", s.inputs);
     v.req("objective", s.objective);
@@ -185,14 +172,11 @@ void describe(R& s, V& v, Scene*) {
 
 
 PKC_RECORD(RouteBlock);
-PKC_RECORD(ContactEntry);
-PKC_RECORD(WalkOffExit);
 PKC_RECORD(ProfileDerivation);
-PKC_RECORD(LegProfile);
+PKC_RECORD(RouteProfile);
 PKC_RECORD(CeilingEvent);
 PKC_RECORD(Route);
 PKC_RECORD(VerticalSetup);
-PKC_RECORD(PlanEvent);
 PKC_RECORD(HorizontalContact);
 PKC_RECORD(SceneContact);
 PKC_RECORD(SceneClip);
@@ -219,8 +203,11 @@ void describe(R& c, V& v, HorizontalContact*) {
 
 template <class R, class V>
 void describe(R& c, V& v, SceneClip*) {
-    v.req("box", c.box);
+    v.req("face", c.face);
+    v.req("rectangle", c.rectangle);
     v.req("axis", c.axis);
+    v.req("direction", c.direction);
+    v.req("position", c.position);
 }
 
 template <class R, class V>
@@ -236,8 +223,11 @@ void describe(R& c, V& v, SceneCheck*) {
     v.opt("velocityError", c.velocity_error);
     v.opt("actualPosition", c.actual_position);
     v.opt("clips", c.clips);
-    v.opt("solidIndex", c.solid_index);
+    v.opt("face", c.face);
+    v.opt("rectangle", c.rectangle);
     v.opt("axis", c.axis);
+    v.opt("direction", c.direction);
+    v.opt("position", c.position);
 }
 
 template <class R, class V>
@@ -246,7 +236,8 @@ void describe(R& c, V& v, SceneContact*) {
     v.req("axis", c.axis);
     v.req("plane", c.plane);
     v.req("direction", c.direction);
-    v.req("boxes", c.boxes);
+    v.opt("face", c.face);
+    v.opt("boxes", c.boxes);
     v.opt("regions", c.regions);
     v.opt("step", c.step);
     v.opt("movementCase", c.movement_case);
@@ -269,26 +260,12 @@ void describe(R& s, V& v, VerticalSetup*) {
 PKC_RECORD(Plan);
 
 template <class R, class V>
-void describe(R& e, V& v, PlanEvent*) {
-    v.req("leg", e.leg);
-    v.req("landed", e.landed);
-    v.req("jump", e.jump);
-    v.req("landing", e.landing);
-    v.req("runTicks", e.run_ticks);
-    v.req("kind", e.kind);
-}
-
-template <class R, class V>
 void describe(R& p, V& v, Plan*) {
     v.req("ticks", p.ticks);
     v.req("grounded", p.grounded);
     v.req("jump", p.jump);
-    v.req("events", p.events);
     v.req("supportChecks", p.support_checks);
-    v.req("exitChecks", p.exit_checks);
     v.req("walls", p.walls);
-    v.req("allocation", p.allocation);
-    v.req("stage", p.stage);
     v.req("contacts", p.contacts);
     v.req("sceneContacts", p.scene_contacts);
     v.opt("ladderTicks", p.ladder_ticks);
@@ -303,32 +280,15 @@ void describe(R& b, V& v, RouteBlock*) {
     v.req("id", b.id);
     v.opt("bounds", b.bounds);
     v.opt("centerBounds", b.center_bounds);
-    v.opt("standingBounds", b.standing_bounds);
     v.req("top", b.top);
     v.opt("_derivedFootprint", b.derived_footprint);
-    v.opt("_derivedStandingFootprint", b.derived_standing_footprint);
 }
 
 template <class R, class V>
-void describe(R& e, V& v, ContactEntry*) {
-    v.req("axis", e.axis);
-    v.req("direction", e.direction);
-    v.req("outsideFrom", e.outside_from);
-    v.req("outsideThrough", e.outside_through);
-    v.req("enter", e.enter);
-}
-
-template <class R, class V>
-void describe(R& e, V& v, WalkOffExit*) {
-    v.req("axis", e.axis);
-    v.req("direction", e.direction);
-}
-
-template <class R, class V>
-void describe(R& p, V& v, LegProfile*) {
+void describe(R& p, V& v, RouteProfile*) {
     describe(p.profile, v, static_cast<Profile*>(nullptr));
-    v.opt("sourceBlock", p.source_block);
-    v.opt("targetBlock", p.target_block);
+    v.opt("sourceFace", p.source_face);
+    v.opt("targetFace", p.target_face);
     v.opt("profileKind", p.profile_kind);
 }
 
@@ -342,7 +302,6 @@ void describe(R& d, V& v, ProfileDerivation*) {
 
 template <class R, class V>
 void describe(R& c, V& v, CeilingEvent*) {
-    v.req("leg", c.leg);
     v.req("offset", c.offset);
     v.req("plane", c.plane);
     v.req("boxes", c.boxes);
@@ -357,13 +316,7 @@ void describe(R& r, V& v, Route*) {
     v.req("blocks", r.blocks);
     v.req("inputs", r.inputs);
     v.req("objective", r.objective);
-    v.req("airtimes", r.airtimes);
-    v.req("kinds", r.kinds);
-    v.req("landingPhases", r.landing_phases);
-    v.req("contactEntries", r.contact_entries);
-    v.req("walkOffExits", r.walk_off_exits);
-    v.req("maxTotalRunTicks", r.max_total_run_ticks);
-    v.req("runBounds", r.run_bounds);
+    v.req("profile", r.profile);
     v.req("constraints", r.constraints);
     v.req("ceilingEvents", r.ceiling_events);
     v.req("ladderEvents", r.ladder_events);
@@ -371,11 +324,11 @@ void describe(R& r, V& v, Route*) {
     v.req("contactEvents", r.contact_events);
     v.opt("profileDerivation", r.profile_derivation);
     v.opt("sharedMovement", r.shared_movement);
-    v.opt("verticalProfiles", r.vertical_profiles);
     v.opt("terminalSupportRequired", r.terminal_support_required);
     v.opt("physicsThreshold", r.physics_threshold);
     v.opt("warmYaw", r.warm_yaw);
     v.opt("guideObjective", r.guide_objective);
+    v.opt("guidePoint", r.guide_point);
 }
 
 }  // namespace pkc::codec

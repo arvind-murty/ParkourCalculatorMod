@@ -478,7 +478,7 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     EXPECT_FALSE(solves.empty());
     std::size_t start_checks = 0;
     for (const std::vector<ContactCheck>* checks : solves)
-        for (const ContactCheck& c : *checks) start_checks += c.offset == walk && c.block.id == "start";
+        for (const ContactCheck& c : *checks) start_checks += c.offset == walk && c.face == "start";
     EXPECT_EQ(0u, start_checks);
 }
 

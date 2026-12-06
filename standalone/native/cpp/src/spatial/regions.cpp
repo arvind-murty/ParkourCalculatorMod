@@ -263,7 +263,7 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
     std::optional<std::string> start_owner;
     for (const Support& b : scene.blocks)
         if (b.id == scene.start_block) {
-            start_owner = b.source_block.value_or(b.id);
+            start_owner = b.id;
             break;
         }
     const bool grounded = scene.initial.on_ground.value_or(true);
@@ -285,7 +285,7 @@ GeometryGraph build_geometry_graph(const Scene& scene, const Decomposition& deco
             break;
         }
     if (!goal_block) fail("No goal block");
-    const std::string goal_owner = goal_block->source_block.value_or(goal_id);
+    const std::string goal_owner = goal_id;
     for (const SupportComponent& s : supports)
         if (s.owner == goal_owner && s.height == goal_block->top &&
             std::count(s.solids.begin(), s.solids.end(), goal_block->solid_index.value()))

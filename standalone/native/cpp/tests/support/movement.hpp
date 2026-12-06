@@ -23,7 +23,10 @@ const Value& rest_state();  // position 1., the rest carry, on the ground, no pr
 Program scalar_program(const Value& scalar);
 GenerationContext context(const Program& program, InteractionGate& gate);  // at the program's boundary state
 Value stepping_fixture(const std::string& name);  // a stepping case fixture by name
-std::vector<LegProfile> leg_profiles(const Value& profiles);  // a compiled route's or fixture's leg profiles
+// A fixture's profile; the fields it leaves out (a contacts-only evidence profile's) take Profile's defaults, a profile
+// with a duration but no Sneak, ladder or unit flags a plain program's, and the old route-profile keys (profileKind,
+// sourceBlock, targetBlock) are dropped.
+Profile evidence_profile(const Value& profile);
 // Programs of one `kind` choice from
 // the start state that land on `goal`, completed by one normal landing when the choice ends in the air (a null gate).
 std::vector<Program> landing_programs(const Scene& scene, MovementType kind, const std::string& goal = "goal",

@@ -271,7 +271,7 @@ TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     const Array position = items(key(to_value(scene.initial), "position"));
     const double x = num(position.at(0)), z = num(position.at(2));
     const Expansion expansion =
-        expand_type(search, root, MovementType::normal, 3, {}, {x, x, z, z}, 200, 5, false, false, {}, [] {});
+        expand_type(search, root, MovementType::normal, 3, {x, x, z, z}, 200, 5, false, false, {}, [] {});
     std::vector<std::int64_t> ordinals;
     for (const ProposalRecord& r : expansion.records) ordinals.push_back(r.ordinal);
     EXPECT_EQ((std::vector<std::int64_t>{3, 4}), ordinals);
@@ -340,7 +340,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     put(full_value, "profile", object(profile));
     const Program full = program_from_value(object(full_value));
     std::optional<Program> owned;  // the shortest
-    for (LandingPrefix& prefix : landing_prefixes(scene, full, "goal", true))
+    for (LandingPrefix& prefix : landing_prefixes(full, scene_geometry(scene).face("goal"), true))
         if (!owned || prefix.program.profile.duration < owned->profile.duration) owned = std::move(prefix.program);
     ASSERT_TRUE(owned.has_value());  // min of nothing raises
     EXPECT_EQ(n, owned->profile.duration);
@@ -372,14 +372,14 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     const Value saved = key(key(data, "contexts"), "b3->b4");
     const Program p = program_from_value(key(saved, "parent"));
     const Scene scene = prepare_scene(key(data, "request"));
-    const RouteDomain domain = route_domain_from_value(key(data, "domain"));
     const AnchorPolicy policy = codec::from_value<AnchorPolicy>(key(data, "policy"), "policy");
-    GuidePlan plan = build_guides(domain, policy);
-    const Scene& domain_scene = domain.scene;
-    InteractionGate tables(domain_scene);
-    plan.groups = encounter_groups(domain_scene, plan.anchors, tables, AnchorScene(domain_scene));
-    const auto anchor_scene = std::make_shared<AnchorScene>(domain_scene);
-    const AnchorAdapter adapter(domain, event_graph_from_value(key(data, "graph")), policy, plan, anchor_scene);
+    const FaceGoal task = goal_spec(
+        scene, object({{"kind", text("landing")}, {"block", key(key(key(data, "domain"), "task"), "block")}}));
+    GuidePlan plan = build_guides(scene, task, policy);
+    InteractionGate tables(scene);
+    plan.groups = encounter_groups(plan.anchors, tables);
+    const auto anchor_scene = std::make_shared<AnchorScene>(scene);
+    const AnchorAdapter adapter(scene, task, policy, plan, anchor_scene);
     GenerationContext context;
     context.program = std::make_shared<const Program>(p);
     context.state = boundary_state(p);
@@ -391,7 +391,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     EXPECT_EQ(anchor_index, group_end);
     const std::vector<std::string>& anchors = policy.anchors;
     context.feet_allowed_fn = feet_allowed_fn(*anchor_scene, anchors, group_end,
-                                              domain.task.value().block, p);
+                                              task.face, p);
     std::int64_t corner_calls = 0;
     context.observe_corner_rows = [&corner_calls] { ++corner_calls; };
     GenerationContext ungated = context;  // precondition: without the gate's sequence screen the corner fanout runs

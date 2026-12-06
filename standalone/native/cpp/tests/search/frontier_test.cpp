@@ -488,8 +488,8 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     finite.axis = Axis::y;
     finite.direction = -1;
     finite.boxes = std::vector<Box>{typed};
-    finite.surface = std::optional<std::string>{};
     finite.regions = std::vector<Region>{region};
+    finite.face = "goal";
     parts.finite = {finite};
     parts.constraints = {
         ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::string("future-owned"), 100., 13}};
