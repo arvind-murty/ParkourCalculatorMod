@@ -434,14 +434,15 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
     const std::vector<bool>& expected_ground = request.expected_ground;
     const std::optional<std::vector<bool>>& ladder = request.ladder_ticks;
     // Each tick collides with the reachable faces of the top the current flight left (docs/design/SCENE_SURFACES.md
-    // #collision-on-faces): the top under a grounded start, then each top a move ends on. Without one (an airborne
-    // start, or since a ladder tick) a tick collides with every face.
+    // #collision-on-faces): the top under a grounded start (one off a ladder must stand on a top), then each top a move
+    // ends on. Without one (an airborne start, or since a ladder tick) a tick collides with every face.
     const SceneGeometry& geometry = scene.geometry();
     const Vector& first = finite(request.positions[0]);
     const Face* launch = expected_ground[0] ? scene.top_under(first) : nullptr;
     Vector point = scene.start(first, launch ? geometry.reachable(launch->name).reach_faces : scene.every_face());
     if (ladder && (ladder->size() != n + 1 || scene.ladder(request.positions[0]) != (*ladder)[0]))
         return failed(std::nullopt, SceneCheckReason::initial_ladder_membership);
+    if (expected_ground[0] && !scene.ladder(point) && !launch) fail("Scene check: no top under the start point");
     std::int64_t airborne = 0;  // moves since the last grounded state
     for (std::size_t t = 0; t < n; ++t) {
         if (seconds && std::chrono::duration<double>(Clock::now() - started).count() > *seconds)

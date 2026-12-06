@@ -19,7 +19,7 @@ whenever it has casadi; without it they fail rather than skip.
 | Avoidance passages and encounters | `constraints/encounters_test.cpp` and `constraints/variants_test.cpp` |
 | Cells and route regions | `spatial/cells_test.cpp`, `spatial/regions_test.cpp` |
 | Schedule composition/full original state | `movement/ladder/transfers_test.cpp`, `movement/units_test.cpp`, `movement/unit_generation_test.cpp` and `movement/normal_test.cpp`, `scene/static_collision_test.cpp` |
-| Reachability/scope/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` |
+| Reachability/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` |
 | Inner/terminal repair continuation, the repair tree (`RepairTreeTests`) | `search/repair_test.cpp`; its reserve holders in `search/dfs_test.cpp` |
 | Landings/run-off/normal obstacles | `constraints/contacts_test.cpp`, `scene/route_test.cpp`, `scene/normalize_test.cpp` |
 | Stepping, ceilings, combinations | `movement/cases_test.cpp`, `movement/generation_test.cpp`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` |
@@ -32,7 +32,7 @@ whenever it has casadi; without it they fail rather than skip.
 
 The numerics tests (`numerics/`: `model_test.cpp` for scalar equations, constraints, ladder and movement models, `constraints_test.cpp`, `continuation_test.cpp` for incumbents and inertia phases, `disk_test.cpp`, `post_alarm_test.cpp`, real-worker `solver_test.cpp`, `worker_test.cpp`; `io/capture_test.cpp`), including the worker lifecycle, independent validation and failure handling. Reuse these instead of creating a second acceptance oracle.
 
-Useful existing contracts in `integration/orchestrator_continuation_test.cpp`: all swept acceleration directions remain in the envelope; required and unwanted interactions share one query; selected clips preserve feasible controls; complete scope cannot omit blocks; fall rejection needs required future contact; interrupted generation and screens resume without losing a choice.
+Useful existing contracts in `integration/orchestrator_continuation_test.cpp`: all swept acceleration directions remain in the envelope; required and unwanted interactions share one query; selected clips preserve feasible controls; fall rejection needs required future contact; interrupted generation and screens resume without losing a choice.
 
 ## Writing tests
 

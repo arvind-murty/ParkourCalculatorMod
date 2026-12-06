@@ -782,9 +782,9 @@ TEST(FaceTableTests, AMergedLaunchFaceMeasuresFromItsWholeRegions) {
 }
 
 TEST(FaceTableTests, Real11ExtendedTableKindsForB5) {
-    // Each kind holds the faces of the blocks the block table held: landing and ceiling their tops and
-    // undersides, reach every face of theirs but the two far Z+ sides, whose covers lie beyond the radius, and the
-    // faces lying wholly above the jump's peak.
+    // Each kind holds faces of the listed blocks: landing their tops, ceiling their undersides, and reach every face of
+    // theirs but the two far Z+ sides, whose covers lie beyond the radius, and the faces lying wholly above the jump's
+    // peak.
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/extended-anchors.json"), "request"));
     const SceneGeometry& geometry = scene_geometry(scene);
     const FaceTable& table = geometry.reachable(std::string("b5"));

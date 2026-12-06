@@ -175,7 +175,7 @@ Value round_trip(const Value& v) { return json(dumps(v, false, false)); }
 
 Value set_key(const Value& base, std::string_view name, Value value) { return object(with(fields(base), name, std::move(value))); }
 
-struct Leg {  // one logged evaluate_program call
+struct Leg {  // one logged node solve
     std::string support;
     std::int64_t ticks;
     Value options, program;
@@ -670,7 +670,7 @@ Tree recovery_tree(const Recovery& rule) {
 
 using test::flight;
 
-// The logged (terminalSupport, duration) of every evaluate_program call that is not a frame-end re-solve.
+// The logged (terminalSupport, duration) of every node solve that is not a frame-end re-solve.
 using Calls = std::vector<std::pair<std::string, std::int64_t>>;
 
 std::vector<Value> values_of(const std::vector<Program>& programs) {

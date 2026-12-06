@@ -85,8 +85,8 @@ a no-stepping/no-shortening-ceiling flight between fixed heights.
 A **candidate evaluation**, **solver wrapper invocation** and **worker launch** are
 three counts. One evaluation can enumerate several fixed variants, be screened,
 or reuse work. In early-stop mode a validated feasible yaw seed can return from
-the wrapper without IPOPT. Worker feasibility still needs the recorded vertical,
-scene and scope checks before anchor/terminal acceptance.
+the wrapper without IPOPT. Worker feasibility still needs the recorded vertical
+and scene checks before anchor/terminal acceptance.
 
 ### Numerical backend and frame-end re-solves
 
@@ -179,7 +179,7 @@ jump presses do not become grounded J. Same-source hops do not reset the span.
 | Turnaround | `(T, -J, A, stable_id)` | **More J OR fewer A** |
 
 Raw extra A ordinarily, or extra R in turnaround, is not protection by itself.
-Equal T stays live. Incompatible mode/incoming-frame/scope/milestone/landing-phase
+Equal T stays live. Incompatible mode/incoming-frame/milestone/landing-phase
 or missing required metadata prevents local deferral. Equal counts do not merge
 physical schedules. The peer index stores count representatives; complete actual
 programs and physical variants stay in their owning records.
@@ -271,7 +271,7 @@ Paths are under `native/cpp/include/pkc` and `native/cpp/src`.
 | [`envelopes`](../native/cpp/include/pkc/envelopes.hpp), [`numerics/disk`](../native/cpp/include/pkc/numerics/disk.hpp) | Conservative phase envelopes and the disk-relaxation screen; named internal probe uncertainty retained. |
 | [`search/dfs_state`](../native/cpp/include/pkc/search/dfs_state.hpp) (`transfer_time_bounds`), [`search/bounds/remaining`](../native/cpp/include/pkc/search/bounds/remaining.hpp) | Conditional duration certificates, phase-correct state covers, H/V and paid-input residuals. |
 | [`search/anchors/policy`](../native/cpp/include/pkc/search/anchors/policy.hpp), [`observability/turns`](../native/cpp/include/pkc/observability/turns.hpp) | Backward guide plan, onward objective, binary boundaries and compact reproducible diagnostics. |
-| [`search/engine`](../native/cpp/include/pkc/search/engine.hpp), [`constraints/variants`](../native/cpp/include/pkc/constraints/variants.hpp), [`search/repair`](../native/cpp/include/pkc/search/repair.hpp) | Fixed scoped model preparation, discrete physical alternatives, resumable repair, numerical dispatch and scene acceptance. |
+| [`search/engine`](../native/cpp/include/pkc/search/engine.hpp), [`constraints/variants`](../native/cpp/include/pkc/constraints/variants.hpp), [`search/repair`](../native/cpp/include/pkc/search/repair.hpp) | Fixed model preparation, discrete physical alternatives, resumable repair, numerical dispatch and scene acceptance. |
 | [`search/feasibility`](../native/cpp/include/pkc/search/feasibility.hpp), [`io/search_checkpoint`](../native/cpp/include/pkc/io/search_checkpoint.hpp), [`io/checkpoint_store`](../native/cpp/include/pkc/io/checkpoint_store.hpp) | Exact-model outcome and when a solve is due, all mutable aliases at dispatch, lossless manifest/SQLite persistence, isolated external decode. |
 | [`numerics/solver`](../native/cpp/include/pkc/numerics/solver.hpp), [`search/ordered_route`](../native/cpp/include/pkc/search/ordered_route.hpp) | Seed check/worker lifecycle/scalar validation; terminal actualT/objective ranking stays distinct from intermediate J/R/A policy. |
 | [`numerics/disk`](../native/cpp/include/pkc/numerics/disk.hpp) `RelaxedDispatch` | Relaxed candidate requests, their IPOPT fallbacks, and the frame-end `full_strength` answers. |
@@ -294,9 +294,9 @@ state changes in proposal order. The minimum-run search after the types (and eac
 exclusions, queues its children and holds its reserved run counts as alternatives. A batch stops where a ready program
 would be emitted and commits nothing when the budget stops it, so a resumed expansion redoes it from the saved cursor.
 Each decision check (`evaluate_node`, `search/dfs.hpp`) runs once the gate has prepared the route (a route with wall
-hits or ladder events throws): its node solve (`search/engine.hpp`: scope, floor checks, identity, constraint
-generator, repair loop, outcome), the branch program it commits and the alternatives it holds. The gate's analysis and
-face tables and the relaxed dispatch (its post-alarm pipeline, frame-end answers and IPOPT solves) run on the
+hits or ladder events throws): its node solve (`search/engine.hpp`: floor checks, identity, constraint
+generator, repair loop, outcome), the branch program it commits and the alternatives it holds. The gate's analysis
+and the relaxed dispatch (its post-alarm pipeline, frame-end answers and IPOPT solves) run on the
 interaction gate (`reachability/service.hpp`, `numerics/disk.hpp`, `numerics/post_alarm.hpp`, `numerics/solver.hpp`);
 the check records into the search's node table, checkpoint progress and observations. The anchor-leg and finish
 solves run the same way after the gate's preparation of the leg's scene (`DfsSearch::evaluate_leg`), with the

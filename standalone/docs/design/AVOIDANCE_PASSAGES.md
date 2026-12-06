@@ -152,7 +152,7 @@ a probe model.
 
 `ConstraintVariants` operates as follows:
 
-1. Prepare the selected movement, required finite contacts, scope and baseline
+1. Prepare the selected movement, required finite contacts and baseline
    conservative analysis through the existing compiler/reachability service.
 2. Select the next unresolved item by prerequisite ownership, earliest possible
    interaction and domain tightness, with deterministic ties. This is traversal
@@ -187,8 +187,8 @@ taller neighbour) is one generator choice with a `regionChoices` entry in its
 profile. Inside the DFS the generator first drops every rectangle the shared
 `InteractionGate` approach envelope cannot reach at the contact tick
 (`reachable_option`, `movement/generation`); a choice left with one rectangle has no
-entry, and one left with none is not generated. The root generator adds one `contact_region` item per entry inside the
-scope and walks it first.
+entry, and one left with none is not generated. The root generator adds one `contact_region` item per entry up to
+the generator's horizon (`through`, the program's ticks) and walks it first.
 Each rectangle is its own family, so the switch climb never mixes them, and a
 rectangle is screened jointly with every later item. A repair node keeps the rectangle
 its path chose: it starts from the path's rows (`VariantInputs::fixed`) and builds only

@@ -87,8 +87,8 @@ The **outer search** selects discrete programs; its state holds generated, defer
 completed branches, accepted results, guesses, the constraint generator's state and logs. Saving only programs loses
 repair progress; saving only repair state loses ungenerated programs.
 
-Resume requires matching model and context identity (`search/identity`): horizon, goal and objective, scope,
-geometry, inputs, contacts and coefficients. The solve identity takes typed program, objective, scope and evaluation
+Resume requires matching model and context identity (`search/identity`): horizon, goal and objective,
+geometry, inputs, contacts and coefficients. The solve identity takes typed program, objective and evaluation
 options; its hash builder owns their JSON encoding. A longer child is a new numerical problem, not a continuation of its
 parent's queue. The solve entry checks the saved state's versions and context digest before resuming; a
 checkpoint from another version is refused ([checkpoint storage](CHECKPOINT_STORAGE.md)). IPOPT's internal state is

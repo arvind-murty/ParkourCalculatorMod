@@ -53,7 +53,7 @@ struct EvaluateOptions {
     OrderedMap<double> timings;  // seconds by phase: the marks taken before the call; this call adds its own
 };
 
-// evaluate_program's result for a preparation's route (with any guide objective applied), profile and vertical
+// The node solve's result for a preparation's route (with any guide objective applied), profile and vertical
 // schedule.
 SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
                               const RouteProfile& profile, const VerticalCheck& vertical,

@@ -132,7 +132,7 @@ There is no separate ancestor-testing or prefix-check subsystem. We choose **whe
 
 Example: P has children P+A and P+B. Solving P+A and finding it infeasible rejects P+A. P and P+B remain eligible. Only solving P itself, with neither A nor B in the model, can give an infeasible result for P. Parent links store ordinary DFS ancestry; there is no attempt to infer a failed ancestor from the failed child.
 
-A completed designated no-solution attempt is an operational rejection under the user's solver-accuracy assumption. Record the actual status. Cancellation, unstarted work, errors and incomplete model construction do not pretend to be a completed node solve. Cache results by exact node/model/scope so a checked node is not redundantly solved after resume. Do not put changing repair progress into its semantic physical identity.
+A completed designated no-solution attempt is an operational rejection under the user's solver-accuracy assumption. Record the actual status. Cancellation, unstarted work, errors and incomplete model construction do not pretend to be a completed node solve. Cache results by exact node/model so a checked node is not redundantly solved after resume. Do not put changing repair progress into its semantic physical identity.
 
 ### Implemented default: solve each completed movement decision
 
@@ -281,7 +281,7 @@ all bounds/domain limits still enforced.
 ## O8 — Encounter groups
 
 Consecutive anchor pairs whose encounters are
-near each other form one group. `encounter_groups(scene, names)`
+near each other form one group. `encounter_groups(names, geometry)`
 (`search/anchors/policy`, stored in the guide plan's `groups`) starts at a pair's
 end face and grows over faces of any direction whose cover touches a member face's
 in player space (`Face::touching`). A face joins

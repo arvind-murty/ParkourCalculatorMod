@@ -292,5 +292,20 @@ TEST(LaunchReachTests, AnAirStepCollidesWithTheLowerTopsReachableFaces) {
     EXPECT_TRUE(feasible(checked)) << canonical_json(checked);
 }
 
+// A grounded start off a ladder stands on a top: one in open air is a caller bug. An airborne start there has no launch
+// face and collides with every face.
+TEST(LaunchReachTests, AGroundedStartNeedsATopUnderItAndAnAirborneOneDoesNot) {
+    const Value scene = box_scene(json("[[0, 0, 0, 1, 1, 1]]"));
+    const Value positions = json("[[3, 2, 3], [3, 1.92, 3]]"), movement = json("[[0, -0.08, 0]]");
+    try {
+        scene_check(scene, positions, movement, json("[true, true]"), 5);
+        FAIL() << "a grounded start in open air was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("Scene check: no top under the start point"), std::string::npos)
+            << error.what();
+    }
+    EXPECT_TRUE(feasible(scene_check(scene, positions, movement, json("[false, false]"), 5)));
+}
+
 }  // namespace
 }  // namespace pkc
