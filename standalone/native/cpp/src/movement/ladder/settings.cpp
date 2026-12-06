@@ -4,11 +4,12 @@
 #include <string>
 #include <utility>
 
+#include "../../scene/records.hpp"
 #include "../../schema.hpp"
 
 namespace pkc {
 
-Value ladder_settings(const Object& scene) {
+LadderSettings ladder_settings(const Value* declared) {
     static const std::pair<const char*, std::int64_t> kDefaults[] = {
         {"maxEntryInputs", 14}, {"maxInputs", 48}, {"entryDelay", 5}, {"maxSkeletons", 2048}, {"maxSchedules", 2000},
         {"maxMaskWork", 30000}, {"maxRanked", 256}, {"representatives", 3}, {"maxNumericalSchedules", 32},
@@ -16,7 +17,6 @@ Value ladder_settings(const Object& scene) {
         {"minClimbInputs", 0}, {"maxInteractions", 12}, {"requireLadder", -1}, {"maxContactVariants", 16},
         {"maxMixedContacts", 3}, {"maxTransferPrograms", 16}, {"maxTransferWindows", 4}, {"maxTransferPrefixes", 64},
         {"maxTransferQueuedPrefixes", 256}};
-    const Value* declared = get(scene, "ladderSearch");
     const Value settings_value = declared ? *declared : object({});
     auto known = [](const std::string& key) {
         for (const auto& [name, _] : kDefaults)
@@ -41,7 +41,7 @@ Value ladder_settings(const Object& scene) {
     }
     if (as_int(at(settings, "maxInputs")) > 200 || as_int(at(settings, "maxEntryInputs")) > 199)
         fail("Ladder input horizons exceed 200");
-    return object(std::move(settings));
+    return codec::from_value<LadderSettings>(object(std::move(settings)), "ladderSearch");
 }
 
 }  // namespace pkc

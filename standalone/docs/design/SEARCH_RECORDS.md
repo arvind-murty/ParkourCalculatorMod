@@ -21,13 +21,19 @@ Writing the records never changes the search: with them on and off a work-only r
 wall-time fields. The writer is `io/search_records`; the events are built where the search already computed their
 values (`search/node`, `search/frontier`, `search/dfs_search`), and nothing is screened or solved for them.
 
+`search/events.hpp` owns the typed candidate/fate payloads and the shared lifecycle enum. Expansion and minimum-run
+rules are distinct variant alternatives; their source labels are derived by the writer. Frontier hooks carry these
+records, and `SearchRecords::write` encodes them. Saved DFS transitions share their semantic fields with fate events,
+so mirroring a transition does not serialize and strip a temporary JSON object. Optional fields preserve omission;
+nullable fields preserve explicit nulls, including candidate ids for proposals that built no program.
+
 ## Format
 
 One canonical JSON object per line (`canonical_json`), streamed as the search runs, no timestamps. The first line is
 `{"event": "header", "version": 1, "implementation": "native", "case": <digest of the case>, "workOnly": ...}`; a
 `--resume` run appends `{"event": "resume"}` and continues (work an interruption undid may repeat, so compare
-uninterrupted runs). Every other event has `event`, `frame` and `candidate`, the candidate id: the search key digest
-without `repairState` (`candidate_key`), the id the search's reserves and time-bound exclusions use. A candidate's
+uninterrupted runs). Every other event has `event`, `frame` and `candidate`, the candidate id: the search key
+without `repairState` (`candidate_key`, a digest), the id the search's reserves and time-bound exclusions use. A candidate's
 final fate is its last event.
 
 ### `candidate`: one per checked proposal, in check order

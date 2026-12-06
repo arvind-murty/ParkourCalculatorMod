@@ -22,6 +22,9 @@ The numerical solver, anchor orchestration and local replay share one implementa
 independent of Minecraft. Implementation findings, validation results and archived research provenance are summarized in
 [MOVEMENT_PORT.md](MOVEMENT_PORT.md).
 
+Requests, worker phases and solve diagnostics share `ObjectiveMode` (`configured` or `constant_zero`). A candidate's
+optional `CandidateModel::relaxed_disk` marks a control-vector witness; an ordinary witness replays its facings.
+
 ## Disk relaxation
 
 `numerics/disk` solves the convex relaxation of a threshold-0 request with
@@ -86,12 +89,12 @@ solves run through `solve_numerical` (`numerics/solver.hpp`: the worker protocol
 validation). A leg solve reports each request, before and after it is answered, to a request observer, through which
 the resume tests record them. Search's use of it is in the
 [execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves).
-`RelaxedDispatch(gate=...)` answers the alarm with the post-alarm pipeline below;
-`post_alarm='ipopt'` makes that IPOPT call instead.
+`post_alarm: pipeline` (default `PostAlarm::pipeline`) answers the alarm with the post-alarm pipeline below;
+`post_alarm: ipopt` (`PostAlarm::ipopt`) makes that IPOPT call instead.
 
 ### Post-alarm pipeline
 
-`numerics.post_alarm.run` answers an alarmed request with Clarabel alone; it never
+`post_alarm_run` (`numerics/post_alarm.hpp`) answers an alarmed request with Clarabel alone; it never
 calls IPOPT. Every constant was measured on 371 study and 482 Real11 alarmed
 requests ([evidence](../../research/post-alarm/README.md)). The first acceptable
 answer ends the search; later steps run only without one.
@@ -205,16 +208,19 @@ Optional `inertiaPattern` has two entries per input tick: `0` requires zeroing, 
 
 ## C++ API
 
-`solve_numerical(request, seconds, stop_on_feasible, worker, cancelled, on_incumbent)` (`numerics/solver.hpp`) runs
-one solve in a worker process at path `worker`. `cancelled` is polled for cancellation (empty never cancels) and
+`prepare_problem` (`numerics/model.hpp`) checks a request's JSON, fills its defaults and returns the typed `Problem`
+every numerical stage reads. It discards external `source` metadata; provenance is absent from typed problems,
+worker messages and result summaries. Other unknown keys and malformed requests throw `std::invalid_argument`
+before any process starts. `solve_numerical(problem, seconds, stop_on_feasible,
+worker, cancelled, on_incumbent)` (`numerics/solver.hpp`) runs one solve in a worker process at path `worker`, which
+receives the problem's JSON. `cancelled` is polled for cancellation (empty never cancels) and
 `on_incumbent(candidate)` receives each valid objective improvement, so a caller can save incumbents while a solve
-continues; keep it short. The result is the same JSON the CLI writes. `prepare_problem` (`numerics/model.hpp`)
-checks a request and fills its defaults; `validate(problem, yaw)` (`validation/numerical.hpp`) replays facings
-independently. A malformed request throws `std::invalid_argument` before any process starts. Caller orchestration
-chooses input patterns, stores multiple candidates and splices selected spans.
+continues; keep it short. The typed `NumericalResult` encodes the result the CLI writes. `validate(problem, yaw)`
+(`validation/numerical.hpp`) replays facings independently. Caller orchestration chooses input patterns, stores
+multiple candidates and splices selected spans.
 
 `attach_capture(request, capture, start)` (`io/capture.hpp`) attaches a ladder capture as `--ladder-capture` does and
-returns a prepared copy without changing either input.
+returns the prepared problem without changing either input.
 
 ## Validation and limits
 
@@ -281,7 +287,21 @@ The copied real11 fixtures contain 200 and 400 ticks, every facing row in their 
 
 The parent validates the initial facings before launching the worker and retains them if feasible. Feasibility-only mode can therefore return an already valid seed without starting IPOPT. An invalid seed remains an initial guess. During optimization, the worker also keeps the best automatically replayed path, uses its actual inertia pattern for polishing, and retains the best nominally feasible phase iterate instead of a failed final iterate. With a distinct fallback, the warm attempt receives 40% of the remaining worker budget and the fallback can use the rest. A successfully polished incumbent is not polished again unless the best path changes.
 
-`--ladder-capture /path/to/captured-tas.json` attaches prescribed ladder ticks and vertical references from a Minecraft 1.8.x debug capture. It identifies climb states by stored upward velocity and horizontal collision, then includes other recorded states in those climb-proven cells and authored LADDER overrides. `--capture-start` overrides the zero-based capture start; otherwise `source.startTick` is used. Initial horizontal position and velocity must match the capture. Jump inputs are treated as taps; held-jump cooldown is outside this interface.
+Continuation and phase callbacks pass typed facings, branch patterns and candidates. JSON is parsed at the worker
+request boundary and encoded when sending candidates and phase diagnostics; phase and seed choices are enums.
+Scene objectives, numerical objectives, disk objectives and candidate ranking share the `ObjectiveSense` enum;
+its I/O names remain `MAX` and `MIN`. Numerical and disk objectives also share `NumericalObjectiveKind` for
+`POSITION` and `MOTION`.
+Constraint rows and disk rows share `Comparison` and `RowOperation`, encoded as `EQ`/`GE`/`LE` and `MINUS`/`PLUS`.
+Their enum order preserves the lexical ordering used by sorted row keys; route rows use `RouteRowPhase` for
+`departure`/`run`.
+
+`--ladder-capture /path/to/captured-tas.json` attaches prescribed ladder ticks and vertical references from a
+Minecraft 1.8.x debug capture. It identifies climb states by stored upward velocity and horizontal collision,
+then includes other recorded states in those climb-proven cells and authored LADDER overrides. `--capture-start`
+overrides the zero-based capture start; otherwise the original request's `source.startTick` is used, defaulting
+to zero. The importer resolves this before preparing the typed problem. Initial horizontal position and
+velocity must match the capture. Jump inputs are treated as taps; held-jump cooldown is outside this interface.
 
 ```sh
 build/native/cpp/pkc_ipopt \

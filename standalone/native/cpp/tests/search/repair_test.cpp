@@ -21,8 +21,11 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/work.hpp"
+#include "constraints/variant_state.hpp"
 #include "schema.hpp"
+#include "search/result_records.hpp"
 #include "support/repair.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 #include "support/variants.hpp"
 
@@ -38,7 +41,8 @@ using test::repair_resume::best;
 using test::repair_resume::outcome;
 using test::repair_resume::vertical;
 
-const char* const kUnknown = R"({"status": "unknown", "termination": "done", "best": null, "attempts": []})";
+const char* const kUnknown =
+    R"({"status": "unknown", "termination": "search_exhausted", "best": null, "attempts": []})";
 
 Value round_trip(const Value& v) { return json(dumps(v, false, false)); }
 
@@ -74,17 +78,19 @@ using test::repair_resume::invoke;
 Value rows_x_ge(std::initializer_list<int> values) {
     Array rows;
     for (int v : values)
-        rows.push_back(object({{"leg", integer_value(0)}, {"offset", integer_value(1)}, {"mode", text("X")},
+        rows.push_back(object({{"t1", integer_value(1)}, {"mode", text("X")},
                                {"cmp", text("GE")}, {"rhs", integer_value(v)}}));
     return array(rows);
 }
 
 // A candidate check that rejects with one alternative per row.
 Filter alternatives(const Value& rows) {
-    return [rows](const Value&, const Value&, const Value&) {
-        Array alternatives;
-        for (const Value& r : items(rows)) alternatives.push_back(array({r}));
-        return object({{"accepted", boolean(false)}, {"alternatives", array(alternatives)}});
+    return [rows](const Plan&, const Candidate&, const VerticalCheck&) {
+        FilterVerdict verdict;
+        verdict.accepted = false;
+        verdict.alternatives.emplace();
+        for (const Value& r : items(rows)) verdict.alternatives->push_back(constraint_rows_from_value(array({r})));
+        return verdict;
     };
 }
 
@@ -104,8 +110,8 @@ struct Twin {
 
     explicit Twin(std::unique_ptr<ConstraintVariants> source) {
         while (auto v = source->next()) {
-            keys.push_back(dumps(key(*v, "rows"), true, true));
-            variants.push_back(*v);
+            keys.push_back(dumps(codec::encode(v->rows), true, true));
+            variants.push_back(codec::encode(*v));
         }
     }
     std::size_t of(const Value& request) const {  // the variant a request solves, failing on none
@@ -128,11 +134,13 @@ struct Twin {
             if (family(i) == name) out.push_back(i);
         return out;
     }
+    bool reserved(std::size_t i) const { return is_truthy(key(variants.at(i), "reserve")); }
+    // The first points of the first k families of the favoured half (a reserved point never outranks them).
     std::vector<std::size_t> first_points(std::size_t k) const {
         std::vector<std::size_t> out;
         for (const std::string& name : families())
-            if (out.size() < k) out.push_back(points(name).front());
-        if (out.size() < k) throw std::out_of_range("the source has fewer than k families");
+            if (out.size() < k && !reserved(points(name).front())) out.push_back(points(name).front());
+        if (out.size() < k) throw std::out_of_range("the source has fewer than k favoured families");
         return out;
     }
 };
@@ -150,28 +158,36 @@ std::string single_switch_family(const Twin& twin) {
 
 std::int64_t switch_tick(const Twin& twin, std::size_t i) { return as_int(items(key(twin.variants.at(i), "switches")).at(0)); }
 
+// A collision scene of `solids` alone.
+CollisionScene solids_scene(const char* solids) {
+    CollisionScene scene;
+    scene.solids = codec::from_value<std::vector<Box>>(json(solids), "solids");
+    return scene;
+}
+
 // RepairHarness.invoke with a variant source: its keyword arguments.
 struct Sourced {
     std::shared_ptr<SearchWork> work = std::make_shared<SearchWork>(1);
     std::function<void()> work_check;  // in place of work->check()
     double seconds = 1;
     bool climb_families = false, confirm = false;
-    Value geometry, resume_state;
-    Value vertical = pkc::vertical();  // the patched validate_vertical_schedule's answer
-    std::function<Value(const Value& geometry, const Value& positions, const Value& movement, const Value& ground,
-                        double seconds, const Value& contacts, const Object& contract)>
+    std::optional<CollisionScene> geometry;
+    Value resume_state;
+    VerticalCheck vertical = pkc::vertical();  // the patched validate_vertical_schedule's answer
+    std::function<SceneCheck(const SceneGeometry& faces, const CollisionScene& geometry, const SceneCheckRequest& request,
+                             double seconds)>
         check_scene;  // the patched check_geometry's answer
-    std::function<Value(const Value& route, const Value& plan, double seconds)> compile;
+    std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
 };
 
-// find(request, confirmation): the patched find_route, told whether it is the confirmation walk's call.
+// The patched find_route, told whether it is the confirmation walk's call.
 using Answer = std::function<Value(const Value& request, bool confirmation)>;
 
 Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer& find) {
     const std::shared_ptr<SearchWork> work = o.work;
     SolveHooks hooks;
     hooks.work_check = o.work_check ? o.work_check : std::function<void()>([work] { work->check(); });
-    hooks.work_accepted = [work](const Value&) { work->accepted(); };
+    hooks.work_accepted = [work] { work->accepted(); };
     hooks.check_scene = o.check_scene;
     hooks.compile = o.compile;
     RepairOptions r;
@@ -181,19 +197,25 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     r.rank_equal_cost = true;
     r.optimize_goal = true;
     r.candidate_filter = accepts(true);
-    r.resume_state = o.resume_state;
+    r.resume_state = test::repair_state(o.resume_state);
     r.climb_families = o.climb_families;
     r.geometry = o.geometry;
+    if (o.geometry) {  // solid i is block "w<i>"
+        std::vector<std::string> blocks;
+        for (std::size_t i = 0; i < o.geometry->solids.size(); ++i) blocks.push_back("w" + std::to_string(i));
+        r.solid_blocks = std::move(blocks);
+    }
     if (o.confirm)  // a set confirmation solve enables the walk; route_search answers its calls
-        r.confirm = [](const Value&, double, bool, const std::function<void(const Value&)>&) -> Value {
+        r.confirm = [](const Problem&, double, bool, const std::function<void(const Candidate&)>&) -> NumericalResult {
             throw std::logic_error("the confirmation solve runs through route_search");
         };
-    r.route_search = [&](const Value& request, const SolveHooks&, const RouteSearch&, bool confirmation) {
+    r.route_search = [&](const Route& request_route, const SolveHooks&, const RouteSearch&, bool confirmation) {
+        const Value request = to_value(request_route);
         work->before_solve();
-        return find(request, confirmation);
+        return test::solve_result(find(request, confirmation));
     };
-    r.vertical_check = [vertical = o.vertical](const Value&, const Value&, const Value&) { return vertical; };
-    return solve_contact_branches(route(), json("[]"), json("[]"), hooks, r, variants);
+    r.vertical_check = [vertical = o.vertical](const Route&, const Profile&, const Plan&) { return vertical; };
+    return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, hooks, r, variants));
 }
 
 // A climbing repair on option_source(n): value(i) answers twin variant i
@@ -227,7 +249,7 @@ std::vector<std::size_t> only(const std::vector<std::size_t>& requests, const st
     return out;
 }
 
-double objective_of(const Value& result) { return num(key(key(key(result, "best"), "candidate"), "objective")).value; }
+double objective_of(const Value& result) { return num(key(key(key(result, "best"), "candidate"), "objective")); }
 
 // RepairResumeTests.walk(relaxed, confirmed, ...): role i is twin variant roles[i]; its loop solve answers relaxed[i] as
 // a relaxed best that alarms when `confirmed` has an entry, whose value (nullopt: no point) the confirmation walk's solve
@@ -264,11 +286,18 @@ Walk walk(const Twin& twin, ConstraintVariants* source, const std::vector<std::s
         Object found_best = fields(best(real(relaxed.at(static_cast<std::size_t>(i)))));
         put(found_best, "problemHash", text(std::to_string(i)));
         put(found_best, "candidate", object(with(fields(at(found_best, "candidate")), "model", text("relaxed_disk"))));
-        const Value alarm = confirmed.count(i) ? json("[0]") : json("[]");
-        return object({{"status", text("feasible")}, {"termination", text("done")}, {"best", object(std::move(found_best))},
+        // A solved disk record, alarmed at tick 0 for a point the walk must confirm.
+        const Value disk = object({{"status", text("Solved")},
+                                   {"outcome", text("feasible")},
+                                   {"iterations", integer_value(1)},
+                                   {"cached", boolean(false)},
+                                   {"alarmTicks", confirmed.count(i) ? json("[0]") : json("[]")}});
+        return object({{"status", text("feasible")},
+                       {"termination", text("search_exhausted")},
+                       {"best", object(std::move(found_best))},
                        {"attempts", array({object({{"diagnostics", array({object({{"problemHash", text(std::to_string(i))},
                                                                                   {"status", text("feasible")},
-                                                                                  {"disk", object({{"alarmTicks", alarm}})}})})}})})}});
+                                                                                  {"disk", disk}})})}})})}});
     });
     return out;
 }
@@ -279,14 +308,8 @@ Value objectives(const Value& variants) {  // each variant's best candidate obje
     return array(std::move(out));
 }
 
-// option_source's single wall plus a second one 2 blocks on, both in scope: the conflict-driven generator's scene.
-std::unique_ptr<ConstraintVariants> two_walls(int n, std::optional<Obstacles> obstacles) {
-    const std::unique_ptr<ConstraintVariants> base = test::option_source(n);
-    VariantInputs inputs = base->inputs();
-    inputs.geometry = json(R"({"solids": [[0.0, 0.0, -0.2, 1.0, 3.0, 0.2], [2.0, 0.0, -0.2, 3.0, 3.0, 0.2]]})");
-    inputs.scope = object({{"through", integer_value(n)}, {"solidIndices", json("[0, 1]")}});
-    return std::make_unique<ConstraintVariants>(std::move(inputs), std::move(obstacles), kNull);
-}
+using test::front_faces;
+using test::walls;
 
 // ---- RepairResumeTests
 
@@ -321,7 +344,7 @@ TEST(RepairResumeTests, GenerationExpiryPreservesNewBranchBeforeDispatch) {
     Sourced o;
     o.work = std::make_shared<SearchWork>(2);
     o.work_check = [expired, work = o.work] {
-        if (*expired) throw Timeout("deadline");
+        if (*expired) throw Timeout(Termination::deadline);
         work->check();
     };
     const Value first = invoke_source(o, variants.get(), [](const Value&, bool) -> Value {
@@ -351,11 +374,37 @@ TEST(RepairResumeTests, ValidSavedIncumbentDoesNotNeedAnotherNumericalRequest) {
     EXPECT_TRUE(json_eq(json("[]"), key(second, "attempts")));
 }
 
+TEST(RepairResumeTests, ChangedExternalProvenanceReusesCompletedWork) {
+    Object request = fields(test::route());  // a version 2 program route request
+    put(request, "source", json(R"({"description": "original capture"})"));
+    const Value first = invoke(to_value(prepare_route(object(request))), returns(outcome()), accepts(true));
+    put(request, "source", json(R"({"description": "renamed capture"})"));
+    const Value resumed = invoke(to_value(prepare_route(object(request))),
+                                 fail("Completed request restarted after provenance changed"), accepts(true),
+                                 resuming(round_trip(key(first, "repairState"))));
+    EXPECT_TRUE(is_truthy(key(key(resumed, "repairResume"), "compatible")));
+    EXPECT_TRUE(json_eq(text("feasible"), key(resumed, "status")));
+    EXPECT_TRUE(json_eq(json("[]"), key(resumed, "attempts")));
+}
+
 // vertical() with the vertical-schedule config check_geometry reads to rebuild the movement: threshold, no jumps, no
 // sneak over the plan's two ticks.
-Value checked_vertical() {
-    return object(with(fields(vertical()), "vertical",
-                       json(R"({"threshold": 0.005, "jumpVelocity": [null, null], "sneak": [false, false]})")));
+VerticalCheck checked_vertical() {
+    VerticalCheck check = vertical();
+    VerticalSetup& setup = check.vertical;
+    setup.profile = "minecraft-1.8.9";
+    setup.position = 0.;
+    setup.velocity = 0.;
+    setup.threshold = .005;
+    setup.jump_velocity = {{}, {}};
+    setup.sneak = {false, false};
+    return check;
+}
+
+// Magnitude 1, friction 0.9 and base 0 over `ticks` ticks.
+Coefficients walking(std::size_t ticks) {
+    return {std::vector<double>(ticks, 1.), std::vector<double>(ticks, .9), std::vector<double>(ticks, 0.),
+            std::nullopt, "walking"};
 }
 
 // RepairLoop::for_plan builds the collision source (a ConstraintVariants over the clipped wall [1.5,0,0,2.5,3,1], clear
@@ -364,8 +413,7 @@ Value checked_vertical() {
 TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingCompletedRoot) {
     Object response = fields(outcome());
     Object response_best = fields(at(response, "best"));
-    put(response_best, "plan", json(R"({"ticks": 2, "events": [{"jump": 0, "landed": 0, "landing": 2, "runTicks": 0}],
-                                        "walls": [], "contacts": []})"));
+    put(response_best, "plan", json(R"({"ticks": 2, "walls": [], "contacts": []})"));
     put(response, "best", object(std::move(response_best)));
     const Value answer = object(std::move(response));
     std::vector<Value> requests;
@@ -374,19 +422,30 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
         return answer;
     };
     Sourced o;
-    o.geometry = json(R"({"solids": [[1.5, 0.0, 0.0, 2.5, 3.0, 1.0]]})");
+    o.geometry = solids_scene("[[1.5, 0.0, 0.0, 2.5, 3.0, 1.0]]");
     o.vertical = checked_vertical();
-    o.check_scene = [&](const Value&, const Value&, const Value&, const Value&, double, const Value&, const Object&) {
-        return object({{"feasible", boolean(!items(requests.back()).empty())}, {"solidIndex", integer_value(0)},
-                       {"tick", integer_value(0)}, {"reason", text("unselected_collision")}});
+    o.check_scene = [&](const SceneGeometry&, const CollisionScene&, const SceneCheckRequest&, double) {
+        // The clipped move stops on the wall's X- face (x = 1.2 in player space).
+        SceneCheck check;
+        check.feasible = !items(requests.back()).empty();
+        check.face = "w0 X-";
+        check.rectangle = 0;
+        check.tick = 0;
+        check.reason = SceneCheckReason::scene_collision;
+        check.axis = 0;
+        check.direction = 1;
+        check.position = std::array<double, 3>{1.2, 1.0, 0.5};
+        return check;
     };
-    o.compile = [](const Value&, const Value&, double) { return json(R"({"magnitude": [1.0, 1.0], "friction": [0.9, 0.9]})"); };
+    o.compile = [](const CoefficientRequest&, double) { return walking(2); };
     const Value first = invoke_source(o, nullptr, solve);
 
     const Value saved = round_trip(key(first, "repairState"));
-    EXPECT_EQ(1u, length(key(saved, "repairSources")));
+    EXPECT_TRUE(is_truthy(key(saved, "node")));
+    EXPECT_EQ(1u, length(key(saved, "hitPoints")));
     EXPECT_EQ(1u, length(key(saved, "completed")));
-    EXPECT_TRUE(json_eq(text("suspended"), key(outcome(first, "model", json(R"({"oracleRejection": true})")), "status")));
+    const SolvePolicy oracle = policy_spec(json(R"({"oracleRejection": true})"), false);
+    EXPECT_EQ(NodeStatus::suspended, outcome(test::solve_result(first), "model", oracle).status);
     Sourced resumed = o;
     resumed.work = std::make_shared<SearchWork>(1);
     resumed.resume_state = saved;
@@ -405,89 +464,463 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
     EXPECT_FALSE(json_equal(requests[1], requests[2]));
 }
 
-// RepairResumeTests.conflict_driven(repeat_hit) on two real thin walls: the first generator is conflict-driven on wall 0
-// (obstacle_key(0, 0)); a hit on wall 1 restarts it with both walls. Requests are named by twins of the two generators.
-struct Conflict {
+// ---- the repair tree on walls(): by default a request clips the X- face of the first wall none of its rows hold the
+// player off (a row's name lists the faces it holds the player beyond); `value` answers a request's objective (MAX;
+// nullopt: an unknown point). Requests are named by twins of the generators.
+struct Tree {
     Value result;
     std::vector<Value> requests;
-    std::unique_ptr<ConstraintVariants> owner;  // the generator the loop starts from
 };
 
-Conflict conflict_driven(bool repeat_hit, std::int64_t solves) {
-    Conflict out;
-    const std::array<std::int64_t, 2> wall0 = two_walls(4, std::nullopt)->obstacle_key(0, 0);
-    out.owner = two_walls(4, Obstacles{wall0});
+bool avoids(const Value& constraints, int wall) {
+    const std::string block = "w" + std::to_string(wall) + " ";
+    for (const Value& r : items(constraints))
+        if (const Value* name = get(fields(r), "name"); name && as_text(*name).find(block) != std::string::npos) return true;
+    return false;
+}
+
+// A scene clip: the wall, the clipped move's axis and direction, and where the player's centre stopped.
+struct Clip {
+    int wall, axis, direction;
+    std::array<double, 3> at;
+    std::int64_t tick = 0;  // the clipped move's tick
+};
+
+Clip near_side(int wall) { return {wall, 0, 1, {2. * wall - .3, 1., 0.}}; }  // moving +X into its X- face
+
+std::optional<Clip> first_unavoided(const Value& constraints) {  // of the first two walls
+    for (int wall : {0, 1})
+        if (!avoids(constraints, wall)) return near_side(wall);
+    return std::nullopt;
+}
+
+Tree tree(ConstraintVariants* root, const std::function<std::optional<double>(const Value& constraints)>& value,
+          const std::function<std::optional<Clip>(const Value& constraints)>& clipped = first_unavoided,
+          std::int64_t solves = 1000, const Value& resume_state = kNull, const std::vector<Value>& before = {}) {
+    Tree out;
     Sourced o;
     o.work = std::make_shared<SearchWork>(solves);
     o.seconds = 30;
-    o.geometry = json(R"({"solids": [[0.0, 0.0, -0.2, 1.0, 3.0, 0.2], [2.0, 0.0, -0.2, 3.0, 3.0, 0.2]]})");
+    o.climb_families = true;
+    o.resume_state = resume_state;
+    o.geometry.emplace();
+    o.geometry->solids = root->inputs().solids;
     o.vertical = checked_vertical();
     std::vector<Value>& requests = out.requests;
-    o.check_scene = [&requests, repeat_hit](const Value&, const Value&, const Value&, const Value&, double, const Value&,
-                                            const Object&) {
-        return object({{"feasible", boolean(requests.size() > 1 && !repeat_hit)}, {"solidIndex", integer_value(1)},
-                       {"tick", integer_value(0)}, {"reason", text("scene_collision")}});
+    o.check_scene = [&requests, &clipped, &before](const SceneGeometry& faces, const CollisionScene&,
+                                                   const SceneCheckRequest&, double) {
+        // A resumed tree first re-checks the result its saved state holds, solved by the earlier run's last request.
+        const std::optional<Clip> hit = clipped(requests.empty() ? before.back() : requests.back());
+        SceneCheck check;
+        check.feasible = !hit;
+        if (!hit) return check;
+        // The wall's face toward the move (walls are apart: each side is its own face) and the rectangle holding the stop.
+        const Face& face = faces.face("w" + std::to_string(hit->wall) + " " + std::string(1, "XYZ"[hit->axis]) +
+                                      (hit->direction > 0 ? "-" : "+"));
+        const int u = hit->axis == 0 ? 1 : 0, v = hit->axis == 2 ? 1 : 2;
+        check.clips = std::vector<SceneClip>{{face.name,
+                                              static_cast<std::int64_t>(cover_rectangle(face, hit->at[u], hit->at[v])),
+                                              hit->axis, hit->direction, hit->at}};
+        check.tick = hit->tick;
+        check.reason = SceneCheckReason::scene_collision;
+        return check;
     };
-    out.result = invoke_source(o, out.owner.get(), [&requests](const Value& request, bool) {
+    out.result = invoke_source(o, root, [&](const Value& request, bool) {
         requests.push_back(key(request, "constraints"));
-        return outcome(real(10. - static_cast<double>(items(key(request, "constraints")).size())));
+        const std::optional<double> v = value(requests.back());
+        return v ? outcome(real(*v)) : json(kUnknown);
     });
     return out;
 }
 
-// The first branch of the generator over both walls that the loop has not solved yet: it re-emits the bare branch
-// first (one row set clears both walls), which the loop skips as seen.
-std::size_t first_new(const Twin& restarted, const Value& solved) {
-    for (std::size_t i = 0; i < restarted.variants.size(); ++i)
-        if (!json_equal(restarted.rows(i), solved)) return i;
-    throw std::out_of_range("the restarted generator emits nothing new");
+std::int64_t metric(const Value& result, const char* name) { return as_int(key(key(result, "avoidanceMetrics"), name)); }
+
+Obstacle wall_face(int wall) { return walls(1, {})->obstacle_key("w" + std::to_string(wall) + " X-", 0, {}); }
+
+// The root of the tree rows: two walls, avoiding wall 0, so each of its points hits wall 1.
+std::unique_ptr<ConstraintVariants> wall0_root(const Value& state = kNull, int count = 2, int ticks = 4) {
+    return walls(count, Obstacles{wall_face(0)}, state, ticks);
 }
 
-// The whole request list once the restarted generator runs out (budget 1000, seconds 30; the restarted generator emits
-// 164 variants): [old V0] then the restarted generator's variants, its re-emitted bare branch skipped as seen. The best
-// is the best over the solves after the restart (fewest rows).
-std::vector<Value> after_restart(const Twin& restarted, const Value& solved) {
-    std::vector<Value> out{solved};
-    for (std::size_t i = first_new(restarted, solved); i < restarted.variants.size(); ++i)
-        if (!json_equal(restarted.rows(i), solved)) out.push_back(restarted.rows(i));
-    return out;
+// The twin of the node a point with `rows` opens on the scene of `count` walls: `wall` avoided on top of those rows.
+Twin node_twin(const Value& rows, int wall = 1, int count = 2) {
+    return Twin(wall0_root(kNull, count)->child(wall_face(wall), constraint_rows_from_value(rows), nullptr));
 }
 
-TEST(RepairResumeTests, AHitObstacleRestartsGenerationWithItAndTheOldBranchesAreNotSolved) {
-    const std::array<std::int64_t, 2> wall0 = two_walls(4, std::nullopt)->obstacle_key(0, 0),
-                                      wall1 = two_walls(4, std::nullopt)->obstacle_key(1, 0);
-    const Twin old_twin(two_walls(4, Obstacles{wall0})), new_twin(two_walls(4, Obstacles{wall0, wall1}));
-    ASSERT_GE(old_twin.variants.size(), 2u);
-    const std::vector<Value> expected = after_restart(new_twin, old_twin.rows(0));
-    ASSERT_FALSE(std::any_of(expected.begin(), expected.end(), [&](const Value& r) { return json_equal(r, old_twin.rows(1)); }));
-    const Conflict c = conflict_driven(false, 1000);
-    EXPECT_TRUE(json_eq(text("contact_search_exhausted"), key(c.result, "termination")));
-    EXPECT_TRUE(json_eq(array(Array(expected.begin(), expected.end())), array(Array(c.requests.begin(), c.requests.end()))));
-    ASSERT_GE(c.requests.size(), 2u);
-    std::size_t fewest = items(c.requests[1]).size();
-    for (std::size_t i = 1; i < c.requests.size(); ++i) fewest = std::min(fewest, items(c.requests[i]).size());
-    EXPECT_EQ(10. - static_cast<double>(fewest), objective_of(c.result));
-    EXPECT_TRUE(json_eq(array({array({integer_value(wall0[0]), integer_value(wall0[1])}),
-                             array({integer_value(wall1[0]), integer_value(wall1[1])})}),
-                      key(key(key(c.result, "repairState"), "constraintGeneration"), "obstacles")));
-    EXPECT_EQ("obstacle_added", as_text(key(first_of(key(c.result, "contactAttempts")), "termination")));
+Twin children_of(const Twin& root, std::size_t i) { return node_twin(root.rows(i)); }
+
+std::optional<std::size_t> index_of(const Twin& twin, const Value& constraints) {
+    const auto found = std::find(twin.keys.begin(), twin.keys.end(), dumps(constraints, true, true));
+    if (found == twin.keys.end()) return std::nullopt;
+    return static_cast<std::size_t>(found - twin.keys.begin());
 }
 
-// As above with every request hitting wall 1: after the restart every hit is on an enumerated obstacle, so no further
-// repair ever happens.
-TEST(RepairResumeTests, AHitOnAnEnumeratedObstacleHasNoRepair) {
-    const std::array<std::int64_t, 2> wall0 = two_walls(4, std::nullopt)->obstacle_key(0, 0),
-                                      wall1 = two_walls(4, std::nullopt)->obstacle_key(1, 0);
-    const Twin old_twin(two_walls(4, Obstacles{wall0})), new_twin(two_walls(4, Obstacles{wall0, wall1}));
-    const std::vector<Value> expected = after_restart(new_twin, old_twin.rows(0));
-    const Conflict c = conflict_driven(true, 1000);
-    EXPECT_TRUE(json_eq(text("contact_search_exhausted"), key(c.result, "termination")));
-    EXPECT_TRUE(json_eq(array(Array(expected.begin(), expected.end())), array(Array(c.requests.begin(), c.requests.end()))));
-    EXPECT_TRUE(is_null(key(c.result, "best")));
-    Array terminations, enumerated{text("obstacle_added")};
-    for (const Value& a : items(key(c.result, "contactAttempts"))) terminations.push_back(key(a, "termination"));
-    for (std::size_t i = 1; i < expected.size(); ++i) enumerated.push_back(text("enumerated_obstacle_hit"));
-    EXPECT_TRUE(json_eq(array(enumerated), array(terminations)));
+TEST(RepairTreeTests, AHitPointOpensOneChildAndItsSiblingsStayReserved) {
+    // Every root point hits wall 1. Only the best, A (10), is expanded: its node's variants avoid wall 1 on top of A's
+    // rows. Every other point ranks more than 0.3 below and stays reserved; nothing is solved twice.
+    const Twin root(wall0_root());
+    const std::size_t a = root.first_points(1)[0];
+    const Twin children = children_of(root, a);
+    const std::unique_ptr<ConstraintVariants> source = wall0_root();
+    const Tree t = tree(source.get(), [&](const Value& c) -> std::optional<double> {
+        if (const auto i = index_of(root, c)) return *i == a ? 10. : 5.;
+        return 9.;
+    });
+    std::set<std::string> seen;
+    std::int64_t at_root = 0, below = 0;
+    for (const Value& c : t.requests) {
+        EXPECT_TRUE(seen.insert(dumps(c, true, true)).second);
+        if (index_of(root, c)) {
+            ++at_root;
+        } else {
+            ++below;
+            EXPECT_TRUE(index_of(children, c));
+        }
+    }
+    EXPECT_GT(below, 0);
+    EXPECT_EQ(9., objective_of(t.result));
+    EXPECT_EQ(1, metric(t.result, "repairNodes"));
+    EXPECT_EQ(at_root, metric(t.result, "hitPoints"));
+    EXPECT_EQ(at_root - 1, metric(t.result, "reservedHits"));
+    EXPECT_EQ("repair_hit", as_text(key(first_of(key(t.result, "contactAttempts")), "reason")));
+    EXPECT_TRUE(json_eq(text("contact_search_exhausted"), key(t.result, "termination")));
+}
+
+TEST(RepairTreeTests, ReleasedReservesResumeExactlyAndExpandTheNextBest) {
+    // As above, then a holder releases the reserves (everything chosen died): the resumed solve repeats no request,
+    // A's subtree is dead without its clean points, and the next best reserve (B, 6) is expanded.
+    const Twin root(wall0_root());
+    const std::vector<std::size_t> firsts = root.first_points(2);
+    const std::size_t a = firsts[0], b = firsts[1];
+    const Twin under_b = children_of(root, b);
+    const auto value = [&](const Value& c) -> std::optional<double> {
+        if (const auto i = index_of(root, c)) return *i == a ? 10. : *i == b ? 6. : 5.;
+        return index_of(under_b, c) ? 5.5 : 9.;
+    };
+    const std::unique_ptr<ConstraintVariants> source = wall0_root();
+    const Tree first = tree(source.get(), value);
+    const Value state = round_trip(key(first.result, "repairState"));
+    ASSERT_TRUE(holds_reserves(*test::repair_state(state)));
+    EXPECT_FALSE(is_truthy(key(state, "expansionDue")));
+    const Value released = to_value(released_reserves(*test::repair_state(state)));
+    const std::unique_ptr<ConstraintVariants> resumed = wall0_root(key(released, "constraintGeneration"));
+    const Tree second = tree(resumed.get(), value, first_unavoided, 1000, released);
+    EXPECT_TRUE(is_truthy(key(key(second.result, "repairResume"), "exact")));
+    ASSERT_FALSE(second.requests.empty());
+    for (const Value& r : second.requests) {
+        EXPECT_TRUE(index_of(under_b, r));
+        for (const Value& done : first.requests) EXPECT_FALSE(json_equal(done, r));
+    }
+    EXPECT_EQ(5.5, objective_of(second.result));
+    EXPECT_EQ(2, metric(second.result, "repairNodes"));
+    EXPECT_FALSE(is_truthy(key(key(second.result, "repairState"), "expansionDue")));
+}
+
+TEST(RepairTreeTests, AnExpandedPointsCleanChildCompetesWithTheCleanRoot) {
+    // A hits (10) and C is clean (9.8, within 0.3): A is expanded. Children at 9.9 beat C, which stays an accepted
+    // variant; children at 9.7 leave C the choice.
+    const Twin root(wall0_root());
+    const std::vector<std::size_t> firsts = root.first_points(2);
+    const std::size_t a = firsts[0], c = firsts[1];
+    for (const double child : {9.9, 9.7}) {
+        const std::unique_ptr<ConstraintVariants> source = wall0_root();
+        const Tree t = tree(
+            source.get(),
+            [&](const Value& r) -> std::optional<double> {
+                if (const auto i = index_of(root, r)) return *i == a ? 10. : *i == c ? 9.8 : 5.;
+                return child;
+            },
+            [&](const Value& r) -> std::optional<Clip> {
+                if (index_of(root, r) == c) return std::nullopt;
+                return first_unavoided(r);
+            });
+        EXPECT_EQ(std::max(child, 9.8), objective_of(t.result));
+        EXPECT_EQ(1, metric(t.result, "repairNodes"));
+        bool kept = false;
+        for (const Value& v : items(key(key(t.result, "repairState"), "acceptedVariants")))
+            kept = kept || num(key(key(key(v, "best"), "candidate"), "objective")) == 9.8;
+        EXPECT_TRUE(kept);
+    }
+}
+
+TEST(RepairTreeTests, WithoutACleanPointTheNextReserveIsExpandedInTheSameSolve) {
+    // A (10) is expanded first; its children are all unknown, so its subtree is dead and B (9, another family, more
+    // than 0.3 below A) is expanded next: its children (8.5) are the answer. The points at 5 stay reserved.
+    const Twin root(wall0_root());
+    const std::vector<std::size_t> firsts = root.first_points(2);
+    const std::size_t a = firsts[0], b = firsts[1];
+    const Twin under_a = children_of(root, a), under_b = children_of(root, b);
+    const std::unique_ptr<ConstraintVariants> source = wall0_root();
+    const Tree t = tree(source.get(), [&](const Value& r) -> std::optional<double> {
+        if (const auto i = index_of(root, r)) return *i == a ? 10. : *i == b ? 9. : 5.;
+        if (index_of(under_a, r)) return std::nullopt;
+        return 8.5;
+    });
+    std::optional<std::size_t> last_a, first_b;
+    for (std::size_t k = 0; k < t.requests.size(); ++k) {
+        if (index_of(root, t.requests[k])) continue;
+        if (index_of(under_a, t.requests[k])) last_a = k;
+        else if (!first_b) first_b = k;
+        if (!index_of(under_a, t.requests[k])) EXPECT_TRUE(index_of(under_b, t.requests[k]));
+    }
+    ASSERT_TRUE(last_a && first_b);
+    EXPECT_LT(*last_a, *first_b);
+    EXPECT_EQ(8.5, objective_of(t.result));
+    EXPECT_EQ(2, metric(t.result, "repairNodes"));
+}
+
+// A point of `family` one switch tick from point `of`, which the climb visits from it.
+std::size_t neighbour(const Twin& twin, std::size_t of) {
+    const Array& from = items(key(twin.variants[of], "switches"));
+    for (std::size_t i : twin.points(twin.family(of))) {
+        const Array& to = items(key(twin.variants[i], "switches"));
+        if (to.size() != from.size()) continue;
+        std::int64_t distance = 0;
+        for (std::size_t k = 0; k < to.size(); ++k) distance += std::llabs(as_int(to[k]) - as_int(from[k]));
+        if (distance == 1) return i;
+    }
+    throw std::out_of_range("no neighbouring timing");
+}
+
+TEST(RepairTreeTests, AFamilysCloseTimingWaitsUntilItsBestsSubtreeIsDead) {
+    // A family's first timing A (10) and its neighbour A' (9.9) both hit. While A's subtree lives (clean children at
+    // 9.95, A' within 0.3 of them) A' is never expanded; once A's children are all unknown, A' is.
+    const Twin root(wall0_root());
+    const std::size_t a = root.first_points(1)[0], close = neighbour(root, a);
+    const Twin under_a = children_of(root, a), under_close = children_of(root, close);
+    for (const bool lives : {true, false}) {
+        const std::unique_ptr<ConstraintVariants> source = wall0_root();
+        const Tree t = tree(source.get(), [&](const Value& r) -> std::optional<double> {
+            if (const auto i = index_of(root, r)) return *i == a ? 10. : *i == close ? 9.9 : 5.;
+            if (index_of(under_a, r)) return lives ? std::optional<double>(9.95) : std::nullopt;
+            return 9.;
+        });
+        const bool expanded = std::any_of(t.requests.begin(), t.requests.end(),
+                                          [&](const Value& r) { return index_of(under_close, r).has_value(); });
+        EXPECT_EQ(!lives, expanded);
+        EXPECT_EQ(lives ? 9.95 : 9., objective_of(t.result));
+        EXPECT_EQ(lives ? 1 : 2, metric(t.result, "repairNodes"));
+    }
+}
+
+TEST(RepairTreeTests, ExpansionIsDepthFirst) {
+    // Three walls. A (10) and B (9.95) hit wall 1, and A's children hit wall 2 (9.9). After A's node B ranks above A's
+    // children, but the search goes deeper first: A's children are expanded before B (expansion serials).
+    const Twin root(wall0_root(kNull, 3));
+    const std::vector<std::size_t> firsts = root.first_points(2);
+    const std::size_t a = firsts[0], b = firsts[1];
+    const Twin under_a = node_twin(root.rows(a), 1, 3);
+    const std::unique_ptr<ConstraintVariants> source = wall0_root(kNull, 3);
+    const Tree t = tree(
+        source.get(),
+        [&](const Value& r) -> std::optional<double> {
+            if (const auto i = index_of(root, r)) return *i == a ? 10. : *i == b ? 9.95 : 5.;
+            if (index_of(under_a, r)) return 9.9;
+            return std::nullopt;
+        },
+        [](const Value& r) -> std::optional<Clip> {
+            for (int wall : {1, 2})
+                if (!avoids(r, wall)) return near_side(wall);
+            return std::nullopt;
+        });
+    std::optional<std::int64_t> a_serial, b_serial, child_serial;
+    std::string a_key;
+    for (const Value& p : items(key(key(t.result, "repairState"), "hitPoints")))
+        if (json_equal(key(p, "rank"), json("[2, -10.0]"))) {
+            a_serial = as_int(key(p, "serial"));
+            a_key = as_text(key(p, "key"));
+        } else if (json_equal(key(p, "rank"), json("[2, -9.95]"))) {
+            b_serial = as_int(key(p, "serial"));
+        }
+    for (const Value& p : items(key(key(t.result, "repairState"), "hitPoints")))
+        if (as_text(key(p, "origin")) == a_key && !is_null(key(p, "serial")))
+            child_serial = std::min(child_serial.value_or(as_int(key(p, "serial"))), as_int(key(p, "serial")));
+    ASSERT_TRUE(a_serial && b_serial && child_serial);
+    EXPECT_EQ(1, *a_serial);
+    EXPECT_LT(*child_serial, *b_serial);
+}
+
+TEST(RepairTreeTests, ASiblingPushedOutOfTopOverallIsNeverExpanded) {
+    // A (10, favoured) and B (9.9, the reserved stay back) hit wall 1 and C (9.8, favoured) is clean: a reserved point
+    // sorts after every favoured one, so the three best are A, C and B. A's children are clean, its favoured one at
+    // 9.99 and its reserved one at 9.95: after A's node the three best are those two and C, and B stays reserved.
+    const Twin root(wall0_root());
+    std::size_t b = 0;
+    while (!root.reserved(b)) ++b;
+    const std::vector<std::size_t> firsts = root.first_points(2);
+    const std::size_t a = firsts[0], c = firsts[1];
+    const Twin under_a = children_of(root, a);
+    const std::unique_ptr<ConstraintVariants> source = wall0_root();
+    const Tree t = tree(
+        source.get(),
+        [&](const Value& r) -> std::optional<double> {
+            if (const auto i = index_of(root, r)) return *i == a ? 10. : *i == b ? 9.9 : *i == c ? 9.8 : 5.;
+            if (const auto i = index_of(under_a, r)) return under_a.reserved(*i) ? 9.95 : 9.99;
+            return 9.;
+        },
+        [&](const Value& r) -> std::optional<Clip> {
+            if (index_of(root, r) == c) return std::nullopt;
+            return first_unavoided(r);
+        });
+    bool favoured = false, reserved = false;
+    for (const Value& r : t.requests)
+        if (const auto i = index_of(under_a, r)) (under_a.reserved(*i) ? reserved : favoured) = true;
+    ASSERT_TRUE(favoured && reserved);
+    for (const Value& p : items(key(key(t.result, "repairState"), "hitPoints")))
+        if (json_equal(key(p, "rank"), json("[2, -9.9]"))) EXPECT_TRUE(is_null(key(p, "serial")));
+    EXPECT_EQ(9.99, objective_of(t.result));
+    EXPECT_EQ(1, metric(t.result, "repairNodes"));
+}
+
+TEST(RepairTreeTests, AFamilyWhoseTimingsHitStillClimbs) {
+    // Every root point hits. The family's timings rank by their objective, peaking one switch tick from its first
+    // point: the climb solves the path to the peak and its neighbours, never every timing. Six ticks give a corner
+    // family five timings.
+    const Twin root(wall0_root(kNull, 2, 6));
+    const std::size_t a = root.first_points(1)[0], peak = neighbour(root, a);
+    const std::vector<std::size_t> family = root.points(root.family(a));
+    ASSERT_GE(family.size(), 4u);
+    const Array& top = items(key(root.variants[peak], "switches"));
+    const std::unique_ptr<ConstraintVariants> source = wall0_root(kNull, 2, 6);
+    const Tree t = tree(source.get(), [&](const Value& r) -> std::optional<double> {
+        const auto i = index_of(root, r);
+        if (!i) return std::nullopt;
+        if (root.family(*i) != root.family(a)) return 0.;
+        const Array& at = items(key(root.variants[*i], "switches"));
+        double distance = 0;
+        for (std::size_t k = 0; k < at.size(); ++k) distance += std::fabs(static_cast<double>(as_int(at[k]) - as_int(top[k])));
+        return 10. - distance;
+    });
+    std::set<std::size_t> solved;
+    for (const Value& r : t.requests)
+        if (const auto i = index_of(root, r); i && root.family(*i) == root.family(a)) solved.insert(*i);
+    EXPECT_TRUE(solved.count(a) && solved.count(peak));
+    EXPECT_LT(solved.size(), family.size());
+}
+
+TEST(RepairTreeTests, TheSameHitAgainInOnePathIsPrunedAndLogged) {
+    // Every request clips wall 1's X- face at the same tick and place: the root's points are hit points; their children
+    // repeat the hit their path repairs (same face, tick and cover rectangle), which prunes them and logs each in
+    // repeatedHits. With no clean point every hit point is expanded in the end.
+    const Twin root(wall0_root());
+    const std::unique_ptr<ConstraintVariants> source = wall0_root();
+    const Tree t = tree(
+        source.get(),
+        [&](const Value& r) -> std::optional<double> {
+            const auto i = index_of(root, r);
+            return i ? 10. - .01 * static_cast<double>(*i) : 9.;
+        },
+        [](const Value&) -> std::optional<Clip> { return near_side(1); });
+    EXPECT_TRUE(is_null(key(t.result, "best")));
+    EXPECT_EQ(0, metric(t.result, "reservedHits"));
+    EXPECT_EQ(metric(t.result, "hitPoints"), metric(t.result, "repairNodes"));
+    const Array& attempts = items(key(t.result, "contactAttempts"));
+    ASSERT_EQ(t.requests.size(), attempts.size());
+    std::int64_t dead = 0;
+    for (std::size_t k = 0; k < attempts.size(); ++k) {
+        const std::string reason = as_text(key(attempts[k], "reason"));
+        EXPECT_EQ(index_of(root, t.requests[k]) ? "repair_hit" : "enumerated_obstacle_hit", reason);
+        dead += reason == "enumerated_obstacle_hit";
+    }
+    EXPECT_GT(dead, 0);
+    EXPECT_EQ(dead, metric(t.result, "repeatedHits"));
+    const Array& logged = items(key(key(t.result, "repairState"), "repeatedHits"));
+    ASSERT_EQ(static_cast<std::size_t>(dead), logged.size());
+    EXPECT_TRUE(json_eq(json(R"({"begin": 0, "face": "w1 X-", "tick": 0, "rectangle": 0})"), key(logged.front(), "hit")));
+}
+
+TEST(RepairTreeTests, TheSameFaceHitAtAnotherTickIsRepairedAgain) {
+    // The root's points clip wall 1's X- face at tick 0; their children clip it again at tick 1, a new hit point that
+    // is repaired in turn. Only the same face at the same tick again in one path is pruned.
+    auto repairs_wall1 = [](const Value& constraints) {
+        for (const Value& r : items(constraints))
+            if (const Value* name = get(fields(r), "name"); name && as_text(*name) == "avoidance:w1 X-") return true;
+        return false;
+    };
+    const Twin root(wall0_root());
+    const std::unique_ptr<ConstraintVariants> source = wall0_root();
+    const Tree t = tree(
+        source.get(),
+        [&](const Value& r) -> std::optional<double> {
+            const auto i = index_of(root, r);
+            return i ? 10. - .01 * static_cast<double>(*i) : 9.;
+        },
+        [&](const Value& c) -> std::optional<Clip> {
+            Clip clip = near_side(1);
+            clip.tick = repairs_wall1(c) ? 1 : 0;
+            return clip;
+        });
+    const Array& attempts = items(key(t.result, "contactAttempts"));
+    ASSERT_EQ(t.requests.size(), attempts.size());
+    std::int64_t again = 0;
+    for (std::size_t k = 0; k < attempts.size(); ++k)
+        again += !index_of(root, t.requests[k]) && as_text(key(attempts[k], "reason")) == "repair_hit";
+    EXPECT_GT(again, 0);
+    for (const Value& logged : items(key(key(t.result, "repairState"), "repeatedHits")))
+        EXPECT_EQ(1, as_int(key(key(logged, "hit"), "tick")));
+}
+
+TEST(RepairTreeTests, ASecondCornerIsANewHitPoint) {
+    // The root's points clip wall 1's X- face. Their children, which avoid that face, clip wall 1's Z- face going round
+    // its corner: another face of the same wall, so a new hit point. Only a request whose path already repairs that
+    // Z- face hit and repeats it (same tick and place) is pruned.
+    auto avoids_face = [](const Value& constraints, const std::string& face) {
+        for (const Value& r : items(constraints))
+            if (const Value* name = get(fields(r), "name"); name && as_text(*name) == "avoidance:" + face) return true;
+        return false;
+    };
+    const Twin root(wall0_root());
+    const std::unique_ptr<ConstraintVariants> source = wall0_root();
+    const Tree t = tree(
+        source.get(),
+        [&](const Value& r) -> std::optional<double> {
+            const auto i = index_of(root, r);
+            return i ? 10. - .01 * static_cast<double>(*i) : 9.;
+        },
+        [&](const Value& c) -> std::optional<Clip> {
+            if (!avoids_face(c, "w1 X-")) return near_side(1);
+            return Clip{1, 2, 1, {2.5, 1., -.5}};  // moving +Z into its Z- face
+        });
+    const Array& attempts = items(key(t.result, "contactAttempts"));
+    ASSERT_EQ(t.requests.size(), attempts.size());
+    std::int64_t second = 0;
+    for (std::size_t k = 0; k < attempts.size(); ++k) {
+        const std::string reason = as_text(key(attempts[k], "reason"));
+        EXPECT_EQ(avoids_face(t.requests[k], "w1 Z-") ? "enumerated_obstacle_hit" : "repair_hit", reason);
+        second += !index_of(root, t.requests[k]) && reason == "repair_hit";
+    }
+    EXPECT_GT(second, 0);
+}
+
+TEST(RepairTreeTests, AResumedTreeSolvesNothingTwice) {
+    // A budget cut after each request count resumes exactly (repair state version 4): the requests of both runs are
+    // the uninterrupted run's, and so is the answer.
+    const Twin root(wall0_root());
+    const std::vector<std::size_t> firsts = root.first_points(2);
+    const auto value = [&](const Value& r) -> std::optional<double> {
+        if (const auto i = index_of(root, r)) return *i == firsts[0] ? 10. : *i == firsts[1] ? 9.9 : 5.;
+        return 9.5 - .001 * static_cast<double>(items(r).size());
+    };
+    const std::unique_ptr<ConstraintVariants> whole = wall0_root();
+    const Tree reference = tree(whole.get(), value);
+    ASSERT_GE(metric(reference.result, "repairNodes"), 2);
+    for (const std::int64_t cut : {1, 5, 12, 20, 30}) {
+        if (cut >= static_cast<std::int64_t>(reference.requests.size())) continue;
+        const std::unique_ptr<ConstraintVariants> source = wall0_root();
+        const Tree first = tree(source.get(), value, first_unavoided, cut);
+        EXPECT_TRUE(json_eq(text("numerical_call_limit"), key(first.result, "termination")));
+        const Value saved = round_trip(key(first.result, "repairState"));
+        EXPECT_EQ(4, as_int(key(saved, "version")));
+        const std::unique_ptr<ConstraintVariants> resumed = wall0_root(key(saved, "constraintGeneration"));
+        const Tree second = tree(resumed.get(), value, first_unavoided, 1000, saved, first.requests);
+        EXPECT_TRUE(is_truthy(key(key(second.result, "repairResume"), "exact")));
+        std::vector<Value> both = first.requests;
+        both.insert(both.end(), second.requests.begin(), second.requests.end());
+        EXPECT_TRUE(json_eq(array(Array(reference.requests.begin(), reference.requests.end())),
+                            array(Array(both.begin(), both.end()))))
+            << "cut " << cut;
+        EXPECT_EQ(objective_of(reference.result), objective_of(second.result));
+    }
 }
 
 TEST(RepairResumeTests, WorkerInterruptionRestoresTheInflightBranch) {
@@ -540,7 +973,8 @@ TEST(RepairResumeTests, AnUnknownBranchIsLoggedWithItsCauseAndNeverRetried) {
     const Value& unresolved_list = key(key(first, "repairState"), "unresolved");
     ASSERT_EQ(1u, length(unresolved_list));  // (unresolved,) = ...
     const Value& unresolved = items(unresolved_list)[0];
-    EXPECT_TRUE(json_eq(json(R"([[8, 8], "done"])"), array({key(unresolved, "warmYaw"), key(unresolved, "cause")})));
+    EXPECT_TRUE(json_eq(json(R"([[8, 8], "search_exhausted"])"),
+                        array({key(unresolved, "warmYaw"), key(unresolved, "cause")})));
     const Value second =
         invoke(request, fail("Unknown branch retried"), accepts(true), resuming(key(first, "repairState")));
     EXPECT_TRUE(json_eq(array({unresolved_list, kNull}), array({key(key(second, "repairState"), "unresolved"), key(second, "best")})));
@@ -566,7 +1000,8 @@ TEST(RepairResumeTests, ACancelledSolveStaysInFlightAndAResumeRepeatsIt) {
 
 TEST(RepairResumeTests, ChangedStartOrCorridorDiscardsIncompatibleState) {
     const Value first =
-        invoke(route(), returns(json(kUnknown)), accepts(true), resuming(kNull, nullptr, json(R"({"corridor": 1})")));
+        invoke(route(), returns(json(kUnknown)), accepts(true),
+               resuming(kNull, nullptr, json(R"({"solveIdentity": "corridor1"})")));
     for (const std::string change : {"start", "scope"}) {
         SCOPED_TRACE(change);
         Value request = route();
@@ -574,7 +1009,7 @@ TEST(RepairResumeTests, ChangedStartOrCorridorDiscardsIncompatibleState) {
             const Object initial = with(fields(key(request, "initial")), "velocity", json("[0.1, 0, 0]"));
             request = object(with(fields(request), "initial", object(initial)));
         }
-        const Value scope = object({{"corridor", integer_value(change == "scope" ? 2 : 1)}});
+        const Value scope = object({{"solveIdentity", text(change == "scope" ? "corridor2" : "corridor1")}});
         std::vector<Value> seen;
         const Find find = [&](const Value& r, const RouteSearch&) {
             seen.push_back(r);
@@ -603,9 +1038,8 @@ TEST(RepairResumeTests, CancellationKeepsQueueSerializableForResume) {
     EXPECT_EQ(1u, length(key(state, "pending")));
 }
 
-// Step 0 (option_source(n) for n = 4..8): every family's points come in descending switch order, so a family's first
-// point is its top tick. n = 6 gives two single-switch families of five points ([5] .. [1]) and two-switch families whose
-// first point [5, 5] has its only neighbour [4, 5] emitted after a non-neighbour [4, 4].
+// Step 0 (option_source(n) for n = 4..8): every family's first point is its start, the hit tick, and its other points
+// follow cheapest first.
 constexpr int kClimbTicks = 6;
 constexpr std::int64_t kClimbSolves = 1000;  // every other family is answered unknown and climbed point by point
 
@@ -630,6 +1064,18 @@ bool has_point(const Twin& twin, const std::vector<std::size_t>& family, std::in
     return std::any_of(family.begin(), family.end(), [&](std::size_t i) { return switch_tick(twin, i) == tick; });
 }
 
+// The family's points at tick - 1 (unless the family climbs forward only) and tick + 1 that exist and are not
+// `except`, in the order the climb visits them.
+std::vector<std::size_t> around(const Twin& twin, const std::vector<std::size_t>& family, std::int64_t tick,
+                                std::optional<std::size_t> except = std::nullopt) {
+    const bool forward = is_truthy(key(twin.variants.at(family.front()), "forward"));
+    std::vector<std::size_t> out;
+    for (std::int64_t step : {-1, 1})
+        if (!(forward && step < 0) && has_point(twin, family, tick + step) && point_at(twin, family, tick + step) != except)
+            out.push_back(point_at(twin, family, tick + step));
+    return out;
+}
+
 // RepairResumeTests.test_switch_tick_family_climbs_from_its_first_point_to_the_peak's values on the first single-switch
 // family F of option_source(6): -(t - t0)^2 at F's first point t0, every other variant unknown.
 std::function<std::optional<double>(std::size_t)> peak_at_first(const Twin& twin, const std::vector<std::size_t>& family) {
@@ -641,19 +1087,20 @@ std::function<std::optional<double>(std::size_t)> peak_at_first(const Twin& twin
     };
 }
 
-// The first point t0 is its family's top tick, so only t0 - 1 is solved and heldUnsolved is |F| - 2; requests are
-// restricted to F.
+// The first point t0 is its family's start (the hit tick), so only its neighbours are solved and heldUnsolved is the
+// rest of F; requests are restricted to F.
 TEST(RepairResumeTests, SwitchTickFamilyClimbsFromItsFirstPointToThePeak) {
     const Twin twin(test::option_source(kClimbTicks));
     const std::vector<std::size_t> family = twin.points(single_switch_family(twin));
     ASSERT_GE(family.size(), 5u);
     const std::int64_t t0 = switch_tick(twin, family.front());
-    ASSERT_FALSE(has_point(twin, family, t0 + 1));
     const std::unique_ptr<ConstraintVariants> source = test::option_source(kClimbTicks);
     const Climb c = climb(twin, source.get(), peak_at_first(twin, family), kClimbSolves);
-    EXPECT_EQ((std::vector<std::size_t>{family.front(), point_at(twin, family, t0 - 1)}), only(c.requests, family));
+    std::vector<std::size_t> expected{family.front()};
+    for (std::size_t i : around(twin, family, t0)) expected.push_back(i);
+    EXPECT_EQ(expected, only(c.requests, family));
     EXPECT_EQ(0., objective_of(c.result));
-    EXPECT_TRUE(json_eq(integer_value(static_cast<std::int64_t>(family.size()) - 2),
+    EXPECT_TRUE(json_eq(integer_value(static_cast<std::int64_t>(family.size() - expected.size())),
                       key(key(c.result, "avoidanceMetrics"), "heldUnsolved")));
 }
 
@@ -670,7 +1117,9 @@ TEST(RepairResumeTests, UnknownPointCountsAsInfeasibleAndTheClimbMovesOn) {
         const double d = static_cast<double>(switch_tick(twin, i) - t1);
         return -d * d;
     }, kClimbSolves);
-    EXPECT_EQ((std::vector<std::size_t>{family[0], family[1], point_at(twin, family, t1 - 1)}), only(c.requests, family));
+    std::vector<std::size_t> expected{family[0], family[1]};
+    for (std::size_t i : around(twin, family, t1, family[0])) expected.push_back(i);
+    EXPECT_EQ(expected, only(c.requests, family));
     Array unresolved;
     for (const Value& b : items(key(key(c.result, "repairState"), "unresolved")))
         for (std::size_t i : family)
@@ -678,10 +1127,19 @@ TEST(RepairResumeTests, UnknownPointCountsAsInfeasibleAndTheClimbMovesOn) {
     EXPECT_TRUE(json_eq(array({twin.rows(family.front())}), array(unresolved)));
 }
 
-// A two-switch family: its first point p = [5, 5], then a non-neighbour [4, 4], then p's only neighbour q = [4, 5]. Values
-// peak at q. q's held neighbours follow in emission order ([4, 4], then [3, 5]); requests are restricted to the family.
+// Two walls' X- faces hit by a solve whose z comes unevenly close to their ends over the ticks: each face's corners
+// are emitted cheapest first, out of tick order, so a two-switch family's first point p is followed by a non-neighbour
+// before p's first neighbour q. Values peak at q; q's held neighbours follow in emission order; requests are
+// restricted to the family.
+std::unique_ptr<ConstraintVariants> uneven_corners() {
+    const std::unique_ptr<ConstraintVariants> base = front_faces(2, kClimbTicks);
+    VariantInputs inputs = base->inputs();
+    inputs.reference = std::vector<std::array<double, 2>>{{-1, 0}, {-1, .35}, {-1, 0}, {-1, .45}, {-1, .25}, {-1, .49}, {-1, 0}};
+    return std::make_unique<ConstraintVariants>(std::move(inputs), base->obstacles(), nullptr);
+}
+
 TEST(RepairResumeTests, ClimbWaitsForANeighbourTheGeneratorEmitsLater) {
-    const Twin twin(test::option_source(kClimbTicks));
+    const Twin twin(uneven_corners());
     std::vector<std::size_t> family;
     for (const std::string& name : twin.families())
         if (family.empty() && items(key(twin.variants[twin.points(name).front()], "switches")).size() == 2)
@@ -707,7 +1165,7 @@ TEST(RepairResumeTests, ClimbWaitsForANeighbourTheGeneratorEmitsLater) {
     std::vector<std::size_t> expected{p, q};
     for (std::size_t i : family)
         if (i != p && i != q && neighbours(q, i)) expected.push_back(i);
-    const std::unique_ptr<ConstraintVariants> source = test::option_source(kClimbTicks);
+    const std::unique_ptr<ConstraintVariants> source = uneven_corners();
     const Climb c = climb(twin, source.get(), [&](std::size_t i) -> std::optional<double> {
         if (std::find(family.begin(), family.end(), i) == family.end()) return std::nullopt;
         const std::vector<std::int64_t> x = switches(i), y = switches(q);
@@ -739,24 +1197,26 @@ TEST(RepairResumeTests, EveryFamilyIsClimbedAndTheBestAcrossFamiliesWins) {
     std::vector<std::size_t> both = a;
     both.insert(both.end(), b.begin(), b.end());
     std::vector<std::size_t> solved = only(c.requests, both);
-    std::vector<std::size_t> expected{a.front(), point_at(twin, a, ta - 1), b.front(), point_at(twin, b, tb - 1)};
+    std::vector<std::size_t> expected{a.front(), b.front()};
+    for (std::size_t i : around(twin, a, ta)) expected.push_back(i);
+    for (std::size_t i : around(twin, b, tb)) expected.push_back(i);
     std::sort(solved.begin(), solved.end());
     std::sort(expected.begin(), expected.end());
     EXPECT_EQ(expected, solved);
     EXPECT_EQ(5., objective_of(c.result));
 }
 
-// The six one-point families become the first points of the first six families of option_source(4); their other
+// The six one-point families become the first points of the first six families of front_faces(3); their other
 // points are unknown, so "every family requested" is checked on the six roles.
 TEST(RepairResumeTests, FallbacksKeepAtMostTwoCloseLosersWithTheSameTicks) {
-    const Twin twin(test::option_source(4));
+    const Twin twin(front_faces(3));
     const std::vector<std::size_t> roles = twin.first_points(6);
     const std::vector<double> values{10, 9.9, 9.8, 9.75, 9.5};
     std::vector<int> requests;
     Sourced o;
     o.work = std::make_shared<SearchWork>(100);
     o.climb_families = true;
-    const std::unique_ptr<ConstraintVariants> source = test::option_source(4);
+    const std::unique_ptr<ConstraintVariants> source = front_faces(3);
     const Value result = invoke_source(o, source.get(), [&](const Value& request, bool) -> Value {
         const std::size_t v = twin.of(request);
         const auto found = std::find(roles.begin(), roles.end(), v);
@@ -764,8 +1224,10 @@ TEST(RepairResumeTests, FallbacksKeepAtMostTwoCloseLosersWithTheSameTicks) {
         const int family = static_cast<int>(found - roles.begin());
         requests.push_back(family);
         if (family == 5)
-            return object({{"status", text("feasible")}, {"termination", text("done")}, {"attempts", json("[]")},
-                           {"best", object(with(fields(best(real(10.1))), "plan", json(R"({"ticks": 3, "events": []})")))}});
+            return object({{"status", text("feasible")},
+                           {"termination", text("search_exhausted")},
+                           {"attempts", json("[]")},
+                           {"best", object(with(fields(best(real(10.1))), "plan", json(R"({"ticks": 3})")))}});
         return outcome(real(values.at(static_cast<std::size_t>(family))));
     });
     std::sort(requests.begin(), requests.end());
@@ -774,20 +1236,64 @@ TEST(RepairResumeTests, FallbacksKeepAtMostTwoCloseLosersWithTheSameTicks) {
     EXPECT_TRUE(json_eq(json("[9.9, 9.8]"), objectives(key(key(result, "repairState"), "fallbackVariants"))));
 }
 
+// The guide favours going past the wall: a better stay-back point is reserved behind a favoured one (held as a
+// fallback), and is chosen only when no favoured point is accepted.
+TEST(RepairResumeTests, AReservedPointIsChosenOnlyWithoutAFavouredOne) {
+    const Twin twin(test::option_source(4));
+    std::optional<std::size_t> favoured, reserved;
+    for (const std::string& name : twin.families()) {
+        const std::size_t first = twin.points(name).front();
+        if (twin.reserved(first) && !reserved) reserved = first;
+        if (!twin.reserved(first) && !favoured) favoured = first;
+    }
+    ASSERT_TRUE(favoured && reserved);
+    auto run = [&](bool favoured_feasible) {
+        Sourced o;
+        o.work = std::make_shared<SearchWork>(100);
+        o.climb_families = true;
+        const std::unique_ptr<ConstraintVariants> source = test::option_source(4);
+        return invoke_source(o, source.get(), [&](const Value& request, bool) -> Value {
+            const std::size_t v = twin.of(request);
+            if (v == *reserved) return outcome(real(10.));
+            if (v == *favoured && favoured_feasible) return outcome(real(9.9));
+            return json(kUnknown);
+        });
+    };
+    const Value chosen = run(true);
+    EXPECT_EQ(9.9, objective_of(chosen));
+    EXPECT_TRUE(json_eq(json("[10.0]"), objectives(key(key(chosen, "repairState"), "fallbackVariants"))));
+    EXPECT_TRUE(json_eq(json("1"), key(key(chosen, "avoidanceMetrics"), "reservedAccepted")));
+    EXPECT_TRUE(json_eq(json("0"), key(key(chosen, "avoidanceMetrics"), "reservedChosen")));
+    const Value promoted = run(false);
+    EXPECT_EQ(10., objective_of(promoted));
+    EXPECT_TRUE(json_eq(json("1"), key(key(promoted, "avoidanceMetrics"), "reservedChosen")));
+}
+
 TEST(RepairResumeTests, NodeAlternativesKeepEachBranchChoiceAndItsCloseTimings) {
     const auto variant = [](const std::string& name, const char* choice, const Value& value) {
-        return object({{"branch", text(name)}, {"best", object(with(fields(best(value)), "alternativeBranchKey", text(choice)))}});
+        AcceptedVariant v;
+        v.branch = name;
+        v.best = test::route_best(object(with(fields(best(value)), "alternativeBranchKey", text(choice))));
+        return v;
     };
-    const Value incumbent = json(R"({"rows": [], "passages": [], "hits": []})");
-    const Array accepted = {variant(branch_key({}, {}, {}), "a", integer_value(10)), variant("a1", "a", real(9.9)),
-                            variant("a2", "a", real(9.8)),  variant("a3", "a", real(9.75)),
-                            variant("b0", "b", real(9.95)), variant("b1", "b", real(9.0)),
-                            variant("b2", "b", real(9.9)),  variant("c0", "c", real(5.))};
-    const Array held = node_alternatives(accepted, incumbent, key(route(), "objective"));
+    const std::vector<AcceptedVariant> accepted = {
+        variant(branch_key({}), "a", integer_value(10)), variant("a1", "a", real(9.9)),
+        variant("a2", "a", real(9.8)),                         variant("a3", "a", real(9.75)),
+        variant("b0", "b", real(9.95)),                        variant("b1", "b", real(9.0)),
+        variant("b2", "b", real(9.9)),                         variant("c0", "c", real(5.))};
+    const ObjectiveSense sense = route_from_value(route()).objective.sense;
+    const std::vector<AcceptedVariant> held = node_alternatives(accepted, RepairBranch{}, sense);
     // Choice a: the incumbent's two close timings; b: its best plus its one timing within 0.3; c: its best.
     Array branches;
-    for (const Value& v : held) branches.push_back(key(v, "branch"));
+    for (const AcceptedVariant& v : held) branches.push_back(text(v.branch));
     EXPECT_TRUE(json_eq(json(R"(["b0", "a1", "b2", "a2", "c0"])"), array(branches)));
+    // A reserved branch choice is held too, after every favoured one, however well it ranks.
+    std::vector<AcceptedVariant> with_reserve = accepted;
+    with_reserve.push_back(variant("r0", "r", real(11.)));
+    with_reserve.back().best.reserved = true;
+    branches.clear();
+    for (const AcceptedVariant& v : node_alternatives(with_reserve, RepairBranch{}, sense)) branches.push_back(text(v.branch));
+    EXPECT_TRUE(json_eq(json(R"(["b0", "a1", "b2", "a2", "c0", "r0"])"), array(branches)));
 }
 
 // The SwitchTickFamilyClimbs... scenario on option_source(6) cut at two solves; the resume takes
@@ -811,14 +1317,14 @@ TEST(RepairResumeTests, ResumedClimbSolvesNothingTwice) {
     EXPECT_EQ(0., objective_of(second.result));
 }
 
-// Walk rows: roles are the first points of distinct families of option_source(4) (three points of one family for the
+// Walk rows: roles are the first points of distinct families of walk_source() (three points of one family for the
 // close-second row), every other variant unknown; the confirmation walk's calls are route_search's `confirmation`.
-constexpr int kWalkTicks = 4;
+std::unique_ptr<ConstraintVariants> walk_source(const Value& state = kNull) { return front_faces(3, 4, state); }
 
 // One to one on roles.
 TEST(RepairResumeTests, WalkAcceptsAnUnalarmedBestWithoutIpopt) {
-    const Twin twin(test::option_source(kWalkTicks));
-    const std::unique_ptr<ConstraintVariants> source = test::option_source(kWalkTicks);
+    const Twin twin(walk_source());
+    const std::unique_ptr<ConstraintVariants> source = walk_source();
     const Walk w = walk(twin, source.get(), twin.first_points(2), {10, 9}, {});
     EXPECT_EQ((std::vector<int>{0, 1}), w.loop);
     EXPECT_EQ(std::vector<int>{}, w.walks);
@@ -827,9 +1333,9 @@ TEST(RepairResumeTests, WalkAcceptsAnUnalarmedBestWithoutIpopt) {
 
 // The incumbent's rows are role 0's rows.
 TEST(RepairResumeTests, WalkStopsWhenTheConfirmedPointBeatsTheNextRelaxedOne) {
-    const Twin twin(test::option_source(kWalkTicks));
+    const Twin twin(walk_source());
     const std::vector<std::size_t> roles = twin.first_points(3);
-    const std::unique_ptr<ConstraintVariants> source = test::option_source(kWalkTicks);
+    const std::unique_ptr<ConstraintVariants> source = walk_source();
     const Walk w = walk(twin, source.get(), roles, {10, 9, 8}, {{0, 9.5}, {1, 9.4}});
     EXPECT_EQ(std::vector<int>{0}, w.walks);
     EXPECT_EQ(9.5, objective_of(w.result));
@@ -838,8 +1344,8 @@ TEST(RepairResumeTests, WalkStopsWhenTheConfirmedPointBeatsTheNextRelaxedOne) {
 
 // One to one on roles.
 TEST(RepairResumeTests, WalkMovesPastAnIpoptRejectionAndNeverHoldsIt) {
-    const Twin twin(test::option_source(kWalkTicks));
-    const std::unique_ptr<ConstraintVariants> source = test::option_source(kWalkTicks);
+    const Twin twin(walk_source());
+    const std::unique_ptr<ConstraintVariants> source = walk_source();
     const Walk w = walk(twin, source.get(), twin.first_points(3), {10, 9.9, 9.8}, {{0, std::nullopt}});
     EXPECT_EQ(std::vector<int>{0}, w.walks);
     EXPECT_EQ(9.9, objective_of(w.result));
@@ -848,8 +1354,8 @@ TEST(RepairResumeTests, WalkMovesPastAnIpoptRejectionAndNeverHoldsIt) {
 
 // One to one on roles.
 TEST(RepairResumeTests, WalkStopsAfterThreeExaminedOnceOneIsConfirmed) {
-    const Twin twin(test::option_source(kWalkTicks));
-    const std::unique_ptr<ConstraintVariants> source = test::option_source(kWalkTicks);
+    const Twin twin(walk_source());
+    const std::unique_ptr<ConstraintVariants> source = walk_source();
     const Walk w = walk(twin, source.get(), twin.first_points(5), {10, 9.9, 9.8, 9.7, 9.6},
                         {{0, 5.}, {1, 5.1}, {2, 5.2}, {3, 5.3}});
     EXPECT_EQ((std::vector<int>{0, 1, 2}), w.walks);
@@ -858,8 +1364,8 @@ TEST(RepairResumeTests, WalkStopsAfterThreeExaminedOnceOneIsConfirmed) {
 
 // One to one on roles.
 TEST(RepairResumeTests, WalkContinuesPastThreeUntilOneConfirms) {
-    const Twin twin(test::option_source(kWalkTicks));
-    const std::unique_ptr<ConstraintVariants> source = test::option_source(kWalkTicks);
+    const Twin twin(walk_source());
+    const std::unique_ptr<ConstraintVariants> source = walk_source();
     const Walk w = walk(twin, source.get(), twin.first_points(5), {10, 9.9, 9.8, 9.7, 9.6},
                         {{0, std::nullopt}, {1, std::nullopt}, {2, std::nullopt}, {3, std::nullopt}});
     EXPECT_EQ((std::vector<int>{0, 1, 2, 3}), w.walks);
@@ -868,13 +1374,13 @@ TEST(RepairResumeTests, WalkContinuesPastThreeUntilOneConfirms) {
 
 // The roles are the first three points of the first family with at least three.
 TEST(RepairResumeTests, WalkKeepsACloseSecondOfAFamilyAndDropsItsThird) {
-    const Twin twin(test::option_source(kWalkTicks));
+    const Twin twin(walk_source());
     std::vector<std::size_t> roles;
     for (const std::string& name : twin.families())
         if (const std::vector<std::size_t> points = twin.points(name); roles.empty() && points.size() >= 3)
             roles.assign(points.begin(), points.begin() + 3);
     ASSERT_EQ(3u, roles.size());
-    const std::unique_ptr<ConstraintVariants> source = test::option_source(kWalkTicks);
+    const std::unique_ptr<ConstraintVariants> source = walk_source();
     const Walk w = walk(twin, source.get(), roles, {10, 9.9, 9.8}, {{0, std::nullopt}, {1, std::nullopt}, {2, 9.}}, 100,
                         kNull, false);
     EXPECT_EQ((std::vector<int>{0, 1}), w.walks);
@@ -883,33 +1389,34 @@ TEST(RepairResumeTests, WalkKeepsACloseSecondOfAFamilyAndDropsItsThird) {
 
 // One to one on roles.
 TEST(RepairResumeTests, WalkWithoutAConfirmedCandidateRejectsTheNode) {
-    const Twin twin(test::option_source(kWalkTicks));
-    const std::unique_ptr<ConstraintVariants> source = test::option_source(kWalkTicks);
+    const Twin twin(walk_source());
+    const std::unique_ptr<ConstraintVariants> source = walk_source();
     const Walk w = walk(twin, source.get(), twin.first_points(2), {10, 9}, {{0, std::nullopt}, {1, std::nullopt}});
     EXPECT_EQ((std::vector<int>{0, 1}), w.walks);
     EXPECT_TRUE(is_null(key(w.result, "best")));
-    const Value policy = policy_spec(json(R"({"purpose": "node", "stopOnFeasible": false, "rankEqualCost": true,
+    const SolvePolicy policy = policy_spec(json(R"({"purpose": "node", "stopOnFeasible": false, "rankEqualCost": true,
                                              "oracleRejection": true, "numerical": "relaxed"})"),
                                      false);
-    EXPECT_TRUE(json_eq(text("oracle_rejected"), key(outcome(w.result, "node", policy), "status")));
+    EXPECT_TRUE(json_eq(text("oracle_rejected"),
+                        codec::encode(outcome(test::solve_result(w.result), "node", policy).status)));
 }
 
 // The budget is the loop request count L of the uninterrupted run (roles and unknown variants), so the walk's first
 // confirmation is the solve cut; the resume source is option_source(4, saved
 // constraintGeneration), and "no loop request" covers every variant.
 TEST(RepairResumeTests, InterruptedWalkResumesWithoutRepeatingASolve) {
-    const Twin twin(test::option_source(kWalkTicks));
+    const Twin twin(walk_source());
     const std::vector<std::size_t> roles = twin.first_points(2);
-    const std::unique_ptr<ConstraintVariants> whole = test::option_source(kWalkTicks);
+    const std::unique_ptr<ConstraintVariants> whole = walk_source();
     const Walk reference = walk(twin, whole.get(), roles, {10, 9}, {{0, 9.5}});
-    const std::unique_ptr<ConstraintVariants> source = test::option_source(kWalkTicks);
+    const std::unique_ptr<ConstraintVariants> source = walk_source();
     const Walk first = walk(twin, source.get(), roles, {10, 9}, {{0, 9.5}}, reference.solved);
     EXPECT_TRUE(is_null(key(first.result, "best")));
     EXPECT_EQ((std::vector<int>{0, 1}), first.loop);
     EXPECT_EQ(std::vector<int>{}, first.walks);
     EXPECT_TRUE(json_eq(twin.rows(roles[0]), key(key(key(first.result, "repairState"), "inFlight"), "rows")));
     const Value saved = round_trip(key(first.result, "repairState"));
-    const std::unique_ptr<ConstraintVariants> resumed = test::option_source(kWalkTicks, key(saved, "constraintGeneration"));
+    const std::unique_ptr<ConstraintVariants> resumed = walk_source(key(saved, "constraintGeneration"));
     const Walk second = walk(twin, resumed.get(), roles, {10, 9}, {{0, 9.5}}, 100, saved);
     EXPECT_EQ(0, second.solved);
     EXPECT_EQ(std::vector<int>{0}, second.walks);
@@ -931,7 +1438,7 @@ TEST(RepairResumeTests, WithoutClimbingEveryAlternativeIsSolved) {
 
 // One repair with an incumbent seed, without work hooks.
 Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error = false, bool cancel = false) {
-    const Value request = json(R"({"constraints": [], "passages": [], "hitEvents": [], "maxTotalRunTicks": 0,
+    const Value request = json(R"({"constraints": [],
                                    "objective": {"axis": "X", "sense": "MAX"}})");
     std::vector<Value> calls;
     RepairOptions o;
@@ -940,25 +1447,32 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
     o.retries = 0;
     o.rank_equal_cost = true;
     o.optimize_goal = true;
-    o.route_search = [&](const Value& branch, const SolveHooks&, const RouteSearch& search, bool) {
+    o.route_search = [&](const Route& branch_route, const SolveHooks&, const RouteSearch& search, bool) {
+        const Value branch = to_value(branch_route);
         calls.push_back(branch);
         if (calls.size() == 1) {
-            search.on_candidate(best(integer_value(valid_seed ? 1 : 2)));
+            search.on_candidate(test::route_best(best(integer_value(valid_seed ? 1 : 2))));
             const char* status = error ? "error" : cancel ? "cancelled" : "feasible";
-            return object({{"status", text(status)}, {"termination", text(status)}, {"attempts", json("[]")},
-                           {"best", error || cancel ? kNull : best(integer_value(2))}});
+            const char* termination = error ? "error" : cancel ? "cancelled" : "search_exhausted";
+            return test::solve_result(object({{"status", text(status)}, {"termination", text(termination)},
+                                              {"attempts", json("[]")},
+                                              {"best", error || cancel ? kNull : best(integer_value(2))}}));
         }
-        return object({{"status", text("feasible")}, {"termination", text("done")}, {"attempts", json("[]")},
-                       {"best", best(integer_value(3))}});
+        return test::solve_result(object({{"status", text("feasible")}, {"termination", text("search_exhausted")},
+                                          {"attempts", json("[]")}, {"best", best(integer_value(3))}}));
     };
-    o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
-    o.candidate_filter = [repair](const Value&, const Value& candidate, const Value&) {
-        const bool accepted = !json_equal(key(candidate, "objective"), integer_value(2));
-        return object({{"accepted", boolean(accepted)},
-                       {"alternatives", repair ? json(R"([[{"leg": 0, "offset": 0, "mode": "X", "cmp": "GE", "rhs": 0}]])")
-                                               : json("[]")}});
+    o.vertical_check = [](const Route&, const Profile&, const Plan&) { return vertical(); };
+    o.candidate_filter = [repair](const Plan&, const Candidate& candidate, const VerticalCheck&) {
+        FilterVerdict verdict;
+        verdict.accepted = !json_equal(value(candidate.objective), integer_value(2));
+        verdict.alternatives.emplace();
+        if (repair)
+            verdict.alternatives->push_back(
+                constraint_rows_from_value(json(R"([{"t1": 0, "mode": "X", "cmp": "GE", "rhs": 0}])")));
+        return verdict;
     };
-    const Value result = solve_contact_branches(request, json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+    const Value result =
+        to_value(solve_contact_branches(test::repair_route(request), {}, {}, SolveHooks{}, o, nullptr));
     if (valid_seed) {
         EXPECT_TRUE(json_eq(integer_value(repair ? 3 : 1), key(key(key(result, "best"), "candidate"), "objective")));
         EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
@@ -987,8 +1501,12 @@ RepairOptions anchor_options(const Find& find, bool patch_vertical) {
     o.seconds = 1;
     o.candidate_seconds = .1;
     o.retries = 0;
-    o.route_search = [find](const Value& r, const SolveHooks&, const RouteSearch& search, bool) { return find(r, search); };
-    if (patch_vertical) o.vertical_check = [](const Value&, const Value&, const Value&) { return vertical(); };
+    o.route_search = [find](const Route& r_route, const SolveHooks&, const RouteSearch& search, bool) {
+        const Value r = to_value(r_route);
+        return test::solve_result(find(r, search));
+    };
+    if (patch_vertical)
+        o.vertical_check = [](const Route&, const Profile&, const Plan&) { return vertical(); };
     return o;
 }
 
@@ -1004,8 +1522,8 @@ TEST(AnchorRepairTests, StopPolicyKeepsValidationAndCannotReusePolishedContext) 
         o.rank_equal_cost = false;
         o.candidate_filter = accepts(true);
         o.stop_on_feasible = stop_on_feasible;
-        o.resume_state = resume_state;
-        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+        o.resume_state = test::repair_state(resume_state);
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
     };
     const Value first = invoke_with(true, kNull);
     const Value second = invoke_with(false, key(first, "repairState"));
@@ -1015,12 +1533,12 @@ TEST(AnchorRepairTests, StopPolicyKeepsValidationAndCannotReusePolishedContext) 
 
 TEST(AnchorRepairTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
     const auto invoke_with = [](const char* backend, const Value& resume_state = kNull) {
-        const Value scope = object({{"solvePolicy", policy_spec(object({{"numerical", text(backend)}}), false)}});
         RepairOptions o = anchor_options(returns(outcome()), true);
-        o.repair_scope = scope;
+        o.repair_scope.emplace();
+        o.repair_scope->solve_policy = policy_spec(object({{"numerical", text(backend)}}), false);
         o.candidate_filter = accepts(true);
-        o.resume_state = resume_state;
-        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+        o.resume_state = test::repair_state(resume_state);
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
     };
     const Value relaxed = invoke_with("relaxed");
     EXPECT_TRUE(is_truthy(key(key(invoke_with("relaxed", key(relaxed, "repairState")), "repairResume"), "compatible")));
@@ -1038,7 +1556,7 @@ TEST(AnchorRepairTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPend
                                        {"attempts", array({object({{"diagnostics", array({diagnostic})}})})}});
         RepairOptions o = anchor_options(returns(response), false);
         o.oracle_rejection = true;
-        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
     };
     const Value rejected = key(invoke_with("Infeasible_Problem_Detected"), "repairState");
     const Value limited = key(invoke_with("Maximum_CpuTime_Exceeded"), "repairState");
@@ -1057,13 +1575,13 @@ TEST(AnchorRepairTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPend
 }
 
 TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
-    const Value certificate = json(R"({"reason": "disk_control_relaxation_infeasible"})");
+    const Value certificate = json(R"({"reason": "vertical_schedule"})");
     const auto invoke_with = [&](const char* termination) {
         const Value response = object({{"status", text("unknown")}, {"best", kNull}, {"termination", text(termination)},
                                        {"attempts", array({object({{"status", text("blocked")}, {"certificate", certificate}})})}});
         RepairOptions o = anchor_options(returns(response), false);
         o.oracle_rejection = true;
-        return solve_contact_branches(route(), json("[]"), json("[]"), SolveHooks{}, o, nullptr);
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
     };
     const Value proven = invoke_with("search_exhausted");
     const Value& completed_list = key(key(proven, "repairState"), "completed");
@@ -1072,8 +1590,9 @@ TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
     EXPECT_TRUE(json_eq(array({boolean(true), boolean(false), array({certificate})}),
                       array({key(completed, "proven"), key(completed, "oracleRejected"), key(completed, "certificates")})));
     EXPECT_TRUE(json_eq(json("[]"), key(key(proven, "repairState"), "unresolved")));
-    const Value policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
-    EXPECT_TRUE(json_eq(text("oracle_rejected"), key(pkc::outcome(proven, "model", policy), "status")));
+    const SolvePolicy policy = policy_spec(json(R"({"purpose": "node", "oracleRejection": true})"), true);
+    EXPECT_TRUE(json_eq(text("oracle_rejected"),
+                        codec::encode(pkc::outcome(test::solve_result(proven), "model", policy).status)));
     const Value interrupted = key(invoke_with("deadline"), "repairState");
     EXPECT_FALSE(is_truthy(key(first_of(key(interrupted, "completed")), "proven")));
     EXPECT_EQ(1u, length(key(interrupted, "unresolved")));

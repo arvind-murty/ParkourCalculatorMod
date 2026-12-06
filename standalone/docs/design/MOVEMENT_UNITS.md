@@ -4,9 +4,14 @@ Movement units are the typed input intervals a program is built from: `normal`, 
 
 ## Implemented interface
 
-`movement/units` registers `normal`, `stepping`, `ceiling`, `ladder_climb` and `ladder_fall`. A unit has an input interval `[start,end)`, a type and its relevant relative anchors: region, occupied-state interval, hit inputs, Sneak inputs, planned climb-hit window and omitted endpoint hits. `compile_units` materializes occupied states and input masks. `validate_ladder_events` builds and checks the per-leg program, and ladder constraint compilation consumes its occupied-state mask. These units are part of the orchestrator/compiler contract, rather than display labels.
+`movement/units` registers `normal`, `stepping`, `ceiling`, `ladder_climb` and `ladder_fall`. A unit has an input interval `[start,end)`, a type and its relevant relative anchors: region, occupied-state interval, hit inputs, Sneak inputs, planned climb-hit window and omitted endpoint hits. `compile_units` materializes occupied states and input masks. `validate_ladder_events` builds and checks the route's program, and ladder constraint compilation consumes its occupied-state mask. These units are part of the orchestrator/compiler contract, rather than display labels.
 
-`route.movementUnits` holds relative programs per support-to-support leg. `schedule(...).movementUnits` exposes the absolute timeline, including inserted grounded normal/run units. Every duration, contact, occupied-state interval, stop and Sneak anchor shifts with run insertion. The global key/ground/contact history still goes through the existing shared movement compiler. Types do not replace its physics.
+`MovementType` is shared by units, case events, generator settings, the frontier and reachability. Its codec preserves
+the wire names and rejects unknown names. `ladder_ceiling` is an owned effect using the same unit record, and is
+excluded from the generator registry. Default generator order remains `ceiling`, `stepping`, `normal`,
+`ladder_climb`, `ladder_fall`; ordered sets retain lexical name order.
+
+`route.movementUnits` holds the route's program units at their program ticks, and `schedule(...).movementUnits` exposes them on the plan. The global key/ground/contact history still goes through the existing shared movement compiler. Types do not replace its physics.
 
 Within one region, the exact allowed phase grammar is:
 

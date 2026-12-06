@@ -758,7 +758,7 @@
     ]
   },
   "route": {
-    "version": 1,
+    "version": 2,
     "initial": {
       "position": [
         -0.5,
@@ -817,35 +817,7 @@
       "axis": "Z",
       "sense": "MAX"
     },
-    "airtimes": [
-      12
-    ],
-    "kinds": [
-      "jump"
-    ],
-    "contactEntries": [
-      null
-    ],
-    "walkOffExits": [
-      null
-    ],
-    "maxTotalRunTicks": 0,
-    "runBounds": [
-      [
-        0,
-        0
-      ]
-    ],
-    "supportClearance": 1e-06,
-    "landingPhases": [
-      "pre"
-    ],
     "constraints": [],
-    "passageCaps": {
-      "horizontal": 2,
-      "vertical": 2,
-      "total": 3
-    },
     "passages": [],
     "hitEvents": [],
     "ceilingEvents": [],
@@ -862,7 +834,6 @@
           "ticks": 12,
           "contactEvents": [
             {
-              "leg": 0,
               "offset": 1,
               "axis": "Y",
               "direction": 1,
@@ -1147,7 +1118,6 @@
           ],
           "contactEvents": [
             {
-              "leg": 0,
               "offset": 1,
               "axis": "Y",
               "direction": 1,
@@ -1176,13 +1146,11 @@
           "axis": "Z",
           "direction": 1,
           "plane": 1
-        },
-        "leg": 0
+        }
       }
     ],
     "contactEvents": [
       {
-        "leg": 0,
         "offset": 1,
         "axis": "Y",
         "direction": 1,
@@ -1206,138 +1174,7 @@
       "solidSideFaces": false
     },
     "sharedMovement": true,
-    "verticalProfiles": [
-      {
-        "airtime": 12,
-        "landingPhase": "pre",
-        "position": [
-          1,
-          1.4199999868869781,
-          1.6000000476837157,
-          1.5216000461578367,
-          1.3716000461578368,
-          1.221600046157837,
-          1.071600046157837,
-          1.1892000484466554,
-          1.3068000507354738,
-          1.343648053695679,
-          1.301359095773621,
-          1.1815159146775274,
-          1
-        ],
-        "velocity": [
-          -0.0784000015258789,
-          0.33319999363422365,
-          -0.0784000015258789,
-          -0.1552320045166016,
-          -0.22540000438690183,
-          -0.22540000438690183,
-          0.11760000228881837,
-          0.11760000228881837,
-          0.03684800296020513,
-          -0.042288957922058,
-          -0.11984318109609361,
-          -0.19584632128587792,
-          -0.0784000015258789
-        ],
-        "grounded": [
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          true
-        ],
-        "contacts": [
-          {
-            "state": 2,
-            "plane": 1.6000000476837157,
-            "direction": 1
-          },
-          {
-            "state": 12,
-            "plane": 1,
-            "direction": -1
-          }
-        ],
-        "jump": [
-          true,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ],
-        "sneak": [
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false,
-          false
-        ],
-        "ladderTicks": [
-          false,
-          false,
-          true,
-          true,
-          true,
-          true,
-          true,
-          true,
-          false,
-          false,
-          false,
-          false,
-          false
-        ],
-        "contactEvents": [
-          {
-            "leg": 0,
-            "offset": 1,
-            "axis": "Y",
-            "direction": 1,
-            "plane": 1.6000000476837157,
-            "box": [
-              -3,
-              3.4,
-              -3,
-              3,
-              4.4,
-              3
-            ],
-            "role": "ceiling",
-            "state": 2
-          }
-        ],
-        "sourceBlock": "start@0",
-        "targetBlock": "goal@1",
-        "profileKind": "ladder"
-      }
-    ]
-  },
-  "profiles": [
-    {
-      "airtime": 12,
+    "profile": {
       "landingPhase": "pre",
       "position": [
         1,
@@ -1441,7 +1278,6 @@
       ],
       "contactEvents": [
         {
-          "leg": 0,
           "offset": 1,
           "axis": "Y",
           "direction": 1,
@@ -1460,9 +1296,141 @@
       ],
       "sourceBlock": "start@0",
       "targetBlock": "goal@1",
-      "profileKind": "ladder"
+      "profileKind": "ladder",
+      "duration": 12,
+      "caseEvents": [],
+      "positionConstraints": [],
+      "generatedUnits": []
     }
-  ],
+  },
+  "profile": {
+    "landingPhase": "pre",
+    "position": [
+      1,
+      1.4199999868869781,
+      1.6000000476837157,
+      1.5216000461578367,
+      1.3716000461578368,
+      1.221600046157837,
+      1.071600046157837,
+      1.1892000484466554,
+      1.3068000507354738,
+      1.343648053695679,
+      1.301359095773621,
+      1.1815159146775274,
+      1
+    ],
+    "velocity": [
+      -0.0784000015258789,
+      0.33319999363422365,
+      -0.0784000015258789,
+      -0.1552320045166016,
+      -0.22540000438690183,
+      -0.22540000438690183,
+      0.11760000228881837,
+      0.11760000228881837,
+      0.03684800296020513,
+      -0.042288957922058,
+      -0.11984318109609361,
+      -0.19584632128587792,
+      -0.0784000015258789
+    ],
+    "grounded": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ],
+    "contacts": [
+      {
+        "state": 2,
+        "plane": 1.6000000476837157,
+        "direction": 1
+      },
+      {
+        "state": 12,
+        "plane": 1,
+        "direction": -1
+      }
+    ],
+    "jump": [
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "sneak": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "ladderTicks": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ],
+    "contactEvents": [
+      {
+        "offset": 1,
+        "axis": "Y",
+        "direction": 1,
+        "plane": 1.6000000476837157,
+        "box": [
+          -3,
+          3.4,
+          -3,
+          3,
+          4.4,
+          3
+        ],
+        "role": "ceiling",
+        "state": 2
+      }
+    ],
+    "sourceBlock": "start@0",
+    "targetBlock": "goal@1",
+    "profileKind": "ladder",
+    "duration": 12,
+    "caseEvents": [],
+    "positionConstraints": [],
+    "generatedUnits": []
+  },
   "plan": {
     "ticks": 12,
     "grounded": [
@@ -1493,16 +1461,6 @@
       false,
       false
     ],
-    "events": [
-      {
-        "leg": 0,
-        "landed": 0,
-        "jump": 0,
-        "landing": 12,
-        "runTicks": 0,
-        "kind": "jump"
-      }
-    ],
     "supportChecks": [
       [
         0,
@@ -1515,7 +1473,6 @@
         "landing"
       ]
     ],
-    "exitChecks": [],
     "walls": [
       {
         "mode": "X",
@@ -1938,11 +1895,6 @@
         "name": "contact:finite_hi"
       }
     ],
-    "allocation": [
-      0
-    ],
-    "stage": "jump",
-    "passageFailures": [],
     "contacts": [
       {
         "state": 6,
@@ -1963,13 +1915,15 @@
         "axis": 1,
         "plane": 1.6000000476837157,
         "direction": 1,
-        "box": [
-          -3,
-          3.4,
-          -3,
-          3,
-          4.4,
-          3
+        "boxes": [
+          [
+            -3,
+            3.4,
+            -3,
+            3,
+            4.4,
+            3
+          ]
         ]
       },
       {
@@ -1977,13 +1931,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       },
       {
@@ -1991,13 +1947,15 @@
         "axis": 0,
         "plane": 0.699999988079071,
         "direction": 1,
-        "box": [
-          1,
-          0,
-          0,
-          2,
-          3,
-          1
+        "boxes": [
+          [
+            1,
+            0,
+            0,
+            2,
+            3,
+            1
+          ]
         ]
       }
     ],
@@ -2034,8 +1992,7 @@
       {
         "state": 2,
         "plane": 1.6000000476837157,
-        "direction": 1,
-        "axis": 1
+        "direction": 1
       }
     ],
     "vertical": {

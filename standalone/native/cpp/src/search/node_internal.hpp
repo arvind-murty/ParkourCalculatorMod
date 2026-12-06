@@ -13,17 +13,18 @@
 
 namespace pkc {
 
-// AnchorAdapter.program_allowed(program) for the view's anchors, cursor (groupEnd, anchorIndex) and task block.
+// Anchor filter for the view's anchors, cursor (group_end, anchor_index) and task block.
 bool program_allowed(const AnchorScene& scene, const std::vector<std::string>& anchors, std::int64_t group_end,
-                     std::int64_t anchor_index, const std::string& task_block, const Program& program);
+                     std::int64_t anchor_index, const std::string& task_face, const Program& program);
 // The anchor adapter's feetAllowed for the view's anchors, group end and task block: false for the
 // program's departed owners, the owners of the anchors past the group end and, while the group ends at an anchor, the
 // task block's owner.
 std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene, const std::vector<std::string>& anchors,
-                                                        std::int64_t group_end, const std::string& task_block,
+                                                        std::int64_t group_end, const std::string& task_face,
                                                         const Program& program);
-// Whether a jump from `point` with `velocity` along the guide leg fits on the same face: {room, jump, fits}.
-Value same_face_fit(const Array& point, const Array& velocity, const std::array<double, 2>& leg, const Array& regions,
-                    const Array& magnitudes, const Array& frictions);
+// Whether a jump from `point` with `velocity` along the guide leg fits on the same face.
+SameFaceFit same_face_fit(const std::vector<double>& point, const std::vector<double>& velocity,
+                          const std::array<double, 2>& leg, const std::vector<Region>& regions,
+                          const std::vector<double>& magnitudes, const std::vector<double>& frictions);
 
 }  // namespace pkc

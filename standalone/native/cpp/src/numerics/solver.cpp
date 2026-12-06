@@ -20,9 +20,12 @@
 #include <utility>
 #include <vector>
 
+#include "../codec.hpp"
 #include "../schema.hpp"
+#include "records.hpp"
 #include "../value_ops.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/validation/numerical.hpp"
 
@@ -31,11 +34,7 @@ extern char** environ;
 namespace pkc {
 namespace {
 
-constexpr std::size_t kMaxLine = 2000000;  // readline(2000001): a longer response is an error
-
-double seconds_now() {
-    return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
+constexpr std::size_t kMaxLine = 2000000;  // lines longer than 2000000 bytes are an error
 
 std::string os_error(int code) { return "[Errno " + std::to_string(code) + "] " + std::strerror(code); }
 
@@ -70,6 +69,14 @@ private:
 std::string rstrip(std::string text) {
     while (!text.empty() && std::strchr(" \t\n\r\v\f", text.back())) text.pop_back();
     return text;
+}
+
+// The facings a worker candidate message returned; malformed ones throw std::invalid_argument, rejecting it.
+std::vector<double> returned_facings(const Value& yaw) {
+    if (!is_list(yaw)) fail("Wrong returned facing count");
+    std::vector<double> out;
+    for (const Value& v : items(yaw)) out.push_back(number(v, "returned facing"));
+    return out;
 }
 
 // A spawned worker: its pid, the parent's pipe ends and its exit code once reaped.
@@ -141,47 +148,50 @@ Worker spawn(const std::string& path) {
 
 }  // namespace
 
-Value solve_numerical(const Value& request, std::optional<double> seconds, std::optional<bool> stop_on_feasible,
-                      const std::string& worker_path, const std::function<bool()>& cancelled_hook,
-                      const std::function<void(const Value& candidate)>& on_incumbent) {
-    Object overrides = fields(request);
+NumericalResult solve_numerical(const Problem& request, std::optional<double> seconds,
+                                std::optional<bool> stop_on_feasible, const std::string& worker_path,
+                                const std::function<bool()>& cancelled_hook,
+                                const std::function<void(const Candidate& candidate)>& on_incumbent) {
+    Problem problem = request;
     // An unlimited budget is null on the wire (JSON carries no infinity): the worker has no wall limit.
-    if (seconds) put(overrides, "seconds", std::isfinite(*seconds) ? real(*seconds) : Value{nullptr});
-    if (stop_on_feasible) put(overrides, "stopOnFeasible", boolean(*stop_on_feasible));
-    const Value problem = prepare_problem(object(std::move(overrides)));
-    const Object& p = fields(problem);
-    const bool stop = is_truthy(at(p, "stopOnFeasible"));
-    const bool maximize = as_text(at(fields(at(p, "objective")), "sense")) == "MAX";
+    if (seconds) problem.seconds = std::isfinite(*seconds) ? std::optional<double>(*seconds) : std::nullopt;
+    if (stop_on_feasible) problem.stop_on_feasible = *stop_on_feasible;
+    if (problem.seconds && *problem.seconds <= 0) fail("seconds must be positive");
+    const bool stop = problem.stop_on_feasible;
+    const bool maximize = problem.objective.sense == ObjectiveSense::maximize;
     const double started = seconds_now();
-    const double deadline = started + (is_null(at(p, "seconds")) ? INFINITY : num(at(p, "seconds")).value);
+    const double deadline = started + (problem.seconds ? *problem.seconds : INFINITY);
     auto is_cancelled = [&] { return cancelled_hook && cancelled_hook(); };
     Messages messages;
     std::mutex stderr_mutex;
     std::deque<std::string> stderr_lines;  // the last 20
-    Array phases;
-    Value best = kNull, first_feasible = kNull, last_rejection = kNull, worker_status = kNull, error = kNull;
+    std::vector<WorkerPhase> phases;
+    std::optional<Candidate> best;
+    std::optional<double> first_feasible;
+    std::optional<Rejection> last_rejection;
+    std::optional<std::string> worker_status;
+    std::optional<std::string> error;
     std::int64_t rejected = 0;
-    std::string termination = "worker_finished";
+    NumericalTermination termination = NumericalTermination::worker_finished;
     bool cancelled = false, launched = false;
 
-    auto accept = [&](const Value& candidate) {
-        if (!is_truthy(at(fields(candidate), "feasible"))) return;
+    auto accept = [&](const Candidate& candidate) {
+        if (!candidate.feasible) return;
         const double direction = maximize ? 1 : -1;
-        if (is_null(best) || direction * num(at(fields(candidate), "objective")).value >
-                                 direction * num(at(fields(best), "objective")).value) {
-            if (is_null(first_feasible)) first_feasible = real(seconds_now() - started);
+        if (!best || direction * candidate.objective > direction * best->objective) {
+            if (!first_feasible) first_feasible = seconds_now() - started;
             best = candidate;
-            if (on_incumbent) on_incumbent(best);
+            if (on_incumbent) on_incumbent(*best);
         }
     };
 
     if (!is_cancelled()) {
-        Value seed = kNull;
+        std::optional<Candidate> seed;
         try {
-            seed = validate(problem, at(p, "yaw"));
+            seed = validate(problem, problem.yaw);
         } catch (const std::invalid_argument&) {
         }
-        if (!is_null(seed)) accept(seed);
+        if (seed) accept(*seed);
     }
 
     Worker worker;
@@ -205,9 +215,9 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
     try {
         if (is_cancelled()) {
             cancelled = true;
-            termination = "cancelled";
-        } else if (!is_null(best) && stop) {
-            termination = "first_feasible";
+            termination = NumericalTermination::cancelled;
+        } else if (best && stop) {
+            termination = NumericalTermination::first_feasible;
         } else {
             worker = spawn(worker_path);
             launched = true;
@@ -272,7 +282,7 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
                 if (!buffer.empty()) keep(buffer);
                 errors_alive = false;
             });
-            const std::string payload = dumps(problem, false, true) + "\n";
+            const std::string payload = dumps(to_value(problem), false, true) + "\n";
             writer = std::thread([&, payload] {
                 // A worker killed at the deadline closes the pipe: get EPIPE instead of the process-killing SIGPIPE. macOS raises it on the process, Linux on
                 // the writing thread.
@@ -299,19 +309,19 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
             while (worker.poll() || output_alive || !messages.empty()) {
                 if (is_cancelled()) {
                     cancelled = true;
-                    termination = "cancelled";
+                    termination = NumericalTermination::cancelled;
                     break;
                 }
                 const double remaining = deadline - seconds_now();
                 if (remaining <= 0) {
-                    termination = "time_limit";
+                    termination = NumericalTermination::time_limit;
                     break;
                 }
                 std::pair<std::string, std::string> received;
                 if (!messages.get(std::min(0.025, remaining), received)) continue;
                 if (received.first == "io_error") {
-                    error = text(received.second);
-                    termination = "worker_error";
+                    error = received.second;
+                    termination = NumericalTermination::worker_error;
                     break;
                 }
                 std::string invalid;
@@ -325,45 +335,40 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
                     if (kind == "candidate") {
                         const Value* yaw = get(m, "yaw");
                         if (!yaw) throw std::invalid_argument("'yaw'");
-                        Value candidate;
+                        Candidate candidate;
                         try {
-                            candidate = validate(problem, *yaw);
+                            candidate = validate(problem, returned_facings(*yaw));
                         } catch (const std::invalid_argument& failure) {
                             ++rejected;
-                            last_rejection = text(failure.what());
+                            last_rejection = failure.what();
                             continue;
                         }
-                        if (!is_truthy(at(fields(candidate), "feasible"))) {
+                        if (!candidate.feasible) {
                             ++rejected;
-                            Object kept;
-                            for (const auto& [key, value] : fields(candidate))
-                                if (key != "yaw" && key != "positions" && key != "velocity" && key != "y" &&
-                                    key != "vy" && key != "onGround" && key != "horizontalCollision" &&
-                                    key != "ladderPattern")
-                                    kept.emplace_back(key, value);
-                            last_rejection = object(std::move(kept));
+                            last_rejection = RejectedReplay{std::move(candidate)};
                             continue;
                         }
                         accept(candidate);
                         if (stop) {
-                            termination = "first_feasible";
+                            termination = NumericalTermination::first_feasible;
                             break;
                         }
                     } else if (kind == "phase") {
-                        phases.push_back(message);
+                        phases.push_back(codec::from_value<WorkerPhase>(message, "phase"));
                     } else if (kind == "done") {
                         const Value* status = get(m, "status");
                         if (!status) throw std::invalid_argument("'status'");
-                        worker_status = text(is_null(*status) ? "None" : std::holds_alternative<std::string>(status->data)
-                                                                              ? as_text(*status)
-                                                                              : dumps(*status, false, false));
+                        if (!is_null(*status))
+                            worker_status = std::holds_alternative<std::string>(status->data)
+                                                      ? as_text(*status)
+                                                      : dumps(*status, false, false);
                     } else if (kind == "error") {
                         const Value* text_value = get(m, "message");
                         if (!text_value) throw std::invalid_argument("'message'");
-                        error = text(std::holds_alternative<std::string>(text_value->data)
-                                         ? as_text(*text_value)
-                                         : dumps(*text_value, false, false));
-                        termination = "worker_error";
+                        error = std::holds_alternative<std::string>(text_value->data)
+                                    ? as_text(*text_value)
+                                    : dumps(*text_value, false, false);
+                        termination = NumericalTermination::worker_error;
                         break;
                     } else {
                         throw std::invalid_argument("Unknown worker response type");
@@ -372,45 +377,49 @@ Value solve_numerical(const Value& request, std::optional<double> seconds, std::
                     invalid = failure.what();
                 }
                 if (!invalid.empty()) {
-                    error = text("Invalid worker response: " + invalid);
-                    termination = "protocol_error";
+                    error = "Invalid worker response: " + invalid;
+                    termination = NumericalTermination::protocol_error;
                     break;
                 }
             }
             const double until = seconds_now() + 0.1;  // wait up to 0.1 s for the stderr reader
             while (errors_alive && seconds_now() < until) std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            if (!worker.poll() && worker.returncode != 0 && termination == "worker_finished") {
-                error = text("Worker exited with code " + std::to_string(worker.returncode));
-                termination = "worker_error";
+            if (!worker.poll() && worker.returncode != 0 && termination == NumericalTermination::worker_finished) {
+                error = "Worker exited with code " + std::to_string(worker.returncode);
+                termination = NumericalTermination::worker_error;
             }
         }
     } catch (const std::runtime_error& failure) {  // the worker did not start
-        error = text(failure.what());
-        termination = "runtime_error";
+        error = failure.what();
+        termination = NumericalTermination::runtime_error;
     } catch (...) {
         finish();
         throw;
     }
     finish();
-    if (cancelled) best = kNull;
-    const std::string status = cancelled ? "cancelled" : !is_null(best) ? "feasible" : !is_null(error) ? "error" : "unknown";
-    Array kept_stderr;
-    for (const auto& line : stderr_lines) kept_stderr.push_back(text(line));
-    return object({{"version", integer_value(1)}, {"status", text(status)}, {"feasible", boolean(!is_null(best))},
-                   {"candidate", best}, {"objectiveMode", at(p, "objectiveMode")},
-                   {"problemHash", text(fingerprint(problem))}, {"elapsedSeconds", real(seconds_now() - started)},
-                   {"firstFeasibleSeconds", first_feasible},
-                   {"problem", object({{"ticks", at(p, "ticks")},
-                                       {"constraints", integer_value(static_cast<std::int64_t>(items(at(p, "walls")).size()))},
-                                       {"contacts", integer_value(static_cast<std::int64_t>(items(at(p, "contacts")).size()))},
-                                       {"threshold", at(p, "threshold")}, {"objective", at(p, "objective")},
-                                       {"source", get_or_null(p, "source")}})},
-                   {"termination", text(termination)}, {"workerStatus", worker_status},
-                   {"workerLaunched", boolean(launched)}, {"error", error}, {"tolerance", real(kReplayTolerance)},
-                   {"phases", array(std::move(phases))},
-                   {"diagnostics", object({{"rejectedCandidates", integer_value(rejected)},
-                                           {"lastRejection", last_rejection},
-                                           {"stderr", array(std::move(kept_stderr))}})}});
+    if (cancelled) best.reset();
+    NumericalResult result;
+    result.status = cancelled ? NumericalStatus::cancelled
+                    : best    ? NumericalStatus::feasible
+                    : error   ? NumericalStatus::error
+                              : NumericalStatus::unknown;
+    result.feasible = best.has_value();
+    result.candidate = std::move(best);
+    result.objective_mode = problem.objective_mode;
+    result.problem_hash = fingerprint(problem);
+    result.elapsed_seconds = seconds_now() - started;
+    result.first_feasible_seconds = first_feasible;
+    result.problem = problem_summary(problem);
+    result.termination = termination;
+    result.worker_status = worker_status;
+    result.worker_launched = launched;
+    result.error = error;
+    result.tolerance = kReplayTolerance;
+    result.phases = std::move(phases);
+    result.diagnostics.rejected_candidates = rejected;
+    result.diagnostics.last_rejection = std::move(last_rejection);
+    result.diagnostics.stderr_lines.assign(stderr_lines.begin(), stderr_lines.end());
+    return result;
 }
 
 }  // namespace pkc

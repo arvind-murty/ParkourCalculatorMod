@@ -10,6 +10,7 @@
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/objectives.hpp"
 #include "pkc/scene/route.hpp"
+#include "records.hpp"
 
 namespace pkc {
 namespace {
@@ -30,7 +31,7 @@ bool is_bool(const Value& value) { return std::holds_alternative<bool>(value.dat
 
 }  // namespace
 
-Value prepare_scene(const Value& request) {
+Scene prepare_scene(const Value& request) {
     if (!is_object(request)) fail("Expected a block scene");
     Object scene = fields(request);
     std::set<std::string> extra;
@@ -60,7 +61,7 @@ Value prepare_scene(const Value& request) {
         integer(get_or_insert(scene, "maxCombinedEvents", integer_value(3)), "maxCombinedEvents", 1, 32);
         if (!is_bool(get_or_insert(scene, "ceilingHits", boolean(true)))) fail("ceilingHits must be boolean");
         scene = fields(normalize_geometry(object(std::move(scene))));
-        if (items(at(scene, "blocks")).size() > 64) fail("Supply at most 64 collision sub-boxes");
+        if (items(at(scene, "blocks")).size() > 64) fail("Supply at most 64 collision blocks");
     } else if (get(scene, "collisionScene") || get(scene, "geometryBounds")) {
         fail("Full geometry requires sceneModel=collision_boxes");
     }
@@ -72,12 +73,15 @@ Value prepare_scene(const Value& request) {
             for (const auto& field : fields(block_value)) {
                 const std::string& k = field.first;
                 bool known = k == "id" || k == "bounds" || k == "top" ||
-                             (solid_scene && (k == "sourceBlock" || k == "solidIndex"));
+                             (solid_scene && k == "solidIndex");
                 shaped = shaped && known;
             }
         if (!shaped) fail("Each candidate is one rectangular support with id, bounds and top");
         auto* id = std::get_if<std::string>(&get_or_null(fields(block_value), "id").data);
         if (!id || id->empty()) fail("Each candidate support needs a nonempty ID");
+        // Face names join block ids with '+' and add " X+"-style suffixes and "#n" tie-breaks.
+        if (id->find_first_of(" +#") != std::string::npos)
+            fail("Block id '" + *id + "' contains a space, '+' or '#'");
         ids.push_back(*id);
     }
     if (std::set<std::string>(ids.begin(), ids.end()).size() != ids.size())
@@ -116,36 +120,49 @@ Value prepare_scene(const Value& request) {
                             "maxHorizontalBlockagesPerObstacle", "maxVerticalBlockagesPerObstacle",
                             "supportClearance"})
         erase(scene, key);
+    // The route check reads each support's rectangle only.
+    const auto support = [](const Value& block) {
+        const Object& b = fields(block);
+        return object({{"id", at(b, "id")}, {"bounds", at(b, "bounds")}, {"top", at(b, "top")}});
+    };
     Array ordered;
     for (std::size_t i = 0; i < blocks.size(); ++i)
         if (ids[i] == start_id) {
-            ordered.push_back(blocks[i]);
+            ordered.push_back(support(blocks[i]));
             break;
         }
     for (std::size_t i = 0; i < blocks.size(); ++i)
-        if (ids[i] != start_id) ordered.push_back(blocks[i]);
-    Object checked = fields(prepare_route(object(
-        {{"version", get_or_null(scene, "version")}, {"initial", get_or_null(scene, "initial")},
-         {"blocks", array(ordered)}, {"airtimes", array(Array(blocks.size() - 1, integer_value(12)))},
-         {"inputs", object(inputs)}, {"maxTotalRunTicks", at(scene, "maxTotalRunTicks")}})));
+        if (ids[i] != start_id) ordered.push_back(support(blocks[i]));
+    const auto* version = std::get_if<std::int64_t>(&get_or_null(scene, "version").data);
+    if (!version || *version != 1) fail("Expected a version 1 scene");
+    for (std::size_t i = 0; i < ordered.size(); ++i) prepare_support(ordered[i], i);
     if (scene_model == "coplanar_support_planes")
         for (const auto& block : blocks)
             if (!json_equal(at(fields(block), "top"), at(fields(ordered[0]), "top")))
                 fail("Use sceneModel=support_planes for different support heights");
-    put(scene, "inputs", at(checked, "inputs"));
-    put(scene, "initial", at(checked, "initial"));
+    put(scene, "inputs", prepare_inputs(object(inputs)));
+    put(scene, "initial", prepare_initial(get_or_null(scene, "initial"), fields(ordered[0])));
     if (solid_scene)
         for (const auto& field : fields(at(scene, "initial")))
             if (field.first != "position" && field.first != "velocity" && field.first != "yaw")
                 fail("Collision-box avoidance requires a clear initial input state; additional resume fields need "
                      "shared movement compilation");
+    if (const Value* search = get(scene, "movementSearch")) {
+        static const char* const kKnown[] = {"maxInputs",        "maxPrefixes",           "maxQueuedPrefixes",
+                                             "maxChoicesPerType", "maxInteractions",      "maxEntryInputs",
+                                             "expansionsPerProposal", "types"};
+        if (!is_object(*search) || std::any_of(fields(*search).begin(), fields(*search).end(), [](const auto& f) {
+                return std::none_of(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return f.first == k; });
+            }))
+            fail("Unsupported movement search settings");
+    }
     if (is_truthy(get_or_null(scene, "climbableCells"))) {
         if (!solid_scene) fail("Climbable cells require collision_boxes");
-        put(scene, "ladderSearch", ladder_settings(scene));
-        return object(std::move(scene));
+        put(scene, "ladderSearch", codec::encode(ladder_settings(get(scene, "ladderSearch"))));
+        return scene_from_value(object(std::move(scene)));
     }
     if (get(scene, "ladderSearch")) fail("Ladder search needs supplied climbable cells");
-    return object(std::move(scene));
+    return scene_from_value(object(std::move(scene)));
 }
 
 }  // namespace pkc

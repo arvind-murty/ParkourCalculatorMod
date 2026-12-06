@@ -37,7 +37,7 @@ Inspect `solveScope`, `solveIdentity`, `best.validationScope`, `fullSceneValidat
 
 ## Report layout and safe inspection
 
-A finished report holds `result` and `validation` (the independent replays of the incumbent). `result` carries `status` (`feasible`, `cancelled` or `unknown`), `termination`, `best`, `work` and the continuation in `result.searchState`; a progress save may not yet contain a final `result`. Inner `repairState` has `attemptLog`, `contactLog`, constraint generation and pending/inFlight/completed/unresolved state. The solve entry (`native/cpp/src/search/application.cpp`) assembles the report; read it for the exact schema.
+A finished report holds `result` and `validation` (the independent replays of the incumbent). `result` carries `status` (`feasible`, `cancelled` or `unknown`), `termination` (with `message` naming the budget when a component's own time budget ended the search), `best`, `work`, the scene's face table in `faces` (each face's `name`, `id`, `axis` (0 X, 1 Y, 2 Z), `sign`, `plane`, `cover`, `regions` and `closed` cover edges; [scene surfaces](design/SCENE_SURFACES.md#faces)) and the continuation in `result.searchState`; a progress save may not yet contain a final `result`. Inner `repairState` has `attemptLog`, `contactLog` (each entry's `termination` is its route search's; `reason` says why the repair set a solved branch aside: a candidate filter, a vertical schedule mismatch, or a hit on a face that is a new hit point (`repair_hit`) or one the branch already enumerates (`enumerated_obstacle_hit`)), constraint generation and pending/inFlight/completed/unresolved state. The solve entry (`native/cpp/src/search/application.cpp`) assembles the report; read it for the exact schema.
 
 Read large files selectively:
 
@@ -129,8 +129,7 @@ its own movement in words: run ticks on a block, jumps, walk-offs, the obstacle 
 keeps to (`keeps to the Z- side of B6+B7, then the X+ side of B6`; a side bounded on two
 axes names both faces, `the Z- side of B13B and the Z+ side of B6+B7`, the free space
 between them), ceiling hits, grinds with the side of the box they enter from, step cases,
-and landings. A block of several boxes names each `id#index` (`STAIR#0`, `STAIR#1`), as the
-solve's support ids do. A landing input ends an airtime, so the ground inputs after it
+and landings. A landing input ends an airtime, so the ground inputs after it
 are run ticks. A node can start on a landing input, after a two-tick jump. Each node then
 gets a section with its outcome, the same repair detail as a route (obstacle checks,
 rejected options, every alternative solved with its requests, families, kept choice) and

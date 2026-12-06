@@ -13,8 +13,8 @@ solver's own.
 - Search: a depth-first search over decision nodes along a guide plan of automatically found
   [encounter groups](design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups); each frame examines its whole queue,
   then chooses by ticks and objective ([execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md)).
-- Generation: movement choices plus [geometry-driven avoidance passages](design/AVOIDANCE_PASSAGES.md) on obstacle
-  clusters, added once a solve hits the obstacle.
+- Generation: movement choices plus [geometry-driven avoidance passages](design/AVOIDANCE_PASSAGES.md) per hit
+  face, added once a solve hits the face, in each solve's repair tree.
 - Numerics: each node solve is Clarabel's [disk relaxation](reference/NUMERICAL_SOLVER.md#disk-relaxation); an
   alarmed candidate goes through the [post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline)
   (case setting `post_alarm`: `pipeline`, the default, or `ipopt`), and every chosen witness is re-solved at full
@@ -30,8 +30,8 @@ solver's own.
 
 ## Active work
 
-- C++ migration, typed internals: replaces the JSON-shaped values inside the core with typed structs; branch
-  `refactor/typed-internals` (local).
+- C++ migration, typed internals: replaces the JSON-shaped values inside the core with typed structs, enums and
+  keys; branch `refactor/typed-internals`, PR #18.
 - Learned search research: a learned per-frame move proposal model built from search records; local branch, code
   under `research/learned-search` there.
 - Agent structure: these docs, contract pointers in the code and path-scoped agent rules; branch

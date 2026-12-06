@@ -126,13 +126,16 @@ flush against a neighbour yields none; feet exactly on a flush neighbour's top t
 the face above it), corner cases only at convex corners whose two side faces are both
 exposed at the corner (a flush seam is not a corner), and target, lower and higher
 regions are merged top faces ([scene surfaces](SCENE_SURFACES.md)), keeping only the
-rectangles the approach can reach at that state. Sides and corners are tested per member
-block of the face; an event carries the face's `boxes` (and a flight case the lower face's
-`lowerBoxes`), a member's choice that repeats another's is dropped, and corner tangent rows
-span the members' shared side. Grind uses each low merged underside, with outside rows on its
-members' exposed sides, each side plane once. Exposure never
-rejects a step trigger: the trigger check uses the event's `boxes`, and uncertain probes
-keep the `InteractionGate` unknown path.
+rectangles the approach can reach at that state. Sides and corners are the face's edges
+and their side faces ([edges, sides and walls](SCENE_SURFACES.md#edges-sides-and-walls)); an
+outside row sits kSolverMargin past its edge's line, and corner tangent rows run along the
+edges (a neighbour's cut shortens them). An event names its face (`face`; a flight case its
+lower landing's `lowerFace`), which the scene check replays against
+([collision on faces](SCENE_SURFACES.md#collision-on-faces)); a choice that repeats another's
+rows is dropped. Grind uses each low merged
+underside, with outside rows on its exposed edges, each side plane once. A case is checked
+against the face it lands on, steps onto or passes (`interaction_allowed`); exposure never
+rejects a step trigger, and uncertain probes keep the `InteractionGate` unknown path.
 
 A normal step's or slab boost's sides of one move (same face, top and ceiling-clearance
 rows) are tagged `sideVariant` when the decision point already satisfies one of their
@@ -147,8 +150,8 @@ Corner cases share X-approach and next-state Z-escape constraints.
 In the anchor search no stepping case touches a merged top face the route has already
 left: the target, higher, corner and lower blocks of the seven stepping cases all go through
 the context's `feetAllowed` predicate (on the face's name) before any reachability
-query, and the emitted-program audit rejects a case event whose `boxes` or `lowerBoxes` stand on
-a departed face. These touches never count as visits, and a touch that matches a visit at the
+query, and the emitted-program audit rejects a case event whose `face` or `lowerFace` is a
+departed face. These touches never count as visits, and a touch that matches a visit at the
 same tick is not a return: a blip landing on a lower face and stepping onto another in one
 input visits both. Grind and ceiling hits are not at the feet and may touch a
 departed block.

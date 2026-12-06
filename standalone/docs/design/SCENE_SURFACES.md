@@ -1,30 +1,103 @@
 # Scene surfaces
 
-[surfaces.hpp](../../native/cpp/include/pkc/spatial/surfaces.hpp) keeps one memoized `SceneGeometry` per collision
-scene. `scene_geometry(collision_scene)` returns it for `scene['collisionScene']` (solids and optional bounds); it never
-rides inside the scene dict. It serves the merged contact faces below and the obstacle clusters and sides of
-[avoidance](AVOIDANCE_PASSAGES.md).
+[surfaces.hpp](../../native/cpp/include/pkc/spatial/surfaces.hpp) holds `SceneGeometry`: the scene's collision solids
+expanded into player space (half the player's width on X and Z, the body height below), the faces of the face table
+below, the touching groups of blocks, and the free sides [avoidance](AVOIDANCE_PASSAGES.md) builds around a hit
+face's blocks. `scene_geometry(scene)` builds it
+from a normalized scene's `collisionScene` solids, naming each solid by the block whose `solidIndex` it is (a scene
+block is one box, so one solid). The gate, the generators' scene and the anchor scene each hold one.
 
-## Contact options
+## Faces
 
-`contact_options(axis, sign, *, clearance, members)` gives finite contact domains, one
-`ContactOption(surface, plane, members, boxes, regions)` per connected surface. `sign` is the expanded face's outward
-normal, minus the motion direction (a landing uses the top, +1; a ceiling hit the bottom, -1). Only `members`
-contribute, every solid of the scene clips (coverage bounds do not), and the union is eroded by the clearance along its
-horizontal tangent axes (the union of the shrunk maximal rectangles), so the seam between touching members stays inside
-one region; a clipping neighbour's edge stays exact, because touching it is allowed.
-`movement.contact_combinations.scene_contact_options` asks with every offered block as a member.
+A face is one connected contact surface of the expanded solids in one direction (axis X, Y or Z, outward sign -1 or
++1): a top (Y+), an underside (Y-) or a side. `sign` is the face's outward normal, minus the motion direction: a
+landing uses a top, a ceiling hit an underside. Faces are built once per scene over every solid by the same algorithm
+as `contact_options` below. Each holds:
 
-Every generator asks with the offered blocks' solids, so landings, steps, flight cases and ceilings are one choice per
-merged face (`top_faces`, `movement/generation`, named by `face_name`: its blocks' owners joined). Coplanar tops merge
-when their player-space rectangles touch, i.e. less than a player's width apart, and a face's region excludes positions
-a taller neighbour blocks. Stepping cases test sides and corners per member block (a seam against a flush member is
-neither) and drop a member's choice that repeats another's; corner tangent rows span the members' shared side. Unwanted-floor checks use clearance 0, one check per exact exposed rectangle.
+- `name`, unique in the scene; `id`, `surface:<geometry key of axis, sign, plane, cover>`;
+- `axis`, `sign`, `plane` and the sorted member solids (building data: the table, block tops and reports read them);
+- `cover`: the face's connected component, clipped by every solid that crosses the plane and not eroded, as its
+  maximal rectangles `[u0, v0, u1, v1]` in tangent coordinates (X: Y, Z; Y: X, Z; Z: X, Y). They may overlap; a
+  point strictly inside the face is strictly inside one of them (split into disjoint strips, a point on the line
+  between two strips would be strictly inside neither);
+- `regions`: the cover less the solver clearance (`kSolverMargin`) on its horizontal tangent axes, as disjoint
+  strips: they are the placement options, and overlapping options would solve one position twice. The cover's union
+  is eroded, so the seam between touching members stays inside one region and every edge keeps the clearance, one a
+  neighbour clips included (every solve constraint stays that far inside what it plans). A side face's vertical extent
+  is not eroded. A face too narrow to stand inside has empty `regions` and is still a face;
+- `closed`: per cover rectangle, whether each of its `[u0, v0, u1, v1]` edges is closed. An edge where another block
+  hides the face is closed (a point exactly there touches the face: feet on a block at the height of a wall resting
+  beside it, or pressed against that wall over the block's top); a member's own edge is open (feet on a block's top
+  are not at its sides' height, nor beside it on its top). An own edge and a hidden edge facing the same way never
+  share a line: they differ by the half-width or the body height.
 
-## Members, not a merged box
+Coplanar faces merge when their player-space rectangles are less than the minimum free width (0.012) apart, so flush
+neighbours of one height share one top. A top cut fully across by a block resting on it is two faces with the same
+members; a notch that leaves it connected keeps one face of several rectangles. Coverage bounds do not clip faces.
 
-Movement events and full-scene checks carry the member `boxes` of a contact; a merged face is never passed as a
-fictitious AABB or through an arbitrary first member. Plane-only dedup does not preserve coverage, so combination keys
-include the surface and regions. A point-player physical face and its player-expanded contact domain are not
-interchangeable: body expansion can bridge a physical gap between two faces, and nearby solids can clip the
-player-valid region further.
+Names: the member blocks' ids, sorted by code point and joined by `+` (`b19+b20`); then ` under` for an underside or
+` X+`, ` X-`, ` Z+`, ` Z-` for a side (outward normal), nothing for a top; then, when one direction has several faces
+of that name, `#1`, `#2`, ... on every one of them, ordered by plane, then the cover's lowest world X, Z and Y
+(`b0#1`, `b0#2`). Block ids contain no space, `+` or `#` (the scene input refuses them), so names never collide.
+
+Lookups: `faces(axis, sign)` (every face), `contact_faces(axis, sign)` (those with `regions`, which the generators
+offer), `face(name)`, `find_face(name)`, `face_by_id(id)` and `block_top(block)` (the top of a block the scene input
+declares: an anchor, the start or the goal). `all_faces()` lists the table for reports (`spatial/surface_records.hpp`
+writes every field but the members: a name already joins its blocks' ids), and `table_id()` is its digest.
+
+## Edges, sides and walls
+
+The solver reads a face's geometry from the table only (blocks are read in the scene input and while building it):
+- `edges(face)`: a top's or underside's cover boundary as maximal straight edges facing ±x/±z. A seam between flush
+  members is no edge; a neighbour's cut is one.
+- `SceneGeometry::sides(face, edge)`: the side faces facing the edge's way on its line whose cover overlaps it. Steps,
+  blips, grinds and take-off ceilings test a side exposed at the feet (a cover rectangle spanning that height, just
+  inside the face's plane); a convex corner is an X edge and a Z edge meeting at a cover vertex, each with a side there
+  at that height. A side's run (corner tangent rows, corner ledges) is its edge.
+- `SceneGeometry::blocked(edge, y)`: the parts of an edge walled off for feet at `y`, by side faces facing back across it
+  whose cover rectangle is at that height (`at_height`: a closed height edge counts, so a block resting on a top walls
+  its edge). Walk-offs use it for open sides and for whether a cover fills its bounding box.
+- `SceneGeometry::touching_faces(face)`: faces whose covers touch in player space (encounter groups grow through them).
+- `contact_region(face, rectangle)`: a cover rectangle as the feet positions whose body reaches the plane.
+- `overlaps(face, region)`: whether a region of tangent coordinates (a point, or a swept rectangle) touches the face:
+  on each axis it overlaps a cover rectangle's open interval or meets a closed edge (all edges open: Minecraft's
+  strict box overlap). `cover_rectangle(face, u, v)`: the lowest index of the rectangles holding a point.
+Lines and lengths closer than `kEdgeTolerance` (0.006, the table's touching gap) are one: player-space coordinates of
+different blocks differ by float noise.
+
+`contact_options(axis, sign, clearance, members)` is the table's algorithm over chosen member solids, kept for ladder
+geometry, which has no face table.
+
+## Collision on faces
+
+The scene check ([static_collision.cpp](../../native/cpp/src/scene/static_collision.cpp)) replays a candidate on the
+face table: the player is its feet point and an obstacle is a face's cover, so the body is never expanded and no block
+box is read. Per tick it moves the point Y, then X, then Z; each move stops at the nearest face facing against it, at
+or ahead of the point, that `overlaps` the point, and the point then lies exactly on that face's plane. A step rise
+moves the region of the whole horizontal move. The point is inside an obstacle when the nearest top or underside above
+it holding its (x, z) is a top and none is at its height (standing on a top or with the head at an underside is
+outside): the start check and the sneak edge test. Minecraft's rules otherwise stay: the step-up alternatives, sneak
+edge steps, ladder carry and the scene bounds (each query region's body inside them).
+
+A scene contact names its face. Each generation type keeps its existing check, on faces: a landing's, ceiling hit's or
+wall contact's last clip on its axis is on its face; a step ends on its face (a cover rectangle holds the final
+point); a movement case (normal step, slab boost, blip, blip-up, the corner cases and grind) stepped, a horizontal clip
+that triggered the step is on a side face along one of its face's edges, at that edge, and the stepped height is the
+case's plane. A wall, ceiling, landing or step contact naming a face of another axis, side or plane is invalid. Ladder
+geometry has no face table: its contacts carry their blocks' boxes and keep the blocks' check (the clip point in front
+of one of the boxes, expanded, on the contact's plane). A collision in the reply names the face it met and the cover
+rectangle holding where the move stopped; the repair tree keys its hits by them.
+
+## Solve scope
+
+A solve scope's `modeledFaces` names faces; omitted, it models every face. Given, the scene check collides only with
+the named faces, contact checks keep only checks on named faces, and every selected contact before `through` must name
+one. A complete solve models every face.
+
+## Faces, not a merged box
+
+Movement events name their face from the table (`face`; a flight case also its lower landing's `lowerFace`); a merged
+face is never passed as a fictitious AABB or through an arbitrary first member. Plane-only dedup does not preserve
+coverage, so combination keys include the face and regions. A point-player physical face and its player-expanded
+contact domain are not interchangeable: body expansion can bridge a physical gap between two faces, and nearby solids
+can clip the player-valid region further.

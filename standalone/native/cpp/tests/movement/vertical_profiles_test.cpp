@@ -10,6 +10,7 @@
 
 #include "pkc/vertical.hpp"
 #include "schema.hpp"
+#include "support/ladder.hpp"
 #include "support/random.hpp"
 #include "support/values.hpp"
 
@@ -24,10 +25,10 @@ using test::number;
 using test::flags;
 Value repeated(std::size_t n, bool flag) { return array(Array(n, boolean(flag))); }
 
-// trace_ladder_schedule(initial, ladder, sneak, hit, occupied_y_bounds=...) with the other keyword defaults.
+// test::traced(initial, ladder, sneak, hit, occupied_y_bounds=...) with the other keyword defaults.
 Value trace(const Value& initial, const Value& ladder, const Value& sneak, const Value& hit,
             const Value& occupied_y_bounds = kNull) {
-    return trace_ladder_schedule(initial, ladder, sneak, hit, kNull, kNull, integer_value(0), kNull, occupied_y_bounds,
+    return test::traced(initial, ladder, sneak, hit, kNull, kNull, integer_value(0), kNull, occupied_y_bounds,
                                  true, real(.005));
 }
 
@@ -45,7 +46,7 @@ TEST(LadderGenerationSpeedTests, OpenTraceSkipsTheExtraFloorPrediction) {
 }
 
 TEST(LadderGenerationSpeedTests, LandingKeepsExactDownwardClipPrediction) {
-    const Value result = trace_ladder_schedule(json(R"({"position": 0.15, "velocity": -0.15})"), repeated(4, false),
+    const Value result = test::traced(json(R"({"position": 0.15, "velocity": -0.15})"), repeated(4, false),
                                                repeated(3, false), repeated(3, false), kNull, integer_value(0),
                                                integer_value(0), kNull, kNull, true, real(.005));
     EXPECT_TRUE(json_eq(integer_value(2), key(result, "ticks")));

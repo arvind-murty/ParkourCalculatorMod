@@ -4,15 +4,20 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "pkc/io/store.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
+
+using CheckpointPathStep = std::variant<std::string, std::int64_t>;
+using CheckpointPath = std::vector<CheckpointPathStep>;
 
 // Where the program of the repair a checkpoint saver follows sits in a published state (paths from the state's root),
 // and where each extra target sits (a decision check's node entry): until the next full save, the saver writes the
@@ -21,18 +26,38 @@ namespace pkc {
 struct RepairTargets {
     std::int64_t token = 0;  // the full save these paths belong to
     bool patch = false;      // a repair's progress: patch that save rather than saving in full
-    std::vector<Array> program;
-    std::vector<std::vector<Array>> targets;
+    std::vector<CheckpointPath> program;
+    std::vector<std::vector<CheckpointPath>> targets;
 };
+
+struct DfsState;
+struct EventSearchState;
+
+// The saver supplies DFS separately, so the frozen outer publication encodes it as null.
+struct EventSearchSnapshot {
+    Value state{nullptr};
+};
+EventSearchSnapshot encode_event_search_snapshot(const EventSearchState& state);
+
+// The encoded checkpoint publication stays frozen while the live search continues.
+struct DfsSnapshot {
+    Value state;
+    RepairTargets repair;
+};
+using Snapshot = std::shared_ptr<const DfsSnapshot>;
+Snapshot encode_search_snapshot(const DfsState& state, RepairTargets repair);
+using SearchPublicationObserver =
+    std::function<void(const std::string&, const EventSearchSnapshot&, const DfsSnapshot&)>;
 
 class SearchSaver {
 public:
     // `outer` is the event search's state, whose dfs entry the saver fills in place (null when the search state is
     // saved alone); `windows` the windows already stored, in order.
-    SearchSaver(std::shared_ptr<CheckpointStore> store, Value metadata, Value outer, std::vector<std::string> windows);
+    SearchSaver(std::shared_ptr<CheckpointStore> store, Value metadata, EventSearchSnapshot outer,
+                std::vector<std::string> windows);
 
-    void save(const Value& state, const RepairTargets& repair);      // a full save
-    void progress(const Value& state, const RepairTargets& repair);  // a repair's progress: a patch when it can
+    void save(const DfsSnapshot& snapshot);      // a full save
+    void progress(const DfsSnapshot& snapshot);  // a repair's progress: a patch when it can
     // The final report (metadata, windows, the result with its windows and search state, validation), saved, then the
     // store compacted.
     void finish(const Value& result, const Value& validation);
@@ -57,5 +82,10 @@ private:
     std::vector<Array> paths_;
     std::vector<std::vector<Array>> extra_;
 };
+
+using SearchSaverFactory =
+    std::function<std::shared_ptr<SearchSaver>(EventSearchSnapshot, std::vector<std::string>)>;
+// Keep the report's wire metadata with its output store, outside the solver's options.
+SearchSaverFactory search_saver_factory(std::shared_ptr<CheckpointStore> store, Value metadata);
 
 }  // namespace pkc

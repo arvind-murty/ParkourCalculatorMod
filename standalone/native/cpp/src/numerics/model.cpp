@@ -1,4 +1,5 @@
-// Continuous request checks. prepare fills missing defaults at the end of each object, so key order is stable.
+// Continuous request checks and the problem's JSON form.
+// prepare fills missing defaults at the end of each object, then decodes strictly.
 #include "pkc/numerics/model.hpp"
 
 #include <algorithm>
@@ -7,6 +8,7 @@
 
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
+#include "records.hpp"
 
 namespace pkc {
 namespace {
@@ -24,8 +26,8 @@ bool is_one_of(const Value& value, std::initializer_list<const char*> options) {
 // The text of a value for an error message.
 std::string message_text(const Value& value) {
     if (auto* s = std::get_if<std::string>(&value.data)) return *s;
-    if (is_null(value)) return "None";
-    if (auto* b = std::get_if<bool>(&value.data)) return *b ? "True" : "False";
+    if (is_null(value)) return "null";
+    if (auto* b = std::get_if<bool>(&value.data)) return *b ? "true" : "false";
     if (auto* i = std::get_if<std::int64_t>(&value.data)) return std::to_string(*i);
     if (auto* d = std::get_if<double>(&value.data)) return float_text(*d);
     return dumps(value, false, false);
@@ -54,7 +56,7 @@ Value check_vertical(const Value& config_value, std::int64_t n) {
     for (const char* key : {"position", "velocity"}) number(get_or_null(config, key), std::string("vertical.") + key);
     for (const char* key : {"onGround", "previousHorizontalCollision"})
         if (!is_bool(get_or_null(config, key))) fail(std::string("vertical.") + key + " must be a boolean");
-    if (number(get_or_insert(config, "threshold", real(0.005)), "vertical.threshold").value < 0)
+    if (number(get_or_insert(config, "threshold", real(0.005)), "vertical.threshold") < 0)
         fail("vertical.threshold must be nonnegative");
     for (const char* key : {"sneak", "jumpVelocity"}) {
         const Value& values = get_or_null(config, key);
@@ -64,7 +66,7 @@ Value check_vertical(const Value& config_value, std::int64_t n) {
     for (const auto& value : items(at(config, "sneak")))
         if (!is_bool(value)) fail("vertical.sneak must contain booleans");
     for (const auto& value : items(at(config, "jumpVelocity")))
-        if (!is_null(value) && number(value, "vertical.jumpVelocity").value < 0)
+        if (!is_null(value) && number(value, "vertical.jumpVelocity") < 0)
             fail("Jump velocities must be nonnegative or null");
     const Value& contacts = get_or_insert(config, "contacts", array({}));
     if (!is_list(contacts)) fail("vertical.contacts must be a list");
@@ -100,11 +102,12 @@ Value check_vertical(const Value& config_value, std::int64_t n) {
 
 }  // namespace
 
-Value prepare_problem(const Value& request) {
+Problem prepare_problem(const Value& request) {
     if (!is_object(request) || !is_int(get_or_null(fields(request), "version")) ||
         as_int(at(fields(request), "version")) != 1)
         fail("Expected a version 1 continuous problem");
     Object problem = fields(request);
+    erase(problem, "source");  // Replay settings are resolved at import; provenance is not solver state.
     const std::int64_t n = integer(get_or_null(problem, "ticks"), "ticks", 1, 100000);
     const auto ticks = static_cast<std::size_t>(n);
     for (const auto& [key, length] : std::initializer_list<std::pair<const char*, std::size_t>>{
@@ -119,16 +122,16 @@ Value prepare_problem(const Value& request) {
         for (const auto& value : items(*warm)) number(value, "warmYaw");
     }
     for (const auto& m : items(at(problem, "magnitude")))
-        if (num(m).value < 0) fail("Acceleration magnitudes must be nonnegative");
+        if (num(m) < 0) fail("Acceleration magnitudes must be nonnegative");
     for (const auto& f : items(at(problem, "friction")))
-        if (num(f).value < 0 || num(f).value > 1) fail("Friction must be between zero and one");
-    const double threshold = number(get_or_insert(problem, "threshold", real(0.0)), "threshold").value;
+        if (num(f) < 0 || num(f) > 1) fail("Friction must be between zero and one");
+    const double threshold = number(get_or_insert(problem, "threshold", real(0.0)), "threshold");
     if (threshold < 0 || (0 < threshold && threshold <= 1e-8))
         fail("Threshold must be zero or greater than the 1e-8 branch guard");
     number(get_or_insert(problem, "startYaw", real(0.0)), "startYaw");
     // null: no wall limit (a work-only run, pkc/work.hpp); JSON carries no infinity.
     if (const Value& seconds = get_or_insert(problem, "seconds", real(10.0));
-        !is_null(seconds) && number(seconds, "seconds").value <= 0)
+        !is_null(seconds) && number(seconds, "seconds") <= 0)
         fail("seconds must be positive");
     if (!is_bool(get_or_insert(problem, "stopOnFeasible", boolean(false)))) fail("stopOnFeasible must be a boolean");
     const Value mode = get_or_insert(problem, "objectiveMode", text("configured"));
@@ -190,17 +193,14 @@ Value prepare_problem(const Value& request) {
     // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
     get_or_insert(objective, "type", text("POSITION"));
     get_or_insert(objective, "smoothLambda", real(0.0));
-    if (!is_one_of(at(objective, "type"), {"POSITION", "MOTION", "COAST"}) ||
+    if (!is_one_of(at(objective, "type"), {"POSITION", "MOTION"}) ||
         !json_equal(at(objective, "smoothLambda"), integer_value(0)))
-        fail("Only position, motion and coast objectives with zero smooth lambda are supported");
+        fail("Only position/motion objectives with zero smooth lambda are supported");
     const Value& custom = get_or_null(objective, "customYaw");
     if (!is_null(custom)) number(custom, "customYaw");
     if (is_text(at(objective, "type"), "MOTION") &&
         (is_null(get_or_null(objective, "customYaw")) || as_int(at(objective, "tick")) == 0))
         fail("A motion objective needs customYaw and a tick greater than zero");
-    if (is_text(at(objective, "type"), "COAST") &&
-        (is_null(custom) || number(get_or_null(objective, "coast"), "coast factor").value < 0))
-        fail("A coast objective needs customYaw and a coast factor of at least zero");
     put(problem, "objective", object(std::move(objective)));
 
     if (const Value* pattern = get(problem, "inertiaPattern")) {
@@ -260,14 +260,19 @@ Value prepare_problem(const Value& request) {
     }
     Value prepared = object(std::move(problem));
     canonical_json(prepared);  // throws on NaN or infinity
-    return prepared;
+    return codec::from_value<Problem>(prepared, "problem");
 }
 
-std::string fingerprint(const Value& problem) {
+Model model_from_value(const Value& value) { return codec::from_value<Model>(value, "model"); }
+Value to_value(const Model& model) { return codec::encode(model); }
+Value to_value(const Problem& problem) { return codec::encode(problem); }
+
+std::string fingerprint(const Problem& problem) {
+    const Value encoded = to_value(problem);
     Object physical;
-    for (const auto& [key, value] : fields(problem))
+    for (const auto& [key, value] : fields(encoded))
         if (key != "seconds" && key != "yaw" && key != "fallbackYaw" && key != "stopOnFeasible" &&
-            key != "objectiveMode" && key != "source" && key != "maxIterations" && key != "warmYaw")
+            key != "objectiveMode" && key != "maxIterations" && key != "warmYaw")
             physical.emplace_back(key, value);
     return sha256_hex(dumps(object(std::move(physical)), true, true));
 }

@@ -5,19 +5,55 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
+#include "pkc/envelopes.hpp"
+#include "pkc/numerics/result.hpp"
+#include "pkc/numerics/model.hpp"
+#include "pkc/ordered_map.hpp"
 #include "pkc/value.hpp"
 
 namespace pkc {
 
-// spec(problem, extra_rows, objective, strict=...): canonical content, or null
-// outside the supported class. `objective` may be null.
-Value disk_spec(const Value& problem, const Value& extra_rows, const Value* objective, bool strict);
+// A disk content row: (X or Z, state, the other state of a difference row or null, PLUS or MINUS, cmp, rhs).
+using DiskRow = std::tuple<ConstraintMode, std::int64_t, std::optional<std::int64_t>, RowOperation, Comparison, double>;
+
+// A content's objective at `tick`: an axis and sense, or a custom yaw (MOTION: the move into the tick); an objective
+// value's missing fields are null.
+struct DiskObjective {
+    std::int64_t tick = 0;
+    std::optional<Axis> axis;
+    std::optional<ObjectiveSense> sense;
+    std::optional<double> custom_yaw;
+    std::optional<NumericalObjectiveKind> type;
+};
+
+inline constexpr std::int64_t kModelVersion = 1;  // the disk content's model version
+
+// A model's canonical disk content: what the relaxation solves and its decided cache keys on.
+struct DiskSpec {
+    std::int64_t ticks = 0;
+    std::array<double, 2> position{}, velocity{};
+    std::vector<double> magnitude, friction;
+    std::int64_t version = kModelVersion;
+    std::vector<DiskRow> rows;  // sorted, without repeats
+    std::vector<HorizontalContact> contacts;
+    std::optional<std::array<std::array<double, 2>, 4>> initial_intervals;
+    std::optional<DiskObjective> objective;
+};
+
+// A model's disk content, or nullopt outside the supported class. A problem's own objective wins unless its mode is
+// constant_zero; `objective` (may be null) is the objective at the last state otherwise.
+std::optional<DiskSpec> disk_spec(const Model& model, const std::vector<ConstraintRow>& extra_rows,
+                                  const Objective* objective, bool strict);
+std::optional<DiskSpec> disk_spec(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
+                                  const Objective* objective, bool strict);
 
 inline constexpr double kDiskAllowance = 1e-9;  // ALLOWANCE, added to every disk's radius
 
@@ -27,30 +63,47 @@ struct DiskCut {
     double nx, nz, rhs;
 };
 
-// The level row: `objective` (a spec objective) >= value for MAX, <= value for MIN, apart from the content's own.
+// The level row: `objective` >= value for MAX, <= value for MIN, apart from the content's own.
 struct DiskLevel {
-    Value objective;
+    DiskObjective objective;
     double value;
 };
 
 using Controls = std::vector<std::array<double, 2>>;
+Controls controls_of(const std::vector<std::array<double, 2>>& points);
+
+// The relaxation's verdict on a content: Clarabel's status and the outcome ('feasible', 'limit' or 'infeasible'),
+// a feasible point's controls and objective, the iterations and timings or an exception's message, and whether a
+// limit was retried and the decided cache answered it.
+struct DiskDecision {
+    std::string status;
+    DiskOutcome outcome = DiskOutcome::infeasible;
+    std::optional<std::vector<std::array<double, 2>>> controls;
+    std::optional<double> objective;
+    std::int64_t iterations = 0;
+    std::optional<double> solve_seconds, assembly_seconds, setup_seconds;
+    std::optional<std::string> message;
+    std::optional<bool> retried, cached;
+};
 
 // DiskProblem::run's verdict for a Clarabel status name and whether every primal value is finite: 'feasible',
 // 'limit' or 'infeasible'. Exposed for the tests, which cannot make Clarabel return a chosen status.
-std::string disk_outcome(const std::string& status, bool finite);
+DiskOutcome disk_outcome(const std::string& status, bool finite);
+// Whether a Clarabel status name is its iteration or time limit (a limit is no verdict).
+bool disk_limit(const std::string& status);
 
-// _build: a spec's Clarabel problem, built and set up but not solved, with the cut and level rows. `run` (_run) solves
-// it and decodes its verdict: a feasible point is 'feasible', a time or iteration limit 'limit', every other status
-// 'infeasible'. `update_q` replaces the linear cost for another solve. Malformed content throws std::invalid_argument.
+// A spec's Clarabel problem, built and set up with the cut and level rows. `run` solves it and decodes its verdict:
+// feasible, limit (time or iteration limit), or infeasible for every other status. `update_q` replaces the linear
+// cost for another solve. Malformed content throws std::invalid_argument.
 class DiskProblem {
 public:
-    DiskProblem(const Value& content, double time_limit, unsigned max_iter, const std::vector<DiskCut>& cuts = {},
+    DiskProblem(const DiskSpec& content, double time_limit, unsigned max_iter, const std::vector<DiskCut>& cuts = {},
                 const std::optional<DiskLevel>& level = std::nullopt);
     ~DiskProblem();
     DiskProblem(const DiskProblem&) = delete;
     DiskProblem& operator=(const DiskProblem&) = delete;
 
-    Value run();
+    DiskDecision run();
     // The solution's controls whatever the status, or nothing when one is not finite (the push steps' solve).
     std::optional<Controls> solve_controls();
     void update_q(const std::vector<double>& q);
@@ -75,43 +128,71 @@ struct DiskLimits {
     unsigned retry_max_iter = 500;
 };
 
-// decide(content, seconds, cuts, level): (verdict, built problem) from one run, a limit retried once with the retry
-// limits, a second limit infeasible. The built problem is null after an exception.
-std::pair<Value, std::shared_ptr<DiskProblem>> disk_decide(const Value& content, double seconds,
-                                                           const DiskLimits& limits,
-                                                           const std::vector<DiskCut>& cuts = {},
-                                                           const std::optional<DiskLevel>& level = std::nullopt);
+// Verdict and built problem from one run; a limit retries once with retry limits, and a second limit is infeasible.
+// The built problem is null after an exception.
+std::pair<DiskDecision, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec& content, double seconds,
+                                                                  const DiskLimits& limits,
+                                                                  const std::vector<DiskCut>& cuts = {},
+                                                                  const std::optional<DiskLevel>& level = std::nullopt);
 
 // A feasible or infeasible verdict on `content` (a limit hit twice is infeasible), cached process-wide by its
-// canonical JSON, with stats counted per kind ('screen', 'candidate').
-Value disk_cached_solve(const Value& content, double seconds, const std::string& kind, const DiskLimits& limits);
-Value disk_stats();  // {kind: {counter: count}}
-void disk_clear_decided();  // clear_decided(): empties the decided cache (a change of work-only mode)
+// canonical encoding, with stats counted per kind ('screen', 'candidate').
+DiskDecision disk_cached_solve(const DiskSpec& content, double seconds, const std::string& kind,
+                               const DiskLimits& limits);
+// Each kind's counters: cache hits, solved runs, retries and the solved runs' outcomes.
+using DiskStats = std::map<std::string, OrderedMap<std::int64_t>>;
+DiskStats disk_stats();
+void disk_clear_decided();  // empties the decided cache (a change of work-only mode)
 
-// screen(model, extra_rows, objective): null when not applicable, else {outcome, status[, proof]}.
-Value disk_screen(const Value& model, const Value& extra_rows, const Value* objective, const DiskLimits& limits);
+// The proof that no control inside the acceleration disks meets the rows.
+struct DiskRelaxationProof {
+    ProofReason reason = ProofReason::disk_control_relaxation_infeasible;
+    std::string relaxation = "acceleration_disk";
+    std::string status;  // the screen solve's
+};
 
-// deficits(problem, controls) as [peak, values, tick of peak].
-Value disk_deficits(const Value& problem, const Value& controls);
+// A disk screen: the screen solve's outcome and status, with the proof when infeasible.
+struct DiskScreen {
+    DiskOutcome outcome = DiskOutcome::infeasible;
+    std::string status;
+    std::optional<DiskRelaxationProof> proof;
+};
 
-Value ipopt_seed(const Value& yaw);
+// The disk screen of a model with extra rows, nullopt outside the disk class or with nothing to screen. A problem
+// screens against its own objective, as disk_spec.
+std::optional<DiskScreen> disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows,
+                                      const Objective* objective, const DiskLimits& limits);
+std::optional<DiskScreen> disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
+                                      const Objective* objective, const DiskLimits& limits);
+
+// Each tick's relative shortfall of its control below the disk, the peak, and the first tick at the peak (nullopt
+// without ticks).
+struct DiskDeficits {
+    double peak = 0.;
+    std::vector<double> values;
+    std::optional<std::int64_t> tick;
+};
+DiskDeficits disk_deficits(const Model& model, const Controls& controls);
+
+std::vector<double> ipopt_seed(const std::vector<double>& yaw);
 // The ticks whose shortfall raises the alarm (`fraction` is RelaxedServices::alarm_fraction).
-Value alarm_ticks(const Value& problem, const Value& shortfall, double fraction);
+std::vector<std::int64_t> alarm_ticks(const Model& model, const std::vector<double>& shortfall, double fraction);
 
 
 // The relaxed dispatch's services for one call. Confirmations and frame-end answers live in the gate's cache (keyed by
 // kind and fingerprint), so these read and write the gate's.
 struct RelaxedServices {
     // The full IPOPT solve (numerics/solver.hpp) with the call's worker and cancellation; on_incumbent may be empty.
-    std::function<Value(const Value& problem, double seconds, bool stop_on_feasible,
-                        const std::function<void(const Value& candidate)>& on_incumbent)>
+    std::function<NumericalResult(const Problem& problem, double seconds, bool stop_on_feasible,
+                                  const std::function<void(const Candidate& candidate)>& on_incumbent)>
         full;
     std::function<bool()> cancelled;  // empty never cancels
     // The cached answer of a kind ('confirmation', 'frameEnd') for a fingerprint, or null.
-    std::function<const Value*(const std::string& kind, const std::string& fingerprint)> answer;
-    std::function<void(const std::string& kind, const std::string& fingerprint, const Value& result)> remember;
+    std::function<const NumericalResult*(const std::string& kind, const std::string& fingerprint)> answer;
+    std::function<void(const std::string& kind, const std::string& fingerprint, const NumericalResult& result)>
+        remember;
     // Test seam: the candidate disk solve (content, seconds); empty is disk_cached_solve(..., "candidate", limits).
-    std::function<Value(const Value& content, double seconds)> candidate_solve;
+    std::function<DiskDecision(const DiskSpec& content, double seconds)> candidate_solve;
     // Test seam: true once the deadline has passed in the post-alarm pipeline's step ('' before the first step, then
     // 'push', 'probes', 'quadrant', 'race', 'decay'), asked on entering a step and at every deadline check; empty leaves
     // the deadline to the clock.
@@ -124,13 +205,15 @@ struct RelaxedServices {
 enum class DispatchMode { solve, confirmed, full_strength };
 
 // The relaxed dispatch's entry point `mode` for one request; on_incumbent may be empty.
-Value relaxed_dispatch(const Value& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
-                       const std::function<void(const Value& candidate)>& on_incumbent,
-                       const RelaxedServices& services);
+NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool stop_on_feasible, DispatchMode mode,
+                                 const std::function<void(const Candidate& candidate)>& on_incumbent,
+                                 const RelaxedServices& services);
 
-// A solve_numerical-shaped result for an answer Clarabel decided; `started` is seconds_now()'s clock.
-Value decided_result(const Value& problem, double started, const char* status, const Value& candidate,
-                     const std::string& termination, const Value& solver_status, const Value& relaxed);
+// The numerical result of an answer Clarabel decided; `started` is seconds_now()'s clock.
+NumericalResult decided_result(const Problem& problem, double started, NumericalStatus status,
+                               const std::optional<Candidate>& candidate, NumericalTermination termination,
+                               const std::optional<std::string>& solver_status,
+                               const std::optional<DiskRecord>& relaxed);
 double seconds_now();  // a monotonic clock
 
 }  // namespace pkc

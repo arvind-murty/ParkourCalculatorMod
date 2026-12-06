@@ -2,44 +2,55 @@
 #include "pkc/movement/settings.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <set>
+#include <string>
+#include <tuple>
+#include <vector>
 
 #include "../schema.hpp"
-#include "pkc/program.hpp"
 
 namespace pkc {
 
-Value movement_settings(const Value& scene, const std::vector<std::string>& registered) {
-    const Value* declared = get(fields(scene), "movementSearch");
-    Object settings = declared ? fields(*declared) : Object{};
-    Array types;
-    for (const auto& name : registered) types.push_back(text(name));
-    const std::vector<std::pair<std::string, Value>> defaults = {
-        {"maxInputs", integer_value(200)},       {"maxPrefixes", integer_value(256)},
-        {"maxQueuedPrefixes", integer_value(512)}, {"maxChoicesPerType", integer_value(64)},
-        {"maxInteractions", integer_value(200)}, {"maxEntryInputs", integer_value(14)},
-        {"expansionsPerProposal", integer_value(8)}, {"types", array(std::move(types))}};
-    for (const auto& field : settings)
-        if (std::none_of(defaults.begin(), defaults.end(), [&](const auto& d) { return d.first == field.first; }))
-            fail("Unsupported movement search settings");
-    for (const auto& [key, value] : defaults) {
-        get_or_insert(settings, key, value);
-        if (key != "types")
-            integer(at(settings, key), key, key == "maxEntryInputs" ? 0 : 1,
-                    key == "maxInputs" ? kMaxInputs : key == "maxInteractions" ? 200 : 200000);
-    }
-    const Value& chosen = at(settings, "types");
-    bool valid = is_list(chosen) && !items(chosen).empty();
-    if (valid) {
-        std::set<std::string> seen;
-        for (const auto& kind : items(chosen)) {
-            const auto* name = std::get_if<std::string>(&kind.data);
-            valid = valid && name && seen.insert(*name).second &&
-                    std::find(registered.begin(), registered.end(), *name) != registered.end();
+MovementSettings movement_settings(const Scene& scene, const std::vector<MovementType>& registered) {
+    MovementSettings s;
+    s.domain.types = registered;
+    const MovementSearch declared = scene.movement_search.value_or(MovementSearch{});
+    const std::vector<std::tuple<const char*, const std::optional<std::int64_t>*, std::int64_t*>> limits = {
+        {"maxInputs", &declared.max_inputs, &s.domain.max_inputs},
+        {"maxPrefixes", &declared.max_prefixes, &s.max_prefixes},
+        {"maxQueuedPrefixes", &declared.max_queued_prefixes, &s.max_queued_prefixes},
+        {"maxChoicesPerType", &declared.max_choices_per_type, &s.max_choices_per_type},
+        {"maxInteractions", &declared.max_interactions, &s.domain.max_interactions},
+        {"maxEntryInputs", &declared.max_entry_inputs, &s.domain.max_entry_inputs},
+        {"expansionsPerProposal", &declared.expansions_per_proposal, &s.expansions_per_proposal}};
+    for (const auto& [key, value, out] : limits)
+        if (*value) {
+            const std::string name = key;
+            const std::int64_t lower = name == "maxEntryInputs" ? 0 : 1;
+            const std::int64_t upper = name == "maxInputs" || name == "maxInteractions" ? 200 : 200000;
+            if (**value < lower || **value > upper) fail(name + " is out of range");
+            *out = **value;
         }
+    if (declared.types) {
+        bool valid = true;
+        std::set<MovementType> seen;
+        s.domain.types.clear();
+        for (MovementType name : *declared.types) {
+            valid = valid && seen.insert(name).second &&
+                    std::find(registered.begin(), registered.end(), name) != registered.end();
+            if (valid) s.domain.types.push_back(name);
+        }
+        if (!valid) fail("Select registered movement types");
     }
-    if (!valid) fail("Select registered movement types");
-    return object(std::move(settings));
+    if (s.domain.types.empty()) fail("Select registered movement types");
+    return s;
+}
+
+MovementSearch movement_search(const MovementSettings& settings) {
+    const MovementDomain& d = settings.domain;
+    return {d.max_inputs,       settings.max_prefixes,     settings.max_queued_prefixes, settings.max_choices_per_type,
+            d.max_interactions, d.max_entry_inputs,         settings.expansions_per_proposal, d.types};
 }
 
 }  // namespace pkc

@@ -1,6 +1,5 @@
-// One node solve after the gate's preparation, segment solids and numerical counts.
+// One node solve after the gate's preparation, and numerical counts.
 #include "pkc/search/engine.hpp"
-#include "engine_internal.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -8,10 +7,11 @@
 #include <utility>
 #include <vector>
 
+#include "../constraints/variant_state.hpp"
 #include "../schema.hpp"
-#include "../value_ops.hpp"
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/constraints/variants.hpp"
+#include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/search/anchors/policy.hpp"
@@ -28,167 +28,118 @@ double monotonic() {
     return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
-const Value& get_or(const Object& object, const char* key, const Value& fallback) {
-    const Value* found = get(object, key);
-    return found ? *found : fallback;
-}
-
 }  // namespace
 
-// segment_solids(scene, program, profile, through, gate): the solids each landing stretch's launch face reaches.
-std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> segment_solids(
-    const Value& scene, const Value& program, const Object& profile, std::int64_t through,
-    const std::function<Value(const std::string&)>& reachable_faces) {
-    std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>> result;
-    const auto segments = landing_segments(profile, through);
-    if (segments.empty()) return result;
-    const AnchorScene anchors(scene);
-    const Program typed = program_from_value(program);
-    for (const auto& [begin, end] : segments) {
-        const auto found = anchors.launch(typed, begin, end);
-        if (!found) continue;
-        const Value table = reachable_faces(found->second);
-        if (end - found->first > as_int(at(fields(table), "ticks"))) continue;
-        std::vector<std::int64_t> solids;
-        for (const auto& s : items(at(fields(table), "solids"))) solids.push_back(as_int(s));
-        std::sort(solids.begin(), solids.end());
-        result.emplace_back(begin, std::move(solids));  // landing_segments ascend, so the list stays sorted by begin
-    }
-    return result;
+WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
+    WorkCounts counts;  // a key exists once incremented, even by zero
+    auto bump = [&](const std::string& key, std::int64_t by) { counts[key] += by; };
+    const std::vector<NumericalDiagnostic> none;
+    for (const RouteAttempt& attempt : attempts)
+        for (const NumericalDiagnostic& d : attempt.diagnostics ? *attempt.diagnostics : none) {
+            const bool ipopt = d.backend.value_or(DiagnosticBackend::ipopt) == DiagnosticBackend::ipopt;
+            bump("workerLaunches", d.worker_launched);
+            const bool feasible = d.status == NumericalStatus::feasible;
+            bump("feasibleSeedReturns", ipopt && !d.confirmation && !d.worker_launched && feasible);
+            bump("conicCandidates", !ipopt && feasible);
+            if (d.confirmation) {
+                const Confirmation& c = *d.confirmation;
+                bump("confirmations", 1);
+                // A pipeline confirmation counts its own IPOPT calls (none when cached); an IPOPT one is one call.
+                bump("confirmationIpoptCalls", c.ipopt_calls ? *c.ipopt_calls : !c.cached);
+                bump("confirmationClarabelSolves", c.clarabel_solves.value_or(0));
+                bump("materialGaps", c.material);
+            }
+            if (d.fallback) {
+                bump("relaxedFallbacks", 1);
+                bump("relaxedFallback:" + std::string(codec::enum_name(*d.fallback)), 1);
+            }
+        }
+    return counts;
 }
 
-Value numerical_counts(const Array& diagnostics) {
-    Object counts;  // a Counter: a key exists once incremented, even by zero
-    auto bump = [&](const std::string& key, std::int64_t by) {
-        const Value* held = get(counts, key);
-        put(counts, key, integer_value((held ? as_int(*held) : 0) + by));
-    };
-    for (const auto& d_value : diagnostics) {
-        const Object& d = fields(d_value);
-        const bool ipopt = json_equal(get_or(d, "backend", text("ipopt")), text("ipopt"));
-        const Value& launched = get_or_null(d, "workerLaunched");
-        const auto* launched_flag = std::get_if<bool>(&launched.data);
-        bump("workerLaunches", launched_flag && *launched_flag);
-        const Value& confirmation = get_or_null(d, "confirmation");
-        const bool feasible = json_equal(get_or_null(d, "status"), text("feasible"));
-        bump("feasibleSeedReturns", ipopt && is_null(confirmation) && launched_flag && !*launched_flag && feasible);
-        bump("conicCandidates", !ipopt && feasible);
-        if (!is_null(confirmation)) {
-            const Object& c = fields(confirmation);
-            bump("confirmations", 1);
-            // A pipeline confirmation counts its own IPOPT calls (none when cached); an IPOPT one is one call.
-            const Value* calls = get(c, "ipoptCalls");
-            bump("confirmationIpoptCalls", calls ? as_int(*calls) : !is_truthy(at(c, "cached")));
-            const Value* solves = get(c, "clarabelSolves");
-            bump("confirmationClarabelSolves", solves ? as_int(*solves) : 0);
-            double material = 0;
-            if (!numeric(at(c, "material"), material)) fail("material must be a number");
-            bump("materialGaps", static_cast<std::int64_t>(material));
-        }
-        const Value& fallback = get_or_null(d, "fallback");
-        if (is_truthy(fallback)) {
-            bump("relaxedFallbacks", 1);
-            bump("relaxedFallback:" + as_text(fallback), 1);
-        }
-    }
-    return object(std::move(counts));
-}
-
-Value evaluate_prepared(const Value& scene_value, const Value& program_value, const Value& route_value,
-                        const Value& profiles, const Value& vertical_value, const EvaluateHooks& hooks,
-                        const EvaluateOptions& options) {
-    Object timings = options.timings;
+SolveResult evaluate_prepared(const Scene& scene, const Program& program, const Route& route,
+                              const RouteProfile& profile, const VerticalCheck& vertical,
+                              const EvaluateHooks& hooks, const EvaluateOptions& options) {
+    OrderedMap<double> timings = options.timings;
     double marked = monotonic();
     auto mark = [&](const char* name) {
         const double now = monotonic();
-        put(timings, name, real(now - marked));
+        timings[name] = now - marked;
         marked = now;
     };
-    const Object& scene = fields(scene_value);
-    const Object& program = fields(program_value);
-    const Object& route = fields(route_value);
-    const Object& vertical = fields(vertical_value);
-    const Value& policy = options.policy;
-    const Value scope_value = solve_scope(scene_value, program_value, options.supplied_scope);
-    const Object& scope = fields(scope_value);
-    const std::int64_t through = as_int(at(scope, "through"));
-    Array owners;
-    for (const auto& b : items(at(scene, "blocks"))) owners.push_back(at(fields(b), "sourceBlock"));
+    const SolvePolicy& policy = options.policy;
+    const SolveScope scope = solve_scope(scene, program);
+    const std::int64_t through = scope.through;
+    std::vector<std::string> owners(scene.collision_scene.value().solids.size());  // each solid's block id
+    for (const Support& b : scene.blocks) owners.at(static_cast<std::size_t>(b.solid_index.value())) = b.id;
 
-    Object plan = fields(schedule(route_value, {0}));
-    if (!is_truthy(at(vertical, "feasible")))
-        return object({{"status", text("unknown")}, {"termination", text("vertical_schedule")}, {"best", kNull},
-                       {"attempts", array({})}, {"contactAttempts", array({})}, {"work", hooks.work_summary()},
-                       {"solveScope", scope_value}, {"fullSceneValidated", boolean(false)}});
-    put(plan, "vertical", object(with(with(fields(at(vertical, "vertical")), "referencePosition", at(vertical, "y")),
-                                      "referenceVelocity", at(vertical, "vy"))));
-    const Value plan_value = object(plan);
-    mark("scopeAndVerticalPreparation");
-    const Value analysis = hooks.analyze_model(route_value, plan_value, vertical_value, scope_value);
-    const Value& coefficients = at(fields(analysis), "coefficient");
-    mark("coefficientCompilation");
-    const Value& objective = get_or(route, "guideObjective", at(route, "objective"));
-    const Object& initial = fields(at(scene, "initial"));
-    auto planar = [](const Value& v) { return array({items(v).at(0), items(v).at(2)}); };
-    Object model = fields(coefficients);
-    put(model, "version", integer_value(1));
-    put(model, "ticks", at(plan, "ticks"));
-    put(model, "walls", at(plan, "walls"));
-    put(model, "contacts", at(plan, "contacts"));
-    put(model, "position", planar(at(initial, "position")));
-    put(model, "velocity", planar(at(initial, "velocity")));
-    put(model, "threshold", get_or(route, "physicsThreshold", real(.005)));
-    put(model, "vertical", at(vertical, "vertical"));
-    put(model, "objective", object(with(fields(objective), "tick", at(plan, "ticks"))));
-    const Value& envelopes = at(fields(analysis), "envelopes");
-    mark("reachability");
-    const Value reference_yaw = initial_guess(route_value, plan_value, nullptr);
-    const Value reference =
-        at(fields(validate(prepare_problem(object(with(model, "yaw", reference_yaw))), reference_yaw)), "positions");
-    const Value walk_offs_value = get_or(program, "walkOffs", array({}));
-    const Array& walk_offs = items(walk_offs_value);
-    // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
-    Array checks;
-    const Array& solid_indices = items(at(scope, "solidIndices"));
-    for (const auto& c_value : floor_checks(scene_value, {as_text(at(scene, "startBlock")), as_text(at(scene, "goalBlock"))},
-                                            items(profiles), &envelopes)) {
-        const Object& c = fields(c_value);
-        const Value& solid = at(fields(at(c, "block")), "solidIndex");
-        if (!contains(solid_indices, solid) || as_int(at(c, "offset")) >= through) continue;
-        const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(), [&](const Value& w) {
-            return json_equal(at(c, "offset"), at(fields(w), "offset")) && contains(items(at(fields(w), "solids")), solid);
-        });
-        if (!replaced) checks.push_back(c_value);
+    Plan plan = schedule(route);
+    if (!vertical.feasible) {
+        SolveResult unscheduled;
+        unscheduled.status = NumericalStatus::unknown;
+        unscheduled.termination = Termination::vertical_schedule;
+        unscheduled.attempts.emplace();
+        unscheduled.contact_attempts.emplace();
+        unscheduled.work = hooks.work_summary();
+        unscheduled.solve_scope = scope;
+        unscheduled.full_scene_validated = false;
+        return unscheduled;
     }
-    const std::string identity = solve_identity(
-        scene_value, program_value, objective, scope_value,
-        object({{"adapter", options.adapter_identity}, {"policy", policy}, {"nodeQuery", boolean(options.node_query)}}),
-        coefficients);
-    const Value saved_repair = get_or(program, "repairState", object({}));
-    const Value saved_context = get_or(fields(saved_repair), "context", object({}));
-    const Value& saved_scope = get_or_null(fields(saved_context), "scope");
-    const Value saved_inner = is_truthy(saved_scope) ? get_or(fields(saved_scope), "scope", object({})) : object({});
-    const bool same_policy = json_equal(get_or_null(fields(saved_inner), "solvePolicy"), policy);
-    const Value& repair_route = is_null(options.final_route) ? route_value : options.final_route;
+    plan.vertical = with_reference(vertical);
+    mark("scopeAndVerticalPreparation");
+    const std::shared_ptr<const GateAnalysis> analysis = hooks.analyze_model(route, plan, vertical, scope);
+    const Coefficients& coefficients = analysis->coefficients;
+    mark("coefficientCompilation");
+    Problem reference = plan_problem(route, plan, coefficients, scene.initial);
+    reference.vertical = vertical.vertical;
+    const Envelopes& envelopes = analysis->envelopes;
+    mark("reachability");
+    reference.yaw = initial_guess(route, plan, nullptr);
+    const Candidate reference_check = validate(reference, reference.yaw);
+    const std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
+    // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
+    std::vector<ContactCheck> checks;
+    const std::vector<std::string>& modeled = scope.modeled_faces;
+    for (ContactCheck& c : floor_checks(scene, profile, &envelopes)) {
+        if (std::find(modeled.begin(), modeled.end(), c.face) == modeled.end() || c.offset >= through) continue;
+        const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(),
+                                          [&](const WalkOff& w) { return c.offset == w.offset && w.face == c.face; });
+        if (!replaced) checks.push_back(std::move(c));
+    }
+    const std::string identity =
+        solve_identity(scene, program, route.guide_objective.value_or(route.objective), scope, options, coefficients);
+    const RepairContext* saved_context =
+        program.repair_state && program.repair_state->context ? &*program.repair_state->context : nullptr;
+    const RepairScope* saved_scope =
+        saved_context && saved_context->scope.scope ? &*saved_context->scope.scope : nullptr;
+    const SolvePolicy* previous = saved_scope ? &saved_scope->solve_policy : nullptr;
+    const bool same_policy = previous && previous->version == policy.version && previous->purpose == policy.purpose &&
+                             previous->stop_on_feasible == policy.stop_on_feasible &&
+                             previous->rank_equal_cost == policy.rank_equal_cost &&
+                             previous->oracle_rejection == policy.oracle_rejection &&
+                             previous->numerical == policy.numerical;
+    const Route& repair_route = options.final_route ? *options.final_route : route;
 
     VariantInputs inputs;
-    inputs.route = route_value;
-    inputs.profile = items(profiles).at(0);
-    inputs.geometry = at(scene, "collisionScene");
+    inputs.route = route;
+    inputs.profile = variant_profile(profile.profile);
+    inputs.solids = scene.collision_scene.value().solids;
+    inputs.through = through;
+    inputs.modeled_faces = scope.modeled_faces;
     inputs.envelopes = envelopes;
-    inputs.scope = scope_value;
     inputs.checks = checks;
     inputs.walk_offs = walk_offs;
-    inputs.reference = reference;
-    inputs.owners = array(owners);
-    inputs.objective = objective;
-    inputs.settled = as_int(get_or(program, "settledThrough", integer_value(0)));
-    inputs.segment_solids = segment_solids(scene_value, program_value, fields(inputs.profile), through,
-                                           hooks.reachable_faces);
+    inputs.reference = {reference_check.positions};
+    inputs.owners = owners;
+    inputs.objective = route.guide_objective.value_or(route.objective);
+    inputs.guide_point = route.guide_point;
+    inputs.settled = program.settled_through.value_or(0);
     inputs.check = hooks.check_generation;
-    // Conflict-driven: obstacles join the generator only once a solve hits them.
-    ConstraintVariants variants(std::move(inputs), Obstacles{},
-                                same_policy ? get_or_null(fields(saved_repair), "constraintGeneration") : kNull);
+    // The repair tree's root: no hit face; each face a solve hits gets a repair node of its own.
+    std::unique_ptr<ConstraintVariants::State> saved_generation;
+    if (same_policy && program.repair_state && program.repair_state->constraint_generation)
+        saved_generation = std::make_unique<ConstraintVariants::State>(*program.repair_state->constraint_generation);
+    ConstraintVariants variants(std::move(inputs), Obstacles{}, std::move(saved_generation));
     if (hooks.observe_variants) hooks.observe_variants(variants);
     mark("eligibilityAndVariantConstruction");
 
@@ -196,65 +147,59 @@ Value evaluate_prepared(const Value& scene_value, const Value& program_value, co
     repair.seconds = options.seconds;
     repair.candidate_seconds = options.candidate_seconds;
     repair.retries = 0;
-    repair.improve = true;
-    repair.rank_equal_cost = is_truthy(at(fields(policy), "rankEqualCost"));
+    repair.rank_equal_cost = policy.rank_equal_cost;
     repair.optimize_goal = true;
-    repair.stop_on_feasible = is_truthy(at(fields(policy), "stopOnFeasible"));
-    repair.oracle_rejection = is_truthy(at(fields(policy), "oracleRejection"));
+    repair.stop_on_feasible = policy.stop_on_feasible;
+    repair.oracle_rejection = policy.oracle_rejection;
     repair.climb_families = options.climb_families;
-    repair.geometry = at(scene, "collisionScene");
-    repair.solid_blocks = array(owners);
-    repair.resume_state = get_or_null(program, "repairState");
-    repair.repair_scope = object({{"solveIdentity", text(identity)}, {"scope", scope_value}, {"solvePolicy", policy},
-                                  {"assemblyVersion", integer_value(14)}});
-    repair.validation_scope = scope_value;
+    repair.geometry = scene.collision_scene;
+    repair.solid_blocks = owners;
+    repair.resume_state = program.repair_state;
+    repair.repair_scope = RepairScope{identity, scope, policy, 14};
+    repair.validation_scope = scope;
     repair.numerical = hooks.numerical;
     repair.confirm = hooks.confirm;
     repair.on_progress = hooks.on_progress;
-    repair.candidate_filter = [&](const Value& plan_in, const Value& candidate, const Value& full_vertical) {
+    repair.candidate_filter = [&](const Plan& plan_in, const Candidate& candidate, const VerticalCheck& full_vertical) {
         const auto [p, c, v] = validation_prefix(plan_in, candidate, full_vertical, through);
         // Anchor search always validates a partial corridor: its frames see only their own goal.
-        const Value verdict = hooks.candidate(p, c, v, scope_value);
-        if (is_truthy(at(fields(verdict), "accepted")) && !is_null(options.required_landing) &&
-            !landing_satisfied(scene_value, as_text(options.required_landing), full_vertical))
-            return object(with(with(fields(verdict), "accepted", boolean(false)), "reason",
-                               text("spatial_goal_not_satisfied")));
+        FilterVerdict verdict = hooks.candidate(p, c, v, scope);
+        if (verdict.accepted && options.required_landing &&
+            !landing_satisfied(*options.required_landing, full_vertical)) {
+            verdict.accepted = false;
+            verdict.reason = std::optional<AnchorFilterReason>{AnchorFilterReason::spatial_goal_not_satisfied};
+        }
         return verdict;
     };
     // Finalization re-solves a relaxed witness's own branch route with IPOPT.
-    ConstraintVariants* initial_variants = is_null(options.final_route) ? &variants : nullptr;
-    Object result = fields(
-        solve_contact_branches(repair_route, profiles, array(checks), hooks.solve, repair, initial_variants));
+    ConstraintVariants* initial_variants = options.final_route ? nullptr : &variants;
+    SolveResult result =
+        solve_contact_branches(repair_route, profile, checks, hooks.solve, repair, initial_variants);
     if (hooks.observe_repair)
-        hooks.observe_repair(repair_route, initial_variants != nullptr, policy, at(result, "best"));
+        hooks.observe_repair(repair_route, initial_variants != nullptr, policy, result.best);
     mark("physicalSearchAndValidation");
-    const Value generation_value = variants.state();
-    const Object& generation = fields(generation_value);
-    Array diagnostics;
-    const Value attempts = get_or(result, "attempts", array({}));
-    for (const auto& a : items(attempts)) {
-        const Value listed = get_or(fields(a), "diagnostics", array({}));
-        for (const auto& d : items(listed)) diagnostics.push_back(d);
-    }
-    hooks.record_counts(numerical_counts(diagnostics));
-    for (const auto& [key, seconds] : fields(at(generation, "timings"))) put(timings, key, seconds);
-    put(result, "timings", object(std::move(timings)));
-    const Value best = at(result, "best");
-    const bool complete = as_text(at(scope, "purpose")) == "complete";
-    if (!is_null(best) && complete) hooks.accepted(best);
-    put(result, "work", hooks.work_summary());
-    const Value feasibility = outcome(object(result), identity, policy);
-    put(result, "solveScope", scope_value);
-    put(result, "solveIdentity", text(identity));
-    put(result, "solvePolicy", policy);
-    put(result, "objectiveMode", text("configured"));
-    put(result, "nodeFeasibility", feasibility);
-    put(result, "fullSceneValidated", boolean(!is_null(best) && complete));
-    put(result, "reachability", object({{"excludedSolids", at(generation, "exclusions")},
-                                        {"interactionGroups", integer_value(static_cast<std::int64_t>(
-                                                                  items(at(generation, "items")).size()))}}));
-    if (!is_null(best)) put(result, "best", object(with(fields(best), "validationScope", scope_value)));
-    return object(std::move(result));
+    const VariantTimings& generation = variants.state().timings;
+    const std::vector<RouteAttempt> no_attempts;
+    hooks.record_counts(numerical_counts(result.attempts ? *result.attempts : no_attempts));
+    timings["preparationSeconds"] = generation.preparation;
+    timings["variantGenerationSeconds"] = generation.generation;
+    timings["conditionalAnalysisSeconds"] = generation.analysis;
+    result.timings = std::move(timings);
+    const bool has_best = result.best.has_value();
+    const bool complete = scope.purpose == SolvePurpose::complete;
+    if (has_best && complete) hooks.accepted();
+    result.work = hooks.work_summary();
+    NodeFeasibility feasibility = outcome(result, identity, policy);
+    result.solve_scope = scope;
+    result.solve_identity = identity;
+    result.solve_policy = policy;
+    result.objective_mode = ObjectiveMode::configured;
+    result.node_feasibility = std::move(feasibility);
+    result.full_scene_validated = has_best && complete;
+    const auto groups = static_cast<std::int64_t>(variants.item_count());
+    result.reachability = SolveReachability{groups};
+    if (has_best) result.best->validation_scope = scope;
+    return result;
 }
 
 }  // namespace pkc

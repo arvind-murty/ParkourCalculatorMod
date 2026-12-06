@@ -13,19 +13,28 @@ repeated jumps on the current face are generated.
 
 ## The three layers
 
-1. **Geometry and route domain.** `spatial/surfaces` builds one `SceneGeometry` per scene: merged faces, free
-   rectangles and obstacle clusters ([scene surfaces](design/SCENE_SURFACES.md)). `spatial/regions` and
-   `spatial/event_routes` build the route domain and its event graph. The anchor adapter (`search/anchors/adapter`)
-   chooses the required milestones and builds the guide plan with its encounter groups (`search/anchors/policy`).
-   A guide point is a soft objective and turn cue, not a solver wall; the domain alone does not decide dynamics,
-   contact schedule or travel time.
+1. **Geometry and anchor faces.** `spatial/surfaces` builds one `SceneGeometry` per scene: the face table (every
+   merged player-space face, uniquely named), free rectangles and obstacle clusters
+   ([scene surfaces](design/SCENE_SURFACES.md)). The anchor adapter (`search/anchors/adapter`) turns the anchor faces
+   into one frame goal at a time (a landing on a face) and builds the guide plan with its encounter groups
+   (`search/anchors/policy`). An anchor guide point is a soft objective and turn cue, not a solver wall; the geometry
+   alone does not decide dynamics, contact schedule or travel time.
 2. **Discrete program.** `movement/generation` and the normal, stepping and ceiling generators compose grounded,
    air, jump and contact choices; `program` appends a choice to an original-state program and traces its vertical
    history. The interaction gate (`reachability/service`, `gate`) shares program preparation, reach envelopes and
    screens, and the per-scene face table that removes blocks out of one flight's reach before generation.
+   The gate builds a typed one-program route directly from the scene and program, using the shared start-support,
+   contact-event and movement-unit checks; JSON is used only when serializing the preparation. A plan's support
+   checks carry `SupportKind`: the initial support, then each landing.
+   Physical selectors share `Axis` and guide moves pair an axis with a direction. Constraint rows use
+   `ConstraintMode` for coordinate, facing and cross-axis rows; `MovementPhase` identifies a state or collision
+   sweep. Encounter sides use `EncounterAxis`, whose `XZ` corner has two physical axes rather than one.
+   Prepared scenes use `SceneModel`; profiles, routes and comparison labels share `LandingPhase` for the
+   pre- or post-movement landing state. Their names are converted at serialization boundaries.
 3. **Continuous solve and validation.** Coefficients come from tables generated from the Java movement compiler
-   (`coefficients`); the finite-scene and footprint checks are `scene/static_collision` and `scene/geometry`, held
-   to the Java compiler's replies by the movement-compiler fixture ([testing](TESTING.md)). A node solve
+   (`coefficients`); the finite-scene and footprint checks are `scene/static_collision` (on the face table:
+   [collision on faces](design/SCENE_SURFACES.md#collision-on-faces)) and `scene/geometry`, held to the Java
+   compiler's replies by the movement-compiler fixture ([testing](TESTING.md)). A node solve
    (`search/engine`) runs the repair loop (`search/repair`), which chooses concrete contact and avoidance rows
    (`constraints/variants`, `constraints/encounters`) and solves each on the Clarabel disk relaxation
    (`numerics/disk`); an alarmed candidate goes through the post-alarm pipeline (`numerics/post_alarm`) or IPOPT
@@ -35,7 +44,8 @@ repeated jumps on the current face are generated.
 ## The solve, end to end
 
 `pkc_solve` (`tools/solve.cpp`) runs one task through the solve entry (`search/application`): it validates the
-scene and limits (`find_checkpoint_route`, which refuses ladder scenes and wall hits), builds the services (work
+scene, goal and explicit caps once (`prepare_search_task`, which refuses ladder scenes and wall hits), carries them
+as a `SearchTask` through `find_checkpoint_route`, builds the services (work
 budget, compiler, gate, node solves, transfer-time bounds, final replay), and runs the anchor DFS loop
 (`search/dfs_search`). The loop owns the typed search state (`search/dfs_state`) and works frame by frame:
 
@@ -47,8 +57,19 @@ budget, compiler, gate, node solves, transfer-time bounds, final replay), and ru
    witness at full strength before committing to it
    ([frame-end re-solves](ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)).
 
+The input boundary also resolves execution budgets, discovery limits and the scene's anchor policy into typed
+settings. The session loop receives these records; it does not parse fixture settings. Post-alarm selection uses
+the `PostAlarm` enum, encoded by its name only at input/output and identity boundaries.
+
+Search returns an owning typed result containing its state, session summary and totals, or an interrupted result.
+The solve boundary replays its typed incumbent on the task's scene before serializing the final report. The
+writers read those same records; search orchestration does not read its serialized output to continue computing.
+
 The report and checkpoints are written by the checkpoint store (`io/store`); `--records` adds the
 [search records](design/SEARCH_RECORDS.md) (`io/search_records`).
+
+The solve entry constructs its zero-input `Program` directly from the typed scene initial state. The DFS root and
+transfer-bound approaches share this builder.
 
 Every node solve starts at the original state with all earlier facings free. Feasible rows, selected contacts and
 yaw seeds carry forward; endpoint, velocity and facing equalities are not introduced. A failed child never assigns
@@ -64,9 +85,13 @@ completed branches, accepted results, guesses, the constraint generator's state 
 repair progress; saving only repair state loses ungenerated programs.
 
 Resume requires matching model and context identity (`search/identity`): horizon, goal and objective, scope,
-geometry, inputs, contacts and coefficients. A longer child is a new numerical problem, not a continuation of its
+geometry, inputs, contacts and coefficients. The solve identity takes typed program, objective, scope and evaluation
+options; its hash builder owns their JSON encoding. A longer child is a new numerical problem, not a continuation of its
 parent's queue. The solve entry checks the saved state's versions and context digest before resuming; a
 checkpoint from another version is refused ([checkpoint storage](CHECKPOINT_STORAGE.md)). IPOPT's internal state is
 not saved.
+
+The shared scope model carries its purpose, horizon and selected solids. Gate and interaction cache keys take
+that typed scope; its purpose is `preliminary` or `complete` at the input/output boundary.
 
 The search does not prove global dynamic reachability or optimal time.

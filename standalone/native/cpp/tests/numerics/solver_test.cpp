@@ -43,7 +43,7 @@ using test::read;
 using test::worker;
 
 Value solve(const Value& request, double seconds) {
-    return solve_numerical(request, seconds, std::nullopt, worker(), {}, {});
+    return to_value(solve_numerical(prepare_problem(request), seconds, std::nullopt, worker(), {}, {}));
 }
 
 using test::number;
@@ -61,7 +61,7 @@ TEST(SolverIntegrationTests, ZeroThresholdAxisExtremumRecoversWithDeclaredFallba
     put(request, "threshold", real(0.));
     put(request, "yaw", json("[0.0, 0.0, 0.0, 0.0]"));
     put(request, "fallbackYaw", json("[5.0, 5.0, 5.0, 5.0]"));
-    const double extent = number(key(validate(prepare_problem(object(request)), at(request, "yaw")), "objective"));
+    const double extent = validate(prepare_problem(object(request)), nums(at(request, "yaw"))).objective;
     put(request, "walls",
         array({object({{"mode", text("X")}, {"t1", integer_value(4)}, {"cmp", text("GE")}, {"rhs", real(.2 * extent)}}),
                object({{"mode", text("X")}, {"t1", integer_value(4)}, {"cmp", text("LE")}, {"rhs", real(.5 * extent)}})}));
@@ -75,7 +75,7 @@ TEST(SolverIntegrationTests, ZeroThresholdAxisExtremumRecoversWithDeclaredFallba
     }
     EXPECT_TRUE(contains(seeds, text("fallback")));
     EXPECT_TRUE(carry);
-    EXPECT_TRUE(is_truthy(key(validate(prepare_problem(object(request)), key(key(result, "candidate"), "yaw")), "feasible")));
+    EXPECT_TRUE(validate(prepare_problem(object(request)), nums(key(key(result, "candidate"), "yaw"))).feasible);
 }
 
 TEST(SolverIntegrationTests, KnownOptimumWithRelativePositionAndFacingRows) {
@@ -106,7 +106,8 @@ TEST(SolverIntegrationTests, Real11200And400WithAllRowsAndContacts) {
         EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
         EXPECT_TRUE(json_eq(integer_value(rows), key(key(result, "problem"), "constraints")));
         EXPECT_TRUE(json_eq(integer_value(contacts), key(key(result, "problem"), "contacts")));
-        const Value candidate = validate(prepare_problem(request), key(key(result, "candidate"), "yaw"));
+        const Value candidate =
+            to_value(validate(prepare_problem(request), nums(key(key(result, "candidate"), "yaw"))));
         EXPECT_TRUE(is_truthy(key(candidate, "feasible")));
         EXPECT_TRUE(json_eq(json("[]"), key(candidate, "missedContacts")));
         EXPECT_TRUE(json_eq(json("[]"), key(candidate, "patternMismatches")));
@@ -150,20 +151,21 @@ TEST(SolverIntegrationTests, Real11WarmStartRecoversObjectiveAndPolishesValidSee
     for (const auto& [name, minimum, fallback] : {std::tuple{"noInertia", 691.4017, false},
                                                   std::tuple{"noInertia", 691.4017, true},
                                                   std::tuple{"inertiaIncumbent", 691.3929, false}}) {
-        SCOPED_TRACE(std::string("seed=") + name + " fallback=" + (fallback ? "True" : "False"));
+        SCOPED_TRACE(std::string("seed=") + name + " fallback=" + (fallback ? "true" : "false"));
         Object request = with(fields(original), "yaw", key(seeds, name));
         if (fallback) put(request, "fallbackYaw", key(original, "yaw"));
         const Value result = solve(object(request), 10);
         EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
         EXPECT_GE(number(key(key(result, "candidate"), "objective")), minimum);
-        const Value replay = validate(prepare_problem(object(request)), key(key(result, "candidate"), "yaw"));
+        const Value replay =
+            to_value(validate(prepare_problem(object(request)), nums(key(key(result, "candidate"), "yaw"))));
         EXPECT_TRUE(is_truthy(key(replay, "feasible")));
         EXPECT_TRUE(json_eq(key(key(result, "candidate"), "positions"), key(replay, "positions")));
         EXPECT_TRUE(json_eq(key(key(result, "candidate"), "velocity"), key(replay, "velocity")));
         Array kinds;
         for (const Value& p : items(key(result, "phases"))) kinds.push_back(key(p, "kind"));
         EXPECT_TRUE(contains(kinds, text(std::string(name) == "inertiaIncumbent" ? "incumbent_polish" : "zero_events")));
-        std::cout << "real11 warm " << name << " fallback " << (fallback ? "True" : "False") << " seconds "
+        std::cout << "real11 warm " << name << " fallback " << (fallback ? "true" : "false") << " seconds "
                   << number(key(result, "elapsedSeconds")) << " objective " << number(key(replay, "objective"))
                   << " violation " << number(key(replay, "violation")) << "\n";
     }
@@ -194,7 +196,8 @@ TEST(SolverIntegrationTests, Real11LaddersAndVerticalReplay) {
         const Value request = read("real11-" + std::to_string(ticks) + "-ladders.json.gz");
         const Value result = solve(request, 10);
         EXPECT_TRUE(is_truthy(key(result, "feasible"))) << dumps(result, true, true);
-        const Value candidate = validate(prepare_problem(request), key(key(result, "candidate"), "yaw"));
+        const Value candidate =
+            to_value(validate(prepare_problem(request), nums(key(key(result, "candidate"), "yaw"))));
         EXPECT_TRUE(is_truthy(key(candidate, "feasible")));
         EXPECT_GE(number(key(candidate, "objective")), minimum);
         EXPECT_TRUE(json_eq(json("[]"), key(candidate, "verticalFailures")));
@@ -256,7 +259,11 @@ Value run_worker(const std::string& body, const Value& request = object(problem(
                  const std::function<bool()>& cancelled = {},
                  const std::function<void(const Value&)>& on_incumbent = {}) {
     const ScriptWorker script(body);
-    return solve_numerical(request, seconds, stop_on_feasible, script.path(), cancelled, on_incumbent);
+    const auto seen = [&](const Candidate& c) {
+        if (on_incumbent) on_incumbent(to_value(c));
+    };
+    return to_value(
+        solve_numerical(prepare_problem(request), seconds, stop_on_feasible, script.path(), cancelled, seen));
 }
 
 double seconds_since(std::chrono::steady_clock::time_point start) {
@@ -314,8 +321,8 @@ TEST(WorkerProcessTests, MalformedOutputAndMissingRuntimeAreErrors) {
     EXPECT_TRUE(json_eq(text("protocol_error"), key(result, "termination")));
     {
         test::TemporaryDirectory directory;
-        result = solve_numerical(object(request), std::nullopt, std::nullopt, (directory.path() / "missing").string(), {},
-                                 {});
+        result = to_value(solve_numerical(prepare_problem(object(request)), std::nullopt, std::nullopt,
+                                          (directory.path() / "missing").string(), {}, {}));
     }
     EXPECT_TRUE(json_eq(text("error"), key(result, "status")));
     EXPECT_TRUE(json_eq(text("runtime_error"), key(result, "termination")));
@@ -342,13 +349,13 @@ TEST(WorkerProcessTests, FirstFeasibleStopAndCallback) {
 
 TEST(WorkerProcessTests, AnUnlimitedBudgetIsANullWallLimitOnTheWire) {
     // The script answers with the request's raw "seconds" JSON as the done status; solve_numerical reports a null
-    // status as 'None'.
+    // status as null.
     const char* echo =
         "IFS= read -r line\n"
         "seconds=$(printf '%s\\n' \"$line\" | sed -e 's/.*\"seconds\": *\\([^,}]*\\).*/\\1/')\n"
         "printf '{\"type\": \"done\", \"status\": %s}\\n' \"$seconds\"\n";
     const Value result = run_worker(echo, object(problem()), std::numeric_limits<double>::infinity());
-    EXPECT_TRUE(json_eq(json(R"(["worker_finished", "None"])"),
+    EXPECT_TRUE(json_eq(json(R"(["worker_finished", null])"),
                       array({key(result, "termination"), key(result, "workerStatus")})));
 }
 
@@ -367,7 +374,8 @@ TEST(WorkerProcessTests, ValidSeedSatisfiesFeasibilityWithoutStartingWorker) {
     test::TemporaryDirectory directory;
     const std::filesystem::path marker = directory.path() / "started";
     const ScriptWorker script("touch '" + marker.string() + "'\n");
-    const Value result = solve_numerical(object(problem()), std::nullopt, true, script.path(), {}, {});
+    const Value result =
+        to_value(solve_numerical(prepare_problem(object(problem())), std::nullopt, true, script.path(), {}, {}));
     EXPECT_FALSE(std::filesystem::exists(marker));
     EXPECT_FALSE(is_truthy(key(result, "workerLaunched")));
     EXPECT_TRUE(json_eq(text("first_feasible"), key(result, "termination")));
@@ -380,11 +388,11 @@ TEST(WorkerProcessTests, ValidSeedSurvivesRuntimeErrorAndWeakerWorkerCandidate) 
     put(request, "magnitude", json("[0.1, 0.1]"));
     put(request, "base", json("[0, 0]"));
     Value result = run_worker("echo '{\"type\":\"candidate\",\"yaw\":[180,180]}'\n", object(request));
-    EXPECT_TRUE(almost_equal(num(key(key(result, "candidate"), "objective")).value, 0.25, 7));
+    EXPECT_TRUE(almost_equal(num(key(key(result, "candidate"), "objective")), 0.25, 7));
     {
         test::TemporaryDirectory directory;
-        result = solve_numerical(object(request), std::nullopt, std::nullopt, (directory.path() / "missing").string(), {},
-                                 {});
+        result = to_value(solve_numerical(prepare_problem(object(request)), std::nullopt, std::nullopt,
+                                          (directory.path() / "missing").string(), {}, {}));
     }
     EXPECT_TRUE(is_truthy(key(result, "feasible")));
     EXPECT_TRUE(json_eq(text("runtime_error"), key(result, "termination")));

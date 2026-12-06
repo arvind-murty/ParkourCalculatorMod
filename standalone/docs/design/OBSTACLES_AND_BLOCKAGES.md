@@ -37,7 +37,7 @@ The standalone Java bridge uses these classes; see [mod references](../MOD_REFER
 
 ## 1. Scene geometry and temporary roles
 
-Represent geometry once. A block has a stable ID, one or more actual world-space collision sub-boxes and its supported surface/behavior metadata. Each box has six bounds, including bottom and top. Preserve the existing `BlockSelection.boxes` capture data; the outer hull is useful for broad-phase queries only. Do not infer a bottom from a support top, merge separated shapes into their bounding rectangle or treat a render outline as collision geometry.
+Represent geometry once. A scene block has a stable ID, exactly one actual world-space collision box and its supported surface/behavior metadata; a Minecraft block with several boxes (a stair) is declared as one scene block per box. Block IDs contain no space, `+` or `#` (face names use them). Each box has six bounds, including bottom and top. Preserve the existing `BlockSelection.boxes` capture data; the outer hull is useful for broad-phase queries only. Do not infer a bottom from a support top, merge separated shapes into their bounding rectangle or treat a render outline as collision geometry.
 
 Use the shared scene format for the geometry projection:
 
@@ -51,7 +51,7 @@ Use the shared scene format for the geometry projection:
 }
 ```
 
-Keep block ID/sub-box provenance and candidate support-face IDs in the orchestration wrapper, with a stable map to `solids` indices. This avoids adding incompatible fields to the shared scene parser. Coverage bounds describe where supplied geometry, including empty space, is known. A query outside that region is unknown, not unobstructed air.
+Keep block IDs and candidate support-face IDs in the orchestration wrapper, with a stable map to `solids` indices. This avoids adding incompatible fields to the shared scene parser. Coverage bounds describe where supplied geometry, including empty space, is known. A query outside that region is unknown, not unobstructed air.
 
 Obstacle and landing support are profile-relative roles, not mutually exclusive labels on a block:
 
@@ -94,7 +94,7 @@ solid/sub-box ID
 firstFace  = (axis, sign)
 secondFace = (different axis, sign)
 edgeSpan   = the finite interval on the remaining axis
-leg/event anchor
+event anchor (program tick)
 candidate pass-state interval
 timing     = derived from the version's collision order
 ```

@@ -49,30 +49,35 @@ Value scene() { return test::fixture("movement/obstacle-wide-neo.json"); }
 TEST(ObstacleGeometryTests, CollisionBoxesDeriveSupportsAndSurviveNormalizationWithoutMutation) {
     const Value request = scene();
     const Value original = scene();
-    const Value result = prepare_scene(request);
+    const Value result = to_value(prepare_scene(request));
     EXPECT_TRUE(json_eq(original, request));
-    EXPECT_TRUE(json_eq(prepare_scene(result), result));
+    EXPECT_TRUE(json_eq(to_value(prepare_scene(result)), result));
     EXPECT_TRUE(json_eq(path_of(request, {"blocks", std::size_t{1}, "boxes", std::size_t{0}}),
                       path_of(result, {"collisionScene", "solids", std::size_t{1}})));
     EXPECT_TRUE(json_eq(json("4"), path_of(result, {"blocks", std::size_t{1}, "top"})));
     EXPECT_TRUE(json_eq(json("1"), path_of(result, {"blocks", std::size_t{1}, "solidIndex"})));
 }
 
-TEST(ObstacleGeometryTests, MultipartSupportsRemainSeparateWithTheirActualGap) {
+// A block is one box, and face names join block ids with '+' and add " X+" and "#n", so those ids are refused.
+TEST(ObstacleGeometryTests, BlocksAreOneBoxWithIdsFreeOfFaceNameCharacters) {
     Value request = scene();
     Array boxes = items(path_of(request, {"blocks", std::size_t{1}, "boxes"}));
     boxes.push_back(json("[5, 0, 0.25, 6, 4, 0.75]"));
-    request = assign(request, {"blocks", std::size_t{1}, "boxes"}, array(boxes));
-    const Value result = prepare_scene(request);
-    Array parts;
-    for (const Value& b : items(key(result, "blocks")))
-        if (json_equal(key(b, "sourceBlock"), text("wall")))
-            parts.push_back(b);
-    Array ids;
-    for (const Value& b : parts) ids.push_back(key(b, "id"));
-    EXPECT_TRUE(json_eq(json(R"(["wall#0", "wall#1"])"), array(ids)));
-    EXPECT_LT(num(items(key(parts.at(0), "bounds")).at(1)).value, num(items(key(parts.at(1), "bounds")).at(0)).value);
-    EXPECT_EQ(4u, items(key(key(result, "collisionScene"), "solids")).size());
+    try {
+        prepare_scene(assign(request, {"blocks", std::size_t{1}, "boxes"}, array(boxes)));
+        ADD_FAILURE() << "a two-box block was accepted";
+    } catch (const std::invalid_argument& e) {
+        EXPECT_NE(std::string::npos, std::string(e.what()).find("'wall' has 2 boxes")) << e.what();
+    }
+    for (const std::string id : {"a wall", "a+wall", "wall#0"}) {
+        SCOPED_TRACE(id);
+        try {
+            prepare_scene(assign(request, {"blocks", std::size_t{1}, "id"}, text(id)));
+            ADD_FAILURE() << "a reserved id was accepted";
+        } catch (const std::invalid_argument& e) {
+            EXPECT_NE(std::string::npos, std::string(e.what()).find("'" + id + "'")) << e.what();
+        }
+    }
 }
 
 TEST(ObstacleGeometryTests, GeometryRequiresVerticalBoundsCoverageAndConsistentSupports) {
@@ -86,7 +91,7 @@ TEST(ObstacleGeometryTests, GeometryRequiresVerticalBoundsCoverageAndConsistentS
         } else if (change == "incoming_hit") {
             request = assign(request, {"initial", "previousHorizontalCollision"}, json("true"));
         } else {
-            request = prepare_scene(request);
+            request = to_value(prepare_scene(request));
             if (change == "bad_support")
                 request = assign(request, {"blocks", std::size_t{1}, "top"}, json("1"));
             else

@@ -9,35 +9,49 @@
 
 namespace pkc {
 
-Value numerical_problem(const Value& route_value, const Value& plan_value, const Value& coefficients,
-                        const Value* parent) {
-    const Object& route = fields(route_value);
-    const Object& plan = fields(plan_value);
-    const Object& initial = fields(at(route, "initial"));
-    const Array& position = items(at(initial, "position"));
-    const Array& velocity = items(at(initial, "velocity"));
-    const Value* guide = get(route, "guideObjective");
-    const Value* threshold = get(route, "physicsThreshold");
-    const Value* contacts = get(plan, "contacts");
-    Object problem = fields(coefficients);  // the coefficients extended: existing keys keep their place
-    put(problem, "version", integer_value(1));
-    put(problem, "ticks", at(plan, "ticks"));
-    put(problem, "position", array({position[0], position[2]}));
-    put(problem, "velocity", array({velocity[0], velocity[2]}));
-    put(problem, "yaw", initial_guess(route_value, plan_value, parent));
-    put(problem, "threshold", threshold ? *threshold : real(.005));
-    put(problem, "walls", at(plan, "walls"));
-    put(problem, "contacts", contacts ? *contacts : array({}));
-    put(problem, "objective", object(with(fields(guide ? *guide : at(route, "objective")), "tick", at(plan, "ticks"))));
-    if (const Value* ladder = get(plan, "ladderTicks")) put(problem, "ladderTicks", *ladder);
-    const Value* warm = get(route, "warmYaw");
-    if ((!parent || is_null(*parent)) && warm && is_truthy(*warm)) {
+Model plan_model(const Route& route, const Plan& plan, const Coefficients& coefficients, const SceneInitial& start) {
+    Model model;
+    model.magnitude = coefficients.magnitude;
+    model.friction = coefficients.friction;
+    model.base = coefficients.base;
+    model.movement = coefficients.movement;
+    model.label = coefficients.label;
+    model.ticks = plan.ticks;
+    model.walls = plan.walls;
+    model.contacts = plan.contacts;
+    model.position = {start.position[0], start.position[2]};
+    model.velocity = {start.velocity[0], start.velocity[2]};
+    model.threshold = route.physics_threshold.value_or(.005);
+    return model;
+}
+
+Problem plan_problem(const Route& route, const Plan& plan, const Coefficients& coefficients,
+                     const SceneInitial& start) {
+    Problem problem;
+    static_cast<Model&>(problem) = plan_model(route, plan, coefficients, start);
+    for (ConstraintRow& wall : problem.walls)
+        if (!wall.op) wall.op = RowOperation::plus;
+    const Objective& objective = route.guide_objective.value_or(route.objective);
+    problem.objective.axis = objective.axis;
+    problem.objective.sense = objective.sense;
+    problem.objective.custom_yaw = objective.custom_yaw;
+    problem.objective.tick = plan.ticks;
+    return problem;
+}
+
+Problem numerical_problem(const Route& route, const Plan& plan, const Coefficients& coefficients,
+                          const Candidate* parent) {
+    Problem problem = plan_problem(route, plan, coefficients, route.initial);
+    problem.vertical = plan.vertical;
+    problem.ladder_ticks = plan.ladder_ticks;
+    problem.yaw = initial_guess(route, plan, parent);
+    if (!parent && route.warm_yaw && !route.warm_yaw->empty()) {
         // The parent answer's facings, kept apart from `yaw`.
-        const Array& yaw = items(*warm);
-        const auto ticks = static_cast<std::size_t>(std::min<std::int64_t>(as_int(at(plan, "ticks")), yaw.size()));
-        put(problem, "warmYaw", array(Array(yaw.begin(), yaw.begin() + ticks)));
+        const std::vector<double>& yaw = *route.warm_yaw;
+        const auto ticks = static_cast<std::size_t>(std::min<std::int64_t>(plan.ticks, yaw.size()));
+        problem.warm_yaw.emplace(yaw.begin(), yaw.begin() + static_cast<std::ptrdiff_t>(ticks));
     }
-    return prepare_problem(object(std::move(problem)));
+    return problem;
 }
 
 }  // namespace pkc

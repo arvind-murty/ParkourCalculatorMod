@@ -10,9 +10,9 @@
 
 namespace pkc {
 
-// replay(initial, ticks, jumping=..., contacts=vertical, finite=..., threshold=...) without ladder or sneak.
+// Trace vertical motion from `initial` for `ticks` inputs without ladder or sneak.
 Trace replay(const ScalarState& initial, std::int64_t ticks, bool jumping, const std::vector<VerticalContact>& vertical,
-             const std::vector<ContactEvent>& finite, const Num& threshold);
+             const std::vector<ContactEvent>& finite, double threshold);
 
 std::optional<std::int64_t> first_descent(const Trace& trace, double top);
 
@@ -31,20 +31,20 @@ struct ChoiceParts {  // event_choice's keyword arguments
     std::vector<VerticalContact> vertical;
     std::vector<ContactEvent> finite;
     std::vector<CaseEvent> cases;
-    std::vector<PositionConstraint> constraints;
+    std::vector<ConstraintRow> constraints;
     std::optional<std::string> support;
-    std::string landing_phase = "post";
+    LandingPhase landing_phase = LandingPhase::post;
     std::vector<RegionChoice> region_choices;
 };
 
-std::optional<MovementChoice> event_choice(const GenerationContext& context, const std::string& kind,
+std::optional<MovementChoice> event_choice(const GenerationContext& context, MovementType kind,
                                            const ScalarState& initial, std::int64_t duration, bool jumping,
                                            ChoiceParts parts);
 
 // named_choice: `event` becomes the choice's one case event (its type set to `kind`), contacted at input + 1.
-std::optional<MovementChoice> named_choice(const GenerationContext& context, const std::string& kind,
+std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,
                                            const ScalarState& initial, CaseEvent event, bool jumping,
-                                           std::vector<PositionConstraint> constraints,
+                                           std::vector<ConstraintRow> constraints,
                                            std::vector<ContactEvent> finite, std::optional<std::string> support,
                                            std::vector<RegionChoice> region_choices);
 

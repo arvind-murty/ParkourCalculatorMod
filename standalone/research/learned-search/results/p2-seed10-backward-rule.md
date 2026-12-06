@@ -87,7 +87,7 @@ minimum-run scan would generate, and the backward rule removes it from every dec
 
 ## Fix options
 
-In the deferred-work register as S16:
+In the deferred-work register as S21:
 1. Allow every direction in which the target itself lies (its area relative to the decision point).
 2. Measure the leg per decision, from the decision point to the target's guide point.
 3. Use finer guide points, so the leg follows the route's bends (P14).

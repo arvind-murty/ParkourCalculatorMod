@@ -20,10 +20,10 @@ whenever it has casadi; without it they fail rather than skip.
 | Cells and route regions | `spatial/cells_test.cpp`, `spatial/regions_test.cpp` |
 | Schedule composition/full original state | `movement/ladder/transfers_test.cpp`, `movement/units_test.cpp`, `movement/unit_generation_test.cpp` and `movement/normal_test.cpp`, `scene/static_collision_test.cpp` |
 | Reachability/scope/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` |
-| Inner/terminal repair continuation | `search/repair_test.cpp` |
-| Landings/run-off/normal obstacles | `constraints/contacts_test.cpp`, `scene/route_test.cpp`, `scene/normalize_test.cpp`, `validation/numerical_test.cpp` |
+| Inner/terminal repair continuation, the repair tree (`RepairTreeTests`) | `search/repair_test.cpp`; its reserve holders in `search/dfs_test.cpp` |
+| Landings/run-off/normal obstacles | `constraints/contacts_test.cpp`, `scene/route_test.cpp`, `scene/normalize_test.cpp` |
 | Stepping, ceilings, combinations | `movement/cases_test.cpp`, `movement/generation_test.cpp`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` |
-| Full acceptance | `search/ordered_route_test.cpp` and `validation/numerical_test.cpp` |
+| Full acceptance | `search/ordered_route_test.cpp` |
 | Movement compiler: coefficients, scene checks, footprints | `bridge/java_bridge_test.cpp` (against the Java compiler's replies) |
 | Executables | `tools/solve_test.cpp`, `tools/ipopt_test.cpp`, `tools/report_test.cpp` |
 | Checkpoints and resume | `io/store_test.cpp`, `io/search_checkpoint_test.cpp` |
@@ -74,7 +74,11 @@ differing path named). A change that alters an expected output updates the fixtu
   `tests/bridge/java_bridge_test.cpp` checks the native counterpart of each message kind: coefficient requests against
   `compile_coefficients`, `sceneCheck` against `check_scene`, `footprints` and `standingFootprints` against
   `route_footprints` (the reply's `geometryModel` is a constant label); an error row requires `std::invalid_argument`
-  with that text.
+  with that text. The scene check runs on the request's face table (solid i named `s<i>`), each recorded contact
+  naming the face its boxes lie on: verdicts, reasons, ticks, mismatch flags and errors match exactly, positions and
+  errors within 1e-9, and each clip's face holds Java's clip box. A coefficient row (here and in `coefficients`)
+  holds the request as `CoefficientRequest` encodes it, with only `previousHorizontalCollision` kept from Java's
+  vertical record, and Java's reply without the vertical record Java echoed back.
 
 Parenthesize a gtest macro argument that holds a top-level comma, such as a braced list:
 `EXPECT_EQ((std::set<std::string>{"a", "b"}), x)`, or hoist it into a named variable. Unparenthesized, the
@@ -88,9 +92,6 @@ reports it as a heap use after free).
 
 Use fixture paths under [tests/fixtures/movement](../tests/fixtures/movement). Examples:
 
-- `blocks-flat-two-jumps.json`, `two-jumps.json`, `turning-two-jumps.json`, `blocks-route-choice.json`: composition, turns, alternate route and common-goal comparisons.
-- `blocks-required-run.json`, `one-required-run-tick.json`, `blocks-momentum-choice.json`: grounded run requirements, timing/state tradeoffs and preserved momentum.
-- `blocks-runoff.json`, `blocks-jump-runoff.json`, `blocks-lower-target.json`: run-off, lower goals and airborne continuation.
 - `obstacle-cross-neo.json`, `obstacle-wide-neo.json`, `obstacle-interleaved.json`, `obstacle-under-ceiling.json`, `contact-wide-neo.json`: signed faces, interacting obstacles, Y clearance and passage order.
 - `ceiling-bonk.json`, `appended-air-ceiling.json`, `final-air-ceiling.json`, `generic-repeat-ceiling.json`, `generic-grind-blip.json` and [stepping fixtures](../tests/fixtures/movement/stepping): ceiling regeneration, step/corner/blip variants and phase-changing events.
 - [side-variants fixtures](../tests/fixtures/movement/side-variants): steps and slab boosts onto a block with a forward side and others held behind it (O12). Each `sideVariant` names the leg, the forward, reserved and normally queued sides, an optional decision point and per-case overrides, and for `corridor-diagonal` the measured start whose forward row is slack after 3 run ticks and tight after 5.

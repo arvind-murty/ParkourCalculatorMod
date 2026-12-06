@@ -18,6 +18,9 @@
 #include "schema.hpp"
 #include "support/random.hpp"
 #include "support/values.hpp"
+#include "support/variants.hpp"
+#include "envelope_records.hpp"
+#include "numerics/records.hpp"
 
 namespace pkc {
 namespace {
@@ -26,19 +29,14 @@ using test::json;
 using test::key;
 using test::json_eq;
 
+using test::envelopes;
+using test::model_of;
 using test::with_field;
-
-// reachable_envelopes(problem) with its `model` entry, which reachable_envelopes leaves out.
-Value envelopes(const Value& problem) {
-    Object e = fields(reachable_envelopes(problem, kNull, std::nullopt));
-    e.emplace_back("model", problem);
-    return object(std::move(e));
-}
 
 // The envelope screen's proof for a fixed problem, or null.
 Value ruled_out(const Value& problem) {
-    const Value proof = key(condition_envelopes(envelopes(problem), {}, true, nullptr), "proof");
-    return is_truthy(key(proof, "ruledOut")) ? proof : kNull;
+    const ReachVerdict proof = condition_envelopes(envelopes(problem), {}, true, nullptr).proof;
+    return proof.ruled_out ? codec::encode(proof) : kNull;
 }
 
 double d(const Value& v) {
@@ -106,7 +104,7 @@ Value first_travel_contradiction(const Value& envelope, std::int64_t j_from, std
 Value random_travel_problem(Rng& rng, std::int64_t min_walls, std::int64_t max_walls) {
     const std::int64_t n = rng.randint(2, 40);
     const Value magnitude = rng.uniforms(n, .05, .7), friction = rng.uniforms(n, .5, .95);
-    const std::vector<double> reach = travel_radii(0., items(magnitude), items(friction), 0.);
+    const std::vector<double> reach = travel_radii(0., nums(magnitude), nums(friction), 0.);
     Array walls;
     const std::int64_t groups = rng.randint(min_walls, max_walls);
     for (std::int64_t g = 0; g < groups; ++g) {
@@ -129,7 +127,7 @@ TEST(ScreenTests, TravelPairsAfterTheLastConstrainedStateNeverFire) {
     int fired = 0;
     for (int sample = 0; sample < 400; ++sample) {
         const Value p = random_travel_problem(rng, 0, 3);
-        const Value envelope = envelopes(p);
+        const Value envelope = to_value(envelopes(p));
         if (!norm_or_null(key(envelope, "contradiction"))) continue;
         const std::int64_t count = static_cast<std::int64_t>(items(key(envelope, "states")).size());
         const Value expected = first_travel_contradiction(envelope, 1, count - 1, 0);
@@ -152,8 +150,8 @@ TEST(ScreenTests, AppendedProgramsPairNewStatesWithNewAndRecentParentStates) {
         const Value p = random_travel_problem(rng, 1, 4);
         const std::int64_t n = std::get<std::int64_t>(key(p, "ticks").data);
         const std::int64_t parent = rng.randint(0, n - 1);
-        const Value full = reachable_envelopes(p, kNull, std::nullopt);
-        const Value envelope = reachable_envelopes(p, kNull, parent);
+        const Value full = to_value(reachable_envelopes(model_of(p), std::nullopt, std::nullopt));
+        const Value envelope = to_value(reachable_envelopes(model_of(p), std::nullopt, parent));
         EXPECT_TRUE(json_eq(without_contradiction(full), without_contradiction(envelope)));
         if (!norm_or_null(key(full, "contradiction"))) {
             EXPECT_TRUE(json_eq(key(full, "contradiction"), key(envelope, "contradiction")));
@@ -193,8 +191,8 @@ TEST(ScreenTests, PerAxisZeroingAndTurnsDoNotRejectAKnownWitness) {
         request.emplace_back("threshold", real(.005));
         request.emplace_back("walls", json("[]"));
         request.emplace_back("objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(n)}}));
-        Value p = prepare_problem(object(request));
-        const Value witness = validate(p, key(p, "yaw"));
+        Value p = to_value(prepare_problem(object(request)));
+        const Value witness = to_value(validate(prepare_problem(p), nums(key(p, "yaw"))));
         p = pinned(p, witness);
         EXPECT_TRUE(is_null(ruled_out(p))) << sample;
     }
@@ -226,9 +224,9 @@ TEST(ScreenTests, ContactCapScreenKeepsRandomValidWitnesses) {
         request.emplace_back("ladderTicks", array(ladder));
         request.emplace_back("walls", json("[]"));
         request.emplace_back("objective", object({{"axis", text("X")}, {"sense", text("MAX")}, {"tick", integer_value(n)}}));
-        Value p = prepare_problem(object(request));
+        Value p = to_value(prepare_problem(object(request)));
         for (std::int64_t t = 0; t < n; ++t) {
-            const Value candidate = validate(p, key(p, "yaw"));
+            const Value candidate = to_value(validate(prepare_problem(p), nums(key(p, "yaw"))));
             Array contacts = items(key(p, "contacts"));
             for (int axis = 0; axis < 2; ++axis) {
                 const Array& positions = items(key(candidate, "positions"));
@@ -241,7 +239,7 @@ TEST(ScreenTests, ContactCapScreenKeepsRandomValidWitnesses) {
             }
             p = with_field(p, "contacts", array(contacts));
         }
-        const Value witness = validate(p, key(p, "yaw"));
+        const Value witness = to_value(validate(prepare_problem(p), nums(key(p, "yaw"))));
         EXPECT_TRUE(is_truthy(key(witness, "feasible"))) << sample;
         p = pinned(p, witness);
         EXPECT_TRUE(is_null(ruled_out(p))) << sample;
@@ -264,7 +262,7 @@ TEST(TravelTests, TravelRadiiIsTheInlinedRecurrenceBitForBit) {
                 expected.push_back(total);
                 carry = move * f;
             }
-            EXPECT_EQ(expected, travel_radii(speed, items(magnitudes), items(frictions), margin)) << sample;
+            EXPECT_EQ(expected, travel_radii(speed, nums(magnitudes), nums(frictions), margin)) << sample;
         }
     }
 }
@@ -280,80 +278,90 @@ Value disk_model(double rhs) {
 }
 
 TEST(DiskScreenTests, CoupledRowsTheIntervalsMissAreExcludedByTheRelaxation) {
-    const Value e = envelopes(disk_model(1.75));
-    const Value empty = json("{}");
-    EXPECT_FALSE(is_truthy(key(interaction_reachability(e, empty), "ruledOut")));
-    const Value proof = interaction_reachability(e, empty, true);
+    const Envelopes e = envelopes(disk_model(1.75));
+    const Interaction empty;
+    EXPECT_FALSE(interaction_reachability(e, empty).ruled_out);
+    const Value proof = codec::encode(interaction_reachability(e, empty, true));
     EXPECT_TRUE(json_eq(json(R"(["disk_control_relaxation_infeasible", "acceleration_disk"])"),
                       array({key(proof, "reason"), key(proof, "relaxation")})));
     EXPECT_TRUE(contains(items(json(R"(["PrimalInfeasible", "AlmostPrimalInfeasible"])")), key(proof, "status")))
         << dumps(key(proof, "status"), false, false);
-    EXPECT_FALSE(is_truthy(key(interaction_reachability(envelopes(disk_model(1.85)), empty, true), "ruledOut")));
+    EXPECT_FALSE(interaction_reachability(envelopes(disk_model(1.85)), empty, true).ruled_out);
 }
 
 // disk_stats' counter of `kind`, zero when not counted yet.
 std::int64_t disk_count(const std::string& kind, const std::string& counter) {
-    const Value stats = disk_stats();
-    const Value* counters = get(fields(stats), kind);
-    const Value* n = counters ? get(fields(*counters), counter) : nullptr;
-    return n ? as_int(*n) : 0;
+    const DiskStats stats = disk_stats();
+    const auto counters = stats.find(kind);
+    const std::int64_t* n = counters == stats.end() ? nullptr : counters->second.find(counter);
+    return n ? *n : 0;
 }
 
 // With one iteration in each limit, the first run and its retry both stop at the
 // iteration limit (a retried run whose status is MaxIterations), and interaction_reachability then reads that verdict
 // from the decided cache, which disk_stats counts.
 TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
-    const Value empty = json("{}");
+    const Interaction empty;
     DiskLimits limited;
     limited.max_iter = 1;
     limited.retry_max_iter = 1;
     const std::int64_t solved = disk_count("screen", "solved"), retried = disk_count("screen", "retried"),
                        hits = disk_count("screen", "cacheHits");
-    const Value limit = disk_screen(disk_model(1.25), json("[]"), nullptr, limited);
-    EXPECT_TRUE(json_eq(json(R"(["infeasible", "MaxIterations", "disk_control_relaxation_infeasible"])"),
-                      array({key(limit, "outcome"), key(limit, "status"), key(key(limit, "proof"), "reason")})));
+    const std::optional<DiskScreen> limit = disk_screen(model_of(disk_model(1.25)), {}, nullptr, limited);
+    ASSERT_TRUE(limit && limit->proof);
+    const std::vector<std::string> limit_verdict{
+        std::string(codec::enum_name(limit->outcome)), limit->status,
+        std::string(codec::enum_name(limit->proof->reason))};
+    const std::vector<std::string> expected_limit{"infeasible", "MaxIterations", "disk_control_relaxation_infeasible"};
+    EXPECT_EQ(expected_limit, limit_verdict);
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
     EXPECT_EQ(retried + 1, disk_count("screen", "retried"));
     for (int i = 0; i < 2; ++i) {
-        const Value checked = interaction_reachability(envelopes(disk_model(1.25)), empty, true);
-        EXPECT_TRUE(json_eq(json(R"([true, "disk_control_relaxation_infeasible"])"),
-                          array({key(checked, "ruledOut"), key(checked, "reason")})));
+        const ReachVerdict checked = interaction_reachability(envelopes(disk_model(1.25)), empty, true);
+        EXPECT_TRUE(checked.ruled_out);
+        EXPECT_EQ(ProofReason::disk_control_relaxation_infeasible, checked.reason);
     }
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
     EXPECT_EQ(hits + 2, disk_count("screen", "cacheHits"));
-    EXPECT_TRUE(is_truthy(key(interaction_reachability(envelopes(disk_model(1.7)), empty, true), "ruledOut")));
+    EXPECT_TRUE(interaction_reachability(envelopes(disk_model(1.7)), empty, true).ruled_out);
     const std::int64_t after = disk_count("screen", "solved"), cached = disk_count("screen", "cacheHits");
-    EXPECT_TRUE(json_eq(json(R"("infeasible")"), key(disk_screen(disk_model(1.7), json("[]"), nullptr, DiskLimits{}), "outcome")));
+    EXPECT_EQ(DiskOutcome::infeasible,
+              disk_screen(model_of(disk_model(1.7)), {}, nullptr, DiskLimits{}).value().outcome);
     EXPECT_EQ(after, disk_count("screen", "solved"));
     EXPECT_EQ(cached + 1, disk_count("screen", "cacheHits"));
 }
 
-TEST(DiskScreenTests, ScreenObjectiveIsTheModelObjectiveUnlessConstantZeroElseTheSuppliedOne) {
-    const Value supplied = json(R"({"axis": "Z", "sense": "MIN"})");
-    Value model = with_field(with_field(disk_model(1.6), "objective", json(R"({"tick": 1, "axis": "X", "sense": "MAX"})")),
-                             "objectiveMode", text("constant_zero"));
-    const Value none = json("[]");
-    EXPECT_TRUE(json_eq(json(R"("Z")"), key(key(disk_spec(model, none, &supplied, false), "objective"), "axis")));
-    EXPECT_TRUE(json_eq(json("2"), key(key(disk_spec(model, none, &supplied, false), "objective"), "tick")));
-    EXPECT_EQ(nullptr, get(fields(disk_spec(model, none, nullptr, false)), "objective"));
-    Object popped = fields(model);
-    erase(popped, "objectiveMode");
-    model = object(popped);
-    EXPECT_TRUE(json_eq(json(R"({"tick": 1, "axis": "X", "sense": "MAX", "customYaw": null, "type": null})"),
-                      key(disk_spec(model, none, &supplied, false), "objective")));
+TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElseTheSuppliedOne) {
+    const Objective supplied{Axis::z, ObjectiveSense::minimize, std::nullopt};
+    Object request = fields(disk_model(1.6));
+    const Value run = json(R"({"version": 1, "base": [0.0, 0.0], "yaw": [0.0, 0.0],
+                               "objective": {"tick": 1, "axis": "X", "sense": "MAX"},
+                               "objectiveMode": "constant_zero", "stopOnFeasible": true})");
+    for (const auto& [name, value] : fields(run)) put(request, name, value);
+    Problem problem = prepare_problem(object(request));
+    const std::vector<ConstraintRow> none;
+    const DiskObjective given = disk_spec(problem, none, &supplied, false).value().objective.value();
+    EXPECT_EQ(std::optional<Axis>(Axis::z), given.axis);
+    EXPECT_EQ(2, given.tick);
+    EXPECT_FALSE(disk_spec(problem, none, nullptr, false).value().objective.has_value());
+    problem.objective_mode = ObjectiveMode::configured;
+    EXPECT_TRUE(json_eq(json(R"({"tick": 1, "axis": "X", "sense": "MAX", "customYaw": null, "type": "POSITION"})"),
+                        codec::encode(disk_spec(problem, none, &supplied, false).value().objective.value())));
 }
 
 TEST(DiskScreenTests, ScreensDropRowsTheRelaxationCannotExpress) {
-    Value model = disk_model(1.75);
-    Array walls = items(key(model, "walls"));
-    walls.push_back(json(R"({"mode": "F", "t1": 0, "cmp": "EQ", "rhs": 90.0})"));
-    model = with_field(model, "walls", array(walls));
-    const Value none = json("[]");
-    EXPECT_TRUE(is_null(disk_spec(model, none, nullptr, true)));
-    EXPECT_TRUE(json_eq(json(R"("infeasible")"), key(disk_screen(model, none, nullptr, DiskLimits{}), "outcome")));
-    EXPECT_TRUE(is_null(disk_screen(with_field(with_field(model, "walls", json("[]")), "contacts", json("[]")), none, nullptr,
-                                    DiskLimits{})));
-    EXPECT_TRUE(is_null(disk_screen(with_field(model, "threshold", real(.005)), none, nullptr, DiskLimits{})));
+    Model model = model_of(disk_model(1.75));
+    model.walls.push_back(ConstraintRow{Comparison::equal, ConstraintMode::facing, std::nullopt, 90., 0});
+    const std::vector<ConstraintRow> none;
+    EXPECT_FALSE(disk_spec(model, none, nullptr, true).has_value());
+    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(model, none, nullptr, DiskLimits{}).value().outcome);
+    Model open = model;
+    open.walls.clear();
+    open.contacts.clear();
+    EXPECT_FALSE(disk_screen(open, none, nullptr, DiskLimits{}));
+    Model inertial = model;
+    inertial.threshold = .005;
+    EXPECT_FALSE(disk_screen(inertial, none, nullptr, DiskLimits{}));
 }
 
 }  // namespace

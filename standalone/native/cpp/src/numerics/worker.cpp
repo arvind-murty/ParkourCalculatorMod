@@ -17,10 +17,13 @@
 #include <vector>
 
 #include "../angles.hpp"
+#include "../codec.hpp"
 #include "../schema.hpp"
+#include "records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/constraints.hpp"
 #include "pkc/numerics/continuation.hpp"
+#include "pkc/numerics/result.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
@@ -44,54 +47,28 @@ void send(const Value& message) {
 
 namespace {
 
-std::vector<double> doubles(const Value& values) {
+template <class Numbers>
+std::vector<double> doubles_of(const Numbers& values) {
     std::vector<double> out;
-    for (const auto& v : items(values)) out.push_back(num(v).value);
+    for (double v : values) out.push_back(v);
     return out;
 }
 
-Rows rows_of(const Value& pattern) {
-    Rows out;
-    for (const auto& row : items(pattern)) out.push_back({as_int(items(row)[0]), as_int(items(row)[1])});
+std::vector<double> reals(const std::vector<double>& values) {
+    std::vector<double> out;
+    for (double v : values) out.push_back(v);
     return out;
-}
-
-Value value_of(const Rows& rows) {
-    Array out;
-    for (const auto& row : rows) out.push_back(array({integer_value(row[0]), integer_value(row[1])}));
-    return array(std::move(out));
-}
-
-Value reals(const std::vector<double>& values) {
-    Array out;
-    for (double v : values) out.push_back(real(v));
-    return array(std::move(out));
 }
 
 }  // namespace
 
-Problem::Problem(const Value& value) : value(value) {
-    const Object& p = fields(value);
-    n = as_int(at(p, "ticks"));
-    position = doubles(at(p, "position"));
-    velocity = doubles(at(p, "velocity"));
-    magnitude = doubles(at(p, "magnitude"));
-    friction = doubles(at(p, "friction"));
-    base = doubles(at(p, "base"));
-    threshold = num(at(p, "threshold")).value;
-    for (const auto& c : items(at(p, "contacts"))) {
-        const Object& contact = fields(c);
-        contacts[{as_int(at(contact, "state")), as_int(at(contact, "axis"))}] =
-            Contact{num(at(contact, "plane")).value, num(at(contact, "direction"))};
-    }
-    if (const Value* flags = get(p, "ladderTicks")) {
-        for (const auto& f : items(*flags)) ladder.push_back(std::get<bool>(f.data));
-    } else {
-        ladder.assign(n + 1, false);
-    }
+CasadiInputs::CasadiInputs(const Problem& request)
+    : request(request), n(request.ticks), position(doubles_of(request.position)),
+      velocity(doubles_of(request.velocity)), magnitude(doubles_of(request.magnitude)),
+      friction(doubles_of(request.friction)), base(doubles_of(request.base)), threshold(request.threshold),
+      ladder(request.ladder_ticks.value_or(std::vector<bool>(n + 1, false))) {
+    for (const auto& c : request.contacts) contacts[{c.state, c.axis}] = Contact{c.plane, c.direction};
     for (bool active : ladder) has_ladders |= active;
-    max_iterations = get(p, "maxIterations") ? as_int(at(p, "maxIterations")) : 10000;
-    objective_mode = get(p, "objectiveMode") ? as_text(at(p, "objectiveMode")) : "configured";
 }
 
 namespace {
@@ -101,8 +78,8 @@ struct Replay {
     Rows chosen, caps;
 };
 
-// forward: the numpy replay, positions relative to the request's start.
-Replay forward(const Problem& problem, const std::vector<double>& yaw, double threshold, const Rows* pattern,
+// Replay positions relative to the request's start.
+Replay forward(const CasadiInputs& problem, const std::vector<double>& yaw, double threshold, const Rows* pattern,
                const Rows* cap_pattern) {
     const std::int64_t n = problem.n;
     Replay r;
@@ -150,8 +127,8 @@ std::vector<double> dense(const DM& value) { return casadi::DM::densify(value).n
 }  // namespace
 
 Monitor::Monitor(casadi_int nx, casadi::Function decode, casadi::Function constraints, std::vector<double> lower,
-                 std::vector<double> upper, bool stop, const std::function<bool(const Value&)>& on_candidate,
-                 bool iteration_candidates)
+                 std::vector<double> upper, bool stop,
+                 const std::function<bool(const std::vector<double>&)>& on_candidate, bool iteration_candidates)
     : nx_(nx), decode_(std::move(decode)), constraints_(std::move(constraints)), lower_(std::move(lower)),
       upper_(std::move(upper)), stop_(stop), on_candidate_(on_candidate), iteration_candidates_(iteration_candidates) {
     construct("monitor", casadi::Dict());
@@ -185,7 +162,7 @@ bool Monitor::record(const DM& x, double f) const {
         above = std::fmax(above, values[i] - upper_[i]);
     }
     if (std::fmax(below, above) <= 1e-8) {
-        Value yaw = reals(dense(decode_(std::vector<DM>{x}).at(0)));
+        std::vector<double> yaw = reals(dense(decode_(std::vector<DM>{x}).at(0)));
         const bool accepted = on_candidate_(yaw);
         if (f < best || (accepted && stop_)) {
             best = f;
@@ -204,13 +181,13 @@ std::vector<DM> Monitor::eval(const std::vector<DM>& arguments) const {
     return {DM(accepted && stop_ ? 1 : 0)};
 }
 
-PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const Rows& pattern, double seconds, bool stop,
-                         const std::function<bool(const Value&)>& on_candidate, const std::string& kind,
-                         const std::string& seed_name, const Rows& caps, std::int64_t attempt,
+PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<double>& yaw_value, const Rows& pattern,
+                         double seconds, bool stop, const std::function<bool(const std::vector<double>&)>& on_candidate,
+                         WorkerPhaseKind kind, WorkerSeed seed_name, const Rows& caps, std::int64_t attempt,
                          bool iteration_candidates) {
     const double started = monotonic();
     const std::int64_t n = problem.n;
-    const std::vector<double> yaw = doubles(yaw_value);
+    const std::vector<double> yaw = doubles_of(yaw_value);
     const Replay seeds = forward(problem, yaw, problem.threshold, &pattern, &caps);
     std::vector<SX> variables, rows;
     std::vector<double> initial, lower, upper;
@@ -262,7 +239,7 @@ PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const R
         for (int a = 0; a < 2; ++a) {
             if (const Contact* contact = problem.contact(t + 1, a)) {
                 const double plane = contact->plane - problem.position[a];
-                const SX direction(contact->direction.value);
+                const SX direction(contact->direction);
                 row(pn(a) - plane, 0, 0);
                 row(vn(a), 0, 0);
                 row(direction * (proposed(a) - plane), kSolverMargin, kInf);
@@ -276,65 +253,63 @@ PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const R
         v.push_back(vn);
     }
 
-    const Value numerical = reduce_walls(at(fields(problem.value), "walls"));
-    for (const auto& wall_value : items(at(fields(numerical), "walls"))) {
-        const Object& wall = fields(wall_value);
-        const std::string& mode = as_text(at(wall, "mode"));
-        const std::int64_t t1 = as_int(at(wall, "t1"));
-        const Value& t2_value = get_or_null(wall, "t2");
-        const bool relative = !is_null(t2_value);
-        const std::int64_t t2 = relative ? as_int(t2_value) : 0;
-        const double sign = relative && as_text(at(wall, "op")) == "PLUS" ? 1 : -1;
-        const double rhs = num(at(wall, "rhs")).value;
+    const ReducedWalls numerical = reduce_walls(problem.request.walls);
+    for (const ConstraintRow& wall : numerical.walls) {
+        const ConstraintMode mode = wall.mode;
+        const std::int64_t t1 = *wall.t1;
+        const bool relative = wall.t2.has_value();
+        const std::int64_t t2 = wall.t2.value_or(0);
+        const double sign = relative && wall.op == RowOperation::plus ? 1 : -1;
+        const double rhs = wall.rhs;
         SX value;
-        if (mode == "DXZ" || mode == "DZX") {
+        if (mode == ConstraintMode::dxz || mode == ConstraintMode::dzx) {
             SX dx = fabs(p[t1](0) - p[t2](0)), dz = fabs(p[t1](1) - p[t2](1));
-            value = mode == "DXZ" ? dx - dz : dz - dx;
-        } else if (mode == "F") {
+            value = mode == ConstraintMode::dxz ? dx - dz : dz - dx;
+        } else if (mode == ConstraintMode::facing) {
             value = facings[t1];
             if (relative) value = value + SX(sign) * facings[t2];
-        } else if (mode == "X" || mode == "Z") {
-            const int a = mode == "X" ? 0 : 1;
+        } else if (mode == ConstraintMode::x || mode == ConstraintMode::z) {
+            const int a = mode == ConstraintMode::x ? 0 : 1;
             value = p[t1](a) + problem.position[a];
             if (relative) value = value + SX(sign) * (p[t2](a) + problem.position[a]);
         } else {
-            fail("Unsupported constraint mode: " + mode);
+            fail("Unsupported constraint mode: " + as_text(codec::encode(mode)));
         }
         SX residual = value - rhs;
-        const std::string& cmp = as_text(at(wall, "cmp"));
-        if (mode == "F") {
+        const Comparison cmp = wall.cmp;
+        if (mode == ConstraintMode::facing) {
             double seed = yaw[t1] - rhs;
             if (relative) seed += sign * yaw[t2];
             residual = residual - SX(360 * std::floor((seed + 180) / 360));
-            row(residual, cmp == "GE" || cmp == "EQ" ? 0 : -180, cmp == "LE" || cmp == "EQ" ? 0 : 180);
+            row(residual, cmp == Comparison::greater_equal || cmp == Comparison::equal ? 0 : -180,
+                cmp == Comparison::less_equal || cmp == Comparison::equal ? 0 : 180);
         } else {
-            row(residual, cmp == "GE" || cmp == "EQ" ? 0 : -kInf, cmp == "LE" || cmp == "EQ" ? 0 : kInf);
+            row(residual, cmp == Comparison::greater_equal || cmp == Comparison::equal ? 0 : -kInf,
+                cmp == Comparison::less_equal || cmp == Comparison::equal ? 0 : kInf);
         }
     }
 
-    const Object& objective = fields(at(fields(problem.value), "objective"));
-    const std::int64_t tick = as_int(at(objective, "tick"));
+    const NumericalObjective& objective = problem.request.objective;
+    const std::int64_t tick = objective.tick;
     SX point = p[tick] + SX(DM(problem.position));
     SX cost;
-    const Value& custom = get_or_null(objective, "customYaw");
-    if (!is_null(custom)) {
-        const double angle = radians(num(custom).value);
+    if (objective.custom_yaw) {
+        const double angle = radians(*objective.custom_yaw);
         SX direction = SX(DM(std::vector<double>{-std::sin(angle), std::cos(angle)}));
-        if (as_text(at(objective, "type")) == "MOTION" && tick > 0) point = p[tick] - p[tick - 1];
-        if (as_text(at(objective, "type")) == "COAST") point = point + SX(num(at(objective, "coast")).value) * v[tick];
+        if (objective.type == NumericalObjectiveKind::motion && tick > 0) point = p[tick] - p[tick - 1];
         cost = dot(direction, point);
     } else {
-        cost = point(as_text(at(objective, "axis")) == "X" ? 0 : 1);
+        cost = point(objective.axis == Axis::x ? 0 : 1);
     }
-    cost = cost * SX(as_text(at(objective, "sense")) == "MAX" ? -1. : 1.);
-    if (problem.objective_mode == "constant_zero") cost = SX(0.);
+    cost = cost * SX(objective.sense == ObjectiveSense::maximize ? -1. : 1.);
+    if (problem.request.objective_mode == ObjectiveMode::constant_zero) cost = SX(0.);
     SX x = SX::vertcat(variables), g = SX::vertcat(rows);
     casadi::Function decode("decode", {x}, {SX::vertcat(facings)});
     casadi::Function constraints("original_constraints", {x}, {g});
     Monitor monitor(x.numel(), decode, constraints, lower, upper, stop, on_candidate, iteration_candidates);
     casadi::Dict options{{"print_time", false}, {"error_on_fail", false}, {"iteration_callback", monitor},
                          {"detect_simple_bounds", true}, {"ipopt.print_level", 0}, {"ipopt.sb", "yes"},
-                         {"ipopt.max_iter", problem.max_iterations},
+                         {"ipopt.max_iter", problem.request.max_iterations},
                          {"ipopt.tol", 1e-9}, {"ipopt.constr_viol_tol", 1e-9}, {"ipopt.acceptable_tol", 1e-8},
                          {"ipopt.acceptable_constr_viol_tol", 1e-9}, {"ipopt.bound_relax_factor", 0.0}};
     // A request without a wall limit stops on max_iter only.
@@ -353,40 +328,28 @@ PhaseOutcome fixed_phase(const Problem& problem, const Value& yaw_value, const R
         }
     for (const auto& r : caps)
         for (auto b : r) saturated += b != 0;
-    send(object({{"type", text("phase")},
-                 {"status", text(status)},
-                 {"iterations", integer_value(stats.at("iter_count").to_int())},
-                 {"seconds", real(monotonic() - started)},
-                 {"zeros", integer_value(zeros)},
-                 {"survivors", integer_value(survivors)},
-                 {"kind", text(kind)},
-                 {"seed", text(seed_name)},
-                 {"ladderSaturated", integer_value(saturated)},
-                 {"capAttempt", integer_value(attempt)},
-                 {"simpleBoundExtraction", boolean(true)},
-                 {"constraintRowsBeforeExtraction", integer_value(g.numel())},
-                 {"wallReduction", at(fields(numerical), "audit")},
-                 {"objectiveMode", text(problem.objective_mode)},
-                 {"stopOnFeasible", boolean(stop)}}));
+    WorkerPhase phase{"phase", status, stats.at("iter_count").to_int(), monotonic() - started, zeros, survivors,
+                      kind, seed_name, saturated, attempt, true, g.numel(), numerical.audit,
+                      problem.request.objective_mode, stop};
+    send(codec::encode(phase));
     return {monitor.best_yaw ? *monitor.best_yaw : yaw_value, status, monitor.best};
 }
 
 namespace {
 
-std::pair<Value, std::string> phase(const Problem& problem, const Value& yaw, const Value& pattern_value,
-                                    double seconds, bool stop, const std::function<bool(const Value&)>& on_candidate,
-                                    const std::string& kind, const std::string& seed_name) {
+std::pair<std::vector<double>, std::string> phase(
+    const CasadiInputs& problem, const std::vector<double>& yaw, const Rows& pattern, double seconds, bool stop,
+    const std::function<bool(const std::vector<double>&)>& on_candidate, WorkerPhaseKind kind, WorkerSeed seed_name) {
     const double end = monotonic() + seconds;
-    const Rows pattern = rows_of(pattern_value);
-    const Value* explicit_caps = get(fields(problem.value), "ladderPattern");
+    const std::optional<std::vector<Branches>>& explicit_caps = problem.request.ladder_pattern;
     const bool searching = problem.has_ladders && !explicit_caps;
-    const Rows caps = explicit_caps ? rows_of(*explicit_caps)
-                                    : forward(problem, doubles(yaw), problem.threshold, &pattern, nullptr).caps;
-    std::deque<std::pair<Value, Rows>> queue{{yaw, caps}};
+    const Rows caps = explicit_caps ? *explicit_caps
+                                    : forward(problem, doubles_of(yaw), problem.threshold, &pattern, nullptr).caps;
+    std::deque<std::pair<std::vector<double>, Rows>> queue{{yaw, caps}};
     std::set<Rows> seen;
-    Value best = yaw;
+    std::vector<double> best = yaw;
     double best_cost = kInf;
-    std::string best_status = "Not_Started";
+    std::optional<std::string> best_status;  // none until an attempt ran
     std::int64_t attempt = 0;
     const std::int64_t limit = searching ? 4 : 1;
     while (!queue.empty() && attempt < limit) {
@@ -403,11 +366,11 @@ std::pair<Value, std::string> phase(const Problem& problem, const Value& yaw, co
             best = result.yaw;
             best_cost = result.cost;
             best_status = result.status;
-        } else if (best_status == "Not_Started") {
+        } else if (!best_status) {
             best_status = result.status;
         }
-        if (explicit_caps || !problem.has_ladders || result.status == "User_Requested_Stop") break;
-        const Replay replay = forward(problem, doubles(result.yaw), problem.threshold, &pattern, &chosen_caps);
+        if (explicit_caps || !problem.has_ladders || ipopt_outcome(result.status) == IpoptOutcome::stopped) break;
+        const Replay replay = forward(problem, doubles_of(result.yaw), problem.threshold, &pattern, &chosen_caps);
         if (replay.caps != chosen_caps) queue.emplace_back(result.yaw, replay.caps);
         Rows adjacent = chosen_caps;
         bool changed = false;
@@ -424,7 +387,7 @@ std::pair<Value, std::string> phase(const Problem& problem, const Value& yaw, co
         if (changed) queue.emplace_back(result.yaw, adjacent);
         if (!std::isfinite(result.cost)) queue.emplace_back(seed_yaw, Rows(problem.n, {0, 0}));
     }
-    return {best, best_status};
+    return {best, best_status.value_or(std::string(kIpoptNotStarted))};
 }
 
 }  // namespace
@@ -432,8 +395,8 @@ std::pair<Value, std::string> phase(const Problem& problem, const Value& yaw, co
 int main_worker() {
     std::string line;
     std::getline(std::cin, line);
-    const Value request = loads(line);
-    if (!json_equal(at(fields(request), "version"), integer_value(1))) fail("Unsupported protocol version");
+    const Value message = loads(line);
+    if (!json_equal(at(fields(message), "version"), integer_value(1))) fail("Unsupported protocol version");
     {
         // casadi writes to std::cout, which carries the protocol.
         std::streambuf* protocol = std::cout.rdbuf(std::cerr.rdbuf());
@@ -441,16 +404,20 @@ int main_worker() {
                        casadi::Dict{{"print_time", false}, {"ipopt.print_level", 0}, {"ipopt.sb", "yes"}});
         std::cout.rdbuf(protocol);
     }
-    const Problem problem(request);
-    auto run_phase = [&](const Value&, const Value& yaw, const Value& pattern, double seconds, bool stop,
-                         const std::function<bool(const Value&)>& on_candidate, const std::string& kind,
-                         const std::string& seed) {
+    const Problem request = prepare_problem(message);
+    const CasadiInputs problem(request);
+    auto run_phase = [&](const Problem&, const std::vector<double>& yaw, const Rows& pattern, double seconds, bool stop,
+                         const std::function<bool(const std::vector<double>&)>& on_candidate, WorkerPhaseKind kind,
+                         WorkerSeed seed) {
         return phase(problem, yaw, pattern, seconds, stop, on_candidate, kind, seed);
     };
-    auto infer = [&](const Value& yaw) {
-        return value_of(forward(problem, doubles(yaw), problem.threshold, nullptr, nullptr).chosen);
+    auto infer = [&](const std::vector<double>& yaw) {
+        return forward(problem, doubles_of(yaw), problem.threshold, nullptr, nullptr).chosen;
     };
-    const std::string status = run(request, run_phase, infer, send, monotonic);
+    auto emit = [&](const std::vector<double>& yaw) {
+        send(object({{"type", text("candidate")}, {"yaw", codec::encode(yaw)}}));
+    };
+    const std::string status = run(request, run_phase, infer, emit, monotonic);
     send(object({{"type", text("done")}, {"status", text(status)}}));
     return 0;
 }
