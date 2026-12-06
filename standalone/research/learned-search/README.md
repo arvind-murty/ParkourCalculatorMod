@@ -237,10 +237,6 @@ differ from the one meant; the solve uses the route's own objective, not the sea
 
 ## Legacy
 
-Not in the pipeline; kept as they are, not modified or reused.
-- The hold model (pruning the exhaustive search): `features.py`, `train.py`, `train_test.py`
-  ([results/hold-model-baseline.md](results/hold-model-baseline.md)).
-
 Unverified but potentially useful: kept for profiling the search again; verify before relying on their output.
 - The time profile: `time_profile.py`, `sample_profile.py` ([results/time-profile.md](results/time-profile.md)).
 
