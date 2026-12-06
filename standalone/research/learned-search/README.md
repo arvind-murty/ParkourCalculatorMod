@@ -153,14 +153,15 @@ program's rows after the decision) and the per-tick coefficients of the gate's a
 anchor guide point is what the search aims its node objective at before any move is chosen, so the target carries
 nothing of the choice. Each jump also gets a second natural jump (`contact`) aimed at the first contact guide point
 (`pkc::frame::contact_guides` on a rebuilt route) after the jump's own landing: the first guide that starts a new
-stay (consecutive ticks on one surface) at or after the landing, so a jump never aims at the block it lands on, or
+stay (consecutive ticks on one face) at or after the landing, so a jump never aims at the face it lands on, or
 the anchor guide point when none follows. The guides are the route's own on the chain of each FINAL record (the
 route's final arrivals, back frame by frame to the first), so a jump that ends its arrival still aims where the route
 goes next, and the arrival's own elsewhere. On those chains `contact` also has `sweep` (`pkc::frame::sweep`, below),
 each turned heading checked as the search's repair checks a candidate (`check_geometry` on the record's witness up to
-the decision, then the turned jump): something it clips between the decision and its landing is in its way, with
-that solid's `cluster_corners` at the feet's height; a failure with nothing clipped (a landing off its block) or the
-landing move clipping a floor at the landing's height is only noted (`sceneReason`). `natural_jumps.py collect LABEL_DIR OUT_DIR` runs it over every unpacked
+the decision, then the turned jump): something it clips between the decision and its landing is in its way, named by
+the face the check clipped and its cover rectangle, with that rectangle's two ends as corners (`face_corners`); a
+failure with nothing clipped (a landing off its block) or the landing move clipping a side face whose rectangle tops
+out at the landing's height (`landing_floor_side`) is only noted (`sceneReason`). `natural_jumps.py collect LABEL_DIR OUT_DIR` runs it over every unpacked
 run with its finals (`natural_jumps.py finals LABEL_FILE` prints them, `labels.final_records`); `summarize`
 ranks each route's taken jumps among the offered jumps the screen passes, by each score, and counts the run-tick
 states where an offered jump already fits ([results/natural-jumps.md](results/natural-jumps.md)). `natural_jumps.py
@@ -174,7 +175,7 @@ the solved landings, and the taken jump's rank by its best option.
 chains belongs to the first) and gives every decision state a start of its own instead of the search's finished
 witness: the initial state at tick 0, the parent record's witness at a later frame's first state (the search's arrival
 solve, which keeps the search's own objective), and elsewhere a `solve_program` of the route's program up to that
-state for SECONDS with objective type COAST: the coast point (position + A * velocity) along the direction from the
+state for SECONDS with a coast objective: the coast point (position + A * velocity) along the direction from the
 centre of the face the program ends on (`AnchorScene::decision_point`) to the route's next contact guide point (the
 frame's anchor guide point when none follows), A the travel share of the start velocity up to that guide's tick at the
 route's frictions (`travel_radii` from speed 1, as `natural_jump` takes its coast point). Once a chain is solved,
@@ -197,19 +198,19 @@ target ([results/natural-jumps.md](results/natural-jumps.md)).
 `frame_facts tight REPORT OUT` writes one JSON line per feasible record: its numerical problem rebuilt from the
 witness as the independent replay does (`search/application.hpp` `witness_problem`), whether replaying the witness
 facings reproduces its positions exactly, its guide points (`pkc/frame/guide_points.hpp`) and its tight points.
-`guidePoints` maps every X or Z row before solving, by its name: the face of the solids an obstacle row names
-(`avoidance:<solids>`, `walk_off:<blocks>`, `earlier_floor:<block>`) with that face's two corners, the region edge of
-a contact event (floor, ceiling or wall) for `contact:region`, or the route block a route-level row indexes
-(`landing:1:X:lo`). `tightPoints` keeps the rows with slack at most 1e-3, and an obstacle's corners the player is at,
-past or reaching. Rows of the named movement cases stay unmapped. `tight_points.py collect` and `summarize` run it over the unpacked runs
-([results/tight-points.md](results/tight-points.md)).
+`guidePoints` maps every X or Z row before solving to one face, by its name: an obstacle row names the face it holds
+the player off (`avoidance:<face>`, `walk_off:<face>`, `earlier_floor:<face>`, `unplanned_stair:<face>`), with that
+face's corners on the row's side; `contact:region` is the region edge of a contact event (support, ceiling or wall)
+with the event's face; `initial:0:<axis>:lo|hi` bounds the start face. `tightPoints` keeps the rows with slack at most
+1e-3, and an obstacle's corners at the witness's feet height that the player is at, past or reaching. Rows of the named
+movement cases, unnamed route rows and a contact's own avoidance rows stay unmapped. `tight_points.py collect` and
+`summarize` run it over the unpacked runs ([results/tight-points.md](results/tight-points.md)).
 
 `pkc::frame::contact_guides` turns the route's contact events (the take-off floor, landings and steps, ceilings,
 walls) into distinct guide points in tick order: each region's point nearest the next one's, the last one's nearest
 a point past the sequence, so a landing's point is the edge of its region toward where the route goes next.
-`pkc::frame::cluster_corners` gives the corners a player at a given height can pass around a solid's cluster: the
-outer corners of its members' expanded boxes beside those feet (real box corners, so they equal the tight corners of
-a row on the same faces).
+`pkc::frame::face_corners` gives the corners a player passes a face around: a side face's two ends (over its cover
+rectangles at a given height), or a top or underside's edge on a row's line.
 
 `pkc::frame::natural_jump` (`pkc/frame/natural_jump.hpp`) is the natural jump: one heading held at full
 acceleration through a jump's ticks (the relaxed model's magnitudes and frictions), aimed from the coast point at the
@@ -229,7 +230,8 @@ picks none: weighing fit against aim is the model's.
 
 `frame_facts sequence CASE MOVES OUT SECONDS` builds one program from the case's initial state by the moves named in
 MOVES (`|`-separated, as `frame::describe` names them, such as `grind z+ 1t onto air`) and solves it once with
-`solve_program`, writing the status, the witness's guide points and the obstacle sides the solve tried. Several
+`solve_program`, writing the status, the witness's guide points and the obstacle sides its repair state keeps (a
+side solved infeasible and dropped is kept only by its branch key, so it is not listed). Several
 choices share a description and the first variant that passes the screen is built, so an entry or obstacle side can
 differ from the one meant; the solve uses the route's own objective, not the search's node objective.
 

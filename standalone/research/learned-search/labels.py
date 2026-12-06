@@ -50,18 +50,18 @@ def unpack_run(report, summary):
         frames.append({
             'id': frame['id'], 'index': frame['index'], 'parent': frame['parent'], 'goal': frame['goal'],
             'guide': frame['guide'],
-            'nodes': {key: {'parent': node['parent'], 'depth': node['depth'], 'status': node['status'],
-                            'program': node['program']} for key, node in cont['nodes'].items()},
+            'nodes': {key: {'parent': node.get('parent'), 'depth': node.get('depth'), 'status': node['status'],
+                            'program': node.get('program')} for key, node in (cont.get('nodes') or {}).items()},
             'records': [{'id': record['id'], 'status': record['status'], 'arrival': record['arrival'],
                          'value': record['value'], 'ticks': record['ticks'], 'node': record['program']['decisionNode'],
                          'parent': record['program']['decisionParent'], 'program': record['program'],
                          'witness': witness_track(record)}
                         for record in frame['records']],
-            'exclusions': [{'node': exclusion['node'], 'reason': exclusion['proof']['reason']}
+            'exclusions': [{'node': exclusion.get('node'), 'reason': exclusion['proof']['reason']}
                            for exclusion in cont['exclusions']],
-            'decisionParents': cont['decisionParents'], 'minimumRun': minimum_run})
+            'decisionParents': cont.get('decisionParents') or {}, 'minimumRun': minimum_run})
     return {'ticks': summary['ticks'], 'objective': summary['objective'],
-            'initial': report['result']['effectiveRequest']['initial'], 'frames': frames}
+            'initial': report['result']['task']['scene']['initial'], 'frames': frames}
 
 
 def witness_track(record):
