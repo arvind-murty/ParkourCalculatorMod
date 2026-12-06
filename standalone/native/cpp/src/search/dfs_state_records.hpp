@@ -4,7 +4,6 @@
 #include "pkc/search/dfs_state.hpp"
 #include "../codec.hpp"
 #include "../program_records.hpp"
-#include "../spatial/event_route_records.hpp"
 #include "anchors/adapter_records.hpp"
 #include "anchors/guide_records.hpp"
 #include "comparison_records.hpp"

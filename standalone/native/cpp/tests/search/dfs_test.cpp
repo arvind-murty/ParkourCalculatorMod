@@ -42,7 +42,6 @@
 #include "pkc/search/goals.hpp"
 #include "pkc/search/node.hpp"
 #include "pkc/search/repair.hpp"
-#include "pkc/spatial/event_routes.hpp"
 #include "pkc/work.hpp"
 #include "movement/settings_records.hpp"
 #include "search/application_internal.hpp"
@@ -275,7 +274,7 @@ Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, cons
 // A preparation the stubbed solves never read.
 std::shared_ptr<const Preparation> faked_preparation() { return std::make_shared<const Preparation>(); }
 
-// The session search_event_routes builds for one scene: the scene with its filtered movement types, the task, and the
+// The session search_anchor_routes builds for one scene: the scene with its filtered movement types, the task, and the
 // guide plan with its encounter groups.
 struct Session {
     Scene scene;
@@ -1415,7 +1414,7 @@ TEST(AnchorDFSTests, GlobalLatchAcceptsSetupAfterCertifierAndBacktracking) {
     EXPECT_EQ("hard_transfer_without_stepping", as_text(key(key(prepared[0], "transferStructure"), "assumption")));
 }
 
-// The context digest search_event_routes checks a resumed state against (application.cpp:883-917, with solve_case's
+// The context digest search_anchor_routes checks a resumed state against (its `context` digest in application.cpp, with solve_case's
 // filter), rebuilt with anchorPolicy.hardJumpPolicyVersion set to `hard_jump_version`.
 std::string event_context(const Value& fixture, std::int64_t hard_jump_version) {
     const Scene scene = prepare_scene(key(fixture, "request"));

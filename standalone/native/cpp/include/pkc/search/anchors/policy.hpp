@@ -19,7 +19,6 @@
 #include "pkc/search/goals.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/reachability/service.hpp"
-#include "pkc/spatial/event_routes.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 

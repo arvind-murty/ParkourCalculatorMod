@@ -17,7 +17,7 @@ whenever it has casadi; without it they fail rather than skip.
 | Area changed | Focused tests under `native/cpp/tests/` |
 | --- | --- |
 | Avoidance passages and encounters | `constraints/encounters_test.cpp` and `constraints/variants_test.cpp` |
-| Cells and route regions | `spatial/cells_test.cpp`, `spatial/regions_test.cpp` |
+| Planar covers | `spatial/regions_test.cpp` |
 | Schedule composition/full original state | `movement/ladder/transfers_test.cpp`, `movement/units_test.cpp`, `movement/unit_generation_test.cpp` and `movement/normal_test.cpp`, `scene/static_collision_test.cpp` |
 | Reachability/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` |
 | Inner/terminal repair continuation, the repair tree (`RepairTreeTests`) | `search/repair_test.cpp`; its reserve holders in `search/dfs_test.cpp` |
@@ -127,6 +127,6 @@ local navigation/inventory validation, not solver reruns.
 
 `search/anchors/policy_test.cpp`, `search/frontier_test.cpp`, `search/node_test.cpp`, `search/repair_test.cpp`, `search/application_test.cpp`, `search/dfs_test.cpp` and `search/feasibility_test.cpp` (C++) cover backward finite guides, axis/diagonal binary boundaries, local requested-impulse counts, explicit caps, exact-node versus ancestor outcomes, physical repair exhaustion, current-owner hops, departure exclusions, selected-descent feasibility, source-owned suspension/resume, global hard latches across incoming histories, source-hop chains after backtracking and resume, run restoration, logging parity and cold physical landing. The finite landing clock is bound before an unused suffix; owned future rows are removed through the existing truncation path.
 
-## Generic event discovery
+## Avoidance alternatives
 
-The focused suites are `spatial/event_routes_test.cpp` and `constraints/variants_test.cpp`. They cover raw incidence/contact provenance, immutable content-checked snapshots, airborne attachment, conservative role/window proofs, interrupted preparation/closure/witness work, cyclic revisits and latent branches, finite local anchors and checked shortcuts, dynamic next goals, atomic pending-child ownership, explicit schema/settings rejection, and absence of inherited raw-cell filters. Pair them with `search/dfs_test.cpp`, `integration/orchestrator_continuation_test.cpp` and `search/repair_test.cpp`.
+The focused suite is `constraints/variants_test.cpp`. It covers distinct option keys, interrupted analysis and every budget boundary resuming the same unfinished alternatives, more than 128 alternatives under only the global call budget, impossible prefixes rejected before the next obstacle is enumerated, proofs that stay or become invalid as bounds, context and probes change, interrupted phase-cover preparation, and explicit rejection of old or changed saved state. Pair it with `search/dfs_test.cpp`, `integration/orchestrator_continuation_test.cpp` and `search/repair_test.cpp`.

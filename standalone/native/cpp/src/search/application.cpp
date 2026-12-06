@@ -9,7 +9,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "../spatial/event_route_records.hpp"
+#include "../movement/settings_records.hpp"
 #include "../spatial/surface_records.hpp"
 #include "../work_records.hpp"
 #include "application_records.hpp"
@@ -792,7 +792,7 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
 }
 
 // The event route search over the request's sessions.
-EventSearchResult search_event_routes(Run& run, const SearchTask& input, const Settings& settings,
+EventSearchResult search_anchor_routes(Run& run, const SearchTask& input, const Settings& settings,
                           const std::optional<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now(), deadline = started + settings.seconds;
     const DiscoveryLimits& limits = settings.discovery;
@@ -1042,7 +1042,7 @@ CaseSearchResult find_checkpoint_route(Run& run, const SearchTask& task, const S
     if (run.cancelled()) return unfinished({Termination::cancelled, std::nullopt});
     const WorkOnlyMode mode(settings.work_only);
     try {
-        return search_event_routes(run, task, settings, checkpoint_identity);
+        return search_anchor_routes(run, task, settings, checkpoint_identity);
     } catch (const Timeout& error) {
         return unfinished({error.termination, error.message});
     }

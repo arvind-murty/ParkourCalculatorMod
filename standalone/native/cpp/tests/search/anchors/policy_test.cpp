@@ -30,7 +30,6 @@
 #include "pkc/movement/generation.hpp"
 #include "pkc/observability/turns.hpp"
 #include "pkc/search/dfs_state.hpp"
-#include "pkc/spatial/event_routes.hpp"
 #include "envelopes_internal.hpp"
 #include "search/anchors/policy_internal.hpp"
 #include "search/comparison_records.hpp"

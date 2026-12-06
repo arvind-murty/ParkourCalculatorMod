@@ -10,7 +10,7 @@ Start with [architecture](ARCHITECTURE.md) for call flow, [runbook](RUNBOOK.md) 
 
 | Term | Meaning |
 | --- | --- |
-| Cell / portal / corridor | Spatial decomposition region / opening / selected broad route through regions. No intrinsic tick cost or fixed dynamic state. |
+| Corridor | The adapter view a solve runs under, part of its identity: a stage's request and guide, or the whole search's (`EventCorridor`, `search/anchors/adapter.hpp`). No intrinsic tick cost or fixed dynamic state. |
 | Prefix inputs | Number and identities of already modeled **input ticks**, not estimated arrival at a common spatial goal. |
 | Program | Concrete discrete movement/input/contact history, scalar vertical trace, constraints and provenance; horizontal facings are still variables. |
 | Duration | A profile's `duration`: its number of input ticks, run ticks included. |

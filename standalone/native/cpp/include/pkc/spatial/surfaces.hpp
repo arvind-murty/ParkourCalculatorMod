@@ -11,6 +11,8 @@
 #include <utility>
 #include <vector>
 
+#include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/spatial/cells.hpp"
 #include "pkc/value.hpp"
 

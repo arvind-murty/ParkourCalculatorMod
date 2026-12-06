@@ -4,10 +4,15 @@
 #include "pkc/search/events.hpp"
 #include "../codec.hpp"
 #include "../program_records.hpp"
-#include "../spatial/region_records.hpp"
 #include "exclusion_records.hpp"
 
 namespace pkc::codec {
+
+template <>
+struct EnumNames<GoalKind> {
+    inline static constexpr std::array<std::pair<GoalKind, std::string_view>, 1> values{{
+        {GoalKind::landing, "landing"}}};
+};
 
 PKC_RECORD(FaceGoal);
 

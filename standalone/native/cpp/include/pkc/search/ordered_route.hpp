@@ -15,7 +15,6 @@
 #include "pkc/constraints/variants.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/static_collision.hpp"
-#include "pkc/spatial/event_routes.hpp"
 #include "pkc/spatial/passage.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/validation/vertical.hpp"
@@ -82,6 +81,11 @@ enum class AnchorFilterReason {
 enum class RepairCheckReason { candidate_filter, enumerated_obstacle_hit, repair_hit, vertical_schedule_mismatch };
 // Why the repair loop's audit rejected a point without conflicts.
 using PointRejection = std::variant<RepairCheckReason, AnchorFilterReason>;
+
+// Whether a verdict's optional guide is committed (it never is yet).
+enum class GuideCommitment { uncommitted };
+// What a verdict's event check rests on.
+enum class EventValidation { exact_node_prior_anchors_only };
 
 struct FilterVerdict {
     bool accepted = false;

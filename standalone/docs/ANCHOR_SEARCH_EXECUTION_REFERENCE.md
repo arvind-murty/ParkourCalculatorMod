@@ -90,7 +90,7 @@ and scene checks before anchor/terminal acceptance.
 
 ### Numerical backend and frame-end re-solves
 
-The anchor search (`search_event_routes`, `search/application.cpp`) runs with solve policy
+The anchor search (`search_anchor_routes`, `search/application.cpp`) runs with solve policy
 `NumericalBackend::relaxed_pipeline` (`relaxed` when the case sets `post_alarm: ipopt`); the ordered-route search keeps
 `ipopt`. The backend is in the solve policy, the repair context and the DFS context, so no state resumes across
 backends. A relaxed evaluation answers each candidate request through
@@ -283,7 +283,7 @@ compatible, and a checkpoint from another policy is refused ([checkpoint storage
 The anchor search is `search_goals` (`search/dfs_search.hpp`) over the typed state of `search/dfs_state.hpp`: frames,
 scoring, selection, refinement, recovery, windows, latches and frame-end re-solves, each frame's movement frontier
 (`search/frontier.hpp`) and its decision checks, and the anchor adapter's stage views, discovery, advance and candidate
-checks (`search/anchors/adapter.hpp`, on `spatial/event_routes.hpp`). The solve entry (`search/application.hpp`)
+checks (`search/anchors/adapter.hpp`). The solve entry (`search/application.hpp`)
 builds the roots, context, resume checks and gate, and keeps the result. Each publish hands the saver a frozen
 snapshot that names the paths of the repair it patches ([checkpoint storage](CHECKPOINT_STORAGE.md)). The frontier
 expands each decision one movement type at a time (`search/node.hpp`): generation, composition, owned-endpoint

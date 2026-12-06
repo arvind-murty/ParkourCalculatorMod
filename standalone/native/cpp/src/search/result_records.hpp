@@ -11,7 +11,6 @@
 #include "../numerics/records.hpp"
 #include "../program_records.hpp"
 #include "../scene/records.hpp"
-#include "../spatial/event_route_records.hpp"
 #include "../validation/candidate_records.hpp"
 #include "../work_records.hpp"
 
@@ -99,6 +98,18 @@ struct EnumNames<BranchValidation> {
         {BranchValidation::no_candidate, "no_candidate"},
         {BranchValidation::not_run, "not_run"},
         {BranchValidation::rejected, "rejected"}}};
+};
+
+template <>
+struct EnumNames<GuideCommitment> {
+    inline static constexpr std::array<std::pair<GuideCommitment, std::string_view>, 1> values{{
+        {GuideCommitment::uncommitted, "uncommitted"}}};
+};
+
+template <>
+struct EnumNames<EventValidation> {
+    inline static constexpr std::array<std::pair<EventValidation, std::string_view>, 1> values{{
+        {EventValidation::exact_node_prior_anchors_only, "exact_node_prior_anchors_only"}}};
 };
 
 PKC_RECORD(VerdictVisits);
