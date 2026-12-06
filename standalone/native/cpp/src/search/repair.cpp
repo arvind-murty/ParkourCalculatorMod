@@ -67,7 +67,7 @@ bool probe_row(const ConstraintRow& row) { return row.name && row.name->rfind("c
 
 RepairContext repair_context(const Route& route, const RouteProfile& profile, const RepairOptions& options) {
     RepairContext out;
-    out.route = {route.version,        route.initial,         route.blocks,           route.inputs,
+    out.route = {route.version,        route.initial,         route.faces,            route.inputs,
                  route.ladder_events,  route.shared_movement, route.physics_threshold, route.guide_point};
     for (const ConstraintRow& row : route.constraints)
         (probe_row(row) ? out.probe_constraints : out.constraints).push_back(row);

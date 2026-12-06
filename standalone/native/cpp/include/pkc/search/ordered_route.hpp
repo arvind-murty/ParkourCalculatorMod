@@ -37,7 +37,7 @@ using NumericalSolve =
 struct SolveHooks {
     std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
     // each support's derived footprint (route_footprints)
-    std::function<std::vector<Region>(const std::vector<RouteBlock>& blocks, double seconds)> derive_footprints;
+    std::function<std::vector<Region>(const std::vector<RouteFace>& faces, double seconds)> derive_footprints;
     // the compiler's scene check of the replayed positions, movement and ground on the scene's face table
     std::function<SceneCheck(const SceneGeometry& faces, const CollisionScene& geometry,
                              const SceneCheckRequest& request, double seconds)>
@@ -129,9 +129,9 @@ struct RouteBest {
     std::optional<FilterVerdict> corridor_check;
 };
 
-// A support check a solved candidate failed: the state, the block index and the check's kind.
+// A support check a solved candidate failed: the state, the route face's index and the check's kind.
 struct SupportFailure {
-    std::int64_t state = 0, block = 0;
+    std::int64_t state = 0, face = 0;
     SupportKind kind = SupportKind::landing;
 };
 

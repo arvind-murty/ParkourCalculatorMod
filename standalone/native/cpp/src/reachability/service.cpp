@@ -328,8 +328,8 @@ std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<cons
     route.guide_objective = objective;
     route.constraints.insert(route.constraints.end(), rows.begin(), rows.end());
     // derive_footprints with the table compiler: its footprints are route_footprints'.
-    const std::vector<Region> footprints = route_footprints(route.blocks);
-    for (std::size_t i = 0; i < route.blocks.size(); ++i) route.blocks[i].derived_footprint = footprints.at(i);
+    const std::vector<Region> footprints = route_footprints(route.faces);
+    for (std::size_t i = 0; i < route.faces.size(); ++i) route.faces[i].derived_footprint = footprints.at(i);
     Plan plan = schedule(route);
     plan.vertical = prepared->result.plan.vertical;
     return disk_screen(numerical_problem(route, plan, analysis.coefficients, nullptr), {}, nullptr, DiskLimits{});

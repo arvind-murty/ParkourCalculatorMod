@@ -57,7 +57,7 @@ using test::with_field;
 
 TEST(AcceptanceTests, NumericalRowToleranceCannotMakeANonoverlappingLandingValid) {
     const Value request = with_field(
-        route(), "blocks",
+        route(), "faces",
         array({json(R"({"bounds": [0, 1, 0, 1], "top": 1})"),
                object({{"bounds", array({real(.5 + kHalfWidth + 5e-8), integer_value(2), integer_value(0), integer_value(1)})},
                        {"top", integer_value(1)}})}));
@@ -104,7 +104,7 @@ using test::compile;
 // The route's footprints within `seconds`.
 Value footprints(const Value& route, double seconds) {
     const auto deadline = deadline_after(seconds);
-    const Value result = route_footprints(key(route, "blocks"), false);
+    const Value result = route_footprints(key(route, "faces"), false);
     check_budget(deadline);
     return result;
 }
@@ -116,8 +116,8 @@ Value movement_fixture(const std::string& name) { return test::fixture("movement
 
 double at_number(const Value& list, std::size_t i) { return num(items(list).at(i)); }
 
-bool supported(const Value& blocks, std::int64_t block, double x, double z) {
-    return supports(test::route_block(items(blocks).at(static_cast<std::size_t>(block))), x, z);
+bool supported(const Value& faces, std::int64_t face, double x, double z) {
+    return supports(test::route_face(items(faces).at(static_cast<std::size_t>(face))), x, z);
 }
 
 TEST(OrderedRouteIntegrationTests, SharedSceneBridgeDetectsSweptWallsAndReleasesBelowTheBottom) {
@@ -155,18 +155,18 @@ TEST(OrderedRouteIntegrationTests, JavaCompilesGroundJumpAndAirWithTheExistingMo
 TEST(OrderedRouteIntegrationTests, JavaReusesTheModFootprintDeriver) {
     Object r = fields(to_value(prepare_route(route())));
     const Value derived = footprints(object(r), 3);
-    Array blocks = items(at(r, "blocks"));
-    blocks.at(1) = json(R"({"centerBounds": [4, 4.5, 0, 1], "top": 1})");
-    put(r, "blocks", array(blocks));
+    Array faces = items(at(r, "faces"));
+    faces.at(1) = json(R"({"centerBounds": [4, 4.5, 0, 1], "top": 1})");
+    put(r, "faces", array(faces));
     const Value supplied = footprints(object(r), 3);
     const Value first = items(derived).at(0);
     const double lo = at_number(first, 0), hi = at_number(first, 1);
-    const Value route_blocks = at(r, "blocks");
+    const Value route_faces = at(r, "faces");
     const double inf = std::numeric_limits<double>::infinity();
-    EXPECT_TRUE(supported(route_blocks, 0, lo, .5));
-    EXPECT_FALSE(supported(route_blocks, 0, std::nextafter(lo, -inf), .5));
-    EXPECT_TRUE(supported(route_blocks, 0, hi, .5));
-    EXPECT_FALSE(supported(route_blocks, 0, std::nextafter(hi, inf), .5));
+    EXPECT_TRUE(supported(route_faces, 0, lo, .5));
+    EXPECT_FALSE(supported(route_faces, 0, std::nextafter(lo, -inf), .5));
+    EXPECT_TRUE(supported(route_faces, 0, hi, .5));
+    EXPECT_FALSE(supported(route_faces, 0, std::nextafter(hi, inf), .5));
     EXPECT_TRUE(json_eq(json("[4, 4.5, 0, 1]"), items(supplied).at(1)));
 }
 
@@ -284,7 +284,7 @@ TEST(OrderedRouteIntegrationTests, CeilingCanBePassedUnderAndASealedWallIsNeverA
 // ---- find_route publishes checked candidates
 
 TEST(OrderedRouteTests, PublishesEachCheckedIncumbent) {
-    const Value request = with_field(route(), "blocks",
+    const Value request = with_field(route(), "faces",
                                      json(R"([{"bounds": [0, 1, 0, 1], "top": 1}, {"bounds": [0, 1, 0, 1], "top": 1}])"));
     std::vector<Value> seen;
     SolveHooks hooks;

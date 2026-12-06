@@ -198,7 +198,7 @@ void describe(R& f, V& v, NodeFeasibility*) {
 template <class R, class V>
 void describe(R& f, V& v, SupportFailure*) {
     v.req("state", f.state);
-    v.req("block", f.block);
+    v.req("face", f.face);
     v.req("kind", f.kind);
 }
 
@@ -455,7 +455,7 @@ template <class R, class V>
 void describe(R& r, V& v, RepairRouteContext*) {
     v.req("version", r.version);
     v.req("initial", r.initial);
-    v.req("blocks", r.blocks);
+    v.req("faces", r.faces);
     v.req("inputs", r.inputs);
     v.req("ladderEvents", r.ladder_events);
     v.opt("sharedMovement", r.shared_movement);

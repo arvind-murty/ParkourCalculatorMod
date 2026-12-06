@@ -1095,9 +1095,9 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     // cover's player-space rectangles.
     bool support = true;
     const SceneGeometry& geometry = scene_geometry(scene);
-    for (const auto& [tick, block, kind] : scheduled.support_checks) {
+    for (const auto& [tick, entry, kind] : scheduled.support_checks) {
         const std::array<double, 2>& at_tick = replayed.positions.at(static_cast<std::size_t>(tick));
-        const std::string& id = route.blocks.at(static_cast<std::size_t>(block)).id;
+        const std::string& id = route.faces.at(static_cast<std::size_t>(entry)).id;
         const double x = at_tick[0], z = at_tick[1];
         bool on = false;
         for (const Rect& r : geometry.face(id.substr(0, id.rfind('@'))).cover)

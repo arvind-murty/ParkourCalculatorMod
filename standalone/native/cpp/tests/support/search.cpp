@@ -28,7 +28,7 @@ Value route() {
     return object({{"version", integer_value(2)},
                    {"initial", json(R"({"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0],
                                         "yaw": -90})")},  // at rest, as the trace starts
-                   {"blocks", json(R"([{"bounds": [0, 1, 0, 1], "top": 1}, {"bounds": [3, 4, 0, 1], "top": 1}])")},
+                   {"faces", json(R"([{"bounds": [0, 1, 0, 1], "top": 1}, {"bounds": [3, 4, 0, 1], "top": 1}])")},
                    {"profile", codec::encode(evidence_profile(codec::encode(jump.value())))}});
 }
 

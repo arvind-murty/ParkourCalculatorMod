@@ -40,22 +40,22 @@ void check_rectangle(const Value* bounds, const char* shape, const char* bound, 
 
 }  // namespace
 
-bool supports(const RouteBlock& block, double x, double z) {
-    if (const auto& b = block.center_bounds) return (*b)[0] < x && x < (*b)[1] && (*b)[2] < z && z < (*b)[3];
-    const Region& b = block.bounds.value();
+bool supports(const RouteFace& face, double x, double z) {
+    if (const auto& b = face.center_bounds) return (*b)[0] < x && x < (*b)[1] && (*b)[2] < z && z < (*b)[3];
+    const Region& b = face.bounds.value();
     return x + kHalfWidth > b[0] && x - kHalfWidth < b[1] && z + kHalfWidth > b[2] && z - kHalfWidth < b[3];
 }
 
-Region center_bounds(const RouteBlock& block) {
-    if (block.derived_footprint) return *block.derived_footprint;
-    if (block.center_bounds) return *block.center_bounds;
-    const Region& b = block.bounds.value();
+Region center_bounds(const RouteFace& face) {
+    if (face.derived_footprint) return *face.derived_footprint;
+    if (face.center_bounds) return *face.center_bounds;
+    const Region& b = face.bounds.value();
     return {b[0] - kHalfWidth, b[1] + kHalfWidth, b[2] - kHalfWidth, b[3] + kHalfWidth};
 }
 
 Route route_from_value(const Value& value) { return codec::from_value<Route>(value, "route"); }
 Value to_value(const Route& route) { return codec::encode(route); }
-Value to_value(const RouteBlock& block) { return codec::encode(block); }
+Value to_value(const RouteFace& face) { return codec::encode(face); }
 Value to_value(const Plan& plan) { return codec::encode(plan); }
 Value to_value(const VerticalSetup& setup) { return codec::encode(setup); }
 Plan plan_from_value(const Value& value) { return codec::from_value<Plan>(value, "plan"); }
@@ -107,11 +107,11 @@ std::vector<SceneContact> merge_contacts(const std::vector<SceneContact>& contac
 
 void validate_route_start(const Route& route) {
     const auto& position = route.initial.position;
-    const RouteBlock& start = route.blocks.at(0);
+    const RouteFace& start = route.faces.at(0);
     if (std::abs(position[1] - start.top) > 1e-7)
-        fail("The initial feet height must equal the start block top");
+        fail("The initial feet height must equal the start face's plane");
     if (!supports(start, position[0], position[2]))
-        fail("The initial player must overlap the start block");
+        fail("The initial player must overlap the start face");
 }
 
 Value prepare_support(const Value& block_value, std::size_t index) {
@@ -139,7 +139,7 @@ Value prepare_initial(const Value& initial_value, const Object& start) {
     }
     number(get_or_insert(initial, "yaw", real(0.0)), "initial yaw");
     const Array& position = items(at(initial, "position"));
-    const RouteBlock block = codec::from_value<RouteBlock>(object(start), "block");
+    const RouteFace block = codec::from_value<RouteFace>(object(start), "block");
     if (std::abs(num(position[1]) - block.top) > 1e-7) fail("The initial feet height must equal the start block top");
     if (!supports(block, num(position[0]), num(position[2]))) fail("The initial player must overlap the start block");
     return object(std::move(initial));
@@ -170,12 +170,12 @@ Route prepare_route(const Value& request) {
     const Value* threshold = get(route, "physicsThreshold");
     if (number(threshold ? *threshold : real(.005), "physicsThreshold") < 0)
         fail("physicsThreshold must be nonnegative");
-    const Value& blocks_value = get_or_null(route, "blocks");
-    if (!is_list(blocks_value) || items(blocks_value).size() != 2) fail("Supply a start block and a landing block");
-    Array blocks;
-    for (std::size_t i = 0; i < items(blocks_value).size(); ++i)
-        blocks.push_back(prepare_support(items(blocks_value)[i], i));
-    put(route, "blocks", array(blocks));
+    const Value& faces_value = get_or_null(route, "faces");
+    if (!is_list(faces_value) || items(faces_value).size() != 2) fail("Supply a start face and a goal face");
+    Array faces;
+    for (std::size_t i = 0; i < items(faces_value).size(); ++i)
+        faces.push_back(prepare_support(items(faces_value)[i], i));
+    put(route, "faces", array(faces));
     const Value& profile_value = get_or_null(route, "profile");
     if (!is_object(profile_value)) fail("Supply the route's movement profile");
     const Object& profile = fields(profile_value);
@@ -187,7 +187,7 @@ Route prepare_route(const Value& request) {
             fail(std::string("The profile's ") + key + " flags do not match its duration");
     }
     if (!is_text(get_or_null(profile, "landingPhase"), {"pre", "post"})) fail("Landing phases must be pre or post");
-    put(route, "initial", prepare_initial(get_or_null(route, "initial"), fields(blocks[0])));
+    put(route, "initial", prepare_initial(get_or_null(route, "initial"), fields(faces[0])));
     put(route, "inputs", prepare_inputs(get_or_insert(route, "inputs", object({}))));
     if (is_truthy(get_or_null(route, "obstacles"))) fail("Obstacle scenes require the integration replay adapter");
     for (const char* field : {"ladderTicks", "ladderPattern", "contacts", "vertical"})
@@ -235,7 +235,7 @@ Plan schedule(const Route& route) {
     plan.support_checks = {{0, 0, SupportKind::initial}};
     std::vector<ConstraintRow>& walls = plan.walls;
     {
-        const Region bounds = center_bounds(route.blocks.at(0));
+        const Region bounds = center_bounds(route.faces.at(0));
         for (int a = 0; a < 2; ++a) {
             const Axis axis = a == 0 ? Axis::x : Axis::z;
             const double lower = std::nextafter(bounds[2 * a], INFINITY) + kSolverMargin;
@@ -288,14 +288,14 @@ Plan schedule(const Route& route) {
 }
 
 std::vector<double> initial_guess(const Route& route, const Plan& plan, const Candidate* parent) {
-    const std::vector<RouteBlock>& blocks = route.blocks;
+    const std::vector<RouteFace>& faces = route.faces;
     double yaw = route.initial.yaw;
     const std::int64_t ticks = plan.ticks;
     std::vector<double> result(static_cast<std::size_t>(ticks), yaw);
     const std::vector<double>* prior = parent ? &parent->yaw : nullptr;
     if (prior) std::copy_n(prior->begin(), std::min(prior->size(), result.size()), result.begin());
     // Face from the start's centre toward the goal's on every tick the parent did not fix.
-    const Region target = center_bounds(blocks.at(1)), source = center_bounds(blocks.at(0));
+    const Region target = center_bounds(faces.at(1)), source = center_bounds(faces.at(0));
     const double dx = (target[0] + target[1] - source[0] - source[1]) / 2;
     const double dz = (target[2] + target[3] - source[2] - source[3]) / 2;
     if (dx != 0 || dz != 0) {

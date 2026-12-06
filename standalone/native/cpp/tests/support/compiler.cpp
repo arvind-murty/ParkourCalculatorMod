@@ -93,9 +93,9 @@ SolveHooks route_compiler() {
         check_budget(deadline);
         return result;
     };
-    h.derive_footprints = [](const std::vector<RouteBlock>& blocks, double seconds) {
+    h.derive_footprints = [](const std::vector<RouteFace>& faces, double seconds) {
         const auto deadline = deadline_after(seconds);
-        std::vector<Region> footprints = route_footprints(blocks);
+        std::vector<Region> footprints = route_footprints(faces);
         check_budget(deadline);
         return footprints;
     };

@@ -175,7 +175,7 @@ void describe(R& s, V& v, Scene*) {
 }
 
 
-PKC_RECORD(RouteBlock);
+PKC_RECORD(RouteFace);
 PKC_RECORD(ProfileDerivation);
 PKC_RECORD(RouteProfile);
 PKC_RECORD(CeilingEvent);
@@ -280,12 +280,12 @@ void describe(R& p, V& v, Plan*) {
 }
 
 template <class R, class V>
-void describe(R& b, V& v, RouteBlock*) {
-    v.req("id", b.id);
-    v.opt("bounds", b.bounds);
-    v.opt("centerBounds", b.center_bounds);
-    v.req("top", b.top);
-    v.opt("_derivedFootprint", b.derived_footprint);
+void describe(R& f, V& v, RouteFace*) {
+    v.req("id", f.id);
+    v.opt("bounds", f.bounds);
+    v.opt("centerBounds", f.center_bounds);
+    v.req("top", f.top);
+    v.opt("_derivedFootprint", f.derived_footprint);
 }
 
 template <class R, class V>
@@ -317,7 +317,7 @@ template <class R, class V>
 void describe(R& r, V& v, Route*) {
     v.req("version", r.version);
     v.req("initial", r.initial);
-    v.req("blocks", r.blocks);
+    v.req("faces", r.faces);
     v.req("inputs", r.inputs);
     v.req("objective", r.objective);
     v.req("profile", r.profile);

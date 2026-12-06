@@ -36,7 +36,7 @@ struct RepairScope {
 struct RepairRouteContext {
     std::int64_t version = 2;
     SceneInitial initial;
-    std::vector<RouteBlock> blocks;
+    std::vector<RouteFace> faces;
     InputPolicy inputs;
     std::vector<LadderEvent> ladder_events;
     std::optional<bool> shared_movement;
