@@ -93,12 +93,6 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
     return result;
 }
 
-std::int64_t settled_after(const RouteBest& witness, std::int64_t settled) {
-    if (witness.geometry_check && witness.geometry_check->deferred_from)
-        return std::min(settled, *witness.geometry_check->deferred_from);
-    return settled;
-}
-
 NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHooks& hooks, const NodeOptions& options) {
     const std::string identity = program.notes.decision_node.value().value();
     const std::int64_t depth = program.notes.decision_depth.value();
@@ -214,10 +208,9 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             // intermediate choice for this branch: the exact rows of every stretch settled (closed) at the node stay,
             // so later checks never re-decide them; the open stretch's rows go.
             RouteBest witness = chosen;
-            const std::int64_t open = settled_after(chosen, settled);
             std::vector<std::tuple<ConstraintMode, std::int64_t, Comparison, double>> unsettled;
             for (const ConstraintRow& row : witness.alternative_rows.value_or(std::vector<ConstraintRow>{}))
-                if (row.t1.value() >= open) unsettled.emplace_back(row.mode, *row.t1, row.cmp, row.rhs);
+                if (row.t1.value() >= settled) unsettled.emplace_back(row.mode, *row.t1, row.cmp, row.rhs);
             std::vector<ConstraintRow> walls;
             for (const ConstraintRow& wall : witness.plan.walls) {
                 const std::tuple<ConstraintMode, std::int64_t, Comparison, double> key{wall.mode, wall.t1.value(),
@@ -229,11 +222,11 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             if (kept.profile.region_choices) {
                 std::vector<RegionChoice> regions;
                 for (const RegionChoice& c : *kept.profile.region_choices)
-                    if (c.offset >= open) regions.push_back(c);
+                    if (c.offset >= settled) regions.push_back(c);
                 kept.profile.region_choices.reset();
                 if (!regions.empty()) kept.profile.region_choices = std::move(regions);
             }
-            kept.settled_through = open;
+            kept.settled_through = settled;
             kept.notes.decision_node = program.notes.decision_node;
             kept.notes.decision_parent = program.notes.decision_parent;
             kept.notes.decision_depth = program.notes.decision_depth;

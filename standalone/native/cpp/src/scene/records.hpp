@@ -234,7 +234,6 @@ void describe(R& c, V& v, SceneCheck*) {
     v.opt("direction", c.direction);
     v.opt("position", c.position);
     v.opt("deferred", c.deferred);
-    v.opt("deferredFrom", c.deferred_from);
 }
 
 template <class R, class V>

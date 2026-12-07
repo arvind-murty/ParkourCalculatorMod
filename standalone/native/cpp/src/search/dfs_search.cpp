@@ -843,7 +843,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         record->witness = *best;
         succeed(f, *program);
         Program child = commit_arrival(*program, *best, &source_program, false);
-        child.settled_through = settled_after(*best, child.profile.duration);
+        child.settled_through = child.profile.duration;
         child.notes.search_parent = identity;
         const Candidate& candidate = best->candidate;
         // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
@@ -948,7 +948,7 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     const RouteBest& best = variant.best;
     const std::int64_t at_tick = source_program.profile.duration;
     Program child = commit_arrival(source_program, best, &source_program, false);
-    child.settled_through = settled_after(best, at_tick);
+    child.settled_through = at_tick;
     const Candidate& candidate = best.candidate;
     const auto tick = static_cast<std::size_t>(at_tick);
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
@@ -1384,8 +1384,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     const auto keep = [](auto& field, const auto& relaxed_field) {
         if (relaxed_field) field = relaxed_field;
     };
-    // The confirmed witness is the route's, so its deferred clip (if any) decides the settled tick.
-    child.settled_through = settled_after(*best, child.profile.duration);
+    keep(child.settled_through, relaxed.settled_through);
     keep(child.notes.search_parent, relaxed.notes.search_parent);
     keep(child.notes.decision_node, relaxed.notes.decision_node);
     keep(child.notes.decision_parent, relaxed.notes.decision_parent);
