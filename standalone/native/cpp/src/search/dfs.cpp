@@ -199,34 +199,11 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             const double slack = row.cmp == Comparison::less_equal ? rhs - value : value - rhs;
             side_outcome = slack <= kSideSlack ? SideOutcome::tight : SideOutcome::slack;
         }
-        const std::int64_t duration = program.profile.duration;
-        const std::int64_t settled = std::max(settled_through(variant_profile(program.profile), duration),
-                                              program.settled_through.value_or(0));
         const Program source = program;
         auto branch_program = [&](const RouteBest& chosen) {
-            // Retain selected physical walls; never endpoint/velocity/yaw equalities. A decision check makes an
-            // intermediate choice for this branch: the exact rows of every stretch settled (closed) at the node stay,
-            // so later checks never re-decide them; the open stretch's rows go.
-            RouteBest witness = chosen;
-            std::vector<std::tuple<ConstraintMode, std::int64_t, Comparison, double>> unsettled;
-            for (const ConstraintRow& row : witness.alternative_rows.value_or(std::vector<ConstraintRow>{}))
-                if (row.t1.value() >= settled) unsettled.emplace_back(row.mode, *row.t1, row.cmp, row.rhs);
-            std::vector<ConstraintRow> walls;
-            for (const ConstraintRow& wall : witness.plan.walls) {
-                const std::tuple<ConstraintMode, std::int64_t, Comparison, double> key{wall.mode, wall.t1.value(),
-                                                                                      wall.cmp, wall.rhs};
-                if (std::find(unsettled.begin(), unsettled.end(), key) == unsettled.end()) walls.push_back(wall);
-            }
-            witness.plan.walls = std::move(walls);
-            Program kept = commit_arrival(source, witness, nullptr, true);
-            if (kept.profile.region_choices) {
-                std::vector<RegionChoice> regions;
-                for (const RegionChoice& c : *kept.profile.region_choices)
-                    if (c.offset >= settled) regions.push_back(c);
-                kept.profile.region_choices.reset();
-                if (!regions.empty()) kept.profile.region_choices = std::move(regions);
-            }
-            kept.settled_through = settled;
+            // Retain selected physical walls; never endpoint/velocity/yaw equalities. The node keeps every row its
+            // repair chose, as an arrival does: a clip past the jump the node ends in was deferred without a row.
+            Program kept = commit_arrival(source, chosen, nullptr, false);
             kept.notes.decision_node = program.notes.decision_node;
             kept.notes.decision_parent = program.notes.decision_parent;
             kept.notes.decision_depth = program.notes.decision_depth;
@@ -238,7 +215,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
             kept.notes.decision_point = std::vector<double>{point[0], point[1]};
             kept.notes.decision_velocity = std::vector<double>{velocity[0], velocity[1]};
-            kept.notes.decision_point_tick = duration;
+            kept.notes.decision_point_tick = source.profile.duration;
             kept.notes.decision_point_source = "validated_node";
             kept.notes.decision_turnaround =
                 classify(options.guide_plan, options.span, point[0], point[1]).is_turnaround;

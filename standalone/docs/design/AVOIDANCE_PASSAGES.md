@@ -24,8 +24,8 @@ See [measurements and validation](../../research/geometry-passages/README.md) an
 - One builder serves every solve; later domains are conditioned on actual earlier rows.
 - No local avoidance, repair, switch-count or retention caps; global budgets keep unfinished work lazy.
 - Each side family's switch timings are climbed on optimized solves; the best point is kept with up to 2 close
-  fallbacks (same ticks, objective within 0.3 blocks). A decision check keeps the best point for the stretches it
-  settled and holds the other choices until the branch below dies; reserves come back only after them.
+  fallbacks (same ticks, objective within 0.3 blocks). A decision check keeps the best point's rows and holds the
+  other choices until the branch below dies; reserves come back only after them.
 
 ## Movement, geometry and the passage domain
 
@@ -227,7 +227,7 @@ carries that choice on the program (`walkOffs` `{offset, face, options}`, [obsta
 relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). The node solve does not treat
 leaving the launch face as a generic floor check: `search/engine` drops the floor checks
 on the selection's face at its tick, and `ConstraintVariants` adds one `walk_off` item
-per selection between `settled` and `through`, with one option per carried side. One
+per selection before `through`, with one option per carried side. One
 side is a fixed row in effect; a diagonal tie's two sides branch.
 
 Floor checks (`constraints/contacts` `floor_checks`) are per top face: an
@@ -292,7 +292,7 @@ the root's inputs, building only that face's item, on top of the point's rows (w
 every rectangle, walk-off and contact check chosen on the path; `VariantInputs::fixed`; a finalization node rebuilds its inputs from the clipped plan,
 `for_plan`). Its variants keep those rows and add the face's; its families are keyed
 with the node and climb like the root's. A further hit below opens a node below it,
-so a hit on a settled stretch is repaired the same way and keeps that stretch's rows.
+so a hit on a stretch a parent already passed is repaired the same way.
 
 Once nothing is left to pull (queue empty, root exhausted, no node running, so every
 family is settled) a **decision point** chooses what to expand. The pool is every
@@ -387,42 +387,34 @@ branches can still replace; decision checks make intermediate choices.
 
 Inside a group, movement and avoidance are decided together: a feasible decision
 check climbs every side family's switch timings at the node objective, keeps the
-best point as the branch's intermediate choice for the stretches it settled, and
-holds the other choices.
+best point as the branch's intermediate choice, and holds the other choices.
 `ConstraintVariants` `branch_choice` defines what an accepted variant chooses:
 
-- a face item whose landing segment is closed (it ends before `through`, or
-  at a grounded `through`) chooses its side family `{kind: face, faces, begin, end,
-  sides}` (the same side keys the climb's `family` uses); a repair node's variant
+- a face item chooses its side family `{kind: face, faces, begin, end, sides}` (the same side keys the climb's `family` uses); a repair node's variant
   carries its path's choices before its own;
 - a `contact_region` item chooses its exact rows (`kind='region'`, `face`,
   `offset`); a contact check chooses its exact rows (`kind='contact'`, identified by
   `face` and `offset`), and so does a walk-off item (`kind='walk_off'`, `face`, `offset`).
 
 Each variant carries `branchChoices` (those choices, canonically sorted) and
-`branchKey`. The decision check (`search/dfs` node evaluation) computes the
-program's settled tick (`settled_through`, `constraints/encounters`: `through` when the prefix
-ends grounded, else the start of its last landing segment) and keeps the
-witness's exact rows (avoidance, contact-region, contact-check and contact-repair
-rows) before it as retained position constraints; rows at or after it, which
-belong to the open stretch, are dropped, and so are `regionChoices` before it.
-The program records `settledThrough`; `append_choice` passes it to children and
-`truncate_program` clamps it. Group-end arrivals already keep every repair row up to the
-arrival and record `settledThrough` = the arrival tick. Every later solve builds
-`ConstraintVariants(settled=settledThrough)`, which creates no contact-check or
-walk-off item before the settled tick, and a hit face's item exists only once a
-solve hits it, so a settled choice is never re-decided. Scene validation of every solve still covers
-those stretches: a re-solve can drift into a face no settled row covers, and that
-face then gets a repair node on its settled stretch like any other hit
-(`obstacle_key`).
+`branchKey`. The decision check (`search/dfs` node evaluation) keeps every row
+the witness's repair chose (avoidance, contact-region, contact-check and
+contact-repair rows) as retained position constraints, as a group-end arrival does
+(`commit_arrival`), and drops the `regionChoices` up to the node, whose rows are now
+kept. A node ending mid-air keeps the rows of the jump it ends in too: a clip on that
+jump on a face past its ending rectangle was deferred without a row
+([deferred clips](#deferred-clips)), and one in front of the target
+landing was repaired toward it. `append_choice` copies the rows into every child. A
+later solve's scene validation still covers the earlier stretches: a re-solve can drift
+into a face no kept row covers, and that face gets a repair node on its stretch like any
+other hit (`obstacle_key`).
 The other choices are held, not queued (`search/repair` `node_alternatives`):
-accepted variants are grouped by `branchKey` (open stretches are re-decided
-later, so families that differ only there are one choice), and each group keeps
+accepted variants are grouped by `branchKey`, and each group keeps
 its best point plus up to `kFallbackLimit` (2) others with the same ticks and an
 objective within `kFallbackGap` (0.3) of it, all ordered favoured first, then by
 `candidate_rank`, without the winner. The solve's reserved hit points wait after
 them as one more held program ([repair reserves](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#repair-reserves)). Each becomes a solved program built like the winner (its own
-settled rows) with its own `decisionNode` and the winner's `decisionParent`; one
+rows) with its own `decisionNode` and the winner's `decisionParent`; one
 that equals an earlier program is dropped. The frontier keeps them per node in its
 continuation (`alternatives`, with `decisionParents`) and queues the next one only
 when the branch died: no live program (queued, in flight, expanding, or waiting

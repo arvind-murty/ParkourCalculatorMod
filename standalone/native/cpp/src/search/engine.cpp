@@ -124,7 +124,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     inputs.objective = route.guide_objective.value_or(route.objective);
     inputs.guide_point = route.guide_point;
     inputs.next_anchors = route.next_anchors;
-    inputs.settled = program.settled_through.value_or(0);
     inputs.check = hooks.check_generation;
     // The repair tree's root: no hit face; each face a solve hits gets a repair node of its own.
     std::unique_ptr<ConstraintVariants::State> saved_generation;

@@ -109,7 +109,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                          {"checks", codec::encode(inputs_.checks)},
                          {"faces", text(inputs_.geometry->table_id())},
                          {"envelope", text(interaction_context_key(inputs_.envelopes))},
-                         {"settled", integer_value(inputs_.settled)},
                          {"walkOffs", codec::encode(inputs_.walk_offs)},
                          {"guidePoint", codec::encode(inputs_.guide_point)},
                          {"nextAnchors", codec::encode(inputs_.next_anchors)},
@@ -145,7 +144,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
         }
     // One option is a fixed row in effect; two (a diagonal tie) branch, without family climbs or conflict joins.
     for (WalkOff w : inputs_.walk_offs) {
-        if (repair_node || !(inputs_.settled <= w.offset && w.offset < through_)) continue;
+        if (repair_node || w.offset >= through_) continue;
         VariantItem item;
         item.rows.emplace();
         for (ConstraintRow& row : w.options) item.rows->push_back({std::move(row)});
@@ -155,8 +154,8 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
         items_out.push_back(std::move(item));
     }
     // Temporal order is a traversal preference: all items share the original model.
-    // Each hit face is one item over its stretch (a settled stretch keeps its rows, but a re-solve can still hit a
-    // face they never covered).
+    // Each hit face is one item over its stretch (a parent's rows carry over, but a re-solve can still hit a face they
+    // never covered).
     for (const auto& [begin, end] : landing_segments(profile, through_))
         for (const Obstacle& o : obstacles_)
             if (o.begin == begin) {
@@ -171,7 +170,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
             }
     for (const ContactCheck& check : inputs_.checks) {
         const std::int64_t offset = check.offset;
-        if (repair_node || !(inputs_.settled <= offset && offset <= through_)) continue;
+        if (repair_node || offset > through_) continue;
         VariantItem item;
         item.contact_check = check;
         item.identity = CheckIdentity{check.face, offset};
@@ -369,13 +368,10 @@ void ConstraintVariants::choose_item(VariantNode& node) {
 
 std::optional<BranchChoice> ConstraintVariants::branch_choice(const VariantItem& item, const VariantOption& option,
                                                               const VariantChoice& choice) const {
-    // The intermediate choice a decision check makes for this item: a closed stretch's way around its hit face, or a
-    // contact region's or contact check's exact rows. Open stretches stay undecided.
+    // The intermediate choice a decision check makes for this item: a stretch's way around its hit face, or a contact
+    // region's or contact check's exact rows.
     BranchChoice b;
     if (item.faces) {
-        const std::vector<bool>& ground = profile().grounded;
-        const bool landed = through_ < static_cast<std::int64_t>(ground.size()) && ground[through_];
-        if (*item.end >= through_ && !landed) return std::nullopt;
         b.kind = BranchKind::face;
         b.faces = *item.faces;
         b.begin = *item.begin;

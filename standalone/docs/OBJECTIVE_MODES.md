@@ -8,7 +8,7 @@ numerical preparation.
 
 | Purpose | `objectiveMode` | `stopOnFeasible` | Result / worker behavior |
 | --- | --- | --- | --- |
-| Selected internal completed decision | `configured` | `false` | Exact-node guided optimization of the program's decision objective from the original state, preserving earlier free facings; pending end-anchor predicate is absent. Climbs every side family; the best is the branch's [intermediate choice](design/AVOIDANCE_PASSAGES.md#side-families-in-search-branches) (exact rows of the stretches settled at the node), the other choices are held alternatives. |
+| Selected internal completed decision | `configured` | `false` | Exact-node guided optimization of the program's decision objective from the original state, preserving earlier free facings; pending end-anchor predicate is absent. Climbs every side family; the best is the branch's [intermediate choice](design/AVOIDANCE_PASSAGES.md#side-families-in-search-branches) (every row its repair chose), the other choices are held alternatives. |
 | Required-anchor arrival | `configured` | `false` | Optimize the onward E→N direction over the alternatives the switch-tick climb visits, rank them, keep the best plus up to two close fallbacks, with physical validation. |
 | Final physical landing | `configured` | `false` | Optimize the task objective for candidate T. Outer ranking minimizes actual T, then optimizes the objective at equal T. |
 | Optional constant-zero control | `constant_zero` | `true` | `min 0` under the same fixed movement/contact constraints. Not used by the anchor search. |

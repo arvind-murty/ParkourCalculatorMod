@@ -56,7 +56,6 @@ struct Args {
     VariantProfile profile;
     double magnitude = 1., friction = .9;
     Value state = kNull;
-    std::int64_t settled = 0;
     Obstacles obstacles{{0, "b0 X-"}};  // the hit faces: by default the X- face the player starts in front of
     std::optional<std::array<double, 3>> guide_point;
     std::optional<std::vector<std::string>> next_anchors;
@@ -104,7 +103,6 @@ Source source(const Args& a) {
     inputs.envelopes = a.envelopes ? *a.envelopes : envelopes(object(model_fields), reals(y));
     inputs.through = a.n;
     inputs.walk_offs = a.walk_offs;
-    inputs.settled = a.settled;
     inputs.check = a.check;
     inputs.refine = true;  // as production's repair generator
     inputs.guide_point = a.guide_point;
@@ -212,10 +210,9 @@ int assert_paths_covered(const std::vector<Value>& variants, const std::vector<B
 TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
     const Value east = json(R"({"t1": 1, "mode": "X", "cmp": "GE", "rhs": -0.5, "name": "walk_off:start"})");
     const Value north = object(with(with(fields(east), "mode", text("Z")), "rhs", real(.5)));
-    auto variants = [&](const Array& options, std::int64_t settled = 0) {
+    auto variants = [&](const Array& options) {
         Args a;
         a.obstacles = Obstacles{};
-        a.settled = settled;
         a.walk_offs = {codec::from_value<WalkOff>(
             object({{"offset", integer_value(1)}, {"face", text("start")}, {"options", array(options)}}), "walkOff")};
         Source s = source(a);
@@ -230,7 +227,6 @@ TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
     const Value walk = json(R"(["walk_off"])");
     EXPECT_TRUE(json_eq(array({array({array({east}), walk}), array({array({north}), walk})}), variants({east, north})));
     EXPECT_TRUE(json_eq(array({array({array({east}), walk})}), variants({east})));
-    EXPECT_TRUE(json_eq(json("[[[], []]]"), variants({east, north}, 2)));
 }
 
 // A landing contact event on `support`'s top with its expanded face region.
@@ -1301,25 +1297,19 @@ TEST(EncounterTests, AHitTopFaceGoesPastOneSide) {
     }
 }
 
-TEST(EncounterTests, AHitOnASettledStretchGetsItsItem) {
-    const VariantProfile airborne{{false, false, true, false, false}, {}, {}, {}};
-    EXPECT_EQ(2, settled_through(airborne, 4));
-    EXPECT_EQ(4, settled_through(VariantProfile{{false, false, false, false, true}, {}, {}, {}}, 4));
-    using Stretches = std::set<std::pair<std::int64_t, std::int64_t>>;
-    auto stretches_of = [](const ConstraintVariants& owner) {
-        Stretches out;
-        for (const Value& i : owner_items(owner))
-            if (has(i, "faces"))
-                out.emplace(std::get<std::int64_t>(key(i, "begin").data), std::get<std::int64_t>(key(i, "end").data));
-        return out;
-    };
-    // A face a re-solve hit on a settled stretch gets its item there.
+TEST(EncounterTests, AnOpenStretchsFaceItemRecordsItsBranchChoice) {
+    // The stretch [2, 4) is still in the air at the horizon: its rows carry into the children, so its choice is recorded.
     Args hit;
     hit.n = 4;
-    hit.profile = airborne;
-    hit.settled = 2;
-    hit.obstacles = Obstacles{{0, "b0 X-"}};
-    EXPECT_EQ((Stretches{{0, 2}}), stretches_of(*source(hit).owner));
+    hit.profile = VariantProfile{{false, false, true, false, false}, {}, {}, {}};
+    hit.obstacles = Obstacles{{2, "b0 X-"}};
+    const std::vector<Value> variants = drain(*source(hit).owner);
+    ASSERT_FALSE(variants.empty());
+    for (const Value& v : variants) {
+        Array kinds;
+        for (const Value& c : items(key(v, "branchChoices"))) kinds.push_back(key(c, "kind"));
+        EXPECT_TRUE(json_eq(json(R"(["face"])"), array(kinds)));
+    }
 }
 
 TEST(EncounterTests, ConflictDrivenGeneratorEnumeratesOnlyHitObstacles) {
@@ -1366,12 +1356,11 @@ TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
     std::set<std::int64_t> inputs;
     for (const Value& p : items(key(item, "phases"))) inputs.insert(std::get<std::int64_t>(key(p, "at").data) / 3);
     EXPECT_TRUE(inputs.count(1));
-    Args settled;  // source(4, profile=airborne, obstacles=[], settled=2): the default magnitude and friction
-    settled.n = 4;
-    settled.profile = airborne;
-    settled.obstacles = Obstacles{};
-    settled.settled = 2;
-    EXPECT_EQ((Obstacle{0, wall}), source(settled).owner->obstacle_key(wall, 0, {}));
+    Args root;  // source(4, profile=airborne, obstacles=[]): the default magnitude and friction
+    root.n = 4;
+    root.profile = airborne;
+    root.obstacles = Obstacles{};
+    EXPECT_EQ((Obstacle{0, wall}), source(root).owner->obstacle_key(wall, 0, {}));
 }
 
 TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {

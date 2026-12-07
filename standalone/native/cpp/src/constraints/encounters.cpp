@@ -370,13 +370,6 @@ VariantProfile variant_profile(const Profile& profile) {
     return {profile.grounded, profile.contact_events, profile.case_events, profile.region_choices};
 }
 
-std::int64_t settled_through(const VariantProfile& profile, std::int64_t through) {
-    // `through` when the prefix ends grounded, else the start of its last (airborne) segment.
-    if (through < static_cast<std::int64_t>(profile.grounded.size()) && profile.grounded[through]) return through;
-    const auto segments = landing_segments(profile, through);
-    return segments.empty() ? 0 : segments.back().first;
-}
-
 std::optional<ProgramEnding> program_ending(const VariantProfile& profile, const SceneGeometry& geometry,
                                             const std::vector<std::array<double, 2>>& positions, std::int64_t through) {
     // The final contact: the latest standing (a corner jump cancel or grind stands on no face of its own, so the
@@ -514,7 +507,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             for (const auto& [b, e] : landing_segments(profile, owner.through()))
                 if (b == end) hi = e - 1;
         } else if (side == LandingSide::ambiguous) {
-            lo = owner.inputs().settled;
+            lo = 0;
             hi = owner.through() - 1;
         }
     }

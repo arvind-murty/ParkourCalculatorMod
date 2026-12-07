@@ -425,7 +425,7 @@ struct Program {
     // Keys append_choice carries into a child.
     std::optional<double> threshold;
     std::optional<std::vector<double>> guide_seed_yaw;
-    std::optional<std::int64_t> committed_through, settled_through;
+    std::optional<std::int64_t> committed_through;
     std::optional<std::vector<WalkOff>> walk_offs;
     std::shared_ptr<const RepairState> repair_state;  // the last solve's repair loop state; may be null
     // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).

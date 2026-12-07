@@ -121,7 +121,6 @@ struct VariantInputs {
     std::vector<ConstraintRow> fixed;  // the rows chosen on a repair node's path: every variant builds on them
     // The bounds of the sides the corners on a repair node's path turn onto: going past a face on one is never reserved.
     SideKey turned;
-    std::int64_t settled = 0;
     // Throws to interrupt (cancel event, budget, deadline).
     std::function<void()> check;
     // Tests only, unset in production: sees each prepared item next() passes to option(), before the call.
@@ -191,9 +190,6 @@ private:
 // The landing stretches [begin, end) up to `through`: cut where the profile lands or steps.
 std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile,
                                                                      std::int64_t through);
-
-// `through` when the prefix ends grounded, else the start of its last (airborne) stretch.
-std::int64_t settled_through(const VariantProfile& profile, std::int64_t through);
 
 // Where a program's last movement ends: the state of its final contact (the latest state standing on a face: a
 // landing or step contact's, or a stepping case's), the first input of the stretch whose movement reaches that state

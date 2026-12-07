@@ -1463,9 +1463,10 @@ TEST(AnchorDFSTests, IncompatibleOldLatchPolicyIsRejectedOnResume) {
 }
 
 // The probe's program goes to evaluate_node directly (H-N) instead of through the faked DFS.
-TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
-    const Value settled = json(R"({"t1": 3, "mode": "X", "cmp": "GE", "rhs": 0.25, "name": "avoidance"})");
-    const Value unsettled = json(R"({"t1": 6, "mode": "Z", "cmp": "GE", "rhs": 0.1, "name": "avoidance"})");
+TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
+    // t6 is on the jump the node ends in: kept as well.
+    const Value early = json(R"({"t1": 3, "mode": "X", "cmp": "GE", "rhs": 0.25, "name": "avoidance"})");
+    const Value late = json(R"({"t1": 6, "mode": "Z", "cmp": "GE", "rhs": 0.1, "name": "avoidance"})");
     const Value kept = json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75, "name": "route"})");
     // A region row compiled from the program itself, never kept.
     const Value derived = json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9, "name": "contact:region"})");
@@ -1475,8 +1476,8 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
         return object({{"walls", array({json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25, "name": "avoidance"})"),
                                         json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1, "name": "avoidance"})"), kept,
                                         derived})},
-                       {"constraints", array({settled, unsettled, json(R"({"t1": 2, "mode": "Z", "cmp": "LE", "rhs": 0.75})")})},
-                       {"alternativeRows", array({settled, unsettled})},
+                       {"constraints", array({early, late, json(R"({"t1": 2, "mode": "Z", "cmp": "LE", "rhs": 0.75})")})},
+                       {"alternativeRows", array({early, late})},
                        {"alternativeBranchChoices", array({choice})},
                        {"alternativeBranchKey", text("choice:a")}});
     };
@@ -1499,12 +1500,10 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
     const Value walls = rows_of(key(result, "program"));
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75})")));
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25})")));
-    EXPECT_FALSE(contains_value(walls, json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1})")));
+    EXPECT_TRUE(contains_value(walls, json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1})")));
     EXPECT_FALSE(contains_value(walls, json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9})")));
-    EXPECT_TRUE(json_eq(integer_value(5), key(key(result, "program"), "settledThrough")));
-    Array offsets;
-    for (const Value& c : items(key(key(key(result, "program"), "profile"), "regionChoices"))) offsets.push_back(key(c, "offset"));
-    EXPECT_TRUE(json_eq(json("[7]"), array(offsets)));
+    // Both region choices are up to the node: their rows are kept, so neither is offered again.
+    EXPECT_EQ(nullptr, get(fields(key(key(result, "program"), "profile")), "regionChoices"));
     EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
 }
 
@@ -1596,7 +1595,6 @@ TEST(AnchorDFSTests, InterruptedNodeClimbIsSuspendedNotDecided) {
     const Value result = check(object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10"))));
     EXPECT_EQ("suspended", as_text(key(result, "status")));
     EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
-    EXPECT_EQ(nullptr, get(fields(key(result, "program")), "settledThrough"));
     EXPECT_TRUE(json_eq(json(R"([{"score": 0.0, "rows": [], "warmYaw": null}])"),
                       key(key(key(result, "program"), "repairState"), "pending")));
 }
@@ -1661,8 +1659,8 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
 }
 
 
-// The best program's real duration n* replaces 20 (row tick n* - 2, settled through n*).
-TEST(AnchorDFSTests, GroupEndArrivalKeepsAvoidanceRowsAndSettlesThroughArrival) {
+// The best program's real duration n* replaces 20 (row tick n* - 2).
+TEST(AnchorDFSTests, GroupEndArrivalKeepsAvoidanceRows) {
     Tree t;
     t.leg_best = [](std::int64_t n) {
         return object({{"walls", array({object({{"mode", text("X")}, {"t1", integer_value(n - 2)}, {"cmp", text("GE")},
@@ -1678,7 +1676,6 @@ TEST(AnchorDFSTests, GroupEndArrivalKeepsAvoidanceRowsAndSettlesThroughArrival) 
     EXPECT_TRUE(contains_value(key(key(program, "profile"), "positionConstraints"),
                                object({{"mode", text("X")}, {"t1", integer_value(n - 2)}, {"cmp", text("GE")},
                                        {"rhs", real(.25)}, {"name", text("avoidance")}})));
-    EXPECT_TRUE(json_eq(integer_value(n), key(program, "settledThrough")));
 }
 
 TEST(AnchorDFSTests, FailedFinishRestoresDeferredRunsOnActualParentWithoutRedeferring) {

@@ -581,7 +581,6 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     result.guide_seed_yaw = program.guide_seed_yaw;
     if (program.repair_state && !skip_repair_state(*program.repair_state)) result.repair_state = program.repair_state;
     result.committed_through = program.committed_through;
-    result.settled_through = program.settled_through;
     result.walk_offs = program.walk_offs;
     result.prefix_chain = prefix_chain(program);
     result.ladder_events = std::move(ladder_events);
@@ -669,7 +668,6 @@ std::string program_search_key(const Program& program) {
     return digest(array({text(program_physics_key(program)),
                          encode(program.profile.constraint_owners.value_or(std::vector<std::int64_t>{})),
                          integer_value(program.committed_through.value_or(0)), integer_value(program.interactions),
-                         integer_value(program.settled_through.value_or(0)),
                          program.repair_state ? to_value(*program.repair_state) : kNull}));
 }
 
@@ -774,7 +772,6 @@ Program truncate_program(const Program& program, std::int64_t ticks) {
     trace.resume = TraceResume{profile.grounded.back(), false, bool(trace.hit.back()), profile.position.back(),
                                profile.velocity.back()};
     if (result.guide_seed_yaw) result.guide_seed_yaw->resize(std::min<std::size_t>(result.guide_seed_yaw->size(), ticks));
-    if (result.settled_through) result.settled_through = std::min(*result.settled_through, ticks);
     if (result.walk_offs) keep(*result.walk_offs, [&](const WalkOff& w) { return w.offset < ticks; });
     return result;
 }

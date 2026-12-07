@@ -68,8 +68,8 @@ The frontier's events carry the program's `node`:
 | `side_settled` | A held side variant was queued or held behind slack forwards (`outcome`). |
 | `runs_reserved` | A minimum-run reserve of `decision` was held (a copy of the solved decision, so a new id). |
 
-The node-solve and expansion events use the id the program had when taken, before the node solve added
-`settledThrough`. The DFS mirrors every transition that names a candidate (`dispatch`, `scored`,
+The node-solve and expansion events use the id the program had when taken, before the node solve kept
+its repair's rows. The DFS mirrors every transition that names a candidate (`dispatch`, `scored`,
 `candidate_exclusion`, `restore_run`, `restore_alternative`, `frame_end_rejected`, `frame_end_confirmed`, `choose`,
 `incumbent`) with the transition's fields, plus `frame_root` for each frame's initial programs, `arrival_seen` for an
 emitted duplicate, `preparation_deferral` at refinement, `reserve_retired` and `descendant_failed`. A scored arrival's
