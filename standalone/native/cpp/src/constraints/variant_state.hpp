@@ -104,6 +104,7 @@ struct VariantOption {
     std::optional<std::vector<std::int64_t>> switches;
     std::optional<bool> forward;
     std::optional<Half> half;
+    std::optional<SideKey> turned;  // a corner's: the side it turns onto
 };
 
 // One built encounter option, not yet proved or deduplicated (encounter_option's pending entries).
@@ -134,6 +135,7 @@ struct VariantChoice {
     std::optional<bool> forward, reserve;
     std::optional<std::string> key;
     std::optional<BranchChoice> branch;
+    std::optional<SideKey> turned;  // a corner's: the side it turns onto
 };
 
 struct VariantNode {
@@ -329,6 +331,7 @@ void describe(R& c, V& v, VariantChoice*) {
     v.opt("reserve", c.reserve);
     v.opt("key", c.key);
     v.opt("branch", c.branch);
+    v.opt("turned", c.turned);
 }
 
 template <class R, class V>
@@ -373,6 +376,7 @@ void describe(R& o, V& v, VariantOption*) {
     v.opt("switches", o.switches);
     v.opt("forward", o.forward);
     v.opt("half", o.half);
+    v.opt("turned", o.turned);
 }
 
 template <class R, class V>

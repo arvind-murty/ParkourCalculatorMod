@@ -19,8 +19,8 @@ See [measurements and validation](../../research/geometry-passages/README.md) an
   on top of the branch's rows.
 - Each encounter's options are staying back (the face's own side on every move where the face is at the player's
   height) or going past it at one corner (one position in front of the face and past one of its ends; nothing before
-  or after) or over or under it; the anchor guide point decides which half is favoured, and the other half's points
-  are reserved.
+  or after) or over or under it; the landing blocks around the hit decide which half is favoured, and the other
+  half's points are reserved.
 - One builder serves every solve; later domains are conditioned on actual earlier rows.
 - No local avoidance, repair, switch-count or retention caps; global budgets keep unfinished work lazy.
 - Each side family's switch timings are climbed on optimized solves; the best point is kept with up to 2 close
@@ -89,10 +89,18 @@ Z face, Y for a top or underside). The options (`build_options`):
   (`leave_sets`, shared with the walk-off): one row past an edge per option. A face
   whose row is ruled out is blocked, and the next set is tried.
 
+**Landing blocks.** The program stands on a face at each landing or step contact (the
+state after its input, on the contact's regions) and at each stepping case that ends
+on a face (normal step, blip and blip-up on the higher top at the hit, slab boost at
+the jump, corner blip and corner blip-up on the lower landing; a corner jump cancel or
+grind stands on no face of its own) (`standings`). A standing's rectangle is the region
+holding the reference solve's position there, else the nearest (`targeted`). It lies
+beyond a side face when wholly behind its plane, an edge on the plane included.
+
 **The switch window** decides where corners and over/under sit, from the landing ending
-the hit's stretch (`landing_side`): all of its regions behind the face's plane
-(beyond), the hit's stretch, corners starting at the hit tick and climbing both ways;
-all in front of it (before), the next stretch, starting at the landing tick (z-facing)
+the hit's stretch (`landing_side`, the standing at the stretch's end): its rectangle
+beyond the face, the hit's stretch, corners starting at the hit tick and climbing both
+ways; in front of it (before), the next stretch, starting at the landing tick (z-facing)
 or the one after it (x-facing) and climbing forward only; otherwise (straddling, or no
 landing ends the stretch) the generator's whole horizon from the hit tick, both ways.
 A family with no corner at its start starts at its first later corner and climbs
@@ -110,10 +118,22 @@ tick and climb mode (`EncounterOption`), which the variant's `family`, `switches
 Stay back is the stay-back half unless a clear move follows its last row (the face
 is gone past over or under it); every other option goes past. A face across Y (a top
 or underside) has no stay back. Each returned option is tagged with its half
-(`stayBack` and `waysPast` metrics). The favoured half is
-the one toward the anchor guide point (decision checks: `decision_target`; anchor
-legs: the frame's landing; else the objective's direction): stay back when that
-point lies on the face's outward side, else go past. A variant with any choice in
+(`stayBack` and `waysPast` metrics). The favoured half comes from landing blocks
+(`stay_back`): a block favours go past when it lies beyond the face, else stay back.
+A hit before the landing ending its stretch goes past when that landing is beyond.
+Otherwise (that landing in front of the face, a hit after it, which a side face's
+X or Z move always is at the landing's tick, or a stretch no landing ends) the next
+landing block decides: the program's first later standing on another face than its
+latest one by the stretch's end (every run tick lands, on the same face), else the
+first of the solve's next anchors (`Route::next_anchors`: the faces of the anchor the
+solve heads for and the one after it, `next_anchors`; decision checks take the anchor
+from `decision_index`, anchor legs the frame's landing) it does not stand on, beyond
+when all its regions are. With neither (past the goal), the anchor guide point
+decides, else the objective's direction: stay back when it lies on the face's outward
+side. Going past a face never carries `reserve` when a corner on the repair node's path
+turned onto it: a corner's option records the side it turns onto (`turned`), the
+branch meta joins them along the path, and the child generator matches a face to a
+bound by axis, outward direction and plane. A variant with any choice in
 the other half carries `reserve`; its accepted point is `reserved`, and every
 choice among accepted points (`point_less`) takes favoured points first, then
 `candidate_rank`, so reserved points are held by the same holders as other close

@@ -86,7 +86,8 @@ struct BranchChoice {
 
 // One emitted avoidance variant: its rows, the passages it selected (and as observations), its rank among the
 // emitted variants, its family digest and switch ticks, whether a climbed way past steps forward only, its decisions
-// with their key, and whether it is a reserve (the half the guide point did not favour).
+// with their key, whether it is a reserve (a half its hit face's landing blocks did not favour), and the bounds of the
+// sides its corners turn onto.
 struct Variant {
     std::vector<ConstraintRow> rows;
     std::vector<Passage> selected_passages, semantic_observations;
@@ -97,6 +98,7 @@ struct Variant {
     std::vector<BranchChoice> branch_choices;
     std::string branch_key;
     bool reserve = false;
+    SideKey turned;
 };
 
 // The constructor's inputs.
@@ -110,10 +112,15 @@ struct VariantInputs {
     std::vector<WalkOff> walk_offs;
     std::optional<std::vector<std::array<double, 2>>> reference;  // the reference solve's horizontal positions
     std::optional<Objective> objective;
-    // The anchor guide point the solve heads for: decides stay back vs go past for each hit face.
+    // The anchor guide point the solve heads for: decides stay back vs go past at a hit face only when no landing block
+    // after the hit does (past the goal).
     std::optional<std::array<double, 3>> guide_point;
+    // The faces of the anchor the solve heads for and the one after it: the next landing blocks after the program's.
+    std::optional<std::vector<std::string>> next_anchors;
     bool refine = false;  // screens refine with the disk relaxation (a finalization collision repair)
     std::vector<ConstraintRow> fixed;  // the rows chosen on a repair node's path: every variant builds on them
+    // The bounds of the sides the corners on a repair node's path turn onto: going past a face on one is never reserved.
+    SideKey turned;
     std::int64_t settled = 0;
     // Throws to interrupt (cancel event, budget, deadline).
     std::function<void()> check;
@@ -137,8 +144,9 @@ public:
     const Obstacles& obstacles() const { return obstacles_; }
     // pkc::obstacle_key on this solve
     Obstacle obstacle_key(const std::string& face, std::int64_t tick, const std::array<double, 3>& position) const;
-    // The repair node avoiding `hit` on top of the path's `fixed` rows; `saved` resumes a saved one.
-    std::unique_ptr<ConstraintVariants> child(const Obstacle& hit, std::vector<ConstraintRow> fixed,
+    // The repair node avoiding `hit` on top of the path's `fixed` rows and `turned` corner sides; `saved` resumes a
+    // saved one.
+    std::unique_ptr<ConstraintVariants> child(const Obstacle& hit, std::vector<ConstraintRow> fixed, SideKey turned,
                                               std::unique_ptr<State> saved) const;
     std::size_t item_count() const;
     // Hooks constraints/encounters uses on its owner.

@@ -464,8 +464,14 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
     EXPECT_EQ(std::optional<GuidePoint>(GuidePoint{10., 0., 0.}), decision_target(g, 1, GuidePoint{3., 5., -1.}));
     EXPECT_EQ(std::optional<GuidePoint>(GuidePoint{0., 0., 10.}), decision_target(g, 1, GuidePoint{3., -5., 1.}));
     EXPECT_FALSE(decision_target(g, 3, GuidePoint{3., 5., -1.}).has_value());
-    EXPECT_EQ(std::optional<GuidePoint>(adapter.guide_plan.points.at(1)),
+    EXPECT_EQ(std::optional<std::int64_t>(1),
               adapter.scene->program_target(history(s, {"start", "mid"}), adapter.guide_plan, adapter.anchors));
+    // The next landing blocks: the target's anchor face and the one after it, none past the last.
+    const std::vector<std::string>& names = adapter.guide_plan.anchors;
+    ASSERT_EQ(3u, names.size());
+    EXPECT_EQ((std::vector<std::string>{names[1], names[2]}), next_anchors(adapter.guide_plan, 1));
+    EXPECT_EQ((std::vector<std::string>{names[2]}), next_anchors(adapter.guide_plan, 2));
+    EXPECT_TRUE(next_anchors(adapter.guide_plan, 3).empty());
 }
 
 TEST(AnchorPolicyTests, NearestPreservesDisconnectedCoverAndStableTies) {

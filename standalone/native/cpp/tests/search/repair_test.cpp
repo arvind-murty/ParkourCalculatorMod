@@ -557,7 +557,7 @@ std::unique_ptr<ConstraintVariants> wall0_root(const Value& state = kNull, int c
 
 // The twin of the node a point with `rows` opens on the scene of `count` walls: `wall` avoided on top of those rows.
 Twin node_twin(const Value& rows, int wall = 1, int count = 2) {
-    return Twin(wall0_root(kNull, count)->child(wall_face(wall), constraint_rows_from_value(rows), nullptr));
+    return Twin(wall0_root(kNull, count)->child(wall_face(wall), constraint_rows_from_value(rows), {}, nullptr));
 }
 
 Twin children_of(const Twin& root, std::size_t i) { return node_twin(root.rows(i)); }
@@ -815,6 +815,47 @@ TEST(RepairTreeTests, AFamilysCloseTimingWaitsUntilItsBestsSubtreeIsDead) {
         EXPECT_EQ(lives ? 9.95 : 9., objective_of(t.result));
         EXPECT_EQ(lives ? 1 : 2, metric(t.result, "repairNodes"));
     }
+}
+
+TEST(RepairTreeTests, AHitPointCarriesTheSidesItsPathsCornersTurnedOnto) {
+    // Three walls. Every root point hits wall 1, A (10) the best; A's children hit wall 2. A root hit point carries its
+    // variant's corner sides, a child's hit point A's and then its own variant's.
+    const Twin root(wall0_root(kNull, 3));
+    const std::size_t a = root.first_points(1)[0];
+    const Twin under_a = node_twin(root.rows(a), 1, 3);
+    const std::unique_ptr<ConstraintVariants> source = wall0_root(kNull, 3);
+    const Tree t = tree(
+        source.get(),
+        [&](const Value& r) -> std::optional<double> {
+            if (const auto i = index_of(root, r)) return *i == a ? 10. : 5.;
+            if (index_of(under_a, r)) return 9.;
+            return std::nullopt;
+        },
+        [](const Value& r) -> std::optional<Clip> {
+            for (int wall : {1, 2})
+                if (!avoids(r, wall)) return near_side(wall);
+            return std::nullopt;
+        });
+    auto joined = [](const Value& x, const Value& y) {
+        Array out = items(x);
+        for (const Value& v : items(y)) out.push_back(v);
+        return array(std::move(out));
+    };
+    bool root_turned = false, child_turned = false;
+    std::size_t children = 0;
+    for (const Value& p : items(key(key(t.result, "repairState"), "hitPoints"))) {
+        const Value& turned = key(key(p, "meta"), "turned");
+        if (const auto i = index_of(root, key(p, "rows"))) {
+            EXPECT_TRUE(json_eq(key(root.variants[*i], "turned"), turned));
+            root_turned = root_turned || !items(turned).empty();
+        } else if (const auto j = index_of(under_a, key(p, "rows"))) {
+            ++children;
+            EXPECT_TRUE(json_eq(joined(key(root.variants[a], "turned"), key(under_a.variants[*j], "turned")), turned));
+            child_turned = child_turned || !items(key(under_a.variants[*j], "turned")).empty();
+        }
+    }
+    EXPECT_LT(0u, children);
+    EXPECT_TRUE(root_turned && child_turned);  // the walls' corners turn onto their ends
 }
 
 TEST(RepairTreeTests, ExpansionIsDepthFirst) {

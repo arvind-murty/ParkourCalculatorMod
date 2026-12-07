@@ -150,6 +150,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             route.guide_objective = solve.objective;
         }
         if (solve.guide_point) route.guide_point = solve.guide_point;
+        if (solve.next_anchors) route.next_anchors = solve.next_anchors;
         solved_objective = route.guide_objective.value_or(route.objective);
         EvaluateHooks evaluate = solve.hooks;
         evaluate.on_progress = on_progress;

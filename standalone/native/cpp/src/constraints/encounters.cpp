@@ -144,20 +144,107 @@ std::array<double, 2> objective_direction(const Objective& objective) {
     return objective.axis == Axis::x ? std::array<double, 2>{sense, 0.} : std::array<double, 2>{0., sense};
 }
 
+// A contact that ends a stretch: a landing or a step onto a top.
+bool ends_stretch(const ContactEvent& e) {
+    return e.axis == Axis::y && e.direction == -1 && (e.role == ContactRole::landing || e.role == ContactRole::step);
+}
+
+// A state at which the program stands on a face, and that face's regions.
+struct Standing {
+    std::int64_t state = 0;
+    std::string face;
+    const std::vector<Region>* regions = nullptr;
+};
+
+// Every state by `through` at which the program stands on a face, in state order (a contact's first when two share a
+// state). A landing or step contact holds the state after its input on its regions. A stepping case records its own
+// face instead: the higher top it ends on (normal step, slab boost, blip, blip-up), or for a corner blip or corner
+// blip-up, which end beside the higher face past its corner, the lower landing. A corner jump cancel or grind never
+// stands on its face (zero rise, beside a corner or under a ceiling).
+std::vector<Standing> standings(const VariantProfile& profile, const SceneGeometry& geometry, std::int64_t through) {
+    std::vector<Standing> out;
+    const auto on = [&](std::int64_t at, const std::string& name, const std::vector<Region>& regions) {
+        if (at <= through && !regions.empty()) out.push_back({at, name, &regions});
+    };
+    for (const ContactEvent& e : profile.contact_events)
+        if (ends_stretch(e) && e.regions) on(e.offset + 1, e.face.value_or(""), *e.regions);
+    for (const CaseEvent& c : profile.case_events) {
+        const auto at = [&](const char* anchor, const std::optional<std::string>& name) {
+            if (name) on(c.anchors.at(anchor), *name, geometry.face(*name).regions);
+        };
+        switch (c.movement_case) {
+            case MovementCase::normal_step:
+            case MovementCase::blip:
+            case MovementCase::blip_up: at("hit", c.face); break;
+            case MovementCase::slab_boost: at("jump", c.face); break;
+            case MovementCase::corner_blip:
+            case MovementCase::corner_blip_up: at("landing", c.lower_face); break;
+            default: break;
+        }
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Standing& a, const Standing& b) { return a.state < b.state; });
+    out.erase(std::unique(out.begin(), out.end(), [](const Standing& a, const Standing& b) { return a.state == b.state; }),
+              out.end());
+    return out;
+}
+
+// The region a standing targets: the one holding the position there, else the nearest (the solver's tolerance can
+// leave a region row's position just outside).
+const Region& targeted(const Standing& standing, const std::vector<std::array<double, 2>>& positions) {
+    const std::array<double, 2>& at = positions.at(static_cast<std::size_t>(standing.state));
+    const Region* out = nullptr;
+    double nearest = kInf;
+    for (const Region& r : *standing.regions) {
+        const double dx = std::max({r[0] - at[0], 0., at[0] - r[2]}), dz = std::max({r[1] - at[1], 0., at[1] - r[3]});
+        if (!out || dx * dx + dz * dz < nearest) {
+            nearest = dx * dx + dz * dz;
+            out = &r;
+        }
+    }
+    return *out;
+}
+
+// Whether a region [x0, z0, x1, z1] lies wholly behind a side face, on its inner side of the plane: an edge on the
+// plane included.
+bool region_beyond(const Face& face, const Region& r) {
+    const std::size_t lo = face.axis == 0 ? 0 : 1;  // the region's bounds on the face's axis
+    return face.sign < 0 ? r[lo] >= face.plane : r[lo + 2] <= face.plane;
+}
+
 // The item's stay-back region, the outward half-plane of its face as a side region [x0, z0, x1, z1] (null unbounded),
-// and the favoured half: stay back only when the guide point (else the objective direction) lies on the face's
-// outward side, else go past. A face across Y (a top or underside) has no stay back.
-std::pair<std::optional<std::array<std::optional<double>, 4>>, Half> stay_back(const Face& face,
-                                                                              const VariantInputs& inputs) {
+// and the favoured half, from landing blocks: a block favours go past when its targeted rectangle lies beyond the
+// face, else stay back. A hit before the landing ending its stretch goes past when that landing is beyond; otherwise
+// (that landing in front of the face, a hit after it, or a stretch no landing ends) the next landing block decides:
+// the program's first later standing on another face than its latest by the stretch's end, else the first of the next
+// anchors' faces it does not stand on (an area is beyond when all its regions are). With neither (past the goal), the
+// guide point decides, else the objective direction. A face across Y (a top or underside) has no stay back.
+std::pair<std::optional<std::array<std::optional<double>, 4>>, Half> stay_back(
+    const Face& face, const VariantInputs& inputs, const SceneGeometry& geometry,
+    const std::vector<Standing>& standing, std::int64_t hit, std::int64_t end) {
     if (face.axis == 1) return {std::nullopt, Half::go_past};
-    bool back = false;
-    if (inputs.guide_point)
+    const auto beyond = [&](const Standing& s) { return region_beyond(face, targeted(s, inputs.reference.value())); };
+    const Standing* landing = nullptr;  // the latest standing by the stretch's end
+    for (const Standing& s : standing)
+        if (s.state <= end) landing = &s;
+    std::optional<bool> back;
+    // The hit's phase is its face's axis, after the Y move: a hit at tick end - 1 is after the landing.
+    if (landing && landing->state == end && hit < end - 1 && beyond(*landing)) back = false;
+    for (const Standing& s : standing)
+        if (!back && s.state > end && (!landing || s.face != landing->face)) back = !beyond(s);
+    if (!back && inputs.next_anchors)
+        for (const std::string& name : *inputs.next_anchors) {
+            if (landing && name == landing->face) continue;
+            const std::vector<Region>& regions = geometry.face(name).regions;
+            back = !std::all_of(regions.begin(), regions.end(), [&](const Region& r) { return region_beyond(face, r); });
+            break;
+        }
+    if (!back && inputs.guide_point)
         back = face.sign * ((*inputs.guide_point)[static_cast<std::size_t>(face.axis)] - face.plane) >= 0;
-    else if (inputs.objective)
+    else if (!back && inputs.objective)
         back = face.sign * objective_direction(*inputs.objective)[face.axis / 2] >= 0;
     std::array<std::optional<double>, 4> half{};
     half[static_cast<std::size_t>(face.axis / 2 + (face.sign < 0 ? 2 : 0))] = face.plane;
-    return {half, back ? Half::stay_back : Half::go_past};
+    return {half, back.value_or(false) ? Half::stay_back : Half::go_past};
 }
 
 // The side above (direction 1) or below (-1) a feet height: it constrains nothing horizontally.
@@ -210,25 +297,16 @@ std::optional<Piece> hit_part(const Face& face, const std::vector<Piece>& pieces
 
 enum class LandingSide { ambiguous, before, beyond };
 
-// Whether a region [x0, z0, x1, z1] lies wholly behind a side face, on its inner side of the plane: an edge on the
-// plane included.
-bool region_beyond(const Face& face, const Region& r) {
-    const std::size_t lo = face.axis == 0 ? 0 : 1;  // the region's bounds on the face's axis
-    return face.sign < 0 ? r[lo] >= face.plane : r[lo + 2] <= face.plane;
-}
-
-// The landing ending a stretch against a side face's plane: before when all its regions lie in front of the face,
-// beyond when all lie behind it, else (straddling, or no landing ends the stretch) ambiguous.
-LandingSide landing_side(const VariantProfile& profile, const Face& face, std::int64_t landing) {
+// The landing ending a stretch at state `end` against a side face's plane, by its targeted rectangle: before when it
+// lies in front of the face, beyond when behind it, else (straddling, or nothing stands at `end`) ambiguous.
+LandingSide landing_side(const Face& face, const std::vector<Standing>& standing, std::int64_t end,
+                         const VariantInputs& inputs) {
     const std::size_t lo = face.axis == 0 ? 0 : 1;  // a region [x0, z0, x1, z1]'s bounds on the face's axis
-    for (const ContactEvent& e : profile.contact_events) {
-        if (e.role != ContactRole::landing || e.offset != landing || !e.regions) continue;
-        bool before = true, beyond = true;
-        for (const Region& r : *e.regions) {
-            before = before && (face.sign < 0 ? r[lo + 2] <= face.plane : r[lo] >= face.plane);
-            beyond = beyond && region_beyond(face, r);
-        }
-        return before ? LandingSide::before : beyond ? LandingSide::beyond : LandingSide::ambiguous;
+    for (const Standing& s : standing) {
+        if (s.state != end) continue;
+        const Region& r = targeted(s, inputs.reference.value());
+        if (face.sign < 0 ? r[lo + 2] <= face.plane : r[lo] >= face.plane) return LandingSide::before;
+        return region_beyond(face, r) ? LandingSide::beyond : LandingSide::ambiguous;
     }
     return LandingSide::ambiguous;
 }
@@ -270,15 +348,6 @@ double violation(const ConstraintVariants& owner, const std::vector<ConstraintRo
 
 }  // namespace
 
-namespace {
-
-// A contact that ends a stretch: a landing or a step onto a top.
-bool ends_stretch(const ContactEvent& e) {
-    return e.axis == Axis::y && e.direction == -1 && (e.role == ContactRole::landing || e.role == ContactRole::step);
-}
-
-}  // namespace
-
 std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile,
                                                                      std::int64_t through) {
     // A query ending at an airborne head hit does not create a landing boundary.
@@ -310,53 +379,17 @@ std::int64_t settled_through(const VariantProfile& profile, std::int64_t through
 
 std::optional<ProgramEnding> program_ending(const VariantProfile& profile, const SceneGeometry& geometry,
                                             const std::vector<std::array<double, 2>>& positions, std::int64_t through) {
-    // The final contact: the latest state the program stands on a face. A landing or step contact holds the state
-    // after its input on its regions. A stepping case records its own face instead: the higher top it ends on (normal
-    // step, slab boost, blip, blip-up), or for a corner blip or corner blip-up, which end beside the higher face past
-    // its corner, the lower landing. A corner jump cancel or grind never stands on its face (zero rise, beside a
-    // corner or under a ceiling): the face it launched from, its last landing, stays final.
-    std::optional<std::int64_t> state;
-    std::string face;
-    const std::vector<Region>* regions = nullptr;
-    const auto consider = [&](std::int64_t at, const std::string& name, const std::vector<Region>& choices) {
-        if (at <= through && !choices.empty() && (!state || at > *state)) {
-            state = at;
-            face = name;
-            regions = &choices;
-        }
-    };
-    for (const ContactEvent& e : profile.contact_events)
-        if (ends_stretch(e) && e.regions) consider(e.offset + 1, e.face.value_or(""), *e.regions);
-    for (const CaseEvent& c : profile.case_events) {
-        const auto on = [&](const char* anchor, const std::optional<std::string>& name) {
-            if (name) consider(c.anchors.at(anchor), *name, geometry.face(*name).regions);
-        };
-        switch (c.movement_case) {
-            case MovementCase::normal_step:
-            case MovementCase::blip:
-            case MovementCase::blip_up: on("hit", c.face); break;
-            case MovementCase::slab_boost: on("jump", c.face); break;
-            case MovementCase::corner_blip:
-            case MovementCase::corner_blip_up: on("landing", c.lower_face); break;
-            default: break;
-        }
-    }
-    if (!state) return std::nullopt;
+    // The final contact: the latest standing (a corner jump cancel or grind stands on no face of its own, so the
+    // face it launched from, its last landing, stays final).
+    const std::vector<Standing> standing = standings(profile, geometry, through);
+    if (standing.empty()) return std::nullopt;
+    const Standing& last = standing.back();
     ProgramEnding out;
-    out.state = *state;
-    out.face = face;
+    out.state = last.state;
+    out.face = last.face;
     for (const auto& [b, e] : landing_segments(profile, through))
-        if (b < *state && *state <= e) out.first = b;  // the stretch holding the move into that state
-    // A region row holds the position at that state; the solver's tolerance can leave it just outside.
-    const std::array<double, 2>& at = positions.at(static_cast<std::size_t>(*state));
-    double nearest = kInf;
-    for (const Region& r : *regions) {
-        const double dx = std::max({r[0] - at[0], 0., at[0] - r[2]}), dz = std::max({r[1] - at[1], 0., at[1] - r[3]});
-        if (dx * dx + dz * dz < nearest) {
-            nearest = dx * dx + dz * dz;
-            out.rectangle = r;
-        }
-    }
+        if (b < last.state && last.state <= e) out.first = b;  // the stretch holding the move into that state
+    out.rectangle = targeted(last, positions);
     return out;
 }
 
@@ -470,8 +503,9 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     std::int64_t lo = begin, hi = end - 1, start = hit;
     bool forward = false;
     const int along = face.axis == 0 ? 1 : 2;  // the move crossing a side face, as a phase index
+    const std::vector<Standing> standing = standings(profile, owner.geometry(), owner.through());
     if (face.axis != 1) {
-        const LandingSide side = landing_side(profile, face, end - 1);
+        const LandingSide side = landing_side(face, standing, end, owner.inputs());
         if (side == LandingSide::before) {
             start = face.axis == 2 ? end - 1 : end;  // x(L + 1) for a z-facing face; x and z at L + 1 for an x-facing
             forward = true;
@@ -620,7 +654,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     result.window = std::array<std::int64_t, 2>{lo, hi};
     result.start = start;
     result.forward = forward;
-    const auto [stay, favoured] = stay_back(face, owner.inputs());
+    const auto [stay, favoured] = stay_back(face, owner.inputs(), owner.geometry(), standing, hit, end);
     result.stay_back = stay;
     result.favoured = favoured;
     auto& state = owner.mutable_state();
@@ -1013,6 +1047,8 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
             option.family = next.family;
             option.switches = std::vector<std::int64_t>{next.switch_tick};
             option.forward = next.forward;
+            // A corner's spans: its face's own side, then the side it turns onto.
+            if (next.family->kind == WayPastKind::corner) option.turned = side_at(item, next.spans.back()[2]).key;
             owner.metric("waysPast");
             option.half = Half::go_past;
         } else if (!next.spans.empty()) {

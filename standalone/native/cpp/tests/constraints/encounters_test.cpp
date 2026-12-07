@@ -59,6 +59,9 @@ struct Args {
     std::int64_t settled = 0;
     Obstacles obstacles{{0, "b0 X-"}};  // the hit faces: by default the X- face the player starts in front of
     std::optional<std::array<double, 3>> guide_point;
+    std::optional<std::vector<std::string>> next_anchors;
+    std::optional<std::vector<Point>> reference;  // the reference solve's positions; default: every state at `position`
+    SideKey turned;
     std::vector<WalkOff> walk_offs;
     std::function<void()> check;  // replaces the owner's check
     Object model_extra;           // further model keys
@@ -105,6 +108,9 @@ Source source(const Args& a) {
     inputs.check = a.check;
     inputs.refine = true;  // as production's repair generator
     inputs.guide_point = a.guide_point;
+    inputs.next_anchors = a.next_anchors;
+    inputs.reference = a.reference.value_or(std::vector<Point>(static_cast<std::size_t>(a.n + 1), a.position));
+    inputs.turned = a.turned;
     Source s;
     s.envelopes = inputs.envelopes;
     s.owner = std::make_unique<ConstraintVariants>(std::move(inputs), a.obstacles, variant_state_from_value(a.state));
@@ -858,7 +864,7 @@ TEST(EncounterTests, AChildOffersOnlyItsHitFace) {
         for (const Value& path : root) {
             const Array fixed = items(key(path, "rows"));
             const std::unique_ptr<ConstraintVariants> child =
-                s.owner->child({0, "b0 X-"}, constraint_rows_from_value(array(fixed)), nullptr);
+                s.owner->child({0, "b0 X-"}, constraint_rows_from_value(array(fixed)), {}, nullptr);
             for (const Value& i : owner_items(*child)) EXPECT_TRUE(has(i, "faces"));
             for (const Value& v : drain(*child)) {
                 ++child_variants;
@@ -958,6 +964,112 @@ TEST(EncounterTests, TheGuidePointReservesStayingBackOrGoingPast) {
     EXPECT_EQ((Halves{{false, true}, {true, false}}), halves(-5.));
 }
 
+// Landing contacts at height 1, each at an input offset on a named face with its regions.
+VariantProfile landings(const std::vector<std::tuple<std::int64_t, std::string, std::vector<Region>>>& contacts) {
+    Array events;
+    for (const auto& [offset, face, regions] : contacts) {
+        Array rs;
+        for (const Region& r : regions) rs.push_back(reals({r[0], r[1], r[2], r[3]}));
+        events.push_back(object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(offset)},
+                                 {"role", text("landing")}, {"face", text(face)}, {"plane", real(1.)},
+                                 {"regions", array(rs)}}));
+    }
+    VariantProfile out;
+    out.contact_events = codec::from_value<std::vector<ContactEvent>>(array(events), "contactEvents");
+    return out;
+}
+
+// The favoured half of the b0 X- face (plane -0.3) hit at `hit` on a straight run, under `a`'s profile.
+std::string favoured_half(Args a, std::int64_t hit) {
+    a.n = 5;
+    a.magnitude = .5;
+    a.friction = 0.;
+    a.obstacles = Obstacles{{0, "b0 X-", hit, {-.3, 1., 0.}}};
+    Source s = source(a);
+    return as_text(key(to_value(s.owner->prepare_item(clustered_item(*s.owner))), "favoured"));
+}
+
+TEST(EncounterTests, LandingBlocksFavourStayingBackOrGoingPast) {
+    // The hit's jump lands at state 2 on "first" (stretches [0, 2) and [2, 5)); a landing on "next" follows at state 4.
+    // A block favours going past when its rectangle lies behind the face's plane, an edge on the plane included.
+    const Region past{-.3, -1., .5, 1.}, front{-2., -1., -.5, 1.}, straddling{-1., -1., .5, 1.};
+    struct Case {
+        std::int64_t hit;
+        Region first, next;
+        const char* favoured;
+    };
+    for (const Case& c : std::vector<Case>{
+             {0, past, front, "go_past"},     // a hit before a landing past the face goes past
+             {0, front, past, "go_past"},     // a landing in front: the next block decides
+             {0, front, front, "stay_back"},
+             {0, straddling, straddling, "stay_back"},  // a straddling rectangle is not past
+             {1, past, front, "stay_back"},   // a hit after the landing (its X move follows the Y move): the next block
+             {1, front, past, "go_past"}}) {
+        SCOPED_TRACE(std::to_string(c.hit) + " " + c.favoured);
+        Args a;
+        a.profile = landings({{1, "first", {c.first}}, {3, "next", {c.next}}});
+        EXPECT_EQ(c.favoured, favoured_half(a, c.hit));
+    }
+    // A run on one face lands every tick: the next block is the next landing on another face.
+    Args run;
+    run.profile = landings({{1, "first", {front}}, {2, "first", {front}}, {3, "next", {past}}});
+    EXPECT_EQ("go_past", favoured_half(run, 0));
+}
+
+TEST(EncounterTests, ALandingBlockIsTheRectangleItTargets) {
+    // The landing at state 2 has a rectangle past the face and one in front: the one holding the reference solve's
+    // position there decides (else the next block, in front here).
+    const Region past{-.3, -1., .5, 1.}, front{-2., -1., -.5, 1.};
+    for (const auto& [x, favoured] : std::vector<std::pair<double, std::string>>{{0., "go_past"}, {-1., "stay_back"}}) {
+        Args a;
+        a.profile = landings({{1, "first", {front, past}}, {3, "next", {front}}});
+        a.reference = std::vector<Point>(6, Point{-1., 0.});
+        (*a.reference)[2] = {x, 0.};
+        EXPECT_EQ(favoured, favoured_half(a, 0));
+    }
+}
+
+TEST(EncounterTests, TheNextAnchorsAreTheNextLandingBlocksPastTheProgram) {
+    // The program's only landing, on b2 in front of the face, ends the hit's stretch. The next anchors' faces decide,
+    // skipping the one it stands on; past the last anchor the guide point does.
+    Args a;
+    a.boxes = {{0., 0., -.2, 1., 3., .2}, {2., 0., -1., 3., 1., 1.}, {-4., 0., -1., -3., 1., 1.}};
+    a.guide_point = std::array<double, 3>{-5., 1., 0.};  // favours staying back
+    Source probe = source(a);
+    a.profile = landings({{1, "b2", probe.owner->geometry().face("b2").regions}});
+    a.next_anchors = std::vector<std::string>{"b2", "b1"};
+    EXPECT_EQ("go_past", favoured_half(a, 0));
+    a.next_anchors = std::vector<std::string>{"b2"};
+    EXPECT_EQ("stay_back", favoured_half(a, 0));
+}
+
+TEST(EncounterTests, GoingPastAFaceACornerTurnedOntoIsNeverReserved) {
+    // The X- face the player is in front of, on a repair node whose path turned a corner onto its plane: going past is
+    // never reserved; staying back is reserved unless favoured.
+    Args a;
+    a.obstacles = Obstacles{{0, "b0 X-"}};
+    const Face face = source(a).owner->geometry().face("b0 X-");
+    a.turned = {{Axis::x, face.sign, face.plane}};
+    auto halves = [&](double guide_x) {
+        a.guide_point = std::array<double, 3>{guide_x, 1., 0.};
+        Source s = source(a);
+        std::set<std::pair<bool, std::string>> out;  // (reserved, half)
+        for (const Value& v : drain(*s.owner)) {
+            bool back = !items(key(v, "selectedPassages")).empty();
+            for (const Value& p : items(key(v, "selectedPassages")))
+                for (const Value& side : items(key(p, "faces"))) {
+                    const Value& x1 = items(key(side, "region")).at(2);
+                    back = back && !is_null(x1) && d(x1) <= -.3 + 1e-9;
+                }
+            out.emplace(is_truthy(key(v, "reserve")), back ? "stay_back" : "go_past");
+        }
+        return out;
+    };
+    using Halves = std::set<std::pair<bool, std::string>>;
+    EXPECT_EQ((Halves{{false, "go_past"}, {true, "stay_back"}}), halves(5.));
+    EXPECT_EQ((Halves{{false, "go_past"}, {false, "stay_back"}}), halves(-5.));
+}
+
 TEST(EncounterTests, AHitTopFaceHasNoStayBack) {
     Args a;
     a.obstacles = Obstacles{{0, "b0"}};
@@ -1013,6 +1125,11 @@ TEST(EncounterTests, AHitFaceGoesAwayOrPastOneCorner) {
         EXPECT_EQ("Z", as_text(key(end, "mode")));
         EXPECT_TRUE(json_eq(key(face, "t1"), key(end, "t1")));
         ends.insert(as_text(key(end, "cmp")));
+        // The corner turns onto the side past that end, on the plane of the box's face there (Z- or Z+).
+        const bool low = as_text(key(end, "cmp")) == "LE";
+        const Face& side = s.owner->geometry().face(low ? "b0 Z-" : "b0 Z+");
+        EXPECT_TRUE(json_eq(array({array({text("Z"), integer_value(side.sign), real(side.plane)})}),
+                            key(option, "turned")));
     }
     EXPECT_EQ((std::set<std::string>{"GE", "LE"}), ends);
     const std::vector<Value> variants = drain(*s.owner);
@@ -1216,7 +1333,7 @@ TEST(EncounterTests, ConflictDrivenGeneratorEnumeratesOnlyHitObstacles) {
         if (has(i, "faces")) clustered.push_back(i);
     EXPECT_TRUE(json_eq(json("[]"), array(clustered)));
     EXPECT_TRUE(json_eq(json("[]"), key(drain(*s.owner).at(0), "rows")));
-    const std::unique_ptr<ConstraintVariants> hit = s.owner->child(s.owner->obstacle_key("b1 Z-", 0, {}), {}, nullptr);
+    const std::unique_ptr<ConstraintVariants> hit = s.owner->child(s.owner->obstacle_key("b1 Z-", 0, {}), {}, {}, nullptr);
     Array faces;
     for (const Value& i : owner_items(*hit))
         if (has(i, "faces")) faces.push_back(key(i, "faces"));
@@ -1244,7 +1361,7 @@ TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
     EXPECT_EQ((Obstacles{{0, wall, 0}, {0, wall, 1}, {2, wall, 2}, {2, wall, 3}}),
               (Obstacles{s.owner->obstacle_key(wall, 0, {}), s.owner->obstacle_key(wall, 1, {}),
                          s.owner->obstacle_key(wall, 2, {}), s.owner->obstacle_key(wall, 3, {})}));
-    const std::unique_ptr<ConstraintVariants> hit = s.owner->child(s.owner->obstacle_key(wall, 1, {}), {}, nullptr);
+    const std::unique_ptr<ConstraintVariants> hit = s.owner->child(s.owner->obstacle_key(wall, 1, {}), {}, {}, nullptr);
     const Value item = to_value(hit->prepare_item(clustered_item(*hit)));
     std::set<std::int64_t> inputs;
     for (const Value& p : items(key(item, "phases"))) inputs.insert(std::get<std::int64_t>(key(p, "at").data) / 3);

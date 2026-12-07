@@ -64,6 +64,14 @@ std::string context_key(const Value& context) {
     return digest(object({{"policy", integer_value(kProofPolicy)}, {"context", finite(context)}}));
 }
 
+// Whether a side face lies on one of the `turned` bounds: its axis, outward direction and plane.
+bool turned_onto(const Face& face, const SideKey& turned) {
+    return std::any_of(turned.begin(), turned.end(), [&](const auto& bound) {
+        const auto& [axis, direction, plane] = bound;
+        return static_cast<std::int64_t>(axis) == face.axis && direction == face.sign && plane == face.plane;
+    });
+}
+
 }  // namespace
 
 bool operator<(const WayPastFamily& a, const WayPastFamily& b) {
@@ -104,8 +112,10 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                          {"settled", integer_value(inputs_.settled)},
                          {"walkOffs", codec::encode(inputs_.walk_offs)},
                          {"guidePoint", codec::encode(inputs_.guide_point)},
+                         {"nextAnchors", codec::encode(inputs_.next_anchors)},
                          {"refine", boolean(inputs_.refine)},
                          {"fixed", codec::encode(inputs_.fixed)},
+                         {"turned", codec::encode(inputs_.turned)},
                          {"obstacles", codec::encode(obstacles_)}};
     context_ = digest(object(context));
     if (saved) {
@@ -198,9 +208,10 @@ Obstacle ConstraintVariants::obstacle_key(const std::string& face, std::int64_t 
 }
 
 std::unique_ptr<ConstraintVariants> ConstraintVariants::child(const Obstacle& hit, std::vector<ConstraintRow> fixed,
-                                                              std::unique_ptr<State> saved) const {
+                                                              SideKey turned, std::unique_ptr<State> saved) const {
     VariantInputs inputs = inputs_;
     inputs.fixed = std::move(fixed);
+    inputs.turned = std::move(turned);
     return std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{hit}, std::move(saved));
 }
 
@@ -456,6 +467,7 @@ std::optional<Variant> ConstraintVariants::next_variant() {
             for (const VariantChoice& c : ordered) {
                 variant.reserve = variant.reserve || c.reserve.value_or(false);
                 variant.forward = variant.forward || c.forward.value_or(false);
+                if (c.turned) variant.turned.insert(variant.turned.end(), c.turned->begin(), c.turned->end());
                 family.push_back(array({integer_value(c.item), c.family  ? codec::encode(*c.family)
                                                                : c.sides ? codec::encode(*c.sides)
                                                                : c.key   ? text(*c.key)
@@ -515,6 +527,7 @@ std::optional<Variant> ConstraintVariants::next_variant() {
             choice.family = option.family;
             choice.switches = option.switches;
             choice.forward = option.forward;
+            choice.turned = option.turned;
         } else if (option.passage) {
             choice.sides.emplace();
             for (const EncounterSide& side : option.passage->faces) choice.sides->push_back(side.key);
@@ -523,8 +536,10 @@ std::optional<Variant> ConstraintVariants::next_variant() {
         } else {
             choice.key = effective_key(option.rows);
         }
-        // The half (stay back / go past) the guide point did not favour is reserved.
-        if (option.half && *option.half != item.favoured) choice.reserve = true;
+        // The half (stay back / go past) the landing blocks did not favour is reserved, except going past a face a
+        // corner on this path turned onto.
+        if (option.half && *option.half != item.favoured && !(*option.half == Half::go_past && turned_onto(geometry().face(item.faces->at(0)), inputs_.turned)))
+            choice.reserve = true;
         choice.branch = branch_choice(item, option, choice);
         VariantNode child;
         child.item = 0;

@@ -343,6 +343,7 @@ void describe(R& m, V& v, BranchMeta*) {
     v.req("reserve", m.reserve);
     v.req("path", m.path);
     v.req("origin", m.origin);
+    v.req("turned", m.turned);
 }
 
 template <class R, class V>
@@ -448,6 +449,7 @@ void describe(R& r, V& v, RepairRouteContext*) {
     v.opt("sharedMovement", r.shared_movement);
     v.opt("physicsThreshold", r.physics_threshold);
     v.opt("guidePoint", r.guide_point);
+    v.opt("nextAnchors", r.next_anchors);
 }
 
 template <class R, class V>

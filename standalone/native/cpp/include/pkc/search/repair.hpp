@@ -42,6 +42,7 @@ struct RepairRouteContext {
     std::optional<bool> shared_movement;
     std::optional<double> physics_threshold;
     std::optional<std::array<double, 3>> guide_point;
+    std::optional<std::vector<std::string>> next_anchors;
 };
 
 struct RepairContextPolicy {
@@ -118,6 +119,7 @@ struct BranchMeta {
     bool reserve = false;
     std::vector<HitPathEntry> path;
     std::string origin;
+    SideKey turned;  // the bounds of the sides the path's corners turn onto
 };
 
 // A contact branch: the rows a solve adds to the route, with its queue score, the yaw it

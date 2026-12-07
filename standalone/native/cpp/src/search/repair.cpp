@@ -68,7 +68,8 @@ bool probe_row(const ConstraintRow& row) { return row.name && row.name->rfind("c
 RepairContext repair_context(const Route& route, const RouteProfile& profile, const RepairOptions& options) {
     RepairContext out;
     out.route = {route.version,        route.initial,         route.faces,            route.inputs,
-                 route.ladder_events,  route.shared_movement, route.physics_threshold, route.guide_point};
+                 route.ladder_events,  route.shared_movement, route.physics_threshold, route.guide_point,
+                 route.next_anchors};
     for (const ConstraintRow& row : route.constraints)
         (probe_row(row) ? out.probe_constraints : out.constraints).push_back(row);
     out.profile = profile;
@@ -282,9 +283,9 @@ namespace {
 
 using Yaw = std::optional<std::vector<double>>;
 
-// A root branch's meta: the variant's family (as `family`), switch ticks and decisions with their key.
+// A root branch's meta: the variant's family (as `family`), switch ticks, decisions with their key and corner sides.
 BranchMeta variant_meta(const Variant& v, const std::string& family) {
-    return {family, v.switches, v.forward, v.branch_choices, v.branch_key, v.reserve, {}, ""};
+    return {family, v.switches, v.forward, v.branch_choices, v.branch_key, v.reserve, {}, "", v.turned};
 }
 
 // The branch with its warm-start yaw, and why it ended without a verdict when `cause` is set.
@@ -1176,7 +1177,8 @@ ConstraintVariants& RepairLoop::instance(double seconds) {
         const HitPoint& record = hit_points_[node.point];
         std::unique_ptr<ConstraintVariants::State> saved;
         if (node.state) saved = std::make_unique<ConstraintVariants::State>(*node.state);
-        node.instance = source_ ? source_->child(record.hit, record.rows, std::move(saved))
+        node.instance = source_ ? source_->child(record.hit, record.rows, record.meta ? record.meta->turned : SideKey{},
+                                                 std::move(saved))
                                 : for_plan(record, std::move(saved), seconds);
     }
     return *node.instance;
@@ -1225,8 +1227,10 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const HitPoint& record,
     inputs.reference = {record.candidate.value().positions};
     inputs.objective = inputs.route.guide_objective.value_or(inputs.route.objective);
     inputs.guide_point = inputs.route.guide_point;
+    inputs.next_anchors = inputs.route.next_anchors;
     inputs.refine = true;  // as the enumerate-everything repair it replaced: screens refine with the disk relaxation
     inputs.fixed = record.rows;
+    if (record.meta) inputs.turned = record.meta->turned;
     const double deadline = deadline_;
     const SolveHooks& hooks = hooks_;
     inputs.check = [&hooks, deadline] {
@@ -1413,7 +1417,8 @@ SolveResult RepairLoop::run() {
                                   digest(codec::encode(choices)),
                                   v.reserve || reserve_of(record.meta),
                                   record.path,
-                                  source_key};
+                                  source_key,
+                                  joined(record.meta ? record.meta->turned : SideKey{}, v.turned)};
             const double score = record.score + static_cast<double>(v.score) * 1e-9;
             const std::vector<Passage> selected = joined(record.selected, v.selected_passages);
             arrive(RepairBranch{score, v.rows, Yaw{record.warm_yaw}, meta, {}, {}}, selected,

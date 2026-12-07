@@ -692,6 +692,7 @@ LegArgs DfsSearch::evaluation_args(Frame& f) {
                               options_.numerical_backend};
     args.guide_objective = guide_objective(f);
     if (!final) args.guide_point = view.guide.target;
+    args.next_anchors = next_anchors(options_.guide_plan, f.semantic_cursor.group_end + 1);  // view.guide.target's
     return args;
 }
 
@@ -723,6 +724,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
         route.guide_objective = args.guide_objective;
     }
     if (args.guide_point) route.guide_point = args.guide_point;
+    if (args.next_anchors) route.next_anchors = args.next_anchors;
     NodeSolve solve = hooks_.begin_leg(program, args.policy.numerical, args.seconds, args.own_work);
     solve.adapter_identity = stage(f).corridor;
     EvaluateHooks evaluate = solve.hooks;
@@ -1266,7 +1268,11 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
         // The frame's node view: for_node(program)'s decision objective and candidate check.
         NodeSolve solve = hooks_.begin_solve(program);
         solve.objective = anchors_->program_objective(program, options_.guide_plan, anchor_names_);
-        solve.guide_point = anchors_->program_target(program, options_.guide_plan, anchor_names_);
+        if (const std::optional<std::int64_t> target =
+                anchors_->program_target(program, options_.guide_plan, anchor_names_)) {
+            solve.guide_point = options_.guide_plan.points.at(static_cast<std::size_t>(*target));
+            solve.next_anchors = next_anchors(options_.guide_plan, *target);
+        }
         solve.adapter_identity = stage(f).corridor;
         solve.hooks.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, true);
         return solve;
