@@ -124,6 +124,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     inputs.objective = route.guide_objective.value_or(route.objective);
     inputs.guide_point = route.guide_point;
     inputs.next_anchors = route.next_anchors;
+    inputs.turned = program.turned.value_or(SideKey{});
     inputs.check = hooks.check_generation;
     // The repair tree's root: no hit face; each face a solve hits gets a repair node of its own.
     std::unique_ptr<ConstraintVariants::State> saved_generation;
@@ -142,6 +143,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.stop_on_feasible = policy.stop_on_feasible;
     repair.oracle_rejection = policy.oracle_rejection;
     repair.defer_last_movement = policy.purpose != PolicyPurpose::terminal;  // only the final arrival has no next movement
+    repair.turned = inputs.turned;
     repair.climb_families = options.climb_families;
     repair.geometry = scene.collision_scene;
     repair.faces = scene.geometry;

@@ -893,6 +893,7 @@ RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& c
     if (b.meta) {
         best.alternative_branch_choices = b.meta->branch_choices;
         best.alternative_branch_key = b.meta->branch_key;
+        if (!b.meta->turned.empty()) best.turned = b.meta->turned;
     }
     if (!best.route) best.route = branch;
     best.profile = profile_;
@@ -1230,7 +1231,8 @@ std::unique_ptr<ConstraintVariants> RepairLoop::for_plan(const HitPoint& record,
     inputs.next_anchors = inputs.route.next_anchors;
     inputs.refine = true;  // as the enumerate-everything repair it replaced: screens refine with the disk relaxation
     inputs.fixed = record.rows;
-    if (record.meta) inputs.turned = record.meta->turned;
+    inputs.turned = o_.turned;
+    if (record.meta) inputs.turned.insert(inputs.turned.end(), record.meta->turned.begin(), record.meta->turned.end());
     const double deadline = deadline_;
     const SolveHooks& hooks = hooks_;
     inputs.check = [&hooks, deadline] {

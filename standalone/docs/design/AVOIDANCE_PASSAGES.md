@@ -135,10 +135,13 @@ solve heads for and the one after it, `next_anchors`; decision checks take the a
 from `decision_index`, anchor legs the frame's landing) it does not stand on, beyond
 when all its regions are. With neither (past the goal), the anchor guide point
 decides, else the objective's direction: stay back when it lies on the face's outward
-side. Going past a face never carries `reserve` when a corner on the repair node's path
-turned onto it: a corner's option records the side it turns onto (`turned`), the
-branch meta joins them along the path, and the child generator matches a face to a
-bound by axis, outward direction and plane. A variant with any choice in
+side. Going past a face never carries `reserve` when an earlier corner turned onto
+it, in this solve or any before it: a corner's option records the side it turns onto
+(`turned`), the branch meta joins them along the repair path, the kept point carries
+them (`RouteBest::turned`), `commit_arrival` adds them to the program's
+(`Program::turned`, copied into every child), each solve starts from the program's
+(`VariantInputs::turned`, `RepairOptions::turned`) and a repair node adds its path's,
+and the generator matches a face to a bound by axis, outward direction and plane. A variant with any choice in
 the other half carries `reserve`; its accepted point is `reserved`, and every
 choice among accepted points (`point_less`) takes favoured points first, then
 `candidate_rank`, so reserved points are held by the same holders as other close

@@ -1066,6 +1066,16 @@ TEST(EncounterTests, GoingPastAFaceACornerTurnedOntoIsNeverReserved) {
     EXPECT_EQ((Halves{{false, "go_past"}, {false, "stay_back"}}), halves(-5.));
 }
 
+TEST(EncounterTests, ARepairNodeKeepsTheProgramsTurnedSidesUnderItsPaths) {
+    // The program's kept corners turned onto x >= 1.3; the node's path turned onto z <= -0.5: both count.
+    Args a;
+    a.turned = {{Axis::x, 1, 1.3}};
+    Source s = source(a);
+    const std::unique_ptr<ConstraintVariants> node =
+        s.owner->child(s.owner->obstacle_key("b0 X-", 0, {}), {}, {{Axis::z, -1, -.5}}, nullptr);
+    EXPECT_EQ((SideKey{{Axis::x, 1, 1.3}, {Axis::z, -1, -.5}}), node->inputs().turned);
+}
+
 TEST(EncounterTests, AHitTopFaceHasNoStayBack) {
     Args a;
     a.obstacles = Obstacles{{0, "b0"}};

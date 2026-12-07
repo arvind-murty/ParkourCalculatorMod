@@ -210,7 +210,7 @@ std::unique_ptr<ConstraintVariants> ConstraintVariants::child(const Obstacle& hi
                                                               SideKey turned, std::unique_ptr<State> saved) const {
     VariantInputs inputs = inputs_;
     inputs.fixed = std::move(fixed);
-    inputs.turned = std::move(turned);
+    inputs.turned.insert(inputs.turned.end(), turned.begin(), turned.end());  // the program's, then the path's
     return std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{hit}, std::move(saved));
 }
 

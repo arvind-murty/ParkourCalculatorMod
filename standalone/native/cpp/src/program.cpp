@@ -581,6 +581,7 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     result.guide_seed_yaw = program.guide_seed_yaw;
     if (program.repair_state && !skip_repair_state(*program.repair_state)) result.repair_state = program.repair_state;
     result.committed_through = program.committed_through;
+    result.turned = program.turned;
     result.walk_offs = program.walk_offs;
     result.prefix_chain = prefix_chain(program);
     result.ladder_events = std::move(ladder_events);
@@ -668,6 +669,7 @@ std::string program_search_key(const Program& program) {
     return digest(array({text(program_physics_key(program)),
                          encode(program.profile.constraint_owners.value_or(std::vector<std::int64_t>{})),
                          integer_value(program.committed_through.value_or(0)), integer_value(program.interactions),
+                         program.turned ? encode(*program.turned) : kNull,
                          program.repair_state ? to_value(*program.repair_state) : kNull}));
 }
 

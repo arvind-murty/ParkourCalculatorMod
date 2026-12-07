@@ -240,6 +240,7 @@ void describe(R& b, V& v, RouteBest*) {
     v.opt("reserved", b.reserved);
     v.opt("alternativeBranchChoices", b.alternative_branch_choices);
     v.opt("alternativeBranchKey", b.alternative_branch_key);
+    v.opt("turned", b.turned);
     v.opt("profile", b.profile);
     v.opt("contactChecks", b.contact_checks);
     v.opt("passages", b.passages);

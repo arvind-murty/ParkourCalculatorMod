@@ -475,6 +475,7 @@ void describe(R& p, V& v, Program*) {
     v.opt("threshold", p.threshold);
     v.opt("guideSeedYaw", p.guide_seed_yaw);
     v.opt("committedThrough", p.committed_through);
+    v.opt("turned", p.turned);
     v.opt("walkOffs", p.walk_offs);
     v.opt("repairState", p.repair_state);
     v.opt("parentTicks", p.parent_ticks);

@@ -110,6 +110,7 @@ struct RouteBest {
     std::optional<bool> reserved;
     std::optional<std::vector<BranchChoice>> alternative_branch_choices;
     std::optional<std::string> alternative_branch_key;
+    std::optional<SideKey> turned;  // the sides its repair path's corners turn onto
     std::optional<RouteProfile> profile;
     std::optional<std::vector<ContactCheck>> contact_checks;
     std::optional<std::vector<Passage>> passages;

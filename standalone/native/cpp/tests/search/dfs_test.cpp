@@ -250,7 +250,7 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
         const Value extra = hook(n);
         put(plan, "walls", key(extra, "walls"));
         for (const auto& [k, v] : fields(extra)) {
-            if (k.rfind("alternative", 0) == 0) alternatives.emplace_back(k, v);
+            if (k.rfind("alternative", 0) == 0 || k == "turned") alternatives.emplace_back(k, v);
             if (k == "positions") put(candidate, "positions", v);
             if (k == "repairState" && repair) *repair = v;
             if (k == "constraints") put(route, "constraints", v);
@@ -1479,11 +1479,13 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
                        {"constraints", array({early, late, json(R"({"t1": 2, "mode": "Z", "cmp": "LE", "rhs": 0.75})")})},
                        {"alternativeRows", array({early, late})},
                        {"alternativeBranchChoices", array({choice})},
-                       {"alternativeBranchKey", text("choice:a")}});
+                       {"alternativeBranchKey", text("choice:a")},
+                       {"turned", json(R"([["X", 1, 0.25]])")}});
     };
     const Scene s = scene();
     Object p = fields(extend(s, empty_history(s), "mid", 10));
     put(p, "decisionNode", text("node:10"));
+    put(p, "turned", json(R"([["Z", -1, 0.1]])"));
     Object profile = fields(at(p, "profile"));
     Array grounded{boolean(true)};
     for (int i = 0; i < 4; ++i) grounded.push_back(boolean(false));
@@ -1504,6 +1506,8 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
     EXPECT_FALSE(contains_value(walls, json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9})")));
     // Both region choices are up to the node: their rows are kept, so neither is offered again.
     EXPECT_EQ(nullptr, get(fields(key(key(result, "program"), "profile")), "regionChoices"));
+    // The sides its kept corners turn onto join the program's earlier ones.
+    EXPECT_TRUE(json_eq(json(R"([["Z", -1, 0.1], ["X", 1, 0.25]])"), key(key(result, "program"), "turned")));
     EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
 }
 

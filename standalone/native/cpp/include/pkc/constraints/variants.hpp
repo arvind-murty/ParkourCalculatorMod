@@ -119,7 +119,8 @@ struct VariantInputs {
     std::optional<std::vector<std::string>> next_anchors;
     bool refine = false;  // screens refine with the disk relaxation (a finalization collision repair)
     std::vector<ConstraintRow> fixed;  // the rows chosen on a repair node's path: every variant builds on them
-    // The bounds of the sides the corners on a repair node's path turn onto: going past a face on one is never reserved.
+    // The bounds of the sides earlier corners turn onto (the program's kept ones, then a repair node's path): going past
+    // a face on one is never reserved.
     SideKey turned;
     // Throws to interrupt (cancel event, budget, deadline).
     std::function<void()> check;

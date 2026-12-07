@@ -14,8 +14,6 @@
 
 namespace pkc {
 
-using SideKey = std::vector<std::tuple<Axis, std::int64_t, double>>;  // [axis, direction, plane] per bound
-
 enum class EncounterAxis { x, xz, y, z };
 
 constexpr EncounterAxis encounter_axis(Axis axis) {

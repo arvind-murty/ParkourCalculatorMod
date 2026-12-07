@@ -75,6 +75,7 @@ struct RepairOptions {
     bool oracle_rejection = false, climb_families = false;
     // A clip the next movement repairs is accepted (deferred_clip): every solve but the route's final arrival.
     bool defer_last_movement = false;
+    SideKey turned;  // the program's corner sides (Program::turned), under every repair node's own
     std::optional<CollisionScene> geometry;
     std::shared_ptr<const SceneGeometry> faces;  // the scene's face table (geometry's solids, named)
     std::optional<RepairScope> repair_scope;
