@@ -282,10 +282,13 @@ rectangle is that face's region holding the position there, else the nearest. `d
 the rectangle is not wholly behind the face (an edge on the plane counts as behind), on
 a top or underside unless a plane separates its outline from the rectangle with the
 movement's start on the outline's side. A deferred check is feasible and keeps the clip
-with `deferred` naming the final contact's face; the replay stopped at the clip, so the
-next frame, which re-solves the program from t0, checks the rest and repairs the clip
-knowing where the route goes on. The report shows it under its route ("Deferred to the
-next movement: ...").
+with `deferred` naming the final contact's face and `deferred_from` the last movement's
+first tick; the replay stopped at the clip, so the next frame, which re-solves the
+program from t0, checks the rest and repairs the clip knowing where the route goes on.
+The deferred movement is not settled (`settled_after`, `search/dfs`): a program whose
+witness deferred a clip settles through `deferred_from` at most, so the repairing solve
+can switch sides, corners included, anywhere in that movement. The report shows it under
+its route ("Deferred to the next movement: ...").
 
 Expanding a hit point runs a **repair node**: `ConstraintVariants::child(hit, rows)`,
 the root's inputs, building only that face's item, on top of the point's rows (which hold
@@ -408,7 +411,9 @@ rows) before it as retained position constraints; rows at or after it, which
 belong to the open stretch, are dropped, and so are `regionChoices` before it.
 The program records `settledThrough`; `append_choice` passes it to children and
 `truncate_program` clamps it. Group-end arrivals already keep every repair row up to the
-arrival and record `settledThrough` = the arrival tick. Every later solve builds
+arrival and record `settledThrough` = the arrival tick. Both settle no later than the
+first tick of a movement whose clip the witness deferred
+([deferred clips](#deferred-clips)). Every later solve builds
 `ConstraintVariants(settled=settledThrough)`, which creates no contact-check or
 walk-off item before the settled tick, and a hit face's item exists only once a
 solve hits it, so a settled choice is never re-decided. Scene validation of every solve still covers

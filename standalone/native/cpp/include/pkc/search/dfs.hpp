@@ -23,6 +23,10 @@ namespace pkc {
 Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program,
                        bool keep_region_choices);
 
+// A program's settled tick from its witness: `settled`, but at most the first tick of the movement whose clip the
+// witness deferred, which the next solve repairs (user, 2026-12-07).
+std::int64_t settled_after(const RouteBest& witness, std::int64_t settled);
+
 // The node solve's services, started once the check has begun.
 struct NodeSolve {
     EvaluateHooks hooks;  // without on_progress, which the check sets

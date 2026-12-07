@@ -230,7 +230,7 @@ struct TreeRun {
 Value filled_value(const Value& item, std::int64_t n) { return array(Array(static_cast<std::size_t>(n), item)); }
 
 // The faked node solve's best for program `p`: the witness point, plus the hook's walls,
-// events, alternatives and positions. `repair` gets the hook's repairState.
+// events, alternatives, positions and geometry check. `repair` gets the hook's repairState.
 Value stub_best(const Value& p, double objective, const std::function<Value(std::int64_t)>& hook, bool relaxed_model,
                 Value* repair) {
     const std::int64_t n = duration_of(p);
@@ -250,7 +250,7 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
         const Value extra = hook(n);
         put(plan, "walls", key(extra, "walls"));
         for (const auto& [k, v] : fields(extra)) {
-            if (k.rfind("alternative", 0) == 0) alternatives.emplace_back(k, v);
+            if (k.rfind("alternative", 0) == 0 || k == "geometryCheck") alternatives.emplace_back(k, v);
             if (k == "positions") put(candidate, "positions", v);
             if (k == "repairState" && repair) *repair = v;
             if (k == "constraints") put(route, "constraints", v);
@@ -1463,7 +1463,9 @@ TEST(AnchorDFSTests, IncompatibleOldLatchPolicyIsRejectedOnResume) {
 }
 
 // The probe's program goes to evaluate_node directly (H-N) instead of through the faked DFS.
-TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
+// A decision check on a 10-tick node (grounded at t0 and t5, region choices at t3 and t7) whose best has avoidance rows
+// at t3 and t6, a route row at t2 and a derived region row, plus `extra` fields.
+Value decision_check(const Object& extra = {}) {
     const Value settled = json(R"({"t1": 3, "mode": "X", "cmp": "GE", "rhs": 0.25, "name": "avoidance"})");
     const Value unsettled = json(R"({"t1": 6, "mode": "Z", "cmp": "GE", "rhs": 0.1, "name": "avoidance"})");
     const Value kept = json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75, "name": "route"})");
@@ -1472,13 +1474,15 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
     const Value choice = json(R"({"kind": "face", "faces": ["w0 X-"], "begin": 0, "end": 5, "sides": [[["X", 1, 0.25]]]})");
     NodeCheck check;
     check.node_best = [&](std::int64_t) {
-        return object({{"walls", array({json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25, "name": "avoidance"})"),
-                                        json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1, "name": "avoidance"})"), kept,
-                                        derived})},
-                       {"constraints", array({settled, unsettled, json(R"({"t1": 2, "mode": "Z", "cmp": "LE", "rhs": 0.75})")})},
-                       {"alternativeRows", array({settled, unsettled})},
-                       {"alternativeBranchChoices", array({choice})},
-                       {"alternativeBranchKey", text("choice:a")}});
+        Object best{{"walls", array({json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25, "name": "avoidance"})"),
+                                     json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1, "name": "avoidance"})"), kept,
+                                     derived})},
+                    {"constraints", array({settled, unsettled, json(R"({"t1": 2, "mode": "Z", "cmp": "LE", "rhs": 0.75})")})},
+                    {"alternativeRows", array({settled, unsettled})},
+                    {"alternativeBranchChoices", array({choice})},
+                    {"alternativeBranchKey", text("choice:a")}};
+        for (const auto& [k, v] : extra) put(best, k, v);
+        return object(std::move(best));
     };
     const Scene s = scene();
     Object p = fields(extend(s, empty_history(s), "mid", 10));
@@ -1495,17 +1499,37 @@ TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
                                          {"options", json("[[]]")}}));
     put(profile, "regionChoices", array(std::move(region_choices)));
     put(p, "profile", object(std::move(profile)));
-    const Value result = check(object(std::move(p)));
+    return check(object(std::move(p)));
+}
+
+Value region_offsets(const Value& result) {
+    Array offsets;
+    for (const Value& c : items(key(key(key(result, "program"), "profile"), "regionChoices"))) offsets.push_back(key(c, "offset"));
+    return array(std::move(offsets));
+}
+
+TEST(AnchorDFSTests, DecisionCheckKeepsSettledRowsAndQueuesSiblingChoice) {
+    const Value result = decision_check();
     const Value walls = rows_of(key(result, "program"));
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75})")));
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25})")));
     EXPECT_FALSE(contains_value(walls, json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1})")));
     EXPECT_FALSE(contains_value(walls, json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9})")));
     EXPECT_TRUE(json_eq(integer_value(5), key(key(result, "program"), "settledThrough")));
-    Array offsets;
-    for (const Value& c : items(key(key(key(result, "program"), "profile"), "regionChoices"))) offsets.push_back(key(c, "offset"));
-    EXPECT_TRUE(json_eq(json("[7]"), array(offsets)));
+    EXPECT_TRUE(json_eq(json("[7]"), region_offsets(result)));
     EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
+}
+
+TEST(AnchorDFSTests, ADecisionCheckLeavesTheMovementOfADeferredClipUnsettled) {
+    // The witness deferred a clip in the movement from t1: the node settles through t0 only, so that movement's rows
+    // and region choices stay open for the solve that repairs it.
+    const Value result = decision_check({{"geometryCheck", json(R"({"feasible": true, "deferred": "mid", "deferredFrom": 1})")}});
+    const Value walls = rows_of(key(result, "program"));
+    EXPECT_TRUE(contains_value(walls, json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75})")));
+    EXPECT_FALSE(contains_value(walls, json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25})")));
+    EXPECT_FALSE(contains_value(walls, json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1})")));
+    EXPECT_TRUE(json_eq(integer_value(1), key(key(result, "program"), "settledThrough")));
+    EXPECT_TRUE(json_eq(json("[3, 7]"), region_offsets(result)));
 }
 
 // The probe's program goes to evaluate_node directly (H-N).
@@ -1679,6 +1703,20 @@ TEST(AnchorDFSTests, GroupEndArrivalKeepsAvoidanceRowsAndSettlesThroughArrival) 
                                object({{"mode", text("X")}, {"t1", integer_value(n - 2)}, {"cmp", text("GE")},
                                        {"rhs", real(.25)}, {"name", text("avoidance")}})));
     EXPECT_TRUE(json_eq(integer_value(n), key(program, "settledThrough")));
+}
+
+TEST(AnchorDFSTests, AnArrivalWhoseWitnessDeferredAClipSettlesBeforeThatMovement) {
+    // Every leg's witness (the frame-end answer included) deferred a clip in the movement from n - 3.
+    Tree t;
+    t.leg_best = [](std::int64_t n) {
+        return object({{"walls", array({})},
+                       {"geometryCheck", object({{"feasible", boolean(true)}, {"deferred", text("goal")},
+                                                 {"deferredFrom", integer_value(n - 3)}})}});
+    };
+    const TreeRun r = run_tree(t);
+    ASSERT_FALSE(is_null(key(r.result, "best")));
+    const Value program = key(key(r.result, "best"), "movementProgram");
+    EXPECT_TRUE(json_eq(integer_value(duration_of(program) - 3), key(program, "settledThrough")));
 }
 
 TEST(AnchorDFSTests, FailedFinishRestoresDeferredRunsOnActualParentWithoutRedeferring) {

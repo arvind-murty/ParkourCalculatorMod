@@ -844,6 +844,7 @@ SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate,
                                 candidate.positions.at(static_cast<std::size_t>(ending->first)))) {
         checked.feasible = true;
         checked.deferred = ending->face;
+        checked.deferred_from = ending->first;
     }
     return checked;
 }

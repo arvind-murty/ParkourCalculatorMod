@@ -650,8 +650,18 @@ TEST(RepairTreeTests, AConfirmationThatClipsAFaceOpensItsNode) {
     EXPECT_TRUE(index_of(children, key(key(key(result, "repairState"), "incumbent"), "rows")));
 }
 
-// Every root point (2 ticks, every position at the origin, landing at input 1 on a floor region X, Z -1..1) clips
-// wall 1's face `face` at input 1, in the program's last movement; every repaired point passes.
+// The clipped program's route profile: landing at input 1 on a floor region X, Z -1..1.
+Profile clipped_profile() {
+    Profile profile;
+    profile.contact_events = codec::from_value<std::vector<ContactEvent>>(
+        json(R"([{"axis": "Y", "direction": -1, "offset": 1, "role": "landing", "face": "floor",
+                  "regions": [[-1, -1, 1, 1]]}])"),
+        "contactEvents");
+    return profile;
+}
+
+// Every root point (2 ticks, every position at the origin, clipped_profile's landing) clips wall 1's face `face` at
+// input 1, in the program's last movement; every repaired point passes.
 Value clipped_last_movement(const std::string& face, bool defer) {
     const std::unique_ptr<ConstraintVariants> source = wall0_root();
     Sourced o;
@@ -661,10 +671,7 @@ Value clipped_last_movement(const std::string& face, bool defer) {
     o.faces = source->inputs().geometry;
     o.vertical = checked_vertical();
     o.defer_last_movement = defer;
-    o.profile.profile.contact_events = codec::from_value<std::vector<ContactEvent>>(
-        json(R"([{"axis": "Y", "direction": -1, "offset": 1, "role": "landing", "face": "floor",
-                  "regions": [[-1, -1, 1, 1]]}])"),
-        "contactEvents");
+    o.profile.profile = clipped_profile();
     const Twin root(wall0_root());
     std::vector<Value> requests;
     o.check_scene = [&](const SceneGeometry& faces, const CollisionScene&, const SceneCheckRequest&, double) {
@@ -691,6 +698,12 @@ TEST(RepairTreeTests, AClipPastTheEndingRectangleWaitsForTheNextMovement) {
     EXPECT_EQ(0, metric(deferred, "hitPoints"));
     EXPECT_TRUE(json_eq(text("floor"), key(key(key(deferred, "best"), "geometryCheck"), "deferred")));
     EXPECT_TRUE(json_eq(text("w1 X-"), key(key(key(deferred, "best"), "geometryCheck"), "face")));
+    // The clip's movement, which the next solve treats as unsettled, starts where the ending rule says.
+    const std::optional<ProgramEnding> ending =
+        program_ending(variant_profile(clipped_profile()), *wall0_root()->inputs().geometry,
+                       std::vector<std::array<double, 2>>(3, {0., 0.}), 2);
+    ASSERT_TRUE(ending);
+    EXPECT_TRUE(json_eq(integer_value(ending->first), key(key(key(deferred, "best"), "geometryCheck"), "deferredFrom")));
     // w1 X+ (X 3.3) has the region wholly behind it, and the final arrival never defers: both are repaired.
     for (const auto& [face, defer] : {std::pair<std::string, bool>{"w1 X+", true}, {"w1 X-", false}}) {
         SCOPED_TRACE(face);
