@@ -226,7 +226,9 @@ checks, contact regions and walk-off choices are enumerated up front but faces a
 not; a finalization re-solve has no generator and its root is its fixed branch. A
 first solve therefore runs without avoidance rows.
 
-When an accepted point's scene replay meets a face, the scene check reports that
+When an accepted point's scene replay meets a face (a relaxed point's, or an alarmed
+point's confirmed answer in the
+[confirmation walk](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md)), the scene check reports that
 face (the hit face), the clip's direction, where the clipped move stopped and the
 lowest cover rectangle holding that point
 ([collision on faces](SCENE_SURFACES.md#collision-on-faces)). The stretch is the one whose

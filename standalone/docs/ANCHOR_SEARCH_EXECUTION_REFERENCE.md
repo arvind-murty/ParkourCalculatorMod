@@ -104,17 +104,18 @@ scalar validator rejects (`termination: "disk_rejected"`). IPOPT answers only re
 finish stays relaxed, and the switch-tick climb compares relaxed objectives.
 
 A point whose relaxed optimum leaves more than 10% of a jump tick's acceleration unused (`alarmTicks`) is alarmed.
-With `PostAlarm::pipeline` (the default) the [post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline)
-answers it with a full-strength point. With `PostAlarm::ipopt`, a confirmation walk at the loop's end
-(`RepairLoop::walk`, `search/repair.cpp`) takes each side family's best accepted point plus a second one with the
-same ticks within `kFallbackGap` (0.3 blocks) and visits them best first by `candidate_rank`: an alarmed point is
-re-solved once by IPOPT on its own branch (`RelaxedDispatch` in `confirmed` mode) and must pass the same audit; any
-other point is accepted as is. An IPOPT timeout or unknown counts as infeasible. The walk stops when its best
-confirmed point ranks at least as well as the next relaxed one, which bounds its own branch, or after 3 examined
-candidates once one is confirmed (`kWalkLimit`). With none confirmed it keeps walking, and if nothing confirms the
-check has no point: a decision check is `oracle_rejected`, or `exhausted` when another branch failed differently,
-and both drop the branch. Walk-rejected points are never held as alternatives, and confirmed ones are held with their
-IPOPT point. A walk cut off by the budget leaves its candidate in flight, so a resume repeats only the walk (`work`:
+A confirmation walk at the loop's end (`RepairLoop::walk`, `search/repair.cpp`) takes each side family's best
+accepted point plus a second one with the same ticks within `kFallbackGap` (0.3 blocks) and visits them best first
+by `candidate_rank`: an alarmed point is answered once on its own branch (`RelaxedDispatch` in `confirmed` mode), by
+the [post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline) with `PostAlarm::pipeline` (the
+default) or by IPOPT with `PostAlarm::ipopt`, and the answer must pass the same audit; any other point is accepted
+as is. No answer (no pipeline answer, an IPOPT timeout or unknown) counts as infeasible. An answer that clips a face
+is a hit point, as a relaxed point's clip is (`RepairLoop::examine`): the loop runs its repair node and walks again,
+until a walk records no new hit point. The walk stops when its best confirmed point ranks at least as well as the
+next relaxed one, which bounds its own branch, or after 3 examined candidates once one is confirmed (`kWalkLimit`).
+With none confirmed it keeps walking, and if nothing confirms the check has no point: a decision check is
+`oracle_rejected`, or `exhausted` when another branch failed differently, and both drop the branch. Walk-rejected
+points are never held as alternatives, and confirmed ones are held with their confirmed point. A walk cut off by the budget leaves its candidate in flight, so a resume repeats only the walk (`work`:
 `confirmations`, `confirmationIpoptCalls`, `confirmationClarabelSolves`, `materialGaps`). The anchor
 `feasibilityPolicy` has one value, `numerical_oracle`: the numerical backend's infeasibility verdict (IPOPT
 `Infeasible_Problem_Detected` or a Clarabel infeasible status) rejects the node.

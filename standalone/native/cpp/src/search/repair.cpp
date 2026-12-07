@@ -932,8 +932,9 @@ std::vector<std::size_t> RepairLoop::walk_order() const {
 }
 
 std::optional<std::optional<RouteBest>> RepairLoop::examine(std::size_t index) {
-    // One IPOPT solve of an alarmed candidate's own branch, whose point must pass the same audit: the confirmed
-    // point, null when rejected, or nothing when there was no budget to run it.
+    // The post-alarm pipeline's confirmation of an alarmed candidate's own branch, whose point must pass the same
+    // audit: the confirmed point, null when rejected, or nothing when there was no budget to run it. A confirmed point
+    // that clips a face is a hit point, as at the relaxed audit.
     const RepairBranch saved = accepted_variants_[index].state;
     const std::optional<RouteBest> rejected;
     if (deadline_ - monotonic() <= 0 || hooks_.is_cancelled()) return std::nullopt;
@@ -976,13 +977,17 @@ std::optional<std::optional<RouteBest>> RepairLoop::examine(std::size_t index) {
     } catch (const std::runtime_error&) {  // Timeout included
         return std::nullopt;
     }
-    if (!checked.accepted) return rejected;
+    if (!checked.accepted) {
+        if (checked.conflicts.empty() && !checked.reason && checked.geometry_check && checked.geometry_check->face)
+            record_hit(*result.best, checked, *checked.geometry_check, branch, saved);
+        return rejected;
+    }
     return std::optional<RouteBest>{enrich_point(*result.best, checked, branch, saved)};
 }
 
 void RepairLoop::walk() {
     // Confirm the kept candidates once, in relaxed rank order: an unalarmed point is accepted as is, an alarmed one by
-    // its IPOPT re-solve. Stops when the best confirmed point ranks at least as well as the next relaxed candidate, or
+    // the post-alarm pipeline's confirmation (examine). Stops when the best confirmed point ranks at least as well as the next relaxed candidate, or
     // after the walk limit once one is confirmed; with none confirmed it keeps walking.
     std::optional<std::pair<RouteBest, std::size_t>> incumbent;
     std::int64_t examined = 0;
@@ -1325,8 +1330,14 @@ SolveResult RepairLoop::run() {
             settling_.reset();
             settle(done);
         }
-        // Nothing left to pull: every family is settled, so a decision point expands the next hit point or ends.
+        // Nothing left to pull: every family is settled, so a decision point expands the next hit point or ends. Ending
+        // walks the kept candidates; a confirmation that clipped a face added a hit point, so the repair goes on.
         if (queue_.empty() && source_exhausted_ && !node_ && !expand()) {
+            if (o_.confirm && o_.rank_equal_cost) {
+                const std::size_t hits = hit_points_.size();
+                walk();
+                if (hit_points_.size() > hits) continue;
+            }
             concluded_ = true;
             break;
         }
@@ -1687,7 +1698,7 @@ SolveResult RepairLoop::run() {
         settling_.reset();
         settle(done);
     }
-    if (o_.confirm && o_.rank_equal_cost) walk();
+    if (o_.confirm && o_.rank_equal_cost && !concluded_) walk();
     if (best_result_) return finish_best(termination, message);
     return finish_without_best(
         termination == Termination::cancelled ? NumericalStatus::cancelled : NumericalStatus::unknown, termination,

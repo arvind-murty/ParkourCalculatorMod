@@ -266,6 +266,25 @@ struct Walk {
     std::int64_t solved = 0;
 };
 
+// A loop solve's relaxed best of `value` (problem hash `hash`), its solved disk record alarmed at tick 0 when `alarmed`:
+// a point the walk must confirm.
+Value relaxed_answer(double value, const std::string& hash, bool alarmed) {
+    Object found_best = fields(best(real(value)));
+    put(found_best, "problemHash", text(hash));
+    put(found_best, "candidate", object(with(fields(at(found_best, "candidate")), "model", text("relaxed_disk"))));
+    const Value disk = object({{"status", text("Solved")},
+                               {"outcome", text("feasible")},
+                               {"iterations", integer_value(1)},
+                               {"cached", boolean(false)},
+                               {"alarmTicks", alarmed ? json("[0]") : json("[]")}});
+    return object({{"status", text("feasible")},
+                   {"termination", text("search_exhausted")},
+                   {"best", object(std::move(found_best))},
+                   {"attempts", array({object({{"diagnostics", array({object({{"problemHash", text(hash)},
+                                                                              {"status", text("feasible")},
+                                                                              {"disk", disk}})})}})})}});
+}
+
 Walk walk(const Twin& twin, ConstraintVariants* source, const std::vector<std::size_t>& roles,
           const std::vector<double>& relaxed, const std::map<int, std::optional<double>>& confirmed,
           std::int64_t solves = 100, const Value& resume_state = kNull, bool climb_families = true) {
@@ -288,21 +307,7 @@ Walk walk(const Twin& twin, ConstraintVariants* source, const std::vector<std::s
         ++out.solved;
         if (i < 0) return json(kUnknown);
         out.loop.push_back(i);
-        Object found_best = fields(best(real(relaxed.at(static_cast<std::size_t>(i)))));
-        put(found_best, "problemHash", text(std::to_string(i)));
-        put(found_best, "candidate", object(with(fields(at(found_best, "candidate")), "model", text("relaxed_disk"))));
-        // A solved disk record, alarmed at tick 0 for a point the walk must confirm.
-        const Value disk = object({{"status", text("Solved")},
-                                   {"outcome", text("feasible")},
-                                   {"iterations", integer_value(1)},
-                                   {"cached", boolean(false)},
-                                   {"alarmTicks", confirmed.count(i) ? json("[0]") : json("[]")}});
-        return object({{"status", text("feasible")},
-                       {"termination", text("search_exhausted")},
-                       {"best", object(std::move(found_best))},
-                       {"attempts", array({object({{"diagnostics", array({object({{"problemHash", text(std::to_string(i))},
-                                                                                  {"status", text("feasible")},
-                                                                                  {"disk", disk}})})}})})}});
+        return relaxed_answer(relaxed.at(static_cast<std::size_t>(i)), std::to_string(i), confirmed.count(i) != 0);
     });
     return out;
 }
@@ -589,6 +594,57 @@ TEST(RepairTreeTests, AHitPointOpensOneChildAndItsSiblingsStayReserved) {
     EXPECT_EQ(at_root - 1, metric(t.result, "reservedHits"));
     EXPECT_EQ("repair_hit", as_text(key(first_of(key(t.result, "contactAttempts")), "reason")));
     EXPECT_TRUE(json_eq(text("contact_search_exhausted"), key(t.result, "termination")));
+}
+
+TEST(RepairTreeTests, AConfirmationThatClipsAFaceOpensItsNode) {
+    // Every root point passes its relaxed scene check but alarms; its confirmation clips wall 1. The walk records the
+    // best, A (10), as a hit point and the repair goes on: A's node avoids wall 1, its unalarmed point (9) is kept.
+    const Twin root(wall0_root());
+    const std::size_t a = root.first_points(1)[0];
+    const Twin children = children_of(root, a);
+    const std::unique_ptr<ConstraintVariants> source = wall0_root();
+    Sourced o;
+    o.work = std::make_shared<SearchWork>(1000);
+    o.seconds = 30;
+    o.climb_families = true;
+    o.confirm = true;
+    o.geometry.emplace();
+    o.faces = source->inputs().geometry;
+    o.vertical = checked_vertical();
+    std::vector<Value> requests;
+    bool confirming = false;
+    o.check_scene = [&](const SceneGeometry& faces, const CollisionScene&, const SceneCheckRequest&, double) {
+        SceneCheck check;
+        check.feasible = !confirming || avoids(requests.back(), 1);
+        if (check.feasible) return check;
+        const Clip hit = near_side(1);
+        const Face& face = faces.face("w1 X-");
+        check.clips = std::vector<SceneClip>{
+            {face.name, static_cast<std::int64_t>(cover_rectangle(face, hit.at[1], hit.at[2])), 0, 1, hit.at}};
+        check.tick = hit.tick;
+        check.reason = SceneCheckReason::scene_collision;
+        return check;
+    };
+    std::set<std::string> confirmed;  // each confirmation runs once: the second walk reads the first one's
+    bool a_confirmed = false;
+    const Value result = invoke_source(o, source.get(), [&](const Value& request, bool confirmation) {
+        requests.push_back(key(request, "constraints"));
+        confirming = confirmation;
+        if (confirmation) EXPECT_TRUE(confirmed.insert(dumps(requests.back(), true, true)).second);
+        const std::optional<std::size_t> i = index_of(root, requests.back());
+        if (confirmation) {
+            a_confirmed = a_confirmed || *i == a;
+            return outcome(real(*i == a ? 10. : 5.));
+        }
+        if (i) return relaxed_answer(*i == a ? 10. : 5., std::to_string(*i), true);
+        EXPECT_TRUE(index_of(children, requests.back()));
+        return relaxed_answer(9., "child", false);
+    });
+    EXPECT_TRUE(a_confirmed);
+    ASSERT_FALSE(is_null(key(result, "best")));
+    EXPECT_EQ(9., objective_of(result));
+    EXPECT_EQ(1, metric(result, "repairNodes"));
+    EXPECT_TRUE(index_of(children, key(key(key(result, "repairState"), "incumbent"), "rows")));
 }
 
 TEST(RepairTreeTests, ReleasedReservesResumeExactlyAndExpandTheNextBest) {
