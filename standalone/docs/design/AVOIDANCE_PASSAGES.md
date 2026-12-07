@@ -246,6 +246,27 @@ Only the same key again in one path (the repair did not move the hit) is pruned
 investigation. Going on round a block's second corner is a hit on its next face. The
 switch climb ranks a hit point by its own objective, as a clean one.
 
+### Deferred clips
+
+A solve that a later movement follows (every node and leg solve but the route's final
+arrival: `RepairOptions::defer_last_movement`, set from the solve policy's purpose)
+leaves some clips to the next movement (`RepairLoop::scene_check`). `program_ending`
+(`constraints/encounters.cpp`) finds the program's final contact, the latest state it
+stands on a face: a landing or step contact's state after its input, or a
+[stepping case](STEPPING_CASES.md)'s own face (the higher top a normal step, slab boost,
+blip or blip-up ends on; the lower landing of a corner blip or corner blip-up, which
+end beside the higher face; a corner jump cancel or grind stands on no face of its own,
+so the landing it launched from stays final). The last movement is the stretch whose
+move reaches that state (from the previous cut), plus any inputs after it; the ending
+rectangle is that face's region holding the position there, else the nearest. `deferred_clip` defers a clip only in that last movement: on a side face when
+the rectangle is not wholly behind the face (an edge on the plane counts as behind), on
+a top or underside unless a plane separates its outline from the rectangle with the
+movement's start on the outline's side. A deferred check is feasible and keeps the clip
+with `deferred` naming the final contact's face; the replay stopped at the clip, so the
+next frame, which re-solves the program from t0, checks the rest and repairs the clip
+knowing where the route goes on. The report shows it under its route ("Deferred to the
+next movement: ...").
+
 Expanding a hit point runs a **repair node**: `ConstraintVariants::child(hit, rows)`,
 the root's inputs, building only that face's item, on top of the point's rows (which hold
 every rectangle, walk-off and contact check chosen on the path; `VariantInputs::fixed`; a finalization node rebuilds its inputs from the clipped plan,

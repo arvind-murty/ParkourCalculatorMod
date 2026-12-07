@@ -108,7 +108,9 @@ Each partial route in `report.md` and `routes.json` has:
   (interval, travel-distance, single-row or linear-relaxation reachability) and
   where it failed; duplicate and dominated options; every alternative sent to the
   solver with its outcome, its solves (request number, status, IPOPT status, seconds)
-  and scene validation; an alternative without a solution is `infeasible (<check>)`
+  and scene validation (a route whose solve left a clip to the next movement says
+  "Deferred to the next movement: <face> at tick N phase P (past the ending rectangle on <block>)" under its
+  table); an alternative without a solution is `infeasible (<check>)`
   when the pre-solve check on its compiled problem proved every attempt infeasible,
   `infeasible (IPOPT local)` when IPOPT reported local infeasibility for every solve
   (the search counts both as infeasible and never retries them), `infeasible (disk relaxation)`

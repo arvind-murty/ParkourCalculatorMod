@@ -141,6 +141,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.optimize_goal = true;
     repair.stop_on_feasible = policy.stop_on_feasible;
     repair.oracle_rejection = policy.oracle_rejection;
+    repair.defer_last_movement = policy.purpose != PolicyPurpose::terminal;  // only the final arrival has no next movement
     repair.climb_families = options.climb_families;
     repair.geometry = scene.collision_scene;
     repair.faces = scene.geometry;

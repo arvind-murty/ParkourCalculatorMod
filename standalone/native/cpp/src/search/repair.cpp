@@ -833,7 +833,18 @@ const SceneGeometry& RepairLoop::scene() {
 
 SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
                                    double seconds) {
-    return check_geometry(scene(), *o_.geometry, plan, candidate, vertical, hooks_, seconds);
+    SceneCheck checked = check_geometry(scene(), *o_.geometry, plan, candidate, vertical, hooks_, seconds);
+    if (checked.feasible || !o_.defer_last_movement || !checked.face || !checked.tick) return checked;
+    // A clip in the last movement on a face past the ending rectangle waits for the next movement (user, 2026-12-06):
+    // the next frame re-solves the program from t0 and repairs it knowing where the route goes on.
+    const std::optional<ProgramEnding> ending =
+        program_ending(variant_profile(profile_.profile), scene(), candidate.positions, plan.ticks);
+    if (ending && deferred_clip(scene().face(*checked.face), *checked.tick, *ending,
+                                candidate.positions.at(static_cast<std::size_t>(ending->first)))) {
+        checked.feasible = true;
+        checked.deferred = ending->face;
+    }
+    return checked;
 }
 
 PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch) {

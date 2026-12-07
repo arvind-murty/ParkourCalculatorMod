@@ -18,12 +18,15 @@
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/movement/contact_combinations.hpp"
+#include "pkc/movement/generation.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "schema.hpp"
+#include "search/application_internal.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/screen.hpp"
+#include "support/movement.hpp"
 #include "support/search.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
@@ -333,6 +336,142 @@ TEST(EncounterTests, HeadHitIsNotALandingSegmentButSelectedFloorIs) {
     using Segments = std::vector<std::pair<std::int64_t, std::int64_t>>;
     EXPECT_EQ((Segments{{0, 5}, {5, 7}}), landing_segments(profile, 7));
     EXPECT_EQ((Segments{{0, 3}}), landing_segments(profile, 3));
+}
+
+// p3a1/i78's shape: land on B1 at input 10, jump and land on B2 (player-space top X -0.3..1.3, Z 3.7..4.7, cut short
+// by the wall B3 whose Z- face is the plane Z 4.7) at input 21, the program's last input.
+VariantProfile two_landings() {
+    VariantProfile profile;
+    profile.grounded.assign(23, false);
+    profile.contact_events = codec::from_value<std::vector<ContactEvent>>(json(R"([
+        {"axis": "Y", "direction": -1, "offset": 10, "role": "landing", "regions": [[-0.3, -0.3, 1.3, 3.3]]},
+        {"axis": "Y", "direction": 1, "offset": 15, "role": "ceiling"},
+        {"axis": "Y", "direction": -1, "offset": 21, "role": "landing", "face": "b2",
+         "regions": [[-0.3, 3.7, 1.3, 4.0], [-0.3, 4.0, 1.3, 4.7]]}])"), "contactEvents");
+    return profile;
+}
+
+Face side_face(std::int64_t axis, std::int64_t sign, double plane) {
+    Face face;
+    face.axis = axis;
+    face.sign = sign;
+    face.plane = plane;
+    return face;
+}
+
+TEST(EncounterTests, AProgramEndsAtItsLastLandingOnTheRegionHoldingThePlayer) {
+    const SceneGeometry geometry({}, {});  // contact events carry their own regions
+    std::vector<std::array<double, 2>> positions(23, {0.5, 1.});
+    positions[22] = {0.5, 4.5};
+    const std::optional<ProgramEnding> ending = program_ending(two_landings(), geometry, positions, 22);
+    ASSERT_TRUE(ending);
+    EXPECT_EQ(22, ending->state);
+    EXPECT_EQ(11, ending->first);  // the last movement starts after the previous landing; a head hit does not cut it
+    EXPECT_EQ((Region{-0.3, 4.0, 1.3, 4.7}), ending->rectangle);
+    EXPECT_EQ("b2", ending->face);
+    positions[22] = {0.5, 3.9999999};  // just outside both: the nearest region
+    EXPECT_EQ((Region{-0.3, 3.7, 1.3, 4.0}), program_ending(two_landings(), geometry, positions, 22)->rectangle);
+    // Cut before the second landing: the first one ends the program.
+    EXPECT_EQ(11, program_ending(two_landings(), geometry, positions, 20)->state);
+    EXPECT_FALSE(program_ending(two_landings(), geometry, positions, 10));
+}
+
+Program stepping_program(const std::string& name, Scene& scene) {
+    // The fixture's stepping case appended to an empty program, as the stepping generators make it (normal_test).
+    const Value data = test::stepping_fixture(name);
+    scene = prepare_scene(key(data, "request"));
+    const Program program = empty_program(scene.initial, .005);
+    const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+    GenerationContext context;
+    context.program = std::make_shared<const Program>(program);
+    context.state = boundary_state(program);
+    context.max_inputs = 40;
+    context.cases = std::set<MovementCase>{kind};
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    for (const MovementChoice& c :
+         generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context))
+        if (std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
+                        [&](const CaseEvent& e) { return e.movement_case == kind; }))
+            if (std::optional<Program> appended = append_choice(program, c)) return *appended;
+    throw std::out_of_range("no " + name + " choice");
+}
+
+TEST(EncounterTests, AProgramEndingInAStepEndsOnTheFaceItStandsOn) {
+    // The face a stepping case leaves the player standing on: the higher top for a normal step, slab boost, blip or
+    // blip-up; the lower landing for a corner blip or corner blip-up, which end beside the higher face.
+    const std::map<std::string, std::pair<const char*, bool>> expected{
+        {"normal_step", {"hit", false}}, {"slab_boost", {"jump", false}},   {"blip", {"hit", false}},
+        {"blip_up", {"hit", false}},     {"corner_blip", {"landing", true}}, {"corner_blip_up", {"landing", true}}};
+    for (const auto& [name, anchor] : expected) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = stepping_program(name, scene);
+        const VariantProfile profile = variant_profile(program.profile);
+        const CaseEvent& event = profile.case_events.back();
+        const std::string face = *(anchor.second ? event.lower_face : event.face);
+        const std::int64_t state = event.anchors.at(anchor.first);
+        const SceneGeometry& geometry = scene_geometry(scene);
+        const Region& region = geometry.face(face).regions.back();
+        const std::int64_t through = program.profile.duration;
+        std::vector<std::array<double, 2>> positions(static_cast<std::size_t>(through + 1), {0., 0.});
+        positions.at(static_cast<std::size_t>(state)) = {(region[0] + region[2]) / 2, (region[1] + region[3]) / 2};
+        const std::optional<ProgramEnding> ending = program_ending(profile, geometry, positions, through);
+        ASSERT_TRUE(ending);
+        EXPECT_EQ(face, ending->face);
+        EXPECT_EQ(state, ending->state);
+        EXPECT_EQ(region, ending->rectangle);
+        EXPECT_EQ(0, ending->first);  // the step is the program's only movement
+    }
+}
+
+TEST(EncounterTests, ACornerJumpCancelOrGrindEndsOnTheFaceItLaunchedFrom) {
+    // Zero rise beside a corner or under a ceiling: the case stands on no face of its own, so the program's last
+    // landing (here one the test adds on the launch face, the input before the case) stays its ending.
+    for (const std::string name : {"corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = stepping_program(name, scene);
+        VariantProfile profile = variant_profile(program.profile);
+        const SceneGeometry& geometry = scene_geometry(scene);
+        const std::int64_t through = program.profile.duration;
+        const std::vector<std::array<double, 2>> positions(static_cast<std::size_t>(through + 1), {0., 0.});
+        EXPECT_FALSE(program_ending(profile, geometry, positions, through));
+        const std::int64_t input = profile.case_events.back().input;
+        profile.contact_events.push_back(codec::from_value<ContactEvent>(
+            object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(input - 1)},
+                    {"role", text("landing")}, {"face", text("launch")}, {"regions", json("[[-1, -1, 1, 1]]")}}),
+            "contactEvent"));
+        const std::optional<ProgramEnding> ending = program_ending(profile, geometry, positions, through);
+        ASSERT_TRUE(ending);
+        EXPECT_EQ("launch", ending->face);
+        EXPECT_EQ(input, ending->state);
+    }
+}
+
+TEST(EncounterTests, OnlyTheLastMovementDefersAClipPastItsEndingRectangle) {
+    const ProgramEnding ending{22, 11, {-0.3, 4.0, 1.3, 4.7}, "b2"};
+    const Face wall = side_face(2, -1, 4.7);  // B3 Z-: the rectangle lies in front of it
+    EXPECT_TRUE(deferred_clip(wall, 21, ending, {0.5, 1.}));
+    EXPECT_TRUE(deferred_clip(wall, 11, ending, {0.5, 1.}));
+    EXPECT_FALSE(deferred_clip(wall, 10, ending, {0.5, 1.}));  // an earlier movement is repaired now
+    // A face the rectangle lies wholly behind, an edge on its plane included, stands in front of the target.
+    EXPECT_FALSE(deferred_clip(side_face(2, -1, 4.0), 21, ending, {0.5, 1.}));
+    EXPECT_FALSE(deferred_clip(side_face(2, 1, 4.7), 21, ending, {0.5, 1.}));
+    EXPECT_FALSE(deferred_clip(side_face(0, -1, -0.3), 21, ending, {0.5, 1.}));
+    // A face across the rectangle (any part of it past the face) waits.
+    EXPECT_TRUE(deferred_clip(side_face(2, -1, 4.3), 21, ending, {0.5, 1.}));
+    EXPECT_TRUE(deferred_clip(side_face(0, 1, 0.5), 21, ending, {0.5, 1.}));
+}
+
+TEST(EncounterTests, ATopOrUndersideDefersUnlessItLiesBetweenTheStartAndTheEndingRectangle) {
+    const ProgramEnding ending{22, 11, {-0.3, 4.0, 1.3, 4.7}, "b2"};
+    Face ceiling = side_face(1, -1, 3.);
+    ceiling.cover = {{-0.3, 1.5, 1.3, 2.5}};  // between the start (Z 1) and the rectangle
+    EXPECT_FALSE(deferred_clip(ceiling, 15, ending, {0.5, 1.}));
+    EXPECT_TRUE(deferred_clip(ceiling, 15, ending, {0.5, 6.}));  // from a start past the rectangle it lies beyond it
+    ceiling.cover = {{-0.3, 4.2, 1.3, 5.}};  // over the far part of the rectangle
+    EXPECT_TRUE(deferred_clip(ceiling, 15, ending, {0.5, 1.}));
+    EXPECT_FALSE(deferred_clip(ceiling, 10, ending, {0.5, 1.}));
 }
 
 TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {

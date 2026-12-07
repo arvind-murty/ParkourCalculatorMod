@@ -253,11 +253,20 @@ def route_trace(state, scene=None):
                 solvedTicks=witness['plan']['ticks'] if witness else None,
                 objective=witness['candidate'].get('objective') if witness else None,
                 acceptedAlternative=accepted.get(witness['problemHash']) if witness else None,
+                deferred=deferred_text((witness or {}).get('geometryCheck')),
                 inheritedRows=[r for r in retained if r in rows],
                 movement=movement(record['program']['profile'],names),
                 seededFacings='guideSeedYaw' in record['program'],
                 repair=repair_trace(record['program']['repairState'],record.get('complete',False)) if record is owner else None))
     return routes
+
+
+def deferred_text(check):
+    """A clip the route's solve left to the next movement (its last movement's face past the ending rectangle)."""
+    if not check or not check.get('deferred'):
+        return None
+    return (f'Deferred to the next movement: {face_text(check["face"])} at tick {check["tick"]} phase '
+            f'{"XYZ"[check["axis"]]} (past the ending rectangle on {face_text(check["deferred"])})')
 
 
 def steps(profile, start, names, sides=()):
@@ -931,6 +940,8 @@ def render(report, requests, routes, stop, trees):
                 [[numbers[r['record']],r['node'],r['solvedTicks'] if r['solvedTicks'] is not None else '-',
                   number(r['objective']) if r['objective'] is not None else '-',
                   alternative_text(r['acceptedAlternative'],row_owners(repair))] for r in members])
+            lines += [f'Route {numbers[r["record"]]}: {r["deferred"]}.' for r in members if r.get('deferred')]
+            lines += [''] if any(r.get('deferred') for r in members) else []
             lines += repair_lines(repair,goal,request_index)
         follow = sorted(children.get(fid,[]))
         if follow:

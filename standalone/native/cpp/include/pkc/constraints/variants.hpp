@@ -187,6 +187,24 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
 // `through` when the prefix ends grounded, else the start of its last (airborne) stretch.
 std::int64_t settled_through(const VariantProfile& profile, std::int64_t through);
 
+// Where a program's last movement ends: the state of its final contact (the latest state standing on a face: a
+// landing or step contact's, or a stepping case's), the first input of the stretch whose movement reaches that state
+// (the last movement), and the ending rectangle (that face's region holding the position there, else the nearest).
+struct ProgramEnding {
+    std::int64_t state = 0, first = 0;
+    Region rectangle{};
+    std::string face;  // the final contact's face
+};
+// None when the program stands on no face by `through` (`positions`: states 0..through).
+std::optional<ProgramEnding> program_ending(const VariantProfile& profile, const SceneGeometry& geometry,
+                                            const std::vector<std::array<double, 2>>& positions, std::int64_t through);
+
+// Whether a clip on `face` at movement `tick` waits for the next movement instead of being repaired (user,
+// 2026-12-06): only in the last movement, when a side face lies past any part of the ending rectangle (the rectangle
+// is not wholly behind it), or a top or underside's outline does not lie between the movement's `start` position and
+// the rectangle.
+bool deferred_clip(const Face& face, std::int64_t tick, const ProgramEnding& ending, const std::array<double, 2>& start);
+
 // The obstacle for a solve that hit `face` at `position` on movement `tick` (< through): a stretch's encounter sweeps
 // its movements begin..end-1, so a movement into a landing belongs to the stretch before it.
 Obstacle obstacle_key(const VariantProfile& profile, std::int64_t through, const std::string& face, std::int64_t tick,

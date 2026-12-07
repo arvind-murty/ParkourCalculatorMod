@@ -180,6 +180,8 @@ struct Sourced {
         check_scene;  // the patched check_geometry's answer
     std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
     Value request_route = route();
+    RouteProfile profile;
+    bool defer_last_movement = false;
 };
 
 // The patched find_route, told whether it is the confirmation walk's call.
@@ -201,6 +203,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     r.candidate_filter = accepts(true);
     r.resume_state = test::repair_state(o.resume_state);
     r.climb_families = o.climb_families;
+    r.defer_last_movement = o.defer_last_movement;
     r.geometry = o.geometry;
     r.faces = o.faces;
     if (o.geometry && !o.faces) {
@@ -218,7 +221,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
         return test::solve_result(find(request, confirmation));
     };
     r.vertical_check = [vertical = o.vertical](const Route&, const Profile&, const Plan&) { return vertical; };
-    return to_value(solve_contact_branches(test::repair_route(o.request_route), {}, {}, hooks, r, variants));
+    return to_value(solve_contact_branches(test::repair_route(o.request_route), o.profile, {}, hooks, r, variants));
 }
 
 // A climbing repair on option_source(n): value(i) answers twin variant i
@@ -645,6 +648,56 @@ TEST(RepairTreeTests, AConfirmationThatClipsAFaceOpensItsNode) {
     EXPECT_EQ(9., objective_of(result));
     EXPECT_EQ(1, metric(result, "repairNodes"));
     EXPECT_TRUE(index_of(children, key(key(key(result, "repairState"), "incumbent"), "rows")));
+}
+
+// Every root point (2 ticks, every position at the origin, landing at input 1 on a floor region X, Z -1..1) clips
+// wall 1's face `face` at input 1, in the program's last movement; every repaired point passes.
+Value clipped_last_movement(const std::string& face, bool defer) {
+    const std::unique_ptr<ConstraintVariants> source = wall0_root();
+    Sourced o;
+    o.work = std::make_shared<SearchWork>(100);
+    o.seconds = 30;
+    o.geometry.emplace();
+    o.faces = source->inputs().geometry;
+    o.vertical = checked_vertical();
+    o.defer_last_movement = defer;
+    o.profile.profile.contact_events = codec::from_value<std::vector<ContactEvent>>(
+        json(R"([{"axis": "Y", "direction": -1, "offset": 1, "role": "landing", "face": "floor",
+                  "regions": [[-1, -1, 1, 1]]}])"),
+        "contactEvents");
+    const Twin root(wall0_root());
+    std::vector<Value> requests;
+    o.check_scene = [&](const SceneGeometry& faces, const CollisionScene&, const SceneCheckRequest&, double) {
+        SceneCheck check;
+        check.feasible = !index_of(root, requests.back());
+        if (check.feasible) return check;
+        const Face& hit = faces.face(face);
+        const std::array<double, 3> at{hit.plane, 1., 0.};
+        check.clips = std::vector<SceneClip>{
+            {hit.name, static_cast<std::int64_t>(cover_rectangle(hit, at[1], at[2])), 0, -hit.sign, at}};
+        check.tick = 1;
+        check.reason = SceneCheckReason::scene_collision;
+        return check;
+    };
+    return invoke_source(o, source.get(), [&](const Value& request, bool) {
+        requests.push_back(key(request, "constraints"));
+        return outcome(real(1.));
+    });
+}
+
+TEST(RepairTreeTests, AClipPastTheEndingRectangleWaitsForTheNextMovement) {
+    // w1 X- (X 1.7) lies past the floor region: the root point is kept with the clip deferred, nothing repaired.
+    const Value deferred = clipped_last_movement("w1 X-", true);
+    EXPECT_EQ(0, metric(deferred, "hitPoints"));
+    EXPECT_TRUE(json_eq(text("floor"), key(key(key(deferred, "best"), "geometryCheck"), "deferred")));
+    EXPECT_TRUE(json_eq(text("w1 X-"), key(key(key(deferred, "best"), "geometryCheck"), "face")));
+    // w1 X+ (X 3.3) has the region wholly behind it, and the final arrival never defers: both are repaired.
+    for (const auto& [face, defer] : {std::pair<std::string, bool>{"w1 X+", true}, {"w1 X-", false}}) {
+        SCOPED_TRACE(face);
+        const Value repaired = clipped_last_movement(face, defer);
+        EXPECT_LE(1, metric(repaired, "hitPoints"));
+        EXPECT_EQ("repair_hit", as_text(key(first_of(key(repaired, "contactAttempts")), "reason")));
+    }
 }
 
 TEST(RepairTreeTests, ReleasedReservesResumeExactlyAndExpandTheNextBest) {

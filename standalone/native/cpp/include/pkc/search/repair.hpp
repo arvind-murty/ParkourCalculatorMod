@@ -72,6 +72,8 @@ struct RepairOptions {
     bool rank_equal_cost = false, optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     bool oracle_rejection = false, climb_families = false;
+    // A clip the next movement repairs is accepted (deferred_clip): every solve but the route's final arrival.
+    bool defer_last_movement = false;
     std::optional<CollisionScene> geometry;
     std::shared_ptr<const SceneGeometry> faces;  // the scene's face table (geometry's solids, named)
     std::optional<RepairScope> repair_scope;

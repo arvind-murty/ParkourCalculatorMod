@@ -111,7 +111,8 @@ class TraceTests(unittest.TestCase):
                               reason='interval_reach_contradiction'), item=0, optionRows=[avoid], passage=None)]))
         parent = record('p', 'k0', [landing], repair, dict(problemHash='h1', candidate=dict(objective=-2.), plan=dict(ticks=4, walls=[
             dict(avoid, t2=2), dict(mode='F', t1=0, cmp='GE', rhs=0.), dict(landing, name='checkpoint_probe:x')])))
-        sibling = record('s', 'k0', [landing], witness=dict(problemHash='h1', candidate=dict(objective=-2.), plan=dict(ticks=4)))
+        sibling = record('s', 'k0', [landing], witness=dict(problemHash='h1', candidate=dict(objective=-2.), plan=dict(ticks=4),
+            geometryCheck=dict(feasible=True, face='b3 Z-', tick=3, axis=2, deferred='b2')))
         child = record('c', 'k1', [landing, dict(avoid, t2=2)])
         state = dict(dfs=dict(frames=[dict(id=0, goal=dict(kind='landing', face='b2'), parent=None, records=[parent, sibling]),
                                       dict(id=1, goal=dict(kind='landing', face='b3'), parent=dict(frame=0, candidate='p'),
@@ -128,6 +129,9 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(trace['alternatives'][0]['solves'], [dict(problemHash='h1', status='feasible', reason=None)])
         self.assertEqual((routes['s']['repairOwner'], routes['s']['repair']), ('p', None))
         self.assertEqual(routes['s']['acceptedAlternative'], branch_rows)
+        self.assertEqual(routes['s']['deferred'], 'Deferred to the next movement: B3 Z- at tick 3 phase Z '
+                                                  '(past the ending rectangle on B2)')
+        self.assertIsNone(routes['p']['deferred'])
         self.assertEqual((routes['c']['parent'], routes['c']['inheritedRows'], routes['c']['seededFacings']),
                          ('p', [dict(avoid, t2=2)], True))
         from tools.profiling.trace import render, stop_report
