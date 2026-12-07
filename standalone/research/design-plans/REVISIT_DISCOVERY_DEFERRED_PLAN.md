@@ -34,7 +34,7 @@ A repeated block is not automatically a duplicate: A→B→A can return with dif
 
 The existing search has a finite maxInputs horizon (stored Real11 200), and [`append_choice`](../../native/cpp/include/pkc/program.hpp) enforces positive duration for every physical movement choice. Thus no infinite physical cycle exists within the declared finite horizon. Finite does not imply cheap: long alternating sequences can still produce many combinations. [`movement_settings`](../../native/cpp/include/pkc/reachability/service.hpp) also bounds interactions/work allocations; a work slice stops with residual cursors rather than proving no route.
 
-The [event backing graph](../../native/cpp/include/pkc/spatial/event_routes.hpp) is already cyclic. Its raw silent-closure seen set prevents repeated geometry expansion within one query; that set is not a global ban on physical support revisits. Do not reintroduce a catalogue of all simple/cyclic raw-cell paths just to support A→B→A.
+The event backing graph (`native/cpp/include/pkc/spatial/event_routes.hpp` at `847e7dc2`, since deleted) is already cyclic. Its raw silent-closure seen set prevents repeated geometry expansion within one query; that set is not a global ban on physical support revisits. Do not reintroduce a catalogue of all simple/cyclic raw-cell paths just to support A→B→A.
 
 ### Recommended controls, in order
 

@@ -42,7 +42,6 @@
 #include "pkc/search/goals.hpp"
 #include "pkc/search/node.hpp"
 #include "pkc/search/repair.hpp"
-#include "pkc/spatial/event_routes.hpp"
 #include "pkc/work.hpp"
 #include "movement/settings_records.hpp"
 #include "search/application_internal.hpp"
@@ -175,7 +174,7 @@ Value round_trip(const Value& v) { return json(dumps(v, false, false)); }
 
 Value set_key(const Value& base, std::string_view name, Value value) { return object(with(fields(base), name, std::move(value))); }
 
-struct Leg {  // one logged evaluate_program call
+struct Leg {  // one logged node solve
     std::string support;
     std::int64_t ticks;
     Value options, program;
@@ -265,7 +264,7 @@ Value stub_best(const Value& p, double objective, const std::function<Value(std:
 
 Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, const Value& repair) {
     Object result{{"status", text("feasible")}, {"termination", text("search_exhausted")}, {"best", best},
-                  {"work", object({{"solverCalls", integer_value(requests)}})}, {"fullSceneValidated", boolean(true)},
+                  {"work", object({{"solverCalls", integer_value(requests)}})},
                   {"nodeFeasibility", object({{"status", text("feasible")}, {"model", text(std::to_string(n))}})}};
     if (!is_null(repair)) put(result, "repairState", repair);
     return object(std::move(result));
@@ -275,7 +274,7 @@ Value stub_answer(const Value& best, std::int64_t n, std::int64_t requests, cons
 // A preparation the stubbed solves never read.
 std::shared_ptr<const Preparation> faked_preparation() { return std::make_shared<const Preparation>(); }
 
-// The session search_event_routes builds for one scene: the scene with its filtered movement types, the task, and the
+// The session search_anchor_routes builds for one scene: the scene with its filtered movement types, the task, and the
 // guide plan with its encounter groups.
 struct Session {
     Scene scene;
@@ -292,8 +291,7 @@ Session session_of(const Value& request, const Value& anchor_search) {
     s.scene = scene;
     s.scene.movement_search = movement_search(event_movement_settings(scene));
     s.guide_plan = build_guides(s.scene, s.task, s.policy);
-    InteractionGate tables(s.scene);
-    s.guide_plan.groups = encounter_groups(s.guide_plan.anchors, tables);
+    s.guide_plan.groups = encounter_groups(s.guide_plan.anchors, scene_geometry(s.scene));
     return s;
 }
 
@@ -356,8 +354,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
             const Value physical = t.final ? t.final(p, options, best) : best;
             return object({{"status", text(is_null(physical) ? "unknown" : "feasible")},
                            {"termination", text("search_exhausted")},
-                           {"best", physical}, {"work", json(R"({"workerLaunches": 1})")},
-                           {"fullSceneValidated", boolean(!is_null(physical))}});
+                           {"best", physical}, {"work", json(R"({"workerLaunches": 1})")}});
         }
         for (std::int64_t i = 0; i < t.requests_per_evaluation; ++i) {
             work->before_solve();
@@ -664,7 +661,7 @@ Tree recovery_tree(const Recovery& rule) {
                        {"termination", text("search_exhausted")},
                        {"best", best},
                        {"nodeFeasibility", object({{"status", text(feasibility)}, {"model", text(std::to_string(n))}})},
-                       {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(!rejected)},
+                       {"work", json(R"({"solverCalls": 1})")},
                        {"repairState", object(std::move(repair))}});
     };
     return t;
@@ -672,7 +669,7 @@ Tree recovery_tree(const Recovery& rule) {
 
 using test::flight;
 
-// The logged (terminalSupport, duration) of every evaluate_program call that is not a frame-end re-solve.
+// The logged (terminalSupport, duration) of every node solve that is not a frame-end re-solve.
 using Calls = std::vector<std::pair<std::string, std::int64_t>>;
 
 std::vector<Value> values_of(const std::vector<Program>& programs) {
@@ -780,7 +777,7 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
                        {"termination", text("search_exhausted")},
                        {"best", best},
                        {"nodeFeasibility", object({{"status", text(feasibility)}, {"model", text(std::to_string(n))}})},
-                       {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(!rejected)},
+                       {"work", json(R"({"solverCalls": 1})")},
                        {"repairState", object(std::move(repair))}});
     };
     return t;
@@ -1028,8 +1025,8 @@ bool has_entry_for_node(const std::vector<Value>& entries, const Value& node) {
 // The largest x_hi of the regions of the one merged top face named `name`.
 double top_face_far_edge(InteractionGate& gate, const std::string& name) {
     std::vector<const Face*> found;
-    for (const Face& o : gate.top_faces())
-        if (o.name == name) found.push_back(&o);
+    for (const Face* o : gate.top_faces())
+        if (o->name == name) found.push_back(o);
     if (found.size() != 1) throw std::runtime_error("" + std::to_string(found.size()) + " faces " + name);
     double edge = -std::numeric_limits<double>::infinity();
     for (const Region& region : found[0]->regions) edge = std::max(edge, region.at(2));
@@ -1417,7 +1414,7 @@ TEST(AnchorDFSTests, GlobalLatchAcceptsSetupAfterCertifierAndBacktracking) {
     EXPECT_EQ("hard_transfer_without_stepping", as_text(key(key(prepared[0], "transferStructure"), "assumption")));
 }
 
-// The context digest search_event_routes checks a resumed state against (application.cpp:883-917, with solve_case's
+// The context digest search_anchor_routes checks a resumed state against (its `context` digest in application.cpp, with solve_case's
 // filter), rebuilt with anchorPolicy.hardJumpPolicyVersion set to `hard_jump_version`.
 std::string event_context(const Value& fixture, std::int64_t hard_jump_version) {
     const Scene scene = prepare_scene(key(fixture, "request"));
@@ -2165,7 +2162,7 @@ TEST(EventSearchTests, DeclaredAnchorGoalsSharePrefixAndPublishActualChildAtomic
                                    {"profile", key(p, "profile")},
                                    {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         return object({{"status", text("feasible")}, {"termination", text("search_exhausted")}, {"best", best},
-                       {"work", json(R"({"solverCalls": 1})")}, {"fullSceneValidated", boolean(true)}});
+                       {"work", json(R"({"solverCalls": 1})")}});
     };
     auto published = std::make_shared<std::vector<std::string>>();
     t.on_progress = [published, cancel = t.cancel](const Value& state) {

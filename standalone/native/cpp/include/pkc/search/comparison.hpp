@@ -57,7 +57,6 @@ struct ComparisonLabel {
     std::optional<std::int64_t> J, R, A, tick_cost;
     std::optional<std::string> comparison_context;
     std::optional<ComparisonBasis> basis;
-    std::optional<ScopeRequest> scope;
     std::optional<std::string> milestone;
     std::optional<LandingPhase> landing_phase;
     std::optional<bool> validated;

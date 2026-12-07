@@ -10,7 +10,7 @@ Start with [architecture](ARCHITECTURE.md) for call flow, [runbook](RUNBOOK.md) 
 
 | Term | Meaning |
 | --- | --- |
-| Cell / portal / corridor | Spatial decomposition region / opening / selected broad route through regions. No intrinsic tick cost or fixed dynamic state. |
+| Corridor | The adapter view a solve runs under, part of its identity: a stage's request and guide, or the whole search's (`EventCorridor`, `search/anchors/adapter.hpp`). No intrinsic tick cost or fixed dynamic state. |
 | Prefix inputs | Number and identities of already modeled **input ticks**, not estimated arrival at a common spatial goal. |
 | Program | Concrete discrete movement/input/contact history, scalar vertical trace, constraints and provenance; horizontal facings are still variables. |
 | Duration | A profile's `duration`: its number of input ticks, run ticks included. |
@@ -22,18 +22,18 @@ Start with [architecture](ARCHITECTURE.md) for call flow, [runbook](RUNBOOK.md) 
 | Relaxed candidate / frame-end re-solve | Automatic discovery answers numerical requests with the Clarabel disk relaxation (no worker); its candidates carry `model: relaxed_disk`. Before the search commits to a chosen relaxed witness, a frame-end re-solve replaces it with a full-strength physical one. |
 | Repair search/state | Inner fixed-program enumeration/refinement and its resumable queues/logs. It is not an IPOPT mixed-integer mechanism. |
 | Spatial probe | Auxiliary arrival solve used to compare alternatives at a common spatial goal; does not by itself establish a complete route. |
-| Accepted prefix | Numerically and physically accepted for its recorded scope/horizon. Not a complete terminal incumbent. |
+| Accepted prefix | Numerically and physically accepted for its recorded horizon. Not a complete terminal incumbent. |
 | Unknown / suspended / exhausted | No accepted witness yet / unfinished saved work / declared domain drained. None alone certifies physical impossibility. |
 
 ## Result layers
 
 1. **Numerical:** IPOPT/parent scalar validation satisfies the fixed continuous request. Read `status`, `termination`, `best` or `candidate`, violations, worker phase diagnostics. Worker “feasible” is not global optimality or scene discovery.
 2. **Vertical/event:** Selected run/jump/landing/stepping/ceiling schedule agrees with scalar motion, impulses and ground timing.
-3. **Scene:** Swept Y→X→Z collision/body checks agree with supplied solids and scope. Omitted external blocks are not magically validated.
+3. **Scene:** Swept Y→X→Z collision/body checks agree with the scene's faces.
 4. **Corridor:** The accepted physical trajectory also meets the selected broad route/projection/signature. A corridor rejection can be physically valid on a different signature; inspect rather than label IPOPT infeasible.
 5. **Executable replay/export:** Float yaw, input/sprint/cooldown, sine-table and finite-scene replay plus JSON round trip pass the replay report. Actual-world mod validation remains separate.
 
-Inspect `solveScope`, `solveIdentity`, `best.validationScope`, `fullSceneValidated`, and `candidateFilter.corridorAudit`. Preliminary scope omits future interactions and matching corridor requirements; it cannot become a complete incumbent. `validation_prefix` ensures candidate arrays and checks use the same horizon. A skipped check is neither PASS nor FAIL.
+Inspect `solveIdentity` and `candidateFilter.corridorAudit`. Every solve models the whole scene and the whole program. A skipped check is neither PASS nor FAIL.
 
 ## Report layout and safe inspection
 
@@ -156,14 +156,14 @@ function of the saved search state, so regenerating it never changes a run.
 
 ## Failure investigation workflow
 
-1. Fix the claim and context: cold discovery, seeded control, prefix, terminal objective or actual replay? Record fixture revision, allowed choices, scope and source hash.
+1. Fix the claim and context: cold discovery, seeded control, prefix, terminal objective or actual replay? Record fixture revision, allowed choices and source hash.
 2. Trace one candidate from generator choice → append/truncate → profile/schedule → compiled coefficients → exact rows/contact alternatives → screen → dispatched request → scalar result → physical/corridor checks → retention/child program → final/resume state.
 3. If no numerical request occurred, inspect source cursor, deadlines, duplicate counters and pre-dispatch proof. Raising IPOPT time cannot fix symbolic starvation.
-4. If the worker succeeded but the candidate was rejected, identify the exact check, phase and residual. For an omitted future obstacle, both preliminary constraints and checks must omit its interactions.
+4. If the worker succeeded but the candidate was rejected, identify the exact check, phase and residual.
 5. For a suspicious block/tick, ask the **shared interaction query** with the actual compiled context. Inspect swept Y extent, X/Z envelopes and selected contacts. Endpoint height or a soft guide is not a reachability proof. Impossible required contact rejects the proposal; impossible unwanted contact creates no avoidance.
 6. For orphan constraints, retain the full proposal and owner event before projection. Compare untruncated and truncated checks. A discarded future event must not leave accidental hard approach rows.
 7. For repeated work, compare physical/context keys and exact effective rows; distinguish raw descriptions, unique models, dispatched calls and worker callbacks. Never infer that many duplicate descriptions mean every numerical call was duplicated.
-8. For active anchor pruning, inspect the shared verdict: same frame/incoming context, mode, milestone/phase/scope, local J/R/A and validated peer; then distinguish recoverable deferral from strict optimistic-finish exclusion. Different schedules are not automatically incomparable at an anchor. Retention caps must not erase saved protected/deferred work.
+8. For active anchor pruning, inspect the shared verdict: same frame/incoming context, mode, milestone/phase, local J/R/A and validated peer; then distinguish recoverable deferral from strict optimistic-finish exclusion. Different schedules are not automatically incomparable at an anchor. Retention caps must not erase saved protected/deferred work.
 9. Add a minimal generic regression and a fixture-specific one. Then run only the checks needed to validate the hypothesis, before broadening.
 
 ## Profiling and evidence

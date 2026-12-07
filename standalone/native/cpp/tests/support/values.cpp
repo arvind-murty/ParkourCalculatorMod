@@ -196,14 +196,14 @@ Value with_event_faces(const Value& node, const Value& scene) {
     return named_events(node, scene_geometry(scene_from_value(scene)), scene);
 }
 
-RouteBlock route_block(const Value& block) {
-    const Object& b = fields(block);
+RouteFace route_face(const Value& face) {
+    const Object& b = fields(face);
     const auto region = [&](const char* name) -> std::optional<Region> {
         const Value* v = get(b, name);
         if (!v) return std::nullopt;
         return Region{num(items(*v).at(0)), num(items(*v).at(1)), num(items(*v).at(2)), num(items(*v).at(3))};
     };
-    RouteBlock out;
+    RouteFace out;
     if (const Value* id = get(b, "id")) out.id = as_text(*id);
     out.bounds = region("bounds");
     out.center_bounds = region("centerBounds");
@@ -239,7 +239,7 @@ Value current_events(const Value& node) {
         (as_text(*reason) == "earlier_floor" || as_text(*reason) == "unplanned_stair")) {
         const Object& block = fields(at(o, "block"));
         if (get(block, "bounds") || get(block, "centerBounds") || get(block, "_derivedFootprint")) {
-            const auto b = center_bounds(route_block(at(o, "block")));
+            const auto b = center_bounds(route_face(at(o, "block")));
             put(o, "region", array({value(b[0]), value(b[2]), value(b[1]), value(b[3])}));
         }
     }

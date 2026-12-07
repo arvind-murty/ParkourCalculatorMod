@@ -21,8 +21,6 @@ namespace pkc {
 struct RepairState;  // search/repair.hpp
 struct ComparisonDecision;  // search/comparison.hpp
 
-enum class SolvePurpose { preliminary, complete };
-
 // Keep lexical order for ordered collections; ladder_ceiling is an owned effect, not a generator.
 enum class MovementType { ceiling, ladder_ceiling, ladder_climb, ladder_fall, normal, stepping };
 // How a comparison label counts tick cost: run ticks, or a turnaround's air ticks (search/comparison.hpp).
@@ -48,22 +46,6 @@ enum class LadderEntryFamily { front, side };
 enum class LadderExitKind { bottom, side, top };
 enum class LadderTerminal { airborne, landed };
 enum class MinimumRunSearchKind { dominated, next, scan, widen };
-
-// The scope a program asks its solves to model: their purpose (preliminary or complete), the faces and the prefix of
-// ticks; a field left out takes the full program's.
-struct ScopeRequest {
-    std::optional<SolvePurpose> purpose;
-    std::optional<std::vector<std::string>> modeled_faces;
-    std::optional<std::int64_t> through;
-};
-
-// The checked scope of a numerical model, shared by search, constraints and reachability.
-struct SolveScope {
-    std::int64_t version = 1;
-    SolvePurpose purpose = SolvePurpose::complete;
-    std::int64_t through = 0;
-    std::vector<std::string> modeled_faces;
-};
 
 
 using Box = std::array<double, 6>;     // min x, y, z, max x, y, z
@@ -446,7 +428,6 @@ struct Program {
     std::optional<std::int64_t> committed_through, settled_through;
     std::optional<std::vector<WalkOff>> walk_offs;
     std::shared_ptr<const RepairState> repair_state;  // the last solve's repair loop state; may be null
-    std::optional<ScopeRequest> solve_scope;
     // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).
     std::optional<std::int64_t> parent_ticks;
     std::optional<ChainAnchor> prefix_chain;
@@ -497,7 +478,7 @@ std::optional<Program> append_choice(const Program& program, const MovementChoic
 // The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);
 
-// The program's search identity (a digest of its physics key, constraint owners, commitment, scope and repair state),
+// The program's search identity (a digest of its physics key, constraint owners, commitment and repair state),
 // and its prefix ending at state `ticks`.
 std::string program_search_key(const Program& program);
 Program truncate_program(const Program& program, std::int64_t ticks);

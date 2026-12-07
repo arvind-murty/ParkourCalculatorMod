@@ -146,7 +146,6 @@ std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffect
         turnaround ? ComparisonMode::turnaround : ComparisonMode::ordinary);
     label.comparison_context = f.comparison_context_id;
     label.basis = complete ? ComparisonBasis::anchor_arrival : ComparisonBasis::open_prefix;
-    label.scope = std::optional<ScopeRequest>{program.solve_scope};
     label.milestone = f.goal_face;
     label.landing_phase = program.profile.landing_phase;
     label.validated = false;
@@ -518,8 +517,8 @@ std::vector<Face> program_faces(const NodeSearch& search, const Program& program
     std::vector<Face> out;
     const auto found = search.anchors->launch(program);
     if (!found) return out;
-    for (const auto& o : search.gate->top_faces())
-        if (o.plane == program.profile.position.back() && o.name == found->second) out.push_back(o);
+    for (const Face* o : search.gate->top_faces())
+        if (o->plane == program.profile.position.back() && o->name == found->second) out.push_back(*o);
     return out;
 }
 
@@ -729,9 +728,9 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate,
     auto enabled = [&](MovementType type) { return std::find(types.begin(), types.end(), type) != types.end(); };
     std::map<std::string, double> tops;  // every top face's plane
     for (const Face& face : gate.geometry().faces(1, 1)) tops.emplace(face.name, face.plane);
-    const std::vector<Face> undersides = enabled(MovementType::ceiling) && scene.ceiling_hits.value_or(true)
-                                             ? gate.geometry().contact_faces(1, -1)
-                                             : std::vector<Face>{};
+    const std::vector<const Face*> undersides = enabled(MovementType::ceiling) && scene.ceiling_hits.value_or(true)
+                                                    ? gate.geometry().contact_faces(1, -1)
+                                                    : std::vector<const Face*>{};
     auto rest = [](double y) { return ScalarState{true, y, false, -kGravity * kYDrag}; };
     auto landing = [](const Trace& trace, const std::vector<double>& heights) {
         std::optional<std::int64_t> best;
@@ -757,7 +756,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate,
             }
         found.push_back({key, *airtime});
     };
-    const FaceTable& kinds = gate.reachable_faces(launch);
+    const FaceTable& kinds = gate.geometry().reachable(launch);
     const std::vector<double> landing_tops = heights_of(kinds.landing, [](const std::string&) { return true; });
     const Trace trace = replay(rest(top), 200, true, {}, {}, threshold);
     // Ticks a jump with `contact` at input 0 takes to land on height u.
@@ -781,7 +780,8 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate,
     if (enabled(MovementType::normal))
         add_jump(EntryKind::anchor, next_owner,
                  landing(trace, heights_of(kinds.landing, [&](const std::string& b) { return b == next_owner; })));
-    for (const auto& option : undersides) {
+    for (const Face* listed : undersides) {
+        const Face& option = *listed;
         if (!kinds.ceiling.count(option.name)) continue;
         const std::string& names = option.name;
         const double plane = option.plane;
@@ -822,7 +822,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate,
         const Face& face = gate.geometry().face(name);
         for (std::int64_t xdir : {-1, 1})
             for (std::int64_t zdir : {-1, 1})
-                for (const Corner& corner : convex_corners(context, face, xdir, zdir, top))
+                for (const Corner& corner : convex_corners(face, xdir, zdir, top))
                     for (double u : corner_ledges(context, corner, xdir, top)) {
                         VerticalContact cancel;
                         cancel.movement_case = MovementCase::corner_jump_cancel;
@@ -832,8 +832,12 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate,
                     }
         return best;
     };
+    // Ground steps rise from the launch face onto its step neighbours.
+    std::set<std::string> steps;
+    if (launch)
+        for (const Face* f : gate.geometry().face(*launch).step_neighbours) steps.insert(f->name);
     if (enabled(MovementType::stepping))
-        for (const auto& b : kinds.stepping)
+        for (const auto& b : steps)
             if (f32(.42) < tops.at(b) - top && tops.at(b) - top <= f32(.6)) {
                 add_jump(EntryKind::slab_boost, b, 2);
                 add_jump(EntryKind::corner_jump_cancel, b, corner_airtime(b));
@@ -848,7 +852,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate,
     for (const auto& [key, airtime] : found) add(key, airtime, {}, std::nullopt);
     const Trace fall = replay(rest(top), 200, false, {}, {}, threshold);
     std::set<std::string> candidates(kinds.landing.begin(), kinds.landing.end());
-    candidates.insert(kinds.stepping.begin(), kinds.stepping.end());
+    candidates.insert(steps.begin(), steps.end());
     for (const auto& name : candidates) {
         const double u = tops.at(name);
         if (launch && name == *launch) continue;
@@ -858,7 +862,7 @@ std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate,
             const auto limit = landing(trace, heights_of(kinds.landing, [&](const std::string& c) { return c == name; }));
             if (!t || !limit) continue;
             add(EntryKey{EntryKind::landing, name}, *t, {name}, *limit);
-        } else if (enabled(MovementType::stepping) && kinds.stepping.count(name) &&
+        } else if (enabled(MovementType::stepping) && steps.count(name) &&
                    0 < u - top && u - top <= f32(.6)) {
             add(EntryKey{EntryKind::step, name}, 0, {name}, std::nullopt);
         }

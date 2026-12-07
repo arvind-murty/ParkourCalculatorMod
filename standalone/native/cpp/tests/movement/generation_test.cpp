@@ -77,6 +77,7 @@ struct Ceiling {
                 {"c" + std::to_string(i), static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
         }
         scene.ceiling_hits = true;
+        scene.geometry = build_scene_geometry(scene);
         return scene;
     }
     GenerationContext context() const {
@@ -175,7 +176,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = scene.collision_scene;
-    options.solid_blocks = test::solid_blocks(scene);
+    options.faces = scene.geometry;
     const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
     const Value result = to_value(solve_contact_branches(route, route.profile, checks, compiler, options, nullptr));
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);

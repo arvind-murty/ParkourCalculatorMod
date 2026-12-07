@@ -132,7 +132,7 @@ There is no separate ancestor-testing or prefix-check subsystem. We choose **whe
 
 Example: P has children P+A and P+B. Solving P+A and finding it infeasible rejects P+A. P and P+B remain eligible. Only solving P itself, with neither A nor B in the model, can give an infeasible result for P. Parent links store ordinary DFS ancestry; there is no attempt to infer a failed ancestor from the failed child.
 
-A completed designated no-solution attempt is an operational rejection under the user's solver-accuracy assumption. Record the actual status. Cancellation, unstarted work, errors and incomplete model construction do not pretend to be a completed node solve. Cache results by exact node/model/scope so a checked node is not redundantly solved after resume. Do not put changing repair progress into its semantic physical identity.
+A completed designated no-solution attempt is an operational rejection under the user's solver-accuracy assumption. Record the actual status. Cancellation, unstarted work, errors and incomplete model construction do not pretend to be a completed node solve. Cache results by exact node/model so a checked node is not redundantly solved after resume. Do not put changing repair progress into its semantic physical identity.
 
 ### Implemented default: solve each completed movement decision
 
@@ -255,8 +255,7 @@ A → C → A → B      not generated now: inter-block return
 A → B → C → B      not generated now: inter-block return
 ```
 
-Use stable physical support provenance: a visit names the merged top face its landing contact or named case stands on, read from the event's `face` (a flight case's lower landing from `lowerFace`; `AnchorScene::visits`, `search/anchors/policy`): its name in the scene's face table ([scene surfaces](SCENE_SURFACES.md#faces)): its blocks' ids joined, so a block whose top touches no coplanar neighbour is named by its id, and run ticks across a flush seam stay on one face. Anchors, the start and the goal are declared as blocks and searched as their blocks' top faces (`SceneGeometry::block_top`; `settings` resolves the anchors): such a face may be merged with neighbours and is assumed never split, and different anchors are assumed to be on different faces. Ignore transient air; compress consecutive same-face occurrences only for eligibility. Keep every jump event, input count, physical patch/case and actual program in the solver model. Moving among decomposed patches belonging to the same block is not automatically a different block visit.
-
+Use stable physical support provenance: a visit names the merged top face its landing contact or named case stands on, read from the event's `face` (a flight case's lower landing from `lowerFace`; `AnchorScene::visits`, `search/anchors/policy`): its name in the scene's face table ([scene surfaces](SCENE_SURFACES.md#faces)): its blocks' ids joined, so a block whose top touches no coplanar neighbour is named by its id, and run ticks across a flush seam stay on one face. Anchors, the start and the goal are declared as blocks and searched as their blocks' top faces (`SceneGeometry::block_top`; `settings` resolves the anchors): such a face may be merged with neighbours and is assumed never split, and different anchors are assumed to be on different faces. Ignore transient air; compress consecutive same-face occurrences only for eligibility. Keep every jump event, input count, physical patch/case and actual program in the solver model.
 Track departed faces: the current face remains eligible for repeated local jumps; after another face is visited, the departed face is ineligible for every interaction at the feet (landings, lower landings and the blocks a stepping case steps onto, over or around), while ceiling hits, grinds and wall contacts with it stay allowed. Apply this before expensive contact generation (the `feetAllowed` context predicate) and audit emitted programs as well. Initialize from the original support and reconstruct the same state on resume; supplied roots violating this selected domain must be identified explicitly. Do not use a visited set that rejects the second landing on the **current** face. A feet touch that is itself a visit at that tick is that arrival, not a return: a blip that lands on a lower face and steps onto another in one input visits both.
 
 A required-anchor cursor advances only on its next actual required contact, never from a same-block setup hop. Optional supports are not globally disabled. Required order remains enforced; do not enter a later required anchor prematurely if that would require a currently unsupported return to fulfill the required sequence.
@@ -281,10 +280,10 @@ all bounds/domain limits still enforced.
 ## O8 — Encounter groups
 
 Consecutive anchor pairs whose encounters are
-near each other form one group. `encounter_groups(scene, names)`
+near each other form one group. `encounter_groups(names, geometry)`
 (`search/anchors/policy`, stored in the guide plan's `groups`) starts at a pair's
 end face and grows over faces of any direction whose cover touches a member face's
-in player space (`SceneGeometry::touching_faces`). A face joins
+in player space (`Face::touching`). A face joins
 when some landing face of the chain can hit it (`reach` in its
 [face table](OBSTACLE_RELEVANCE.md)), and every member extends the chain; the kinds
 only label members: top faces a landing face can land on (`landing`) become

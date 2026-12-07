@@ -163,8 +163,9 @@ Envelopes context_envelopes() {
 std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kNull, std::function<void()> check = {},
                                                          std::function<void(const Value&)> observe_option = {}) {
     VariantInputs inputs;
-    inputs.solids = codec::from_value<std::vector<Box>>(json("[[1.0, 0.0, -0.2, 2.0, 3.0, 0.2]]"), "solids");
-    inputs.owners = {"w0"};
+    inputs.geometry = std::make_shared<const SceneGeometry>(
+        codec::from_value<std::vector<Box>>(json("[[1.0, 0.0, -0.2, 2.0, 3.0, 0.2]]"), "solids"),
+        std::vector<std::string>{"w0"});
     inputs.envelopes = context_envelopes();
     inputs.through = 3;
     inputs.check = std::move(check);

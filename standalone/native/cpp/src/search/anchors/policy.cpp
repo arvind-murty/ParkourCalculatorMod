@@ -438,7 +438,7 @@ std::optional<std::array<double, 2>> unit(double x, double z) {
 
 
 GuidePlan build_guides(const Scene& scene, const FaceGoal& task, const AnchorPolicy& policy) {
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     GuidePlan plan;
     std::vector<std::string>& names = plan.anchors;
     names.push_back(geometry.start_face(scene).name);
@@ -522,7 +522,7 @@ AnchorPolicy anchor_settings(const Value& value, const Scene& scene) {
         std::find(anchors.begin(), anchors.end(), goal) != anchors.end())
         fail("Initial and terminal supports are implicit endpoints");
     // Anchors are declared as blocks and searched as their top faces (SceneGeometry::block_top).
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     Array faces;
     for (const auto& a : anchors) faces.push_back(text(geometry.block_top(a).name));
     put(result, "anchors", array(std::move(faces)));
@@ -570,14 +570,13 @@ Value decision_policy_key(const std::optional<DecisionPolicy>& policy) {
                    {"score", text(policy->score)}});
 }
 
-std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& names, InteractionGate& gate) {
-    const SceneGeometry& geometry = gate.geometry();
-    const auto table = [&](const std::string& face) -> const FaceTable& { return gate.reachable_faces(face); };
+std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& names, const SceneGeometry& geometry) {
+    const auto table = [&](const std::string& face) -> const FaceTable& { return geometry.reachable(face); };
     const auto face_of = [&](const std::string& name) -> const Face& { return geometry.face(name); };
     // The faces, of any direction, whose cover touches `name`'s.
     const auto neighbours = [&](const std::string& name) {
         std::set<std::string> out;
-        for (const Face* f : geometry.touching_faces(face_of(name))) out.insert(f->name);
+        for (const Face* f : face_of(name).touching) out.insert(f->name);
         return out;
     };
     std::vector<EncounterGroup> groups;

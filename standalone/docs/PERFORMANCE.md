@@ -44,8 +44,9 @@ No profile of where the C++ solver spends its time is recorded; take one before 
   during a run only with `--save-progress`.
 - Shared interaction screens before any solve: interval and disk-relaxation reachability
   ([obstacle relevance](design/OBSTACLE_RELEVANCE.md)), and accumulated passage rows screened before each extension
-  ([avoidance passages](design/AVOIDANCE_PASSAGES.md)). The per-scene face table removes blocks out of one flight's
-  reach before generation.
+  ([avoidance passages](design/AVOIDANCE_PASSAGES.md)). The scene's face table (`Scene::geometry`, built once with
+  each top's reachable faces and step neighbours) removes faces out of one flight's reach, and tops out of one step's,
+  before generation.
 - Children extend their parent: an append without ladder involvement traces only its new ticks and shares the
   parent's content, and program identity is a per-state chain a child resumes from its parent
   ([parent-linked programs](../research/parent-linked-programs/README.md)).
@@ -58,10 +59,10 @@ No profile of where the C++ solver spends its time is recorded; take one before 
 
 | File | What to look at without changing behavior |
 | --- | --- |
-| `canonical`, `search/identity` | `digest` (owned by `canonical`; a replacement must keep its exact bytes, since search order breaks ties on it), `solve_scope`, `solve_identity`: repeated canonical serialization. |
+| `canonical`, `search/identity` | `digest` (owned by `canonical`; a replacement must keep its exact bytes, since search order breaks ties on it), `solve_identity`: repeated canonical serialization. |
 | `program`, `gate` | `program_search_key` (a digest over owners and the repair state), `compile_program`: repeated serialization of immutable content. `program_physics_key` resumes the parent's per-state chain. |
 | `reachability/service`, `search/application_internal.hpp` | `Gate::prepare` key construction (scene and program physics key), which costs even on a cache hit. |
-| `search/engine` | `evaluate_program`: scope, coefficients, replay, solve identity, variants, validation. |
+| `search/engine` | `evaluate_prepared`: coefficients, replay, solve identity, variants, validation. |
 | `constraints/variants` | Repeated canonical row sets and cursor records. |
 | `search/repair` | `snapshot`, `publish`, `save_branch`: repeated copying of unchanged results. |
 | `search/dfs` | `retain_prefix` copies; sharing must not let siblings mutate each other. |
@@ -73,12 +74,12 @@ No profile of where the C++ solver spends its time is recorded; take one before 
    coordinate normalization, dropped ownership fields or constant-ID shortcuts. A
    pure cache or copy optimization needs no physical or search policy bump.
 2. Physical keys exclude descriptive metadata; search keys keep constraint owners,
-   committed horizon, interactions, scope and sometimes repair state.
+   committed horizon, interactions and sometimes repair state.
    `candidate_key` (`search/feasibility`) excludes repair state. Keep the contracts distinct.
-3. Solve identity covers initial state, modeled geometry, input policy, program,
-   objective, validation scope and coefficients, plus the caller's solve intent,
-   node query and assembly context. Different `stopOnFeasible`, oracle behavior or
-   validation horizon never share an exact repair result.
+3. Solve identity covers initial state, the scene's geometry, input policy, program,
+   objective and coefficients, plus the caller's solve intent, node query and
+   assembly context. Different `stopOnFeasible` or oracle behavior never share an
+   exact repair result.
 4. Reachability proofs are scoped to role, windows, phases, rows, contact context
    and named-probe uncertainty. A conditioned row set cannot poison the
    unconditioned analysis.

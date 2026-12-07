@@ -139,7 +139,6 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         result.attempts.emplace();
         result.contact_attempts.emplace();
         result.work.emplace().counts["solverCalls"] = 0;
-        result.full_scene_validated = false;
     } else {
         Route route = prepared->route;
         if (solve.objective) {

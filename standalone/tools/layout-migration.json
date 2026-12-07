@@ -6079,13 +6079,15 @@
       "old": "autonomy/fixtures/linkcraft11-j0-j16.json",
       "new": "tests/fixtures/movement/linkcraft11-j0-j16.json",
       "originalSha256": "181f2c0055fda50bba21e27c482943a6056f01b5113c8a8765ab5661617b75fa",
-      "immutable": true
+      "immutable": false,
+      "retired": "2026-12-06"
     },
     {
       "old": "autonomy/fixtures/linkcraft11-j5-j9.json",
       "new": "tests/fixtures/movement/linkcraft11-j5-j9.json",
       "originalSha256": "5c03cff71c83b593dc9bfcba5e1633192e84a34ec8538cbba1ffdac49e13a225",
-      "immutable": true
+      "immutable": false,
+      "retired": "2026-12-06"
     },
     {
       "old": "autonomy/fixtures/obstacle-blocked.json",

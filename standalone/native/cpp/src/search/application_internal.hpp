@@ -56,8 +56,8 @@ public:
         return invoke("compile", seconds, [&] { return compile_coefficients(request); });
     }
 
-    std::vector<Region> footprints(const std::vector<RouteBlock>& blocks, double seconds) {
-        return invoke("derive_footprints", seconds, [&] { return route_footprints(blocks); });
+    std::vector<Region> footprints(const std::vector<RouteFace>& faces, double seconds) {
+        return invoke("derive_footprints", seconds, [&] { return route_footprints(faces); });
     }
 
     SceneCheck check_scene(const SceneGeometry& faces, const CollisionScene& geometry, const SceneCheckRequest& request,
@@ -74,8 +74,8 @@ public:
     SolveHooks hooks() {
         SolveHooks h;
         h.compile = [this](const CoefficientRequest& request, double seconds) { return compile(request, seconds); };
-        h.derive_footprints = [this](const std::vector<RouteBlock>& blocks, double seconds) {
-            return footprints(blocks, seconds);
+        h.derive_footprints = [this](const std::vector<RouteFace>& faces, double seconds) {
+            return footprints(faces, seconds);
         };
         h.check_scene = [this](const SceneGeometry& faces, const CollisionScene& geometry,
                                const SceneCheckRequest& request, double seconds) {
@@ -169,7 +169,7 @@ public:
         Model model = analysis_model(prepared, coefficients);
         model.initial_intervals = intervals;
         const std::vector<double>& y = prepared.vertical.y;
-        const std::string key = interaction_context_key(model, y, nullptr);
+        const std::string key = interaction_context_key(model, y);
         return cached<GateAnalysis>("analysis\x1f" + key, "analysis", [&] {
             Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
             envelopes.model = model;  // the analysis result carries its model in the envelopes
@@ -189,7 +189,6 @@ public:
         out.excluded = static_cast<std::int64_t>(out.exclusions.size());
         out.metrics.counts = cache_.metrics;
         for (const auto& [name, n] : core->metrics().counts.items) out.metrics.counts[name] += n;
-        out.metrics.block_table_seconds = core->metrics().block_table_seconds;
         for (const auto& [kind, counts] : disk_stats()) {
             const auto before = relaxation_start_.find(kind);
             OrderedMap<std::int64_t>& grown = out.relaxation[kind];  // only the counters that grew

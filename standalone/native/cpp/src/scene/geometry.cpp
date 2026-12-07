@@ -207,17 +207,17 @@ std::pair<double, double> support_center_interval(double lo, double hi) {
     return {*start, last};
 }
 
-std::vector<Region> route_footprints(const std::vector<RouteBlock>& blocks) {
-    if (blocks.size() < 2) fail("Supply a route of support blocks");
+std::vector<Region> route_footprints(const std::vector<RouteFace>& faces) {
+    if (faces.size() < 2) fail("Supply a route of support blocks");
     std::vector<Region> footprints;
-    for (const RouteBlock& block : blocks) {
-        if (block.center_bounds) {
+    for (const RouteFace& face : faces) {
+        if (face.center_bounds) {
             Region& center = footprints.emplace_back();
-            for (int i = 0; i < 4; ++i) center[i] = (*block.center_bounds)[i];
+            for (int i = 0; i < 4; ++i) center[i] = (*face.center_bounds)[i];
             continue;
         }
-        if (!block.bounds) fail("A support needs its bounds");
-        const Region& b = *block.bounds;
+        if (!face.bounds) fail("A support needs its bounds");
+        const Region& b = *face.bounds;
         auto x = support_center_interval(b[0], b[1]);
         auto z = support_center_interval(b[2], b[3]);
         footprints.push_back({x.first, x.second, z.first, z.second});
@@ -235,10 +235,10 @@ Value route_footprints(const Value& blocks_value, bool standing) {
         for (int i = 0; i < 4; ++i) out[i] = as_float(items(*listed)[i]);
         return out;
     };
-    std::vector<RouteBlock> blocks;
+    std::vector<RouteFace> faces;
     for (const auto& block_value : items(blocks_value)) {
         const Object& block = fields(block_value);
-        RouteBlock& parsed = blocks.emplace_back();
+        RouteFace& parsed = faces.emplace_back();
         parsed.bounds = region(block, "bounds");
         parsed.center_bounds = region(block, "centerBounds");
         // A standing footprint uses a block's standing bounds instead of all its bounds, when it has them.
@@ -247,7 +247,7 @@ Value route_footprints(const Value& blocks_value, bool standing) {
             parsed.center_bounds.reset();
         }
     }
-    return codec::encode(route_footprints(blocks));
+    return codec::encode(route_footprints(faces));
 }
 
 std::array<double, 6> expanded_box(const Box& box) {

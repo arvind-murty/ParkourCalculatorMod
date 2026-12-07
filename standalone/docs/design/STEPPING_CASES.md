@@ -98,7 +98,10 @@ Repeated steps, axis directions, multiple boxes and compatible contact combinati
 ## Implementation
 
 The `collision_boxes` support graph calls the registered `stepping` and `ceiling`
-generators alongside normal movement; ordinary jumps are kept beside them.
+generators alongside normal movement; ordinary jumps are kept beside them. Ground steps (normal step, slab/stair
+boost, corner jump cancel) take the higher top from the launch face's step neighbours; air steps (blip, blip-up,
+corner blip, corner blip-up) take the lower face from the launch face's landing set and the higher top from the lower
+face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases' height tests below stay exact.
 
 | Type | Named case | Input producing the named state | Result |
 | --- | --- | --- | --- |

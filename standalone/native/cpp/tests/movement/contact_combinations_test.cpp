@@ -90,14 +90,14 @@ Array walls_where(const Value& plan, const std::function<bool(const std::string&
 }
 
 // A route of one 4-tick jump.
-Value route_request(const Array& contacts, const char* blocks = R"([{"bounds": [-1, 1, -1, 1], "top": 1},
-                                                                    {"bounds": [0, 2, 0, 2], "top": 1}])") {
+Value route_request(const Array& contacts, const char* faces = R"([{"bounds": [-1, 1, -1, 1], "top": 1},
+                                                                   {"bounds": [0, 2, 0, 2], "top": 1}])") {
     Object request = fields(json(R"({"version": 2, "initial": {"position": [0, 1, 0], "velocity": [0, 0, 0]},
         "sharedMovement": true})"));
     put(request, "profile", codec::encode(test::evidence_profile(json(R"({"duration": 4,
         "grounded": [true, false, false, false, true], "jump": [true, false, false, false], "landingPhase": "pre",
         "contacts": []})"))));
-    put(request, "blocks", json(blocks));
+    put(request, "faces", json(faces));
     put(request, "contactEvents", array(contacts));
     return object(std::move(request));
 }

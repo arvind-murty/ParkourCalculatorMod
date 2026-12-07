@@ -24,11 +24,10 @@ namespace pkc {
 // check names its first clip's face, cover rectangle, axis, direction and position.
 SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geometry, const Plan& plan,
                           const Candidate& candidate, const VerticalCheck& vertical, const SolveHooks& hooks,
-                          double seconds, const std::vector<std::string>* modeled);
+                          double seconds);
 
 struct RepairScope {
     std::string solve_identity;
-    SolveScope scope;
     SolvePolicy solve_policy;
     std::int64_t assembly_version = 14;
 };
@@ -37,7 +36,7 @@ struct RepairScope {
 struct RepairRouteContext {
     std::int64_t version = 2;
     SceneInitial initial;
-    std::vector<RouteBlock> blocks;
+    std::vector<RouteFace> faces;
     InputPolicy inputs;
     std::vector<LadderEvent> ladder_events;
     std::optional<bool> shared_movement;
@@ -74,9 +73,8 @@ struct RepairOptions {
     std::optional<bool> stop_on_feasible;
     bool oracle_rejection = false, climb_families = false;
     std::optional<CollisionScene> geometry;
-    std::optional<std::vector<std::string>> solid_blocks;  // each solid's block
+    std::shared_ptr<const SceneGeometry> faces;  // the scene's face table (geometry's solids, named)
     std::optional<RepairScope> repair_scope;
-    std::optional<SolveScope> validation_scope;  // the solve's scope, when it models less than the whole scene
     std::shared_ptr<const RepairState> resume_state;                // may be null
     NumericalSolve numerical, confirm;  // may be empty: the plain numerical solve, no confirmation walk
     // may be empty

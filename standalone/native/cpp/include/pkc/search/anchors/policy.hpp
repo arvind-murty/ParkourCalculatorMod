@@ -19,7 +19,6 @@
 #include "pkc/search/goals.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/reachability/service.hpp"
-#include "pkc/spatial/event_routes.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
@@ -176,7 +175,7 @@ public:
 
 private:
     Scene scene_;
-    SceneGeometry geometry_;  // with its face table
+    const SceneGeometry& geometry_;  // the scene's face table, owned by scene_
 };
 
 // The anchor guides' point classification and decision and onward objectives.
@@ -221,8 +220,8 @@ SearchCaps search_caps(const Object& request);
 // Why a program breaks the caps: accepted_program (the jump or run caps) or initial_jump_inputs, else none.
 std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Program& program);
 bool within_caps(const SearchCaps& caps, const Program& program);
-// The encounter groups of the named faces (the start, the anchors and the goal), over the faces of `gate`'s scene and
-// their reachability tables.
-std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& names, InteractionGate& gate);
+// The encounter groups of the named faces (the start, the anchors and the goal), over the scene's faces and their
+// reachability tables.
+std::vector<EncounterGroup> encounter_groups(const std::vector<std::string>& names, const SceneGeometry& geometry);
 
 }  // namespace pkc

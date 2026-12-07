@@ -5,7 +5,6 @@
 #include <set>
 
 #include "../schema.hpp"
-#include "../spatial/region_records.hpp"
 #include "anchors/adapter_records.hpp"
 #include "pkc/canonical.hpp"
 

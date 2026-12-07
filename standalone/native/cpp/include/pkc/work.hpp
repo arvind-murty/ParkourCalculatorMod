@@ -34,7 +34,6 @@ enum class Termination {
     numerical_call_limit,
     numerical_unknown,
     prefix_limit,
-    preliminary_scope_not_a_terminal_witness,
     running,
     search_exhausted,
     suspended,

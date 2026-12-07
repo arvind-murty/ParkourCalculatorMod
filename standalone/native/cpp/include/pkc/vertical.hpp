@@ -16,6 +16,8 @@ inline double f32(double value) { return static_cast<double>(static_cast<float>(
 inline const double kStepHeight = f32(0.6);
 inline const double kGravity = 0.08;
 inline const double kYDrag = f32(0.98);
+// The fastest fall in one tick: the terminal speed v = (v + kGravity) * kYDrag solves to (3.92).
+inline const double kTerminalFall = kGravity * kYDrag / (1 - kYDrag);
 inline const double kClimbCarry = (0.2 - kGravity) * kYDrag;
 inline const double kCap = f32(0.15);
 inline const double kJumpVelocity = f32(.42);

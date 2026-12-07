@@ -8,6 +8,8 @@
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <functional>
+#include <iterator>
 #include <map>
 #include <set>
 #include <string>
@@ -97,8 +99,7 @@ std::size_t direction(int axis, std::int64_t sign) { return static_cast<std::siz
 
 }  // namespace
 
-StaticScene::StaticScene(const SceneGeometry& geometry, const Value* value, const std::vector<std::string>* modeled)
-    : geometry_(geometry) {
+StaticScene::StaticScene(const SceneGeometry& geometry, const Value* value) : geometry_(geometry) {
     if (!value || !is_object(*value)) fail("Expected a collision scene object");
     const Object& scene = fields(*value);
     for (const auto& entry : scene)
@@ -123,32 +124,26 @@ StaticScene::StaticScene(const SceneGeometry& geometry, const Value* value, cons
             if (!(0 < slip && slip <= 1)) fail("Invalid slipperiness");
             cell_of(get(fields(surface), "cell"));
         }
-    check(boxes, modeled);
+    check();
+    // A message's solids are its input: validated here, collided with through the face table built from them.
+    for (const Aabb& box : boxes)
+        if (!contains_box(bounds_, box)) fail("Solid outside scene bounds");
 }
 
-StaticScene::StaticScene(const SceneGeometry& geometry, const CollisionScene& scene,
-                         const std::vector<std::string>* modeled)
-    : geometry_(geometry) {
+// A prepared scene's solids were validated once, when its face table was built (build_scene_geometry).
+StaticScene::StaticScene(const SceneGeometry& geometry, const CollisionScene& scene) : geometry_(geometry) {
     if (scene.version != 1 || scene.profile != "minecraft-1.8.9") fail("Expected scene version 1, minecraft-1.8.9");
     bounds_ = box_of(scene.bounds);
     step_height_ = f32(scene.step_height);
-    std::vector<Aabb> boxes;
-    for (const Box& solid : scene.solids) boxes.push_back(box_of(solid));
     if (scene.ladders) ladders_.insert(scene.ladders->begin(), scene.ladders->end());
-    check(boxes, modeled);
+    check();
 }
 
-void StaticScene::check(const std::vector<Aabb>& solids, const std::vector<std::string>* modeled) {
+void StaticScene::check() {
     if (step_height_ != 0. && step_height_ != kStepHeight) fail("stepHeight must be 0 or the widened float 0.6F");
-    // The solids are scene input: validated here, collided with through the face table built from them.
-    for (const Aabb& box : solids)
-        if (!contains_box(bounds_, box)) fail("Solid outside scene bounds");
-    const std::set<std::string> names = modeled ? std::set<std::string>(modeled->begin(), modeled->end())
-                                                : std::set<std::string>{};
     for (int axis = 0; axis < 3; ++axis)
         for (std::int64_t sign : {-1, 1})
-            for (const Face& face : geometry_.faces(axis, sign))
-                if (!modeled || names.count(face.name)) faces_[direction(axis, sign)].push_back(&face);
+            for (const Face& face : geometry_.faces(axis, sign)) faces_[direction(axis, sign)].push_back(&face);
 }
 
 bool StaticScene::ladder(const Vector& position) const {
@@ -162,40 +157,50 @@ void StaticScene::check_bounds(const Aabb& region) const {
     if (!contains_box(bounds_, body(region))) fail("Replay collision query leaves the supplied scene bounds");
 }
 
-bool StaticScene::inside(const Vector& p) const {
+bool StaticScene::inside(const Vector& p, const FaceLists& faces) const {
     const std::array<double, 4> at{p[0], p[2], p[0], p[2]};
-    double nearest = INFINITY;
-    bool top = false;
-    for (std::int64_t sign : {-1, 1})  // undersides first: a top at the same plane wins
-        for (const Face* face : faces_[direction(1, sign)]) {
+    double nearest = -INFINITY;
+    bool under = false;
+    for (std::int64_t sign : {1, -1})  // tops first: an underside on the same plane wins (the point is in the block above)
+        for (const Face* face : faces[direction(1, sign)]) {
             const double plane = face->plane;
-            if (plane < p[1] || plane > nearest || !overlaps(*face, at)) continue;
+            if (plane > p[1] || plane < nearest || !overlaps(*face, at)) continue;
             if (plane == p[1]) return false;
             nearest = plane;
-            top = sign > 0;
+            under = sign < 0;
         }
-    return top;
+    return under;
 }
 
-bool StaticScene::occupied(const Aabb& point) const {
+bool StaticScene::occupied(const Aabb& point, const FaceLists& faces) const {
     check_bounds(point);
-    return inside(center(point));
+    return inside(center(point), faces);
 }
 
-Vector StaticScene::start(const Vector& p) const {
+Vector StaticScene::start(const Vector& p, const FaceLists& faces) const {
     if (!contains_box(bounds_, body(point_region(p)))) fail("Player starts outside scene bounds");
-    if (inside(p)) fail("Player starts inside a solid");
+    if (inside(p, faces)) fail("Player starts inside a solid");
     return p;
 }
 
-double StaticScene::clip(Aabb& region, double value, int axis, std::vector<Clip>* clips) const {
+const Face* StaticScene::top_under(const Vector& p) const {
+    for (const Face* face : faces_[direction(1, 1)]) {
+        if (std::abs(face->plane - p[1]) > kReplayTolerance) continue;
+        for (const Rect& r : face->cover)
+            if (r[0] <= p[0] && p[0] <= r[2] && r[1] <= p[2] && p[2] <= r[3]) return face;
+    }
+    return nullptr;
+}
+
+double StaticScene::clip(Aabb& region, double value, int axis, const FaceLists& faces,
+                         std::vector<Clip>* clips) const {
     if (value == 0) return value;
     const int u = kTangentAxes[axis][0], v = kTangentAxes[axis][1];
     const std::array<double, 4> tangent{region[u], region[v], region[u + 3], region[v + 3]};
     const double requested = value;
     const Face* hit = nullptr;
     // The faces meeting the move: facing against it, at or ahead of the region.
-    for (const Face* face : faces_[direction(axis, value > 0 ? -1 : 1)]) {
+    for (const Face* face : faces[direction(axis, value > 0 ? -1 : 1)]) {
         const double plane = face->plane;
         double gap;
         if (value > 0) {
@@ -217,14 +222,15 @@ double StaticScene::clip(Aabb& region, double value, int axis, std::vector<Clip>
     return value;
 }
 
-Motion StaticScene::move(const Vector& point, const Vector& velocity, bool grounded, bool sneak) const {
+Motion StaticScene::move(const Vector& point, const Vector& velocity, bool grounded, bool sneak,
+                         const FaceLists& faces) const {
     const Aabb original = point_region(point);
     double x = velocity[0], y = velocity[1], z = velocity[2];
     double ex = x, ey = y, ez = z;
     if (grounded && sneak) {
-        while (x != 0 && !occupied(offset(original, x, -1., 0.))) ex = x = edge_step(x);
-        while (z != 0 && !occupied(offset(original, 0., -1., z))) ez = z = edge_step(z);
-        while (x != 0 && z != 0 && !occupied(offset(original, x, -1., z))) {
+        while (x != 0 && !occupied(offset(original, x, -1., 0.), faces)) ex = x = edge_step(x);
+        while (z != 0 && !occupied(offset(original, 0., -1., z), faces)) ez = z = edge_step(z);
+        while (x != 0 && z != 0 && !occupied(offset(original, x, -1., z), faces)) {
             ex = x = edge_step(x);
             ez = z = edge_step(z);
         }
@@ -232,30 +238,30 @@ Motion StaticScene::move(const Vector& point, const Vector& velocity, bool groun
     check_bounds(sweep(original, x, y, z));
     std::vector<Clip> clips, triggers;
     Aabb moved = original;
-    y = clip(moved, y, 1, &clips);
+    y = clip(moved, y, 1, faces, &clips);
     bool can_step = grounded || (ey != y && ey < 0);
-    x = clip(moved, x, 0, &clips);
-    z = clip(moved, z, 2, &clips);
+    x = clip(moved, x, 0, faces, &clips);
+    z = clip(moved, z, 2, faces, &clips);
     bool stepped = false;
     if (step_height_ > 0 && can_step && (ex != x || ez != z)) {
         check_bounds(sweep(original, ex, step_height_, ez));
         std::vector<Clip> clips_a, clips_b;
         // A rises from the region of the whole horizontal move, B from the start point.
         Aabb swept = sweep(original, ex, 0., ez);
-        double rise_a = clip(swept, step_height_, 1, nullptr);
+        double rise_a = clip(swept, step_height_, 1, faces, nullptr);
         Aabb a = original;
         a[1] = a[4] = swept[1];
-        double ax = clip(a, ex, 0, &clips_a);
-        double az = clip(a, ez, 2, &clips_a);
+        double ax = clip(a, ex, 0, faces, &clips_a);
+        double az = clip(a, ez, 2, faces, &clips_a);
         Aabb b = original;
-        double rise_b = clip(b, step_height_, 1, nullptr);
-        double bx = clip(b, ex, 0, &clips_b);
-        double bz = clip(b, ez, 2, &clips_b);
+        double rise_b = clip(b, step_height_, 1, faces, nullptr);
+        double bx = clip(b, ex, 0, faces, &clips_b);
+        double bz = clip(b, ez, 2, faces, &clips_b);
         bool use_a = ax * ax + az * az > bx * bx + bz * bz;
         Aabb step_point = use_a ? a : b;
         double sx = use_a ? ax : bx, sz = use_a ? az : bz;
         std::vector<Clip>& step_clips = use_a ? clips_a : clips_b;
-        double sy = clip(step_point, -(use_a ? rise_a : rise_b), 1, &step_clips);
+        double sy = clip(step_point, -(use_a ? rise_a : rise_b), 1, faces, &step_clips);
         if (x * x + z * z < sx * sx + sz * sz) {
             moved = step_point;
             x = sx;
@@ -318,17 +324,16 @@ bool on_boxes(const SceneContact& contact, int axis, const Vector& at) {
 
 // Whether a horizontal clip that triggered the step was on the side along an edge of the case's face, at that edge:
 // a case's existing "the step was triggered by one of its blocks", on faces.
-bool triggered_by(const StaticScene& scene, const Face& face, const std::vector<Clip>& triggers) {
-    const std::vector<Edge> all = edges(face);
+bool triggered_by(const Face& face, const std::vector<Clip>& triggers) {
     for (const Clip& c : triggers) {
         if (c.axis == 1) continue;
         const std::int64_t sign = c.requested > 0 ? -1 : 1;  // the side's outward normal, against the move
         const double along = c.axis == 0 ? c.at[2] : c.at[0];
-        for (const Edge& edge : all) {
+        for (const Edge& edge : face.edges) {
             if (edge.axis != c.axis || edge.sign != sign || along < edge.lo - kEdgeTolerance ||
                 along > edge.hi + kEdgeTolerance)
                 continue;
-            for (const Face* side : scene.geometry().sides(face, edge))
+            for (const Face* side : edge.sides)
                 if (side == c.face) return true;
         }
     }
@@ -356,7 +361,7 @@ bool contact_mismatch(const StaticScene& scene, const std::vector<const SceneCon
         const double plane = event.plane;
         const Face* face = face_of(scene, event);
         if (event.movement_case) {
-            if (!hit.stepped || (face && !triggered_by(scene, *face, hit.step_triggers)) || axis != 1 ||
+            if (!hit.stepped || (face && !triggered_by(*face, hit.step_triggers)) || axis != 1 ||
                 std::abs(hit.position[1] - plane) > kReplayTolerance)
                 return true;
             continue;
@@ -387,6 +392,30 @@ SceneCheck failed(std::optional<std::int64_t> tick, SceneCheckReason reason) {
     return out;
 }
 
+// The top a move's own Y move clipped down onto, before any step; null when none.
+const Face* landed_on(const Motion& hit) {
+    for (const Clip& c : hit.stepped ? hit.step_triggers : hit.clips)
+        if (c.axis == 1) return c.requested < 0 ? c.face : nullptr;
+    return nullptr;
+}
+
+// The top a move ends on: its last downward Y clip (a step's own); null when none.
+const Face* ended_on(const Motion& hit) {
+    const Face* out = nullptr;
+    for (const Clip& c : hit.clips)
+        if (c.axis == 1 && c.requested < 0) out = c.face;
+    return out;
+}
+
+// Both lists' faces of each direction, in table order (a direction's faces lie in one array).
+FaceLists merged(const FaceLists& a, const FaceLists& b) {
+    FaceLists out;
+    for (std::size_t d = 0; d < out.size(); ++d)
+        std::set_union(a[d].begin(), a[d].end(), b[d].begin(), b[d].end(), std::back_inserter(out[d]),
+                       std::less<const Face*>());
+    return out;
+}
+
 SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, std::optional<double> seconds) {
     using Clock = std::chrono::steady_clock;
     const auto started = Clock::now();
@@ -404,9 +433,17 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
     }
     const std::vector<bool>& expected_ground = request.expected_ground;
     const std::optional<std::vector<bool>>& ladder = request.ladder_ticks;
-    Vector point = scene.start(finite(request.positions[0]));
+    // Each tick collides with the reachable faces of the top the current flight left (docs/design/SCENE_SURFACES.md
+    // #collision-on-faces): the top under a grounded start (one off a ladder must stand on a top), then each top a move
+    // ends on. Without one (an airborne start, or since a ladder tick) a tick collides with every face.
+    const SceneGeometry& geometry = scene.geometry();
+    const Vector& first = finite(request.positions[0]);
+    const Face* launch = expected_ground[0] ? scene.top_under(first) : nullptr;
+    Vector point = scene.start(first, launch ? geometry.reachable(launch->name).reach_faces : scene.every_face());
     if (ladder && (ladder->size() != n + 1 || scene.ladder(request.positions[0]) != (*ladder)[0]))
         return failed(std::nullopt, SceneCheckReason::initial_ladder_membership);
+    if (expected_ground[0] && !scene.ladder(point) && !launch) fail("Scene check: no top under the start point");
+    std::int64_t airborne = 0;  // moves since the last grounded state
     for (std::size_t t = 0; t < n; ++t) {
         if (seconds && std::chrono::duration<double>(Clock::now() - started).count() > *seconds)
             throw Timeout(Termination::deadline, "Scene check exceeded the budget");
@@ -414,12 +451,22 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
         const bool sneaking = request.sneak && request.sneak->at(t);
         const auto tick = static_cast<std::int64_t>(t);
         if (scene.ladder(point)) {
+            launch = nullptr;
             if (std::abs(move[0]) > kCap || std::abs(move[2]) > kCap || move[1] < -.15 || (sneaking && move[1] < 0))
                 return failed(tick, SceneCheckReason::ladder_cap_contract);
         }
+        const FaceTable* table = launch ? &geometry.reachable(launch->name) : nullptr;
+        if (table && airborne >= table->flight)
+            fail("Scene check: tick " + std::to_string(t) + " is past the reach of the flight from " + launch->name);
         Motion hit;
         try {
-            hit = scene.move(point, finite(move), expected_ground[t], sneaking);
+            hit = scene.move(point, finite(move), expected_ground[t], sneaking,
+                             table ? table->reach_faces : scene.every_face());
+            // A move landing on another top may step up from it in the same move (an air step): its feet rise at most
+            // a step above the landing tick's start, which that top's reachable faces cover with the launch face's.
+            if (const Face* lower = table ? landed_on(hit) : nullptr; lower && lower != launch)
+                hit = scene.move(point, move, expected_ground[t], sneaking,
+                                 merged(table->reach_faces, geometry.reachable(lower->name).reach_faces));
         } catch (const std::invalid_argument& error) {
             SceneCheck out = failed(tick, SceneCheckReason::scene_query);
             out.message = error.what();
@@ -466,6 +513,12 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
             return out;
         }
         point = hit.position;
+        if (hit.on_ground) {
+            airborne = 0;
+            if (const Face* top = ended_on(hit)) launch = top;
+        } else {
+            ++airborne;
+        }
     }
     SceneCheck out;
     out.feasible = true;
@@ -477,20 +530,14 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
 
 SceneCheck check_scene(const SceneGeometry& geometry, const CollisionScene& scene, const SceneCheckRequest& request,
                        std::optional<double> seconds) {
-    const auto& modeled = request.modeled_faces;
-    return replay(StaticScene(geometry, scene, modeled ? &*modeled : nullptr), request, seconds);
+    return replay(StaticScene(geometry, scene), request, seconds);
 }
 
 Value to_value(const SceneCheck& check) { return codec::encode(check); }
 
 Value check_scene(const SceneGeometry& geometry, const Value& request_value, std::optional<double> seconds) {
     const Object& message = fields(request_value);
-    std::optional<std::vector<std::string>> modeled;
-    if (const Value* names = get(message, "modeledFaces"); names && !is_null(*names)) {
-        modeled.emplace();
-        for (const Value& name : items(*names)) modeled->push_back(as_text(name));
-    }
-    const StaticScene scene(geometry, get(message, "scene"), modeled ? &*modeled : nullptr);
+    const StaticScene scene(geometry, get(message, "scene"));
     const Value* positions = get(message, "positions");
     const Value* movement = get(message, "movement");
     const Value* ground = get(message, "expectedGround");

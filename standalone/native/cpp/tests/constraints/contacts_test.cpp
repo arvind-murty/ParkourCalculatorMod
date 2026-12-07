@@ -33,7 +33,7 @@
 #include "search/application_internal.hpp"
 #include "schema.hpp"
 #include "search/repair_internal.hpp"
-#include "support/block_table.hpp"
+#include "support/generation.hpp"
 #include "support/movement.hpp"
 #include "support/random.hpp"
 #include "support/spatial.hpp"
@@ -69,6 +69,7 @@ Scene box_scene(const Value& solids, const Named& tops) {
         scene.blocks.push_back({tops[i].first, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]},
                                 num(tops[i].second)});
     }
+    scene.geometry = build_scene_geometry(scene);
     return scene;
 }
 
@@ -435,7 +436,7 @@ TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
                                          array({integer_value(0), real(1 + kBodyHeight), integer_value(0), integer_value(1),
                                                 integer_value(3), integer_value(1)})}),
                                   {{"floor", integer_value(1)}, {"roof", integer_value(3)}});
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     const std::vector<const Face*> floors = faces_of(geometry, 0, 1, 1);
     ASSERT_EQ(1u, floors.size());
     EXPECT_EQ(1u, floors[0]->regions.size());
@@ -492,7 +493,7 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
     Named all{{"start", json("[0, 0, 0, 2, 1, 2]")}, {"goal", json("[8, -1, 8, 9, 0, 9]")}};
     all.insert(all.end(), blocks.begin(), blocks.end());
     const Scene scene = prepare_scene(boxes_request(json("[1, 1, 1]"), json("[0, -0.0784000015258789, 0]"), 0, all));
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     Program program;
     program.profile.grounded = {true, true};
     program.profile.ladder_ticks = {false, false};
@@ -750,12 +751,24 @@ TEST(FaceTableTests, FarBlockIsExcludedAndAnAdjacentOneKept) {
     const Scene scene = box_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 3, 2, 1, 4], [100, 0, 0, 101, 1, 1], [0, 30, 0, 1, 31, 1]]"),
                                   {{"start", integer_value(1)}, {"near", integer_value(1)}, {"far", integer_value(1)},
                                    {"high", integer_value(31)}});
-    InteractionGate gate(scene);
-    const FaceTable& table = gate.reachable_faces(std::string("start"));
-    EXPECT_EQ(faces_of_blocks(gate.geometry(), scene, {"start", "near"}), table.reach);
+    const FaceTable& table = scene_geometry(scene).reachable(std::string("start"));
+    EXPECT_EQ(faces_of_blocks(scene_geometry(scene), scene, {"start", "near"}), table.reach);
     EXPECT_EQ((std::set<std::string>{"start", "near"}), table.landing);
-    EXPECT_EQ(table.landing, table.stepping);
     EXPECT_TRUE(table.ceiling.empty());
+}
+
+TEST(FaceTableTests, StepNeighboursAreHigherTopsOneStepAway) {
+    // From `low` (top 1), in player space: `step`'s cover meets low's and is 0.5 higher; `wide` is as high but 1.4 away
+    // (more than an air tick and a jump tick); `tall` meets it but is 4.6 higher, beyond a tick's fastest fall plus a
+    // step; `level` meets it at its height.
+    const Scene scene =
+        box_scene(json("[[0, 0, 0, 1, 1, 1], [1.5, 0, 0, 2.5, 1.5, 1], [0, 0, 3, 1, 1.5, 4], "
+                       "[-1.5, 0, 0, -0.5, 5.6, 1], [0, 0, -2, 1, 1, -1]]"),
+                  {{"low", integer_value(1)}, {"step", real(1.5)}, {"wide", real(1.5)}, {"tall", real(5.6)},
+                   {"level", integer_value(1)}});
+    std::vector<std::string> names;
+    for (const Face* f : scene_geometry(scene).face("low").step_neighbours) names.push_back(f->name);
+    EXPECT_EQ(std::vector<std::string>{"step"}, names);
 }
 
 TEST(FaceTableTests, AMergedLaunchFaceMeasuresFromItsWholeRegions) {
@@ -763,23 +776,20 @@ TEST(FaceTableTests, AMergedLaunchFaceMeasuresFromItsWholeRegions) {
     const Scene scene = box_scene(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 8, 1, 1], [10, 0, 0, 11, 1, 1]]"),
                                   {{"A", integer_value(1)}, {"B", integer_value(1)}, {"far", integer_value(1)}});
     InteractionGate gate(scene);
-    const FaceTable& table = gate.reachable_faces(std::string("A+B"));
+    const FaceTable& table = gate.geometry().reachable(std::string("A+B"));
     EXPECT_EQ((std::set<std::string>{"A+B", "far"}), table.landing);
     EXPECT_EQ(faces_of_blocks(gate.geometry(), scene, {"A", "B", "far"}), table.reach);
 }
 
 TEST(FaceTableTests, Real11ExtendedTableKindsForB5) {
-    // Each kind holds the faces of the blocks the block table held: landing, stepping and ceiling their tops and
-    // undersides, reach every face of theirs but the two far Z+ sides, whose covers lie beyond the radius, and the
-    // faces lying wholly above the jump's peak.
+    // Each kind holds faces of the listed blocks: landing their tops, ceiling their undersides, and reach every face of
+    // theirs but the two far Z+ sides, whose covers lie beyond the radius, and the faces lying wholly above the jump's
+    // peak.
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/extended-anchors.json"), "request"));
-    InteractionGate gate(scene);
-    const SceneGeometry& geometry = gate.geometry();
-    const FaceTable& table = gate.reachable_faces(std::string("b5"));
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const FaceTable& table = geometry.reachable(std::string("b5"));
     const std::pair<int, std::int64_t> top{1, 1}, under{1, -1};
     EXPECT_EQ(faces_of_blocks(geometry, scene, {"b5", "b7", "b11", "b12", "b13a", "b13b", "b18"}, top), table.landing);
-    EXPECT_EQ(faces_of_blocks(geometry, scene, {"b5", "b7", "b11", "b12", "b13a", "b13b", "b18", "b19"}, top),
-              table.stepping);
     EXPECT_EQ(faces_of_blocks(geometry, scene, {"b8", "b9a", "b9b", "b10", "b22"}, under), table.ceiling);
     std::set<std::string> reach = faces_of_blocks(geometry, scene, {"b4", "b5", "b6", "b7", "b8", "b9a", "b9b", "b10", "b11",
                                                                     "b12", "b13a", "b13b", "b14", "b18", "b19", "b20", "b22"});
@@ -855,7 +865,7 @@ std::int64_t assert_table_keeps_every_choice(const Scene& scene, const std::vect
         std::int64_t faces = 0;
         for (int axis = 0; axis < 3; ++axis)
             for (std::int64_t sign : {-1, 1}) faces += static_cast<std::int64_t>(gate.geometry().faces(axis, sign).size());
-        removed += faces - static_cast<std::int64_t>(gate.reachable_faces(owner).reach.size());
+        removed += faces - static_cast<std::int64_t>(gate.geometry().reachable(owner).reach.size());
     }
     return removed;
 }

@@ -139,41 +139,22 @@ TEST(ProgramModelTests, MovementTypesRejectInvalidNamesAndKeepEffectsOutOfTheReg
     }
 }
 
-TEST(ProgramModelTests, ScopePurposesRoundTripAndRejectUnknownNames) {
+TEST(ProgramModelTests, EncodingFollowsChangesAndANullOptionalReadsAsEmpty) {
     const Value base = key(expected("programs"), "rejectBase");
-    for (const auto& [purpose, name] : {std::pair{SolvePurpose::preliminary, "preliminary"},
-                                      std::pair{SolvePurpose::complete, "complete"}}) {
-        const Value scope = object({{"purpose", text(name)}});
-        const Program parsed = program_from_value(object(with(fields(base), "solveScope", scope)));
-        ASSERT_TRUE(parsed.solve_scope.has_value());
-        ASSERT_TRUE(parsed.solve_scope->purpose.has_value());
-        EXPECT_EQ(purpose, parsed.solve_scope->purpose.value());
-        EXPECT_TRUE(identical(scope, key(to_value(parsed), "solveScope")));
-    }
     {
         codec::EncodeMemo memo;
         codec::UseMemo use(memo);
-        Program parsed = program_from_value(
-            object(with(fields(base), "solveScope", json(R"({"purpose": "preliminary"})"))));
+        Program parsed = program_from_value(object(with(fields(base), "committedThrough", integer_value(3))));
         const Value before = to_value(parsed);
-        parsed.solve_scope->purpose = SolvePurpose::complete;
+        parsed.committed_through = 5;
         const Value after = to_value(parsed);
-        EXPECT_TRUE(identical(text("preliminary"), key(key(before, "solveScope"), "purpose")));
-        EXPECT_TRUE(identical(text("complete"), key(key(after, "solveScope"), "purpose")));
-    }
-    for (const Value& bad : {text("unknown"), integer_value(1)}) {
-        const Value request = object(with(fields(base), "solveScope", object({{"purpose", bad}})));
-        try {
-            program_from_value(request);
-            ADD_FAILURE() << "accepted invalid solve purpose";
-        } catch (const std::invalid_argument& error) {
-            EXPECT_NE(std::string::npos, std::string(error.what()).find("program.solveScope.purpose"));
-        }
+        EXPECT_TRUE(identical(integer_value(3), key(before, "committedThrough")));
+        EXPECT_TRUE(identical(integer_value(5), key(after, "committedThrough")));
     }
     // A null optional field reads as empty, and is omitted again on the way out.
-    const Program unset = program_from_value(object(with(fields(base), "solveScope", json(R"({"purpose": null})"))));
-    EXPECT_FALSE(unset.solve_scope->purpose.has_value());
-    EXPECT_EQ(nullptr, get(fields(key(to_value(unset), "solveScope")), "purpose"));
+    const Program unset = program_from_value(object(with(fields(base), "committedThrough", kNull)));
+    EXPECT_FALSE(unset.committed_through.has_value());
+    EXPECT_EQ(nullptr, get(fields(to_value(unset)), "committedThrough"));
 }
 
 // A variant's value must decode as exactly one alternative: an integer is also a valid real.

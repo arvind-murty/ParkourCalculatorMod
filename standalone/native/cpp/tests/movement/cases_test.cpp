@@ -196,6 +196,7 @@ Scene scene_of(const Value& solids) {
         const std::string id = "b" + std::to_string(i);
         scene.blocks.push_back({id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
     }
+    scene.geometry = build_scene_geometry(scene);
     return scene;
 }
 
@@ -211,7 +212,7 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
     c.forward = forward;
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
         const Value profile = to_value(choice.profile);
         const Array& events = items(key(profile, "caseEvents"));
@@ -473,7 +474,7 @@ Value solve(const Scene& scene, const Program& program, const SolveHooks& compil
     options.candidate_seconds = 1;
     options.retries = 0;
     options.geometry = scene.collision_scene;
-    options.solid_blocks = solid_blocks(scene);
+    options.faces = scene.geometry;
     const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
     return to_value(solve_contact_branches(route, route.profile, checks, compiler, options, nullptr));
 }
@@ -524,7 +525,7 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
         for (const Value& c : items(at(missing, "sceneContacts")))
             if (!is_truthy(get_or_null(fields(c), "movementCase"))) kept.push_back(c);
         put(missing, "sceneContacts", array(kept));
-        const SceneGeometry faces = scene_geometry(scene);
+        const SceneGeometry& faces = scene_geometry(scene);
         EXPECT_FALSE(is_truthy(key(test::geometry_check(to_value(scene.collision_scene.value()), missing,
                                                         fields(candidate), vertical, compiler, 3, &faces),
                                    "feasible")));
@@ -726,9 +727,10 @@ TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
     const Value under = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                  "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]})");
     const SceneGeometry under_faces = face_table(under);
-    const StaticScene scene(under_faces, &under, nullptr);
+    const StaticScene scene(under_faces, &under);
     for (const auto& [z, top] : {std::pair{.5, false}, std::pair{1.5, true}}) {
-        const Motion move = scene.move(scene.start({1.6, 1., z}), {.3, .42, 0.}, true, false);
+        const Motion move = scene.move(scene.start({1.6, 1., z}, scene.every_face()), {.3, .42, 0.}, true, false,
+                                       scene.every_face());
         EXPECT_EQ(top, move.position[1] == 1.5) << z;
     }
     const Value corner_spec = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
@@ -736,9 +738,10 @@ TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
     const Value cleared_spec = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                         "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 1], [1, 3.3, 0, 2, 4, 2]]})");
     const SceneGeometry corner_faces = face_table(corner_spec), cleared_faces = face_table(cleared_spec);
-    const StaticScene corner_scene(corner_faces, &corner_spec, nullptr), cleared(cleared_faces, &cleared_spec, nullptr);
+    const StaticScene corner_scene(corner_faces, &corner_spec), cleared(cleared_faces, &cleared_spec);
     for (const auto& [s, cancelled] : {std::pair{&corner_scene, false}, std::pair{&cleared, true}}) {
-        const Motion move = s->move(s->start({1.6, 1., 1.1}), {.3, .42, .25}, true, false);
+        const Motion move = s->move(s->start({1.6, 1., 1.1}, s->every_face()), {.3, .42, .25}, true, false,
+                                    s->every_face());
         EXPECT_EQ((std::pair{cancelled, cancelled}), (std::pair{move.stepped, move.position[1] == 1.}));
     }
 }

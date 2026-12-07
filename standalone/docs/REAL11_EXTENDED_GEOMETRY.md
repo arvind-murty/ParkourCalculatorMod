@@ -70,9 +70,8 @@ For physical box [xmin,ymin,zmin,xmax,ymax,zmax], the existing
 
 At a top surface Y=ymax, support initially permits body overlap within the
 expanded horizontal footprint. Subtract every neighboring forbidden interior
-at that height. The existing [decompose](../native/cpp/include/pkc/spatial/cells.hpp)
-and [support_components](../native/cpp/include/pkc/spatial/regions.hpp) retain the
-result as a union rather than selecting one arbitrary rectangle. The report
+at that height. The face table's tops ([scene surfaces](design/SCENE_SURFACES.md#faces))
+keep the result as a union (a face's cover) rather than selecting one arbitrary rectangle. The report
 uses the existing [supports](../native/cpp/include/pkc/scene/route.hpp) predicate to
 omit regions where the body merely touches its own support edge with zero area
 of overlap. The routing geometry itself keeps no free line, point or sliver

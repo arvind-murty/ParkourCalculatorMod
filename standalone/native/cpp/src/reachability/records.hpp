@@ -43,7 +43,6 @@ PKC_RECORD(Viability);
 
 template <class R, class V>
 void describe(R& m, V& v, GateMetrics*) {
-    v.opt("blockTableSeconds", m.block_table_seconds);
     v.extra(m.counts);
 }
 

@@ -12,6 +12,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/vertical.hpp"
+#include "scene/static_collision_internal.hpp"
 #include "schema.hpp"
 #include "support/compiler.hpp"
 #include "support/values.hpp"
@@ -257,6 +258,53 @@ TEST(SharedContactTests, CoplanarWallPartsAreOneFaceTheContactMustName) {
         SCOPED_TRACE(wrong);
         EXPECT_THROW(check(scene, positions, movement, ground, array({contact(1, 0, plane, wrong)})), std::invalid_argument);
     }
+}
+
+TEST(LaunchReachTests, AnAirStepCollidesWithTheLowerTopsReachableFaces) {
+    // A jump from s0 (top 0) lands on s1 (top 1) just past the apex and blips onto s2 (top 1.5) in the landing tick's
+    // move. s2's top lies above s0's jump peak, so only s1's reachable faces hold it; the check must still step onto it.
+    const Value scene = box_scene(json("[[-3, -1, -2, 0, 0, 2], [0.8, 0, -2, 1.6, 1, 2], [1.6, 0, -2, 2.6, 1.5, 2]]"));
+    const SceneGeometry geometry = test::face_table(scene);
+    EXPECT_EQ(0u, geometry.reachable(std::string("s0")).reach.count("s2"));
+    EXPECT_EQ(1u, geometry.reachable(std::string("s1")).reach.count("s2"));
+    // The positions as every face gives them: a sprint jump along +x at 0.2 a tick.
+    const StaticScene whole(geometry, &scene);
+    Vector at = whole.start({-.4, 0., 0.}, whole.every_face());
+    Array positions{array({real(at[0]), real(at[1]), real(at[2])})}, movement, ground{boolean(true)};
+    double vy = kJumpVelocity;
+    bool on_ground = true, stepped = false;
+    while (!stepped) {
+        ASSERT_LT(movement.size(), 12u);
+        const Motion hit = whole.move(at, {.2, vy, 0.}, on_ground, false, whole.every_face());
+        movement.push_back(array({real(.2), real(vy), real(0.)}));
+        at = hit.position;
+        on_ground = hit.on_ground;
+        stepped = hit.stepped;
+        positions.push_back(array({real(at[0]), real(at[1]), real(at[2])}));
+        ground.push_back(boolean(on_ground));
+        vy = (vy - kGravity) * kYDrag;
+    }
+    EXPECT_EQ(1.5, at[1]);
+    const Value blip = object({{"state", integer_value(static_cast<std::int64_t>(movement.size()))},
+                               {"axis", integer_value(1)}, {"plane", real(1.5)}, {"direction", integer_value(-1)},
+                               {"face", text("s2")}, {"movementCase", text("blip")}});
+    const Value checked = check(scene, array(positions), array(movement), array(ground), array({blip}));
+    EXPECT_TRUE(feasible(checked)) << canonical_json(checked);
+}
+
+// A grounded start off a ladder stands on a top: one in open air is a caller bug. An airborne start there has no launch
+// face and collides with every face.
+TEST(LaunchReachTests, AGroundedStartNeedsATopUnderItAndAnAirborneOneDoesNot) {
+    const Value scene = box_scene(json("[[0, 0, 0, 1, 1, 1]]"));
+    const Value positions = json("[[3, 2, 3], [3, 1.92, 3]]"), movement = json("[[0, -0.08, 0]]");
+    try {
+        scene_check(scene, positions, movement, json("[true, true]"), 5);
+        FAIL() << "a grounded start in open air was accepted";
+    } catch (const std::invalid_argument& error) {
+        EXPECT_NE(std::string(error.what()).find("Scene check: no top under the start point"), std::string::npos)
+            << error.what();
+    }
+    EXPECT_TRUE(feasible(scene_check(scene, positions, movement, json("[false, false]"), 5)));
 }
 
 }  // namespace

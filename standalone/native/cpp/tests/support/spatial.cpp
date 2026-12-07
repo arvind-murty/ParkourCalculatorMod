@@ -21,10 +21,9 @@ Scene scene_for(const Array& solids, const Value& bounds) {
         const std::string id = std::to_string(i);
         scene.blocks.push_back({id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
     }
+    scene.geometry = build_scene_geometry(scene);
     return scene;
 }
-
-Decomposition decomposed(const Scene& scene) { return decompose(scene, 20000, std::nullopt, true); }
 
 std::vector<NumBox> boxes_of(const Value& rows) {
     std::vector<NumBox> out;
@@ -48,20 +47,6 @@ bool contains_point(const NumBox& box, const std::array<double, 3>& point) {
     for (int a = 0; a < 3; ++a)
         if (!(box[a] <= point[a] && point[a] <= box[a + 3])) return false;
     return true;
-}
-
-std::vector<Cell> cells(const Decomposition& d) {
-    std::vector<Cell> out;
-    for (const NumBox& box : d.cells) out.push_back({box, dimension(box)});
-    return out;
-}
-
-std::vector<std::size_t> locate(const Decomposition& d, const std::array<double, 3>& point) {
-    std::vector<std::size_t> out;
-    const std::vector<Cell> all = cells(d);
-    for (std::size_t i = 0; i < all.size(); ++i)
-        if (contains_point(all[i].bounds, point)) out.push_back(i);
-    return out;
 }
 
 std::vector<const Face*> faces_of(const SceneGeometry& geometry, std::int64_t solid, int axis, std::int64_t sign) {
