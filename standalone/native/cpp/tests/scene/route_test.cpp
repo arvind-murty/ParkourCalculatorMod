@@ -45,10 +45,10 @@ Value true_indices(const Value& flags) {
 }
 
 TEST(ScheduleTests, AuthoredRegionsAreNotExpandedTwice) {
-    RouteBlock block;
-    block.center_bounds = Region{2., 2.4, -0.3, 1.3};
-    block.top = .5;
-    EXPECT_EQ(2., center_bounds(block)[0]);
+    RouteFace face;
+    face.center_bounds = Region{2., 2.4, -0.3, 1.3};
+    face.top = .5;
+    EXPECT_EQ(2., center_bounds(face)[0]);
 }
 
 // The program's flags are the plan's; the start is checked and bounded at tick 0, the final landing (pre-collision
@@ -110,7 +110,7 @@ TEST(ScheduleTests, InitialOverlapAndInconsistentProfilesAreRejected) {
     EXPECT_THROW(prepare_route(r), std::invalid_argument);
     r = with_field(route(), "profile", with_field(key(route(), "profile"), "duration", integer_value(11)));
     EXPECT_THROW(prepare_route(r), std::invalid_argument);
-    r = with_field(route(), "blocks", json(R"([{"bounds": [0, 1, 0, 1], "top": 1}])"));
+    r = with_field(route(), "faces", json(R"([{"bounds": [0, 1, 0, 1], "top": 1}])"));
     EXPECT_THROW(prepare_route(r), std::invalid_argument);
 }
 

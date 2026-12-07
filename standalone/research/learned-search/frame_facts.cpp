@@ -95,7 +95,7 @@ Object witness_facts(const Scene& scene, const SceneGeometry& geometry, const Ro
     out.emplace_back("ground", encoded(frame::ground_contacts(rebuilt.route)));
     out.emplace_back("positions", encoded(replay.positions));
     Array blocks;
-    for (const RouteBlock& b : rebuilt.route.blocks) blocks.push_back(text(b.id));
+    for (const RouteFace& f : rebuilt.route.faces) blocks.push_back(text(f.id));
     out.emplace_back("blocks", array(std::move(blocks)));
     return out;
 }
@@ -126,7 +126,7 @@ Scene saved_scene(const Value& report) {
 int tight(const std::string& report_path, const std::string& out_path) {
     const Value report = read_report(report_path);
     const Scene scene = saved_scene(report);
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     const DfsState dfs = saved_dfs(report);
     std::ofstream out(out_path);
     int written = 0, failed = 0;
@@ -310,7 +310,7 @@ GenerationContext initial_context(const Scene& scene) {
 struct SavedSearch {
     const Value report;
     const Scene scene;
-    const SceneGeometry geometry;
+    const SceneGeometry& geometry;  // the scene's own table
     GenerationContext base;
     InteractionGate gate;
     const DfsState dfs;
@@ -627,8 +627,7 @@ Array state_moves(SavedSearch& search, const SceneHooks& check, const std::vecto
                                                   turned.velocities.end());
                         candidate.friction = model.friction;
                         const SceneCheck checked = check_geometry(search.geometry, search.scene.collision_scene.value(),
-                                                                  plan, candidate, vertical, check.hooks, INFINITY,
-                                                                  nullptr);
+                                                                  plan, candidate, vertical, check.hooks, INFINITY);
                         if (checked.feasible) return std::nullopt;
                         const std::int64_t t = checked.tick.value_or(-1);
                         frame::SweepHit out;
@@ -1090,7 +1089,7 @@ std::vector<std::string> split_moves(const std::string& moves_text) {
 
 int sequence(const std::string& case_path, const std::string& moves_text, const std::string& out_path, double seconds) {
     const Scene scene = case_scene(case_path);
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     const GenerationContext base = initial_context(scene);
     InteractionGate gate(scene);
     const std::vector<std::string> wanted = split_moves(moves_text);

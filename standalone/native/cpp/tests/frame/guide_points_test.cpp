@@ -70,7 +70,7 @@ double cover_bound(const Face& face, Axis axis, bool lo) {
 TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner) {
     REQUIRE_WORKER();
     const Scene scene = prepare_scene(object(pillar_request()));
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     const std::optional<RouteBest> best = solved_best(pillar_request());
     ASSERT_TRUE(best);
     const WitnessProblem rebuilt = witness_problem(scene, *best);
@@ -161,7 +161,7 @@ ConstraintRow row(ConstraintMode mode, Comparison cmp, double rhs) {
 // walk-off row are the ends of its edge on the row's line.
 TEST(FaceCornerTests, SideEndsEndsAcrossAndTopEdges) {
     const Scene scene = prepare_scene(object(pillar_request()));
-    const SceneGeometry geometry = scene_geometry(scene);
+    const SceneGeometry& geometry = scene_geometry(scene);
     const Face &west = geometry.face("pillar X-"), &south = geometry.face("pillar Z-"),
                &north = geometry.face("pillar Z+");
     EXPECT_EQ((std::vector<frame::Point>{{west.plane, south.plane}, {west.plane, north.plane}}),

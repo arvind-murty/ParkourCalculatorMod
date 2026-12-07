@@ -15,7 +15,7 @@
 
 Source directories follow responsibilities: `scene` (geometry, normalization, objectives, routes and schedules,
 scene checks, ladder columns), `movement` (contact events, units, ladders, generators and vertical traces), `spatial`
-(surfaces, cell decomposition, regions, event routes), `constraints` (encounters, avoidance alternatives, contacts),
+(the face table, reach tables, planar covers, box helpers, passages), `constraints` (encounters, avoidance alternatives, contacts),
 `reachability` (the interaction gate, screens, viability), `numerics` (request checks, the disk relaxation over
 Clarabel, the continuation, the relaxed dispatch and the IPOPT driver), `search` (the anchor DFS, its frontier, node
 solves, repair loop, comparison, goals, bounds and anchor policy, and the solve entry `search/application.hpp`),

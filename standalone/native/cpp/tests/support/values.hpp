@@ -41,8 +41,8 @@ Value current_events(const Value& node);
 // Archived events from before events named their faces get `face` (and a case's lower landing `lowerFace`): the face
 // of `scene`'s face table holding the event's boxes, facing the motion (a case's top, a grind's underside).
 Value with_event_faces(const Value& node, const Value& scene);
-// A saved block's rectangles as a route block; other keys are ignored.
-RouteBlock route_block(const Value& block);
+// A saved route face's rectangles as a route face; other keys are ignored.
+RouteFace route_face(const Value& face);
 using Named = std::vector<std::pair<std::string, Value>>;  // named blocks in order
 // A box-scene request from `initial` with `velocity` and `yaw` over the named blocks.
 Value boxes_request(const Value& initial, const Value& velocity, std::int64_t yaw, const Named& blocks);

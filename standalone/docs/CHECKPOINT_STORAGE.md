@@ -28,10 +28,9 @@ New stable route fields must also enter the repair context so resume cannot igno
 
 The solve entry loads an owning `EventSearchState` through `SolveCaseOptions::load_resume_state`. The CLI decodes
 the checkpoint at that boundary for each invocation; the search takes the loaded state by move. Reusing a loader
-therefore does not share mutable DFS frames between runs. The spatial domain owner checks its typed schema and
-recomputes its content digest.
+therefore does not share mutable DFS frames between runs.
 
-State schema 3 stores a typed `SearchTask`: the prepared `Scene`, `GoalSpec` and optional `SearchCaps`. The input
+State schema 3 stores a typed `SearchTask`: the prepared `Scene`, `FaceGoal` and optional `SearchCaps`. The input
 boundary prepares these once, preserving explicitly supplied caps before scene defaults are applied. Resume loads
 the task directly; replay reads its scene. The report's `task` uses the same codec as the saved state. The raw
 `effectiveRequest` and separate `taskGoal` fields are removed. Report rendering maps each collision solid to its
@@ -76,7 +75,7 @@ transition and repair publications. The final report is saved whenever the facto
 | [dfs_search.hpp](../native/cpp/include/pkc/search/dfs_search.hpp) | Publishes a frozen snapshot at each transition and, during evaluation, repair progress for the saver to patch. With no saver the repair loop publishes nothing and the search takes the final repair state from the result. |
 | [store_test.cpp](../native/cpp/tests/io/store_test.cpp), [search_checkpoint_test.cpp](../native/cpp/tests/io/search_checkpoint_test.cpp) | Storage equality, mutation isolation, interruption/atomicity, plain-JSON reading, compaction, pending repair restore, completed-call dedup, and the saver's repair publications checked against the live search state after every save and patch. |
 
-During `evaluate_program`, the outer state changes only the active program's `repairState` and `cumulativeCalls`. The
+During a node solve (`evaluate_prepared`), the outer state changes only the active program's `repairState` and `cumulativeCalls`. The
 adapter persists those fields against the dispatch root, including any repeated references to that same program in
 records/archived refinement frames. Every update starts from that frozen root; it does not build an ever-growing patch
 chain. A new transition publishes a full checkpoint. **If evaluation starts mutating other outer state, extend this

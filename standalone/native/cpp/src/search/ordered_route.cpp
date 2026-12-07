@@ -61,10 +61,10 @@ namespace {
 
 // Derives the route's footprints through the compiler.
 void derive_footprints(Route& route, const SolveHooks& hooks, double seconds) {
-    std::vector<RouteBlock>& blocks = route.blocks;
-    const std::vector<Region> footprints = hooks.derive_footprints(blocks, seconds);
-    if (footprints.size() != blocks.size()) fail("The footprint compiler returned the wrong number of supports");
-    for (std::size_t i = 0; i < blocks.size(); ++i) blocks[i].derived_footprint = footprints[i];
+    std::vector<RouteFace>& faces = route.faces;
+    const std::vector<Region> footprints = hooks.derive_footprints(faces, seconds);
+    if (footprints.size() != faces.size()) fail("The footprint compiler returned the wrong number of supports");
+    for (std::size_t i = 0; i < faces.size(); ++i) faces[i].derived_footprint = footprints[i];
 }
 
 }  // namespace
@@ -130,7 +130,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                            [](double a, double b) { return a == b; });
             if (!same_yaw) problem.fallback_yaw = fallback;
 
-            const std::vector<RouteBlock>& blocks = route.blocks;
+            const std::vector<RouteFace>& faces = route.faces;
             auto checked_candidate = [&](const Problem& problem_now, const Candidate& returned,
                                          std::vector<SupportFailure>* failures) -> std::optional<Candidate> {
                 const bool relaxed = returned.controls.has_value();
@@ -138,9 +138,9 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
                                               : validate(problem_now, returned.yaw);
                 const std::vector<std::array<double, 2>>& positions = candidate.positions;
                 std::vector<SupportFailure> failed;
-                for (const auto& [tick, block, kind] : scheduled.support_checks) {
+                for (const auto& [tick, face, kind] : scheduled.support_checks) {
                     const std::array<double, 2>& p = positions.at(tick);
-                    if (!supports(blocks.at(block), p[0], p[1])) failed.push_back({tick, block, kind});
+                    if (!supports(faces.at(face), p[0], p[1])) failed.push_back({tick, face, kind});
                 }
                 if (failures) failures->insert(failures->end(), failed.begin(), failed.end());
                 if (!candidate.feasible || !failed.empty()) return std::nullopt;
@@ -258,7 +258,7 @@ SolveResult find_route(Route route, const SolveHooks& hooks, const RouteSearch& 
         if (!stopped) interrupted();
     }
     bool declared = false;
-    for (const RouteBlock& b : route.blocks) declared = declared || b.center_bounds;
+    for (const RouteFace& f : route.faces) declared = declared || f.center_bounds;
     SolveResult out;
     out.status = best                                ? NumericalStatus::feasible
                  : stopped == Termination::cancelled ? NumericalStatus::cancelled

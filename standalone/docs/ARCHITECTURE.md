@@ -13,8 +13,9 @@ repeated jumps on the current face are generated.
 
 ## The three layers
 
-1. **Geometry and anchor faces.** `spatial/surfaces` builds one `SceneGeometry` per scene: the face table (every
-   merged player-space face, uniquely named), free rectangles and obstacle clusters
+1. **Geometry and anchor faces.** `spatial/surfaces` builds one `SceneGeometry` per scene, once, when the scene is
+   decoded, and the scene holds it: the face table (every merged player-space face, uniquely named), free rectangles
+   and obstacle clusters
    ([scene surfaces](design/SCENE_SURFACES.md)). The anchor adapter (`search/anchors/adapter`) turns the anchor faces
    into one frame goal at a time (a landing on a face) and builds the guide plan with its encounter groups
    (`search/anchors/policy`). An anchor guide point is a soft objective and turn cue, not a solver wall; the geometry
@@ -22,7 +23,9 @@ repeated jumps on the current face are generated.
 2. **Discrete program.** `movement/generation` and the normal, stepping and ceiling generators compose grounded,
    air, jump and contact choices; `program` appends a choice to an original-state program and traces its vertical
    history. The interaction gate (`reachability/service`, `gate`) shares program preparation, reach envelopes and
-   screens, and the per-scene face table that removes blocks out of one flight's reach before generation.
+   screens. Before generation it skips the faces out of one flight's reach, by the launch face's reachable-faces
+   table, and steps skip the tops out of one step's reach, by step neighbours; the scene's face table built both up
+   front.
    The gate builds a typed one-program route directly from the scene and program, using the shared start-support,
    contact-event and movement-unit checks; JSON is used only when serializing the preparation. A plan's support
    checks carry `SupportKind`: the initial support, then each landing.
@@ -84,14 +87,11 @@ The **outer search** selects discrete programs; its state holds generated, defer
 completed branches, accepted results, guesses, the constraint generator's state and logs. Saving only programs loses
 repair progress; saving only repair state loses ungenerated programs.
 
-Resume requires matching model and context identity (`search/identity`): horizon, goal and objective, scope,
-geometry, inputs, contacts and coefficients. The solve identity takes typed program, objective, scope and evaluation
+Resume requires matching model and context identity (`search/identity`): horizon, goal and objective,
+geometry, inputs, contacts and coefficients. The solve identity takes typed program, objective and evaluation
 options; its hash builder owns their JSON encoding. A longer child is a new numerical problem, not a continuation of its
 parent's queue. The solve entry checks the saved state's versions and context digest before resuming; a
 checkpoint from another version is refused ([checkpoint storage](CHECKPOINT_STORAGE.md)). IPOPT's internal state is
 not saved.
-
-The shared scope model carries its purpose, horizon and selected solids. Gate and interaction cache keys take
-that typed scope; its purpose is `preliminary` or `complete` at the input/output boundary.
 
 The search does not prove global dynamic reachability or optimal time.

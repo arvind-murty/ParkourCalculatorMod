@@ -1,5 +1,5 @@
-// Shared builders for the block table soundness checks in the movement and constraint tests: tests/support/block_table,
-// with the empty program they need.
+// Shared builders for the generation checks in the constraint and surface tests (the face table's screens against
+// none, on Real11 and random box scenes), with the empty program they need.
 #pragma once
 
 #include <optional>

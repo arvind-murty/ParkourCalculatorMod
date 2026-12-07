@@ -96,7 +96,7 @@ enumeration 6.3% to 21.5%, frame end 2.6% to 39.5%.
   The tail adds a second target: predicting the expensive `same_face` nodes before their solve. Skipping solves
   predicted infeasible can save at most their 216 s (8.7% of search), and skipping screens saves nothing measurable.
 - **Not model levers:** the frame-end re-solve (a user rule: every chosen arrival is re-solved at full strength), and
-  native hashing and allocation (53% of sampled search time), which is solver work (register entry S22).
+  native hashing and allocation (53% of sampled search time), which is solver work (register entry S25).
 
 ## Limits
 

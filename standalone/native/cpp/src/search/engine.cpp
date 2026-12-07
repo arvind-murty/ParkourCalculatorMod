@@ -68,10 +68,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         marked = now;
     };
     const SolvePolicy& policy = options.policy;
-    const SolveScope scope = solve_scope(scene, program);
-    const std::int64_t through = scope.through;
-    std::vector<std::string> owners(scene.collision_scene.value().solids.size());  // each solid's block id
-    for (const Support& b : scene.blocks) owners.at(static_cast<std::size_t>(b.solid_index.value())) = b.id;
 
     Plan plan = schedule(route);
     if (!vertical.feasible) {
@@ -81,13 +77,11 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         unscheduled.attempts.emplace();
         unscheduled.contact_attempts.emplace();
         unscheduled.work = hooks.work_summary();
-        unscheduled.solve_scope = scope;
-        unscheduled.full_scene_validated = false;
         return unscheduled;
     }
     plan.vertical = with_reference(vertical);
-    mark("scopeAndVerticalPreparation");
-    const std::shared_ptr<const GateAnalysis> analysis = hooks.analyze_model(route, plan, vertical, scope);
+    mark("verticalPreparation");
+    const std::shared_ptr<const GateAnalysis> analysis = hooks.analyze_model(route, plan, vertical);
     const Coefficients& coefficients = analysis->coefficients;
     mark("coefficientCompilation");
     Problem reference = plan_problem(route, plan, coefficients, scene.initial);
@@ -99,15 +93,13 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     const std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
     // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
     std::vector<ContactCheck> checks;
-    const std::vector<std::string>& modeled = scope.modeled_faces;
     for (ContactCheck& c : floor_checks(scene, profile, &envelopes)) {
-        if (std::find(modeled.begin(), modeled.end(), c.face) == modeled.end() || c.offset >= through) continue;
         const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(),
                                           [&](const WalkOff& w) { return c.offset == w.offset && w.face == c.face; });
         if (!replaced) checks.push_back(std::move(c));
     }
     const std::string identity =
-        solve_identity(scene, program, route.guide_objective.value_or(route.objective), scope, options, coefficients);
+        solve_identity(scene, program, route.guide_objective.value_or(route.objective), options, coefficients);
     const RepairContext* saved_context =
         program.repair_state && program.repair_state->context ? &*program.repair_state->context : nullptr;
     const RepairScope* saved_scope =
@@ -123,14 +115,12 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     VariantInputs inputs;
     inputs.route = route;
     inputs.profile = variant_profile(profile.profile);
-    inputs.solids = scene.collision_scene.value().solids;
-    inputs.through = through;
-    inputs.modeled_faces = scope.modeled_faces;
+    inputs.geometry = scene.geometry;
+    inputs.through = program.profile.duration;
     inputs.envelopes = envelopes;
     inputs.checks = checks;
     inputs.walk_offs = walk_offs;
     inputs.reference = {reference_check.positions};
-    inputs.owners = owners;
     inputs.objective = route.guide_objective.value_or(route.objective);
     inputs.guide_point = route.guide_point;
     inputs.settled = program.settled_through.value_or(0);
@@ -153,17 +143,15 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.oracle_rejection = policy.oracle_rejection;
     repair.climb_families = options.climb_families;
     repair.geometry = scene.collision_scene;
-    repair.solid_blocks = owners;
+    repair.faces = scene.geometry;
     repair.resume_state = program.repair_state;
-    repair.repair_scope = RepairScope{identity, scope, policy, 14};
-    repair.validation_scope = scope;
+    repair.repair_scope = RepairScope{identity, policy, 14};
     repair.numerical = hooks.numerical;
     repair.confirm = hooks.confirm;
     repair.on_progress = hooks.on_progress;
     repair.candidate_filter = [&](const Plan& plan_in, const Candidate& candidate, const VerticalCheck& full_vertical) {
-        const auto [p, c, v] = validation_prefix(plan_in, candidate, full_vertical, through);
         // Anchor search always validates a partial corridor: its frames see only their own goal.
-        FilterVerdict verdict = hooks.candidate(p, c, v, scope);
+        FilterVerdict verdict = hooks.candidate(plan_in, candidate, full_vertical);
         if (verdict.accepted && options.required_landing &&
             !landing_satisfied(*options.required_landing, full_vertical)) {
             verdict.accepted = false;
@@ -186,19 +174,15 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     timings["conditionalAnalysisSeconds"] = generation.analysis;
     result.timings = std::move(timings);
     const bool has_best = result.best.has_value();
-    const bool complete = scope.purpose == SolvePurpose::complete;
-    if (has_best && complete) hooks.accepted();
+    if (has_best) hooks.accepted();
     result.work = hooks.work_summary();
     NodeFeasibility feasibility = outcome(result, identity, policy);
-    result.solve_scope = scope;
     result.solve_identity = identity;
     result.solve_policy = policy;
     result.objective_mode = ObjectiveMode::configured;
     result.node_feasibility = std::move(feasibility);
-    result.full_scene_validated = has_best && complete;
     const auto groups = static_cast<std::int64_t>(variants.item_count());
     result.reachability = SolveReachability{groups};
-    if (has_best) result.best->validation_scope = scope;
     return result;
 }
 

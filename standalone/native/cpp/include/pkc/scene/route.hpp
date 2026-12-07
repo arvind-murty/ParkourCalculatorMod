@@ -17,9 +17,9 @@ namespace pkc {
 
 struct Candidate;
 
-// One support of a route: collision bounds or an explicit centre region, with a derived footprint once a compiler
-// has computed it.
-struct RouteBlock {
+// One face of a route: a block's collision bounds (test routes and the Java bridge) or the face's centre region (the
+// gate's faces, already player space), with a derived footprint once a compiler has computed it.
+struct RouteFace {
     std::string id;
     std::optional<Region> bounds, center_bounds;
     double top{};
@@ -55,13 +55,13 @@ struct CeilingEvent {
     std::optional<std::vector<ConstraintRow>> avoid_before;
 };
 
-// A prepared route: one movement program (`profile`) from `blocks[0]` to `blocks[1]`, its rows and events at program
+// A prepared route: one movement program (`profile`) from `faces[0]` to `faces[1]`, its rows and events at program
 // ticks. Passages, wall hits and ladder events are deprecated: prepare_route refuses them, and schedule refuses a
 // saved route that has any.
 struct Route {
     std::int64_t version = 2;
     SceneInitial initial;
-    std::vector<RouteBlock> blocks;
+    std::vector<RouteFace> faces;
     InputPolicy inputs;
     Objective objective;
     RouteProfile profile;
@@ -96,7 +96,7 @@ struct VerticalSetup {
 Value to_value(const VerticalSetup& setup);
 
 enum class SupportKind { initial, landing };
-using SupportCheck = std::tuple<std::int64_t, std::int64_t, SupportKind>;  // (state, block index, support kind)
+using SupportCheck = std::tuple<std::int64_t, std::int64_t, SupportKind>;  // (state, route face index, support kind)
 
 // At `state` the player stops against `plane` on `axis` (0 is X, 1 is Z), moving in `direction` (-1 or 1).
 struct HorizontalContact {
@@ -149,19 +149,19 @@ Route prepare_route(const Value& request);
 Value prepare_support(const Value& block, std::size_t index);
 Value prepare_initial(const Value& initial, const Object& start);
 Value prepare_inputs(const Value& inputs);
-// The initial feet must be on and overlapping the route's first support.
+// The initial feet must be on and overlapping the route's first face.
 void validate_route_start(const Route& route);
 // A prepared route's JSON, strictly.
 Route route_from_value(const Value& value);
 Value to_value(const Route& route);
-Value to_value(const RouteBlock& block);
+Value to_value(const RouteFace& face);
 
 // The route's plan: its program's flags, support checks, walls and contacts, every one at its program tick.
 Plan schedule(const Route& route);
 // The walls schedule compiles from the route's own constraints (the rows a repair chose).
 std::vector<ConstraintRow> route_constraint_walls(const Route& route);
-bool supports(const RouteBlock& block, double x, double z);
-Region center_bounds(const RouteBlock& block);
+bool supports(const RouteFace& face, double x, double z);
+Region center_bounds(const RouteFace& face);
 // The solver's starting yaws for the plan; parent may be null.
 std::vector<double> initial_guess(const Route& route, const Plan& plan, const Candidate* parent);
 

@@ -30,7 +30,6 @@
 #include "pkc/movement/generation.hpp"
 #include "pkc/observability/turns.hpp"
 #include "pkc/search/dfs_state.hpp"
-#include "pkc/spatial/event_routes.hpp"
 #include "envelopes_internal.hpp"
 #include "search/anchors/policy_internal.hpp"
 #include "search/comparison_records.hpp"
@@ -172,12 +171,12 @@ using test::with_event_faces;
 
 std::map<std::pair<std::int64_t, std::int64_t>, Value> groups(const Value& request, const std::vector<std::string>& anchors) {
     const Scene s = prepare_scene(request);
-    InteractionGate gate(s);
-    std::vector<std::string> names{gate.geometry().start_face(s).name};
-    for (const auto& a : anchors) names.push_back(gate.geometry().block_top(a).name);
-    names.push_back(gate.geometry().goal_face(s).name);
+    const SceneGeometry& geometry = scene_geometry(s);
+    std::vector<std::string> names{geometry.start_face(s).name};
+    for (const auto& a : anchors) names.push_back(geometry.block_top(a).name);
+    names.push_back(geometry.goal_face(s).name);
     std::map<std::pair<std::int64_t, std::int64_t>, Value> out;
-    for (const EncounterGroup& g : encounter_groups(names, gate))
+    for (const EncounterGroup& g : encounter_groups(names, geometry))
         out.emplace(std::make_pair(g.first, g.last), codec::encode(g));
     return out;
 }
@@ -185,7 +184,7 @@ std::map<std::pair<std::int64_t, std::int64_t>, Value> groups(const Value& reque
 // The blocks of a group's member faces, sorted.
 Value member_blocks(const Value& request, const Value& group) {
     const Scene s = prepare_scene(request);
-    const SceneGeometry geometry = scene_geometry(s);
+    const SceneGeometry& geometry = scene_geometry(s);
     std::vector<std::string> ids(s.blocks.size());
     for (const Support& b : s.blocks) ids.at(static_cast<std::size_t>(b.solid_index.value())) = b.id;
     std::set<std::string> blocks;
@@ -295,8 +294,7 @@ GuideView guide_view(const FaceGoal& task, const Scene& s, const std::vector<std
     for (const auto& a : anchors) names.push_back(text(a));
     const AnchorPolicy policy = anchor_settings(object({{"anchors", array(names)}}), s);
     GuidePlan plan = build_guides(s, task, policy);
-    InteractionGate tables(s);
-    plan.groups = encounter_groups(plan.anchors, tables);
+    plan.groups = encounter_groups(plan.anchors, scene_geometry(s));
     return {std::move(plan), policy.anchors, std::make_shared<AnchorScene>(s)};
 }
 
@@ -347,7 +345,7 @@ TEST(AnchorPolicyTests, GroupEndArrivalRequiresEveryAnchorInsideTheGroup) {
     EXPECT_FALSE(view.program_allowed(cursor, skipped));
     EXPECT_TRUE(view.program_allowed(cursor, visited));
     const auto candidate = view.adapter->candidate(skipped, request, cursor, false);
-    const FilterVerdict verdict = candidate(Plan{}, test::candidate(kPositions), VerticalCheck{}, SolveScope{});
+    const FilterVerdict verdict = candidate(Plan{}, test::candidate(kPositions), VerticalCheck{});
     EXPECT_EQ(std::optional<AnchorFilterReason>(AnchorFilterReason::missing_prior_anchor),
               verdict.reason.value());
     EXPECT_TRUE(view.feet_allowed(cursor, history(s, {"mid"}))("goal"));
@@ -557,9 +555,9 @@ TEST(AnchorPolicyTests, InternalNodeDoesNotRequireFutureLandingOrRegion) {
     const GoalRequest request = requests.at(0);
     const Program p = history(s, {"start"});
     const auto node = view.adapter->candidate(p, request, cursor, true);
-    EXPECT_TRUE(node(Plan{}, test::candidate(kPositions), VerticalCheck{}, SolveScope{}).accepted);
+    EXPECT_TRUE(node(Plan{}, test::candidate(kPositions), VerticalCheck{}).accepted);
     const auto bound = view.adapter->candidate(p, request, cursor, false);
-    EXPECT_FALSE(bound(Plan{}, test::candidate(kPositions), VerticalCheck{}, SolveScope{}).accepted);
+    EXPECT_FALSE(bound(Plan{}, test::candidate(kPositions), VerticalCheck{}).accepted);
     const auto feet_allowed = view.feet_allowed(cursor, p);
     EXPECT_TRUE(feet_allowed("optional"));
     EXPECT_TRUE(feet_allowed("start"));
@@ -592,13 +590,11 @@ TEST(AnchorPolicyTests, ExactFailureHasNoAncestorSideEffectOrOrParentShortcut) {
     EXPECT_TRUE(json_eq(json(R"("error")"), codec::encode(outcome(test::solve_result(result), "m", policy).status)));
 }
 
-TEST(AnchorPolicyTests, DynamicRepairProgressDoesNotChangeNodeIdentityButScopeDoes) {
+TEST(AnchorPolicyTests, DynamicRepairProgressDoesNotChangeNodeIdentity) {
     const Program p = history(scene(), {"mid"});
     Program q = p;
     q.repair_state = test::repair_state(json(R"({"seen": ["cursor"]})"));
     EXPECT_EQ(node_identity(p, DecisionPolicy{}), node_identity(q, DecisionPolicy{}));
-    q.solve_scope = ScopeRequest{SolvePurpose::preliminary, std::nullopt, std::nullopt};
-    EXPECT_NE(node_identity(p, DecisionPolicy{}), node_identity(q, DecisionPolicy{}));
 }
 
 TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRejection) {
@@ -712,8 +708,7 @@ TEST(AnchorPolicyTests, AMergedAnchorFaceIsReachedThroughEitherMember) {
         EXPECT_EQ(1, audit.reached);
         EXPECT_FALSE(audit.reason.has_value());
     }
-    InteractionGate gate(s);
-    const std::vector<EncounterGroup> groups = encounter_groups({"start", "A+B", "goal"}, gate);
+    const std::vector<EncounterGroup> groups = encounter_groups({"start", "A+B", "goal"}, scene_geometry(s));
     ASSERT_FALSE(groups.empty());
     EXPECT_EQ(std::vector<std::string>{"A+B"}, groups.at(0).anchors);
 }
@@ -721,7 +716,7 @@ TEST(AnchorPolicyTests, AMergedAnchorFaceIsReachedThroughEitherMember) {
 // Landing on any member of a merged goal face is a landing prefix on that face.
 TEST(AnchorPolicyTests, ALandingOnAMergedGoalMemberEndsOnTheGoalFace) {
     const Scene s = flush_scene(block_json("pad", "[7, 0, 0, 8, 1, 1]"));
-    const SceneGeometry geometry = scene_geometry(s);
+    const SceneGeometry& geometry = scene_geometry(s);
     const Face& goal = geometry.goal_face(s);
     ASSERT_EQ("goal+pad", goal.name);
     const std::vector<LandingPrefix> prefixes = landing_prefixes(history(s, {"start", "pad"}), goal, false);
@@ -740,7 +735,7 @@ TEST(AnchorPolicyTests, ANotchedGoalKeepsItsTerminalPointOnTheFace) {
         "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})"));
     const GuidePlan guides = build_guides(s, goal_spec(s, kNull), anchor_settings(json("{}"), s));
     const GuidePoint& point = guides.points.back();
-    const SceneGeometry geometry = scene_geometry(s);
+    const SceneGeometry& geometry = scene_geometry(s);
     const Face& goal = geometry.goal_face(s);
     double far = -INFINITY;
     bool on = false;
@@ -769,7 +764,7 @@ TEST(AnchorPolicyTests, TheFaceTableNamesMergedTopsAndCutPieces) {
     // wall stands through C's top and cuts it in two; E is flush with C's right piece only.
     const Scene s = flush_scene(block_json("C", "[10, 0, 0, 13, 1, 1]") + block_json("W", "[11, 0, 0, 12, 3, 1]") +
                                 block_json("E", "[13, 0, 0, 14, 1, 1]"));
-    const SceneGeometry geometry = scene_geometry(s);
+    const SceneGeometry& geometry = scene_geometry(s);
     auto tops = [&](const std::string& block) {
         std::vector<std::string> out;
         for (const Face* f : faces_of(geometry, support_named(s, block).solid_index.value(), 1, 1)) out.push_back(f->name);

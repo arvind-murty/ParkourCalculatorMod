@@ -80,6 +80,21 @@ TEST(ObstacleGeometryTests, BlocksAreOneBoxWithIdsFreeOfFaceNameCharacters) {
     }
 }
 
+TEST(ObstacleGeometryTests, AHundredBlockSceneIsPreparedWithItsFaceTable) {
+    Value request = scene();
+    Array blocks = items(key(request, "blocks"));
+    for (int k = static_cast<int>(blocks.size()); k < 100; ++k) {  // separate 1x1x1 blocks on a grid below the scene
+        const double x = -9 + 2 * (k % 10), z = -9 + 2 * (k / 10);
+        blocks.push_back(object({{"id", text("pad" + std::to_string(k))},
+                                 {"boxes", array({array({real(x), real(-8.), real(z), real(x + 1), real(-7.), real(z + 1)})})}}));
+    }
+    request = assign(request, {"blocks"}, array(blocks));
+    const Scene prepared = prepare_scene(request);
+    EXPECT_EQ(100u, prepared.blocks.size());
+    const SceneGeometry& geometry = scene_geometry(prepared);
+    EXPECT_EQ(1u, geometry.reachable(geometry.block_top("pad99").name).reach.count("pad99"));
+}
+
 TEST(ObstacleGeometryTests, GeometryRequiresVerticalBoundsCoverageAndConsistentSupports) {
     for (const std::string change : {"missing_bottom", "outside", "bad_support", "unsupported_medium", "incoming_hit"}) {
         SCOPED_TRACE(change);

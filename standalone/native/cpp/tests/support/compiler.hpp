@@ -45,7 +45,7 @@ VerticalCheck evidence_vertical_check(const Value& route, const Value& profile, 
 SolveHooks route_compiler();
 // The same services with check_scene as check_geometry calls it.
 SolveHooks compiler();
-// Each collision solid's block id, the RepairOptions::solid_blocks a scene's repair names its hit faces with.
+// Each collision solid's block id, in solid order: the names of the scene's face table.
 std::vector<std::string> solid_blocks(const Scene& scene);
 
 }  // namespace pkc::test

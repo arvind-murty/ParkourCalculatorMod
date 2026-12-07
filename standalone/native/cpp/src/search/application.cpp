@@ -9,7 +9,7 @@
 #include <limits>
 #include <stdexcept>
 
-#include "../spatial/event_route_records.hpp"
+#include "../movement/settings_records.hpp"
 #include "../spatial/surface_records.hpp"
 #include "../work_records.hpp"
 #include "application_records.hpp"
@@ -434,9 +434,8 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         }
     }
     std::shared_ptr<InteractionGate> core = gate.core;
-    h.analyze_model = [core](const Route& route, const Plan& plan, const VerticalCheck& vertical,
-                             const SolveScope& scope) {
-        return core->analyze_model(route, plan, vertical, &scope);
+    h.analyze_model = [core](const Route& route, const Plan& plan, const VerticalCheck& vertical) {
+        return core->analyze_model(route, plan, vertical);
     };
     h.check_generation = [&run, scoped, deadline] {  // cancellation, work and deadline
         if (run.cancelled()) throw Timeout(Termination::cancelled);
@@ -793,7 +792,7 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
 }
 
 // The event route search over the request's sessions.
-EventSearchResult search_event_routes(Run& run, const SearchTask& input, const Settings& settings,
+EventSearchResult search_anchor_routes(Run& run, const SearchTask& input, const Settings& settings,
                           const std::optional<CheckpointIdentity>& checkpoint_identity) {
     const double started = seconds_now(), deadline = started + settings.seconds;
     const DiscoveryLimits& limits = settings.discovery;
@@ -847,10 +846,7 @@ EventSearchResult search_event_routes(Run& run, const SearchTask& input, const S
     // The anchor adapter's guide plan, with its encounter groups over the scene's faces.
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups
     GuidePlan guide_plan = build_guides(scene, task, anchor_policy);
-    {
-        InteractionGate tables(scene);  // its face tables only
-        guide_plan.groups = encounter_groups(guide_plan.anchors, tables);
-    }
+    guide_plan.groups = encounter_groups(guide_plan.anchors, scene_geometry(scene));
     state.anchor_policy = anchor_policy;
     state.guide_plan = guide_plan;
 
@@ -1046,7 +1042,7 @@ CaseSearchResult find_checkpoint_route(Run& run, const SearchTask& task, const S
     if (run.cancelled()) return unfinished({Termination::cancelled, std::nullopt});
     const WorkOnlyMode mode(settings.work_only);
     try {
-        return search_event_routes(run, task, settings, checkpoint_identity);
+        return search_anchor_routes(run, task, settings, checkpoint_identity);
     } catch (const Timeout& error) {
         return unfinished({error.termination, error.message});
     }
@@ -1112,10 +1108,10 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     // Each support check holds the position on its route entry's face ("<face name>@<index>"): inside one of the
     // cover's player-space rectangles.
     bool support = true;
-    const SceneGeometry geometry = scene_geometry(scene);
-    for (const auto& [tick, block, kind] : scheduled.support_checks) {
+    const SceneGeometry& geometry = scene_geometry(scene);
+    for (const auto& [tick, entry, kind] : scheduled.support_checks) {
         const std::array<double, 2>& at_tick = replayed.positions.at(static_cast<std::size_t>(tick));
-        const std::string& id = route.blocks.at(static_cast<std::size_t>(block)).id;
+        const std::string& id = route.faces.at(static_cast<std::size_t>(entry)).id;
         const double x = at_tick[0], z = at_tick[1];
         bool on = false;
         for (const Rect& r : geometry.face(id.substr(0, id.rfind('@'))).cover)
@@ -1125,7 +1121,7 @@ WitnessReplay replay_witness(const Scene& scene, const RouteBest& best, Compiler
     }
     replayed.friction = problem.friction;
     out.geometry =
-        check_geometry(geometry, scene.collision_scene.value(), scheduled, replayed, check, hooks, seconds, nullptr);
+        check_geometry(geometry, scene.collision_scene.value(), scheduled, replayed, check, hooks, seconds);
     const bool same =
         same_points(replayed.positions, witness.positions) && same_points(replayed.velocity, witness.velocity);
     out.passed = replayed.feasible && support && out.geometry->feasible && same;
@@ -1170,9 +1166,8 @@ ProgramSolve solve_program(const Scene& scene, const Program& program, const Sol
         verdict.accepted = true;
         verdict.required_events_satisfied = true;
         verdict.task_satisfied = false;
-        verdict.validation = EventValidation::exact_node_prior_anchors_only;
         verdict.alternatives.emplace();
-        solve.hooks.candidate = [verdict](const Plan&, const Candidate&, const VerticalCheck&, const SolveScope&) {
+        solve.hooks.candidate = [verdict](const Plan&, const Candidate&, const VerticalCheck&) {
             return verdict;
         };
         return solve;

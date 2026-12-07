@@ -16,7 +16,7 @@ namespace pkc {
 // The row keeping the player outside an edge's line at `state`: past it by kSolverMargin on the `sign` side.
 ConstraintRow outside_row(const Edge& edge, std::int64_t state, const std::string& name = "case:outside");
 // Whether `face` (a top or underside) has a side along `edge` at feet height `y`, clamped just inside the face's plane.
-bool exposed(const GenerationContext& context, const Face& face, const Edge& edge, double y);
+bool exposed(const Face& face, const Edge& edge, double y);
 
 // A convex corner of a top face: the X edge a corner case enters across and the Z edge it passes.
 struct Corner {
@@ -24,8 +24,7 @@ struct Corner {
 };
 // The convex corners of `face` entered across its X edge facing -x_direction and passed at its Z edge facing
 // z_escape, whose two sides are exposed at the corner at feet height `y`.
-std::vector<Corner> convex_corners(const GenerationContext& context, const Face& face, std::int64_t x_direction,
-                                   std::int64_t z_escape, double y);
+std::vector<Corner> convex_corners(const Face& face, std::int64_t x_direction, std::int64_t z_escape, double y);
 std::vector<ConstraintRow> corner_rows(const Corner& corner, std::int64_t first, std::int64_t second,
                                        std::int64_t x_direction);
 

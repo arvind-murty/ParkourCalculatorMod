@@ -92,7 +92,6 @@ void describe(R& l, V& v, ComparisonLabel*) {
     v.req("tickCost", l.tick_cost);
     v.opt("comparisonContext", l.comparison_context);
     v.opt("basis", l.basis);
-    v.opt("scope", l.scope);
     v.opt("milestone", l.milestone);
     v.opt("landingPhase", l.landing_phase);
     v.opt("validated", l.validated);

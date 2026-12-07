@@ -87,10 +87,13 @@ Source source(const Args& a) {
     Object model_fields = fields(model);
     for (const auto& [k, v] : a.model_extra) put(model_fields, k, v);
     VariantInputs inputs;
+    std::vector<Box> solids;
+    std::vector<std::string> ids;
     for (std::size_t i = 0; i < a.boxes.size(); ++i) {  // box i is block "b<i>"
-        inputs.solids.push_back(codec::from_value<Box>(box_value(a.boxes[i]), "box"));
-        inputs.owners.push_back("b" + std::to_string(i));
+        solids.push_back(codec::from_value<Box>(box_value(a.boxes[i]), "box"));
+        ids.push_back("b" + std::to_string(i));
     }
+    inputs.geometry = std::make_shared<const SceneGeometry>(solids, ids);
     inputs.profile = a.profile;
     inputs.envelopes = a.envelopes ? *a.envelopes : envelopes(object(model_fields), reals(y));
     inputs.through = a.n;

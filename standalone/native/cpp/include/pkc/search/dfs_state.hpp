@@ -60,7 +60,6 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<std::string> goal_key;
     std::vector<Evaluation> evaluations;
     bool tried = false;
-    std::optional<SolveScope> solve_scope;
     std::optional<std::string> solve_identity;
     std::vector<RouteAttempt> numerical_attempts;
     std::vector<ContactAttempt> contact_attempts;
@@ -70,7 +69,6 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     bool complete = false;
     std::optional<RouteBest> witness;
     std::optional<SharedProgram> child;
-    std::optional<RouteBest> guidance_witness;
     std::optional<TransferStructure> transfer_structure;
     std::optional<OrderedMap<TransferStructure>> earlier_transfers;  // the group's other pairs
     std::optional<std::int64_t> refinement_session;

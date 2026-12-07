@@ -17,7 +17,7 @@
 
 namespace pkc::test {
 
-Value route();               // an unprepared route of one 12-tick jump between two equal blocks 2 apart
+Value route();               // an unprepared route of one 12-tick jump between two equal faces 2 apart
 Object flat_request();       // flat_scene's request, unprepared
 Scene flat_scene();
 // `runs` run choices that stay on start, then a jump onto the goal block, from the normal choices (no gate).

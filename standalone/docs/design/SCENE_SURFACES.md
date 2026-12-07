@@ -3,9 +3,12 @@
 [surfaces.hpp](../../native/cpp/include/pkc/spatial/surfaces.hpp) holds `SceneGeometry`: the scene's collision solids
 expanded into player space (half the player's width on X and Z, the body height below), the faces of the face table
 below, the touching groups of blocks, and the free sides [avoidance](AVOIDANCE_PASSAGES.md) builds around a hit
-face's blocks. `scene_geometry(scene)` builds it
+face's blocks. `build_scene_geometry(scene)` builds it
 from a normalized scene's `collisionScene` solids, naming each solid by the block whose `solidIndex` it is (a scene
-block is one box, so one solid). The gate, the generators' scene and the anchor scene each hold one.
+block is one box, so one solid). Decoding a collision scene builds it once and stores it on the scene
+(`Scene::geometry`, shared by the scene's copies, never saved); everything reads it there through
+`scene_geometry(scene)`. `prepare_scene` checks once that every solid lies inside the collision scene's bounds. The
+table is never copied: faces point at one another.
 
 ## Faces
 
@@ -47,17 +50,19 @@ writes every field but the members: a name already joins its blocks' ids), and `
 
 ## Edges, sides and walls
 
-The solver reads a face's geometry from the table only (blocks are read in the scene input and while building it):
-- `edges(face)`: a top's or underside's cover boundary as maximal straight edges facing ±x/±z. A seam between flush
-  members is no edge; a neighbour's cut is one.
-- `SceneGeometry::sides(face, edge)`: the side faces facing the edge's way on its line whose cover overlaps it. Steps,
-  blips, grinds and take-off ceilings test a side exposed at the feet (a cover rectangle spanning that height, just
-  inside the face's plane); a convex corner is an X edge and a Z edge meeting at a cover vertex, each with a side there
-  at that height. A side's run (corner tangent rows, corner ledges) is its edge.
-- `SceneGeometry::blocked(edge, y)`: the parts of an edge walled off for feet at `y`, by side faces facing back across it
-  whose cover rectangle is at that height (`at_height`: a closed height edge counts, so a block resting on a top walls
-  its edge). Walk-offs use it for open sides and for whether a cover fills its bounding box.
-- `SceneGeometry::touching_faces(face)`: faces whose covers touch in player space (encounter groups grow through them).
+The solver reads a face's geometry from the table only (blocks are read in the scene input and while building it).
+The table stores each face's properties once, when it is built, and they point into it:
+- `Face::edges`: a top's or underside's cover boundary as maximal straight edges facing ±x/±z (`edges(face)` builds
+  them). A seam between flush members is no edge; a neighbour's cut is one.
+- `Edge::sides`: the side faces facing the edge's way on its line whose cover overlaps it. Steps, blips, grinds and
+  take-off ceilings test a side exposed at the feet (a cover rectangle spanning that height, just inside the face's
+  plane); a convex corner is an X edge and a Z edge meeting at a cover vertex, each with a side there at that height.
+  A side's run (corner tangent rows, corner ledges) is its edge.
+- `Edge::walls` and `blocked(edge, y)`: the side faces facing back across the edge on its line, and the parts of the
+  edge they wall off for feet at `y` (a cover rectangle at that height, `at_height`: a closed height edge counts, so a
+  block resting on a top walls its edge). Walk-offs use it for open sides and for whether a cover fills its bounding
+  box.
+- `Face::touching`: faces whose covers touch in player space (encounter groups grow through them).
 - `contact_region(face, rectangle)`: a cover rectangle as the feet positions whose body reaches the plane.
 - `overlaps(face, region)`: whether a region of tangent coordinates (a point, or a swept rectangle) touches the face:
   on each axis it overlaps a cover rectangle's open interval or meets a closed edge (all edges open: Minecraft's
@@ -74,10 +79,22 @@ The scene check ([static_collision.cpp](../../native/cpp/src/scene/static_collis
 face table: the player is its feet point and an obstacle is a face's cover, so the body is never expanded and no block
 box is read. Per tick it moves the point Y, then X, then Z; each move stops at the nearest face facing against it, at
 or ahead of the point, that `overlaps` the point, and the point then lies exactly on that face's plane. A step rise
-moves the region of the whole horizontal move. The point is inside an obstacle when the nearest top or underside above
-it holding its (x, z) is a top and none is at its height (standing on a top or with the head at an underside is
-outside): the start check and the sneak edge test. Minecraft's rules otherwise stay: the step-up alternatives, sneak
+moves the region of the whole horizontal move. The point is inside an obstacle when the nearest top or underside at or
+below it holding its (x, z) is an underside (leaving a block downward crosses its underside; an underside wins a tie
+with a top on its plane) and none is at its height (standing on a top or with the head at an underside is outside):
+the start check and the sneak edge test (the feet moved by the step and one block down). Minecraft's rules otherwise stay: the step-up alternatives, sneak
 edge steps, ladder carry and the scene bounds (each query region's body inside them).
+
+Each tick's moves collide only with the reachable faces of the launch face, the top the current flight left
+([obstacle relevance](OBSTACLE_RELEVANCE.md): `reach` by direction, trusting the per-tick speed limits): the top
+under a grounded start (a cover rectangle holds the start point at its plane; a grounded start off a ladder with no
+such top throws), then each top a move ends on (its last downward Y clip). A move whose own Y move lands on another top is redone with that top's reachable faces added: an
+air step in that move rises at most 0.6 above the landing tick's start, and when that is above the launch face's
+jump peak the start lies within 0.6 of the flight's apex, where a tick falls at most 0.30, so the lower top's reach
+(its plane plus the jump rise) covers it. Without a launch face (an airborne start, and from a ladder tick to the next
+landing) a tick collides with every face. An airborne tick past the launch table's `flight` throws: no flight in its
+reach lasts longer. The start check and the sneak edge test read the same faces: every top or underside below a
+grounded player's feet lies below the jump's peak and within one move of the launch face, so it is in its reach.
 
 A scene contact names its face. Each generation type keeps its existing check, on faces: a landing's, ceiling hit's or
 wall contact's last clip on its axis is on its face; a step ends on its face (a cover rectangle holds the final
@@ -87,12 +104,6 @@ case's plane. A wall, ceiling, landing or step contact naming a face of another 
 geometry has no face table: its contacts carry their blocks' boxes and keep the blocks' check (the clip point in front
 of one of the boxes, expanded, on the contact's plane). A collision in the reply names the face it met and the cover
 rectangle holding where the move stopped; the repair tree keys its hits by them.
-
-## Solve scope
-
-A solve scope's `modeledFaces` names faces; omitted, it models every face. Given, the scene check collides only with
-the named faces, contact checks keep only checks on named faces, and every selected contact before `through` must name
-one. A complete solve models every face.
 
 ## Faces, not a merged box
 

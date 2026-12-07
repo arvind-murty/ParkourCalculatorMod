@@ -103,10 +103,8 @@ struct Variant {
 struct VariantInputs {
     Route route;
     VariantProfile profile;
-    std::vector<Box> solids;          // the collision scene's
-    std::vector<std::string> owners;  // each solid's block id, in solid order: names the face table
-    std::int64_t through = 0;         // the modeled prefix of ticks and its faces
-    std::vector<std::string> modeled_faces;
+    std::shared_ptr<const SceneGeometry> geometry;  // the scene's face table
+    std::int64_t through = 0;                       // the program's ticks: the generator's horizon
     Envelopes envelopes;
     std::vector<ContactCheck> checks;
     std::vector<WalkOff> walk_offs;
@@ -150,7 +148,7 @@ public:
     // The row holding state t beyond a side's bound, named by the hit face it avoids.
     ConstraintRow face_row(const SideBound& bound, std::int64_t t, const std::string& face) const;
     std::string effective_key(const std::vector<ConstraintRow>& rows) const;
-    const SceneGeometry& geometry() const { return *geometry_; }
+    const SceneGeometry& geometry() const { return *inputs_.geometry; }
     const VariantProfile& profile() const { return inputs_.profile; }
     std::int64_t through() const { return through_; }  // the generator's horizon: ticks before it
     State& mutable_state() { return *state_; }
@@ -174,7 +172,6 @@ private:
     Obstacles obstacles_;
     std::int64_t through_ = 0;
     std::string context_;
-    std::shared_ptr<const SceneGeometry> geometry_;
     std::unique_ptr<State> state_;
     std::vector<std::pair<std::string, std::shared_ptr<const ConditionedEnvelopes>>> analysis_cache_;  // FIFO, 128
     // FIFO, 256; key: effective key + index
@@ -197,7 +194,7 @@ Obstacle obstacle_key(const VariantProfile& profile, std::int64_t through, const
 
 // The key of the interaction context of `envelopes`: interaction proofs on the same envelopes share it.
 std::string interaction_context_key(const Envelopes& envelopes);
-// The key of a gate analysis of `model` with the vertical positions `y`; nullptr scope is unscoped.
-std::string interaction_context_key(const Model& model, const std::vector<double>& y, const SolveScope* scope);
+// The key of a gate analysis of `model` with the vertical positions `y`.
+std::string interaction_context_key(const Model& model, const std::vector<double>& y);
 
 }  // namespace pkc

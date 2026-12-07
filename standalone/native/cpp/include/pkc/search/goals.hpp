@@ -6,7 +6,6 @@
 
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
-#include "pkc/spatial/regions.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/validation/vertical.hpp"
 #include "pkc/value.hpp"
@@ -14,6 +13,8 @@
 namespace pkc {
 
 struct EventCorridor;  // search/anchors/adapter.hpp
+
+enum class GoalKind { landing };
 
 // A search task's goal: a landing on a face of the scene's face table.
 struct FaceGoal {

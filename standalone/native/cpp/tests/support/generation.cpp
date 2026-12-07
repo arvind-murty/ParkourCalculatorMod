@@ -1,4 +1,4 @@
-#include "support/block_table.hpp"
+#include "support/generation.hpp"
 
 #include <algorithm>
 #include <cstddef>

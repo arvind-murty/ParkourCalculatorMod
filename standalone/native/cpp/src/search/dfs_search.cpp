@@ -497,7 +497,6 @@ ComparisonLabel DfsSearch::tick_label(const Program& program, Frame& f, const st
         program.notes.priority_turnaround.value_or(false) ? ComparisonMode::turnaround : ComparisonMode::ordinary);
     label.comparison_context = *f.comparison_context_id;
     label.basis = complete ? ComparisonBasis::anchor_arrival : ComparisonBasis::open_prefix;
-    label.scope = std::optional<ScopeRequest>{program.solve_scope};
     label.milestone = f.goal.face;
     label.landing_phase = program.profile.landing_phase;
     label.validated = validated;
@@ -714,7 +713,6 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
         unscheduled.attempts.emplace();
         unscheduled.contact_attempts.emplace();
         unscheduled.work.emplace().counts["solverCalls"] = 0;
-        unscheduled.full_scene_validated = false;
         return unscheduled;
     }
     Route route = prepared->route;
@@ -821,7 +819,6 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     if (old) record->evaluations = old->evaluations;
     record->evaluations.push_back(Evaluation{state_.session, work});
     record->tried = old ? old->tried : false;
-    record->solve_scope = result.solve_scope;
     record->solve_identity = solve_identity;
     {
         if (const RepairState* repair = result.repair_state.get()) {
@@ -853,7 +850,6 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         child.notes.decision_point_tick = program->profile.duration;
         child.notes.decision_point_source = "validated_anchor";
         child.notes.last_solved_depth = notes.decision_depth.value_or(0);
-        child.solve_scope.reset();
         record->child = std::make_shared<Program>(std::move(child));
     } else if (old && old->witness) {
         record->witness = old->witness;
@@ -870,15 +866,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         f.records.push_back(record);
     }
     // Anchor legs keep only their optimized best; close losers wait in repairState as fallbacks.
-    const bool final_validated = result.full_scene_validated.value_or(true);
-    if (final_frame(f) && !final_validated && record->witness) {
-        record->guidance_witness = record->witness;
-        record->witness.reset();
-        record->child.reset();
-        record->status = NumericalStatus::unknown;
-        record->termination = Termination::preliminary_scope_not_a_terminal_witness;
-    }
-    if (record->witness && final_validated) {
+    if (record->witness) {
         const auto [first, last, group_start] = group_span(f);
         const Audit arrivals = visited(*program);
         OrderedMap<TransferStructure> transfers;
@@ -901,7 +889,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
             }
         }
     }
-    if (options_.minimum_run_pruning && record->witness && final_validated) {
+    if (options_.minimum_run_pruning && record->witness) {
         bool valid = record->transfer_structure && record->transfer_structure->valid;
         if (record->earlier_transfers)
             for (const auto& [_, t] : record->earlier_transfers->items) valid = valid && t.valid;
@@ -911,7 +899,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
                 f.tick_peer_revision = f.tick_peer_revision.value_or(0) + 1;
         }
     }
-    if (record->witness && final_validated && final_frame(f)) {
+    if (record->witness && final_frame(f)) {
         const auto existing = std::find_if(state_.final_attempts.begin(), state_.final_attempts.end(),
                                            [&](const RecordPtr& r) { return r->id == identity; });
         if (existing != state_.final_attempts.end()) {
@@ -955,8 +943,7 @@ void DfsSearch::refine(Frame& f, const RecordPtr& pending) {
 
 DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, const AcceptedVariant& variant) {
     const Program source_program = without_repair(*record.program);
-    RouteBest best = variant.best;
-    if (record.solve_scope) best.validation_scope = record.solve_scope;
+    const RouteBest& best = variant.best;
     const std::int64_t at_tick = source_program.profile.duration;
     Program child = commit_arrival(source_program, best, &source_program, false);
     child.settled_through = at_tick;
@@ -1375,7 +1362,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     hooks_.count("frameEndIpoptCalls", check.ipopt_calls);
     check.seconds = hooks_.monotonic() - began;
     const std::optional<RouteBest>& best = result.best;
-    if (!best || (final_frame(f) && !result.full_scene_validated.value_or(false))) {
+    if (!best) {
         check.status = FrameEndStatus::failed;
         chosen.frame_end = std::move(check);
         hooks_.count("frameEndRejections", 1);
@@ -1400,7 +1387,6 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     keep(child.notes.decision_point_tick, relaxed.notes.decision_point_tick);
     keep(child.notes.decision_point_source, relaxed.notes.decision_point_source);
     keep(child.notes.last_solved_depth, relaxed.notes.last_solved_depth);
-    child.solve_scope.reset();
     const std::int64_t tick = child.notes.decision_point_tick.value();
     const Candidate& candidate = best->candidate;
     const auto at_tick = static_cast<std::size_t>(tick);

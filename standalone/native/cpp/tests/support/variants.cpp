@@ -58,8 +58,9 @@ std::unique_ptr<ConstraintVariants> option_source(int n, const Value& state, std
     model.base.assign(n, 0.);
     const Value y = reals(std::vector<double>(n + 1, 1.));
     VariantInputs inputs;
-    inputs.solids = codec::from_value<std::vector<Box>>(json("[[0.0, 0.0, -0.2, 1.0, 3.0, 0.2]]"), "solids");
-    inputs.owners = {"w0"};
+    inputs.geometry = std::make_shared<const SceneGeometry>(
+        codec::from_value<std::vector<Box>>(json("[[0.0, 0.0, -0.2, 1.0, 3.0, 0.2]]"), "solids"),
+        std::vector<std::string>{"w0"});
     inputs.envelopes = envelopes(model, y);
     inputs.through = n;
     inputs.check = std::move(check);
@@ -73,12 +74,13 @@ std::unique_ptr<ConstraintVariants> walls(int count, Obstacles obstacles, const 
     const std::unique_ptr<ConstraintVariants> base = option_source(ticks);
     VariantInputs inputs = base->inputs();
     inputs.refine = false;  // a node solve's generator
-    inputs.solids.clear();
-    inputs.owners.clear();
+    std::vector<Box> solids;
+    std::vector<std::string> ids;
     for (int k = 0; k < count; ++k) {
-        inputs.solids.push_back({2. * k, 0., -.2, 2. * k + 1, 3., .2});
-        inputs.owners.push_back("w" + std::to_string(k));
+        solids.push_back({2. * k, 0., -.2, 2. * k + 1, 3., .2});
+        ids.push_back("w" + std::to_string(k));
     }
+    inputs.geometry = std::make_shared<const SceneGeometry>(solids, ids);
     inputs.through = ticks;
     return std::make_unique<ConstraintVariants>(std::move(inputs), std::move(obstacles), variant_state_from_value(state));
 }

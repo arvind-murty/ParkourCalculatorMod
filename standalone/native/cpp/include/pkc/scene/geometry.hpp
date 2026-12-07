@@ -19,9 +19,9 @@ Value normalize_geometry(const Value& scene);
 // overlapping [lo, hi] on one axis.
 std::pair<double, double> support_center_interval(double lo, double hi);
 
-// Each support's player-centre footprint [minX, maxX, minZ, maxZ]: its centre bounds as given, else the centres
+// Each route face's player-centre footprint [minX, maxX, minZ, maxZ]: its centre bounds as given, else the centres
 // whose body overlaps its collision bounds.
-std::vector<Region> route_footprints(const std::vector<RouteBlock>& blocks);
+std::vector<Region> route_footprints(const std::vector<RouteFace>& faces);
 // The same for a bridge `footprints` message's blocks; a `standingFootprints` message (`standing`) uses each block's
 // standing bounds instead, when it has them.
 Value route_footprints(const Value& blocks, bool standing);

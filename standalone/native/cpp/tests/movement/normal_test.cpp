@@ -494,7 +494,7 @@ Value numerical_solve(const Scene& scene, const Program& program) {
     options.candidate_seconds = 2;
     options.retries = 1;
     options.geometry = scene.collision_scene;
-    options.solid_blocks = test::solid_blocks(scene);
+    options.faces = scene.geometry;
     const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
     const Value result =
         to_value(solve_contact_branches(route, route.profile, checks, route_compiler(), options, nullptr));

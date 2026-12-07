@@ -172,6 +172,7 @@ struct Sourced {
     double seconds = 1;
     bool climb_families = false, confirm = false;
     std::optional<CollisionScene> geometry;
+    std::shared_ptr<const SceneGeometry> faces;  // unset: geometry's solid i is block "w<i>"
     Value resume_state;
     VerticalCheck vertical = pkc::vertical();  // the patched validate_vertical_schedule's answer
     std::function<SceneCheck(const SceneGeometry& faces, const CollisionScene& geometry, const SceneCheckRequest& request,
@@ -201,10 +202,11 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     r.resume_state = test::repair_state(o.resume_state);
     r.climb_families = o.climb_families;
     r.geometry = o.geometry;
-    if (o.geometry) {  // solid i is block "w<i>"
+    r.faces = o.faces;
+    if (o.geometry && !o.faces) {
         std::vector<std::string> blocks;
         for (std::size_t i = 0; i < o.geometry->solids.size(); ++i) blocks.push_back("w" + std::to_string(i));
-        r.solid_blocks = std::move(blocks);
+        r.faces = std::make_shared<const SceneGeometry>(o.geometry->solids, std::move(blocks));
     }
     if (o.confirm)  // a set confirmation solve enables the walk; route_search answers its calls
         r.confirm = [](const Problem&, double, bool, const std::function<void(const Candidate&)>&) -> NumericalResult {
@@ -507,7 +509,7 @@ Tree tree(ConstraintVariants* root, const std::function<std::optional<double>(co
     o.climb_families = true;
     o.resume_state = resume_state;
     o.geometry.emplace();
-    o.geometry->solids = root->inputs().solids;
+    o.faces = root->inputs().geometry;
     o.vertical = checked_vertical();
     std::vector<Value>& requests = out.requests;
     o.check_scene = [&requests, &clipped, &before](const SceneGeometry& faces, const CollisionScene&,
