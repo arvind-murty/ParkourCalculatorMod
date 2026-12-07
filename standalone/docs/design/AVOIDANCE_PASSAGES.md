@@ -67,7 +67,12 @@ Z face, Y for a top or underside). The options (`build_options`):
   proved, or where H's rows are ruled out, leaves no stay back.
 - **Go past one corner** at tick k: where tick k's A move starts, the player is both
   in front of the face (H) and past one of its ends or in a gap (an edge side E: a
-  side touching H's half-plane without lying inside it). H's and E's bounds hold on
+  side touching H's half-plane without lying inside it). The ends are the face's real
+  ends at that height (the sides of its whole cover there, not of the part the move can
+  reach), and overshooting them is fine. The corner moves (`prepare_encounter`) are the
+  window's A moves that can cross the face's plane while the face is at the player's
+  height; an end is not offered on a move whose previous A move is already wholly past
+  it (a corner there is staying back). H's and E's bounds hold on
   that one position only (a bound on coordinate c holds at the smallest state of
   `phase_states(k, A, c)`); nothing before or after it is constrained. For an X face
   both are at state k; for a Z face H's z is at k and E's x at k+1, since x moves

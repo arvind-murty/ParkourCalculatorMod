@@ -809,8 +809,10 @@ TEST(RepairTreeTests, AFamilysCloseTimingWaitsUntilItsBestsSubtreeIsDead) {
             if (index_of(under_a, r)) return lives ? std::optional<double>(9.95) : std::nullopt;
             return 9.;
         });
-        const bool expanded = std::any_of(t.requests.begin(), t.requests.end(),
-                                          [&](const Value& r) { return index_of(under_close, r).has_value(); });
+        // A child whose corner A' already sits past has A''s own rows: that request is A' itself, not its expansion.
+        const bool expanded = std::any_of(t.requests.begin(), t.requests.end(), [&](const Value& r) {
+            return index_of(under_close, r).has_value() && !index_of(root, r).has_value();
+        });
         EXPECT_EQ(!lives, expanded);
         EXPECT_EQ(lives ? 9.95 : 9., objective_of(t.result));
         EXPECT_EQ(lives ? 1 : 2, metric(t.result, "repairNodes"));

@@ -609,10 +609,35 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             phases.push_back(std::move(entry_phase));
         }
     }
+    // The moves a corner may sit on: each window move along the face's axis that can cross its plane where the face is
+    // at the player's height, with the sides of its whole cover there. A corner only has to get past an end, so its sides are the face's real
+    // ends, not the part the move can reach, and a move already past one counts. An end is not offered on a move whose
+    // previous one is already wholly past it: a corner there is staying back.
+    std::vector<EncounterPhase> corner_moves;
+    if (face.axis != 1) {
+        const auto along_move = [&](std::int64_t tick) -> const SpaceBox& {
+            return along == 1 ? envelopes.phases.at(tick).x : envelopes.phases.at(tick).z;
+        };
+        for (std::int64_t tick = lo; tick <= hi; ++tick) {
+            if (uncertain.count(tick)) continue;
+            owner.check();
+            const auto [a_lo, a_hi] = range_of(along_move(tick), face.axis == 0 ? ConstraintMode::x : ConstraintMode::z);
+            if (face.plane < a_lo || face.plane > a_hi) continue;
+            const auto [y_lo, y_hi] = range_of(along_move(tick), ConstraintMode::y);
+            const auto at_height = active(face, pieces, kPhases[along], y_lo, y_hi);
+            if (at_height.empty()) continue;
+            EncounterPhase move;
+            move.at = 3 * tick + along;
+            for (auto i : sides_of(cover_of(at_height)))
+                if (tick == 0 || !satisfied(sides[i], along_move(tick - 1))) move.sides.push_back(i);
+            corner_moves.push_back(std::move(move));
+        }
+    }
     std::vector<std::tuple<std::int64_t, MovementPhase>> possible;
     for (const EncounterPhase& p : phases)
         if (!p.extra) possible.emplace_back(p.at / 3, kPhases[p.at % 3]);
     VariantItem result = item;
+    if (face.axis != 1) result.corner_moves = std::move(corner_moves);
     // Over or under the hit part: the sides above its top and below its bottom.
     if (part)
         result.hit_part = HitPart{part->y0, part->y1, part->closed, index(y_side(part->y1, 1)),
@@ -745,7 +770,8 @@ bool stays_back(const VariantItem& item, const Spans& spans) {
 // - Go away (side faces): H's existing rows on every move where the face is at the player's height (both ends of each
 //   move); a move whose side the rows so far already prove needs none.
 // - Go past one corner at tick k: where tick k's A move starts, the player both in front of the face (H) and past one
-//   of its ends or in a gap (an edge side E). The two sides' bounds on that one position, nothing before or after.
+//   of its real ends or in a gap (an edge side E), overshooting allowed. The two sides' bounds on that one position,
+//   nothing before or after.
 // - Over or under, per run of moves clear of the face: in front of it where the run's first A move starts.
 // - A top or underside (no H): beside it, one option per side, at its first Y move that crosses it and that the
 //   envelope does not already settle.
@@ -911,7 +937,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         const std::int64_t lo = (*item.window)[0], hi = (*item.window)[1], start = *item.start;
         const std::int64_t hit = *item.hit_tick;
         const bool forward = *item.forward;
-        // Go past one corner. Each candidate: a window tick's move along the face's axis and an opening of it on one
+        // Go past one corner. Each candidate: a corner move (prepare_encounter) and an opening of the face's cover on one
         // side of the hit along the face (a side touching the face's half-plane without lying in it).
         const std::size_t t0 = x_face ? 1 : 0;  // a region [x0, z0, x1, z1]'s bounds along the face
         const double u = (*item.hit_position)[x_face ? 2 : 0];
@@ -921,12 +947,12 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         };
         std::vector<Corner> corners;
         std::vector<Interaction> queries;
-        for (std::size_t i = 0; i < n && h_side; ++i) {
+        for (const EncounterPhase& move : *item.corner_moves) {
+            if (!h_side) break;
             owner.check();
-            const std::int64_t a = phases[i].at;
-            if (a % 3 != along || a / 3 < lo || a / 3 > hi) continue;
+            const std::int64_t a = move.at;
             std::vector<std::pair<double, std::int64_t>> openings[2];  // -/+ along the face: (distance from the hit, side)
-            for (const std::int64_t s : phases[i].sides) {
+            for (const std::int64_t s : move.sides) {
                 const Region r = region(side_at(item, s));
                 if (region_within(half, r) || !intersects(half, r)) continue;
                 if (r[t0] >= u) openings[1].emplace_back(r[t0] - u, s);

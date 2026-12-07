@@ -1138,6 +1138,27 @@ TEST(EncounterTests, AHitFaceGoesAwayOrPastOneCorner) {
     for (const auto& [_, at] : ticks) EXPECT_GT(at.size(), 1u);
 }
 
+TEST(EncounterTests, AGoingPastCornerSitsOnTheFirstMoveStartingPastTheFacesEnd) {
+    // In front of the box's X- face, the player runs +z past its z+ end (0.5): z is 0.2-0.3 at state 1 and 0.6-0.7 at
+    // state 2. A corner only has to get past the real end, so tick 2's x move, the first one starting wholly past it,
+    // holds the only z+ corner; later moves would be staying back, and tick 1 cannot reach the end.
+    Args a;
+    a.n = 4;
+    for (const auto& [t, lo, hi] : {std::tuple{1, .2, .3}, {2, .6, .7}, {3, 1., 1.1}, {4, 1.4, 1.5}}) {
+        a.walls.push_back(object({{"t1", integer_value(t)}, {"mode", text("Z")}, {"cmp", text("GE")}, {"rhs", real(lo)}}));
+        a.walls.push_back(object({{"t1", integer_value(t)}, {"mode", text("Z")}, {"cmp", text("LE")}, {"rhs", real(hi)}}));
+    }
+    Source s = source(a);
+    std::vector<std::int64_t> ticks;
+    for (const Value& option : options_of(s)) {
+        if (!has(option, "family") || as_text(key(key(option, "family"), "kind")) != "corner") continue;
+        for (const Value& r : items(key(option, "rows")))
+            if (as_text(key(r, "mode")) == "Z") EXPECT_EQ("GE", as_text(key(r, "cmp")));
+        ticks.push_back(as_int(items(key(option, "switches")).at(0)));
+    }
+    EXPECT_EQ(std::vector<std::int64_t>{2}, ticks);
+}
+
 TEST(EncounterTests, AZFacingCornerUsesTheNextXPosition) {
     // The box's Z- face is hit from in front of it. A z move at tick k starts at z of position k and x of position k+1
     // (x moves first), so a corner holds z at k in front of the face and x at k+1 past an end.

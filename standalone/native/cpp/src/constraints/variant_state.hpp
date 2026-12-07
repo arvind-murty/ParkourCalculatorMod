@@ -74,6 +74,8 @@ struct VariantItem {
     // A prepared encounter (prepare_encounter).
     std::optional<std::vector<EncounterSide>> sides;
     std::optional<std::vector<EncounterPhase>> phases;
+    // A side face's moves a corner may sit on, each with the sides of the face's whole cover there (`at` and `sides`).
+    std::optional<std::vector<EncounterPhase>> corner_moves;
     std::optional<std::vector<std::array<std::int64_t, 2>>> vertical_clear;  // [phase, vertical side]
     std::optional<std::vector<std::tuple<std::int64_t, std::vector<std::int64_t>>>> covered_phases;  // [phase, sides]
     std::optional<std::vector<std::int64_t>> uncertain;
@@ -350,6 +352,7 @@ void describe(R& i, V& v, VariantItem*) {
     v.opt("hitPosition", i.hit_position);
     v.opt("sides", i.sides);
     v.opt("phases", i.phases);
+    v.opt("cornerMoves", i.corner_moves);
     v.opt("verticalClear", i.vertical_clear);
     v.opt("coveredPhases", i.covered_phases);
     v.opt("uncertain", i.uncertain);
