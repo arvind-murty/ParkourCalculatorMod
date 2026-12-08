@@ -82,12 +82,12 @@ TEST(ProgramModelTests, Real11AppendsBuildAsRecorded) {
     EXPECT_GT(built, 0);
 }
 
-TEST(ProgramModelTests, AChildKeepsTheSidesItsParentsCornersTurnedOnto) {
+TEST(ProgramModelTests, AChildKeepsTheFacesItsParentsCornersTurnedOnto) {
     const Value g = expected("programs");
     for (const Value& row : items(key(g, "appends"))) {
         if (is_null(key(row, "child"))) continue;
         Program parent = program_from_value(key(row, "program"));
-        parent.turned = SideKey{{Axis::x, 1, 1.3}};
+        parent.turned = std::vector<TurnedSide>{{"b1 Z-", "b1 X+"}};
         const std::optional<Program> child = append_choice(parent, choice_from_value(key(row, "choice")));
         ASSERT_TRUE(child.has_value());
         EXPECT_EQ(parent.turned, child->turned);

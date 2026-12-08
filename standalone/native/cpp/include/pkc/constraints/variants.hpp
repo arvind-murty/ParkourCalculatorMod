@@ -26,8 +26,8 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 26;  // the variants' generation policy version
-inline constexpr std::int64_t kVariantStateVersion = 14;  // the variant state format version
+inline constexpr std::int64_t kGenerationPolicy = 27;  // the variants' generation policy version
+inline constexpr std::int64_t kVariantStateVersion = 15;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
 struct Obstacle {
@@ -52,6 +52,7 @@ struct VariantProfile {
     std::vector<ContactEvent> contact_events;
     std::vector<CaseEvent> case_events;
     std::optional<std::vector<RegionChoice>> region_choices;
+    std::vector<ConstraintRow> position_constraints;  // the program's kept rows (earlier frames' repairs)
 };
 
 // The generator's view of a program profile.
@@ -87,7 +88,7 @@ struct BranchChoice {
 
 // One emitted avoidance variant: its rows, the passages it selected (and as observations), its rank among the
 // emitted variants, its family digest and switch ticks, whether a climbed way past steps forward only, its decisions
-// with their key, and the bounds of the sides its corners turn onto.
+// with their key, and the faces its corners turn onto.
 struct Variant {
     std::vector<ConstraintRow> rows;
     std::vector<Passage> selected_passages, semantic_observations;
@@ -97,7 +98,7 @@ struct Variant {
     bool forward = false;
     std::vector<BranchChoice> branch_choices;
     std::string branch_key;
-    SideKey turned;
+    std::vector<TurnedSide> turned;
     std::vector<std::vector<ConstraintRow>> hit_rows;  // per switch tick: a climbed way past's hit-face rows there
 };
 
@@ -114,8 +115,8 @@ struct VariantInputs {
     // seed facings, in a repair node the hitting branch's solved horizontal positions.
     std::optional<std::vector<std::array<double, 2>>> reference;
     std::vector<ConstraintRow> fixed;  // the rows chosen on a repair node's path: every variant builds on them
-    // The bounds of the sides earlier corners turn onto (the program's kept ones, then a repair node's path).
-    SideKey turned;
+    // The faces earlier corners turn onto (the program's kept ones, then a repair node's path).
+    std::vector<TurnedSide> turned;
     // Throws to interrupt (cancel event, budget, deadline).
     std::function<void()> check;
     DebugSink debug;  // the encounter and option debug events; empty emits none
@@ -139,9 +140,10 @@ public:
     const Obstacles& obstacles() const { return obstacles_; }
     // pkc::obstacle_key on this solve
     Obstacle obstacle_key(const std::string& face, std::int64_t tick, const std::array<double, 3>& position) const;
-    // The repair node avoiding `hit` on top of the path's `fixed` rows and `turned` corner sides, measured against
+    // The repair node avoiding `hit` on top of the path's `fixed` rows and `turned` corner faces, measured against
     // `reference`, the hitting branch's solved positions; `saved` resumes a saved one.
-    std::unique_ptr<ConstraintVariants> child(const Obstacle& hit, std::vector<ConstraintRow> fixed, SideKey turned,
+    std::unique_ptr<ConstraintVariants> child(const Obstacle& hit, std::vector<ConstraintRow> fixed,
+                                              std::vector<TurnedSide> turned,
                                               std::vector<std::array<double, 2>> reference,
                                               std::unique_ptr<State> saved) const;
     std::size_t item_count() const;

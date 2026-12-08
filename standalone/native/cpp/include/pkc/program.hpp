@@ -66,6 +66,11 @@ enum class RouteRowPhase { departure, run };
 enum class Axis { x, y, z };
 using Move = std::pair<Axis, std::int64_t>;
 using SideKey = std::vector<std::tuple<Axis, std::int64_t, double>>;  // [axis, direction, plane] per bound
+// A kept corner on face `corner` that turns onto face `face`, the block's own side round that end.
+struct TurnedSide {
+    std::string corner, face;
+    bool operator==(const TurnedSide&) const = default;
+};
 // A horizontal axis and sign, named X+, X-, Z+, Z- and declared in their order: sorts and ties follow the names.
 enum class AxisSide { x_plus, x_minus, z_plus, z_minus };
 AxisSide axis_side(Axis axis, std::int64_t sign);  // x or z
@@ -427,8 +432,8 @@ struct Program {
     std::optional<double> threshold;
     std::optional<std::vector<double>> guide_seed_yaw;
     std::optional<std::int64_t> committed_through;
-    // The sides the corners of its kept rows turn onto: going past a face on one is never reserved.
-    std::optional<SideKey> turned;
+    // The faces the corners of its kept rows turn onto, for every later repair (re-hits and turned-onto extensions).
+    std::optional<std::vector<TurnedSide>> turned;
     std::optional<std::vector<WalkOff>> walk_offs;
     std::shared_ptr<const RepairState> repair_state;  // the last solve's repair loop state; may be null
     // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).

@@ -96,6 +96,21 @@ Z face, Y for a top or underside). The options (`build_options`):
   (`leave_sets`, shared with the walk-off): one row past an edge per option. A face
   whose row is ruled out is blocked, and the next set is tried.
 
+**Kept corners.** A corner on face G that the path keeps turns onto face F, the block's
+own side round that end (`TurnedSide{G, F}`, below). The path's rows are the program's
+kept rows (`VariantProfile::position_constraints`, earlier frames' repairs), the solve's
+repair rows (`VariantInputs::route`) and the node's (`fixed`); a row holds a side's bound
+when its axis and comparison match and its rhs is within `kEdgeTolerance` of the plane.
+- **A re-hit**: G hit again by a move that reads F's axis at a state N after the last row
+  of G's corner on F's side (s_E < N: the crossing slipped later). The one option holds
+  F's side on every state s_E+1..N; no stay back, no corners. With several such corners,
+  the latest s_E.
+- **A hit on F**: every option (each corner member and stay back) also holds F's own side
+  H from s_E+1 up to its own first H row, on each state whose tick's A move has F at the
+  player's height (s_E: the last row of G's corner on H, the latest over such corners).
+  No corner family goes back round G (an opening on G's own side). A corner member's
+  extra rows count toward its reachability and cost, not its hit rows.
+
 **Landing blocks.** The program stands on a face at each landing or step contact (the
 state after its input, on the contact's regions) and at each stepping case that ends
 on a face (normal step, blip and blip-up on the higher top at the hit, slab boost at
@@ -130,12 +145,16 @@ the variant's `family`, `switches`, `forward` and `hitRows` carry to the repair'
 A face across Y (a top or underside) has no stay back. The `stayBack` metric counts
 stay-back options; `waysPast` counts corners and a top's or underside's sides. The
 `encounter` [debug event](SEARCH_RECORDS.md#debug-events) lists the options built, the
-corners reachability ruled out and why stay back was not built (`stayBackStop`). A
-corner's option records the side it turns onto (`turned`): the branch meta joins them
+corners reachability ruled out, why stay back was not built (`stayBackStop`), and a
+re-hit's (`rehit`) or a turned-onto face's (`turnedOnto`) kept corner. A corner's option
+records the faces it turns onto (`turned`, one per bound of the side it opens onto, two
+into a gap: the touching face facing that bound's way on its plane at the player's height
+in the corner's move; none where nothing faces that way): the branch meta joins them
 along the repair path, the kept point carries them (`RouteBest::turned`),
 `commit_arrival` adds them to the program's (`Program::turned`, copied into every
-child), each solve starts from the program's (`VariantInputs::turned`,
-`RepairOptions::turned`) and a repair node adds its path's. Every choice among
+child; a frame end, whose re-solve keeps the witness's rows on a fixed branch, takes
+them from the witness), each solve starts from the program's (`VariantInputs::turned`)
+and a repair node adds its path's. Every choice among
 accepted points (`point_less`) is by `candidate_rank`.
 
 Infer entry/exit regions from finite support geometry. Ordinary landing overlap
@@ -334,7 +353,7 @@ unrelated movement/wall-hit domain settings keep their separate meanings.
 The frontier saves a selected option before interruptible analysis, publishes a
 complete expansion atomically and retains untried siblings. The repair tree's hit
 points and running node (with its generator cursor) survive JSON/checkpoint
-persistence (repair state version 6: `hitPoints` with their solved paths, `node`,
+persistence (repair state version 7: `hitPoints` with their solved paths, `node`,
 `expansionDue`); ephemeral
 infinity-containing envelopes are rebuilt. A running node or a due expansion counts
 as pending in outcome classification.

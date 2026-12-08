@@ -58,7 +58,7 @@ struct Args {
     Value state = kNull;
     Obstacles obstacles{{0, "b0 X-"}};  // the hit faces: by default the X- face the player starts in front of
     std::optional<std::vector<Point>> reference;  // the reference solve's positions; default: every state at `position`
-    SideKey turned;
+    std::vector<TurnedSide> turned;
     std::vector<WalkOff> walk_offs;
     std::function<void()> check;  // replaces the owner's check
     Object model_extra;           // further model keys
@@ -964,14 +964,14 @@ TEST(EncounterTests, ARepairNodeMeasuresAgainstThePathThatHitIt) {
 }
 
 TEST(EncounterTests, ARepairNodeKeepsTheProgramsTurnedSidesUnderItsPaths) {
-    // The program's kept corners turned onto x >= 1.3; the node's path turned onto z <= -0.5: both count.
+    // The program's kept corners turned onto b0 X+; the node's path turned onto b0 Z-: both count.
     Args a;
-    a.turned = {{Axis::x, 1, 1.3}};
+    a.turned = {{"b0 Z+", "b0 X+"}};
     Source s = source(a);
     const std::unique_ptr<ConstraintVariants> node =
-        s.owner->child(s.owner->obstacle_key("b0 X-", 0, {}), {}, {{Axis::z, -1, -.5}}, *s.owner->inputs().reference,
+        s.owner->child(s.owner->obstacle_key("b0 X-", 0, {}), {}, {{"b0 X-", "b0 Z-"}}, *s.owner->inputs().reference,
                        nullptr);
-    EXPECT_EQ((SideKey{{Axis::x, 1, 1.3}, {Axis::z, -1, -.5}}), node->inputs().turned);
+    EXPECT_EQ((std::vector<TurnedSide>{{"b0 Z+", "b0 X+"}, {"b0 X-", "b0 Z-"}}), node->inputs().turned);
 }
 
 TEST(EncounterTests, AHitTopFaceHasNoStayBack) {
@@ -982,14 +982,15 @@ TEST(EncounterTests, AHitTopFaceHasNoStayBack) {
     EXPECT_EQ(nullptr, get(fields(item), "stayBack"));
 }
 
-// Every option of the source's one hit face, from its prepared item.
-std::vector<Value> options_of(Source& s) {
-    const VariantItem item = s.owner->prepare_item(clustered_item(*s.owner));
+// Every option of a generator's one hit face, from its prepared item.
+std::vector<Value> options_of(ConstraintVariants& owner) {
+    const VariantItem item = owner.prepare_item(clustered_item(owner));
     std::vector<Value> out;
     VariantCursor cursor;
-    while (std::optional<VariantOption> option = s.owner->option(item, cursor)) out.push_back(codec::encode(*option));
+    while (std::optional<VariantOption> option = owner.option(item, cursor)) out.push_back(codec::encode(*option));
     return out;
 }
+std::vector<Value> options_of(Source& s) { return options_of(*s.owner); }
 
 // Each variant's passages as their side keys, by family.
 std::map<std::string, std::set<std::string>> families_of(const std::vector<Value>& variants) {
@@ -1026,10 +1027,9 @@ TEST(EncounterTests, AHitFaceGoesAwayOrPastOneCorner) {
         EXPECT_EQ("Z", as_text(key(end, "mode")));
         EXPECT_TRUE(json_eq(key(face, "t1"), key(end, "t1")));
         ends.insert(as_text(key(end, "cmp")));
-        // The corner turns onto the side past that end, on the plane of the box's face there (Z- or Z+).
+        // The corner turns onto the box's own side past that end (Z- or Z+).
         const bool low = as_text(key(end, "cmp")) == "LE";
-        const Face& side = s.owner->geometry().face(low ? "b0 Z-" : "b0 Z+");
-        EXPECT_TRUE(json_eq(array({array({text("Z"), integer_value(side.sign), real(side.plane)})}),
+        EXPECT_TRUE(json_eq(array({object({{"corner", text("b0 X-")}, {"face", text(low ? "b0 Z-" : "b0 Z+")}})}),
                             key(option, "turned")));
     }
     EXPECT_EQ((std::set<std::string>{"GE", "LE"}), ends);
@@ -1387,6 +1387,167 @@ TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
     for (std::size_t i = 0; i < variants.size(); ++i)
         for (std::size_t j = i + 1; j < variants.size(); ++j)
             if (chosen[i] != chosen[j]) EXPECT_FALSE(json_equal(key(variants[i], "family"), key(variants[j], "family")));
+}
+
+// i98's B1 and B2 (blocks b0, b1) at their real coordinates, time-compressed: B2's Z- face ("b1 Z-", plane z 2.7, at
+// feet 1-4, above B1) and their merged X+ face ("b0+b1 X+", plane x 1.3; B2's part z 2.7-4.3). The player starts in
+// front of B2's Z- face beside its X+ end, feet at 1.42 (above B1, below B2's top) unless `y` says otherwise.
+Args b1_and_b2(std::optional<std::vector<double>> y = std::nullopt) {
+    Args a;
+    a.n = 5;
+    a.friction = 0.;
+    a.position = {1., 2.2};
+    a.boxes = {{0., 0., 0., 1., 1., 3.}, {0., 0., 3., 1., 4., 4.}};
+    a.y = y.value_or(std::vector<double>(6, 1.42));
+    a.obstacles = Obstacles{};
+    return a;
+}
+
+ConstraintRow avoiding(const char* face, ConstraintMode mode, Comparison cmp, double rhs, std::int64_t t) {
+    return ConstraintRow{cmp, mode, std::string("avoidance:") + face, rhs, t};
+}
+
+// B2's Z-/X+ corner as i98's frame 0 kept it, a tick earlier: z <= 2.6999 at state 0, x >= 1.3001 at state 1.
+std::vector<ConstraintRow> b2_corner() {
+    return {avoiding("b1 Z-", ConstraintMode::z, Comparison::less_equal, 2.6999, 0),
+            avoiding("b1 Z-", ConstraintMode::x, Comparison::greater_equal, 1.3001, 1)};
+}
+
+// A repair node of `s` for `hit` whose path keeps `rows`: in the program's kept rows, or as the node's own.
+std::unique_ptr<ConstraintVariants> keeping(Args a, const Obstacle& hit, const std::vector<ConstraintRow>& rows,
+                                            bool in_program, Source& s) {
+    if (in_program) a.profile.position_constraints = rows;
+    s = source(a);
+    return s.owner->child(hit, in_program ? std::vector<ConstraintRow>{} : rows, {}, *s.owner->inputs().reference,
+                          nullptr);
+}
+
+using RowKey = std::tuple<std::string, std::string, std::int64_t>;  // mode, cmp, state
+std::set<RowKey> row_keys(const Value& option) {
+    std::set<RowKey> out;
+    for (const Value& r : items(key(option, "rows")))
+        out.insert({as_text(key(r, "mode")), as_text(key(r, "cmp")), as_int(key(r, "t1"))});
+    return out;
+}
+
+TEST(EncounterTests, AHitOnAFaceAKeptCornerTurnedOntoHoldsItsSideFromThatCorner) {
+    // i98, frame 7: the path keeps B2's Z-/X+ corner, which turns onto B1+B2 X+, and B1+B2 X+ is hit in tick 1 beside
+    // B2. Every corner past B2's Z+ end (z >= 4.3001 at state j) also holds x >= 1.3001 from state 2 up to j, and no
+    // family goes back round B2's Z- face (z <= 2.6999). The corner rows may be the program's or the node's.
+    for (const bool in_program : {true, false}) {
+        SCOPED_TRACE(in_program);
+        Args a = b1_and_b2();
+        a.turned = {{"b1 Z-", "b0+b1 X+"}};
+        Source s;
+        const auto node = keeping(a, {0, "b0+b1 X+", 1, {1.3, 1.42, 3.5}}, b2_corner(), in_program, s);
+        std::set<std::int64_t> corners;
+        for (const Value& option : options_of(*node)) {
+            EXPECT_EQ(0u, row_keys(option).count({"Z", "LE", 0}) + row_keys(option).count({"Z", "LE", 1}));
+            if (!has(option, "family")) continue;
+            const std::int64_t j = as_int(items(key(option, "switches")).at(0));
+            corners.insert(j);
+            std::set<RowKey> expected{{"Z", "GE", j}};
+            for (std::int64_t t = 2; t <= j; ++t) expected.insert({"X", "GE", t});
+            EXPECT_EQ(expected, row_keys(option)) << j;
+        }
+        ASSERT_FALSE(corners.empty());
+        EXPECT_LE(3, *corners.rbegin());
+    }
+}
+
+TEST(EncounterTests, ATurnedOntoSideIsHeldOnlyWhereTheFaceIsAtThePlayersHeight) {
+    // As above, with the feet above B2's top (4.5) in tick 2's moves: state 2 gets no row.
+    Args a = b1_and_b2(std::vector<double>{1.42, 1.42, 1.42, 4.5, 1.42, 1.42});
+    a.turned = {{"b1 Z-", "b0+b1 X+"}};
+    Source s;
+    const auto node = keeping(a, {0, "b0+b1 X+", 1, {1.3, 1.42, 3.5}}, b2_corner(), true, s);
+    std::int64_t corners = 0;
+    for (const Value& option : options_of(*node)) {
+        if (!has(option, "family")) continue;
+        const std::int64_t j = as_int(items(key(option, "switches")).at(0));
+        EXPECT_EQ(0u, row_keys(option).count({"X", "GE", 2})) << j;
+        if (j == 4) EXPECT_EQ(1u, row_keys(option).count({"X", "GE", 3}));
+        ++corners;
+    }
+    EXPECT_GT(corners, 0);
+}
+
+TEST(EncounterTests, StayingBackHoldsATurnedOntoSideBeforeItsOwnFirstRow) {
+    // The path last holds B1+B2 X+'s side after B2's corner at state 0; the hit's jump starts at state 2 (a landing at
+    // state 2), so staying back's own rows start at state 2 and it also holds x >= 1.3001 at state 1.
+    Args a = b1_and_b2();
+    a.turned = {{"b1 Z-", "b0+b1 X+"}};
+    a.profile = landings({{1, "b0", {Region{-.3, -.3, 1.3, 3.3}}}});
+    Source s;
+    const auto node = keeping(a, {2, "b0+b1 X+", 3, {1.3, 1.42, 3.5}},
+                              {avoiding("b1 Z-", ConstraintMode::x, Comparison::greater_equal, 1.3001, 0)}, true, s);
+    std::int64_t stay = 0;
+    for (const Value& option : options_of(*node)) {
+        if (has(option, "family")) continue;
+        ++stay;
+        const std::set<RowKey> rows = row_keys(option);
+        EXPECT_EQ(1u, rows.count({"X", "GE", 1}));
+        EXPECT_EQ(0u, rows.count({"X", "GE", 0}));
+    }
+    EXPECT_EQ(1, stay);
+}
+
+TEST(EncounterTests, ACornerRecordsTheFacesItTurnsOnto) {
+    // B2's Z- face hit from in front: a corner past its X+ end turns onto B1+B2 X+ (the blocks' merged side round that
+    // end), past its X- end onto B1+B2 X-.
+    Args a = b1_and_b2();
+    a.position = {.5, 2.};
+    a.obstacles = Obstacles{{0, "b1 Z-", 0, {.5, 1.42, 2.7}}};
+    Source s = source(a);
+    auto turned = [](const char* face) {
+        return dumps(array({object({{"corner", text("b1 Z-")}, {"face", text(face)}})}), false, false);
+    };
+    std::set<std::string> seen;
+    for (const Value& option : options_of(s))
+        if (has(option, "family")) seen.insert(dumps(key(option, "turned"), false, false));
+    EXPECT_EQ((std::set<std::string>{turned("b0+b1 X+"), turned("b0+b1 X-")}), seen);
+}
+
+TEST(EncounterTests, ARehitOfAKeptCornerExtendsItsTurnedOntoSide) {
+    // B2's Z-/X+ corner kept (turned onto B1+B2 X+, last x row at state 1). B2's Z- face hit again in tick 1, whose z
+    // move reads x at state 2: the one option holds x >= 1.3001 at state 2; hit in tick 3: states 2-4. Hit in tick 0
+    // (x at state 1, which the corner holds): a fresh hit with corners. The corner rows may be the program's or the
+    // node's.
+    for (const bool in_program : {true, false})
+        for (const auto& [tick, states] :
+             std::vector<std::pair<std::int64_t, std::vector<std::int64_t>>>{{1, {2}}, {3, {2, 3, 4}}, {0, {}}}) {
+            SCOPED_TRACE(std::to_string(in_program) + " " + std::to_string(tick));
+            Args a = b1_and_b2();
+            a.turned = {{"b1 Z-", "b0+b1 X+"}};
+            Source s;
+            const auto node = keeping(a, {0, "b1 Z-", tick, {1.29, 1.42, 2.7}}, b2_corner(), in_program, s);
+            const std::vector<Value> options = options_of(*node);
+            if (states.empty()) {
+                EXPECT_TRUE(std::any_of(options.begin(), options.end(), [](const Value& o) { return has(o, "family"); }));
+                continue;
+            }
+            ASSERT_EQ(1u, options.size());
+            EXPECT_FALSE(has(options[0], "family"));
+            std::set<RowKey> expected;
+            for (const std::int64_t t : states) expected.insert({"X", "GE", t});
+            EXPECT_EQ(expected, row_keys(options[0]));
+        }
+}
+
+TEST(EncounterTests, ARehitOfAKeptXFaceCornerExtendsItsTurnedOntoSideFromTheNextTick) {
+    // B1+B2 X+'s Z+ corner kept at state 1 (x >= 1.3001, z >= 4.3001; turned onto B2's Z+ face). B1+B2 X+ hit again in
+    // tick 2, whose x move reads z at state 2: the one option holds z >= 4.3001 at state 2.
+    Args a = b1_and_b2();
+    a.position = {1.5, 3.5};
+    a.turned = {{"b0+b1 X+", "b1 Z+"}};
+    Source s;
+    const auto node = keeping(a, {0, "b0+b1 X+", 2, {1.3, 1.42, 4.2}},
+                              {avoiding("b0+b1 X+", ConstraintMode::x, Comparison::greater_equal, 1.3001, 1),
+                               avoiding("b0+b1 X+", ConstraintMode::z, Comparison::greater_equal, 4.3001, 1)},
+                              true, s);
+    const std::vector<Value> options = options_of(*node);
+    ASSERT_EQ(1u, options.size());
+    EXPECT_EQ((std::set<RowKey>{{"Z", "GE", 2}}), row_keys(options[0]));
 }
 
 }  // namespace

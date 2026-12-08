@@ -1353,9 +1353,16 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
         transition(SearchEventKind::frame_end_rejected, f, std::move(rejected));
         return false;
     }
-    Program child = commit_arrival(program, *best, &program, false);
-    // The search fields score and variant_record set on the relaxed witness's child, where it has them.
+    // The re-solve keeps the witness's rows on a fixed branch with no corners of its own: the faces the witness's kept
+    // corners turn onto come from the witness's child.
     const Program& relaxed = **chosen.child;
+    RouteBest kept = *best;
+    if (relaxed.turned) {
+        kept.turned = *relaxed.turned;
+        if (best->turned) kept.turned->insert(kept.turned->end(), best->turned->begin(), best->turned->end());
+    }
+    Program child = commit_arrival(program, kept, &program, false);
+    // The search fields score and variant_record set on the relaxed witness's child, where it has them.
     const auto keep = [](auto& field, const auto& relaxed_field) {
         if (relaxed_field) field = relaxed_field;
     };

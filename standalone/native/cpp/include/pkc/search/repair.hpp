@@ -121,7 +121,7 @@ struct BranchMeta {
     std::string branch_key;
     std::vector<HitPathEntry> path;
     std::string origin;
-    SideKey turned;  // the bounds of the sides the path's corners turn onto
+    std::vector<TurnedSide> turned;  // the faces the path's corners turn onto
     std::vector<std::vector<ConstraintRow>> hit_rows;  // per switch tick: a climbed way past's hit-face rows there
 };
 
@@ -248,7 +248,7 @@ struct CompletedBranch {
 // The repair loop's saved state: its queue, tree, logs and accepted results, which a later solve of the same context
 // resumes. `expansion_due`: a decision point would still expand a hit point.
 struct RepairState {
-    std::int64_t version = 6;
+    std::int64_t version = 7;
     std::optional<RepairContext> context;
     std::optional<RepairNode> node;
     std::vector<HitPoint> hit_points;

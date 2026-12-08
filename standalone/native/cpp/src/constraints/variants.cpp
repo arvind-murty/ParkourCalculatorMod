@@ -196,7 +196,7 @@ Obstacle ConstraintVariants::obstacle_key(const std::string& face, std::int64_t 
 }
 
 std::unique_ptr<ConstraintVariants> ConstraintVariants::child(const Obstacle& hit, std::vector<ConstraintRow> fixed,
-                                                              SideKey turned,
+                                                              std::vector<TurnedSide> turned,
                                                               std::vector<std::array<double, 2>> reference,
                                                               std::unique_ptr<State> saved) const {
     VariantInputs inputs = inputs_;

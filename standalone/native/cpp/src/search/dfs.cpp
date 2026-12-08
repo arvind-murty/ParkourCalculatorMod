@@ -80,10 +80,10 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
         program.profile.constraint_owners.value_or(std::vector<std::int64_t>(old_rows, 0));
     owners.insert(owners.end(), profile.position_constraints.size() - old_rows, 0);
     profile.constraint_owners = std::move(owners);
-    if (best.turned) {  // the sides the kept corners turn onto, for every later repair
-        SideKey turned = result.turned.value_or(SideKey{});
-        for (const auto& bound : *best.turned)
-            if (std::find(turned.begin(), turned.end(), bound) == turned.end()) turned.push_back(bound);
+    if (best.turned) {  // the faces the kept corners turn onto, for every later repair
+        std::vector<TurnedSide> turned = result.turned.value_or(std::vector<TurnedSide>{});
+        for (const TurnedSide& side : *best.turned)
+            if (std::find(turned.begin(), turned.end(), side) == turned.end()) turned.push_back(side);
         result.turned = std::move(turned);
     }
     std::vector<double>& yaw = *result.guide_seed_yaw;

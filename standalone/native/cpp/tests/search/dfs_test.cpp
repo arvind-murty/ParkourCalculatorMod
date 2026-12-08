@@ -1466,12 +1466,12 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
                        {"alternativeRows", array({early, late})},
                        {"alternativeBranchChoices", array({choice})},
                        {"alternativeBranchKey", text("choice:a")},
-                       {"turned", json(R"([["X", 1, 0.25]])")}});
+                       {"turned", json(R"([{"corner": "w0 X-", "face": "w0 Z+"}])")}});
     };
     const Scene s = scene();
     Object p = fields(extend(s, empty_history(s), "mid", 10));
     put(p, "decisionNode", text("node:10"));
-    put(p, "turned", json(R"([["Z", -1, 0.1]])"));
+    put(p, "turned", json(R"([{"corner": "w0 Z+", "face": "w0 X-"}])"));
     Object profile = fields(at(p, "profile"));
     Array grounded{boolean(true)};
     for (int i = 0; i < 4; ++i) grounded.push_back(boolean(false));
@@ -1492,8 +1492,9 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
     EXPECT_FALSE(contains_value(walls, json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9})")));
     // Both region choices are up to the node: their rows are kept, so neither is offered again.
     EXPECT_EQ(nullptr, get(fields(key(key(result, "program"), "profile")), "regionChoices"));
-    // The sides its kept corners turn onto join the program's earlier ones.
-    EXPECT_TRUE(json_eq(json(R"([["Z", -1, 0.1], ["X", 1, 0.25]])"), key(key(result, "program"), "turned")));
+    // The faces its kept corners turn onto join the program's earlier ones.
+    EXPECT_TRUE(json_eq(json(R"([{"corner": "w0 Z+", "face": "w0 X-"}, {"corner": "w0 X-", "face": "w0 Z+"}])"),
+                        key(key(result, "program"), "turned")));
 }
 
 // The probe's program goes to evaluate_node directly (H-N).
@@ -1634,6 +1635,21 @@ TEST(AnchorDFSTests, GroupEndArrivalKeepsAvoidanceRows) {
     EXPECT_TRUE(contains_value(key(key(program, "profile"), "positionConstraints"),
                                object({{"mode", text("X")}, {"t1", integer_value(n - 2)}, {"cmp", text("GE")},
                                        {"rhs", real(.25)}, {"name", text("avoidance")}})));
+}
+
+// The frame end re-solves the witness's rows on a fixed branch, whose answer names no corners: the faces the
+// witness's corners turn onto are kept from the witness.
+TEST(AnchorDFSTests, AFrameEndKeepsTheFacesTheWitnesssCornersTurnOnto) {
+    Tree t;
+    t.leg_best = [](std::int64_t) {
+        return object({{"walls", array({})},
+                       {"turned", array({object({{"corner", text("b0 Z-")}, {"face", text("b0 X+")}})})}});
+    };
+    t.final = [](const Value& p, const Value&, const Value&) { return physical(p, -.5); };
+    const TreeRun r = run_tree(t);
+    ASSERT_FALSE(is_null(key(r.result, "best")));
+    EXPECT_TRUE(json_eq(json(R"([{"corner": "b0 Z-", "face": "b0 X+"}])"),
+                        key(key(key(r.result, "best"), "movementProgram"), "turned")));
 }
 
 TEST(AnchorDFSTests, FailedFinishRestoresDeferredRunsOnActualParentWithoutRedeferring) {

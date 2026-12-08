@@ -139,7 +139,8 @@ node is the solve's generator's child. Each request is answered by `RelaxedDispa
 already full strength, else the post-alarm pipeline's full-strength answer, then one IPOPT polish from that answer's
 exact facings, keeping the better. Without an answer, IPOPT starts from the relaxed facings turned by `ipopt_seed`. On
 success the record's witness and child become the answer's (transition `frame_end_confirmed`), so an anchor's next
-frame starts from the answer's end state. On failure the record keeps `frameEnd` with `status='failed'`, the
+frame starts from the answer's end state; the child keeps the faces the witness's kept corners turn onto
+([kept corners](design/AVOIDANCE_PASSAGES.md)), which the fixed branch does not name. On failure the record keeps `frameEnd` with `status='failed'`, the
 transition `frame_end_rejected` is logged, and the frame takes its next option; a frame out of options backtracks as
 usual. Each solve has no deadline: it runs past the run's deadline and outside its call budget, up to
 `kFrameEndSeconds` (600 s), which only bounds a hung solve and which a

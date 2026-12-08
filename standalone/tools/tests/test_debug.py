@@ -76,8 +76,14 @@ class DebugReaderTests(unittest.TestCase):
                   options=[dict(kind='corner', direction=1, ordinal=0, tick=56, start=True, cost=1.67,
                                 rows=[ROW, CORNER])],
                   cornersRuledOut=[dict(tick=55, direction=-1, ordinal=0, rows=[ROW | dict(t1=55)])]),
+            event('encounter', faces=['b7 Z-'], hitTick=57, hitPosition=[1.29, 3.3, 15.6375], stretch=[49, 61],
+                  window=[49, 66], start=57, forward=False, rehit=dict(onto='b7 X+', held=57),
+                  options=[dict(kind='extend', start=True, cost=0.0,
+                                rows=[CORNER | dict(t1=58)])]),
+            event('encounter', faces=['b6+b7 X+'], hitTick=69, hitPosition=[1.3, 1.42, 17.6], stretch=[69, 81],
+                  window=[69, 80], start=69, forward=False, turnedOnto=dict(corner='b7 Z-', held=69), options=[]),
         ]
-        climb, walk, decision, encounter = (text(e).splitlines() for e in events)
+        climb, walk, decision, encounter, rehit, turned = (text(e).splitlines() for e in events)
         self.assertIn('  family 22e53b66 from the root generator', climb)
         self.assertIn('  no back step on switch 0 (slack)', climb)
         self.assertIn('  examined 1, stopped: end, incumbent -', walk)
@@ -85,6 +91,9 @@ class DebugReaderTests(unittest.TestCase):
         self.assertIn('  stay back not built: past at tick 58 phase Z', encounter)
         self.assertIn('  1. corner + #0 at t56 (start), cost 1.670000: B7 Z-: Z ≤ 15.6374 at t56; X ≥ 1.3001 at t57',
                       encounter)
+        self.assertIn('  re-hit: extends the corner onto B7 X+ held through state 57', rehit)
+        self.assertIn('  1. extend (start), cost 0.000000: B7 Z-: X ≥ 1.3001 at t58', rehit)
+        self.assertIn("  holds B6+B7 X+'s side after B7 Z-'s corner, from state 70", turned)
 
 
 if __name__ == '__main__':

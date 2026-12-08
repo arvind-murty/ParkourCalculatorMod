@@ -196,6 +196,12 @@ def encounter_lines(event, states):
         stop = event['stayBackStop']
         lines.append(f'  stay back not built: {stop["reason"]} at tick {stop["phase"] // 3} phase '
                      f'{PHASES[stop["phase"] % 3]}')
+    if event.get('rehit'):
+        r = event['rehit']
+        lines.append(f'  re-hit: extends the corner onto {face_text(r["onto"])} held through state {r["held"]}')
+    if event.get('turnedOnto'):
+        t = event['turnedOnto']
+        lines.append(f'  holds {faces}\'s side after {face_text(t["corner"])}\'s corner, from state {t["held"] + 1}')
     for i, o in enumerate(event['options'], 1):
         kind = o['kind'] + (f' {"+" if o["direction"] > 0 else "-"} #{o["ordinal"]}' if 'direction' in o else '')
         lines.append(f'  {i}. {kind}' + (f' at t{o["tick"]}' if 'tick' in o else '') + (' (start)' if o['start'] else '')

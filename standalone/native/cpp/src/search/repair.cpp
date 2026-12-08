@@ -1334,7 +1334,8 @@ ConstraintVariants& RepairLoop::instance() {
         const HitPoint& record = hit_points_[node.point];
         std::unique_ptr<ConstraintVariants::State> saved;
         if (node.state) saved = std::make_unique<ConstraintVariants::State>(*node.state);
-        node.instance = source_->child(record.hit, record.rows, record.meta ? record.meta->turned : SideKey{},
+        node.instance = source_->child(record.hit, record.rows,
+                                       record.meta ? record.meta->turned : std::vector<TurnedSide>{},
                                        record.positions, std::move(saved));
     }
     return *node.instance;
@@ -1346,7 +1347,7 @@ SolveResult RepairLoop::run() {
     climbing_ = o_.climb_families && o_.rank_equal_cost;
     current_context_ = repair_context(route_, profile_, o_);
     const RepairState* resume = o_.resume_state.get();
-    resuming_ = resume && resume->version == 6 && resume->context &&
+    resuming_ = resume && resume->version == 7 && resume->context &&
                 compatible_repair_context(*resume->context, current_context_);
     exact_resume_ = resuming_ && comparison_key(*resume->context) == comparison_key(current_context_);
     if (exact_resume_) {
@@ -1516,7 +1517,7 @@ SolveResult RepairLoop::run() {
                                   digest(codec::encode(choices)),
                                   record.path,
                                   source_key,
-                                  joined(record.meta ? record.meta->turned : SideKey{}, v.turned),
+                                  joined(record.meta ? record.meta->turned : std::vector<TurnedSide>{}, v.turned),
                                   v.hit_rows};
             const double score = record.score + static_cast<double>(v.score) * 1e-9;
             const std::vector<Passage> selected = joined(record.selected, v.selected_passages);

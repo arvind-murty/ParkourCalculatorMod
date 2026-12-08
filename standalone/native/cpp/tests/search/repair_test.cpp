@@ -1206,7 +1206,7 @@ TEST(RepairTreeTests, AResumedTreeSolvesNothingTwice) {
         const Tree first = tree(source.get(), value, first_unavoided, cut);
         EXPECT_TRUE(json_eq(text("numerical_call_limit"), key(first.result, "termination")));
         const Value saved = round_trip(key(first.result, "repairState"));
-        EXPECT_EQ(6, as_int(key(saved, "version")));
+        EXPECT_EQ(7, as_int(key(saved, "version")));
         const std::unique_ptr<ConstraintVariants> resumed = wall0_root(key(saved, "constraintGeneration"));
         const Tree second = tree(resumed.get(), value, first_unavoided, 1000, saved, first.requests);
         EXPECT_TRUE(is_truthy(key(key(second.result, "repairResume"), "exact")));

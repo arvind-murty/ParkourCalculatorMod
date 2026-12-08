@@ -188,6 +188,7 @@ PKC_RECORD(CaseEvent);
 PKC_RECORD(MovementUnit);
 PKC_RECORD(RegionChoice);
 PKC_RECORD(WalkOff);
+PKC_RECORD(TurnedSide);
 PKC_RECORD(Profile);
 
 template <>
@@ -393,6 +394,12 @@ void describe(R& w, V& v, WalkOff*) {
     v.req("offset", w.offset);
     v.req("options", w.options);
     v.req("face", w.face);
+}
+
+template <class R, class V>
+void describe(R& t, V& v, TurnedSide*) {
+    v.req("corner", t.corner);
+    v.req("face", t.face);
 }
 
 template <class R, class V>

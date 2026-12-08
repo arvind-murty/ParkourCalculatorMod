@@ -93,7 +93,7 @@ struct VariantOption {
     std::optional<WayPastFamily> family;
     std::optional<std::vector<std::int64_t>> switches;
     std::optional<bool> forward;
-    std::optional<SideKey> turned;  // a corner's: the side it turns onto
+    std::optional<std::vector<TurnedSide>> turned;  // a corner's: the faces it turns onto (two into a gap)
     std::optional<std::vector<ConstraintRow>> hit_rows;  // a climbed way past's: its hit face's rows at its tick
 };
 
@@ -125,7 +125,7 @@ struct VariantChoice {
     std::optional<bool> forward;
     std::optional<std::string> key;
     std::optional<BranchChoice> branch;
-    std::optional<SideKey> turned;  // a corner's: the side it turns onto
+    std::optional<std::vector<TurnedSide>> turned;  // a corner's: the faces it turns onto (two into a gap)
     std::optional<std::vector<ConstraintRow>> hit_rows;  // a climbed way past's: its hit face's rows at its tick
 };
 
@@ -272,6 +272,7 @@ void describe(R& p, V& v, VariantProfile*) {
     v.req("contactEvents", p.contact_events);
     v.req("caseEvents", p.case_events);
     v.opt("regionChoices", p.region_choices);
+    v.req("positionConstraints", p.position_constraints);
 }
 
 template <class R, class V>
