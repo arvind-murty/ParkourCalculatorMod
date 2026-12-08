@@ -69,7 +69,7 @@ using SideKey = std::vector<std::tuple<Axis, std::int64_t, double>>;  // [axis, 
 // A kept corner on face `corner` that turns onto face `face`, the block's own side round that end.
 struct TurnedSide {
     std::string corner, face;
-    bool operator==(const TurnedSide&) const = default;
+    bool operator==(const TurnedSide& other) const { return corner == other.corner && face == other.face; }
 };
 // A horizontal axis and sign, named X+, X-, Z+, Z- and declared in their order: sorts and ties follow the names.
 enum class AxisSide { x_plus, x_minus, z_plus, z_minus };
