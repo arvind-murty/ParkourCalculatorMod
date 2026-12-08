@@ -19,7 +19,8 @@ FRAME_START = 'frameStart'
 
 
 def load(path):
-    events = [json.loads(line) for line in Path(path).read_text().splitlines()]
+    """The search events (a --debug run's debug events are left out: tools.profiling.debug reads them)."""
+    events = [e for e in map(json.loads, Path(path).read_text().splitlines()) if e['event'] != 'debug']
     if not events or events[0]['event'] not in ('header', 'resume'):
         raise ValueError(f'{path}: no header')
     return events

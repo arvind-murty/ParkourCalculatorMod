@@ -1,6 +1,7 @@
-// pkc_solve against its expected reports (the solve fixture), timed, work-only and resumed.
+// pkc_solve against its expected reports (the solve fixture), timed, work-only, with debug records and resumed.
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -53,6 +54,45 @@ TEST(SolveToolTests, ReportsMatchTheExpectedReports) {
         EXPECT_FALSE(is_null(key(key(native, "result"), "best")));
         EXPECT_TRUE(identical(key(key(g, "reports"), work_only ? "workOnly" : "timed"), comparable_report(native)));
     }
+}
+
+TEST(SolveToolTests, DebugEventsOnlyAddRecords) {
+#ifndef PKC_NUMERICS_WORKER
+    GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
+#endif
+    // With --debug the report is the expected one and the records are the plain run's with debug events between them.
+    const Value g = expected("solve");
+    const std::string case_path = kCases + "physical-anchors.json";
+    test::TemporaryDirectory directory;
+    const auto lines = [](const std::filesystem::path& path, bool debug) {
+        std::vector<std::string> out;
+        std::ifstream in(path);
+        for (std::string line; std::getline(in, line);)
+            if ((line.find(R"("event": "debug")") != std::string::npos) == debug) out.push_back(line);
+        return out;
+    };
+    std::vector<std::string> plain;
+    for (const bool debug : {false, true}) {
+        SCOPED_TRACE(debug);
+        const auto report = directory.path() / (debug ? "debug.json.gz" : "plain.json.gz");
+        const auto records = directory.path() / (debug ? "debug.jsonl" : "plain.jsonl");
+        std::vector<std::string> args{"--input", case_path, "--output", report.string(), "--records", records.string()};
+        if (debug) args.push_back("--debug");
+        const test::Completed solved = test::run(PKC_SOLVE_BINARY, args);
+        ASSERT_EQ(0, solved.code) << solved.err;
+        EXPECT_TRUE(identical(key(key(g, "reports"), "timed"), comparable_report(read_report(report.string()))));
+        if (!debug) {
+            plain = lines(records, false);
+            EXPECT_TRUE(lines(records, true).empty());
+        } else {
+            EXPECT_EQ(plain, lines(records, false));
+            EXPECT_FALSE(lines(records, true).empty());
+        }
+    }
+    const test::Completed refused = test::run(
+        PKC_SOLVE_BINARY, {"--input", case_path, "--output", (directory.path() / "r.json.gz").string(), "--debug"});
+    EXPECT_EQ(2, refused.code);
+    EXPECT_NE(std::string::npos, refused.err.find("--debug")) << refused.err;
 }
 
 TEST(SolveToolTests, ResumeMatchesTheExpectedReport) {

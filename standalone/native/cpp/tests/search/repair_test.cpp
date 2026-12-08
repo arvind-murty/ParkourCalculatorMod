@@ -182,6 +182,7 @@ struct Sourced {
     Value request_route = route();
     RouteProfile profile;
     bool defer_last_movement = false;
+    DebugSink debug;
 };
 
 // The patched find_route, told whether it is the confirmation walk's call.
@@ -204,6 +205,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     r.resume_state = test::repair_state(o.resume_state);
     r.climb_families = o.climb_families;
     r.defer_last_movement = o.defer_last_movement;
+    r.debug = o.debug;
     r.geometry = o.geometry;
     r.faces = o.faces;
     if (o.geometry && !o.faces) {
@@ -483,6 +485,7 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
 struct Tree {
     Value result;
     std::vector<Value> requests;
+    std::vector<Value> debug;  // with debug on: each event's fields and its "kind"
 };
 
 bool avoids(const Value& constraints, int wall) {
@@ -509,9 +512,15 @@ std::optional<Clip> first_unavoided(const Value& constraints) {  // of the first
 
 Tree tree(ConstraintVariants* root, const std::function<std::optional<double>(const Value& constraints)>& value,
           const std::function<std::optional<Clip>(const Value& constraints)>& clipped = first_unavoided,
-          std::int64_t solves = 1000, const Value& resume_state = kNull, const std::vector<Value>& before = {}) {
+          std::int64_t solves = 1000, const Value& resume_state = kNull, const std::vector<Value>& before = {},
+          bool debug = false) {
     Tree out;
     Sourced o;
+    if (debug)
+        o.debug = [&out](const char* kind, Object fields) {
+            fields.emplace_back("kind", text(kind));
+            out.debug.push_back(object(std::move(fields)));
+        };
     o.work = std::make_shared<SearchWork>(solves);
     o.seconds = 30;
     o.climb_families = true;
@@ -604,6 +613,52 @@ TEST(RepairTreeTests, AHitPointOpensOneChildAndItsSiblingsBelowTheTopPointsAreDr
     EXPECT_TRUE(json_eq(text("contact_search_exhausted"), key(t.result, "termination")));
 }
 
+TEST(RepairTreeTests, DebugEventsDescribeTheTreeAndChangeNothing) {
+    // The tree above with the debug events on: the same requests and result. Every request is a solve event; each
+    // root point's is a hit on w1 X- with its trajectory, and the decisions expand A and drop the others.
+    const Twin root(wall0_root());
+    const std::size_t a = root.first_points(1)[0];
+    const auto value = [&](const Value& c) -> std::optional<double> {
+        if (const auto i = index_of(root, c)) return *i == a ? 10. : 5.;
+        return 9.;
+    };
+    const std::unique_ptr<ConstraintVariants> off_source = wall0_root(), on_source = wall0_root();
+    const Tree off = tree(off_source.get(), value);
+    const Tree on = tree(on_source.get(), value, first_unavoided, 1000, kNull, {}, true);
+    ASSERT_EQ(off.requests.size(), on.requests.size());
+    for (std::size_t i = 0; i < off.requests.size(); ++i) EXPECT_TRUE(json_eq(off.requests[i], on.requests[i]));
+    EXPECT_TRUE(json_eq(key(off.result, "avoidanceMetrics"), key(on.result, "avoidanceMetrics")));
+    EXPECT_EQ(objective_of(off.result), objective_of(on.result));
+    EXPECT_TRUE(off.debug.empty());
+    std::int64_t solves = 0, hits = 0, climbs = 0, dropped = 0;
+    std::string a_branch;
+    std::vector<std::string> expanded;
+    for (const Value& e : on.debug) {
+        const std::string kind = as_text(key(e, "kind"));
+        if (kind == "solve") {
+            ++solves;
+            if (as_text(key(e, "outcome")) != "hit") continue;
+            EXPECT_TRUE(json_eq(boolean(false), key(e, "repeat")));
+            EXPECT_EQ("w1 X-", as_text(key(key(e, "hit"), "face")));
+            EXPECT_EQ("w1 X-", as_text(key(key(e, "sceneCheck"), "face")));
+            EXPECT_FALSE(items(key(e, "positions")).empty());
+            EXPECT_FALSE(items(key(e, "y")).empty());
+            ++hits;
+            if (num(key(e, "objective")) == 10.) a_branch = as_text(key(e, "branch"));
+        } else if (kind == "climb") {
+            ++climbs;
+        } else if (kind == "decision") {
+            dropped += static_cast<std::int64_t>(items(key(e, "dropped")).size());
+            if (!is_null(key(e, "next"))) expanded.push_back(as_text(key(e, "next")));
+        }
+    }
+    EXPECT_EQ(static_cast<std::int64_t>(on.requests.size()), solves);
+    EXPECT_EQ(metric(on.result, "hitPoints"), hits);
+    EXPECT_LT(0, climbs);
+    EXPECT_EQ(std::vector<std::string>{a_branch}, expanded);
+    EXPECT_EQ(metric(on.result, "droppedHits"), dropped);
+}
+
 TEST(RepairTreeTests, AConfirmationThatClipsAFaceOpensItsNode) {
     // Every root point passes its relaxed scene check but alarms; its confirmation clips wall 1. The walk records the
     // best, A (10), as a hit point and the repair goes on: A's node avoids wall 1, its unalarmed point (9) is kept.
@@ -633,6 +688,11 @@ TEST(RepairTreeTests, AConfirmationThatClipsAFaceOpensItsNode) {
         check.reason = SceneCheckReason::scene_collision;
         return check;
     };
+    std::vector<Value> events;
+    o.debug = [&events](const char* kind, Object fields) {
+        fields.emplace_back("kind", text(kind));
+        events.push_back(object(std::move(fields)));
+    };
     std::set<std::string> confirmed;  // each confirmation runs once: the second walk reads the first one's
     bool a_confirmed = false;
     const Value result = invoke_source(o, source.get(), [&](const Value& request, bool confirmation) {
@@ -653,6 +713,26 @@ TEST(RepairTreeTests, AConfirmationThatClipsAFaceOpensItsNode) {
     EXPECT_EQ(9., objective_of(result));
     EXPECT_EQ(1, metric(result, "repairNodes"));
     EXPECT_TRUE(index_of(children, key(key(key(result, "repairState"), "incumbent"), "rows")));
+    // The debug events: A's confirmation clipped w1 X- with its trajectory, and the first walk lists A first with no
+    // confirmed point; a later walk follows the repair of that hit.
+    bool a_hit = false;
+    std::vector<Value> walks;
+    for (const Value& e : events) {
+        const std::string kind = as_text(key(e, "kind"));
+        if (kind == "confirmation" && num(key(e, "relaxedObjective")) == 10.) {
+            EXPECT_EQ("hit", as_text(key(e, "outcome")));
+            EXPECT_EQ("w1 X-", as_text(key(key(e, "hit"), "face")));
+            EXPECT_FALSE(items(key(e, "positions")).empty());
+            a_hit = true;
+        } else if (kind == "walk") {
+            walks.push_back(e);
+        }
+    }
+    EXPECT_TRUE(a_hit);
+    ASSERT_LE(2u, walks.size());
+    const Value& first = first_of(key(walks[0], "order"));
+    EXPECT_EQ(10., num(key(first, "objective")));
+    EXPECT_TRUE(is_null(key(first, "confirmed")));
 }
 
 // Every root point (2 ticks, every position at the origin, landing at input 1 on a floor region X, Z -1..1) clips

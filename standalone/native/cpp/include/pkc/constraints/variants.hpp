@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "pkc/constraints/contacts.hpp"
+#include "pkc/debug.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/screen.hpp"
@@ -125,6 +126,7 @@ struct VariantInputs {
     SideKey turned;
     // Throws to interrupt (cancel event, budget, deadline).
     std::function<void()> check;
+    DebugSink debug;  // the encounter and option debug events; empty emits none
     // Tests only, unset in production: sees each prepared item next() passes to option(), before the call.
     std::function<void(const VariantItem& item)> observe_option;
 };

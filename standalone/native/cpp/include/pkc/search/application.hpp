@@ -67,6 +67,7 @@ struct SolveCaseOptions {
     // Empty starts fresh; the input boundary owns the checkpoint bytes and decoding.
     std::function<EventSearchState()> load_resume_state;
     std::shared_ptr<SearchRecords> records;  // the run's search records (io/search_records.hpp); null writes none
+    bool debug = false;  // also write the debug events (pkc/debug.hpp) into the records
     // Test seam: called before (result null) and after each relaxed request a
     // node solve dispatches, with the mode ('solve', 'confirmed', 'full_strength'); empty observes nothing.
     std::function<void(const std::string& mode, const Problem& problem, double seconds, bool stop_on_feasible,

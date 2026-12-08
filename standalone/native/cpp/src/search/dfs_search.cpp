@@ -222,6 +222,21 @@ void DfsSearch::record(const Frame& f, const std::string& candidate, SearchEvent
     options_.records->write(std::move(event));
 }
 
+DebugSink DfsSearch::debug_sink(const Frame& f, const Program& program, const std::optional<std::string>& node) const {
+    if (!options_.records || !options_.debug) return {};
+    return [records = options_.records, frame = f.id, candidate = candidate_key(program), node](const char* kind,
+                                                                                               Object fields) {
+        Object event{{"event", text("debug")},
+                     {"kind", text(kind)},
+                     {"frame", integer_value(frame)},
+                     {"node", node ? text(*node) : kNull},
+                     {"candidate", text(candidate)},
+                     {"solve", text(node ? "node" : "leg")}};
+        for (auto& field : fields) event.push_back(std::move(field));
+        records->write(object(std::move(event)));
+    };
+}
+
 void DfsSearch::transition(SearchEventKind kind, const Frame& f, Transition event, TransitionRecordExtras recorded) {
     event.kind = kind;
     event.frame = f.id;
@@ -731,6 +746,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     solve.adapter_identity = stage(f).corridor;
     EvaluateHooks evaluate = solve.hooks;
     evaluate.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, false);
+    evaluate.debug = debug_sink(f, program, std::nullopt);
     if (args.progress)
         evaluate.on_progress = [this](const NodeHooks::Repair& repair) { score_progress(repair); };
     EvaluateOptions eo;
@@ -1280,6 +1296,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
         }
         solve.adapter_identity = stage(f).corridor;
         solve.hooks.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, true);
+        solve.hooks.debug = debug_sink(f, program, identity);
         return solve;
     };
     h.assign = [&](const NodeHooks::Repair& repair) { program.repair_state = repair; };

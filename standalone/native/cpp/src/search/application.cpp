@@ -622,6 +622,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     o.initial_expanded = initial_expanded;
     o.comparison_policy = kComparisonPolicy;
     o.records = run.options.records;
+    o.debug = run.options.debug;
     DfsSearch search(std::move(state), std::move(o), std::move(h), run.core, anchors, adapter);
     Ending ending;
     struct Counts {  // the adapter summary's counts, added however the run ends

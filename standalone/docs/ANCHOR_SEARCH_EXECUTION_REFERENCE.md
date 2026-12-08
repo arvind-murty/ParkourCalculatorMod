@@ -283,6 +283,10 @@ Paths are under `native/cpp/include/pkc` and `native/cpp/src`.
 | [`numerics/solver`](../native/cpp/include/pkc/numerics/solver.hpp), [`search/ordered_route`](../native/cpp/include/pkc/search/ordered_route.hpp) | Seed check/worker lifecycle/scalar validation; terminal actualT/objective ranking stays distinct from intermediate J/R/A policy. |
 | [`numerics/disk`](../native/cpp/include/pkc/numerics/disk.hpp) `RelaxedDispatch` | Relaxed candidate requests, their IPOPT fallbacks, and the frame-end `full_strength` answers. |
 
+Only a feasible node keeps its repair state, and a rejected confirmation is kept nowhere; with `pkc_solve --debug`
+each repair's solves, confirmations, climb steps, walks and decision points are written as
+[debug events](design/SEARCH_RECORDS.md#debug-events).
+
 The search's checkpoint context fingerprints its policies, the DFS `numericalBackend`, the solve policy's
 `numerical` field and the constraint generation policy; matching schema numbers alone do not make an older checkpoint
 compatible, and a checkpoint from another policy is refused ([checkpoint storage](CHECKPOINT_STORAGE.md)).

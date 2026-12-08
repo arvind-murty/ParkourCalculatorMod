@@ -65,6 +65,7 @@ struct Args {
     std::function<void()> check;  // replaces the owner's check
     Object model_extra;           // further model keys
     std::optional<Envelopes> envelopes;  // the owner's envelopes instead of the model's
+    DebugSink debug;
 };
 
 Args with_box(Args a, const Box6& box) {
@@ -109,6 +110,7 @@ Source source(const Args& a) {
     inputs.next_anchors = a.next_anchors;
     inputs.reference = a.reference.value_or(std::vector<Point>(static_cast<std::size_t>(a.n + 1), a.position));
     inputs.turned = a.turned;
+    inputs.debug = a.debug;
     Source s;
     s.envelopes = inputs.envelopes;
     s.owner = std::make_unique<ConstraintVariants>(std::move(inputs), a.obstacles, variant_state_from_value(a.state));
@@ -958,6 +960,40 @@ TEST(EncounterTests, TheGuidePointReservesStayingBackOrGoingPast) {
     using Halves = std::set<std::pair<bool, bool>>;
     EXPECT_EQ((Halves{{false, false}, {true, true}}), halves(5.));
     EXPECT_EQ((Halves{{false, true}, {true, false}}), halves(-5.));
+}
+
+TEST(EncounterTests, TheEncounterDebugEventListsItsOptionsAndWhatFavouredItsHalf) {
+    // The guide point past the box's X- face favours going past. With the debug events on the variants are the same;
+    // the encounter event names the guide point as the decider and lists going away and corners, and each option
+    // popped is an option event.
+    Args a;
+    a.guide_point = std::array<double, 3>{5., 1., 0.};
+    Source plain = source(a);
+    const std::vector<Value> expected = drain(*plain.owner);
+    std::vector<Value> events;
+    a.debug = [&events](const char* kind, Object fields) {
+        fields.emplace_back("kind", text(kind));
+        events.push_back(object(std::move(fields)));
+    };
+    Source s = source(a);
+    const std::vector<Value> variants = drain(*s.owner);
+    ASSERT_EQ(expected.size(), variants.size());
+    for (std::size_t i = 0; i < variants.size(); ++i) EXPECT_TRUE(json_eq(expected[i], variants[i]));
+    std::vector<Value> encounters;
+    std::set<std::string> fates, kinds;
+    for (const Value& e : events) {
+        if (as_text(key(e, "kind")) == "encounter") encounters.push_back(e);
+        if (as_text(key(e, "kind")) == "option") fates.insert(as_text(key(e, "fate")));
+    }
+    ASSERT_EQ(1u, encounters.size());
+    const Value& e = encounters[0];
+    EXPECT_TRUE(json_eq(json(R"(["b0 X-"])"), key(e, "faces")));
+    EXPECT_EQ("go_past", as_text(key(e, "favoured")));
+    EXPECT_EQ("guide_point", as_text(key(e, "favouredBy")));
+    for (const Value& o : items(key(e, "options"))) kinds.insert(as_text(key(o, "kind")));
+    EXPECT_TRUE(kinds.count("go_away"));
+    EXPECT_TRUE(kinds.count("corner"));
+    EXPECT_TRUE(fates.count("offered"));
 }
 
 // Landing contacts at height 1, each at an input offset on a named face with its regions.

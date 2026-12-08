@@ -7,7 +7,7 @@
 | `tests/fixtures/` | The test data the C++ suite reads: scenes, saved candidates and requests, and whole-unit [expected outputs](TESTING.md#expected-output-fixtures). |
 | `cases/` | Curated runnable user tasks. Real11 physical anchors are a maintained derived input; its README records domain/configuration changes. |
 | `native/java/`, `native/gradle/` | The Java movement compiler adapters and their Gradle build/export/replay tasks. They reuse the mod's physics. The solver needs none of them at run time: they generate `native/cpp/src/coefficient_tables.inc`, are the reference for movement coefficients, and own executable replay/export. |
-| `tools/` | Developer scripts in Python: `profiling/run.py`, `profiling/trace.py` and `profiling/records.py` (run `pkc_solve`, trace a finished solve, check its search records), the documentation index and link check, the evidence-preservation check, the build wrapper `native_cpp.py`, and the geometry bounds report (deferred item T1). Tools talk to the solver through its executables and files only. |
+| `tools/` | Developer scripts in Python: `profiling/run.py`, `profiling/trace.py`, `profiling/records.py` and `profiling/debug.py` (run `pkc_solve`, trace a finished solve, check its search records, read its debug events), the documentation index and link check, the evidence-preservation check, the build wrapper `native_cpp.py`, and the geometry bounds report (deferred item T1). Tools talk to the solver through its executables and files only. |
 | `docs/` | The current solver only: contracts, commands and status, with no history. `docs/design/` holds the design contracts, `docs/reference/` the detailed reusable references. |
 | `research/` | Dated evidence: experiment drivers and results, immutable evidence bundles, plan records (`design-plans/`), literature write-ups (`literature/`) and design records of removed code. |
 | `build/native/` | Ignored build trees (`cpp`, `cpp-sanitize`, `cpp-address`) and machine-specific compiler configuration. |
@@ -28,7 +28,7 @@ implementation. [Code map](CODE_MAP.md) lists each file.
 ## Entry points
 
 `pkc_solve --input CASE.json --output REPORT.json.gz [--resume REPORT] [--save-progress] [--seconds S]
-[--max-solver-calls N] [--records RECORDS.jsonl]` runs a task; `pkc_ipopt` solves one fixed numerical problem. Both find the IPOPT worker beside
+[--max-solver-calls N] [--records RECORDS.jsonl [--debug]]` runs a task; `pkc_ipopt` solves one fixed numerical problem. Both find the IPOPT worker beside
 themselves. See the [runbook](RUNBOOK.md) for inputs, resume and the sanitizer builds. Nothing depends on the
 working directory; tasks and outputs are explicit paths.
 

@@ -11,6 +11,8 @@
 - Only some fates are physics verdicts; the rest are the search's pruning ([physics and policy
   fates](#physics-and-policy-fates)).
 - `tools.profiling.records` checks a run's records against its report ([checker](#checker)).
+- `--debug` (with `--records`) adds [debug events](#debug-events) between them; the other records stay byte-identical
+  and the report unchanged.
 
 ## Overview
 
@@ -115,6 +117,34 @@ Per frame, against the saved generation continuation:
 
 `generated` does not count minimum-run candidates, while the accepted (`seen`) and excluded programs include them, so
 accepted plus excluded can exceed `generated`; run-tick bases enter neither.
+
+## Debug events
+
+`pkc_solve --records PATH --debug` (or `tools.profiling.run --debug`) also writes what each repair saw and decided,
+for investigations: the saved state keeps a repair only for feasible nodes and keeps no rejected confirmation, so
+these are otherwise lost. They change nothing: with and without them the report and the other records are identical
+(`SolveToolTests.DebugEventsOnlyAddRecords`). Diagnostics an investigation needs go here, not into temporary prints.
+
+Each is `{"event": "debug", "kind": K, "frame": F, "node": <decision node id, null for a leg solve>, "candidate":
+<the program's candidate id>, "solve": "node" | "leg", ...}`. The search sets the sink (`DebugSink`,
+`pkc/debug.hpp`) on a node or leg solve's `EvaluateHooks`; the repair loop (`search/repair`) and its constraint
+generators (`constraints/encounters`) emit, building fields only when it is set. Rows use the row encoding (`mode`,
+`cmp`, `rhs`, `t1`, `name`); a trajectory is `ticks`, `jumps` and `grounded` (tick lists), `contacts` ([state, face,
+axis, direction]), `objective`, `positions` ([x, z] per state) and `y` (the vertical schedule's, per state).
+
+| Kind | Where | Fields |
+|---|---|---|
+| `solve` | each repair branch's relaxed solve | `branch`, `rows` (the branch's), `inherited` (the route's `avoidance:` rows), `reserved`, `family`/`switches`/`origin` for a generated branch; `status`, `termination`, `outcome`: `accepted`, `hit` (`hit`: the stretch's begin, face, tick and position; `repeat` when the path already had it), `rejected` (`reason`, `conflicts`), `conflict` or `none` (`proven`, `oracleRejected`); `sceneCheck`; the trajectory, `slack` (the switches whose hit-face rows it left slack) and `alarmTicks` |
+| `confirmation` | each post-alarm confirmation of the walk | the branch fields, `relaxedObjective`, `alarmTicks`, `status`, `termination`, `outcome`: `confirmed`, `hit`, `rejected` or `no_point`; the audit's fields and the confirmed solve's trajectory |
+| `climb` | each step of a family's switch climb that visits timings, and when it becomes done | `family`, `source` (hit point), `forward`, `members` (`switches`, `status`, `objective`, `slack`), `best`, `visit`, `skipped` back steps (`switch`, `reason`: `forward` or `slack`), `done` |
+| `walk` | each confirmation walk | `order` (the branch fields, `objective`, `alarmed`, `confirmed`: objective, null for no point, absent while unconfirmed), `examined`, `stop` (`limit`, `not_competitive`, `no_budget`, `end`), `incumbent` |
+| `decision` | each decision point with a hit point to expand or drop | `top` (the top clean points' `rank`, `reserved`), `candidates` and `dropped` (`hitPoint`, `origin`, `hit`, `rank`, `reserved`), `next` |
+| `encounter` | each encounter's options, when built | `faces`, `hitTick`, `hitPosition`, `stretch`, `window`, `start`, `forward`, `favoured` and `favouredBy` (`landing`, `later_landing`, `next_anchor` with `favouredByFace`, `guide_point`, `objective`, `top_or_underside`, `none`), `goAwayStop` (`phase`, `reason`: `no_own_side` or `unreachable`), `options` in pop order (`kind`: `go_away`, `corner`, `over`, `under`, `beside`, `none`; `direction`, `ordinal`, `tick`, `start`, `cost`, `rows`), `cornersRuledOut` by reachability (`tick`, `direction`, `ordinal`, `rows`) |
+| `option` | each encounter option popped | `faces`, `rows`, `fate` (`offered`, `duplicate`, `ruled_out`), `half` |
+
+`python -B -m tools.profiling.debug RECORDS.jsonl [--frame N] [--node PREFIX] [--candidate PREFIX] [--kind K ...]
+[--face NAME] [--tick N] [--states LO:HI]` prints them for reading: the program as runs and jumps, rows to 4
+decimals with each row's slack, clips by face, tick and phase, and x, z, y per state around a hit.
 
 ## Checker
 

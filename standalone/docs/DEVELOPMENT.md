@@ -48,7 +48,8 @@ the implementation, with the tests and documentation for that feature.
 5. **Complete the replacement in the same feature.** Update all maintained
    callers, remove superseded implementations, dead imports, temporary prints
    and one-off instrumentation. Keep useful diagnostics in the existing
-   observability/tooling paths. Retain compatibility only for a named supported
+   observability/tooling paths: what a repair saw or decided goes into a
+   [debug event](design/SEARCH_RECORDS.md#debug-events), not a temporary print. Retain compatibility only for a named supported
    contract, with a reason and relevant coverage. Avoid leaving old/new solver
    paths or feature flags behind. Preserve
    unrelated edits and frozen historical evidence.

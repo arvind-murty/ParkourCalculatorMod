@@ -126,6 +126,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     inputs.next_anchors = route.next_anchors;
     inputs.turned = program.turned.value_or(SideKey{});
     inputs.check = hooks.check_generation;
+    inputs.debug = hooks.debug;
     // The repair tree's root: no hit face; each face a solve hits gets a repair node of its own.
     std::unique_ptr<ConstraintVariants::State> saved_generation;
     if (same_policy && program.repair_state && program.repair_state->constraint_generation)
@@ -152,6 +153,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.numerical = hooks.numerical;
     repair.confirm = hooks.confirm;
     repair.on_progress = hooks.on_progress;
+    repair.debug = hooks.debug;
     repair.candidate_filter = [&](const Plan& plan_in, const Candidate& candidate, const VerticalCheck& full_vertical) {
         // Anchor search always validates a partial corridor: its frames see only their own goal.
         FilterVerdict verdict = hooks.candidate(plan_in, candidate, full_vertical);

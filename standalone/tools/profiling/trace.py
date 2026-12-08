@@ -514,7 +514,7 @@ def number(value):
     return f'{value:.3f}' if isinstance(value,(int,float)) else str(value)
 
 
-def rows_text(rows, owners=()):
+def rows_text(rows, owners=(), digits=3):
     parts = {}
     for row in rows:
         if isinstance(row,(list,tuple)):
@@ -532,7 +532,7 @@ def rows_text(rows, owners=()):
                 spans.append(f't{start}' if start == previous else f't{start}-{previous}')
                 start = tick
         text.append(('/'.join(names)+': ' if names else '')+
-                    f'{axis} {"≥" if cmp == "GE" else "≤" if cmp == "LE" else "="} {rhs:.3f} at {", ".join(spans)}')
+                    f'{axis} {"≥" if cmp == "GE" else "≤" if cmp == "LE" else "="} {rhs:.{digits}f} at {", ".join(spans)}')
     return '; '.join(text) or 'none'
 
 

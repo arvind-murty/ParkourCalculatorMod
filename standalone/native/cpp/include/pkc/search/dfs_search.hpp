@@ -115,6 +115,7 @@ struct DfsOptions {
     std::int64_t prior_calls = 0, initial_expanded = 0;
     std::int64_t comparison_policy = 0;  // the comparison policy version
     std::shared_ptr<SearchRecords> records;  // the run's search records; null writes none
+    bool debug = false;  // the records also get the node and leg solves' debug events
 };
 
 class DfsSearch {
@@ -142,6 +143,8 @@ private:
     void transition(SearchEventKind kind, const Frame& f, Transition event = {}, TransitionRecordExtras recorded = {});
     // A search-records fate event of `candidate` in `f` when records are on.
     void record(const Frame& f, const std::string& candidate, SearchEventKind fate, FateEvent event = {});
+    // The debug events' sink of `program`'s node (`node` set) or leg solve in `f`; empty unless records and debug are on.
+    DebugSink debug_sink(const Frame& f, const Program& program, const std::optional<std::string>& node) const;
     FramePtr frame(std::int64_t index, const std::vector<Program>& parents, const std::optional<FrameParent>& parent,
                    const std::optional<AnchorCursor>& cursor);
     FramePtr make_frame(std::int64_t index, const std::vector<Program>& parents,

@@ -8,6 +8,7 @@
 #include <memory>
 #include <string>
 
+#include "pkc/debug.hpp"
 #include "pkc/search/anchors/adapter.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
@@ -35,6 +36,7 @@ struct EvaluateHooks {
     std::function<void(const WorkCounts& counts)> record_counts;  // adds numerical_counts to the parent and scoped work
     std::function<void()> accepted;  // the parent work's accepted
     std::function<WorkSummary()> work_summary;  // the scoped work's local summary
+    DebugSink debug;  // the repair's and its generators' debug events; empty emits none
     // Test seam: sees each constraint-variant generator the node solve builds, once built; empty sees none.
     std::function<void(const ConstraintVariants& variants)> observe_variants;
     // Tests only, unset in production: sees each repair call's route, generator use, solve policy and result's best.

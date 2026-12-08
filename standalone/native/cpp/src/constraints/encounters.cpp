@@ -218,30 +218,47 @@ bool region_beyond(const Face& face, const Region& r) {
 // the program's first later standing on another face than its latest by the stretch's end, else the first of the next
 // anchors' faces it does not stand on (an area is beyond when all its regions are). With neither (past the goal), the
 // guide point decides, else the objective direction. A face across Y (a top or underside) has no stay back.
+// `by` (may be null) gets the rule that decided, for the debug events.
 std::pair<std::optional<std::array<std::optional<double>, 4>>, Half> stay_back(
     const Face& face, const VariantInputs& inputs, const SceneGeometry& geometry,
-    const std::vector<Standing>& standing, std::int64_t hit, std::int64_t end) {
-    if (face.axis == 1) return {std::nullopt, Half::go_past};
+    const std::vector<Standing>& standing, std::int64_t hit, std::int64_t end, FavouredBy* by) {
+    const auto decided = [by](const char* rule, const std::optional<std::string>& on = std::nullopt) {
+        if (by) *by = {rule, on};
+    };
+    if (face.axis == 1) {
+        decided("top_or_underside");
+        return {std::nullopt, Half::go_past};
+    }
     const auto beyond = [&](const Standing& s) { return region_beyond(face, targeted(s, inputs.reference.value())); };
     const Standing* landing = nullptr;  // the latest standing by the stretch's end
     for (const Standing& s : standing)
         if (s.state <= end) landing = &s;
     std::optional<bool> back;
     // The hit's phase is its face's axis, after the Y move: a hit at tick end - 1 is after the landing.
-    if (landing && landing->state == end && hit < end - 1 && beyond(*landing)) back = false;
+    if (landing && landing->state == end && hit < end - 1 && beyond(*landing)) {
+        back = false;
+        decided("landing", landing->face);
+    }
     for (const Standing& s : standing)
-        if (!back && s.state > end && (!landing || s.face != landing->face)) back = !beyond(s);
+        if (!back && s.state > end && (!landing || s.face != landing->face)) {
+            back = !beyond(s);
+            decided("later_landing", s.face);
+        }
     if (!back && inputs.next_anchors)
         for (const std::string& name : *inputs.next_anchors) {
             if (landing && name == landing->face) continue;
             const std::vector<Region>& regions = geometry.face(name).regions;
             back = !std::all_of(regions.begin(), regions.end(), [&](const Region& r) { return region_beyond(face, r); });
+            decided("next_anchor", name);
             break;
         }
-    if (!back && inputs.guide_point)
+    if (!back && inputs.guide_point) {
         back = face.sign * ((*inputs.guide_point)[static_cast<std::size_t>(face.axis)] - face.plane) >= 0;
-    else if (!back && inputs.objective)
+        decided("guide_point");
+    } else if (!back && inputs.objective) {
         back = face.sign * objective_direction(*inputs.objective)[face.axis / 2] >= 0;
+        decided("objective");
+    }
     std::array<std::optional<double>, 4> half{};
     half[static_cast<std::size_t>(face.axis / 2 + (face.sign < 0 ? 2 : 0))] = face.plane;
     return {half, back.value_or(false) ? Half::stay_back : Half::go_past};
@@ -672,9 +689,12 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     result.window = std::array<std::int64_t, 2>{lo, hi};
     result.start = start;
     result.forward = forward;
-    const auto [stay, favoured] = stay_back(face, owner.inputs(), owner.geometry(), standing, hit, end);
+    FavouredBy by;
+    const auto [stay, favoured] =
+        stay_back(face, owner.inputs(), owner.geometry(), standing, hit, end, owner.inputs().debug ? &by : nullptr);
     result.stay_back = stay;
     result.favoured = favoured;
+    if (owner.inputs().debug) result.favoured_by = by;
     auto& state = owner.mutable_state();
     const std::array<std::int64_t, 2> segment{begin, end};
     if (!uncertain_at.empty()) {
@@ -795,6 +815,8 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         EncounterOption option;
     };
     std::vector<Built> built;
+    const bool debug = static_cast<bool>(owner.inputs().debug);
+    Object debug_fields;  // the encounter debug event's build-specific fields
     auto add = [&](const std::vector<ConstraintRow>& rows, Spans spans, double cost, int sides, std::int64_t switch_at,
                    const std::optional<WayPastFamily>& family = std::nullopt, bool start = true, bool forward = false,
                    std::vector<ConstraintRow> hit_rows = {}) {
@@ -895,6 +917,11 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         std::int64_t open_to = 0;
         double paid = 0.;
         bool reached_end = true;
+        const auto stopped = [&](std::size_t i, const char* why) {  // where and why go away was not built
+            reached_end = false;
+            if (debug) debug_fields.emplace_back("goAwayStop", object({{"phase", integer_value(phases[i].at)},
+                                                                     {"reason", text(why)}}));
+        };
         auto spans_now = [&] {
             Spans out = spans;
             if (open) out.push_back({open->first, open_to, std::stoll(open->second)});
@@ -907,12 +934,12 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             bool h_phase = h && rows_entailed(envelopes, rows, *phases[i].options.find(*h));
             if (!h_phase && !proved(rows, i)) {
                 if (!h) {
-                    reached_end = false;
+                    stopped(i, "no_own_side");
                     break;
                 }
                 std::vector<ConstraintRow> with_h = joined(rows, *phases[i].options.find(*h));
                 if (!reachable(with_h)) {
-                    reached_end = false;
+                    stopped(i, "unreachable");
                     break;
                 }
                 rows = std::move(with_h);
@@ -973,14 +1000,21 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         const std::vector<ReachVerdict> checks =
             queries.empty() ? std::vector<ReachVerdict>{} : interaction_reachability_many(envelopes, queries);
         std::vector<std::pair<std::int64_t, std::int64_t>> families;  // (direction, ordinal), first seen
+        Array ruled_out;
         for (std::size_t c = 0; c < corners.size(); ++c) {
             if (checks[c].ruled_out) {
                 owner.metric("optionsRuledOut");
+                if (debug)
+                    ruled_out.push_back(object({{"tick", integer_value(corners[c].at / 3)},
+                                                {"direction", integer_value(corners[c].direction)},
+                                                {"ordinal", integer_value(corners[c].ordinal)},
+                                                {"rows", codec::encode(corners[c].rows)}}));
                 continue;
             }
             const std::pair<std::int64_t, std::int64_t> f{corners[c].direction, corners[c].ordinal};
             if (std::find(families.begin(), families.end(), f) == families.end()) families.push_back(f);
         }
+        if (debug) debug_fields.emplace_back("cornersRuledOut", array(std::move(ruled_out)));
         for (const auto& [direction, ordinal] : families) {
             std::vector<const Corner*> ticks;
             for (std::size_t c = 0; c < corners.size(); ++c)
@@ -1030,6 +1064,40 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
     std::stable_sort(built.begin(), built.end(), [](const Built& a, const Built& b) {
         return std::tie(a.start, b.cost, b.sides, a.switch_at, b.key) < std::tie(b.start, a.cost, a.sides, b.switch_at, a.key);
     });
+    if (debug) {
+        Array options;  // in pop order: encounter_option takes the last first
+        for (auto b = built.rbegin(); b != built.rend(); ++b) {
+            const EncounterOption& o = b->option;
+            Object option{{"kind", text(o.family                ? std::string(codec::enum_name(o.family->kind))
+                                        : o.rows.empty()        ? "none"
+                                        : item.stay_back        ? "go_away"
+                                                                : "beside")},
+                          {"start", boolean(b->start)},
+                          {"cost", real(b->cost)},
+                          {"rows", codec::encode(o.rows)}};
+            if (o.family) {
+                option.emplace_back("tick", integer_value(o.switch_tick));
+                if (o.family->direction) option.emplace_back("direction", integer_value(*o.family->direction));
+                if (o.family->ordinal) option.emplace_back("ordinal", integer_value(*o.family->ordinal));
+            }
+            options.push_back(object(std::move(option)));
+        }
+        Object fields{{"faces", codec::encode(*item.faces)},
+                      {"hitTick", codec::encode(item.hit_tick)},
+                      {"hitPosition", codec::encode(item.hit_position)},
+                      {"stretch", array({codec::encode(item.begin), codec::encode(item.end)})},
+                      {"window", codec::encode(item.window)},
+                      {"start", codec::encode(item.start)},
+                      {"forward", codec::encode(item.forward)},
+                      {"favoured", codec::encode(item.favoured)},
+                      {"options", array(std::move(options))}};
+        if (item.favoured_by) {
+            fields.emplace_back("favouredBy", text(item.favoured_by->rule));
+            if (item.favoured_by->face) fields.emplace_back("favouredByFace", text(*item.favoured_by->face));
+        }
+        for (auto& f : debug_fields) fields.push_back(std::move(f));
+        owner.inputs().debug("encounter", std::move(fields));
+    }
     std::vector<EncounterOption> out;
     for (auto& b : built) out.push_back(std::move(b.option));
     return out;
@@ -1044,6 +1112,12 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
     if (!cursor.pending) cursor.pending = build_options(owner, item, envelopes);
     if (!cursor.completed) cursor.completed.emplace();
     auto& state = owner.mutable_state();
+    const auto leaf = [&](const EncounterOption& o, const char* fate, const std::optional<Half>& half = std::nullopt) {
+        if (!owner.inputs().debug) return;
+        Object fields{{"faces", codec::encode(*item.faces)}, {"rows", codec::encode(o.rows)}, {"fate", text(fate)}};
+        if (half) fields.emplace_back("half", codec::encode(*half));
+        owner.inputs().debug("option", std::move(fields));
+    };
     while (!cursor.pending->empty()) {
         owner.check();
         const EncounterOption next = std::move(cursor.pending->back());
@@ -1054,10 +1128,12 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
             owner.metric("duplicateOptions");
             state.dropped_options.push_back(
                 {*item.faces, {*item.begin, *item.end}, DropReason::duplicate, next.rows});
+            leaf(next, "duplicate");
             continue;
         }
         if (interaction_reachability(envelopes, {next.rows, {}, {}}).ruled_out) {
             owner.metric("optionsRuledOut");
+            leaf(next, "ruled_out");
             continue;
         }
         cursor.completed->push_back(key);
@@ -1079,6 +1155,7 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
             owner.metric(back ? "stayBack" : "waysPast");
             option.half = back ? Half::stay_back : Half::go_past;
         }
+        leaf(next, "offered", option.half);
         return option;
     }
     return std::nullopt;

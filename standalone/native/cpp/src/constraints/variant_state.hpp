@@ -58,6 +58,13 @@ struct HitPart {
 
 // One item a variant picks an option for, flat as the saved state keeps it: a contact region, walk-off or contact
 // check (with `rows`, its fixed options, once prepared), or a hit face's encounter on a stretch.
+// The rule that decided an encounter's favoured half (encounters.cpp stay_back): landing, later_landing, next_anchor
+// (with the face that decided), guide_point, objective, top_or_underside, or none.
+struct FavouredBy {
+    const char* rule = "none";
+    std::optional<std::string> face;
+};
+
 struct VariantItem {
     std::optional<ContactCheck> contact_check;  // an unprepared contact check
     std::optional<CheckIdentity> identity;
@@ -95,6 +102,7 @@ struct VariantItem {
     // The stay-back region, the face's outward half-plane [x0, z0, x1, z1] (null unbounded); none across Y.
     std::optional<std::array<std::optional<double>, 4>> stay_back;
     std::optional<Half> favoured;
+    std::optional<FavouredBy> favoured_by;  // with debug events on: what decided `favoured`; never saved
 };
 
 // An item's option: its rows, for an encounter the passage they describe, and for a climbed way past its family, the
