@@ -568,9 +568,10 @@ std::optional<std::size_t> index_of(const Twin& twin, const Value& constraints) 
     return static_cast<std::size_t>(found - twin.keys.begin());
 }
 
-TEST(RepairTreeTests, AHitPointOpensOneChildAndItsSiblingsStayReserved) {
+TEST(RepairTreeTests, AHitPointOpensOneChildAndItsSiblingsBelowTheTopPointsAreDropped) {
     // Every root point hits wall 1. Only the best, A (10), is expanded: its node's variants avoid wall 1 on top of A's
-    // rows. Every other point ranks more than 0.3 below and stays reserved; nothing is solved twice.
+    // rows. Every other point ranks more than 0.3 below its clean children (9): a favoured one is dropped, a reserved
+    // one stays reserved; nothing is solved twice.
     const Twin root(wall0_root());
     const std::size_t a = root.first_points(1)[0];
     const Twin children = children_of(root, a);
@@ -580,11 +581,12 @@ TEST(RepairTreeTests, AHitPointOpensOneChildAndItsSiblingsStayReserved) {
         return 9.;
     });
     std::set<std::string> seen;
-    std::int64_t at_root = 0, below = 0;
+    std::int64_t at_root = 0, below = 0, reserved = 0;
     for (const Value& c : t.requests) {
         EXPECT_TRUE(seen.insert(dumps(c, true, true)).second);
-        if (index_of(root, c)) {
+        if (const auto i = index_of(root, c)) {
             ++at_root;
+            if (root.reserved(*i)) ++reserved;
         } else {
             ++below;
             EXPECT_TRUE(index_of(children, c));
@@ -594,7 +596,10 @@ TEST(RepairTreeTests, AHitPointOpensOneChildAndItsSiblingsStayReserved) {
     EXPECT_EQ(9., objective_of(t.result));
     EXPECT_EQ(1, metric(t.result, "repairNodes"));
     EXPECT_EQ(at_root, metric(t.result, "hitPoints"));
-    EXPECT_EQ(at_root - 1, metric(t.result, "reservedHits"));
+    ASSERT_FALSE(root.reserved(a));
+    EXPECT_LT(0, reserved);
+    EXPECT_EQ(reserved, metric(t.result, "reservedHits"));
+    EXPECT_EQ(at_root - 1 - reserved, metric(t.result, "droppedHits"));
     EXPECT_EQ("repair_hit", as_text(key(first_of(key(t.result, "contactAttempts")), "reason")));
     EXPECT_TRUE(json_eq(text("contact_search_exhausted"), key(t.result, "termination")));
 }
@@ -700,33 +705,41 @@ TEST(RepairTreeTests, AClipPastTheEndingRectangleWaitsForTheNextMovement) {
     }
 }
 
-TEST(RepairTreeTests, ReleasedReservesResumeExactlyAndExpandTheNextBest) {
-    // As above, then a holder releases the reserves (everything chosen died): the resumed solve repeats no request,
-    // A's subtree is dead without its clean points, and the next best reserve (B, 6) is expanded.
+TEST(RepairTreeTests, ReleasedReservesResumeExactlyAndExpandOnlyTheReserves) {
+    // As above, with the stay-back point B (reserved) at 6: it waits as the only reserve. A holder releases it
+    // (everything chosen died): the resumed solve expands B, while the dropped points stay unexpanded. Behind wall 0,
+    // B's node offers only B's own rows, already solved, so the resume sends no request.
     const Twin root(wall0_root());
-    const std::vector<std::size_t> firsts = root.first_points(2);
-    const std::size_t a = firsts[0], b = firsts[1];
-    const Twin under_b = children_of(root, b);
+    const std::size_t a = root.first_points(1)[0];
+    std::optional<std::size_t> reserve;
+    for (const std::string& name : root.families())
+        if (const std::size_t first = root.points(name).front(); !reserve && root.reserved(first)) reserve = first;
+    ASSERT_TRUE(reserve);
+    const std::size_t b = *reserve;
     const auto value = [&](const Value& c) -> std::optional<double> {
         if (const auto i = index_of(root, c)) return *i == a ? 10. : *i == b ? 6. : 5.;
-        return index_of(under_b, c) ? 5.5 : 9.;
+        return 9.;
     };
     const std::unique_ptr<ConstraintVariants> source = wall0_root();
     const Tree first = tree(source.get(), value);
     const Value state = round_trip(key(first.result, "repairState"));
     ASSERT_TRUE(holds_reserves(*test::repair_state(state)));
     EXPECT_FALSE(is_truthy(key(state, "expansionDue")));
+    EXPECT_EQ(1, metric(first.result, "reservedHits"));
+    const std::int64_t dropped = metric(first.result, "droppedHits");
+    EXPECT_LT(0, dropped);
     const Value released = to_value(released_reserves(*test::repair_state(state)));
     const std::unique_ptr<ConstraintVariants> resumed = wall0_root(key(released, "constraintGeneration"));
     const Tree second = tree(resumed.get(), value, first_unavoided, 1000, released);
     EXPECT_TRUE(is_truthy(key(key(second.result, "repairResume"), "exact")));
-    ASSERT_FALSE(second.requests.empty());
-    for (const Value& r : second.requests) {
-        EXPECT_TRUE(index_of(under_b, r));
-        for (const Value& done : first.requests) EXPECT_FALSE(json_equal(done, r));
+    EXPECT_TRUE(second.requests.empty());
+    for (const Value& p : items(key(key(second.result, "repairState"), "hitPoints"))) {
+        const std::optional<std::size_t> i = index_of(root, key(p, "rows"));
+        EXPECT_EQ(i == a || i == b, !is_null(key(p, "serial")));
     }
-    EXPECT_EQ(5.5, objective_of(second.result));
     EXPECT_EQ(2, metric(second.result, "repairNodes"));
+    EXPECT_EQ(dropped, metric(second.result, "droppedHits"));
+    EXPECT_EQ(0, metric(second.result, "reservedHits"));
     EXPECT_FALSE(is_truthy(key(key(second.result, "repairState"), "expansionDue")));
 }
 
@@ -757,9 +770,10 @@ TEST(RepairTreeTests, AnExpandedPointsCleanChildCompetesWithTheCleanRoot) {
     }
 }
 
-TEST(RepairTreeTests, WithoutACleanPointTheNextReserveIsExpandedInTheSameSolve) {
+TEST(RepairTreeTests, WithoutACleanPointTheNextHitPointIsExpandedInTheSameSolve) {
     // A (10) is expanded first; its children are all unknown, so its subtree is dead and B (9, another family, more
-    // than 0.3 below A) is expanded next: its children (8.5) are the answer. The points at 5 stay reserved.
+    // than 0.3 below A) is expanded next: its children (8.5) are the answer. The points at 5 are then dropped, or stay
+    // reserved when reserved.
     const Twin root(wall0_root());
     const std::vector<std::size_t> firsts = root.first_points(2);
     const std::size_t a = firsts[0], b = firsts[1];
@@ -796,26 +810,28 @@ std::size_t neighbour(const Twin& twin, std::size_t of) {
     throw std::out_of_range("no neighbouring timing");
 }
 
-TEST(RepairTreeTests, AFamilysCloseTimingWaitsUntilItsBestsSubtreeIsDead) {
-    // A family's first timing A (10) and its neighbour A' (9.9) both hit. While A's subtree lives (clean children at
-    // 9.95, A' within 0.3 of them) A' is never expanded; once A's children are all unknown, A' is.
+TEST(RepairTreeTests, AFamilysCloseTimingIsExpandedWhileItsBestsSubtreeLives) {
+    // A family's first timing A (10) and its neighbour A' (9.9) both hit. A's children are clean at 9.7: A' ranks above
+    // them, so it is expanded too, its children (9) staying below. With A's children at 9.95, three of them or more
+    // are the top points and A' ranks below the third: it is dropped unexpanded.
     const Twin root(wall0_root());
     const std::size_t a = root.first_points(1)[0], close = neighbour(root, a);
     const Twin under_a = children_of(root, a), under_close = children_of(root, close);
-    for (const bool lives : {true, false}) {
+    for (const double child : {9.7, 9.95}) {
         const std::unique_ptr<ConstraintVariants> source = wall0_root();
         const Tree t = tree(source.get(), [&](const Value& r) -> std::optional<double> {
             if (const auto i = index_of(root, r)) return *i == a ? 10. : *i == close ? 9.9 : 5.;
-            if (index_of(under_a, r)) return lives ? std::optional<double>(9.95) : std::nullopt;
+            if (index_of(under_a, r)) return child;
             return 9.;
         });
+        const bool lower = child < 9.9;
         // A child whose corner A' already sits past has A''s own rows: that request is A' itself, not its expansion.
         const bool expanded = std::any_of(t.requests.begin(), t.requests.end(), [&](const Value& r) {
             return index_of(under_close, r).has_value() && !index_of(root, r).has_value();
         });
-        EXPECT_EQ(!lives, expanded);
-        EXPECT_EQ(lives ? 9.95 : 9., objective_of(t.result));
-        EXPECT_EQ(lives ? 1 : 2, metric(t.result, "repairNodes"));
+        EXPECT_EQ(lower, expanded);
+        EXPECT_EQ(child, objective_of(t.result));
+        EXPECT_EQ(lower ? 2 : 1, metric(t.result, "repairNodes"));
     }
 }
 
@@ -1499,31 +1515,54 @@ TEST(RepairResumeTests, AReservedPointIsChosenOnlyWithoutAFavouredOne) {
     EXPECT_TRUE(json_eq(json("1"), key(key(promoted, "avoidanceMetrics"), "reservedChosen")));
 }
 
-TEST(RepairResumeTests, NodeAlternativesKeepEachBranchChoiceAndItsCloseTimings) {
-    const auto variant = [](const std::string& name, const char* choice, const Value& value) {
+TEST(RepairResumeTests, NodeAlternativesAreTheTopPointsWithTheReservedHalfHeld) {
+    const auto variant = [](const std::string& name, const char* choice, double value, bool reserve = false) {
         AcceptedVariant v;
         v.branch = name;
-        v.best = test::route_best(object(with(fields(best(value)), "alternativeBranchKey", text(choice))));
+        v.best = test::route_best(object(with(fields(best(real(value))), "alternativeBranchKey", text(choice))));
+        if (reserve) v.best.reserved = true;
         return v;
     };
-    const std::vector<AcceptedVariant> accepted = {
-        variant(branch_key({}), "a", integer_value(10)), variant("a1", "a", real(9.9)),
-        variant("a2", "a", real(9.8)),                         variant("a3", "a", real(9.75)),
-        variant("b0", "b", real(9.95)),                        variant("b1", "b", real(9.0)),
-        variant("b2", "b", real(9.9)),                         variant("c0", "c", real(5.))};
+    const auto branches = [](const std::vector<AcceptedVariant>& variants) {
+        Array out;
+        for (const AcceptedVariant& v : variants) out.push_back(text(v.branch));
+        return array(std::move(out));
+    };
+    RepairState repair;
+    repair.incumbent = RepairBranch{};  // the winner's rows are the first variant's
+    repair.accepted_variants = {variant(branch_key({}), "a", 10.), variant("a1", "a", 9.9), variant("a2", "a", 9.8),
+                                variant("a3", "a", 9.75),          variant("b0", "b", 9.95), variant("b1", "b", 9.0),
+                                variant("b2", "b", 9.9),           variant("c0", "c", 5.)};
     const ObjectiveSense sense = route_from_value(route()).objective.sense;
-    const std::vector<AcceptedVariant> held = node_alternatives(accepted, RepairBranch{}, sense);
-    // Choice a: the incumbent's two close timings; b: its best plus its one timing within 0.3; c: its best.
-    Array branches;
-    for (const AcceptedVariant& v : held) branches.push_back(text(v.branch));
-    EXPECT_TRUE(json_eq(json(R"(["b0", "a1", "b2", "a2", "c0"])"), array(branches)));
-    // A reserved branch choice is held too, after every favoured one, however well it ranks.
-    std::vector<AcceptedVariant> with_reserve = accepted;
-    with_reserve.push_back(variant("r0", "r", real(11.)));
-    with_reserve.back().best.reserved = true;
-    branches.clear();
-    for (const AcceptedVariant& v : node_alternatives(with_reserve, RepairBranch{}, sense)) branches.push_back(text(v.branch));
-    EXPECT_TRUE(json_eq(json(R"(["b0", "a1", "b2", "a2", "c0", "r0"])"), array(branches)));
+    // The top three over every branch choice: the winner, then b0 and a1 go live; the rest are dropped.
+    NodeAlternatives others = node_alternatives(repair, sense);
+    EXPECT_TRUE(json_eq(json(R"(["b0", "a1"])"), branches(others.live)));
+    EXPECT_TRUE(others.held.empty());
+    // Reserved points rank after every favoured one, however well: their own top three are held.
+    for (const auto& [name, value] : std::vector<std::pair<const char*, double>>{
+             {"r0", 11.}, {"r1", 10.8}, {"r2", 10.}, {"r3", 10.75}})
+        repair.accepted_variants.push_back(variant(name, "r", value, true));
+    others = node_alternatives(repair, sense);
+    EXPECT_TRUE(json_eq(json(R"(["b0", "a1"])"), branches(others.live)));
+    EXPECT_TRUE(json_eq(json(R"(["r0", "r1", "r3"])"), branches(others.held)));
+    // A family keeps its three best solved timings, hit or clean: the clean point of its fourth is dropped.
+    RepairState climbed;
+    climbed.incumbent = RepairBranch{};
+    climbed.accepted_variants = {variant(branch_key({}), "a", 10.), variant("f3", "f", 9.85)};
+    BranchMeta meta;
+    meta.family = "F";
+    meta.switches = {3};
+    climbed.accepted_variants[1].state.meta = meta;
+    RepairFamily& family = climbed.families["F"];
+    for (const double value : {10., 9.95, 9.9, 9.85}) {
+        auto member = std::make_shared<RepairMember>();
+        member->switches = {static_cast<std::int64_t>(family.points.size())};
+        member->rank = candidate_rank(variant("", "f", value).best, sense);
+        family.points.push_back(std::move(member));
+    }
+    EXPECT_TRUE(node_alternatives(climbed, sense).live.empty());
+    family.points[0]->rank.reset();  // unsolved: f3 is the family's third best timing
+    EXPECT_TRUE(json_eq(json(R"(["f3"])"), branches(node_alternatives(climbed, sense).live)));
 }
 
 // The SwitchTickFamilyClimbs... scenario on option_source(6) cut at two solves; the resume takes
@@ -1561,14 +1600,15 @@ TEST(RepairResumeTests, WalkAcceptsAnUnalarmedBestWithoutIpopt) {
     EXPECT_EQ(10., objective_of(w.result));
 }
 
-// The incumbent's rows are role 0's rows.
-TEST(RepairResumeTests, WalkStopsWhenTheConfirmedPointBeatsTheNextRelaxedOne) {
+// Role 1 (9.6) competes with role 0's confirmation (9.8), so it is confirmed too; role 2 (9) does not and is never
+// walked. The incumbent's rows are role 0's rows.
+TEST(RepairResumeTests, WalkConfirmsTheRelaxedPointsCompetingWithTheBestConfirmedOne) {
     const Twin twin(walk_source());
     const std::vector<std::size_t> roles = twin.first_points(3);
     const std::unique_ptr<ConstraintVariants> source = walk_source();
-    const Walk w = walk(twin, source.get(), roles, {10, 9, 8}, {{0, 9.5}, {1, 9.4}});
-    EXPECT_EQ(std::vector<int>{0}, w.walks);
-    EXPECT_EQ(9.5, objective_of(w.result));
+    const Walk w = walk(twin, source.get(), roles, {10, 9.6, 9}, {{0, 9.8}, {1, 9.5}, {2, 8.9}});
+    EXPECT_EQ((std::vector<int>{0, 1}), w.walks);
+    EXPECT_EQ(9.8, objective_of(w.result));
     EXPECT_TRUE(json_eq(twin.rows(roles[0]), key(key(key(w.result, "repairState"), "incumbent"), "rows")));
 }
 
@@ -1602,8 +1642,9 @@ TEST(RepairResumeTests, WalkContinuesPastThreeUntilOneConfirms) {
     EXPECT_EQ(9.6, objective_of(w.result));
 }
 
-// The roles are the first three points of the first family with at least three.
-TEST(RepairResumeTests, WalkKeepsACloseSecondOfAFamilyAndDropsItsThird) {
+// The roles are the first three points of the first family with at least three, solved without a climb: the walk
+// confirms a family's third timing as any other point.
+TEST(RepairResumeTests, WalkConfirmsAFamilysThirdTiming) {
     const Twin twin(walk_source());
     std::vector<std::size_t> roles;
     for (const std::string& name : twin.families())
@@ -1613,8 +1654,8 @@ TEST(RepairResumeTests, WalkKeepsACloseSecondOfAFamilyAndDropsItsThird) {
     const std::unique_ptr<ConstraintVariants> source = walk_source();
     const Walk w = walk(twin, source.get(), roles, {10, 9.9, 9.8}, {{0, std::nullopt}, {1, std::nullopt}, {2, 9.}}, 100,
                         kNull, false);
-    EXPECT_EQ((std::vector<int>{0, 1}), w.walks);
-    EXPECT_TRUE(is_null(key(w.result, "best")));
+    EXPECT_EQ((std::vector<int>{0, 1, 2}), w.walks);
+    EXPECT_EQ(9., objective_of(w.result));
 }
 
 // One to one on roles.

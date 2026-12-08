@@ -62,7 +62,7 @@ The frontier's events carry the program's `node`:
 | `emitted` | A complete program leaves the frontier for scoring. |
 | `policy_rejected_at_take` | The program filter refused it when taken from the queue (`proof`). |
 | `limit_drop` | Taken at the input or interaction limit (`limit`). |
-| `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` the held branch programs `{candidate, node}`; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
+| `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` the other branch programs `{candidate, node}`, the siblings queued at once first, then the held ones; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
 | `expanded` | Its children are being generated. |
 | `released` | A held alternative went back into the queue. |
 | `side_settled` | A held side variant was queued or held behind slack forwards (`outcome`). |

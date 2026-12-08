@@ -149,6 +149,7 @@ void describe(R& e, V& v, NodeEntry*) {
     v.opt("program", e.program);
     v.opt("alternatives", e.alternatives);
     v.opt("sideOutcome", e.side_outcome);
+    v.opt("siblings", e.siblings);
 }
 
 template <class R, class V>

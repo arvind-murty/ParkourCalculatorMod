@@ -366,8 +366,8 @@ void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEv
             }
             continue;
         }
-        // A forward's held node alternatives sit beside it, not below it, so they are watched too. Entries restore in
-        // insertion order, so these come after the forward's own alternatives.
+        // A forward's node siblings and held alternatives sit beside it, not below it, so they are watched too. Entries
+        // restore in insertion order, so these come after the forward's own alternatives.
         std::vector<std::optional<std::string>> watch;
         for (const std::string& n : slack) watch.push_back(std::optional<std::string>{n});
         for (const std::string& n : slack)
@@ -547,8 +547,9 @@ std::optional<Program> Frontier::run() {
                         FateEvent event;
                         event.status = status;
                         event.alternatives.emplace();
-                        for (const Program& h : result.alternatives)
-                            event.alternatives->push_back({candidate_key(h), node_id(h)});
+                        for (const std::vector<Program>* others : {&result.siblings, &result.alternatives})
+                            for (const Program& h : *others)
+                                event.alternatives->push_back({candidate_key(h), node_id(h)});
                         // The node table's query keeps the solve's own verdict (an unknown is not an infeasible).
                         event.query.emplace();
                         const std::optional<std::string> solved = node_id(program);
@@ -570,14 +571,22 @@ std::optional<Program> Frontier::run() {
                         update();
                         continue;
                     }
-                    // Other branch choices at this node wait until this branch dies (restore_alternatives).
+                    // The node's siblings are queued now, as already restored: its held alternatives wait until this
+                    // branch and the siblings died (restore_alternatives).
                     const std::string node = node_id(program).value();
-                    if (!result.alternatives.empty() && !s.alternatives->contains(node)) {
+                    if ((!result.siblings.empty() || !result.alternatives.empty()) && !s.alternatives->contains(node)) {
                         HeldAlternative alternative;
-                        alternative.programs = result.alternatives;
-                        (*s.alternatives)[node] = std::move(alternative);
-                        for (const Program& h : result.alternatives)
+                        alternative.programs = result.siblings;
+                        alternative.programs.insert(alternative.programs.end(), result.alternatives.begin(),
+                                                    result.alternatives.end());
+                        alternative.next = static_cast<std::int64_t>(result.siblings.size());
+                        for (const Program& h : result.siblings) {
+                            alternative.restored.push_back(node_id(h).value());
+                            s.pending.push_back(h);
+                        }
+                        for (const Program& h : alternative.programs)
                             (*s.decision_parents)[node_id(h).value()] = parent_of(h);
+                        (*s.alternatives)[node] = std::move(alternative);
                     }
                     settle_sides(node_id(program), &result);
                     program.notes.needs_node_solve.reset();

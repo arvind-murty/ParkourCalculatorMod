@@ -194,13 +194,13 @@ struct ContactAttempt {
 };
 
 // The repair's avoidance counters by name, whether its generation stopped before exhausting, and how many held
-// family branches it left unsolved; its repair tree's hit points (expanded into repair nodes or left as reserves),
-// pruned repeated hits, and the reserved points it accepted and chose.
+// family branches it left unsolved; its repair tree's hit points (expanded into repair nodes, dropped or left as
+// reserves), pruned repeated hits, and the reserved points it accepted and chose.
 struct AvoidanceMetrics {
     bool generation_incomplete = false;
     std::int64_t held_unsolved = 0;
-    std::int64_t hit_points = 0, repeated_hits = 0, repair_nodes = 0, reserved_hits = 0, reserved_accepted = 0,
-                 reserved_chosen = 0;
+    std::int64_t hit_points = 0, repeated_hits = 0, repair_nodes = 0, reserved_hits = 0, dropped_hits = 0,
+                 reserved_accepted = 0, reserved_chosen = 0;
     OrderedMap<std::int64_t> counts;
 };
 

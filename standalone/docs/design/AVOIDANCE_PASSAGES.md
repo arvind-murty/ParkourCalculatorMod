@@ -22,10 +22,11 @@ See [measurements and validation](../../research/geometry-passages/README.md) an
   or after) or over or under it; the landing blocks around the hit decide which half is favoured, and the other
   half's points are reserved.
 - One builder serves every solve; later domains are conditioned on actual earlier rows.
-- No local avoidance, repair, switch-count or retention caps; global budgets keep unfinished work lazy.
-- Each side family's switch timings are climbed on optimized solves; the best point is kept with up to 2 close
-  fallbacks (same ticks, objective within 0.3 blocks). A decision check keeps the best point's rows and holds the
-  other choices until the branch below dies; reserves come back only after them.
+- No local avoidance, repair or switch-count caps; global budgets keep unfinished work lazy.
+- Each side family's switch timings are climbed on optimized solves and a family keeps its 3 best; the repair keeps
+  its top 3 points (same ticks, objective within 0.3 blocks of the best) and drops what cannot join them. A decision
+  check keeps the best point's rows and queues the other top points beside it; reserves come back only after those
+  branches died.
 
 ## Movement, geometry and the passage domain
 
@@ -303,21 +304,23 @@ with the node and climb like the root's. A further hit below opens a node below 
 so a hit on a stretch a parent already passed is repaired the same way.
 
 Once nothing is left to pull (queue empty, root exhausted, no node running, so every
-family is settled) a **decision point** chooses what to expand. The pool is every
-usable clean point and each family's candidate: a family's best live point when that
-is an unexpanded hit point (an expanded one stays live while its node runs or while a
-clean point or a live hit point descends from it), so a family's other timings wait
-until its best's subtree is dead. Top overall is the keep rule over the pool
-(favoured first, then `candidate_rank`; the first and up to `kFallbackLimit` 2 more
-with its ticks and an objective within `kFallbackGap` 0.3). The decision point
-expands one candidate in top overall, from the most recently expanded node first, best
-first; one node runs at a time, and the loop ends when top overall holds no
-candidate. A hit point's objective is that of a solve that ignored the face it hit,
-and its descendants only add rows, so a hit point outside top overall cannot produce a
-better clean point than those already kept. Without a clean point the pool holds only
-candidates, so expansion goes on until a subtree yields one or none is left.
+family is settled) a **decision point** chooses what to expand (user, 2026-12-07). The
+**top points** are the usable clean points of the families' kept timings, ordered
+favoured first, then `candidate_rank`: the best and up to 2 more (`kKept` 3 in all) with
+its ticks and an objective within `kFallbackGap` 0.3. Every unexpanded hit point of a
+kept timing is a candidate unless it ranks below the third top point or more than 0.3
+below the best; such a hit point, or one of a timing its family dropped, is dropped
+(`dropped`). A hit point's objective is that of a solve that ignored the face it hit,
+and its descendants only add rows, so a dropped hit point cannot produce a clean point
+among the top points. The decision point expands a candidate competing with the best
+point overall (clean or candidate: within 0.3 with its ticks, or better), from the most
+recently expanded node first, best first; one node runs at a time, and the loop ends
+when no candidate is left. Without a clean point every hit point is a candidate, so
+expansion goes on until a subtree yields one or none is left.
 
-Hit points never expanded are the solve's reserves (`hitPoints`). They come back only
+A hit point of the half the guide did not favour is never dropped: when it is not a
+candidate it waits as one of the solve's reserves (`hitPoints` neither expanded nor
+`dropped`). Reserves come back only
 after everything chosen died ([execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#repair-reserves)):
 `released_reserves` clears the state's clean points and sets `expansionDue`, so the
 resumed solve, which repeats no request, expands the best of them. Faces no solve
@@ -373,7 +376,10 @@ cannot do better), until neither neighbour improves; a family without a feasible
 point visits its next held point in arrival order, and an unknown outcome counts as
 infeasible; a hit point ranks by its objective. Variants never visited are counted as
 `heldUnsolved`. A family of a repair node is keyed with that node and climbs
-separately. Every family is climbed, the best accepted alternative (favoured first,
+separately. A family keeps its 3 best solved timings, hit or clean (`kKept`); a point
+of any other timing is dropped (a reserved hit point waits as a reserve), so the
+[repair tree](#the-repair-tree), the confirmation walk and the node's other top points
+see only kept timings. Every family is climbed, the best accepted alternative (favoured first,
 then `candidate_rank`) is kept, and
 up to `kFallbackLimit` (2) others with the same ticks and an objective within
 `kFallbackGap` (0.3 blocks) are saved as `fallbackVariants` for the DFS to restore
@@ -397,7 +403,7 @@ branches can still replace; decision checks make intermediate choices.
 
 Inside a group, movement and avoidance are decided together: a feasible decision
 check climbs every side family's switch timings at the node objective, keeps the
-best point as the branch's intermediate choice, and holds the other choices.
+best point as the branch's intermediate choice, and queues the other top points beside it.
 `ConstraintVariants` `branch_choice` defines what an accepted variant chooses:
 
 - a face item chooses its side family `{kind: face, faces, begin, end, sides}` (the same side keys the climb's `family` uses); a repair node's variant
@@ -418,22 +424,25 @@ landing was repaired toward it. `append_choice` copies the rows into every child
 later solve's scene validation still covers the earlier stretches: a re-solve can drift
 into a face no kept row covers, and that face gets a repair node on its stretch like any
 other hit (`obstacle_key`).
-The other choices are held, not queued (`search/repair` `node_alternatives`):
-accepted variants are grouped by `branchKey`, and each group keeps
-its best point plus up to `kFallbackLimit` (2) others with the same ticks and an
-objective within `kFallbackGap` (0.3) of it, all ordered favoured first, then by
-`candidate_rank`, without the winner. The solve's reserved hit points wait after
-them as one more held program ([repair reserves](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#repair-reserves)). Each becomes a solved program built like the winner (its own
+The other top points are queued beside the winner (`search/repair` `node_alternatives`,
+user 2026-12-07): the accepted points of the families' kept timings over the whole
+repair tree, whatever their branch choices, ordered favoured first, then by
+`candidate_rank`; the best and up to 2 more with its ticks and an objective within
+`kFallbackGap` (0.3), without the winner, are the node's `siblings`, and every other
+clean point is dropped. When the top points are favoured, the reserved half's own top
+points are held (`alternatives`), and the solve's reserved hit points wait after them
+as one more held program ([repair reserves](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#repair-reserves)). Each becomes a solved program built like the winner (its own
 rows) with its own `decisionNode` and the winner's `decisionParent`; one
 that equals an earlier program is dropped. The frontier keeps them per node in its
-continuation (`alternatives`, with `decisionParents`) and queues the next one only
+continuation (`alternatives`, with `decisionParents`): the siblings go into the queue
+at once, as restored, and it queues the next held one only
 when the branch died: no live program (queued, in flight, expanding, or waiting
 in the frame for a group-end solve) descends from the node or from an alternative
-already restored for it (`restore_alternatives`, `search/frontier`, checked before every
+already restored for it, its siblings included (`restore_alternatives`, `search/frontier`, checked before every
 take, before the frontier reports exhaustion, and by the DFS once the frame's
 source is exhausted). A node with a validated group-end arrival below it
 (`succeededNodes`) restores nothing; group-end fallbacks recover from later
-failures there. Held alternatives are stored in the node cache entry, so a resume
+failures there. Siblings and held alternatives are stored in the node cache entry, so a resume
 that re-evaluates the in-flight node does not lose them. A check interrupted mid-climb (cancelled, out of
 time or calls) has a best but has not decided the node: it is `suspended`, and the
 resume continues the same climb before the node's choice is used.
@@ -463,7 +472,7 @@ names the item it assigned, the option rows and the passage.
 Timings distinguish preparation, generation and conditional analysis; inclusive
 times overlap. `avoidanceMetrics` combines the root's, the finished nodes' and the
 running node's metrics, and counts the tree: `hitPoints`, `repairNodes` (expanded hit
-points), `reservedHits` (never expanded), `repeatedHits` (pruned repeats of a path's
+points), `droppedHits` (dropped unexpanded), `reservedHits` (neither expanded nor dropped), `repeatedHits` (pruned repeats of a path's
 hit), `heldUnsolved`, `reservedAccepted` and
 `reservedChosen` (accepted and chosen points of a reserved half).
 `tools.profiling` records conditional propagation/relaxation screen calls, copies/persistence,

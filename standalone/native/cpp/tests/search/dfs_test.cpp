@@ -841,12 +841,13 @@ GuidePlan anchor_policy_guides() {
     return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})")).guide_plan;
 }
 
-// A decision check's outcome as the JSON the frontier once read: {status, program, alternatives, sideOutcome?}.
+// A decision check's outcome as JSON: {status, program, alternatives, siblings, sideOutcome?}.
 Value evaluation_value(const NodeEvaluation& e) {
-    Array alternatives;
+    Array alternatives, siblings;
     for (const Program& a : e.alternatives) alternatives.push_back(to_value(a));
+    for (const Program& a : e.siblings) siblings.push_back(to_value(a));
     Object out{{"status", codec::encode(e.status)}, {"program", to_value(e.program)},
-               {"alternatives", array(alternatives)}};
+               {"alternatives", array(alternatives)}, {"siblings", array(siblings)}};
     if (e.side_outcome) out.emplace_back("sideOutcome", codec::encode(*e.side_outcome));
     return object(out);
 }
@@ -1512,7 +1513,7 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
 }
 
 // The probe's program goes to evaluate_node directly (H-N).
-TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
+TEST(AnchorDFSTests, DecisionCheckQueuesItsOtherTopPointAsASibling) {
     const auto choice = [](std::int64_t n, double rhs, const std::string& branch, double value) {
         const Value row = object({{"t1", integer_value(3)}, {"mode", text("X")},
                                   {"cmp", text("GE")}, {"rhs", real(rhs)}, {"name", text("avoidance")}});
@@ -1532,7 +1533,7 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
     };
     NodeCheck check;
     check.node_best = [&](std::int64_t n) {
-        const Value winner = choice(n, .25, "a", 1.), other = choice(n, .5, "b", .5);
+        const Value winner = choice(n, .25, "a", 1.), other = choice(n, .5, "b", .8);
         return object({{"walls", key(key(winner, "plan"), "walls")},
                        {"alternativeRows", key(winner, "alternativeRows")},
                        {"alternativeBranchKey", text("a")},
@@ -1543,17 +1544,20 @@ TEST(AnchorDFSTests, DecisionCheckHoldsOtherBranchChoicesAsAlternatives) {
     };
     const Scene s = scene();
     const Value result = check(object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10"))));
-    const Array& alternatives = items(key(result, "alternatives"));
-    ASSERT_EQ(1u, alternatives.size());
-    const Value& held = alternatives[0];
-    const Value rows = rows_of(held);
+    // The other point is within 0.3 of the winner: queued at once, nothing held.
+    EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
+    const Array& siblings = items(key(result, "siblings"));
+    ASSERT_EQ(1u, siblings.size());
+    const Value& sibling = siblings[0];
+    const Value rows = rows_of(sibling);
     EXPECT_TRUE(contains_value(rows, json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.5})")));
     EXPECT_FALSE(contains_value(rows, json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25})")));
-    EXPECT_EQ("node:10", as_text(key(held, "alternativeOf")));
-    const std::string node = as_text(key(held, "decisionNode"));
+    EXPECT_EQ("node:10", as_text(key(sibling, "alternativeOf")));
+    const std::string node = as_text(key(sibling, "decisionNode"));
     EXPECT_TRUE(node != "node:10" && node != as_text(key(key(result, "program"), "decisionNode")));
-    EXPECT_TRUE(json_eq(get_or_null(fields(key(result, "program")), "decisionParent"), get_or_null(fields(held), "decisionParent")));
-    EXPECT_EQ(nullptr, get(fields(held), "needsNodeSolve"));
+    EXPECT_TRUE(json_eq(get_or_null(fields(key(result, "program")), "decisionParent"),
+                        get_or_null(fields(sibling), "decisionParent")));
+    EXPECT_EQ(nullptr, get(fields(sibling), "needsNodeSolve"));
 }
 
 // The probe's program goes to evaluate_node directly (H-N).

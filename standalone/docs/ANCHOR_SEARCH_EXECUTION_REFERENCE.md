@@ -107,15 +107,16 @@ scalar validator rejects (`termination: "disk_rejected"`). IPOPT answers only re
 finish stays relaxed, and the switch-tick climb compares relaxed objectives.
 
 A point whose relaxed optimum leaves more than 10% of a jump tick's acceleration unused (`alarmTicks`) is alarmed.
-A confirmation walk at the loop's end (`RepairLoop::walk`, `search/repair.cpp`) takes each side family's best
-accepted point plus a second one with the same ticks within `kFallbackGap` (0.3 blocks) and visits them best first
-by `candidate_rank`: an alarmed point is answered once on its own branch (`RelaxedDispatch` in `confirmed` mode), by
+A confirmation walk at the loop's end (`RepairLoop::walk`, `search/repair.cpp`) takes the accepted points of each
+side family's kept switch timings (its 3 best, `kKept`) and visits them best first by `candidate_rank`: an alarmed
+point is answered once on its own branch (`RelaxedDispatch` in `confirmed` mode), by
 the [post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline) with `PostAlarm::pipeline` (the
 default) or by IPOPT with `PostAlarm::ipopt`, and the answer must pass the same audit; any other point is accepted
 as is. No answer (no pipeline answer, an IPOPT timeout or unknown) counts as infeasible. An answer that clips a face
 is a hit point, as a relaxed point's clip is (`RepairLoop::examine`): the loop runs its repair node and walks again,
-until a walk records no new hit point. The walk stops when its best confirmed point ranks at least as well as the
-next relaxed one, which bounds its own branch, or after 3 examined candidates once one is confirmed (`kWalkLimit`).
+until a walk records no new hit point. Once one is confirmed, the walk stops at a relaxed point that ranks more than
+`kFallbackGap` (0.3 blocks) below the best confirmed one (its relaxed point bounds its own confirmation, so it cannot
+join the top points), or after 3 examined candidates (`kWalkLimit`).
 With none confirmed it keeps walking, and if nothing confirms the check has no point: a decision check is
 `oracle_rejected`, or `exhausted` when another branch failed differently, and both drop the branch. Walk-rejected
 points are never held as alternatives, and confirmed ones are held with their confirmed point. A walk cut off by the budget leaves its candidate in flight, so a resume repeats only the walk (`work`:
@@ -149,16 +150,18 @@ counts `frameEnds`, `frameEndRejections` and `frameEndIpoptCalls` apart from the
 ### Repair reserves
 
 Every solve repairs the faces its branches hit in a [repair tree](design/AVOIDANCE_PASSAGES.md#the-repair-tree):
-inside the solve, hit points in top overall are expanded depth first, and when no clean point exists the solve keeps
-expanding until one does or none is left. Hit points never expanded are the solve's reserves (`repairState.hitPoints`
-with a null `serial`). They come back only once everything the solve offered died, through the holder its caller
-already has, with the state released by `released_reserves` (clean points cleared, `expansionDue` true; everything
-solved kept, so the resumed solve repeats no request and expands the best reserves):
+inside the solve, hit points that can still join the top points are expanded depth first and the others dropped
+(`dropped`), and when no clean point exists the solve keeps expanding until one does or none is left. A hit point of
+the half the guide did not favour is never dropped: unexpanded, it is one of the solve's reserves
+(`repairState.hitPoints` with a null `serial`, not `dropped`). They come back only once everything the solve offered
+died, through the holder its caller already has, with the state released by `released_reserves` (clean points
+cleared, `expansionDue` true; everything solved kept, dropped points included, so the resumed solve repeats no
+request and expands the best reserves):
 
-- A decision check (`evaluate_node`, `search/dfs`) appends one more held program after its node alternatives: the
+- A decision check (`evaluate_node`, `search/dfs`) appends one more held program after its held alternatives: the
   input program with the released state, `decisionNode` = `digest([node, "repairReserve"])` and `alternativeOf` the
-  node. The frontier restores it after the chosen branch and every alternative died; its node solve resumes the repair
-  exactly (same solve identity and repair context).
+  node. The frontier restores it after the chosen branch, its siblings and every held alternative died; its node solve
+  resumes the repair exactly (same solve identity and repair context).
 - An anchor leg (`DfsSearch::restore_fallback`, `search/dfs_search`): once a failed record's fallbacks are used up,
   its reserves become a record of their own (id `digest([record, "repairReserve"])`, the record's program with the
   released state, no witness; transition `restore_reserve` with its `source`), which the refine path solves; the

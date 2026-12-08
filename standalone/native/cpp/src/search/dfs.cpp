@@ -118,7 +118,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         if (saved->status == NodeStatus::feasible) {  // the saved program carries physical rows and a free-yaw seed
             NodeEvaluation out{NodeStatus::feasible, saved->program.value(),
                                saved->alternatives.value_or(std::vector<Program>{}), std::nullopt, false,
-                               std::nullopt};
+                               std::nullopt, saved->siblings.value_or(std::vector<Program>{})};
             if (forward) out.side_outcome = saved->side_outcome.value();
             return out;
         }
@@ -191,7 +191,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         query.status = NodeStatus::suspended;
     const NodeStatus status = query.status;
     hooks.observe(query.model, status, monotonic() - t, result.work);
-    std::vector<Program> alternatives;
+    std::vector<Program> alternatives, siblings;
     bool input_program = true;
     NodeHooks::Repair record_repair;
     std::optional<SideOutcome> side_outcome;
@@ -222,24 +222,30 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             return kept;
         };
         const Program updated = branch_program(*best);
-        // Other branch choices and close switch timings wait, best first, until this branch dies.
+        // The repair's other top points are queued beside this branch (user, 2026-12-07); the reserved half's wait,
+        // best first, until this branch and those died.
         record_repair = result.repair_state;
         std::vector<std::string> known{candidate_key(updated)};
         const Route& solved = best->route.value();
         const ObjectiveSense sense = solved.guide_objective.value_or(solved.objective).sense;
-        for (const AcceptedVariant& variant :
-             node_alternatives(repair.accepted_variants, repair.incumbent, sense)) {
-            Program held = branch_program(variant.best);
-            std::string key = candidate_key(held);
-            if (std::find(known.begin(), known.end(), key) != known.end()) continue;
-            known.push_back(std::move(key));
-            held.notes.decision_node = std::optional<std::string>{digest(array(
-                {text(identity), text("alternative"), integer_value(static_cast<std::int64_t>(alternatives.size()))}))};
-            held.notes.alternative_of = identity;
-            alternatives.push_back(std::move(held));
-        }
-        // The repair's reserved hit points wait last, until this branch and every alternative died: this node's
-        // solve resumes with the clean points cleared and expands them.
+        const NodeAlternatives others = node_alternatives(repair, sense);
+        const auto add = [&](const std::vector<AcceptedVariant>& variants, std::vector<Program>& into) {
+            for (const AcceptedVariant& variant : variants) {
+                Program other = branch_program(variant.best);
+                std::string key = candidate_key(other);
+                if (std::find(known.begin(), known.end(), key) != known.end()) continue;
+                known.push_back(std::move(key));
+                const auto index = static_cast<std::int64_t>(siblings.size() + alternatives.size());
+                other.notes.decision_node = std::optional<std::string>{
+                    digest(array({text(identity), text("alternative"), integer_value(index)}))};
+                other.notes.alternative_of = identity;
+                into.push_back(std::move(other));
+            }
+        };
+        add(others.live, siblings);
+        add(others.held, alternatives);
+        // The repair's reserved hit points wait last, until this branch, every sibling and every alternative died:
+        // this node's solve resumes with the clean points cleared and expands them.
         if (record_repair && holds_reserves(*record_repair)) {
             Program reserve = source;
             reserve.repair_state = std::make_shared<const RepairState>(released_reserves(*record_repair));
@@ -263,6 +269,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     NodeEntry record{status, parent, nullptr, query, depth, program.notes.last_solved_depth.value_or(0), program,
                      std::nullopt, side_outcome};
     if (!alternatives.empty()) record.alternatives = alternatives;
+    if (!siblings.empty()) record.siblings = siblings;
     // The committed program drops its repair; the solve report reads the node's alternatives from it.
     if (status == NodeStatus::feasible && record_repair)
         record.repair_state = record_repair;
@@ -272,7 +279,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         solved = NodeSolveObjective{*solved_objective, status == NodeStatus::feasible
                                                            ? std::optional<double>{best->candidate.objective}
                                                            : std::nullopt};
-    return NodeEvaluation{status, std::move(program), std::move(alternatives), side_outcome, input_program, solved};
+    return NodeEvaluation{status, std::move(program), std::move(alternatives), side_outcome, input_program, solved,
+                          std::move(siblings)};
 }
 
 }  // namespace pkc

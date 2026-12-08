@@ -210,7 +210,8 @@ struct HitPoint {
     std::vector<double> warm_yaw;
     CandidateRank rank;
     bool reserved = false;
-    std::optional<std::int64_t> serial;  // the order of its expansion; null while unexpanded (a reserve)
+    std::optional<std::int64_t> serial;  // the order of its expansion; null while unexpanded
+    bool dropped = false;  // a decision point dropped it unexpanded; unexpanded and not dropped, it is a reserve
     std::optional<Route> route;
     std::optional<Plan> plan;
     std::optional<VerticalCheck> vertical;
@@ -278,14 +279,17 @@ struct RepairState {
 
 Value to_value(const RepairState& state);
 
-// Whether a finished repair state reserved hit points: branches that hit a face and were never expanded.
+// Whether a finished repair state reserved hit points: branches that hit a face and were neither expanded nor dropped.
 bool holds_reserves(const RepairState& state);
 // The repair state with its reserves released, for a holder once everything they wait on died: its clean points
 // are cleared, so resuming it expands the best reserves.
 RepairState released_reserves(RepairState state);
 
-// A decision check's held alternatives, reserves last, best first.
-std::vector<AcceptedVariant> node_alternatives(const std::vector<AcceptedVariant>& accepted,
-                                               const std::optional<RepairBranch>& incumbent, ObjectiveSense sense);
+// A decision check's other clean points, best first, without the winner: the repair's top points (`live`, queued beside
+// the winner) and, when they are favoured, the reserved half's top points (`held` until those branches died).
+struct NodeAlternatives {
+    std::vector<AcceptedVariant> live, held;
+};
+NodeAlternatives node_alternatives(const RepairState& repair, ObjectiveSense sense);
 
 }  // namespace pkc

@@ -316,6 +316,7 @@ void describe(R& m, V& v, AvoidanceMetrics*) {
     v.req("repeatedHits", m.repeated_hits);
     v.req("repairNodes", m.repair_nodes);
     v.req("reservedHits", m.reserved_hits);
+    v.req("droppedHits", m.dropped_hits);
     v.req("reservedAccepted", m.reserved_accepted);
     v.req("reservedChosen", m.reserved_chosen);
     v.extra(m.counts);
@@ -403,6 +404,7 @@ void describe(R& p, V& v, HitPoint*) {
     v.req("rank", p.rank);
     v.req("reserved", p.reserved);
     v.req("serial", p.serial);
+    v.req("dropped", p.dropped);
     v.opt("route", p.route);
     v.opt("plan", p.plan);
     v.opt("vertical", p.vertical);

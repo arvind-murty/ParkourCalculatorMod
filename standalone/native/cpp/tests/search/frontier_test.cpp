@@ -359,6 +359,48 @@ TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejec
     EXPECT_TRUE(restored);
 }
 
+TEST(FrontierTests, ANodesSiblingsAreQueuedAtOnceAndItsHeldAlternativesWaitForThem) {
+    // The first node solve keeps its winner, queues a sibling and holds an alternative. The sibling is restored the
+    // moment the node is solved; the held alternative comes back only once the winner's and the sibling's branches
+    // died.
+    std::vector<Value> calls;
+    std::optional<std::vector<std::string>> restored_at_second;
+    AnchorFrontier* running = nullptr;
+    const auto other = [](const Program& p, const char* name, double rhs) {
+        Program out = p;
+        out.notes.needs_node_solve.reset();
+        // An alternative differs from the winner in its retained rows.
+        out.profile.position_constraints.push_back(
+            ConstraintRow{Comparison::greater_equal, ConstraintMode::x, name, rhs, 1});
+        if (out.profile.constraint_owners) out.profile.constraint_owners->push_back(0);
+        out.notes.decision_node = std::optional<std::string>{std::string(name) + ":0"};
+        out.notes.alternative_of = **p.notes.decision_node;
+        return out;
+    };
+    AnchorFrontier source(
+        [&](Program& p, OrderedMap<NodeEntry>&) {
+            calls.push_back(parent_of(p));
+            if (calls.size() == 2) restored_at_second = running->state().alternatives->items.front().second.restored;
+            if (calls.size() > 1) return evaluation(NodeStatus::oracle_rejected, p);
+            NodeEvaluation out = evaluation(NodeStatus::feasible, p, {other(p, "held", -1e6)});
+            out.siblings = {other(p, "sibling", -2e6)};
+            return out;
+        },
+        std::nullopt, 30);
+    running = &source;
+    source.list();
+    ASSERT_TRUE(restored_at_second);
+    EXPECT_EQ((std::vector<std::string>{"sibling:0"}), *restored_at_second);
+    const HeldAlternative& node = source.state().alternatives->items.front().second;
+    EXPECT_EQ((std::vector<std::string>{"sibling:0", "held:0"}), node.restored);
+    const auto first = [&](const char* parent) {
+        return std::find_if(calls.begin(), calls.end(), [&](const Value& c) { return test::is(c, parent); });
+    };
+    ASSERT_NE(calls.end(), first("sibling:0"));
+    ASSERT_NE(calls.end(), first("held:0"));
+    EXPECT_LT(first("sibling:0"), first("held:0"));
+}
+
 TEST(FrontierTests, MultipleSameBlockJumpsGeneratedAndNoSolveForRunTicks) {
     std::vector<Program> calls;
     AnchorFrontier source(
