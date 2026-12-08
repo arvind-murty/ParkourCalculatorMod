@@ -345,6 +345,7 @@ void describe(R& m, V& v, BranchMeta*) {
     v.req("path", m.path);
     v.req("origin", m.origin);
     v.req("turned", m.turned);
+    v.req("hitRows", m.hit_rows);
 }
 
 template <class R, class V>
@@ -373,6 +374,7 @@ void describe(R& m, V& v, RepairMember*) {
     v.req("status", m.status);
     v.req("rank", m.rank);
     v.req("objective", m.objective);
+    v.req("slack", m.slack);
     v.req("held", m.held);
     v.req("pending", m.pending);
     v.req("keys", m.keys);

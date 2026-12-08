@@ -468,7 +468,12 @@ std::optional<Variant> ConstraintVariants::next_variant() {
                                                                : c.sides ? codec::encode(*c.sides)
                                                                : c.key   ? text(*c.key)
                                                                          : Value{nullptr}}));
-                if (c.switches) variant.switches.insert(variant.switches.end(), c.switches->begin(), c.switches->end());
+                if (c.switches) {
+                    variant.switches.insert(variant.switches.end(), c.switches->begin(), c.switches->end());
+                    // A climbed way past has one switch and its hit rows; a passage's switches have none.
+                    for (std::size_t k = 0; k < c.switches->size(); ++k)
+                        variant.hit_rows.push_back(c.hit_rows.value_or(std::vector<ConstraintRow>{}));
+                }
             }
             variant.score = s.emitted;
             variant.family = digest(array(std::move(family)));
@@ -524,6 +529,7 @@ std::optional<Variant> ConstraintVariants::next_variant() {
             choice.switches = option.switches;
             choice.forward = option.forward;
             choice.turned = option.turned;
+            choice.hit_rows = option.hit_rows;
         } else if (option.passage) {
             choice.sides.emplace();
             for (const EncounterSide& side : option.passage->faces) choice.sides->push_back(side.key);

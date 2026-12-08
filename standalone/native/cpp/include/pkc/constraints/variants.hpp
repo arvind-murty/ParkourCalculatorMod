@@ -99,6 +99,7 @@ struct Variant {
     std::string branch_key;
     bool reserve = false;
     SideKey turned;
+    std::vector<std::vector<ConstraintRow>> hit_rows;  // per switch tick: a climbed way past's hit-face rows there
 };
 
 // The constructor's inputs.

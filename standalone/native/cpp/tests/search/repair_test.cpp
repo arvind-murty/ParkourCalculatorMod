@@ -1261,6 +1261,55 @@ TEST(RepairResumeTests, SwitchTickFamilyClimbsFromItsFirstPointToThePeak) {
                       key(key(c.result, "avoidanceMetrics"), "heldUnsolved")));
 }
 
+// The wall's X- face hit at tick 3: its corner families start there and climb both ways. F's first point t0 peaks. When
+// its solve keeps the player 1 inside its hit face's row at t0, that switch does not bind and the climb solves only
+// t0 + 1; when the row binds (the stub's positions), it also steps back to t0 - 1. Requests are restricted to F.
+TEST(RepairResumeTests, AClimbNeverStepsBackFromAPointWhoseHitFaceRowIsSlack) {
+    const auto source = [] { return walls(1, Obstacles{{0, "w0 X-", 3, {-.3, 1., 0.}}}, kNull, kClimbTicks); };
+    const Twin twin(source());
+    const std::vector<std::size_t> family = twin.points(single_switch_family(twin));
+    const std::size_t first = family.front();
+    const std::int64_t t0 = switch_tick(twin, first);
+    ASSERT_FALSE(is_truthy(key(twin.variants.at(first), "forward")));
+    const ConstraintRow row =
+        codec::from_value<ConstraintRow>(items(items(key(twin.variants.at(first), "hitRows")).at(0)).at(0), "row");
+    const double inside = row.rhs + (row.cmp == Comparison::less_equal ? -1. : 1.);
+    Array positions;
+    for (int t = 0; t <= kClimbTicks; ++t)
+        positions.push_back(row.mode == ConstraintMode::x ? array({real(inside), real(0.)}) : array({real(0.), real(inside)}));
+    const auto peak = peak_at_first(twin, family);
+    for (const bool slack : {true, false}) {
+        SCOPED_TRACE(slack);
+        std::vector<std::size_t> requests;
+        Sourced o;
+        o.work = std::make_shared<SearchWork>(kClimbSolves);
+        o.seconds = 30;
+        o.climb_families = true;
+        const std::unique_ptr<ConstraintVariants> variants = source();
+        const Value result = invoke_source(o, variants.get(), [&](const Value& request, bool) {
+            const std::size_t i = twin.of(request);
+            requests.push_back(i);
+            const std::optional<double> v = peak(i);
+            if (!v) return json(kUnknown);
+            if (!slack || i != first) return outcome(real(*v));
+            Object answer = fields(outcome(real(*v)));
+            Object found = fields(at(answer, "best"));
+            put(found, "candidate", object(with(fields(at(found, "candidate")), "positions", array(Array(positions)))));
+            put(answer, "best", object(std::move(found)));
+            return object(std::move(answer));
+        });
+        std::vector<std::size_t> expected{point_at(twin, family, t0 + 1)}, solved = only(requests, family);
+        if (!slack) expected.push_back(point_at(twin, family, t0 - 1));
+        ASSERT_FALSE(solved.empty());
+        EXPECT_EQ(first, solved.front());
+        solved.erase(solved.begin());  // the neighbours, in the queue's order
+        std::sort(expected.begin(), expected.end());
+        std::sort(solved.begin(), solved.end());
+        EXPECT_EQ(expected, solved);
+        EXPECT_EQ(0., objective_of(result));
+    }
+}
+
 // A node or arrival solve's route keeps a maximizing placeholder in `objective` and optimizes `guideObjective`
 // (search/dfs.cpp evaluate_node, search/dfs_search.cpp): a minimized guide objective climbs to the valley.
 TEST(RepairResumeTests, AMinimizedGuideObjectiveClimbsToTheValleyDespiteAMaximizingPlaceholder) {

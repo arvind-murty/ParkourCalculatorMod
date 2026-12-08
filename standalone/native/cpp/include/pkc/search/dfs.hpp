@@ -65,9 +65,6 @@ struct NodeOptions {
     double candidate_seconds = 1;
 };
 
-// A forward side's keep-outside row within this of binding is tight.
-inline constexpr double kSideSlack = 1e-3;
-
 // The decision check of `program`. A prepared route with wall hits or ladder events throws Unsupported before
 // the check begins (only a saved repair state may have been assigned).
 NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHooks& hooks, const NodeOptions& options);

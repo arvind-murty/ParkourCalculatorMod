@@ -228,6 +228,11 @@ std::vector<BlockageUsage> blockage_usage(const std::vector<Passage>& passages) 
 
 }  // namespace
 
+double row_slack(const ConstraintRow& row, const std::vector<std::array<double, 2>>& positions) {
+    const double value = positions.at(static_cast<std::size_t>(*row.t1)).at(row.mode == ConstraintMode::x ? 0 : 1);
+    return row.cmp == Comparison::less_equal ? row.rhs - value : value - row.rhs;
+}
+
 // The candidate's geometry check on the scene.
 SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geometry, const Plan& plan,
                           const Candidate& candidate, const VerticalCheck& vertical, const SolveHooks& hooks,
@@ -285,7 +290,7 @@ using Yaw = std::optional<std::vector<double>>;
 
 // A root branch's meta: the variant's family (as `family`), switch ticks, decisions with their key and corner sides.
 BranchMeta variant_meta(const Variant& v, const std::string& family) {
-    return {family, v.switches, v.forward, v.branch_choices, v.branch_key, v.reserve, {}, "", v.turned};
+    return {family, v.switches, v.forward, v.branch_choices, v.branch_key, v.reserve, {}, "", v.turned, v.hit_rows};
 }
 
 // The branch with its warm-start yaw, and why it ended without a verdict when `cause` is set.
@@ -408,12 +413,26 @@ struct PointAudit {
     bool reported_acceptance = false;  // the work counted it as accepted
 };
 
-// The family point a popped branch belongs to, and the best rank its solve reached.
+// The family point a popped branch belongs to, and the best rank its solve reached with the switches it left slack.
 struct Settling {
     std::optional<BranchMeta> meta;
     std::optional<CandidateRank> rank;
     std::optional<double> objective;
+    std::vector<std::int64_t> slack;
 };
+
+// The switches (by index) whose hit-face rows `positions` keep further than kSideSlack from binding.
+std::vector<std::int64_t> slack_switches(const BranchMeta& meta, const std::vector<std::array<double, 2>>& positions) {
+    std::vector<std::int64_t> out;
+    for (std::size_t i = 0; i < meta.hit_rows.size(); ++i) {
+        const std::vector<ConstraintRow>& rows = meta.hit_rows[i];
+        if (!rows.empty() && std::all_of(rows.begin(), rows.end(), [&](const ConstraintRow& row) {
+                return row_slack(row, positions) > kSideSlack;
+            }))
+            out.push_back(static_cast<std::int64_t>(i));
+    }
+    return out;
+}
 
 class RepairLoop {
 public:
@@ -595,7 +614,9 @@ void RepairLoop::visit(Member& member) {
 }
 
 void RepairLoop::advance(const std::string& name) {
-    // The objective is unimodal in each switch tick: climb from the best point to its held +-1 neighbours.
+    // The objective is unimodal in each switch tick: climb from the best point to its held +-1 neighbours. It never
+    // steps a switch back from a point whose hit-face rows its solve left slack there: the switch does not bind, so an
+    // earlier one cannot do better (user, 2026-12-07).
     Family& f = *family(name);
     while (true) {
         f.done = false;
@@ -622,7 +643,9 @@ void RepairLoop::advance(const std::string& name) {
         const std::vector<std::int64_t>& switches = best->switches;
         for (std::size_t i = 0; i < switches.size(); ++i)
             for (std::int64_t step : {-1, 1}) {
-                if (f.forward && step < 0) continue;
+                if (step < 0 && (f.forward || std::find(best->slack.begin(), best->slack.end(),
+                                                         static_cast<std::int64_t>(i)) != best->slack.end()))
+                    continue;
                 std::vector<std::int64_t> moved = switches;
                 moved[i] += step;
                 neighbours.push_back(std::move(moved));
@@ -686,6 +709,7 @@ void RepairLoop::settle(const Settling& done) {
     if (done.rank && (!member->rank || rank_less(*done.rank, *member->rank))) {
         member->rank = done.rank;
         member->objective = done.objective;
+        member->slack = done.slack;
     }
     if (!member->pending) {
         member->status = MemberStatus::settled;
@@ -1081,6 +1105,7 @@ bool RepairLoop::record_hit(const RouteBest& best, const PointAudit& checked, co
     if (settling_) {  // the climb ranks a hit timing by its objective, as a clean one
         settling_->rank = record.rank;
         settling_->objective = best.candidate.objective;
+        settling_->slack = slack_switches(*settling_->meta, best.candidate.positions);
     }
     hit_points_.push_back(std::move(record));
     return true;
@@ -1420,7 +1445,8 @@ SolveResult RepairLoop::run() {
                                   v.reserve || reserve_of(record.meta),
                                   record.path,
                                   source_key,
-                                  joined(record.meta ? record.meta->turned : SideKey{}, v.turned)};
+                                  joined(record.meta ? record.meta->turned : SideKey{}, v.turned),
+                                  v.hit_rows};
             const double score = record.score + static_cast<double>(v.score) * 1e-9;
             const std::vector<Passage> selected = joined(record.selected, v.selected_passages);
             arrive(RepairBranch{score, v.rows, Yaw{record.warm_yaw}, meta, {}, {}}, selected,
@@ -1684,6 +1710,7 @@ SolveResult RepairLoop::run() {
             if (settling_) {
                 settling_->rank = candidate_rank(enriched, sense());
                 settling_->objective = enriched.candidate.objective;
+                settling_->slack = slack_switches(*settling_->meta, enriched.candidate.positions);
             }
             if (!o_.rank_equal_cost) {  // the first accepted point decides
                 concluded_ = true;

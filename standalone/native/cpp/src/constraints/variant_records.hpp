@@ -61,6 +61,7 @@ void describe(R& x, V& v, Variant*) {
     v.req("branchKey", x.branch_key);
     v.req("reserve", x.reserve);
     v.req("turned", x.turned);
+    v.req("hitRows", x.hit_rows);
 }
 
 }  // namespace pkc::codec

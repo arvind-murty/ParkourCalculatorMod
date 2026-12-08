@@ -196,15 +196,9 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     NodeHooks::Repair record_repair;
     std::optional<SideOutcome> side_outcome;
     if (status == NodeStatus::feasible) {
-        if (forward) {  // the side outcome: within kSideSlack of binding is tight
-            const ConstraintRow& row = side_variant->row;
-            const auto& positions = best->candidate.positions;
-            const double value =
-                positions.at(static_cast<std::size_t>(*row.t1)).at(row.mode == ConstraintMode::x ? 0 : 1);
-            const double rhs = row.rhs;
-            const double slack = row.cmp == Comparison::less_equal ? rhs - value : value - rhs;
-            side_outcome = slack <= kSideSlack ? SideOutcome::tight : SideOutcome::slack;
-        }
+        if (forward)  // the side outcome: within kSideSlack of binding is tight
+            side_outcome = row_slack(side_variant->row, best->candidate.positions) <= kSideSlack ? SideOutcome::tight
+                                                                                                : SideOutcome::slack;
         const Program source = program;
         auto branch_program = [&](const RouteBest& chosen) {
             // Retain selected physical walls; never endpoint/velocity/yaw equalities. The node keeps every row its

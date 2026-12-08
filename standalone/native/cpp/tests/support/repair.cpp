@@ -138,8 +138,10 @@ Value route() {
 }
 
 Value best(const Value& value) {
+    // Positions cover every state of the variant sources, where a climb reads its hit rows; at 0 every hit row binds.
     return object({{"plan", json(R"({"ticks": 2})")},
-                   {"candidate", object({{"yaw", array({value, value})}, {"positions", json("[[0, 0], [0, 0], [0, 0]]")},
+                   {"candidate", object({{"yaw", array({value, value})},
+                                         {"positions", json("[[0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0], [0, 0]]")},
                                          {"velocity", json("[[0, 0], [0, 0], [0, 0]]")}, {"friction", json("[0, 0]")},
                                          {"objective", value}})}});
 }

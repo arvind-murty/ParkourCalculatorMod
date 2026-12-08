@@ -796,12 +796,13 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
     };
     std::vector<Built> built;
     auto add = [&](const std::vector<ConstraintRow>& rows, Spans spans, double cost, int sides, std::int64_t switch_at,
-                   const std::optional<WayPastFamily>& family = std::nullopt, bool start = true, bool forward = false) {
+                   const std::optional<WayPastFamily>& family = std::nullopt, bool start = true, bool forward = false,
+                   std::vector<ConstraintRow> hit_rows = {}) {
         std::vector<ConstraintRow> canonical = canonical_rows(rows);
         if (canonical.empty()) spans.clear();  // no rows, no passage
         std::string key = owner.effective_key(canonical);
         built.push_back({start, cost, sides, switch_at, std::move(key),
-                         {std::move(canonical), std::move(spans), family, switch_at / 3, forward}});
+                         {std::move(canonical), std::move(spans), family, switch_at / 3, forward, std::move(hit_rows)}});
         owner.metric("optionsBuilt");
     };
     auto proved = [&](const std::vector<ConstraintRow>& rows, std::size_t i) {
@@ -943,7 +944,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         const double u = (*item.hit_position)[x_face ? 2 : 0];
         struct Corner {
             std::int64_t direction, ordinal, at, side;
-            std::vector<ConstraintRow> rows;
+            std::vector<ConstraintRow> rows, hit_rows;  // its rows, and the hit face's alone
         };
         std::vector<Corner> corners;
         std::vector<Interaction> queries;
@@ -962,9 +963,10 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
                 std::stable_sort(openings[k].begin(), openings[k].end());
                 for (std::size_t o = 0; o < openings[k].size(); ++o) {
                     const std::int64_t s = openings[k][o].second;
-                    std::vector<ConstraintRow> corner = joined(corner_rows(*h_side, a / 3, axis), corner_rows(s, a / 3, axis));
+                    std::vector<ConstraintRow> hit_rows = corner_rows(*h_side, a / 3, axis);
+                    std::vector<ConstraintRow> corner = joined(hit_rows, corner_rows(s, a / 3, axis));
                     queries.push_back({corner, {}, {}});
-                    corners.push_back({k ? 1 : -1, static_cast<std::int64_t>(o), a, s, std::move(corner)});
+                    corners.push_back({k ? 1 : -1, static_cast<std::int64_t>(o), a, s, std::move(corner), std::move(hit_rows)});
                 }
             }
         }
@@ -994,7 +996,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             for (const Corner* c : ticks) {
                 if (ahead && c->at < first->at) continue;
                 add(c->rows, {{c->at, c->at, *h_side}, {c->at, c->at, c->side}}, violation(owner, c->rows, envelopes),
-                    2, c->at, family, c == first, ahead);
+                    2, c->at, family, c == first, ahead, c->hit_rows);
             }
         }
         // Over or under the hit part: the in-front row from the first tick after the hit (from the start, for a window
@@ -1021,7 +1023,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
                 const WayPastFamily family{kind > 0 ? WayPastKind::over : WayPastKind::under,
                                            side_at(item, *h_side).key, std::nullopt, std::nullopt};
                 add(corner, {{a, a, *h_side}, {a, a, kind > 0 ? part.over : part.under}},
-                    violation(owner, corner, envelopes), 1, a, family, k == first, true);
+                    violation(owner, corner, envelopes), 1, a, family, k == first, true, corner);
             }
         }
     }
@@ -1066,6 +1068,7 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
             option.family = next.family;
             option.switches = std::vector<std::int64_t>{next.switch_tick};
             option.forward = next.forward;
+            option.hit_rows = next.hit_rows;
             // A corner's spans: its face's own side, then the side it turns onto.
             if (next.family->kind == WayPastKind::corner) option.turned = side_at(item, next.spans.back()[2]).key;
             owner.metric("waysPast");

@@ -121,6 +121,7 @@ struct BranchMeta {
     std::vector<HitPathEntry> path;
     std::string origin;
     SideKey turned;  // the bounds of the sides the path's corners turn onto
+    std::vector<std::vector<ConstraintRow>> hit_rows;  // per switch tick: a climbed way past's hit-face rows there
 };
 
 // A contact branch: the rows a solve adds to the route, with its queue score, the yaw it
@@ -163,12 +164,19 @@ AcceptedVariant accepted_variant_from_value(const Value& value);
 
 enum class MemberStatus { held, visited, settled };
 
+// A keep-outside row within this of binding is tight: a forward side's outcome, a climbed way past's hit-face row.
+inline constexpr double kSideSlack = 1e-3;
+
+// How far inside its bound `positions` (per state, [x, z]) keep a horizontal row; negative when they break it.
+double row_slack(const ConstraintRow& row, const std::vector<std::array<double, 2>>& positions);
+
 // One switch point of a family: its branches held until the climb reaches it, and its best rank once settled.
 struct RepairMember {
     std::vector<std::int64_t> switches;
     MemberStatus status = MemberStatus::held;
     std::optional<CandidateRank> rank;
     std::optional<double> objective;
+    std::vector<std::int64_t> slack;  // the switches (by index) whose hit-face rows its best solve left slack
     std::vector<RepairBranch> held;
     std::int64_t pending = 0;
     std::vector<std::string> keys;

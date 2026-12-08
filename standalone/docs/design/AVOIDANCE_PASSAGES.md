@@ -117,8 +117,8 @@ node. Options are built once per encounter. Each family's start comes first, the
 existing priority (the hitting solve's squared violation of the rows), fewer sides, a
 later corner; one with the same effective rows as an earlier one is dropped
 (`duplicateOptions`). A corner or over/under option carries its family key, switch
-tick and climb mode (`EncounterOption`), which the variant's `family`, `switches` and
-`forward` carry to the repair's climb.
+tick, climb mode and the hit face's rows at its switch tick (`EncounterOption`), which
+the variant's `family`, `switches`, `forward` and `hitRows` carry to the repair's climb.
 
 Stay back is the stay-back half unless a clear move follows its last row (the face
 is gone past over or under it); every other option goes past. A face across Y (a top
@@ -367,7 +367,9 @@ change in item order, and `forward`. Variants of one family differ only in when 
 switch. In rank mode with `climb_families` (anchor legs and the last leg of the anchor
 search) `solve_contact_branches` solves a family's first arrival (its start), then the
 held variants one switch input away from its best point (only the later one for a
-`forward` family), until neither neighbour improves; a family without a feasible
+`forward` family, or for a switch whose hit-face rows the best point's solve keeps more
+than `kSideSlack` (1e-3) from binding: that switch does not bind, so an earlier one
+cannot do better), until neither neighbour improves; a family without a feasible
 point visits its next held point in arrival order, and an unknown outcome counts as
 infeasible; a hit point ranks by its objective. Variants never visited are counted as
 `heldUnsolved`. A family of a repair node is keyed with that node and climbs

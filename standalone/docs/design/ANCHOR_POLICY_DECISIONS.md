@@ -506,7 +506,7 @@ stair boost is a real option.
   solves.
 - **Forward outcome** (`side_outcome`, `search/dfs`): once the forward node is fully
   solved, its kept solution's distance from its own row at the take-off is read; within
-  1e-3 (`kSideSlack`) it is `tight`, else `slack`. A node that is not solved (solve
+  1e-3 (`kSideSlack`, `search/repair`) it is `tight`, else `slack`. A node that is not solved (solve
   interval) counts as tight. An oracle-rejected, exhausted or deferred (numerically
   unknown) node, or one dropped when taken from the queue, has failed.
 - **Promote or reserve**: once every forward of the move has an outcome, its sides are

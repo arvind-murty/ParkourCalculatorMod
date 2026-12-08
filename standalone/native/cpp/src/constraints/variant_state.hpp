@@ -107,6 +107,7 @@ struct VariantOption {
     std::optional<bool> forward;
     std::optional<Half> half;
     std::optional<SideKey> turned;  // a corner's: the side it turns onto
+    std::optional<std::vector<ConstraintRow>> hit_rows;  // a climbed way past's: its hit face's rows at its tick
 };
 
 // One built encounter option, not yet proved or deduplicated (encounter_option's pending entries).
@@ -116,6 +117,7 @@ struct EncounterOption {
     std::optional<WayPastFamily> family;  // a climbed way past's (none: stay back or a top/underside side)
     std::int64_t switch_tick = 0;         // a climbed way past: the tick it sits on
     bool forward = false;                 // a climbed way past: its climb steps forward only
+    std::vector<ConstraintRow> hit_rows;  // a climbed way past: its hit face's rows at its switch tick
 };
 
 // A node's option cursor: {index} for an item with rows, else an encounter item's built options (next one last) and
@@ -138,6 +140,7 @@ struct VariantChoice {
     std::optional<std::string> key;
     std::optional<BranchChoice> branch;
     std::optional<SideKey> turned;  // a corner's: the side it turns onto
+    std::optional<std::vector<ConstraintRow>> hit_rows;  // a climbed way past's: its hit face's rows at its tick
 };
 
 struct VariantNode {
@@ -334,6 +337,7 @@ void describe(R& c, V& v, VariantChoice*) {
     v.opt("key", c.key);
     v.opt("branch", c.branch);
     v.opt("turned", c.turned);
+    v.opt("hitRows", c.hit_rows);
 }
 
 template <class R, class V>
@@ -380,6 +384,7 @@ void describe(R& o, V& v, VariantOption*) {
     v.opt("forward", o.forward);
     v.opt("half", o.half);
     v.opt("turned", o.turned);
+    v.opt("hitRows", o.hit_rows);
 }
 
 template <class R, class V>
@@ -389,6 +394,7 @@ void describe(R& o, V& v, EncounterOption*) {
     v.opt("family", o.family);
     v.req("switch", o.switch_tick);
     v.req("forward", o.forward);
+    v.req("hitRows", o.hit_rows);
 }
 
 template <class R, class V>
