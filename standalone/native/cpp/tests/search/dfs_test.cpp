@@ -828,13 +828,11 @@ GuidePlan anchor_policy_guides() {
     return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})")).guide_plan;
 }
 
-// A decision check's outcome as JSON: {status, program, alternatives, siblings, sideOutcome?}.
+// A decision check's outcome as JSON: {status, program, siblings, sideOutcome?}.
 Value evaluation_value(const NodeEvaluation& e) {
-    Array alternatives, siblings;
-    for (const Program& a : e.alternatives) alternatives.push_back(to_value(a));
+    Array siblings;
     for (const Program& a : e.siblings) siblings.push_back(to_value(a));
-    Object out{{"status", codec::encode(e.status)}, {"program", to_value(e.program)},
-               {"alternatives", array(alternatives)}, {"siblings", array(siblings)}};
+    Object out{{"status", codec::encode(e.status)}, {"program", to_value(e.program)}, {"siblings", array(siblings)}};
     if (e.side_outcome) out.emplace_back("sideOutcome", codec::encode(*e.side_outcome));
     return object(out);
 }
@@ -1496,7 +1494,6 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
     EXPECT_EQ(nullptr, get(fields(key(key(result, "program"), "profile")), "regionChoices"));
     // The sides its kept corners turn onto join the program's earlier ones.
     EXPECT_TRUE(json_eq(json(R"([["Z", -1, 0.1], ["X", 1, 0.25]])"), key(key(result, "program"), "turned")));
-    EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
 }
 
 // The probe's program goes to evaluate_node directly (H-N).
@@ -1532,7 +1529,6 @@ TEST(AnchorDFSTests, DecisionCheckQueuesItsOtherTopPointAsASibling) {
     const Scene s = scene();
     const Value result = check(object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10"))));
     // The other point is within 0.3 of the winner: queued at once, nothing held.
-    EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
     const Array& siblings = items(key(result, "siblings"));
     ASSERT_EQ(1u, siblings.size());
     const Value& sibling = siblings[0];
@@ -1557,7 +1553,6 @@ TEST(AnchorDFSTests, InterruptedNodeClimbIsSuspendedNotDecided) {
     const Scene s = scene();
     const Value result = check(object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10"))));
     EXPECT_EQ("suspended", as_text(key(result, "status")));
-    EXPECT_TRUE(json_eq(json("[]"), key(result, "alternatives")));
     EXPECT_TRUE(json_eq(json(R"([{"score": 0.0, "rows": [], "warmYaw": null}])"),
                       key(key(key(result, "program"), "repairState"), "pending")));
 }

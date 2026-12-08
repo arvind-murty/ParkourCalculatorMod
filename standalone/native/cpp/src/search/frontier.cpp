@@ -333,7 +333,7 @@ void Frontier::hold_sides(ExpansionState& e) {
 void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEvaluation* result) {
     // Record a forward node's outcome: 'failed' without a result, else its sideOutcome. Once a reserve's forwards all
     // have one, queue its sides when none is slack; otherwise hold each behind the slack forwards and their node
-    // alternatives until those branches die, like a node's alternatives (restore_alternatives).
+    // siblings until those branches die (restore_alternatives).
     std::vector<SideReserve>& reserves = *state_->side_reserves;
     auto matches = [&](const SideReserve& r) {
         return std::any_of(r.forwards.begin(), r.forwards.end(),
@@ -366,7 +366,7 @@ void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEv
             }
             continue;
         }
-        // A forward's node siblings and held alternatives sit beside it, not below it, so they are watched too. Entries
+        // A forward's node siblings sit beside it, not below it, so they are watched too. Entries
         // restore in insertion order, so these come after the forward's own alternatives.
         std::vector<std::optional<std::string>> watch;
         for (const std::string& n : slack) watch.push_back(std::optional<std::string>{n});
@@ -547,9 +547,8 @@ std::optional<Program> Frontier::run() {
                         FateEvent event;
                         event.status = status;
                         event.alternatives.emplace();
-                        for (const std::vector<Program>* others : {&result.siblings, &result.alternatives})
-                            for (const Program& h : *others)
-                                event.alternatives->push_back({candidate_key(h), node_id(h)});
+                        for (const Program& h : result.siblings)
+                            event.alternatives->push_back({candidate_key(h), node_id(h)});
                         // The node table's query keeps the solve's own verdict (an unknown is not an infeasible).
                         event.query.emplace();
                         const std::optional<std::string> solved = node_id(program);
@@ -571,14 +570,11 @@ std::optional<Program> Frontier::run() {
                         update();
                         continue;
                     }
-                    // The node's siblings are queued now, as already restored: its held alternatives wait until this
-                    // branch and the siblings died (restore_alternatives).
+                    // The node's siblings are queued now, as already restored (restore_alternatives tracks them).
                     const std::string node = node_id(program).value();
-                    if ((!result.siblings.empty() || !result.alternatives.empty()) && !s.alternatives->contains(node)) {
+                    if (!result.siblings.empty() && !s.alternatives->contains(node)) {
                         HeldAlternative alternative;
                         alternative.programs = result.siblings;
-                        alternative.programs.insert(alternative.programs.end(), result.alternatives.begin(),
-                                                    result.alternatives.end());
                         alternative.next = static_cast<std::int64_t>(result.siblings.size());
                         for (const Program& h : result.siblings) {
                             alternative.restored.push_back(node_id(h).value());

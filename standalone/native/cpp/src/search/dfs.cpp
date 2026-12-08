@@ -106,7 +106,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     const std::optional<SideVariant> side_variant = program.notes.side_variant;  // a copy: `program` is edited below
     const bool forward = side_variant && side_variant->forward;
     auto unchanged = [&](NodeStatus status) {
-        return NodeEvaluation{status, program, {}, std::nullopt, true, std::nullopt};
+        return NodeEvaluation{status, program, std::nullopt, true, std::nullopt};
     };
     if (!solve_due(program.notes, options.solve_interval)) {
         NodeEvaluation untested = unchanged(NodeStatus::untested);
@@ -116,9 +116,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     if (const std::optional<NodeEntry>& saved = options.saved) {
         if (saved->status == NodeStatus::oracle_rejected) return unchanged(NodeStatus::oracle_rejected);
         if (saved->status == NodeStatus::feasible) {  // the saved program carries physical rows and a free-yaw seed
-            NodeEvaluation out{NodeStatus::feasible, saved->program.value(),
-                               saved->alternatives.value_or(std::vector<Program>{}), std::nullopt, false,
-                               std::nullopt, saved->siblings.value_or(std::vector<Program>{})};
+            NodeEvaluation out{NodeStatus::feasible, saved->program.value(), std::nullopt, false, std::nullopt,
+                               saved->siblings.value_or(std::vector<Program>{})};
             if (forward) out.side_outcome = saved->side_outcome.value();
             return out;
         }
@@ -189,7 +188,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         query.status = NodeStatus::suspended;
     const NodeStatus status = query.status;
     hooks.observe(query.model, status, monotonic() - t, result.work);
-    std::vector<Program> alternatives, siblings;
+    std::vector<Program> siblings;
     bool input_program = true;
     NodeHooks::Repair record_repair;
     std::optional<SideOutcome> side_outcome;
@@ -230,7 +229,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             std::string key = candidate_key(other);
             if (std::find(known.begin(), known.end(), key) != known.end()) continue;
             known.push_back(std::move(key));
-            const auto index = static_cast<std::int64_t>(siblings.size() + alternatives.size());
+            const auto index = static_cast<std::int64_t>(siblings.size());
             other.notes.decision_node = std::optional<std::string>{
                 digest(array({text(identity), text("alternative"), integer_value(index)}))};
             other.notes.alternative_of = identity;
@@ -249,10 +248,9 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         recovery = Recovery{RecoveryReason::restored_internal_preparation_failed, identity, query.model, {}, {}};
     const std::optional<std::string> parent = program.notes.decision_parent.value_or(std::optional<std::string>{});
     NodeEntry record{status, parent, nullptr, query, depth, program.notes.last_solved_depth.value_or(0), program,
-                     std::nullopt, side_outcome};
-    if (!alternatives.empty()) record.alternatives = alternatives;
+                     side_outcome};
     if (!siblings.empty()) record.siblings = siblings;
-    // The committed program drops its repair; the solve report reads the node's alternatives from it.
+    // The committed program drops its repair; the solve report reads the node's siblings from it.
     if (status == NodeStatus::feasible && record_repair)
         record.repair_state = record_repair;
     hooks.store(identity, record, NodeResult{parent, depth, std::nullopt, query}, recovery);
@@ -261,8 +259,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         solved = NodeSolveObjective{*solved_objective, status == NodeStatus::feasible
                                                            ? std::optional<double>{best->candidate.objective}
                                                            : std::nullopt};
-    return NodeEvaluation{status, std::move(program), std::move(alternatives), side_outcome, input_program, solved,
-                          std::move(siblings)};
+    return NodeEvaluation{status, std::move(program), side_outcome, input_program, solved, std::move(siblings)};
 }
 
 }  // namespace pkc

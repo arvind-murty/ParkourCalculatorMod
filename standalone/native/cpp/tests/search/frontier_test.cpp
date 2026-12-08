@@ -316,8 +316,8 @@ struct AnchorFrontier {
     const Continuation& state() const { return generation.report.value().continuation; }
 };
 
-NodeEvaluation evaluation(NodeStatus status, const Program& p, std::vector<Program> alternatives = {}) {
-    return NodeEvaluation{status, p, std::move(alternatives), std::nullopt, true, std::nullopt};
+NodeEvaluation evaluation(NodeStatus status, const Program& p) {
+    return NodeEvaluation{status, p, std::nullopt, true, std::nullopt};
 }
 
 NodeEvaluation feasible(Program& p) { return evaluation(NodeStatus::feasible, p); }
@@ -327,42 +327,8 @@ Value parent_of(const Program& p) {
     return parent && *parent ? text(**parent) : Value{nullptr};
 }
 
-TEST(FrontierTests, FrontierRestoresAHeldAlternativeAfterTheWinnerSubtreeIsRejected) {
-    std::vector<Value> calls;
-    AnchorFrontier source(
-        [&calls](Program& p, OrderedMap<NodeEntry>&) {
-            calls.push_back(parent_of(p));
-            if (calls.size() == 1) {
-                Program held = p;
-                held.notes.needs_node_solve.reset();
-                // A held alternative differs from the winner in its retained rows.
-                held.profile.position_constraints.push_back(
-                    ConstraintRow{Comparison::greater_equal, ConstraintMode::x, "held", -1e6, 1});
-                if (held.profile.constraint_owners) held.profile.constraint_owners->push_back(0);
-                held.notes.decision_node = std::optional<std::string>{"held:0"};
-                held.notes.alternative_of = **p.notes.decision_node;
-                return evaluation(NodeStatus::feasible, p, {held});
-            }
-            return evaluation(test::is(parent_of(p), "held:0") ? NodeStatus::feasible : NodeStatus::oracle_rejected,
-                              p);
-        },
-        std::nullopt, 30);
-    source.list();
-    ASSERT_GE(calls.size(), 2u);  // the first evaluation returned the alternative and the search went on
-    ASSERT_TRUE(source.state().alternatives.has_value());
-    const OrderedMap<HeldAlternative>& held = *source.state().alternatives;
-    ASSERT_EQ(1u, held.items.size());  // winner, = held
-    const HeldAlternative& winner = held.items.front().second;
-    EXPECT_EQ((std::vector<std::string>{"held:0"}), winner.restored);
-    bool restored = false;
-    for (const Value& c : calls) restored = restored || test::is(c, "held:0");
-    EXPECT_TRUE(restored);
-}
-
-TEST(FrontierTests, ANodesSiblingsAreQueuedAtOnceAndItsHeldAlternativesWaitForThem) {
-    // The first node solve keeps its winner, queues a sibling and holds an alternative. The sibling is restored the
-    // moment the node is solved; the held alternative comes back only once the winner's and the sibling's branches
-    // died.
+TEST(FrontierTests, ANodesSiblingsAreQueuedAtOnce) {
+    // The first node solve keeps its winner and queues a sibling, restored the moment the node is solved.
     std::vector<Value> calls;
     std::optional<std::vector<std::string>> restored_at_second;
     AnchorFrontier* running = nullptr;
@@ -382,7 +348,7 @@ TEST(FrontierTests, ANodesSiblingsAreQueuedAtOnceAndItsHeldAlternativesWaitForTh
             calls.push_back(parent_of(p));
             if (calls.size() == 2) restored_at_second = running->state().alternatives->items.front().second.restored;
             if (calls.size() > 1) return evaluation(NodeStatus::oracle_rejected, p);
-            NodeEvaluation out = evaluation(NodeStatus::feasible, p, {other(p, "held", -1e6)});
+            NodeEvaluation out = evaluation(NodeStatus::feasible, p);
             out.siblings = {other(p, "sibling", -2e6)};
             return out;
         },
@@ -391,14 +357,8 @@ TEST(FrontierTests, ANodesSiblingsAreQueuedAtOnceAndItsHeldAlternativesWaitForTh
     source.list();
     ASSERT_TRUE(restored_at_second);
     EXPECT_EQ((std::vector<std::string>{"sibling:0"}), *restored_at_second);
-    const HeldAlternative& node = source.state().alternatives->items.front().second;
-    EXPECT_EQ((std::vector<std::string>{"sibling:0", "held:0"}), node.restored);
-    const auto first = [&](const char* parent) {
-        return std::find_if(calls.begin(), calls.end(), [&](const Value& c) { return test::is(c, parent); });
-    };
-    ASSERT_NE(calls.end(), first("sibling:0"));
-    ASSERT_NE(calls.end(), first("held:0"));
-    EXPECT_LT(first("sibling:0"), first("held:0"));
+    const auto solved = std::find_if(calls.begin(), calls.end(), [&](const Value& c) { return test::is(c, "sibling:0"); });
+    EXPECT_NE(calls.end(), solved);
 }
 
 TEST(FrontierTests, MultipleSameBlockJumpsGeneratedAndNoSolveForRunTicks) {
@@ -426,7 +386,7 @@ TEST(FrontierTests, ANodeSolvedRecordCarriesWhatTheSolveOptimizedAndTheKeptValue
     std::int64_t solved = 0;
     AnchorFrontier source(
         [&](Program& p, OrderedMap<NodeEntry>&) {
-            return NodeEvaluation{NodeStatus::feasible, p, {}, std::nullopt, true, NodeSolveObjective{objective, value}};
+            return NodeEvaluation{NodeStatus::feasible, p, std::nullopt, true, NodeSolveObjective{objective, value}};
         },
         std::nullopt, 15, false,
         [&](const Value& event) {
@@ -730,8 +690,8 @@ SideRun side_frontier(const SideOptions& o) {
             return s == "oracle_rejected" ? NodeStatus::oracle_rejected : NodeStatus::exhausted;
         };
         if (status != "slack" && status != "tight")
-            return NodeEvaluation{node_of(status), program, {}, std::nullopt, false, std::nullopt};
-        std::vector<Program> held;
+            return NodeEvaluation{node_of(status), program, std::nullopt, false, std::nullopt};
+        NodeEvaluation result{NodeStatus::feasible, program, std::nullopt, false, std::nullopt};
         if (o.alternative && forward) {
             const std::string node = **p.notes.decision_node;
             Program h = program;
@@ -739,9 +699,8 @@ SideRun side_frontier(const SideOptions& o) {
                 std::optional<std::string>{digest(array({text(node), text("alternative"), integer_value(0)}))};
             h.notes.alternative_of = node;
             h.notes.needs_node_solve = true;
-            held.push_back(std::move(h));
+            result.siblings.push_back(std::move(h));
         }
-        NodeEvaluation result{NodeStatus::feasible, program, std::move(held), std::nullopt, false, std::nullopt};
         if (forward) result.side_outcome = side_of(status);
         return result;
     };
@@ -829,7 +788,7 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
 }
 
 TEST(SideVariantFrontierTests, AHeldSideWaitsForTheForwardNodeAlternatives) {
-    // The forward's held alternative sits beside it under the decision, not below it.
+    // The forward's node sibling sits beside it under the decision, not below it.
     SideOptions o = corridor_long();
     o.alternative = true;
     o.live = Live::alternatives;

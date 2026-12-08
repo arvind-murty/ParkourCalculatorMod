@@ -33,7 +33,6 @@ struct NodeSolveObjective {
 struct NodeEvaluation {
     NodeStatus status = NodeStatus::untested;
     Program program;
-    std::vector<Program> alternatives;
     std::optional<SideOutcome> side_outcome;  // a forward side variant's: tight or slack
     bool input_program = true;                // `program` is the checked program, with every assign applied
     std::optional<NodeSolveObjective> solved;  // absent when this call solved nothing (a saved node)
@@ -66,7 +65,9 @@ struct ExpansionState {  // one decision's expansion, a movement type at a time
     std::optional<std::vector<SideMove>> sides;  // hold_sides reserves them at the expansion's end
 };
 
-struct HeldAlternative {  // a node's held alternatives, after its siblings (restored when it was solved)
+// Programs held until other branches die: a node's siblings (restored when it was solved), held sides, a held same-face
+// hop.
+struct HeldAlternative {
     std::vector<Program> programs;
     std::vector<std::string> restored;  // decision nodes of the programs restored so far
     std::int64_t next = 0;
@@ -94,7 +95,7 @@ struct SideVariantRecord {
 };
 
 // A decision node's entry in the node table: a running check's state (its program's repair state, null before one is
-// saved), replaced by the check's record (its verdict, program, held alternatives and queued siblings) once it decides.
+// saved), replaced by the check's record (its verdict, program and queued siblings) once it decides.
 struct NodeEntry {
     NodeStatus status = NodeStatus::suspended;
     std::optional<std::string> parent;
@@ -102,7 +103,6 @@ struct NodeEntry {
     std::optional<NodeFeasibility> query;
     std::optional<std::int64_t> depth, last_solved_depth;
     std::optional<Program> program;
-    std::optional<std::vector<Program>> alternatives;
     std::optional<SideOutcome> side_outcome;
     std::optional<std::vector<Program>> siblings;
 };

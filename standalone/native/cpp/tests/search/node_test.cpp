@@ -155,7 +155,7 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     FrontierRun run(scene);
     if (o.screen) run.screen = [&o](Program& p) { return o.screen(p); };
     run.evaluate = [](Program& p, OrderedMap<NodeEntry>&) {
-        return NodeEvaluation{NodeStatus::feasible, p, {}, std::nullopt, true, std::nullopt};
+        return NodeEvaluation{NodeStatus::feasible, p, std::nullopt, true, std::nullopt};
     };
     run.policy_context = DecisionPolicy{};
     run.seconds = 20;

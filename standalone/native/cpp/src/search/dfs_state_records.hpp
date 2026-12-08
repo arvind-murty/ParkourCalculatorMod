@@ -147,7 +147,6 @@ void describe(R& e, V& v, NodeEntry*) {
     v.opt("depth", e.depth);
     v.opt("lastSolvedDepth", e.last_solved_depth);
     v.opt("program", e.program);
-    v.opt("alternatives", e.alternatives);
     v.opt("sideOutcome", e.side_outcome);
     v.opt("siblings", e.siblings);
 }
