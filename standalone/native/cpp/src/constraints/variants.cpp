@@ -112,7 +112,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                          {"walkOffs", codec::encode(inputs_.walk_offs)},
                          {"guidePoint", codec::encode(inputs_.guide_point)},
                          {"nextAnchors", codec::encode(inputs_.next_anchors)},
-                         {"refine", boolean(inputs_.refine)},
                          {"fixed", codec::encode(inputs_.fixed)},
                          {"turned", codec::encode(inputs_.turned)},
                          {"obstacles", codec::encode(obstacles_)}};
@@ -263,8 +262,7 @@ std::shared_ptr<const ConditionedEnvelopes> ConstraintVariants::analyze(const st
         }
     Timed timed(state_->timings.analysis);
     metric("analysisMisses");
-    auto result = std::make_shared<const ConditionedEnvelopes>(condition_envelopes(
-        inputs_.envelopes, rows, inputs_.refine, inputs_.objective ? &*inputs_.objective : nullptr));
+    auto result = std::make_shared<const ConditionedEnvelopes>(condition_envelopes(inputs_.envelopes, rows));
     // A cache is disposable acceleration, not a retained-alternative cap.
     if (analysis_cache_.size() >= kAnalysisCache) analysis_cache_.erase(analysis_cache_.begin());
     analysis_cache_.emplace_back(key, result);

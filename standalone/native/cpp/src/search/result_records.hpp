@@ -405,11 +405,6 @@ void describe(R& p, V& v, HitPoint*) {
     v.req("reserved", p.reserved);
     v.req("serial", p.serial);
     v.req("dropped", p.dropped);
-    v.opt("route", p.route);
-    v.opt("plan", p.plan);
-    v.opt("vertical", p.vertical);
-    v.opt("candidate", p.candidate);
-    v.opt("collision", p.collision);
 }
 
 template <class R, class V>

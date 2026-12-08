@@ -178,10 +178,9 @@ struct Sourced {
     std::function<SceneCheck(const SceneGeometry& faces, const CollisionScene& geometry, const SceneCheckRequest& request,
                              double seconds)>
         check_scene;  // the patched check_geometry's answer
-    std::function<Coefficients(const CoefficientRequest& request, double seconds)> compile;
     Value request_route = route();
     RouteProfile profile;
-    bool defer_last_movement = false;
+    bool defer_last_movement = false, fixed_branch = false;
     DebugSink debug;
 };
 
@@ -194,7 +193,6 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     hooks.work_check = o.work_check ? o.work_check : std::function<void()>([work] { work->check(); });
     hooks.work_accepted = [work] { work->accepted(); };
     hooks.check_scene = o.check_scene;
-    hooks.compile = o.compile;
     RepairOptions r;
     r.seconds = o.seconds;
     r.candidate_seconds = .1;
@@ -205,6 +203,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
     r.resume_state = test::repair_state(o.resume_state);
     r.climb_families = o.climb_families;
     r.defer_last_movement = o.defer_last_movement;
+    r.fixed_branch = o.fixed_branch;
     r.debug = o.debug;
     r.geometry = o.geometry;
     r.faces = o.faces;
@@ -416,33 +415,15 @@ VerticalCheck checked_vertical() {
     return check;
 }
 
-// Magnitude 1, friction 0.9 and base 0 over `ticks` ticks.
-Coefficients walking(std::size_t ticks) {
-    return {std::vector<double>(ticks, 1.), std::vector<double>(ticks, .9), std::vector<double>(ticks, 0.),
-            std::nullopt, "walking"};
-}
-
-// RepairLoop::for_plan builds the collision source (a ConstraintVariants over the clipped wall [1.5,0,0,2.5,3,1], clear
-// of the route's start, where the source would yield no variant); SolveHooks::check_scene answers the geometry check
-// and SolveHooks::compile gives the coefficients for_plan reads. A third resume's one request is a new variant.
-TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingCompletedRoot) {
-    Object response = fields(outcome());
-    Object response_best = fields(at(response, "best"));
-    put(response_best, "plan", json(R"({"ticks": 2, "walls": [], "contacts": []})"));
-    put(response, "best", object(std::move(response_best)));
-    const Value answer = object(std::move(response));
-    std::vector<Value> requests;
-    const Answer solve = [&](const Value& request, bool) {
-        requests.push_back(key(request, "constraints"));
-        return answer;
-    };
+// Without a generator the loop solves the route alone; a scene hit then has nothing to repair it with.
+TEST(RepairTreeTests, ASceneHitWithoutAGeneratorEndsItsBranch) {
     Sourced o;
     o.geometry = solids_scene("[[1.5, 0.0, 0.0, 2.5, 3.0, 1.0]]");
     o.vertical = checked_vertical();
-    o.check_scene = [&](const SceneGeometry&, const CollisionScene&, const SceneCheckRequest&, double) {
+    o.check_scene = [](const SceneGeometry&, const CollisionScene&, const SceneCheckRequest&, double) {
         // The clipped move stops on the wall's X- face (x = 1.2 in player space).
         SceneCheck check;
-        check.feasible = !items(requests.back()).empty();
+        check.feasible = false;
         check.face = "w0 X-";
         check.rectangle = 0;
         check.tick = 0;
@@ -452,31 +433,14 @@ TEST(RepairResumeTests, CollisionRepairSourceSurvivesGlobalStopWithoutRepeatingC
         check.position = std::array<double, 3>{1.2, 1.0, 0.5};
         return check;
     };
-    o.compile = [](const CoefficientRequest&, double) { return walking(2); };
-    const Value first = invoke_source(o, nullptr, solve);
-
-    const Value saved = round_trip(key(first, "repairState"));
-    EXPECT_TRUE(is_truthy(key(saved, "node")));
-    EXPECT_EQ(1u, length(key(saved, "hitPoints")));
-    EXPECT_EQ(1u, length(key(saved, "completed")));
-    const SolvePolicy oracle = policy_spec(json(R"({"oracleRejection": true})"), false);
-    EXPECT_EQ(NodeStatus::suspended, outcome(test::solve_result(first), "model", oracle).status);
-    Sourced resumed = o;
-    resumed.work = std::make_shared<SearchWork>(1);
-    resumed.resume_state = saved;
-    const Value second = invoke_source(resumed, nullptr, solve);
-    ASSERT_EQ(2u, requests.size());
-    EXPECT_TRUE(json_eq(json("[]"), requests[0]));
-    EXPECT_FALSE(items(requests[1]).empty());
-    EXPECT_TRUE(json_eq(text("feasible"), key(second, "status")));
-    EXPECT_TRUE(is_truthy(key(key(second, "repairResume"), "exact")));
-    Sourced again = o;
-    again.work = std::make_shared<SearchWork>(1);
-    again.resume_state = round_trip(key(second, "repairState"));
-    invoke_source(again, nullptr, solve);
-    ASSERT_EQ(3u, requests.size());
-    EXPECT_FALSE(items(requests[2]).empty());
-    EXPECT_FALSE(json_equal(requests[1], requests[2]));
+    std::int64_t solves = 0;
+    const Value result = invoke_source(o, nullptr, [&](const Value&, bool) {
+        ++solves;
+        return outcome();
+    });
+    EXPECT_EQ(1, solves);
+    EXPECT_TRUE(is_null(key(result, "best")));
+    EXPECT_EQ(0, as_int(key(key(result, "avoidanceMetrics"), "hitPoints")));
 }
 
 // ---- the repair tree on walls(): by default a request clips the X- face of the first wall none of its rows hold the
@@ -733,6 +697,46 @@ TEST(RepairTreeTests, AConfirmationThatClipsAFaceOpensItsNode) {
     const Value& first = first_of(key(walks[0], "order"));
     EXPECT_EQ(10., num(key(first, "objective")));
     EXPECT_TRUE(is_null(key(first, "confirmed")));
+}
+
+TEST(RepairTreeTests, AFixedBranchRepairsItsHitsWithChildrenAndNeverDrawsTheRootVariants) {
+    // A frame-end re-solve: the route (no rows of its own here) is solved first; it clips wall 1, whose node is the root
+    // generator's child, as any hit's. The root's own variants (avoiding wall 0) are never solved.
+    const Twin node = node_twin(json("[]"));
+    const std::unique_ptr<ConstraintVariants> source = wall0_root();
+    Sourced o;
+    o.work = std::make_shared<SearchWork>(1000);
+    o.seconds = 30;
+    o.climb_families = true;
+    o.fixed_branch = true;
+    o.geometry.emplace();
+    o.faces = source->inputs().geometry;
+    o.vertical = checked_vertical();
+    std::vector<Value> requests;
+    o.check_scene = [&](const SceneGeometry& faces, const CollisionScene&, const SceneCheckRequest&, double) {
+        SceneCheck check;
+        check.feasible = avoids(requests.back(), 1);
+        if (check.feasible) return check;
+        const Clip hit = near_side(1);
+        const Face& face = faces.face("w1 X-");
+        check.clips = std::vector<SceneClip>{
+            {face.name, static_cast<std::int64_t>(cover_rectangle(face, hit.at[1], hit.at[2])), 0, 1, hit.at}};
+        check.tick = hit.tick;
+        check.reason = SceneCheckReason::scene_collision;
+        return check;
+    };
+    const Value result = invoke_source(o, source.get(), [&](const Value& request, bool) {
+        requests.push_back(key(request, "constraints"));
+        return outcome(real(requests.size() == 1 ? 10. : 9.));
+    });
+    ASSERT_LE(2u, requests.size());
+    EXPECT_TRUE(json_eq(json("[]"), requests[0]));
+    for (std::size_t i = 1; i < requests.size(); ++i) EXPECT_TRUE(index_of(node, requests[i]));
+    for (const Value& c : requests) EXPECT_FALSE(avoids(c, 0));
+    EXPECT_EQ(9., objective_of(result));
+    EXPECT_EQ(1, metric(result, "repairNodes"));
+    const Value* generation = get(fields(key(result, "repairState")), "constraintGeneration");
+    EXPECT_TRUE(!generation || is_null(*generation));
 }
 
 // Every root point (2 ticks, every position at the origin, landing at input 1 on a floor region X, Z -1..1) clips

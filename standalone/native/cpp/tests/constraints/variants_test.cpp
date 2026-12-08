@@ -173,7 +173,6 @@ std::unique_ptr<ConstraintVariants> normalization_source(const Value& state = kN
         inputs.observe_option = [observe = std::move(observe_option)](const VariantItem& item) {
             observe(to_value(item));
         };
-    inputs.refine = true;  // the screens these expectations were derived with
     return std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{{0, "w0 X-"}},
                                                 variant_state_from_value(state));
 }

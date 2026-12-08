@@ -112,8 +112,9 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
                              previous->numerical == policy.numerical;
     const Route& repair_route = options.final_route ? *options.final_route : route;
 
+    // A frame-end re-solve's generator holds the witness's route: its hit nodes keep the witness's rows and objective.
     VariantInputs inputs;
-    inputs.route = route;
+    inputs.route = repair_route;
     inputs.profile = variant_profile(profile.profile);
     inputs.geometry = scene.geometry;
     inputs.through = program.profile.duration;
@@ -121,9 +122,9 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     inputs.checks = checks;
     inputs.walk_offs = walk_offs;
     inputs.reference = {reference_check.positions};
-    inputs.objective = route.guide_objective.value_or(route.objective);
-    inputs.guide_point = route.guide_point;
-    inputs.next_anchors = route.next_anchors;
+    inputs.objective = repair_route.guide_objective.value_or(repair_route.objective);
+    inputs.guide_point = repair_route.guide_point;
+    inputs.next_anchors = repair_route.next_anchors;
     inputs.turned = program.turned.value_or(SideKey{});
     inputs.check = hooks.check_generation;
     inputs.debug = hooks.debug;
@@ -144,7 +145,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     repair.stop_on_feasible = policy.stop_on_feasible;
     repair.oracle_rejection = policy.oracle_rejection;
     repair.defer_last_movement = policy.purpose != PolicyPurpose::terminal;  // only the final arrival has no next movement
-    repair.turned = inputs.turned;
+    repair.fixed_branch = options.final_route.has_value();
     repair.climb_families = options.climb_families;
     repair.geometry = scene.collision_scene;
     repair.faces = scene.geometry;
@@ -164,12 +165,9 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         }
         return verdict;
     };
-    // Finalization re-solves a relaxed witness's own branch route with IPOPT.
-    ConstraintVariants* initial_variants = options.final_route ? nullptr : &variants;
-    SolveResult result =
-        solve_contact_branches(repair_route, profile, checks, hooks.solve, repair, initial_variants);
-    if (hooks.observe_repair)
-        hooks.observe_repair(repair_route, initial_variants != nullptr, policy, result.best);
+    // A frame-end re-solve starts at the witness's own branch route.
+    SolveResult result = solve_contact_branches(repair_route, profile, checks, hooks.solve, repair, &variants);
+    if (hooks.observe_repair) hooks.observe_repair(repair_route, !repair.fixed_branch, policy, result.best);
     mark("physicalSearchAndValidation");
     const VariantTimings& generation = variants.state().timings;
     const std::vector<RouteAttempt> no_attempts;

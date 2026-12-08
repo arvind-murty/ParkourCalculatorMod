@@ -249,12 +249,14 @@ climb, and choose their exact rows (`kind='walk_off'`).
 
 ## The repair tree
 
-Every solve (decision check, anchor leg, final frame, finalization re-solve) runs the
+Every solve (decision check, anchor leg, final frame, frame-end re-solve) runs the
 same repair loop (`search/repair` `RepairLoop`), a depth-first tree of generators.
 The root is the caller's generator (`search/engine`) with no hit face, so contact
 checks, contact regions and walk-off choices are enumerated up front but faces are
-not; a finalization re-solve has no generator and its root is its fixed branch. A
-first solve therefore runs without avoidance rows.
+not. A first solve therefore runs without avoidance rows. A frame-end re-solve
+(`RepairOptions::fixed_branch`) starts at the chosen witness's own branch route
+instead and never draws the root's variants, which the witness already chose among;
+its generator, built over the witness's route, only builds its hit nodes.
 
 When an accepted point's scene replay meets a face (a relaxed point's, or an alarmed
 point's confirmed answer in the
@@ -299,8 +301,8 @@ next movement: ...").
 
 Expanding a hit point runs a **repair node**: `ConstraintVariants::child(hit, rows)`,
 the root's inputs, building only that face's item, on top of the point's rows (which hold
-every rectangle, walk-off and contact check chosen on the path; `VariantInputs::fixed`; a finalization node rebuilds its inputs from the clipped plan,
-`for_plan`). Its variants keep those rows and add the face's; its families are keyed
+every rectangle, walk-off and contact check chosen on the path; `VariantInputs::fixed`).
+Its variants keep those rows and add the face's; its families are keyed
 with the node and climb like the root's. A further hit below opens a node below it,
 so a hit on a stretch a parent already passed is repaired the same way.
 
@@ -337,14 +339,6 @@ Named step/grind phases come from both the profile and shared model metadata.
 Their internal Y probes remain uncertain. Keep the selected prerequisites and
 let the existing named-case scene replay judge them; rejected uncertain repair
 work remains unresolved rather than acquiring an absence certificate.
-
-Without an initial generator (the frame-end re-solve of a fixed branch), a repair
-node's generator comes from `for_plan`: bounds from the real compiler and the
-selected vertical schedule of the clipped plan, the branch's rows fixed, the hit face
-its one item, and screens refined by the disk relaxation (`VariantInputs::refine`).
-It uses the same phase builder; its rows carry program ticks. There is no second
-bounded permutation implementation. Earlier facings remain adjustable; shared scene
-validation still judges the result.
 
 ## Budgets, continuation and compatibility
 

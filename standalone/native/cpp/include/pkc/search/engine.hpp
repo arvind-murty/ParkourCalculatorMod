@@ -39,8 +39,9 @@ struct EvaluateHooks {
     DebugSink debug;  // the repair's and its generators' debug events; empty emits none
     // Test seam: sees each constraint-variant generator the node solve builds, once built; empty sees none.
     std::function<void(const ConstraintVariants& variants)> observe_variants;
-    // Tests only, unset in production: sees each repair call's route, generator use, solve policy and result's best.
-    std::function<void(const Route& route, bool initial_variants, const SolvePolicy& solve_policy,
+    // Tests only, unset in production: sees each repair call's route, whether it enumerates its generator's variants
+    // (false for a frame-end re-solve), solve policy and result's best.
+    std::function<void(const Route& route, bool enumerates_variants, const SolvePolicy& solve_policy,
                        const std::optional<RouteBest>& best)>
         observe_repair;
 };

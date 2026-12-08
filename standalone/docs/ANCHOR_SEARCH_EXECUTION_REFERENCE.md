@@ -133,7 +133,8 @@ run's budget ends inside a final frame, the frame confirms its best scored finis
 (falling back to the next) before the run returns; the rest of its queue waits for a resume. The re-solve repairs the
 witness's own branch route through the repair loop with solve policy `numerical='full_strength'`,
 `rankEqualCost=False` and oracle rejection, on a fresh work budget, so a geometry conflict on the exact trajectory is
-repaired by the usual avoidance sources. Each request is answered by `RelaxedDispatch` in `full_strength` mode
+repaired as in any solve: the tree starts at that branch, never draws the program's other route variants, and a hit's
+node is the solve's generator's child. Each request is answered by `RelaxedDispatch` in `full_strength` mode
 ([frame-end re-solves](reference/NUMERICAL_SOLVER.md#frame-end-re-solves)): the relaxed point itself when it is
 already full strength, else the post-alarm pipeline's full-strength answer, then one IPOPT polish from that answer's
 exact facings, keeping the better. Without an answer, IPOPT starts from the relaxed facings turned by `ipopt_seed`. On

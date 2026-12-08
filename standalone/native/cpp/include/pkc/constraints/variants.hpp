@@ -119,7 +119,6 @@ struct VariantInputs {
     std::optional<std::array<double, 3>> guide_point;
     // The faces of the anchor the solve heads for and the one after it: the next landing blocks after the program's.
     std::optional<std::vector<std::string>> next_anchors;
-    bool refine = false;  // screens refine with the disk relaxation (a finalization collision repair)
     std::vector<ConstraintRow> fixed;  // the rows chosen on a repair node's path: every variant builds on them
     // The bounds of the sides earlier corners turn onto (the program's kept ones, then a repair node's path): going past
     // a face on one is never reserved.

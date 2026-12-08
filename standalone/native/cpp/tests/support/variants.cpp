@@ -64,7 +64,6 @@ std::unique_ptr<ConstraintVariants> option_source(int n, const Value& state, std
     inputs.envelopes = envelopes(model, y);
     inputs.through = n;
     inputs.check = std::move(check);
-    inputs.refine = true;  // the screens these sources' expectations were derived with
     // The player starts at x = -1 and runs into the wall's X- face.
     return std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{{0, "w0 X-"}},
                                                 variant_state_from_value(state));
@@ -73,7 +72,6 @@ std::unique_ptr<ConstraintVariants> option_source(int n, const Value& state, std
 std::unique_ptr<ConstraintVariants> walls(int count, Obstacles obstacles, const Value& state, int ticks) {
     const std::unique_ptr<ConstraintVariants> base = option_source(ticks);
     VariantInputs inputs = base->inputs();
-    inputs.refine = false;  // a node solve's generator
     std::vector<Box> solids;
     std::vector<std::string> ids;
     for (int k = 0; k < count; ++k) {

@@ -35,7 +35,7 @@ using test::with_field;
 
 // The envelope screen's proof for a fixed problem, or null.
 Value ruled_out(const Value& problem) {
-    const ReachVerdict proof = condition_envelopes(envelopes(problem), {}, true, nullptr).proof;
+    const ReachVerdict proof = condition_envelopes(envelopes(problem), {}).proof;
     return proof.ruled_out ? codec::encode(proof) : kNull;
 }
 
@@ -277,16 +277,14 @@ Value disk_model(double rhs) {
                    {"walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", rhs)})}});
 }
 
-TEST(DiskScreenTests, CoupledRowsTheIntervalsMissAreExcludedByTheRelaxation) {
-    const Envelopes e = envelopes(disk_model(1.75));
-    const Interaction empty;
-    EXPECT_FALSE(interaction_reachability(e, empty).ruled_out);
-    const Value proof = codec::encode(interaction_reachability(e, empty, true));
-    EXPECT_TRUE(json_eq(json(R"(["disk_control_relaxation_infeasible", "acceleration_disk"])"),
-                      array({key(proof, "reason"), key(proof, "relaxation")})));
-    EXPECT_TRUE(contains(items(json(R"(["PrimalInfeasible", "AlmostPrimalInfeasible"])")), key(proof, "status")))
-        << dumps(key(proof, "status"), false, false);
-    EXPECT_FALSE(interaction_reachability(envelopes(disk_model(1.85)), empty, true).ruled_out);
+// disk_model as a problem with a constant-zero objective, so its screen has no objective unless one is supplied.
+Problem disk_problem(double rhs) {
+    Object request = fields(disk_model(rhs));
+    const Value run = json(R"({"version": 1, "base": [0.0, 0.0], "yaw": [0.0, 0.0],
+                               "objective": {"tick": 1, "axis": "X", "sense": "MAX"},
+                               "objectiveMode": "constant_zero", "stopOnFeasible": true})");
+    for (const auto& [name, value] : fields(run)) put(request, name, value);
+    return prepare_problem(object(request));
 }
 
 // disk_stats' counter of `kind`, zero when not counted yet.
@@ -298,16 +296,15 @@ std::int64_t disk_count(const std::string& kind, const std::string& counter) {
 }
 
 // With one iteration in each limit, the first run and its retry both stop at the
-// iteration limit (a retried run whose status is MaxIterations), and interaction_reachability then reads that verdict
-// from the decided cache, which disk_stats counts.
+// iteration limit (a retried run whose status is MaxIterations), and a repeated screen then reads that verdict from the
+// decided cache, which disk_stats counts.
 TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
-    const Interaction empty;
     DiskLimits limited;
     limited.max_iter = 1;
     limited.retry_max_iter = 1;
     const std::int64_t solved = disk_count("screen", "solved"), retried = disk_count("screen", "retried"),
                        hits = disk_count("screen", "cacheHits");
-    const std::optional<DiskScreen> limit = disk_screen(model_of(disk_model(1.25)), {}, nullptr, limited);
+    const std::optional<DiskScreen> limit = disk_screen(disk_problem(1.25), {}, nullptr, limited);
     ASSERT_TRUE(limit && limit->proof);
     const std::vector<std::string> limit_verdict{
         std::string(codec::enum_name(limit->outcome)), limit->status,
@@ -317,28 +314,22 @@ TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
     EXPECT_EQ(retried + 1, disk_count("screen", "retried"));
     for (int i = 0; i < 2; ++i) {
-        const ReachVerdict checked = interaction_reachability(envelopes(disk_model(1.25)), empty, true);
-        EXPECT_TRUE(checked.ruled_out);
-        EXPECT_EQ(ProofReason::disk_control_relaxation_infeasible, checked.reason);
+        const std::optional<DiskScreen> checked = disk_screen(disk_problem(1.25), {}, nullptr, DiskLimits{});
+        ASSERT_TRUE(checked && checked->proof);
+        EXPECT_EQ(ProofReason::disk_control_relaxation_infeasible, checked->proof->reason);
     }
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
     EXPECT_EQ(hits + 2, disk_count("screen", "cacheHits"));
-    EXPECT_TRUE(interaction_reachability(envelopes(disk_model(1.7)), empty, true).ruled_out);
+    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(disk_problem(1.7), {}, nullptr, DiskLimits{}).value().outcome);
     const std::int64_t after = disk_count("screen", "solved"), cached = disk_count("screen", "cacheHits");
-    EXPECT_EQ(DiskOutcome::infeasible,
-              disk_screen(model_of(disk_model(1.7)), {}, nullptr, DiskLimits{}).value().outcome);
+    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(disk_problem(1.7), {}, nullptr, DiskLimits{}).value().outcome);
     EXPECT_EQ(after, disk_count("screen", "solved"));
     EXPECT_EQ(cached + 1, disk_count("screen", "cacheHits"));
 }
 
 TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElseTheSuppliedOne) {
     const Objective supplied{Axis::z, ObjectiveSense::minimize, std::nullopt};
-    Object request = fields(disk_model(1.6));
-    const Value run = json(R"({"version": 1, "base": [0.0, 0.0], "yaw": [0.0, 0.0],
-                               "objective": {"tick": 1, "axis": "X", "sense": "MAX"},
-                               "objectiveMode": "constant_zero", "stopOnFeasible": true})");
-    for (const auto& [name, value] : fields(run)) put(request, name, value);
-    Problem problem = prepare_problem(object(request));
+    Problem problem = disk_problem(1.6);
     const std::vector<ConstraintRow> none;
     const DiskObjective given = disk_spec(problem, none, &supplied, false).value().objective.value();
     EXPECT_EQ(std::optional<Axis>(Axis::z), given.axis);
@@ -350,16 +341,16 @@ TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElse
 }
 
 TEST(DiskScreenTests, ScreensDropRowsTheRelaxationCannotExpress) {
-    Model model = model_of(disk_model(1.75));
-    model.walls.push_back(ConstraintRow{Comparison::equal, ConstraintMode::facing, std::nullopt, 90., 0});
+    Problem problem = disk_problem(1.75);
+    problem.walls.push_back(ConstraintRow{Comparison::equal, ConstraintMode::facing, std::nullopt, 90., 0});
     const std::vector<ConstraintRow> none;
-    EXPECT_FALSE(disk_spec(model, none, nullptr, true).has_value());
-    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(model, none, nullptr, DiskLimits{}).value().outcome);
-    Model open = model;
+    EXPECT_FALSE(disk_spec(problem, none, nullptr, true).has_value());
+    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(problem, none, nullptr, DiskLimits{}).value().outcome);
+    Problem open = problem;
     open.walls.clear();
     open.contacts.clear();
     EXPECT_FALSE(disk_screen(open, none, nullptr, DiskLimits{}));
-    Model inertial = model;
+    Problem inertial = problem;
     inertial.threshold = .005;
     EXPECT_FALSE(disk_screen(inertial, none, nullptr, DiskLimits{}));
 }

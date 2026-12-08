@@ -75,7 +75,9 @@ struct RepairOptions {
     bool oracle_rejection = false, climb_families = false;
     // A clip the next movement repairs is accepted (deferred_clip): every solve but the route's final arrival.
     bool defer_last_movement = false;
-    SideKey turned;  // the program's corner sides (Program::turned), under every repair node's own
+    // The frame-end re-solve: the route is a chosen witness's branch, so the loop starts at it and the generator only
+    // builds its hit nodes, never the program's route variants the witness already chose among.
+    bool fixed_branch = false;
     std::optional<CollisionScene> geometry;
     std::shared_ptr<const SceneGeometry> faces;  // the scene's face table (geometry's solids, named)
     std::optional<RepairScope> repair_scope;
@@ -95,8 +97,9 @@ struct RepairOptions {
 };
 
 // The contact-branch repair of a prepared route: each branch adds rows and is solved by find_route, its points
-// audited. `initial_variants` (may be null) is the caller's root generator; each hit point the loop expands runs a
-// child of it (or, without one, a generator rebuilt from the clipped plan).
+// audited. `initial_variants` is the caller's root generator; each hit point the loop expands runs a child of it, and
+// without one a hit ends its branch unrepaired. With `options.fixed_branch` the loop starts at the route itself and
+// never draws the generator's variants.
 SolveResult solve_contact_branches(const Route& route, const RouteProfile& profile,
                                    const std::vector<ContactCheck>& checks, const SolveHooks& hooks,
                                    const RepairOptions& options, ConstraintVariants* initial_variants);
@@ -213,11 +216,6 @@ struct HitPoint {
     bool reserved = false;
     std::optional<std::int64_t> serial;  // the order of its expansion; null while unexpanded
     bool dropped = false;  // a decision point dropped it unexpanded; unexpanded and not dropped, it is a reserve
-    std::optional<Route> route;
-    std::optional<Plan> plan;
-    std::optional<VerticalCheck> vertical;
-    std::optional<Candidate> candidate;
-    std::optional<SceneCheck> collision;
 };
 
 // A pruned hit: the same face, tick and cover rectangle again in one path, so the repair did not move it.

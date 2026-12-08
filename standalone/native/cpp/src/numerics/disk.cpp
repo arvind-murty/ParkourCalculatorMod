@@ -514,11 +514,6 @@ std::optional<DiskScreen> screen(const std::optional<DiskSpec>& content, const D
 
 }  // namespace
 
-std::optional<DiskScreen> disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows,
-                                      const Objective* objective, const DiskLimits& limits) {
-    return screen(disk_spec(model, extra_rows, objective, false), limits);
-}
-
 std::optional<DiskScreen> disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
                                       const Objective* objective, const DiskLimits& limits) {
     return screen(disk_spec(problem, extra_rows, objective, false), limits);

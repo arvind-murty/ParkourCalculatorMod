@@ -105,7 +105,6 @@ Source source(const Args& a) {
     inputs.through = a.n;
     inputs.walk_offs = a.walk_offs;
     inputs.check = a.check;
-    inputs.refine = true;  // as production's repair generator
     inputs.guide_point = a.guide_point;
     inputs.next_anchors = a.next_anchors;
     inputs.reference = a.reference.value_or(std::vector<Point>(static_cast<std::size_t>(a.n + 1), a.position));
@@ -542,32 +541,12 @@ Value ge_row(std::int64_t t, const char* axis, double value, const char* name = 
     return object(std::move(row));
 }
 
-TEST(EncounterTests, ThreeWayConflictBacktracksDespiteAllPairwiseChecksPassing) {
-    Args a;
-    a.friction = 0.;
-    a.position = {0., 0.};
-    Source s = source(a);
-    const Array rows{ge_row(1, "X", .8), ge_row(2, "Z", 1.6), ge_row(3, "X", 2.15)};
-    for (std::size_t i = 0; i < rows.size(); ++i)
-        for (std::size_t j = i + 1; j < rows.size(); ++j)
-            EXPECT_FALSE(s.owner->analyze(constraint_rows_from_value(array({rows[i], rows[j]})))->proof.ruled_out);
-    EXPECT_TRUE(s.owner->analyze(constraint_rows_from_value(array(rows)))->proof.ruled_out);
-    Array replaced;
-    for (const Value& r : rows) replaced.push_back(object({{"rows", array({array({r})})}}));
-    s.owner->mutable_state().items = codec::from_value<std::vector<VariantItem>>(array(replaced), "items");
-    EXPECT_TRUE(drain(*s.owner).empty());
-    EXPECT_TRUE(!s.owner->state().screen_exclusions.empty());
-}
-
-TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
-    const Array rows{ge_row(1, "X", .8, "contact:region"), ge_row(2, "Z", 1.6, "contact:region"),
-                     ge_row(3, "X", 2.15, "contact:region")};
-    const Value near = object(with(fields(rows[0]), "cmp", text("LE")));
+TEST(EncounterTests, RegionItemComesFirst) {
+    const Value far = ge_row(1, "X", .8, "contact:region");
+    const Value near = object(with(fields(far), "cmp", text("LE")));
     const Value region = object({{"offset", integer_value(1)}, {"face", text("c")},
-                                 {"options", array({array({rows[0]}), array({near})})}});
+                                 {"options", array({array({far}), array({near})})}});
     Args a;
-    a.friction = 0.;
-    a.position = {0., 0.};
     a.obstacles = Obstacles{};  // the root holds the region item
     a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(array({region}), "regionChoices");
     a.walk_offs = {codec::from_value<WalkOff>(object({{"offset", integer_value(1)}, {"face", text("start")},
@@ -582,18 +561,6 @@ TEST(EncounterTests, RegionItemComesFirstAndIsScreenedJointlyWithLaterItems) {
     }
     ASSERT_TRUE(region_index && walk_off_index);
     EXPECT_LT(*region_index, *walk_off_index);
-    EXPECT_FALSE(s.owner->analyze(constraint_rows_from_value(array({near, rows[1], rows[2]})))->proof.ruled_out);
-    std::vector<VariantItem> replaced{all[*region_index]};
-    for (std::size_t i = 1; i < rows.size(); ++i)
-        replaced.push_back(codec::from_value<VariantItem>(object({{"rows", array({array({rows[i]})})}}), "item"));
-    s.owner->mutable_state().items = replaced;
-    const std::vector<Value> variants = drain(*s.owner);
-    ASSERT_EQ(1u, variants.size());  // exactly one variant
-    bool found = false;
-    for (const Value& r : items(key(variants[0], "rows")))
-        found = found || json_eq(json(R"([1, "X", "LE", 0.8])"), array({key(r, "t1"), key(r, "mode"), key(r, "cmp"), key(r, "rhs")}));
-    EXPECT_TRUE(found);
-    EXPECT_TRUE(!s.owner->state().screen_exclusions.empty());
 }
 
 TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
@@ -638,8 +605,8 @@ TEST(EncounterTests, RegionItemBeyondTheScopeIsLeftForALaterLeg) {
     EXPECT_FALSE(found);
 }
 
-TEST(EncounterTests, RejectedFacesOptionsAndScreenedAlternativesAreLoggedWithTheirCounts) {
-    // Three faces hit in one stretch (a repair path that met them in turn): some of their options conflict jointly.
+TEST(EncounterTests, RejectedFacesAndOptionsAreLoggedWithTheirCounts) {
+    // Three faces hit in one stretch (a repair path that met them in turn).
     Args a;
     a.obstacles = Obstacles{{0, "b0 X-"}, {0, "b0 Z-"}, {0, "b0 Z+"}};
     Source s = source(a);
@@ -659,15 +626,6 @@ TEST(EncounterTests, RejectedFacesOptionsAndScreenedAlternativesAreLoggedWithThe
     for (const Value& dropped : items(key(state, "droppedOptions"))) duplicate += as_text(key(dropped, "reason")) == "duplicate";
     const Value* counted = get(fields(metrics), "duplicateOptions");
     EXPECT_TRUE(json_eq(integer_value(duplicate), counted ? *counted : integer_value(0)));
-    std::vector<Value> screened;
-    for (const Value& e : items(key(state, "screenExclusions")))
-        if (has(e, "item")) screened.push_back(e);
-    EXPECT_FALSE(screened.empty());
-    const Array all = items(key(state, "items"));
-    for (const Value& entry : screened) {
-        EXPECT_EQ(0u, as_text(items(key(all.at(std::get<std::int64_t>(key(entry, "item").data)), "faces")).at(0)).rfind("b0 ", 0));
-        EXPECT_TRUE(is_truthy(key(entry, "optionRows")));
-    }
 }
 
 using test::flat_scene;
@@ -888,7 +846,7 @@ TEST(EncounterTests, ARowTheEnvelopesWereConditionedOnIsImplied) {
     Envelopes without_model = s.envelopes;
     without_model.model.reset();
     for (const Envelopes& base : {s.envelopes, without_model}) {
-        const Envelopes conditioned = condition_envelopes(base, rows, true, nullptr).envelopes;
+        const Envelopes conditioned = condition_envelopes(base, rows).envelopes;
         EXPECT_TRUE(rows_entailed(conditioned, {}, rows));
         EXPECT_FALSE(rows_entailed(conditioned, {}, le(-.6)));
         EXPECT_TRUE(rows_entailed(conditioned, {}, le(.5)));
