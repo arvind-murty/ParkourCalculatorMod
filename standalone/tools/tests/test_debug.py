@@ -17,7 +17,7 @@ def hit_solve():
     inherited: Z slack at state 7 is 15.6374 - 15.3 and X is 1.3001 at state 8."""
     positions = [[1.3, 14. + .2 * s] for s in range(11)]
     positions[7][1], positions[8][0] = 15.3, 1.3001
-    return event('solve', branch='4f53cda1cc', rows=[], reserved=False, inherited=[ROW | dict(t1=7), CORNER | dict(t1=8)],
+    return event('solve', branch='4f53cda1cc', rows=[], inherited=[ROW | dict(t1=7), CORNER | dict(t1=8)],
                  status='feasible', termination='search_exhausted', outcome='hit', repeat=False,
                  hit=dict(begin=3, face='b7 Z-', tick=7, position=[1.293026, 3.296736, 15.6375]),
                  sceneCheck=dict(feasible=False, face='b7 Z-', tick=7, axis=2, position=[1.293026, 3.296736, 15.6375]),
@@ -44,7 +44,7 @@ class DebugReaderTests(unittest.TestCase):
     def test_filters_keep_events_naming_the_face_or_tick(self):
         from tools.profiling.debug import load, matches
         option = event('option', faces=['b2 X+'], rows=[dict(mode='X', cmp='GE', rhs=1.3001, t1=20, name='avoidance:b2 X+')],
-                       fate='offered', half='go_past')
+                       fate='offered')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'records.jsonl'
             path.write_text('\n'.join(json.dumps(e) for e in (dict(event='header'), hit_solve(), option)) + '\n')
@@ -61,19 +61,18 @@ class DebugReaderTests(unittest.TestCase):
 
     def test_every_kind_reads(self):
         from tools.profiling.debug import text
-        hit_point = dict(hitPoint='4f53cda1cc', origin='', hit=hit_solve()['hit'], rank=[10, -19.5], reserved=False)
+        hit_point = dict(hitPoint='4f53cda1cc', origin='', hit=hit_solve()['hit'], rank=[10, -19.5])
         events = [
             event('climb', family='22e53b66aa', source=None, forward=False, best=[56], visit=[[57]], done=False,
                   members=[dict(switches=[56], status='settled', objective=19.5, slack=[0]),
                            dict(switches=[57], status='held', objective=None, slack=[])],
                   skipped=[dict(switch=0, reason='slack')]),
-            event('walk', order=[dict(branch='93aaadf4dd', rows=[ROW], reserved=False, objective=19.5, alarmed=True,
+            event('walk', order=[dict(branch='93aaadf4dd', rows=[ROW], objective=19.5, alarmed=True,
                                       confirmed=None)], examined=1, stop='end', incumbent=None),
-            event('decision', top=[dict(rank=[10, -19.4], reserved=False)], candidates=[hit_point], dropped=[],
+            event('decision', top=[dict(rank=[10, -19.4])], candidates=[hit_point], dropped=[],
                   next='4f53cda1cc'),
             event('encounter', faces=['b7 Z-'], hitTick=56, hitPosition=[0.48, 3.52, 15.6375], stretch=[49, 61],
-                  window=[0, 66], start=56, forward=False, favoured='go_past', favouredBy='next_anchor',
-                  favouredByFace='b8', goAwayStop=dict(phase=176, reason='unreachable'),
+                  window=[49, 66], start=56, forward=False, stayBackStop=dict(phase=176, reason='past'),
                   options=[dict(kind='corner', direction=1, ordinal=0, tick=56, start=True, cost=1.67,
                                 rows=[ROW, CORNER])],
                   cornersRuledOut=[dict(tick=55, direction=-1, ordinal=0, rows=[ROW | dict(t1=55)])]),
@@ -83,8 +82,7 @@ class DebugReaderTests(unittest.TestCase):
         self.assertIn('  no back step on switch 0 (slack)', climb)
         self.assertIn('  examined 1, stopped: end, incumbent -', walk)
         self.assertIn('  expands 4f53cda1', decision)
-        self.assertIn('  favoured: go_past (decided by next_anchor B8)', encounter)
-        self.assertIn('  go away not built: unreachable at tick 58 phase Z', encounter)
+        self.assertIn('  stay back not built: past at tick 58 phase Z', encounter)
         self.assertIn('  1. corner + #0 at t56 (start), cost 1.670000: B7 Z-: Z ≤ 15.6374 at t56; X ≥ 1.3001 at t57',
                       encounter)
 

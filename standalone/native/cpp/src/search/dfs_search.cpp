@@ -701,15 +701,12 @@ void DfsSearch::generate(Frame& f) {
 // ---- scoring
 
 LegArgs DfsSearch::evaluation_args(Frame& f) {
-    const Stage& view = stage(f);  // the solve's adapter
     const bool final = final_frame(f);
     LegArgs args;
     args.landing = f.goal.face;
     args.policy = SolvePolicy{1, final ? PolicyPurpose::terminal : PolicyPurpose::anchor, false, true, true,
                               options_.numerical_backend};
     args.guide_objective = guide_objective(f);
-    if (!final) args.guide_point = view.guide.target;
-    args.next_anchors = next_anchors(options_.guide_plan, f.semantic_cursor.group_end + 1);  // view.guide.target's
     return args;
 }
 
@@ -740,8 +737,6 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
         route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
         route.guide_objective = args.guide_objective;
     }
-    if (args.guide_point) route.guide_point = args.guide_point;
-    if (args.next_anchors) route.next_anchors = args.next_anchors;
     NodeSolve solve = hooks_.begin_leg(program, args.policy.numerical, args.seconds, args.own_work);
     solve.adapter_identity = stage(f).corridor;
     EvaluateHooks evaluate = solve.hooks;
@@ -1084,12 +1079,6 @@ std::vector<AcceptedVariant> fallbacks_of(const Record& record) {
     return repair && repair->fallback_variants ? *repair->fallback_variants : std::vector<AcceptedVariant>{};
 }
 
-// Whether the record's solve reserved hit points that no failure released yet.
-bool unreleased_reserves(const Record& record) {
-    const RepairState* repair = record.program->repair_state.get();
-    return repair && holds_reserves(*repair) && !repair->expansion_due && !repair->reserves_released.value_or(false);
-}
-
 }  // namespace
 
 std::vector<DfsSearch::RecordPtr> DfsSearch::fallback_sources(Frame& f) {
@@ -1105,8 +1094,7 @@ std::vector<DfsSearch::RecordPtr> DfsSearch::fallback_sources(Frame& f) {
         RecordPtr original = by_id(candidate);
         while (original && original->variant_of && !original->variant_of->empty()) original = by_id(*original->variant_of);
         if (original &&
-            (original->restored_fallbacks.value_or(0) < static_cast<std::int64_t>(fallbacks_of(*original).size()) ||
-             unreleased_reserves(*original)))
+            original->restored_fallbacks.value_or(0) < static_cast<std::int64_t>(fallbacks_of(*original).size()))
             out.push_back(original);
     }
     return out;
@@ -1135,36 +1123,6 @@ bool DfsSearch::restore_fallback(Frame& f, const Recovery& recovery) {
                 transition(SearchEventKind::restore_alternative, f, std::move(restored), std::move(recorded));
                 return true;
             }
-        }
-        // Its fallbacks died too: its solve's reserved hit points come back as a record of their own (a new child
-        // frame, as a fallback's), whose solve resumes the repair on the refine path.
-        if (unreleased_reserves(*original)) {
-            const RepairState& repair = *original->program->repair_state;
-            auto reserve = std::make_shared<Record>();
-            reserve->id = digest(array({text(original->id), text("repairReserve")}));
-            Program released = *original->program;
-            released.repair_state = std::make_shared<const RepairState>(released_reserves(repair));
-            reserve->program = std::make_shared<Program>(std::move(released));
-            reserve->status = NumericalStatus::unknown;
-            reserve->objective_mode = original->objective_mode;
-            reserve->goal = original->goal;
-            reserve->goal_key = original->goal_key;
-            reserve->candidate_key = original->candidate_key;
-            reserve->score_context_key = original->score_context_key;
-            reserve->guide_id = original->guide_id;
-            reserve->ticks = original->ticks;
-            reserve->complete = original->complete;
-            RepairState marked = repair;
-            marked.reserves_released = true;
-            original->program->repair_state = std::make_shared<const RepairState>(std::move(marked));
-            f.records.push_back(reserve);
-            Transition restored;
-            restored.candidate = reserve->id;
-            restored.recovery = recovery;
-            TransitionRecordExtras recorded;
-            recorded.source = original->id;
-            transition(SearchEventKind::restore_reserve, f, std::move(restored), std::move(recorded));
-            return true;
         }
     }
     return false;
@@ -1289,11 +1247,6 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
         // The frame's node view: for_node(program)'s decision objective and candidate check.
         NodeSolve solve = hooks_.begin_solve(program);
         solve.objective = anchors_->program_objective(program, options_.guide_plan, anchor_names_);
-        if (const std::optional<std::int64_t> target =
-                anchors_->program_target(program, options_.guide_plan, anchor_names_)) {
-            solve.guide_point = options_.guide_plan.points.at(static_cast<std::size_t>(*target));
-            solve.next_anchors = next_anchors(options_.guide_plan, *target);
-        }
         solve.adapter_identity = stage(f).corridor;
         solve.hooks.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, true);
         solve.hooks.debug = debug_sink(f, program, identity);

@@ -45,26 +45,8 @@ struct CheckIdentity {
 
 enum class VariantRole { contact_region, walk_off };
 
-// Which half of a hit face's options the guide point favours; the other half is a reserve.
-enum class Half { go_past, stay_back };
-
-// The hit part of a side face (its run of pieces holding the hit): its player-space height, whether its lower and
-// upper edges are closed, and the sides over its top and under its bottom.
-struct HitPart {
-    double bottom{}, top{};
-    std::array<bool, 2> closed{};
-    std::int64_t over = 0, under = 0;
-};
-
 // One item a variant picks an option for, flat as the saved state keeps it: a contact region, walk-off or contact
 // check (with `rows`, its fixed options, once prepared), or a hit face's encounter on a stretch.
-// The rule that decided an encounter's favoured half (encounters.cpp stay_back): landing, later_landing, next_anchor
-// (with the face that decided), guide_point, objective, top_or_underside, or none.
-struct FavouredBy {
-    const char* rule = "none";
-    std::optional<std::string> face;
-};
-
 struct VariantItem {
     std::optional<ContactCheck> contact_check;  // an unprepared contact check
     std::optional<CheckIdentity> identity;
@@ -93,27 +75,24 @@ struct VariantItem {
     // A top or underside: the sides past each edge of its cover's bounding box ("X-", "X+", "Z-", "Z+") and that box.
     std::optional<OrderedMap<std::int64_t>> leave_sides;
     std::optional<Region> footprint;
-    // The switch window [lo, hi] where corners and over/under may sit, the tick corners start at and whether they
-    // climb forward only.
+    // The switch window [lo, hi] where corners may sit, the tick corners start at and whether they climb forward only.
     std::optional<std::array<std::int64_t, 2>> window;
     std::optional<std::int64_t> start;
     std::optional<bool> forward;
-    std::optional<HitPart> hit_part;
     // The stay-back region, the face's outward half-plane [x0, z0, x1, z1] (null unbounded); none across Y.
     std::optional<std::array<std::optional<double>, 4>> stay_back;
-    std::optional<Half> favoured;
-    std::optional<FavouredBy> favoured_by;  // with debug events on: what decided `favoured`; never saved
+    // The first move stay back covers where the player is at the face's height and wholly past its plane: no stay back.
+    std::optional<std::int64_t> past_at;
 };
 
 // An item's option: its rows, for an encounter the passage they describe, and for a climbed way past its family, the
-// tick it sits on and whether it steps forward only; `half` is the stay-back or go-past half it belongs to.
+// tick it sits on and whether it steps forward only.
 struct VariantOption {
     std::vector<ConstraintRow> rows;
     std::optional<Passage> passage;
     std::optional<WayPastFamily> family;
     std::optional<std::vector<std::int64_t>> switches;
     std::optional<bool> forward;
-    std::optional<Half> half;
     std::optional<SideKey> turned;  // a corner's: the side it turns onto
     std::optional<std::vector<ConstraintRow>> hit_rows;  // a climbed way past's: its hit face's rows at its tick
 };
@@ -137,14 +116,13 @@ struct VariantCursor {
 };
 
 // The option a node chose for an item: an encounter's side keys (or a climbed way past's family) and switch ticks,
-// else its rows' effective key, with the decision the branch records when it has one; a reserve is an option of the
-// half the guide point did not favour.
+// else its rows' effective key, with the decision the branch records when it has one.
 struct VariantChoice {
     std::int64_t item = 0;
     std::optional<std::vector<SideKey>> sides;
     std::optional<WayPastFamily> family;
     std::optional<std::vector<std::int64_t>> switches;
-    std::optional<bool> forward, reserve;
+    std::optional<bool> forward;
     std::optional<std::string> key;
     std::optional<BranchChoice> branch;
     std::optional<SideKey> turned;  // a corner's: the side it turns onto
@@ -188,7 +166,6 @@ struct UncertainInteraction {
 struct EncounterLogEntry {
     std::vector<std::string> faces;
     std::string owner;
-    Half favoured = Half::go_past;
     std::int64_t hit_tick = 0;
     std::array<std::int64_t, 2> window{};
     std::int64_t start = 0;
@@ -258,12 +235,6 @@ struct EnumNames<VariantRole> {
 };
 
 template <>
-struct EnumNames<Half> {
-    inline static constexpr std::array<std::pair<Half, std::string_view>, 2> values{{
-        {Half::go_past, "go_past"}, {Half::stay_back, "stay_back"}}};
-};
-
-template <>
 struct EnumNames<DropReason> {
     inline static constexpr std::array<std::pair<DropReason, std::string_view>, 2> values{{
         {DropReason::dominated, "dominated"}, {DropReason::duplicate, "duplicate"}}};
@@ -274,7 +245,6 @@ PKC_RECORD(VariantProfile);
 PKC_RECORD(EncounterPhase);
 PKC_RECORD(RequiredStates);
 PKC_RECORD(CheckIdentity);
-PKC_RECORD(HitPart);
 PKC_RECORD(VariantItem);
 PKC_RECORD(VariantChoice);
 PKC_RECORD(VariantOption);
@@ -326,22 +296,12 @@ void describe(R& c, V& v, CheckIdentity*) {
 }
 
 template <class R, class V>
-void describe(R& h, V& v, HitPart*) {
-    v.req("bottom", h.bottom);
-    v.req("top", h.top);
-    v.req("closed", h.closed);
-    v.req("over", h.over);
-    v.req("under", h.under);
-}
-
-template <class R, class V>
 void describe(R& c, V& v, VariantChoice*) {
     v.req("item", c.item);
     v.opt("sides", c.sides);
     v.opt("family", c.family);
     v.opt("switches", c.switches);
     v.opt("forward", c.forward);
-    v.opt("reserve", c.reserve);
     v.opt("key", c.key);
     v.opt("branch", c.branch);
     v.opt("turned", c.turned);
@@ -378,9 +338,8 @@ void describe(R& i, V& v, VariantItem*) {
     v.opt("window", i.window);
     v.opt("start", i.start);
     v.opt("forward", i.forward);
-    v.opt("hitPart", i.hit_part);
     v.opt("stayBack", i.stay_back);
-    v.opt("favoured", i.favoured);
+    v.opt("pastAt", i.past_at);
 }
 
 template <class R, class V>
@@ -390,7 +349,6 @@ void describe(R& o, V& v, VariantOption*) {
     v.opt("family", o.family);
     v.opt("switches", o.switches);
     v.opt("forward", o.forward);
-    v.opt("half", o.half);
     v.opt("turned", o.turned);
     v.opt("hitRows", o.hit_rows);
 }
@@ -452,7 +410,6 @@ template <class R, class V>
 void describe(R& e, V& v, EncounterLogEntry*) {
     v.req("faces", e.faces);
     v.req("owner", e.owner);
-    v.req("favoured", e.favoured);
     v.req("hitTick", e.hit_tick);
     v.req("window", e.window);
     v.req("start", e.start);

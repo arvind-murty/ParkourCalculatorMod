@@ -23,7 +23,7 @@ enum class SearchEventKind {
     emitted, expanded, frame_end_confirmed, frame_end_rejected, frame_root, generated_batch, hard_jump_latched,
     held_same_face, held_side, incumbent, invalid, limit_drop, node_solved, open, policy_rejected,
     policy_rejected_at_take, preparation_deferral, queued, released, reserve_retired, restore_alternative,
-    restore_node_alternative, restore_reserve, restore_run, run_base, runs_reserved, scored, screened, side_settled
+    restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, side_settled
 };
 enum class MinimumRunRole { base, move, scan };
 enum class RecordLimit { inputs, interactions };

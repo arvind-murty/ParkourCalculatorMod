@@ -1,5 +1,5 @@
 // The contact-branch repair loop of one node solve: a depth-first tree over the faces its branches hit.
-// With its resume context, reserves and branch keys, the scene geometry check and the contact conflicts.
+// With its resume context and branch keys, the scene geometry check and the contact conflicts.
 #pragma once
 
 #include <array>
@@ -41,8 +41,6 @@ struct RepairRouteContext {
     std::vector<LadderEvent> ladder_events;
     std::optional<bool> shared_movement;
     std::optional<double> physics_threshold;
-    std::optional<std::array<double, 3>> guide_point;
-    std::optional<std::vector<std::string>> next_anchors;
 };
 
 struct RepairContextPolicy {
@@ -113,15 +111,14 @@ struct HitPathEntry {
 bool operator==(const HitPathEntry& a, const HitPathEntry& b);
 
 // A generated branch's family meta: its variant's family, switch ticks, whether its climb steps forward only, its
-// decisions with their key, whether it is a reserve, the hit path of its repair node and the hit point it came from
-// (empty for the root generator).
+// decisions with their key, the hit path of its repair node and the hit point it came from (empty for the root
+// generator).
 struct BranchMeta {
     std::string family;
     std::vector<std::int64_t> switches;
     bool forward = false;
     std::vector<BranchChoice> branch_choices;
     std::string branch_key;
-    bool reserve = false;
     std::vector<HitPathEntry> path;
     std::string origin;
     SideKey turned;  // the bounds of the sides the path's corners turn onto
@@ -215,9 +212,8 @@ struct HitPoint {
     // The hitting branch's solved horizontal positions: its repair node measures against them (VariantInputs::reference).
     std::vector<std::array<double, 2>> positions;
     CandidateRank rank;
-    bool reserved = false;
     std::optional<std::int64_t> serial;  // the order of its expansion; null while unexpanded
-    bool dropped = false;  // a decision point dropped it unexpanded; unexpanded and not dropped, it is a reserve
+    bool dropped = false;                // a decision point dropped it unexpanded
 };
 
 // A pruned hit: the same face, tick and cover rectangle again in one path, so the repair did not move it.
@@ -252,7 +248,7 @@ struct CompletedBranch {
 // The repair loop's saved state: its queue, tree, logs and accepted results, which a later solve of the same context
 // resumes. `expansion_due`: a decision point would still expand a hit point.
 struct RepairState {
-    std::int64_t version = 5;
+    std::int64_t version = 6;
     std::optional<RepairContext> context;
     std::optional<RepairNode> node;
     std::vector<HitPoint> hit_points;
@@ -274,23 +270,11 @@ struct RepairState {
     std::shared_ptr<const ConstraintVariants::State> constraint_generation;  // the root generator's saved state
     std::vector<RouteAttempt> attempt_log;
     std::vector<ContactAttempt> contact_log;
-    // A search record's solve whose reserves already came back as a record of their own (search/dfs_search).
-    std::optional<bool> reserves_released;
 };
 
 Value to_value(const RepairState& state);
 
-// Whether a finished repair state reserved hit points: branches that hit a face and were neither expanded nor dropped.
-bool holds_reserves(const RepairState& state);
-// The repair state with its reserves released, for a holder once everything they wait on died: its clean points
-// are cleared, so resuming it expands the best reserves.
-RepairState released_reserves(RepairState state);
-
-// A decision check's other clean points, best first, without the winner: the repair's top points (`live`, queued beside
-// the winner) and, when they are favoured, the reserved half's top points (`held` until those branches died).
-struct NodeAlternatives {
-    std::vector<AcceptedVariant> live, held;
-};
-NodeAlternatives node_alternatives(const RepairState& repair, ObjectiveSense sense);
+// A decision check's other clean points, best first, without the winner: the repair's top points, queued beside it.
+std::vector<AcceptedVariant> node_alternatives(const RepairState& repair, ObjectiveSense sense);
 
 }  // namespace pkc

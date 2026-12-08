@@ -57,8 +57,6 @@ struct Args {
     double magnitude = 1., friction = .9;
     Value state = kNull;
     Obstacles obstacles{{0, "b0 X-"}};  // the hit faces: by default the X- face the player starts in front of
-    std::optional<std::array<double, 3>> guide_point;
-    std::optional<std::vector<std::string>> next_anchors;
     std::optional<std::vector<Point>> reference;  // the reference solve's positions; default: every state at `position`
     SideKey turned;
     std::vector<WalkOff> walk_offs;
@@ -105,8 +103,6 @@ Source source(const Args& a) {
     inputs.through = a.n;
     inputs.walk_offs = a.walk_offs;
     inputs.check = a.check;
-    inputs.guide_point = a.guide_point;
-    inputs.next_anchors = a.next_anchors;
     inputs.reference = a.reference.value_or(std::vector<Point>(static_cast<std::size_t>(a.n + 1), a.position));
     inputs.turned = a.turned;
     inputs.debug = a.debug;
@@ -896,37 +892,10 @@ TEST(EncounterTests, FeetOnASupportThatClipsTheFaceAreAtItsHeight) {
     EXPECT_FALSE(items(key(item, "phases")).empty());
 }
 
-TEST(EncounterTests, TheGuidePointReservesStayingBackOrGoingPast) {
-    // A box hit on its X- face (player space x = -0.3). Staying back keeps every side at x <= -0.3; the half on the
-    // guide point's side of the face is favoured and the other half's variants are reserved.
-    auto halves = [](double guide_x) {
-        Args a;
-        a.obstacles = Obstacles{{0, "b0 X-"}};
-        a.guide_point = std::array<double, 3>{guide_x, 1., 0.};
-        Source s = source(a);
-        std::set<std::pair<bool, bool>> out;  // (reserved, stays back)
-        for (const Value& v : drain(*s.owner)) {
-            bool back = !items(key(v, "selectedPassages")).empty();
-            for (const Value& p : items(key(v, "selectedPassages")))
-                for (const Value& side : items(key(p, "faces"))) {
-                    const Value& x1 = items(key(side, "region")).at(2);
-                    back = back && !is_null(x1) && d(x1) <= -.3 + 1e-9;
-                }
-            out.emplace(is_truthy(key(v, "reserve")), back);
-        }
-        return out;
-    };
-    using Halves = std::set<std::pair<bool, bool>>;
-    EXPECT_EQ((Halves{{false, false}, {true, true}}), halves(5.));
-    EXPECT_EQ((Halves{{false, true}, {true, false}}), halves(-5.));
-}
-
-TEST(EncounterTests, TheEncounterDebugEventListsItsOptionsAndWhatFavouredItsHalf) {
-    // The guide point past the box's X- face favours going past. With the debug events on the variants are the same;
-    // the encounter event names the guide point as the decider and lists going away and corners, and each option
-    // popped is an option event.
+TEST(EncounterTests, TheEncounterDebugEventListsItsOptions) {
+    // The box's X- face is hit. With the debug events on the variants are the same; the encounter event lists staying
+    // back and corners, and each option popped is an option event.
     Args a;
-    a.guide_point = std::array<double, 3>{5., 1., 0.};
     Source plain = source(a);
     const std::vector<Value> expected = drain(*plain.owner);
     std::vector<Value> events;
@@ -947,10 +916,8 @@ TEST(EncounterTests, TheEncounterDebugEventListsItsOptionsAndWhatFavouredItsHalf
     ASSERT_EQ(1u, encounters.size());
     const Value& e = encounters[0];
     EXPECT_TRUE(json_eq(json(R"(["b0 X-"])"), key(e, "faces")));
-    EXPECT_EQ("go_past", as_text(key(e, "favoured")));
-    EXPECT_EQ("guide_point", as_text(key(e, "favouredBy")));
     for (const Value& o : items(key(e, "options"))) kinds.insert(as_text(key(o, "kind")));
-    EXPECT_TRUE(kinds.count("go_away"));
+    EXPECT_TRUE(kinds.count("stay_back"));
     EXPECT_TRUE(kinds.count("corner"));
     EXPECT_TRUE(fates.count("offered"));
 }
@@ -970,59 +937,10 @@ VariantProfile landings(const std::vector<std::tuple<std::int64_t, std::string, 
     return out;
 }
 
-// The favoured half of the b0 X- face (plane -0.3) hit at `hit` on a straight run, under `a`'s profile.
-std::string favoured_half(Args a, std::int64_t hit) {
-    a.n = 5;
-    a.magnitude = .5;
-    a.friction = 0.;
-    a.obstacles = Obstacles{{0, "b0 X-", hit, {-.3, 1., 0.}}};
-    Source s = source(a);
-    return as_text(key(to_value(s.owner->prepare_item(clustered_item(*s.owner))), "favoured"));
-}
-
-TEST(EncounterTests, LandingBlocksFavourStayingBackOrGoingPast) {
-    // The hit's jump lands at state 2 on "first" (stretches [0, 2) and [2, 5)); a landing on "next" follows at state 4.
-    // A block favours going past when its rectangle lies behind the face's plane, an edge on the plane included.
-    const Region past{-.3, -1., .5, 1.}, front{-2., -1., -.5, 1.}, straddling{-1., -1., .5, 1.};
-    struct Case {
-        std::int64_t hit;
-        Region first, next;
-        const char* favoured;
-    };
-    for (const Case& c : std::vector<Case>{
-             {0, past, front, "go_past"},     // a hit before a landing past the face goes past
-             {0, front, past, "go_past"},     // a landing in front: the next block decides
-             {0, front, front, "stay_back"},
-             {0, straddling, straddling, "stay_back"},  // a straddling rectangle is not past
-             {1, past, front, "stay_back"},   // a hit after the landing (its X move follows the Y move): the next block
-             {1, front, past, "go_past"}}) {
-        SCOPED_TRACE(std::to_string(c.hit) + " " + c.favoured);
-        Args a;
-        a.profile = landings({{1, "first", {c.first}}, {3, "next", {c.next}}});
-        EXPECT_EQ(c.favoured, favoured_half(a, c.hit));
-    }
-    // A run on one face lands every tick: the next block is the next landing on another face.
-    Args run;
-    run.profile = landings({{1, "first", {front}}, {2, "first", {front}}, {3, "next", {past}}});
-    EXPECT_EQ("go_past", favoured_half(run, 0));
-}
-
-TEST(EncounterTests, ALandingBlockIsTheRectangleItTargets) {
-    // The landing at state 2 has a rectangle past the face and one in front: the one holding the reference solve's
-    // position there decides (else the next block, in front here).
-    const Region past{-.3, -1., .5, 1.}, front{-2., -1., -.5, 1.};
-    for (const auto& [x, favoured] : std::vector<std::pair<double, std::string>>{{0., "go_past"}, {-1., "stay_back"}}) {
-        Args a;
-        a.profile = landings({{1, "first", {front, past}}, {3, "next", {front}}});
-        a.reference = std::vector<Point>(6, Point{-1., 0.});
-        (*a.reference)[2] = {x, 0.};
-        EXPECT_EQ(favoured, favoured_half(a, 0));
-    }
-}
-
 TEST(EncounterTests, ARepairNodeMeasuresAgainstThePathThatHitIt) {
-    // The landing above: the root's reference stands in front at state 2, the path that hit stood past the face, so the
-    // root favours staying back and the hit's repair node going past.
+    // The landing at state 2 has a rectangle past the face and one in front: the root's reference stands in front
+    // there, the path that hit stood past the face, so the root's switch window is the next stretch (forward only) and
+    // the hit's repair node's is the hit's own.
     const Region past{-.3, -1., .5, 1.}, front{-2., -1., -.5, 1.};
     const Obstacle hit{0, "b0 X-", 0, {-.3, 1., 0.}};
     Args a;
@@ -1037,52 +955,12 @@ TEST(EncounterTests, ARepairNodeMeasuresAgainstThePathThatHitIt) {
     path[2] = {0., 0.};
     const std::unique_ptr<ConstraintVariants> node = s.owner->child(hit, {}, {}, path, nullptr);
     EXPECT_EQ(path, *node->inputs().reference);
-    const auto favoured = [](ConstraintVariants& g) {
-        return as_text(key(to_value(g.prepare_item(clustered_item(g))), "favoured"));
+    const auto window = [](ConstraintVariants& g) {
+        const Value item = to_value(g.prepare_item(clustered_item(g)));
+        return std::make_pair(is_truthy(key(item, "forward")), dumps(key(item, "window"), false, false));
     };
-    EXPECT_EQ("stay_back", favoured(*s.owner));
-    EXPECT_EQ("go_past", favoured(*node));
-}
-
-TEST(EncounterTests, TheNextAnchorsAreTheNextLandingBlocksPastTheProgram) {
-    // The program's only landing, on b2 in front of the face, ends the hit's stretch. The next anchors' faces decide,
-    // skipping the one it stands on; past the last anchor the guide point does.
-    Args a;
-    a.boxes = {{0., 0., -.2, 1., 3., .2}, {2., 0., -1., 3., 1., 1.}, {-4., 0., -1., -3., 1., 1.}};
-    a.guide_point = std::array<double, 3>{-5., 1., 0.};  // favours staying back
-    Source probe = source(a);
-    a.profile = landings({{1, "b2", probe.owner->geometry().face("b2").regions}});
-    a.next_anchors = std::vector<std::string>{"b2", "b1"};
-    EXPECT_EQ("go_past", favoured_half(a, 0));
-    a.next_anchors = std::vector<std::string>{"b2"};
-    EXPECT_EQ("stay_back", favoured_half(a, 0));
-}
-
-TEST(EncounterTests, GoingPastAFaceACornerTurnedOntoIsNeverReserved) {
-    // The X- face the player is in front of, on a repair node whose path turned a corner onto its plane: going past is
-    // never reserved; staying back is reserved unless favoured.
-    Args a;
-    a.obstacles = Obstacles{{0, "b0 X-"}};
-    const Face face = source(a).owner->geometry().face("b0 X-");
-    a.turned = {{Axis::x, face.sign, face.plane}};
-    auto halves = [&](double guide_x) {
-        a.guide_point = std::array<double, 3>{guide_x, 1., 0.};
-        Source s = source(a);
-        std::set<std::pair<bool, std::string>> out;  // (reserved, half)
-        for (const Value& v : drain(*s.owner)) {
-            bool back = !items(key(v, "selectedPassages")).empty();
-            for (const Value& p : items(key(v, "selectedPassages")))
-                for (const Value& side : items(key(p, "faces"))) {
-                    const Value& x1 = items(key(side, "region")).at(2);
-                    back = back && !is_null(x1) && d(x1) <= -.3 + 1e-9;
-                }
-            out.emplace(is_truthy(key(v, "reserve")), back ? "stay_back" : "go_past");
-        }
-        return out;
-    };
-    using Halves = std::set<std::pair<bool, std::string>>;
-    EXPECT_EQ((Halves{{false, "go_past"}, {true, "stay_back"}}), halves(5.));
-    EXPECT_EQ((Halves{{false, "go_past"}, {false, "stay_back"}}), halves(-5.));
+    EXPECT_EQ(std::make_pair(true, std::string("[2, 3]")), window(*s.owner));
+    EXPECT_EQ(std::make_pair(false, std::string("[0, 1]")), window(*node));
 }
 
 TEST(EncounterTests, ARepairNodeKeepsTheProgramsTurnedSidesUnderItsPaths) {
@@ -1099,12 +977,9 @@ TEST(EncounterTests, ARepairNodeKeepsTheProgramsTurnedSidesUnderItsPaths) {
 TEST(EncounterTests, AHitTopFaceHasNoStayBack) {
     Args a;
     a.obstacles = Obstacles{{0, "b0"}};
-    a.guide_point = std::array<double, 3>{-5., 1., 0.};
     Source s = source(a);
     const Value item = to_value(s.owner->prepare_item(clustered_item(*s.owner)));
     EXPECT_EQ(nullptr, get(fields(item), "stayBack"));
-    EXPECT_TRUE(json_eq(text("go_past"), key(item, "favoured")));
-    for (const Value& v : drain(*s.owner)) EXPECT_FALSE(is_truthy(key(v, "reserve")));
 }
 
 // Every option of the source's one hit face, from its prepared item.
@@ -1140,7 +1015,7 @@ TEST(EncounterTests, AHitFaceGoesAwayOrPastOneCorner) {
     std::set<std::string> ends;
     for (const Value& option : options_of(s)) {
         const Array& rows = items(key(option, "rows"));
-        if (as_text(key(option, "half")) == "stay_back") {
+        if (!has(option, "family")) {  // staying back
             for (const Value& r : rows) EXPECT_TRUE(json_eq(json(R"(["X", "LE"])"), array({key(r, "mode"), key(r, "cmp")})));
             continue;
         }
@@ -1200,7 +1075,7 @@ TEST(EncounterTests, AZFacingCornerUsesTheNextXPosition) {
     Source s = source(a);
     std::int64_t corners = 0;
     for (const Value& option : options_of(s)) {
-        if (as_text(key(option, "half")) == "stay_back") continue;
+        if (!has(option, "family")) continue;  // staying back
         const Array& rows = items(key(option, "rows"));
         ASSERT_EQ(2u, rows.size());
         const Value& face = as_text(key(rows[0], "mode")) == "Z" ? rows[0] : rows[1];
@@ -1241,40 +1116,80 @@ TEST(EncounterTests, GoingPastAFaceThatRisesOutOfReachFollowsItsNearestEndInOneF
     EXPECT_EQ(1u, families.size());
 }
 
-TEST(EncounterTests, GoingOverIsOneConstraintClimbedForward) {
-    // The player, hit at tick 0, rises above the box from tick 2 and stays there. Going over is one constraint,
-    // x <= -0.3 where an x move above the box starts: a family from tick 2 (built first), climbed forward through
-    // tick 4. Going away keeps x <= -0.3 only while the box is at the player's height and, the box clear to the end of
-    // the stretch, is going past too.
+TEST(EncounterTests, GoingOverIsStayingBack) {
+    // The player, hit at tick 0, rises above the box during tick 2's y move and stays there, past the face's plane
+    // from state 4. Staying back is one option holding x <= -0.3 only while the box is at the player's height (through
+    // state 2, where tick 2's y move starts); above it, nothing, and being past the plane there does not drop it.
     Args a;
     a.n = 5;
     a.y = std::vector<double>{1., 1., 1., 4., 4., 4.};
     a.friction = 0.;
+    for (const std::int64_t t : {4, 5})
+        a.walls.push_back(object({{"t1", integer_value(t)}, {"mode", text("X")}, {"cmp", text("GE")}, {"rhs", real(0.)}}));
     Source s = source(a);
-    std::vector<std::int64_t> over;
-    Value family = kNull;
+    std::int64_t stay = 0;
     for (const Value& option : options_of(s)) {
-        if (const Value* half = get(fields(option), "half")) EXPECT_NE("stay_back", as_text(*half));
+        if (has(option, "family")) {
+            EXPECT_EQ("corner", as_text(key(key(option, "family"), "kind")));
+            continue;
+        }
+        ++stay;
         const Array& rows = items(key(option, "rows"));
-        if (rows.size() == 1 && json_equal(array({key(rows[0], "mode"), key(rows[0], "cmp")}), json(R"(["X", "LE"])")) &&
-            has(option, "family") && as_text(key(key(option, "family"), "kind")) == "over") {
-            EXPECT_TRUE(is_truthy(key(option, "forward")));
-            if (!is_null(family)) EXPECT_TRUE(json_eq(family, key(option, "family")));
-            family = key(option, "family");
-            over.push_back(as_int(items(key(option, "switches")).at(0)));
+        EXPECT_FALSE(rows.empty());
+        for (const Value& r : rows) {
+            EXPECT_TRUE(json_eq(json(R"(["X", "LE"])"), array({key(r, "mode"), key(r, "cmp")})));
+            EXPECT_LE(as_int(key(r, "t1")), 2);
         }
     }
-    ASSERT_EQ(3u, over.size());
-    EXPECT_EQ(2, over.front());  // the family's start comes first
-    std::sort(over.begin(), over.end());
-    EXPECT_EQ((std::vector<std::int64_t>{2, 3, 4}), over);
+    EXPECT_EQ(1, stay);
+}
+
+TEST(EncounterTests, BeingPastThePlaneAtTheFacesHeightLeavesNoStayBack) {
+    // The player, hit at tick 0 at the box's height throughout, must be past the X- face's plane (x >= 0) from state 2:
+    // tick 1's z move (after its x move, at state 2's x) lies wholly past it, so there is no staying back, only corners.
+    Args a;
+    a.n = 4;
+    a.friction = 0.;
+    for (const std::int64_t t : {2, 3, 4})
+        a.walls.push_back(object({{"t1", integer_value(t)}, {"mode", text("X")}, {"cmp", text("GE")}, {"rhs", real(0.)}}));
+    std::vector<Value> stops;
+    a.debug = [&stops](const char* kind, Object fields) {
+        if (std::string(kind) == "encounter")
+            if (const Value* stop = get(fields, "stayBackStop")) stops.push_back(*stop);
+    };
+    Source s = source(a);
+    const Value item = to_value(s.owner->prepare_item(clustered_item(*s.owner)));
+    EXPECT_EQ(5, as_int(key(item, "pastAt")));  // tick 1 phase Z
+    for (const Value& option : options_of(s)) EXPECT_TRUE(has(option, "family"));
+    ASSERT_EQ(1u, stops.size());
+    EXPECT_EQ("past", as_text(key(stops[0], "reason")));
+}
+
+TEST(EncounterTests, ALandingInFrontKeepsStayingBackThroughTheNextJump) {
+    // The wall's X- face hit at tick 1 by a jump that lands in front of it at state 2: the corners move to the next jump
+    // ([2, 5)), and staying back holds x <= -0.3 on both the hit's jump and the next one.
+    Args a;
+    a.n = 5;
+    a.magnitude = .5;
+    a.friction = 0.;
+    a.profile = landing_on(Box6{-2.5, -1., -1., -.6, 0., 1.});
+    a.profile.contact_events.at(0).offset = 1;
+    a.obstacles = Obstacles{{0, "b0 X-", 1, {-.3, 1., 0.}}};
+    Source s = source(a);
+    std::set<std::int64_t> states;
+    for (const Value& option : options_of(s))
+        if (!has(option, "family"))
+            for (const Value& r : items(key(option, "rows"))) states.insert(as_int(key(r, "t1")));
+    ASSERT_FALSE(states.empty());
+    EXPECT_LE(*states.begin(), 2);  // the hit's jump: its moves end by state 2
+    EXPECT_GE(*states.rbegin(), 3);  // the next jump
 }
 
 TEST(EncounterTests, TheLandingEndingTheHitsJumpPicksTheSwitchWindow) {
     // The wall's X- face (plane -0.3) hit by a jump that lands at tick 1 (stretches [0, 2) and [2, 5)). A landing in
     // front of the face moves the ways past to the next jump, from the landing tick + 1 (an x-facing face), climbing
-    // forward; a landing beyond it keeps them on the hit's jump from the hit tick both ways; no landing ending the
-    // stretch leaves the whole horizon.
+    // forward; a landing beyond it keeps them on the hit's jump from the hit tick both ways; with no landing ending
+    // the stretch, the hit's stretch is the whole horizon.
     struct Case {
         std::optional<Box6> support;
         std::int64_t hit, lo, hi, start;
@@ -1306,6 +1221,23 @@ TEST(EncounterTests, TheLandingEndingTheHitsJumpPicksTheSwitchWindow) {
             if (c.forward) EXPECT_TRUE(is_truthy(key(option, "forward")));
         }
     }
+}
+
+TEST(EncounterTests, ALandingStraddlingTheFaceOpensTheHitsJumpAndTheNextOne) {
+    // The hit's jump lands at state 2 on a rectangle straddling the X- face's plane, and the next jump at state 4
+    // (stretches [0, 2), [2, 4), [4, 5)): the switch window is the hit's jump and the next one, from the hit both ways.
+    const Region straddling{-1., -1., .5, 1.}, front{-2., -1., -.5, 1.};
+    Args a;
+    a.n = 5;
+    a.magnitude = .5;
+    a.friction = 0.;
+    a.profile = landings({{1, "first", {straddling}}, {3, "next", {front}}});
+    a.obstacles = Obstacles{{0, "b0 X-", 1, {-.3, 1., 0.}}};
+    Source s = source(a);
+    const Value item = to_value(s.owner->prepare_item(clustered_item(*s.owner)));
+    EXPECT_TRUE(json_eq(json("[0, 3]"), key(item, "window")));
+    EXPECT_EQ(1, as_int(key(item, "start")));
+    EXPECT_FALSE(is_truthy(key(item, "forward")));
 }
 
 TEST(EncounterTests, ADirectionWithNoCornerAtItsStartClimbsForwardFromItsFirstCorner) {
@@ -1344,7 +1276,6 @@ TEST(EncounterTests, AHitTopFaceGoesPastOneSide) {
         const Array& rows = items(key(option, "rows"));
         ASSERT_EQ(1u, rows.size());
         EXPECT_EQ(1, as_int(key(rows[0], "t1")));
-        EXPECT_EQ("go_past", as_text(key(option, "half")));
     }
 }
 

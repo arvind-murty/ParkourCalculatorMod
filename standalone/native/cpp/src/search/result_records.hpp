@@ -237,7 +237,6 @@ void describe(R& b, V& v, RouteBest*) {
     v.opt("route", b.route);
     v.opt("geometryCheck", b.geometry_check);
     v.opt("alternativeRows", b.alternative_rows);
-    v.opt("reserved", b.reserved);
     v.opt("alternativeBranchChoices", b.alternative_branch_choices);
     v.opt("alternativeBranchKey", b.alternative_branch_key);
     v.opt("turned", b.turned);
@@ -315,10 +314,7 @@ void describe(R& m, V& v, AvoidanceMetrics*) {
     v.req("hitPoints", m.hit_points);
     v.req("repeatedHits", m.repeated_hits);
     v.req("repairNodes", m.repair_nodes);
-    v.req("reservedHits", m.reserved_hits);
     v.req("droppedHits", m.dropped_hits);
-    v.req("reservedAccepted", m.reserved_accepted);
-    v.req("reservedChosen", m.reserved_chosen);
     v.extra(m.counts);
 }
 
@@ -342,7 +338,6 @@ void describe(R& m, V& v, BranchMeta*) {
     v.req("forward", m.forward);
     v.req("branchChoices", m.branch_choices);
     v.req("branchKey", m.branch_key);
-    v.req("reserve", m.reserve);
     v.req("path", m.path);
     v.req("origin", m.origin);
     v.req("turned", m.turned);
@@ -403,7 +398,6 @@ void describe(R& p, V& v, HitPoint*) {
     v.req("warmYaw", p.warm_yaw);
     v.req("positions", p.positions);
     v.req("rank", p.rank);
-    v.req("reserved", p.reserved);
     v.req("serial", p.serial);
     v.req("dropped", p.dropped);
 }
@@ -449,8 +443,6 @@ void describe(R& r, V& v, RepairRouteContext*) {
     v.req("ladderEvents", r.ladder_events);
     v.opt("sharedMovement", r.shared_movement);
     v.opt("physicsThreshold", r.physics_threshold);
-    v.opt("guidePoint", r.guide_point);
-    v.opt("nextAnchors", r.next_anchors);
 }
 
 template <class R, class V>
@@ -505,7 +497,6 @@ void describe(R& s, V& v, RepairState*) {
     v.opt("constraintGeneration", s.constraint_generation);
     v.req("attemptLog", s.attempt_log);
     v.req("contactLog", s.contact_log);
-    v.opt("reservesReleased", s.reserves_released);
 }
 
 }  // namespace pkc::codec

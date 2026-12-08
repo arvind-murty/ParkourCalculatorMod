@@ -81,7 +81,6 @@ def branch_lines(event):
     head = f'  branch {short(event["branch"])}'
     if 'family' in event:
         head += f'  family {short(event["family"])}  switches {event["switches"]}  origin {short(event["origin"])}'
-    head += '  reserved' if event['reserved'] else ''
     lines = [head, f'  rows: {named_rows(event["rows"])}']
     if event.get('inherited'):
         lines.append(f'  inherited avoidance rows: {named_rows(event["inherited"])}')
@@ -174,18 +173,15 @@ def walk_lines(event, states):
         confirmed = ('unconfirmed' if 'confirmed' not in p else 'no confirmed point' if p['confirmed'] is None
                      else f'confirmed {p["confirmed"]:.9f}')
         lines.append(f'  {i}. {short(p["branch"])} relaxed {p["objective"]:.9f}'
-                     + (f', alarmed, {confirmed}' if p['alarmed'] else '') + ('  reserved' if p['reserved'] else '')
-                     + f'  rows: {named_rows(p["rows"])}')
+                     + (f', alarmed, {confirmed}' if p['alarmed'] else '') + f'  rows: {named_rows(p["rows"])}')
     lines.append(f'  examined {event["examined"]}, stopped: {event["stop"]}, incumbent {short(event["incumbent"])}')
     return lines
 
 
 def decision_lines(event, states):
     def point(p):
-        return (f'{short(p["hitPoint"])} ({hit_text(p["hit"])}; {rank_text(p["rank"])}'
-                + (', reserved' if p['reserved'] else '') + f', from {short(p["origin"])})')
-    lines = ['  top clean points: ' + ('; '.join(rank_text(t['rank']) + (' reserved' if t['reserved'] else '')
-                                                for t in event['top']) or 'none')]
+        return f'{short(p["hitPoint"])} ({hit_text(p["hit"])}; {rank_text(p["rank"])}, from {short(p["origin"])})'
+    lines = ['  top clean points: ' + ('; '.join(rank_text(t['rank']) for t in event['top']) or 'none')]
     lines += [f'  candidate {point(p)}' for p in event['candidates']]
     lines += [f'  dropped {point(p)}' for p in event['dropped']]
     lines.append(f'  expands {short(event["next"])}' if event['next'] else '  expands nothing')
@@ -196,13 +192,9 @@ def encounter_lines(event, states):
     faces = ', '.join(map(face_text, event['faces']))
     lines = [f'  {faces} hit in tick {event["hitTick"]}, stretch {event["stretch"][0]}-{event["stretch"][1]}, '
              f'switch window {event["window"]}, start {event["start"]}' + (', forward only' if event['forward'] else '')]
-    by = event.get('favouredBy')
-    lines.append(f'  favoured: {event["favoured"]}' + (f' (decided by {by}' + (f' {face_text(event["favouredByFace"])}'
-                                                                              if event.get('favouredByFace') else '')
-                                                     + ')' if by else ''))
-    if event.get('goAwayStop'):
-        stop = event['goAwayStop']
-        lines.append(f'  go away not built: {stop["reason"]} at tick {stop["phase"] // 3} phase '
+    if event.get('stayBackStop'):
+        stop = event['stayBackStop']
+        lines.append(f'  stay back not built: {stop["reason"]} at tick {stop["phase"] // 3} phase '
                      f'{PHASES[stop["phase"] % 3]}')
     for i, o in enumerate(event['options'], 1):
         kind = o['kind'] + (f' {"+" if o["direction"] > 0 else "-"} #{o["ordinal"]}' if 'direction' in o else '')
@@ -215,8 +207,7 @@ def encounter_lines(event, states):
 
 
 def option_lines(event, states):
-    return [f'  {", ".join(map(face_text, event["faces"]))}: {event["fate"]}'
-            + (f' ({event["half"]})' if event.get('half') else '') + f': {named_rows(event["rows"])}']
+    return [f'  {", ".join(map(face_text, event["faces"]))}: {event["fate"]}: {named_rows(event["rows"])}']
 
 
 LINES = dict(solve=solve_lines, confirmation=confirmation_lines, climb=climb_lines, walk=walk_lines,

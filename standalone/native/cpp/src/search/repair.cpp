@@ -67,9 +67,8 @@ bool probe_row(const ConstraintRow& row) { return row.name && row.name->rfind("c
 
 RepairContext repair_context(const Route& route, const RouteProfile& profile, const RepairOptions& options) {
     RepairContext out;
-    out.route = {route.version,        route.initial,         route.faces,            route.inputs,
-                 route.ladder_events,  route.shared_movement, route.physics_threshold, route.guide_point,
-                 route.next_anchors};
+    out.route = {route.version,       route.initial,         route.faces,           route.inputs,
+                 route.ladder_events, route.shared_movement, route.physics_threshold};
     for (const ConstraintRow& row : route.constraints)
         (probe_row(row) ? out.probe_constraints : out.constraints).push_back(row);
     out.profile = profile;
@@ -290,7 +289,7 @@ using Yaw = std::optional<std::vector<double>>;
 
 // A root branch's meta: the variant's family (as `family`), switch ticks, decisions with their key and corner sides.
 BranchMeta variant_meta(const Variant& v, const std::string& family) {
-    return {family, v.switches, v.forward, v.branch_choices, v.branch_key, v.reserve, {}, "", v.turned, v.hit_rows};
+    return {family, v.switches, v.forward, v.branch_choices, v.branch_key, {}, "", v.turned, v.hit_rows};
 }
 
 // The branch with its warm-start yaw, and why it ended without a verdict when `cause` is set.
@@ -375,44 +374,22 @@ std::vector<AcceptedVariant> usable(const std::vector<AcceptedVariant>& accepted
     return out;
 }
 
-// A point of the half the guide point did not favour is reserved: every choice among accepted points takes favoured
-// points first, then candidate_rank as before.
-bool reserved(const RouteBest& point) { return point.reserved.value_or(false); }
-
-bool reserve_of(const std::optional<BranchMeta>& meta) { return meta && meta->reserve; }
-
-// A point's place in every choice among points (clean or hit): favoured first, then candidate_rank.
-struct Standing {
-    bool reserved = false;
-    CandidateRank rank;
-};
-
-Standing standing(const RouteBest& point, ObjectiveSense sense) {
-    return {reserved(point), candidate_rank(point, sense)};
-}
-
-bool standing_less(const Standing& a, const Standing& b) {
-    if (a.reserved != b.reserved) return !a.reserved;
-    return rank_less(a.rank, b.rank);
-}
-
 bool point_less(const RouteBest& a, const RouteBest& b, ObjectiveSense sense) {
-    return standing_less(standing(a, sense), standing(b, sense));
+    return rank_less(candidate_rank(a, sense), candidate_rank(b, sense));
 }
 
-// Whether a point competes with `best`: a favoured one with a reserved best; in its half, one ranking at least as well
-// or with its ticks and an objective within kFallbackGap.
-bool competitive(const Standing& point, const Standing& best) {
-    if (point.reserved != best.reserved) return !point.reserved;
-    return !rank_less(best.rank, point.rank) || within_gap(point.rank, best.rank, kFallbackGap);
+// Whether a point competes with `best`: one ranking at least as well, or with its ticks and an objective within
+// kFallbackGap.
+bool competitive(const CandidateRank& point, const CandidateRank& best) {
+    return !rank_less(best, point) || within_gap(point, best, kFallbackGap);
 }
 
 // The top points (indices into `points`, best first): the best and up to kKept in all competitive with it.
-std::vector<std::size_t> top_points(const std::vector<Standing>& points) {
+std::vector<std::size_t> top_points(const std::vector<CandidateRank>& points) {
     std::vector<std::size_t> order(points.size());
     for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::stable_sort(order.begin(), order.end(),
-                     [&](std::size_t a, std::size_t b) { return standing_less(points[a], points[b]); });
+                     [&](std::size_t a, std::size_t b) { return rank_less(points[a], points[b]); });
     std::vector<std::size_t> out;
     for (std::size_t i : order)
         if (out.size() < kKept && (out.empty() || competitive(points[i], points[out[0]]))) out.push_back(i);
@@ -483,10 +460,10 @@ std::vector<std::int64_t> slack_switches(const BranchMeta& meta, const std::vect
 
 // ---- debug event fields (pkc/debug.hpp)
 
-// A branch: its key, rows, family and switch ticks, whether it is a reserve, and the hit point that generated it.
+// A branch: its key, rows, family and switch ticks, and the hit point that generated it.
 Object branch_fields(const std::string& key, const std::vector<ConstraintRow>& rows,
                      const std::optional<BranchMeta>& meta) {
-    Object out{{"branch", text(key)}, {"rows", codec::encode(rows)}, {"reserved", boolean(reserve_of(meta))}};
+    Object out{{"branch", text(key)}, {"rows", codec::encode(rows)}};
     if (meta) {
         out.emplace_back("family", text(meta->family));
         out.emplace_back("switches", codec::encode(meta->switches));
@@ -570,7 +547,7 @@ private:
     struct Decision {
         std::optional<std::size_t> next;   // the hit point to expand
         std::vector<std::size_t> dropped;  // the hit points it drops
-        std::vector<Standing> top;         // the bar: the top clean points, best first
+        std::vector<CandidateRank> top;    // the bar: the top clean points, best first
         std::vector<std::size_t> candidates;  // the hit points it could expand, best first
     };
     Decision next_expansion() const;
@@ -924,7 +901,7 @@ std::shared_ptr<const RepairState> RepairLoop::snapshot() {
     if (node_) out.node = RepairNode{static_cast<std::int64_t>(node_->point), node_state()};
     out.hit_points = hit_points_;
     out.repeated_hits = repeated_hits_;
-    // Work a decision point would still do: a holder that released the reserves sets it too.
+    // Work a decision point would still do.
     out.expansion_due =
         !concluded_ && queue_.empty() && source_exhausted_ && !node_ && next_expansion().next.has_value();
     for (const auto& [k, v] : completed_node_metrics_) out.nodes_completed_metrics.items.emplace_back(k, v);
@@ -981,10 +958,6 @@ SolveResult RepairLoop::finish(SolveResult result) {
     avoidance.repeated_hits = static_cast<std::int64_t>(repeated_hits_.size());
     avoidance.repair_nodes = count([](const HitPoint& p) { return p.serial.has_value(); });
     avoidance.dropped_hits = count([](const HitPoint& p) { return p.dropped; });
-    avoidance.reserved_hits = count([](const HitPoint& p) { return !p.serial && !p.dropped; });
-    avoidance.reserved_accepted = static_cast<std::int64_t>(std::count_if(
-        accepted_variants_.begin(), accepted_variants_.end(), [](const AcceptedVariant& v) { return reserved(v.best); }));
-    avoidance.reserved_chosen = best_result_ && reserved(*best_result_->best) ? 1 : 0;
     avoidance.counts.items = std::move(metrics);
     result.repair_resume = RepairResume{o_.resume_state != nullptr, resuming_, exact_resume_, resumed_branches_};
     publish(&state);
@@ -1060,7 +1033,6 @@ RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& c
     for (const auto& [k, v] : choices_)
         if (k == key) described = v;
     best.alternative_rows = b.rows;
-    if (reserve_of(b.meta)) best.reserved = true;
     if (b.meta) {
         best.alternative_branch_choices = b.meta->branch_choices;
         best.alternative_branch_key = b.meta->branch_key;
@@ -1189,8 +1161,8 @@ void RepairLoop::walk() {
     const std::vector<std::size_t> order = walk_order();
     const char* stop = "end";  // for the debug event
     for (std::size_t index : order) {
-        if (incumbent && (examined >= kWalkLimit || !competitive(standing(accepted_variants_[index].best, sense()),
-                                                                 standing(incumbent->first, sense())))) {
+        if (incumbent && (examined >= kWalkLimit || !competitive(candidate_rank(accepted_variants_[index].best, sense()),
+                                                                 candidate_rank(incumbent->first, sense())))) {
             stop = examined >= kWalkLimit ? "limit" : "not_competitive";
             break;
         }
@@ -1274,7 +1246,6 @@ bool RepairLoop::record_hit(const RouteBest& best, const SceneCheck& collision, 
     record.warm_yaw = best.candidate.yaw;
     record.positions = best.candidate.positions;
     record.rank = candidate_rank(best, sense());
-    record.reserved = reserve_of(b.meta);
     if (settling_) {  // the climb ranks a hit timing by its objective, as a clean one
         settling_->rank = record.rank;
         settling_->objective = best.candidate.objective;
@@ -1287,33 +1258,32 @@ bool RepairLoop::record_hit(const RouteBest& best, const SceneCheck& collision, 
 RepairLoop::Decision RepairLoop::next_expansion() const {
     // The decision point, once every family is settled. The bar is the top clean points of the families' kept timings.
     // An unexpanded hit point of a kept timing that competes with the best of them and ranks no worse than the third
-    // is a candidate; any other is dropped, or waits as a reserve when reserved (user, 2026-12-07). A hit point's
-    // objective is that of a solve that ignored the face it hit and its descendants only add rows, so a dropped one
-    // cannot produce a clean point in the top points. The next to expand is a candidate competing with the best point
-    // overall (clean or candidate), from the most recently expanded node first (a DFS), best first.
-    std::vector<Standing> clean;
+    // is a candidate; any other is dropped. A hit point's objective is that of a solve that ignored the face it hit and
+    // its descendants only add rows, so a dropped one cannot produce a clean point in the top points. The next to
+    // expand is a candidate competing with the best point overall (clean or candidate), from the most recently expanded
+    // node first (a DFS), best first.
+    std::vector<CandidateRank> clean;
     for (const AcceptedVariant& v : usable(accepted_variants_))
-        if (kept(v.state.meta)) clean.push_back(standing(v.best, sense()));
-    std::vector<Standing> top;
+        if (kept(v.state.meta)) clean.push_back(candidate_rank(v.best, sense()));
+    std::vector<CandidateRank> top;
     for (std::size_t i : top_points(clean)) top.push_back(clean[i]);
     Decision out;
-    std::vector<std::pair<Standing, std::size_t>> candidates;
+    std::vector<std::pair<CandidateRank, std::size_t>> candidates;
     for (std::size_t i = 0; i < hit_points_.size(); ++i) {
         const HitPoint& p = hit_points_[i];
         if (p.serial || p.dropped) continue;
-        const Standing point{p.reserved, p.rank};
         if (kept(p.meta) &&
-            (top.empty() || (competitive(point, top[0]) && !(top.size() == kKept && standing_less(top.back(), point)))))
-            candidates.emplace_back(point, i);
-        else if (!p.reserved)
+            (top.empty() || (competitive(p.rank, top[0]) && !(top.size() == kKept && rank_less(top.back(), p.rank)))))
+            candidates.emplace_back(p.rank, i);
+        else
             out.dropped.push_back(i);
     }
     out.top = top;
     if (candidates.empty()) return out;
     std::stable_sort(candidates.begin(), candidates.end(),
-                     [](const auto& a, const auto& b) { return standing_less(a.first, b.first); });
+                     [](const auto& a, const auto& b) { return rank_less(a.first, b.first); });
     for (const auto& c : candidates) out.candidates.push_back(c.second);
-    const Standing best = !top.empty() && standing_less(top[0], candidates[0].first) ? top[0] : candidates[0].first;
+    const CandidateRank best = !top.empty() && rank_less(top[0], candidates[0].first) ? top[0] : candidates[0].first;
     const auto serial_of = [&](const std::string& origin) -> std::int64_t {
         for (const HitPoint& p : hit_points_)
             if (p.key == origin) return p.serial.value();
@@ -1338,12 +1308,10 @@ bool RepairLoop::expand() {
             return object({{"hitPoint", text(p.key)},
                            {"origin", text(p.origin)},
                            {"hit", codec::encode(p.hit)},
-                           {"rank", codec::encode(p.rank)},
-                           {"reserved", boolean(p.reserved)}});
+                           {"rank", codec::encode(p.rank)}});
         };
         Array top, candidates, dropped;
-        for (const Standing& s : decision.top)
-            top.push_back(object({{"rank", codec::encode(s.rank)}, {"reserved", boolean(s.reserved)}}));
+        for (const CandidateRank& s : decision.top) top.push_back(object({{"rank", codec::encode(s)}}));
         for (std::size_t i : decision.candidates) candidates.push_back(hit_point(i));
         for (std::size_t i : decision.dropped) dropped.push_back(hit_point(i));
         o_.debug("decision", {{"top", array(std::move(top))},
@@ -1378,7 +1346,7 @@ SolveResult RepairLoop::run() {
     climbing_ = o_.climb_families && o_.rank_equal_cost;
     current_context_ = repair_context(route_, profile_, o_);
     const RepairState* resume = o_.resume_state.get();
-    resuming_ = resume && resume->version == 5 && resume->context &&
+    resuming_ = resume && resume->version == 6 && resume->context &&
                 compatible_repair_context(*resume->context, current_context_);
     exact_resume_ = resuming_ && comparison_key(*resume->context) == comparison_key(current_context_);
     if (exact_resume_) {
@@ -1546,7 +1514,6 @@ SolveResult RepairLoop::run() {
                                   v.forward,
                                   choices,
                                   digest(codec::encode(choices)),
-                                  v.reserve || reserve_of(record.meta),
                                   record.path,
                                   source_key,
                                   joined(record.meta ? record.meta->turned : SideKey{}, v.turned),
@@ -1617,9 +1584,7 @@ SolveResult RepairLoop::run() {
         };
         auto retain = [&](const RouteBest& best) {
             proposal_yaw = Yaw{best.candidate.yaw};
-            RouteBest marked = best;
-            if (reserve_of(meta)) marked.reserved = true;
-            if (best_result_ && !point_less(marked, *best_result_->best, sense())) return;
+            if (best_result_ && !point_less(best, *best_result_->best, sense())) return;
             std::shared_ptr<PointAudit> checked;
             try {
                 checked = audit(best);
@@ -1899,49 +1864,22 @@ SolveResult solve_contact_branches(const Route& route, const RouteProfile& profi
     return loop.run();
 }
 
-NodeAlternatives node_alternatives(const RepairState& repair, ObjectiveSense sense) {
-    // The top points of the families' kept timings over the whole repair tree (user, 2026-12-07); the other half's
-    // reserved points are held as before, behind the favoured ones.
+std::vector<AcceptedVariant> node_alternatives(const RepairState& repair, ObjectiveSense sense) {
+    // The top points of the families' kept timings over the whole repair tree (user, 2026-12-07), at most kKept - 1
+    // beside the winner.
     std::optional<std::string> chosen;
     if (repair.incumbent) chosen = branch_key(repair.incumbent->rows);
     std::vector<AcceptedVariant> points;
+    std::vector<CandidateRank> ranks;
     for (const AcceptedVariant& v : usable(repair.accepted_variants))
-        if (kept_timing(v.state.meta ? repair.families.find(v.state.meta->family) : nullptr, v.state.meta))
+        if (kept_timing(v.state.meta ? repair.families.find(v.state.meta->family) : nullptr, v.state.meta)) {
             points.push_back(v);
-    // The top points of `points` (only the reserved ones with `only_reserved`) without the winner, at most `limit`.
-    const auto top_of = [&](bool only_reserved, std::size_t limit) {
-        std::vector<std::size_t> in;
-        std::vector<Standing> standings;
-        for (std::size_t i = 0; i < points.size(); ++i)
-            if (!only_reserved || reserved(points[i].best)) {
-                in.push_back(i);
-                standings.push_back(standing(points[i].best, sense));
-            }
-        std::vector<AcceptedVariant> out;
-        for (std::size_t k : top_points(standings))
-            if (out.size() < limit && (!chosen || points[in[k]].branch != *chosen)) out.push_back(points[in[k]]);
-        return out;
-    };
-    NodeAlternatives out;
-    out.live = top_of(false, kKept - 1);
-    if (std::any_of(points.begin(), points.end(), [](const AcceptedVariant& v) { return !reserved(v.best); }))
-        out.held = top_of(true, kKept);
+            ranks.push_back(candidate_rank(v.best, sense));
+        }
+    std::vector<AcceptedVariant> out;
+    for (std::size_t k : top_points(ranks))
+        if (out.size() < kKept - 1 && (!chosen || points[k].branch != *chosen)) out.push_back(points[k]);
     return out;
-}
-
-bool holds_reserves(const RepairState& state) {
-    return std::any_of(state.hit_points.begin(), state.hit_points.end(),
-                       [](const HitPoint& p) { return !p.serial && !p.dropped; });
-}
-
-RepairState released_reserves(RepairState state) {
-    // Everything solved stays (seen branches, completions, hit points), so the resume repeats no request.
-    state.accepted_variants.clear();
-    state.accepted_result.reset();
-    state.incumbent.reset();
-    if (state.fallback_variants) state.fallback_variants->clear();
-    state.expansion_due = true;
-    return state;
 }
 
 }  // namespace pkc

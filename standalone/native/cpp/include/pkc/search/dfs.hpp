@@ -28,8 +28,6 @@ struct NodeSolve {
     EvaluateHooks hooks;  // without on_progress, which the check sets
     double seconds = 0;
     std::optional<Objective> objective;  // the node view's objective
-    std::optional<GuidePoint> guide_point;  // the anchor guide point the objective aims at
-    std::optional<std::vector<std::string>> next_anchors;  // that point's anchor face and the next one's
     std::optional<EventCorridor> adapter_identity;  // the node view's corridor
 };
 

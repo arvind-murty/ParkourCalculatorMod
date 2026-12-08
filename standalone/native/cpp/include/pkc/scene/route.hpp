@@ -76,10 +76,6 @@ struct Route {
     std::optional<double> physics_threshold;
     std::optional<std::vector<double>> warm_yaw;
     std::optional<Objective> guide_objective;
-    // The anchor guide point the node solve heads for: decides stay back vs go past at a hit face past the goal.
-    std::optional<std::array<double, 3>> guide_point;
-    // The faces of the anchor the node solve heads for and the one after it: the next landing blocks.
-    std::optional<std::vector<std::string>> next_anchors;
 };
 
 // The vertical setup of a plan's ticks: the start state, the jump and sneak inputs and the vertical contacts, with the

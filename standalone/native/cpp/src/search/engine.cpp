@@ -122,9 +122,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     inputs.checks = checks;
     inputs.walk_offs = walk_offs;
     inputs.reference = {reference_check.positions};
-    inputs.objective = repair_route.guide_objective.value_or(repair_route.objective);
-    inputs.guide_point = repair_route.guide_point;
-    inputs.next_anchors = repair_route.next_anchors;
     inputs.turned = program.turned.value_or(SideKey{});
     inputs.check = hooks.check_generation;
     inputs.debug = hooks.debug;

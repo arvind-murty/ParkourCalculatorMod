@@ -26,8 +26,8 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 25;  // the variants' generation policy version
-inline constexpr std::int64_t kVariantStateVersion = 13;  // the variant state format version
+inline constexpr std::int64_t kGenerationPolicy = 26;  // the variants' generation policy version
+inline constexpr std::int64_t kVariantStateVersion = 14;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
 struct Obstacle {
@@ -57,10 +57,10 @@ struct VariantProfile {
 // The generator's view of a program profile.
 VariantProfile variant_profile(const Profile& profile);
 
-enum class WayPastKind { corner, over, under };
+enum class WayPastKind { corner };
 
 // A climbed way past a hit face: the corner past one opening (its direction along the face and the opening's rank by
-// distance from the hit), or over or under the hit part; `side` is the face's own side key.
+// distance from the hit); `side` is the face's own side key.
 struct WayPastFamily {
     WayPastKind kind = WayPastKind::corner;
     SideKey side;
@@ -87,8 +87,7 @@ struct BranchChoice {
 
 // One emitted avoidance variant: its rows, the passages it selected (and as observations), its rank among the
 // emitted variants, its family digest and switch ticks, whether a climbed way past steps forward only, its decisions
-// with their key, whether it is a reserve (a half its hit face's landing blocks did not favour), and the bounds of the
-// sides its corners turn onto.
+// with their key, and the bounds of the sides its corners turn onto.
 struct Variant {
     std::vector<ConstraintRow> rows;
     std::vector<Passage> selected_passages, semantic_observations;
@@ -98,7 +97,6 @@ struct Variant {
     bool forward = false;
     std::vector<BranchChoice> branch_choices;
     std::string branch_key;
-    bool reserve = false;
     SideKey turned;
     std::vector<std::vector<ConstraintRow>> hit_rows;  // per switch tick: a climbed way past's hit-face rows there
 };
@@ -112,18 +110,11 @@ struct VariantInputs {
     Envelopes envelopes;
     std::vector<ContactCheck> checks;
     std::vector<WalkOff> walk_offs;
-    // The path the generator measures against (favoured half, switch window, option cost): at a solve's root the
-    // program run at its seed facings, in a repair node the hitting branch's solved horizontal positions.
+    // The path the generator measures against (switch window, option cost): at a solve's root the program run at its
+    // seed facings, in a repair node the hitting branch's solved horizontal positions.
     std::optional<std::vector<std::array<double, 2>>> reference;
-    std::optional<Objective> objective;
-    // The anchor guide point the solve heads for: decides stay back vs go past at a hit face only when no landing block
-    // after the hit does (past the goal).
-    std::optional<std::array<double, 3>> guide_point;
-    // The faces of the anchor the solve heads for and the one after it: the next landing blocks after the program's.
-    std::optional<std::vector<std::string>> next_anchors;
     std::vector<ConstraintRow> fixed;  // the rows chosen on a repair node's path: every variant builds on them
-    // The bounds of the sides earlier corners turn onto (the program's kept ones, then a repair node's path): going past
-    // a face on one is never reserved.
+    // The bounds of the sides earlier corners turn onto (the program's kept ones, then a repair node's path).
     SideKey turned;
     // Throws to interrupt (cancel event, budget, deadline).
     std::function<void()> check;

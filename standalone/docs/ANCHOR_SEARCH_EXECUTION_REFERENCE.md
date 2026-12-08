@@ -80,7 +80,7 @@ a no-stepping/no-shortening-ceiling flight between fixed heights.
 | Required anchor arrival | Query the actual achieved anchor clock, regardless of cadence. | Optimize the onward guide objective over the alternatives the switch-tick climb visits, keep the best and up to two close fallbacks; physical validation; validated arrival can learn hard topology and become peer evidence. | Yes for every visited alternative; screens and caps can still prevent a call. |
 | Final physical landing | Optimize configured terminal objective at fixed candidate T; outer search compares actual T first, then terminal objective. | Update the single validated incumbent with the finish's frame-end answer (below). | Normally for surviving terminal variants: `stopOnFeasible: false`, so a feasible seed does not replace optimization. Caps/screens may prevent a call. |
 | Rejected / suspended result | Distinguish exact operational oracle rejection, exhausted repair catalogue, budget-interrupted work and feasible evidence. An unresolved branch (uncertain step/grind geometry, a geometry error, a solver error, or a solve ending without a verdict) is infeasible: never retried, logged in `repairState.unresolved` with its `cause`. A deadline or cancellation instead leaves the branch in flight, and a resume repeats it. A constraint generator exhausted before emitting any numerical branch is also exhausted when no pending/in-flight repair remains. An alternative whose every attempt the pre-solve check on its compiled problem blocked keeps those certificates and is `proven`; with oracle rejection a node closes when each alternative is oracle-rejected, proven or unresolved. | Only the exact solved model receives its rejection. Empty-domain exhaustion backtracks its node without inventing an IPOPT rejection. A failed child never invalidates an unqueried ancestor. | No additional ancestor-probing pass. |
-| Feasibility recovery | A failure at any point of what the frame chose (its frame-end re-solve, or a later frame that closes without a validated finish, whatever the reason) plus drained runnable first-class work in its owning context; a validated finish never reopens reserved work, so it retires the reserves of every frame on its route, and any those frames reserve later, at once (`retire_reserve`): they no longer count as pending at their nodes (`live_programs`). | First restore the next fallback of a failed record (`failedCandidates`, in failure order, transition `restore_alternative`), then its solve's [repair reserves](#repair-reserves) (`restore_reserve`); only when none remains restore one eligible reserve with frame-scoped bypass: a saved slower run-tick alternative, or a final-frame reserve once it can beat the frame's best live finish. Skip globally excluded alternatives; reuse matching saved witness when available. Keep all hard/cap/order limits. | Only if restored work needs a query; not automatically on every restoration. |
+| Feasibility recovery | A failure at any point of what the frame chose (its frame-end re-solve, or a later frame that closes without a validated finish, whatever the reason) plus drained runnable first-class work in its owning context; a validated finish never reopens reserved work, so it retires the reserves of every frame on its route, and any those frames reserve later, at once (`retire_reserve`): they no longer count as pending at their nodes (`live_programs`). | First restore the next fallback of a failed record (`failedCandidates`, in failure order, transition `restore_alternative`); only when none remains restore one eligible reserve with frame-scoped bypass: a saved slower run-tick alternative, or a final-frame reserve once it can beat the frame's best live finish. Skip globally excluded alternatives; reuse matching saved witness when available. Keep all hard/cap/order limits. | Only if restored work needs a query; not automatically on every restoration. |
 
 A **candidate evaluation**, **solver wrapper invocation** and **worker launch** are
 three counts. One evaluation can enumerate several fixed variants, be screened,
@@ -148,27 +148,13 @@ the record untried, so a resume repeats it; a confirmed record is never solved a
 answers, so the run publishes its incumbent as is, also when cancelled; with none, it publishes no route. `work`
 counts `frameEnds`, `frameEndRejections` and `frameEndIpoptCalls` apart from the traversal's counters.
 
-### Repair reserves
+### Repair hit points
 
 Every solve repairs the faces its branches hit in a [repair tree](design/AVOIDANCE_PASSAGES.md#the-repair-tree):
 inside the solve, hit points that can still join the top points are expanded depth first and the others dropped
-(`dropped`), and when no clean point exists the solve keeps expanding until one does or none is left. A hit point of
-the half the guide did not favour is never dropped: unexpanded, it is one of the solve's reserves
-(`repairState.hitPoints` with a null `serial`, not `dropped`). They come back only once everything the solve offered
-died, through the holder its caller already has, with the state released by `released_reserves` (clean points
-cleared, `expansionDue` true; everything solved kept, dropped points included, so the resumed solve repeats no
-request and expands the best reserves):
-
-- A decision check (`evaluate_node`, `search/dfs`) appends one more held program after its held alternatives: the
-  input program with the released state, `decisionNode` = `digest([node, "repairReserve"])` and `alternativeOf` the
-  node. The frontier restores it after the chosen branch, its siblings and every held alternative died; its node solve
-  resumes the repair exactly (same solve identity and repair context).
-- An anchor leg (`DfsSearch::restore_fallback`, `search/dfs_search`): once a failed record's fallbacks are used up,
-  its reserves become a record of their own (id `digest([record, "repairReserve"])`, the record's program with the
-  released state, no witness; transition `restore_reserve` with its `source`), which the refine path solves; the
-  original's state is marked `reservesReleased`. The new record is an original itself, so its own fallbacks and
-  reserves follow when it fails.
-- A frame-end re-solve has no holder: only the in-solve expansion applies.
+(`dropped`), and when no clean point exists the solve keeps expanding until one does or none is left. Nothing of a
+solve's repair waits outside it: once the solve returns, a hit point is expanded (`repairState.hitPoints` with a
+`serial`) or dropped, unless a budget or deadline cut the solve short, which leaves the rest pending for its resume.
 
 A state with a running node or `expansionDue` is pending: a decision check is `suspended` (resumed exactly first), a
 record is refined (`numerical_pending`), and outcome classification does not close the node. Unifying the two holders

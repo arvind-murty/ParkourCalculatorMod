@@ -291,11 +291,6 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
                               scene_.objective);
 }
 
-std::optional<std::int64_t> AnchorScene::program_target(const Program& program, const GuidePlan& guides,
-                                                        const std::vector<std::string>& anchors) const {
-    return decision_index(guides, audit(program, anchors).reached, decision_point(program, guides));
-}
-
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point) {
     GuideClassification label;
     label.guide = guides.id;
@@ -364,12 +359,6 @@ std::optional<GuidePoint> decision_target(const GuidePlan& guides, std::int64_t 
     const std::optional<std::int64_t> i = decision_index(guides, reached, point);
     if (!i) return std::nullopt;
     return guides.points[static_cast<std::size_t>(*i)];
-}
-
-std::vector<std::string> next_anchors(const GuidePlan& guides, std::int64_t target) {
-    const auto first = static_cast<std::size_t>(target);
-    return {guides.anchors.begin() + static_cast<std::ptrdiff_t>(std::min(first, guides.anchors.size())),
-            guides.anchors.begin() + static_cast<std::ptrdiff_t>(std::min(first + 2, guides.anchors.size()))};
 }
 
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract

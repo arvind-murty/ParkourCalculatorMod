@@ -37,10 +37,6 @@ struct LegArgs {
     std::string landing;
     SolvePolicy policy;
     std::optional<Objective> guide_objective;  // the stage's progress objective; absent in the final frame
-    // The frame's landing anchor guide point: decides stay back vs go past at a hit face past the goal; absent in the
-    // final frame.
-    std::optional<GuidePoint> guide_point;
-    std::optional<std::vector<std::string>> next_anchors;  // the frame's landing anchor's face and the next one's
     double seconds = 0;
     std::optional<double> candidate_seconds;
     bool progress = false, own_work = false;

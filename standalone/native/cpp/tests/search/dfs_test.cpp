@@ -698,8 +698,6 @@ struct RecoveryRun {
     bool reject_first = true, oracle = true, include_setup = false;
     std::int64_t finish_tick = 30;
     bool fallbacks = false, reject_all = false;
-    // Anchor solves reserve one hit point; the solve resuming its release answers with a fallback row.
-    bool reserves = false;
 };
 
 // run_recovery_tree with a faked program source and node solve: frame 0 (goal) yields flight(r) for
@@ -760,17 +758,6 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
             for (int i : {0, 1}) alternatives.push_back(fallback_variant(best, n, i));
             put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
-        }
-        if (rule.reserves && support_of(p) == kAnchor) {
-            const Value& saved = get_or_null(fields(p), "repairState");
-            const bool released = is_object(saved) && is_truthy(get_or_null(fields(saved), "expansionDue"));
-            // A frame-end re-solve keeps the witness's rows (its final route's constraints).
-            bool kept = false;
-            if (is_object(options) && is_object(get_or_null(fields(options), "finalRoute")))
-                for (const Value& row : items(key(key(options, "finalRoute"), "constraints")))
-                    kept = kept || json_equal(get_or_null(fields(row), "name"), text("fallback"));
-            put(repair, "hitPoints", json(released ? R"([{"serial": 1}])" : R"([{"serial": null}])"));
-            if ((released || kept) && !is_null(best)) best = fallback_best(best, -100.);
         }
         const std::string feasibility = rejected ? (rule.oracle ? "oracle_rejected" : "suspended") : "feasible";
         return object({{"status", text(rejected ? "unknown" : "feasible")},
@@ -1561,38 +1548,6 @@ TEST(AnchorDFSTests, DecisionCheckQueuesItsOtherTopPointAsASibling) {
 }
 
 // The probe's program goes to evaluate_node directly (H-N).
-TEST(AnchorDFSTests, ADecisionChecksReservedHitPointsWaitLastAsItsReleasedSolve) {
-    // The solve reserved a hit point: after the node alternatives, the input program waits with the repair state
-    // released (its clean points cleared, everything solved kept), so a later node solve resumes it and expands the
-    // reserve.
-    NodeCheck check;
-    check.node_best = [](std::int64_t) {
-        return object({{"walls", array({})},
-                       {"repairState", json(R"({"incumbent": null, "acceptedVariants": [], "completed": [{"branch": "x"}],
-                                                "hitPoints": [{"key": "h", "serial": null}], "expansionDue": false})")}});
-    };
-    const Scene s = scene();
-    const Value input = object(with(fields(extend(s, empty_history(s), "mid", 10)), "decisionNode", text("node:10")));
-    const Value result = check(input);
-    const Array& alternatives = items(key(result, "alternatives"));
-    ASSERT_EQ(1u, alternatives.size());
-    const Value& reserve = alternatives.back();
-    EXPECT_EQ(digest(array({text("node:10"), text("repairReserve")})), as_text(key(reserve, "decisionNode")));
-    EXPECT_EQ("node:10", as_text(key(reserve, "alternativeOf")));
-    EXPECT_TRUE(json_eq(key(input, "profile"), key(reserve, "profile")));
-    EXPECT_TRUE(json_eq(get_or_null(fields(input), "needsNodeSolve"), get_or_null(fields(reserve), "needsNodeSolve")));
-    const Value& repair = key(reserve, "repairState");
-    EXPECT_TRUE(is_truthy(key(repair, "expansionDue")));
-    EXPECT_TRUE(json_eq(json("[]"), key(repair, "acceptedVariants")));
-    ASSERT_EQ(1u, items(key(repair, "completed")).size());
-    EXPECT_EQ("x", as_text(key(items(key(repair, "completed")).at(0), "branch")));
-    ASSERT_EQ(1u, items(key(repair, "hitPoints")).size());
-    const Value& point = items(key(repair, "hitPoints")).at(0);
-    EXPECT_EQ("h", as_text(key(point, "key")));
-    EXPECT_TRUE(is_null(get_or_null(fields(point), "serial")));
-}
-
-// The probe's program goes to evaluate_node directly (H-N).
 TEST(AnchorDFSTests, InterruptedNodeClimbIsSuspendedNotDecided) {
     NodeCheck check;
     check.node_best = [](std::int64_t) {
@@ -2005,18 +1960,6 @@ TEST(AnchorDFSTests, FailedFinishRestoresAFallbackBeforeSlowerRuns) {
     EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["finish", 31]])"), call_list(*calls)));
     EXPECT_TRUE(json_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
     EXPECT_EQ(1u, r.transitions("restore_alternative").size());
-    EXPECT_TRUE(json_eq(integer_value(31), key(key(key(r.result, "best"), "plan"), "ticks")));
-}
-
-// The goal leg's solve reserved a hit point and kept no fallback: once its finish fails, the reserve is released and
-// the leg's solve resumes on the refine path, whose new best leads to an accepted finish.
-TEST(AnchorDFSTests, FailedFinishReleasesTheLegsReservesAfterItsFallbacks) {
-    RecoveryRun rule;
-    rule.reserves = true;
-    auto calls = std::make_shared<Calls>();
-    const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["goal", 12], ["finish", 31]])"), call_list(*calls)));
-    EXPECT_EQ(1u, r.transitions("restore_reserve").size());
     EXPECT_TRUE(json_eq(integer_value(31), key(key(key(r.result, "best"), "plan"), "ticks")));
 }
 

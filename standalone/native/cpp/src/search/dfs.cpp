@@ -155,8 +155,6 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
             route.guide_objective = solve.objective;
         }
-        if (solve.guide_point) route.guide_point = solve.guide_point;
-        if (solve.next_anchors) route.next_anchors = solve.next_anchors;
         solved_objective = route.guide_objective.value_or(route.objective);
         EvaluateHooks evaluate = solve.hooks;
         evaluate.on_progress = on_progress;
@@ -222,37 +220,21 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             return kept;
         };
         const Program updated = branch_program(*best);
-        // The repair's other top points are queued beside this branch (user, 2026-12-07); the reserved half's wait,
-        // best first, until this branch and those died.
+        // The repair's other top points are queued beside this branch (user, 2026-12-07).
         record_repair = result.repair_state;
         std::vector<std::string> known{candidate_key(updated)};
         const Route& solved = best->route.value();
         const ObjectiveSense sense = solved.guide_objective.value_or(solved.objective).sense;
-        const NodeAlternatives others = node_alternatives(repair, sense);
-        const auto add = [&](const std::vector<AcceptedVariant>& variants, std::vector<Program>& into) {
-            for (const AcceptedVariant& variant : variants) {
-                Program other = branch_program(variant.best);
-                std::string key = candidate_key(other);
-                if (std::find(known.begin(), known.end(), key) != known.end()) continue;
-                known.push_back(std::move(key));
-                const auto index = static_cast<std::int64_t>(siblings.size() + alternatives.size());
-                other.notes.decision_node = std::optional<std::string>{
-                    digest(array({text(identity), text("alternative"), integer_value(index)}))};
-                other.notes.alternative_of = identity;
-                into.push_back(std::move(other));
-            }
-        };
-        add(others.live, siblings);
-        add(others.held, alternatives);
-        // The repair's reserved hit points wait last, until this branch, every sibling and every alternative died:
-        // this node's solve resumes with the clean points cleared and expands them.
-        if (record_repair && holds_reserves(*record_repair)) {
-            Program reserve = source;
-            reserve.repair_state = std::make_shared<const RepairState>(released_reserves(*record_repair));
-            reserve.notes.decision_node =
-                std::optional<std::string>{digest(array({text(identity), text("repairReserve")}))};
-            reserve.notes.alternative_of = identity;
-            alternatives.push_back(std::move(reserve));
+        for (const AcceptedVariant& variant : node_alternatives(repair, sense)) {
+            Program other = branch_program(variant.best);
+            std::string key = candidate_key(other);
+            if (std::find(known.begin(), known.end(), key) != known.end()) continue;
+            known.push_back(std::move(key));
+            const auto index = static_cast<std::int64_t>(siblings.size() + alternatives.size());
+            other.notes.decision_node = std::optional<std::string>{
+                digest(array({text(identity), text("alternative"), integer_value(index)}))};
+            other.notes.alternative_of = identity;
+            siblings.push_back(std::move(other));
         }
         hooks.replay(best->candidate.positions, query.model);
         program = updated;
