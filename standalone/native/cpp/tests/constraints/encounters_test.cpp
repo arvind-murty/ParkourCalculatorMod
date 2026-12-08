@@ -1534,6 +1534,100 @@ TEST(EncounterTests, ARehitOfAKeptCornerExtendsItsTurnedOntoSide) {
         }
 }
 
+TEST(EncounterTests, ACornerIntoAGapHoldsBothItsEndsAndTurnsOntoBothWalls) {
+    // Tall b0 (z 0-1) and b2 (z 3-4) with low b1 between them (x 0-1) are one X+ face; at feet 1.42, above b1, its
+    // cover has a gap between b0's part (z -0.3 to 1.3) and b2's (z 2.7 to 4.3). Hit beside b0, going past in +z the
+    // nearest opening is the gap (family ordinal 0), then b2's far end (ordinal 1). A corner into the gap holds
+    // x >= 1.3001 and both of the gap's bounds at one state, and turns onto both walls round it: b2's Z- face and
+    // b0's Z+ face.
+    Args a;
+    a.n = 5;
+    a.friction = 0.;
+    a.position = {1.5, .5};
+    a.boxes = {{0., 0., 0., 1., 4., 1.}, {0., 0., 1., 1., 1., 3.}, {0., 0., 3., 1., 4., 4.}};
+    a.y = std::vector<double>(6, 1.42);
+    a.obstacles = Obstacles{{0, "b0+b1+b2 X+", 0, {1.3, 1.42, .5}}};
+    Source s = source(a);
+    std::int64_t gaps = 0;
+    for (const Value& option : options_of(s)) {
+        if (!has(option, "family") || as_int(key(key(option, "family"), "direction")) < 0) continue;
+        const std::int64_t j = as_int(items(key(option, "switches")).at(0));
+        if (as_int(key(key(option, "family"), "ordinal")) == 0) {
+            ++gaps;
+            EXPECT_EQ((std::set<RowKey>{{"X", "GE", j}, {"Z", "GE", j}, {"Z", "LE", j}}), row_keys(option)) << j;
+            EXPECT_TRUE(json_eq(json(R"([{"corner": "b0+b1+b2 X+", "face": "b2 Z-"},
+                                         {"corner": "b0+b1+b2 X+", "face": "b0 Z+"}])"),
+                                key(option, "turned")));
+        } else {
+            EXPECT_EQ((std::set<RowKey>{{"X", "GE", j}, {"Z", "GE", j}}), row_keys(option)) << j;
+        }
+    }
+    EXPECT_GT(gaps, 0);
+}
+
+TEST(EncounterTests, NoCornerGoesBackIntoAGapThroughTheKeptCornersWall) {
+    // The gap scene above. The path keeps b2's Z-/X+ corner (out of the gap round b2, z <= 2.6999 at state 0 and
+    // x >= 1.3001 at state 1), turned onto the X+ face; the X+ face is hit beside b2 in tick 1. The gap opening is
+    // bounded by b2's Z- side (z <= 2.7), so going into it is going back round that corner: no gap family. Without
+    // the kept corner it has one.
+    for (const bool kept : {false, true}) {
+        SCOPED_TRACE(kept);
+        Args a;
+        a.n = 5;
+        a.friction = 0.;
+        a.position = {1.5, 2.};
+        a.boxes = {{0., 0., 0., 1., 4., 1.}, {0., 0., 1., 1., 1., 3.}, {0., 0., 3., 1., 4., 4.}};
+        a.y = std::vector<double>(6, 1.42);
+        a.obstacles = Obstacles{};
+        if (kept) a.turned = {{"b2 Z-", "b0+b1+b2 X+"}};
+        Source s;
+        const auto node = keeping(a, {0, "b0+b1+b2 X+", 1, {1.3, 1.42, 3.}},
+                                  {avoiding("b2 Z-", ConstraintMode::z, Comparison::less_equal, 2.6999, 0),
+                                   avoiding("b2 Z-", ConstraintMode::x, Comparison::greater_equal, 1.3001, 1)},
+                                  true, s);
+        std::int64_t gaps = 0;
+        for (const Value& option : options_of(*node)) {
+            if (!has(option, "family")) continue;
+            const std::int64_t j = as_int(items(key(option, "switches")).at(0));
+            const std::set<RowKey> rows = row_keys(option);
+            gaps += rows.count({"Z", "GE", j}) && rows.count({"Z", "LE", j});
+        }
+        EXPECT_EQ(!kept, gaps > 0);
+    }
+}
+
+TEST(EncounterTests, AHitOnASeparateCoplanarFaceIsNotATurnedOntoFace) {
+    // Tall b0 (z 0-1) and b1 (z 3-4), x 0-1: separate X+ faces on one plane (x 1.3). The path keeps a Z- corner whose
+    // x >= 1.3001 row at state 0 turned onto one of them; b1's X+ face is hit in tick 1. Turned onto b0's X+ face, no
+    // corner holds x before its own state; turned onto b1's, the corners past b1's z+ end do.
+    for (const std::string onto : {"b0 X+", "b1 X+"}) {
+        SCOPED_TRACE(onto);
+        Args a;
+        a.n = 5;
+        a.friction = 0.;
+        a.position = {1.5, 2.};
+        a.boxes = {{0., 0., 0., 1., 4., 1.}, {0., 0., 3., 1., 4., 4.}};
+        a.y = std::vector<double>(6, 1.42);
+        a.obstacles = Obstacles{};
+        const std::string corner = onto.substr(0, 2) + " Z-";
+        a.turned = {{corner, onto}};
+        Source s;
+        const auto node = keeping(a, {0, "b1 X+", 1, {1.3, 1.42, 3.}},
+                                  {avoiding(corner.c_str(), ConstraintMode::x, Comparison::greater_equal, 1.3001, 0)},
+                                  true, s);
+        std::int64_t corners = 0;
+        bool extended = false;
+        for (const Value& option : options_of(*node)) {
+            if (!has(option, "family")) continue;
+            ++corners;
+            const std::int64_t j = as_int(items(key(option, "switches")).at(0));
+            for (const RowKey& r : row_keys(option)) extended = extended || (std::get<0>(r) == "X" && std::get<2>(r) < j);
+        }
+        EXPECT_GT(corners, 0);
+        EXPECT_EQ(onto == "b1 X+", extended);
+    }
+}
+
 TEST(EncounterTests, ARehitOfAKeptXFaceCornerExtendsItsTurnedOntoSideFromTheNextTick) {
     // B1+B2 X+'s Z+ corner kept at state 1 (x >= 1.3001, z >= 4.3001; turned onto B2's Z+ face). B1+B2 X+ hit again in
     // tick 2, whose x move reads z at state 2: the one option holds z >= 4.3001 at state 2.
