@@ -96,13 +96,16 @@ Z face, Y for a top or underside). The options (`build_options`):
   (`leave_sets`, shared with the walk-off): one row past an edge per option. A face
   whose row is ruled out is blocked, and the next set is tried.
 
-**Kept corners.** A corner on face G that the path keeps turns onto face F, the block's
-own side round that end (`TurnedSide{G, F}`, below). The path's rows are the program's
+**Kept corners.** A corner on face G that the path keeps rounds one edge of G, where face
+F turns off it (`TurnedSide{G, F}`, below): the opening's bound in the corner's direction
+along G, past an end or into a gap past its near wall, so F always faces that direction.
+The path's rows are the program's
 kept rows (`VariantProfile::position_constraints`, earlier frames' repairs), the solve's
 repair rows (`VariantInputs::route`) and the node's (`fixed`); a row holds a side's bound
 when its axis and comparison match and its rhs is within `kEdgeTolerance` of the plane.
-- **A re-hit**: G hit again by a move that reads F's axis at a state N after the last row
-  of G's corner on F's side (s_E < N: the crossing slipped later). The one option holds
+- **A re-hit**: G hit again before that edge (the hit not past F's plane) by a move that
+  reads F's axis at a state N after the last row of G's corner on F's side (s_E < N: the
+  crossing slipped later); a hit beyond it, on G's part past a gap, is a fresh hit. The one option holds
   F's side on every state s_E+1..N; no stay back, no corners. With several such corners,
   the latest s_E.
 - **A hit on F**: every option (each corner member and stay back) also holds F's own side
@@ -147,9 +150,9 @@ stay-back options; `waysPast` counts corners and a top's or underside's sides. T
 `encounter` [debug event](SEARCH_RECORDS.md#debug-events) lists the options built, the
 corners reachability ruled out, why stay back was not built (`stayBackStop`), and a
 re-hit's (`rehit`) or a turned-onto face's (`turnedOnto`) kept corner. A corner's option
-records the faces it turns onto (`turned`, one per bound of the side it opens onto, two
-into a gap: the touching face facing that bound's way on its plane at the player's height
-in the corner's move; none where nothing faces that way): the branch meta joins them
+records the face it turns onto (`turned`: at the edge it rounds, the touching face facing
+the corner's direction on that edge's plane at the player's height in the corner's move;
+none where nothing faces that way): the branch meta joins them
 along the repair path, the kept point carries them (`RouteBest::turned`),
 `commit_arrival` adds them to the program's (`Program::turned`, copied into every
 child; a frame end, whose re-solve keeps the witness's rows on a fixed branch, takes

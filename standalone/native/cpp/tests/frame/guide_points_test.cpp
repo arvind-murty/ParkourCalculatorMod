@@ -16,6 +16,7 @@
 #include "search/dfs_state_records.hpp"
 #include "support/numerics.hpp"
 #include "support/search.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
@@ -178,6 +179,21 @@ TEST(FaceCornerTests, SideEndsEndsAcrossAndTopEdges) {
     EXPECT_EQ(edge, walk_off[0][0]);
     EXPECT_EQ(cover_bound(start, Axis::z, true), walk_off[0][1]);
     EXPECT_EQ(cover_bound(start, Axis::z, false), walk_off[1][1]);
+}
+
+// Tall b0 (z 0-1) and b2 (z 3-4) with low b1 between them (x 0-1) are one X+ face, with a gap above b1 between b0's
+// part (z to 1.3) and b2's (z from 2.7). At feet 1.42 each of a gap corner's two rows meets the face at its own wall's
+// end: z >= 1.3001 at b0's, z <= 2.6999 at b2's.
+TEST(FaceCornerTests, EachRowOfAGapMeetsItsOwnWallsEnd) {
+    const SceneGeometry geometry(test::boxes_of(json("[[0, 0, 0, 1, 4, 1], [0, 0, 1, 1, 1, 3], [0, 0, 3, 1, 4, 4]]")),
+                                 {"b0", "b1", "b2"});
+    const Face& face = geometry.face("b0+b1+b2 X+");
+    const Face &near = geometry.face("b0 Z+"), &far = geometry.face("b2 Z-");
+    const std::vector<std::size_t> at = frame::rectangles_at(face, 1.42);
+    EXPECT_EQ((std::vector<frame::Point>{{face.plane, near.plane}}),
+              frame::face_corners(face, at, row(ConstraintMode::z, Comparison::greater_equal, near.plane + 1e-4)));
+    EXPECT_EQ((std::vector<frame::Point>{{face.plane, far.plane}}),
+              frame::face_corners(face, at, row(ConstraintMode::z, Comparison::less_equal, far.plane - 1e-4)));
 }
 
 }  // namespace

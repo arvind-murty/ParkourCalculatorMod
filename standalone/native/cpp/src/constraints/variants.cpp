@@ -453,7 +453,7 @@ std::optional<Variant> ConstraintVariants::next_variant() {
             Array family;
             for (const VariantChoice& c : ordered) {
                 variant.forward = variant.forward || c.forward.value_or(false);
-                if (c.turned) variant.turned.insert(variant.turned.end(), c.turned->begin(), c.turned->end());
+                if (c.turned) variant.turned.push_back(*c.turned);
                 family.push_back(array({integer_value(c.item), c.family  ? codec::encode(*c.family)
                                                                : c.sides ? codec::encode(*c.sides)
                                                                : c.key   ? text(*c.key)

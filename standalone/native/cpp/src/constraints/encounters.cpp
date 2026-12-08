@@ -241,20 +241,25 @@ std::optional<std::int64_t> last_held(const ConstraintVariants& owner, const std
     return out;
 }
 
-// A re-hit of a kept corner on the hit face: the path holds a corner of this face turning onto face `onto`, last
-// holding that side at state `held`, before `reads`, the state the hit's move along the face's axis reads on that
-// side's axis. The crossing slipped past the corner.
+// A re-hit of a kept corner on the hit face: the path holds a corner of this face that rounded the edge where face
+// `onto` turns off it, last holding that side at state `held`, and the hit is before that edge (`position`, where
+// the clipped move stopped, not past `onto`'s plane), by a move along the face's axis reading that side's axis at
+// `reads`, after `held`. The crossing slipped past the corner. A hit beyond the edge (on the face's far part, past a
+// gap the corner went into) is a fresh hit.
 struct Rehit {
     std::string onto;
     SideBound bound;
     std::int64_t held, reads;
 };
-std::optional<Rehit> rehit_of(const ConstraintVariants& owner, const Face& face, std::int64_t hit) {
+std::optional<Rehit> rehit_of(const ConstraintVariants& owner, const Face& face, std::int64_t hit,
+                              const std::array<double, 3>& position) {
     const MovementPhase along = face.axis == 0 ? MovementPhase::x : MovementPhase::z;
     std::optional<Rehit> out;
     for (const TurnedSide& t : owner.inputs().turned) {
         if (t.corner != face.name) continue;
         const SideBound bound = own_bound(owner.geometry().face(t.face));
+        const double u = position[bound.axis == Axis::x ? 0 : 2];
+        if (static_cast<double>(bound.direction) * (u - bound.plane) > kEdgeTolerance) continue;  // beyond the edge
         const std::optional<std::int64_t> held = last_held(owner, face.name, bound);
         const std::vector<std::int64_t> states = phase_states(hit, along, bound.axis);
         const std::int64_t reads = *std::min_element(states.begin(), states.end());
@@ -285,24 +290,24 @@ TurnedOnto turned_onto(const ConstraintVariants& owner, const Face& face) {
     return out;
 }
 
-// The faces a corner of `face` on its move at phase index `at` turns onto, one per bound of the side it opens onto
-// (two into a gap): the touching face facing that bound's way on its plane, at the player's height in that move. None
-// where nothing faces that way there (the face's cover cut off by another solid).
-std::vector<TurnedSide> turned_faces(const Face& face, const EncounterSide& side, std::int64_t at,
-                                     const Envelopes& envelopes) {
+// The face a corner of `face` going `direction` along it, on its move at phase index `at`, turns onto: the opening's
+// bound in that direction is the edge it rounds (past an end, or into a gap past its near wall), and the face there is
+// the touching face facing that way on that edge's plane, at the player's height in that move. None where nothing
+// faces that way there (the face's cover cut off by another solid).
+std::optional<TurnedSide> turned_face(const Face& face, const EncounterSide& opening, std::int64_t direction,
+                                      std::int64_t at, const Envelopes& envelopes) {
     const PhaseBoxes& boxes = envelopes.phases.at(at / 3);
     const MovementPhase move = kPhases[at % 3];
     const SpaceBox& box = move == MovementPhase::x ? boxes.x : boxes.z;
     const auto [y_lo, y_hi] = range_of(box, ConstraintMode::y);
-    std::vector<TurnedSide> out;
-    for (const SideBound& bound : side.bounds)
-        for (const Face* f : face.touching)
-            if (static_cast<Axis>(f->axis) == bound.axis && f->sign == bound.direction &&
-                std::fabs(f->plane - bound.plane) <= kEdgeTolerance && !active(*f, pieces_of(*f), move, y_lo, y_hi).empty()) {
-                out.push_back({face.name, f->name});
-                break;
-            }
-    return out;
+    for (const SideBound& edge : opening.bounds)
+        if (edge.direction == direction)
+            for (const Face* f : face.touching)
+                if (static_cast<Axis>(f->axis) == edge.axis && f->sign == edge.direction &&
+                    std::fabs(f->plane - edge.plane) <= kEdgeTolerance &&
+                    !active(*f, pieces_of(*f), move, y_lo, y_hi).empty())
+                    return TurnedSide{face.name, f->name};
+    return std::nullopt;
 }
 
 EncounterSide y_side(double plane, std::int64_t direction) {
@@ -799,9 +804,9 @@ Passage describe(const VariantItem& item, const Spans& spans) {
 // that tick's height, built where its own rows are reachable. It starts at the window's start, or, when it has no
 // corner there, at its first later one, climbing forward only.
 // The path's kept corners (`turned`, with their rows in the program's kept rows, the solve's repair rows or the node's):
-// - A re-hit: the hit face is a kept corner's own face, hit by a move that reads the turned-onto side's axis after the
-//   corner's last row on it (the crossing slipped later). The one option holds that side on every state from that row
-//   to the one the hit's move reads; no stay back, no corners.
+// - A re-hit: the hit face is a kept corner's own face, hit before the edge the corner rounded by a move that reads
+//   the turned-onto side's axis after the corner's last row on it (the crossing slipped later). The one option holds
+//   that side on every state from that row to the one the hit's move reads; no stay back, no corners.
 // - A hit on a face a kept corner turned onto: every option also holds H from the state after that corner's last row
 //   on H up to its own first H row, where the face is at the player's height; no corner family goes back round that
 //   corner (an opening on the corner face's own side).
@@ -856,7 +861,8 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         return canonical_rows(rows);
     };
     const Face& hit_face = owner.geometry().face(face);
-    const std::optional<Rehit> rehit = item.stay_back ? rehit_of(owner, hit_face, *item.hit_tick) : std::nullopt;
+    const std::optional<Rehit> rehit =
+        item.stay_back ? rehit_of(owner, hit_face, *item.hit_tick, *item.hit_position) : std::nullopt;
     if (!item.stay_back) {
         // A top or underside: beside it at the Y move that hit it (else the first one the envelope does not settle),
         // leaving by the walk-off's faces toward the landing ending the hit's jump; a face whose row is unreachable is
@@ -1178,9 +1184,8 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
             option.hit_rows = next.hit_rows;
             // A corner's spans: its face's own side, then the side it turns onto.
             const std::array<std::int64_t, 3>& onto = next.spans.back();
-            std::vector<TurnedSide> turned = turned_faces(owner.geometry().face(item.faces->at(0)),
-                                                          side_at(item, onto[2]), onto[0], envelopes);
-            if (!turned.empty()) option.turned = std::move(turned);
+            option.turned = turned_face(owner.geometry().face(item.faces->at(0)), side_at(item, onto[2]),
+                                        *next.family->direction, onto[0], envelopes);
             owner.metric("waysPast");
         } else if (!next.spans.empty()) {
             option.passage = describe(item, next.spans);

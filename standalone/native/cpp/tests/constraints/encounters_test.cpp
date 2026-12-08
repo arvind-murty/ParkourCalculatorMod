@@ -1029,7 +1029,7 @@ TEST(EncounterTests, AHitFaceGoesAwayOrPastOneCorner) {
         ends.insert(as_text(key(end, "cmp")));
         // The corner turns onto the box's own side past that end (Z- or Z+).
         const bool low = as_text(key(end, "cmp")) == "LE";
-        EXPECT_TRUE(json_eq(array({object({{"corner", text("b0 X-")}, {"face", text(low ? "b0 Z-" : "b0 Z+")}})}),
+        EXPECT_TRUE(json_eq(object({{"corner", text("b0 X-")}, {"face", text(low ? "b0 Z-" : "b0 Z+")}}),
                             key(option, "turned")));
     }
     EXPECT_EQ((std::set<std::string>{"GE", "LE"}), ends);
@@ -1492,7 +1492,7 @@ TEST(EncounterTests, StayingBackHoldsATurnedOntoSideBeforeItsOwnFirstRow) {
     EXPECT_EQ(1, stay);
 }
 
-TEST(EncounterTests, ACornerRecordsTheFacesItTurnsOnto) {
+TEST(EncounterTests, ACornerRecordsTheFaceItTurnsOnto) {
     // B2's Z- face hit from in front: a corner past its X+ end turns onto B1+B2 X+ (the blocks' merged side round that
     // end), past its X- end onto B1+B2 X-.
     Args a = b1_and_b2();
@@ -1500,7 +1500,7 @@ TEST(EncounterTests, ACornerRecordsTheFacesItTurnsOnto) {
     a.obstacles = Obstacles{{0, "b1 Z-", 0, {.5, 1.42, 2.7}}};
     Source s = source(a);
     auto turned = [](const char* face) {
-        return dumps(array({object({{"corner", text("b1 Z-")}, {"face", text(face)}})}), false, false);
+        return dumps(object({{"corner", text("b1 Z-")}, {"face", text(face)}}), false, false);
     };
     std::set<std::string> seen;
     for (const Value& option : options_of(s))
@@ -1534,35 +1534,105 @@ TEST(EncounterTests, ARehitOfAKeptCornerExtendsItsTurnedOntoSide) {
         }
 }
 
-TEST(EncounterTests, ACornerIntoAGapHoldsBothItsEndsAndTurnsOntoBothWalls) {
-    // Tall b0 (z 0-1) and b2 (z 3-4) with low b1 between them (x 0-1) are one X+ face; at feet 1.42, above b1, its
-    // cover has a gap between b0's part (z -0.3 to 1.3) and b2's (z 2.7 to 4.3). Hit beside b0, going past in +z the
-    // nearest opening is the gap (family ordinal 0), then b2's far end (ordinal 1). A corner into the gap holds
-    // x >= 1.3001 and both of the gap's bounds at one state, and turns onto both walls round it: b2's Z- face and
-    // b0's Z+ face.
+// Tall b0 (z 0-1) and b2 (z 3-4) with low b1 between them (x 0-1) are one X+ face ("b0+b1+b2 X+"); at feet 1.42, above
+// b1, its cover has a gap between b0's part (z -0.3 to 1.3) and b2's (z 2.7 to 4.3). The player starts at `position`.
+Args gap_scene(Point position) {
     Args a;
     a.n = 5;
     a.friction = 0.;
-    a.position = {1.5, .5};
+    a.position = position;
     a.boxes = {{0., 0., 0., 1., 4., 1.}, {0., 0., 1., 1., 1., 3.}, {0., 0., 3., 1., 4., 4.}};
     a.y = std::vector<double>(6, 1.42);
+    a.obstacles = Obstacles{};
+    return a;
+}
+
+TEST(EncounterTests, ACornerIntoAGapHoldsBothItsEndsAndTurnsOntoTheEdgeItRounds) {
+    // Hit beside b0: going past in +z the nearest opening is the gap (family ordinal 0), then b2's far end (ordinal
+    // 1). A corner into the gap holds x >= 1.3001 and both of the gap's bounds at one state, and turns onto the face at
+    // the edge it rounds, b0's Z+ (the gap's near wall, facing +z as the corner goes); past b2's far end, b2's Z+.
+    Args a = gap_scene({1.5, .5});
     a.obstacles = Obstacles{{0, "b0+b1+b2 X+", 0, {1.3, 1.42, .5}}};
     Source s = source(a);
-    std::int64_t gaps = 0;
+    auto turned = [](const char* face) { return object({{"corner", text("b0+b1+b2 X+")}, {"face", text(face)}}); };
+    std::int64_t gaps = 0, ends = 0;
     for (const Value& option : options_of(s)) {
         if (!has(option, "family") || as_int(key(key(option, "family"), "direction")) < 0) continue;
         const std::int64_t j = as_int(items(key(option, "switches")).at(0));
         if (as_int(key(key(option, "family"), "ordinal")) == 0) {
             ++gaps;
             EXPECT_EQ((std::set<RowKey>{{"X", "GE", j}, {"Z", "GE", j}, {"Z", "LE", j}}), row_keys(option)) << j;
-            EXPECT_TRUE(json_eq(json(R"([{"corner": "b0+b1+b2 X+", "face": "b2 Z-"},
-                                         {"corner": "b0+b1+b2 X+", "face": "b0 Z+"}])"),
-                                key(option, "turned")));
+            EXPECT_TRUE(json_eq(turned("b0 Z+"), key(option, "turned")));
         } else {
+            ++ends;
             EXPECT_EQ((std::set<RowKey>{{"X", "GE", j}, {"Z", "GE", j}}), row_keys(option)) << j;
+            EXPECT_TRUE(json_eq(turned("b2 Z+"), key(option, "turned")));
         }
     }
     EXPECT_GT(gaps, 0);
+    EXPECT_GT(ends, 0);
+}
+
+TEST(EncounterTests, AGapIsNotOfferedOnAMoveAfterOneWhollyInsideIt) {
+    // Hit beside b0, the player's z held at 1.0-1.1 at state 1 (b0's part), 1.8-1.9 and 2.0-2.1 at states 2 and 3
+    // (inside the gap), 2.3-2.4 at state 4. The gap's corner sits on tick 2's x move, the first starting inside it; from
+    // tick 3 the previous move is wholly inside, so a corner there is staying back, and tick 1 cannot reach it.
+    Args a = gap_scene({1.5, .5});
+    a.obstacles = Obstacles{{0, "b0+b1+b2 X+", 0, {1.3, 1.42, .5}}};
+    for (const auto& [t, lo, hi] : {std::tuple{1, 1., 1.1}, {2, 1.8, 1.9}, {3, 2., 2.1}, {4, 2.3, 2.4}}) {
+        a.walls.push_back(object({{"t1", integer_value(t)}, {"mode", text("Z")}, {"cmp", text("GE")}, {"rhs", real(lo)}}));
+        a.walls.push_back(object({{"t1", integer_value(t)}, {"mode", text("Z")}, {"cmp", text("LE")}, {"rhs", real(hi)}}));
+    }
+    Source s = source(a);
+    std::vector<std::int64_t> ticks;
+    for (const Value& option : options_of(s))
+        if (has(option, "family") && as_int(key(key(option, "family"), "direction")) > 0)
+            ticks.push_back(as_int(items(key(option, "switches")).at(0)));
+    EXPECT_EQ(std::vector<std::int64_t>{2}, ticks);
+}
+
+TEST(EncounterTests, AnOpeningAtTheHitBelongsToNoDirection) {
+    // Hit on b1's part at z 2.0 with the feet below b1's top (0.5); from tick 1 the feet are at 1.42, where the gap
+    // holds the hit's z. Staying back covers going over b1 there, so the gap is no corner; each direction's nearest
+    // opening is the face's end (z <= -0.3, z >= 4.3).
+    Args a = gap_scene({1.5, 2.});
+    a.y = std::vector<double>{.5, 1.42, 1.42, 1.42, 1.42, 1.42};
+    a.obstacles = Obstacles{{0, "b0+b1+b2 X+", 0, {1.3, .5, 2.}}};
+    Source s = source(a);
+    std::set<std::pair<std::int64_t, std::string>> nearest;  // direction, the end row's comparison
+    for (const Value& option : options_of(s)) {
+        if (!has(option, "family")) continue;
+        const std::int64_t j = as_int(items(key(option, "switches")).at(0));
+        const std::set<RowKey> rows = row_keys(option);
+        EXPECT_FALSE(rows.count({"Z", "GE", j}) && rows.count({"Z", "LE", j})) << j;
+        if (as_int(key(key(option, "family"), "ordinal")) == 0)
+            nearest.insert({as_int(key(key(option, "family"), "direction")), rows.count({"Z", "GE", j}) ? "GE" : "LE"});
+    }
+    EXPECT_EQ((std::set<std::pair<std::int64_t, std::string>>{{-1, "LE"}, {1, "GE"}}), nearest);
+}
+
+TEST(EncounterTests, ARehitOfAGapCornerIsOnlyBeforeTheEdgeItRounded) {
+    // The path keeps a corner into the gap (x >= 1.3001, 1.3001 <= z <= 2.6999 at state 1), which rounded b0's z+ edge
+    // (turned onto b0's Z+ face). The X+ face hit again in tick 2 at z 1.0, before that edge: a re-hit, whose one option
+    // holds z >= 1.3001 at state 2. Hit at z 3.5, on b2's part beyond the gap: a fresh hit with corners.
+    for (const double z : {1., 3.5}) {
+        SCOPED_TRACE(z);
+        Args a = gap_scene({1.5, .5});
+        a.turned = {{"b0+b1+b2 X+", "b0 Z+"}};
+        Source s;
+        const auto node = keeping(a, {0, "b0+b1+b2 X+", 2, {1.3, 1.42, z}},
+                                  {avoiding("b0+b1+b2 X+", ConstraintMode::x, Comparison::greater_equal, 1.3001, 1),
+                                   avoiding("b0+b1+b2 X+", ConstraintMode::z, Comparison::greater_equal, 1.3001, 1),
+                                   avoiding("b0+b1+b2 X+", ConstraintMode::z, Comparison::less_equal, 2.6999, 1)},
+                                  true, s);
+        const std::vector<Value> options = options_of(*node);
+        if (z > 3.) {
+            EXPECT_TRUE(std::any_of(options.begin(), options.end(), [](const Value& o) { return has(o, "family"); }));
+            continue;
+        }
+        ASSERT_EQ(1u, options.size());
+        EXPECT_EQ((std::set<RowKey>{{"Z", "GE", 2}}), row_keys(options[0]));
+    }
 }
 
 TEST(EncounterTests, NoCornerGoesBackIntoAGapThroughTheKeptCornersWall) {
@@ -1572,13 +1642,7 @@ TEST(EncounterTests, NoCornerGoesBackIntoAGapThroughTheKeptCornersWall) {
     // the kept corner it has one.
     for (const bool kept : {false, true}) {
         SCOPED_TRACE(kept);
-        Args a;
-        a.n = 5;
-        a.friction = 0.;
-        a.position = {1.5, 2.};
-        a.boxes = {{0., 0., 0., 1., 4., 1.}, {0., 0., 1., 1., 1., 3.}, {0., 0., 3., 1., 4., 4.}};
-        a.y = std::vector<double>(6, 1.42);
-        a.obstacles = Obstacles{};
+        Args a = gap_scene({1.5, 2.});
         if (kept) a.turned = {{"b2 Z-", "b0+b1+b2 X+"}};
         Source s;
         const auto node = keeping(a, {0, "b0+b1+b2 X+", 1, {1.3, 1.42, 3.}},

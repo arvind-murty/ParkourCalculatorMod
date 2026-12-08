@@ -93,7 +93,7 @@ struct VariantOption {
     std::optional<WayPastFamily> family;
     std::optional<std::vector<std::int64_t>> switches;
     std::optional<bool> forward;
-    std::optional<std::vector<TurnedSide>> turned;  // a corner's: the faces it turns onto (two into a gap)
+    std::optional<TurnedSide> turned;  // a corner's: the face at the edge it rounds
     std::optional<std::vector<ConstraintRow>> hit_rows;  // a climbed way past's: its hit face's rows at its tick
 };
 
@@ -125,7 +125,7 @@ struct VariantChoice {
     std::optional<bool> forward;
     std::optional<std::string> key;
     std::optional<BranchChoice> branch;
-    std::optional<std::vector<TurnedSide>> turned;  // a corner's: the faces it turns onto (two into a gap)
+    std::optional<TurnedSide> turned;  // a corner's: the face at the edge it rounds
     std::optional<std::vector<ConstraintRow>> hit_rows;  // a climbed way past's: its hit face's rows at its tick
 };
 
