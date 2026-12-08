@@ -206,9 +206,12 @@ Obstacle ConstraintVariants::obstacle_key(const std::string& face, std::int64_t 
 }
 
 std::unique_ptr<ConstraintVariants> ConstraintVariants::child(const Obstacle& hit, std::vector<ConstraintRow> fixed,
-                                                              SideKey turned, std::unique_ptr<State> saved) const {
+                                                              SideKey turned,
+                                                              std::vector<std::array<double, 2>> reference,
+                                                              std::unique_ptr<State> saved) const {
     VariantInputs inputs = inputs_;
     inputs.fixed = std::move(fixed);
+    inputs.reference = std::move(reference);
     inputs.turned.insert(inputs.turned.end(), turned.begin(), turned.end());  // the program's, then the path's
     return std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{hit}, std::move(saved));
 }

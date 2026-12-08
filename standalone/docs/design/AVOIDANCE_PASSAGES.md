@@ -100,7 +100,10 @@ state after its input, on the contact's regions) and at each stepping case that 
 on a face (normal step, blip and blip-up on the higher top at the hit, slab boost at
 the jump, corner blip and corner blip-up on the lower landing; a corner jump cancel or
 grind stands on no face of its own) (`standings`). A standing's rectangle is the region
-holding the reference solve's position there, else the nearest (`targeted`). It lies
+holding the reference path's position there, else the nearest (`targeted`). The reference
+path (`VariantInputs::reference`) is, at a solve's root, the program run at its seed facings
+(the parent's solved facings on its committed ticks, then a straight heading), and in a
+repair node the solved path of the branch whose hit it repairs. It lies
 beyond a side face when wholly behind its plane, an edge on the plane included.
 
 **The switch window** decides where corners and over/under sit, from the landing ending
@@ -300,7 +303,8 @@ knowing where the route goes on. The report shows it under its route ("Deferred 
 next movement: ...").
 
 Expanding a hit point runs a **repair node**: `ConstraintVariants::child(hit, rows)`,
-the root's inputs, building only that face's item, on top of the point's rows (which hold
+the root's inputs measured against the hit point's own solved path (`HitPoint::positions`),
+building only that face's item, on top of the point's rows (which hold
 every rectangle, walk-off and contact check chosen on the path; `VariantInputs::fixed`).
 Its variants keep those rows and add the face's; its families are keyed
 with the node and climb like the root's. A further hit below opens a node below it,
@@ -350,7 +354,8 @@ unrelated movement/wall-hit domain settings keep their separate meanings.
 The frontier saves a selected option before interruptible analysis, publishes a
 complete expansion atomically and retains untried siblings. The repair tree's hit
 points and running node (with its generator cursor) survive JSON/checkpoint
-persistence (repair state version 4: `hitPoints`, `node`, `expansionDue`); ephemeral
+persistence (repair state version 5: `hitPoints` with their solved paths, `node`,
+`expansionDue`); ephemeral
 infinity-containing envelopes are rebuilt. A running node or a due expansion counts
 as pending in outcome classification.
 Completed exact requests are not dispatched again unless explicitly retrying

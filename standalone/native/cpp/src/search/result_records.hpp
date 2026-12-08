@@ -401,6 +401,7 @@ void describe(R& p, V& v, HitPoint*) {
     v.req("meta", p.meta);
     v.req("selected", p.selected);
     v.req("warmYaw", p.warm_yaw);
+    v.req("positions", p.positions);
     v.req("rank", p.rank);
     v.req("reserved", p.reserved);
     v.req("serial", p.serial);

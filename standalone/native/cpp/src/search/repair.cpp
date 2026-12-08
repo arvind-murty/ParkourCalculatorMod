@@ -1272,6 +1272,7 @@ bool RepairLoop::record_hit(const RouteBest& best, const SceneCheck& collision, 
     for (const auto& [k, v] : choices_)
         if (k == key) record.selected = v;
     record.warm_yaw = best.candidate.yaw;
+    record.positions = best.candidate.positions;
     record.rank = candidate_rank(best, sense());
     record.reserved = reserve_of(b.meta);
     if (settling_) {  // the climb ranks a hit timing by its objective, as a clean one
@@ -1366,7 +1367,7 @@ ConstraintVariants& RepairLoop::instance() {
         std::unique_ptr<ConstraintVariants::State> saved;
         if (node.state) saved = std::make_unique<ConstraintVariants::State>(*node.state);
         node.instance = source_->child(record.hit, record.rows, record.meta ? record.meta->turned : SideKey{},
-                                       std::move(saved));
+                                       record.positions, std::move(saved));
     }
     return *node.instance;
 }
@@ -1377,7 +1378,7 @@ SolveResult RepairLoop::run() {
     climbing_ = o_.climb_families && o_.rank_equal_cost;
     current_context_ = repair_context(route_, profile_, o_);
     const RepairState* resume = o_.resume_state.get();
-    resuming_ = resume && resume->version == 4 && resume->context &&
+    resuming_ = resume && resume->version == 5 && resume->context &&
                 compatible_repair_context(*resume->context, current_context_);
     exact_resume_ = resuming_ && comparison_key(*resume->context) == comparison_key(current_context_);
     if (exact_resume_) {

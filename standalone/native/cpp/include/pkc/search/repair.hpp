@@ -212,6 +212,8 @@ struct HitPoint {
     std::optional<BranchMeta> meta;
     std::vector<Passage> selected;
     std::vector<double> warm_yaw;
+    // The hitting branch's solved horizontal positions: its repair node measures against them (VariantInputs::reference).
+    std::vector<std::array<double, 2>> positions;
     CandidateRank rank;
     bool reserved = false;
     std::optional<std::int64_t> serial;  // the order of its expansion; null while unexpanded
@@ -250,7 +252,7 @@ struct CompletedBranch {
 // The repair loop's saved state: its queue, tree, logs and accepted results, which a later solve of the same context
 // resumes. `expansion_due`: a decision point would still expand a hit point.
 struct RepairState {
-    std::int64_t version = 4;
+    std::int64_t version = 5;
     std::optional<RepairContext> context;
     std::optional<RepairNode> node;
     std::vector<HitPoint> hit_points;

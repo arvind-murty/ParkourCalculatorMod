@@ -528,9 +528,16 @@ std::unique_ptr<ConstraintVariants> wall0_root(const Value& state = kNull, int c
     return walls(count, Obstacles{wall_face(0)}, state, ticks);
 }
 
+// The path every `best` answer solves to, which a node its point opens measures against.
+std::vector<std::array<double, 2>> answered_path() {
+    return codec::from_value<std::vector<std::array<double, 2>>>(key(key(best(integer_value(1)), "candidate"), "positions"),
+                                                                 "positions");
+}
+
 // The twin of the node a point with `rows` opens on the scene of `count` walls: `wall` avoided on top of those rows.
 Twin node_twin(const Value& rows, int wall = 1, int count = 2) {
-    return Twin(wall0_root(kNull, count)->child(wall_face(wall), constraint_rows_from_value(rows), {}, nullptr));
+    return Twin(wall0_root(kNull, count)
+                    ->child(wall_face(wall), constraint_rows_from_value(rows), {}, answered_path(), nullptr));
 }
 
 Twin children_of(const Twin& root, std::size_t i) { return node_twin(root.rows(i)); }
@@ -697,6 +704,79 @@ TEST(RepairTreeTests, AConfirmationThatClipsAFaceOpensItsNode) {
     const Value& first = first_of(key(walks[0], "order"));
     EXPECT_EQ(10., num(key(first, "objective")));
     EXPECT_TRUE(is_null(key(first, "confirmed")));
+}
+
+TEST(RepairTreeTests, AHitPointSavesThePathItsNodeMeasuresAgainst) {
+    // Every answer's path is its own (x = the request's index in the uninterrupted run). A cut inside the node saves the
+    // hit point with the path of the request that hit, the node's generator measures against that path, and the
+    // resume is exact.
+    const Twin root(wall0_root());
+    const std::size_t a = root.first_points(1)[0];
+    std::vector<std::string> order;  // the uninterrupted run's requests, in canonical text
+    const auto run = [&](std::int64_t solves, const Value& resume_state, std::vector<Value>& requests,
+                         const std::vector<Value>& before) {
+        const std::unique_ptr<ConstraintVariants> source =
+            wall0_root(is_null(resume_state) ? kNull : key(resume_state, "constraintGeneration"));
+        Sourced o;
+        o.work = std::make_shared<SearchWork>(solves);
+        o.seconds = 30;
+        o.climb_families = true;
+        o.resume_state = resume_state;
+        o.geometry.emplace();
+        o.faces = source->inputs().geometry;
+        o.vertical = checked_vertical();
+        o.check_scene = [&](const SceneGeometry& faces, const CollisionScene&, const SceneCheckRequest&, double) {
+            // A resumed tree first re-checks the result its saved state holds, solved by the earlier run's last request.
+            const std::optional<Clip> hit = first_unavoided(requests.empty() ? before.back() : requests.back());
+            SceneCheck check;
+            check.feasible = !hit;
+            if (!hit) return check;
+            const Face& face = faces.face("w" + std::to_string(hit->wall) + " X-");
+            check.clips = std::vector<SceneClip>{
+                {face.name, static_cast<std::int64_t>(cover_rectangle(face, hit->at[1], hit->at[2])), 0, 1, hit->at}};
+            check.tick = hit->tick;
+            check.reason = SceneCheckReason::scene_collision;
+            return check;
+        };
+        return invoke_source(o, source.get(), [&](const Value& request, bool) {
+            requests.push_back(key(request, "constraints"));
+            const std::string text = dumps(requests.back(), true, true);
+            auto k = static_cast<std::size_t>(std::find(order.begin(), order.end(), text) - order.begin());
+            if (k == order.size()) order.push_back(text);
+            const auto i = index_of(root, requests.back());
+            Object answer = fields(outcome(real(i ? (*i == a ? 10. : 5.) : 9.)));
+            Object answered = fields(at(answer, "best"));
+            Object candidate = fields(at(answered, "candidate"));
+            Array path;
+            for (int t = 0; t < 7; ++t) path.push_back(array({real(static_cast<double>(k)), real(t)}));
+            put(candidate, "positions", array(std::move(path)));
+            put(answered, "candidate", object(std::move(candidate)));
+            put(answer, "best", object(std::move(answered)));
+            return object(std::move(answer));
+        });
+    };
+    std::vector<Value> whole;
+    run(1000, kNull, whole, {});
+    const auto in_node = std::find_if(whole.begin(), whole.end(), [&](const Value& r) { return !index_of(root, r); });
+    ASSERT_NE(whole.end(), in_node);
+    std::vector<Value> first;
+    const Value cut = run(static_cast<std::int64_t>(in_node - whole.begin()) + 1, kNull, first, {});
+    const Value saved = round_trip(key(cut, "repairState"));
+    const Value& node = key(saved, "node");
+    ASSERT_FALSE(is_null(node));
+    const Value& point = items(key(saved, "hitPoints")).at(static_cast<std::size_t>(as_int(key(node, "point"))));
+    const Value& positions = key(point, "positions");
+    const auto k = static_cast<std::size_t>(num(items(items(positions).at(0)).at(0)));
+    ASSERT_LT(k, whole.size());
+    EXPECT_TRUE(index_of(root, whole[k]));
+    EXPECT_FALSE(avoids(whole[k], 1));
+    EXPECT_TRUE(json_eq(positions, key(key(node, "state"), "reference")));
+    std::vector<Value> second;
+    const Value resumed = run(1000, saved, second, first);
+    EXPECT_TRUE(is_truthy(key(key(resumed, "repairResume"), "exact")));
+    std::vector<Value> both = first;
+    both.insert(both.end(), second.begin(), second.end());
+    EXPECT_TRUE(json_eq(array(Array(whole.begin(), whole.end())), array(Array(both.begin(), both.end()))));
 }
 
 TEST(RepairTreeTests, AFixedBranchRepairsItsHitsWithChildrenAndNeverDrawsTheRootVariants) {
@@ -1150,7 +1230,7 @@ TEST(RepairTreeTests, ASecondCornerIsANewHitPoint) {
 }
 
 TEST(RepairTreeTests, AResumedTreeSolvesNothingTwice) {
-    // A budget cut after each request count resumes exactly (repair state version 4): the requests of both runs are
+    // A budget cut after each request count resumes exactly (repair state version 5): the requests of both runs are
     // the uninterrupted run's, and so is the answer.
     const Twin root(wall0_root());
     const std::vector<std::size_t> firsts = root.first_points(2);
@@ -1167,7 +1247,7 @@ TEST(RepairTreeTests, AResumedTreeSolvesNothingTwice) {
         const Tree first = tree(source.get(), value, first_unavoided, cut);
         EXPECT_TRUE(json_eq(text("numerical_call_limit"), key(first.result, "termination")));
         const Value saved = round_trip(key(first.result, "repairState"));
-        EXPECT_EQ(4, as_int(key(saved, "version")));
+        EXPECT_EQ(5, as_int(key(saved, "version")));
         const std::unique_ptr<ConstraintVariants> resumed = wall0_root(key(saved, "constraintGeneration"));
         const Tree second = tree(resumed.get(), value, first_unavoided, 1000, saved, first.requests);
         EXPECT_TRUE(is_truthy(key(key(second.result, "repairResume"), "exact")));

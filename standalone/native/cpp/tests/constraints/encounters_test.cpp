@@ -820,7 +820,8 @@ TEST(EncounterTests, AChildOffersOnlyItsHitFace) {
         for (const Value& path : root) {
             const Array fixed = items(key(path, "rows"));
             const std::unique_ptr<ConstraintVariants> child =
-                s.owner->child({0, "b0 X-"}, constraint_rows_from_value(array(fixed)), {}, nullptr);
+                s.owner->child({0, "b0 X-"}, constraint_rows_from_value(array(fixed)), {}, *s.owner->inputs().reference,
+                               nullptr);
             for (const Value& i : owner_items(*child)) EXPECT_TRUE(has(i, "faces"));
             for (const Value& v : drain(*child)) {
                 ++child_variants;
@@ -1019,6 +1020,30 @@ TEST(EncounterTests, ALandingBlockIsTheRectangleItTargets) {
     }
 }
 
+TEST(EncounterTests, ARepairNodeMeasuresAgainstThePathThatHitIt) {
+    // The landing above: the root's reference stands in front at state 2, the path that hit stood past the face, so the
+    // root favours staying back and the hit's repair node going past.
+    const Region past{-.3, -1., .5, 1.}, front{-2., -1., -.5, 1.};
+    const Obstacle hit{0, "b0 X-", 0, {-.3, 1., 0.}};
+    Args a;
+    a.n = 5;
+    a.magnitude = .5;
+    a.friction = 0.;
+    a.obstacles = Obstacles{hit};
+    a.profile = landings({{1, "first", {front, past}}, {3, "next", {front}}});
+    a.reference = std::vector<Point>(6, Point{-1., 0.});
+    Source s = source(a);
+    std::vector<Point> path(6, Point{-1., 0.});
+    path[2] = {0., 0.};
+    const std::unique_ptr<ConstraintVariants> node = s.owner->child(hit, {}, {}, path, nullptr);
+    EXPECT_EQ(path, *node->inputs().reference);
+    const auto favoured = [](ConstraintVariants& g) {
+        return as_text(key(to_value(g.prepare_item(clustered_item(g))), "favoured"));
+    };
+    EXPECT_EQ("stay_back", favoured(*s.owner));
+    EXPECT_EQ("go_past", favoured(*node));
+}
+
 TEST(EncounterTests, TheNextAnchorsAreTheNextLandingBlocksPastTheProgram) {
     // The program's only landing, on b2 in front of the face, ends the hit's stretch. The next anchors' faces decide,
     // skipping the one it stands on; past the last anchor the guide point does.
@@ -1066,7 +1091,8 @@ TEST(EncounterTests, ARepairNodeKeepsTheProgramsTurnedSidesUnderItsPaths) {
     a.turned = {{Axis::x, 1, 1.3}};
     Source s = source(a);
     const std::unique_ptr<ConstraintVariants> node =
-        s.owner->child(s.owner->obstacle_key("b0 X-", 0, {}), {}, {{Axis::z, -1, -.5}}, nullptr);
+        s.owner->child(s.owner->obstacle_key("b0 X-", 0, {}), {}, {{Axis::z, -1, -.5}}, *s.owner->inputs().reference,
+                       nullptr);
     EXPECT_EQ((SideKey{{Axis::x, 1, 1.3}, {Axis::z, -1, -.5}}), node->inputs().turned);
 }
 
@@ -1348,7 +1374,8 @@ TEST(EncounterTests, ConflictDrivenGeneratorEnumeratesOnlyHitObstacles) {
         if (has(i, "faces")) clustered.push_back(i);
     EXPECT_TRUE(json_eq(json("[]"), array(clustered)));
     EXPECT_TRUE(json_eq(json("[]"), key(drain(*s.owner).at(0), "rows")));
-    const std::unique_ptr<ConstraintVariants> hit = s.owner->child(s.owner->obstacle_key("b1 Z-", 0, {}), {}, {}, nullptr);
+    const std::unique_ptr<ConstraintVariants> hit =
+        s.owner->child(s.owner->obstacle_key("b1 Z-", 0, {}), {}, {}, *s.owner->inputs().reference, nullptr);
     Array faces;
     for (const Value& i : owner_items(*hit))
         if (has(i, "faces")) faces.push_back(key(i, "faces"));
@@ -1376,7 +1403,8 @@ TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
     EXPECT_EQ((Obstacles{{0, wall, 0}, {0, wall, 1}, {2, wall, 2}, {2, wall, 3}}),
               (Obstacles{s.owner->obstacle_key(wall, 0, {}), s.owner->obstacle_key(wall, 1, {}),
                          s.owner->obstacle_key(wall, 2, {}), s.owner->obstacle_key(wall, 3, {})}));
-    const std::unique_ptr<ConstraintVariants> hit = s.owner->child(s.owner->obstacle_key(wall, 1, {}), {}, {}, nullptr);
+    const std::unique_ptr<ConstraintVariants> hit =
+        s.owner->child(s.owner->obstacle_key(wall, 1, {}), {}, {}, *s.owner->inputs().reference, nullptr);
     const Value item = to_value(hit->prepare_item(clustered_item(*hit)));
     std::set<std::int64_t> inputs;
     for (const Value& p : items(key(item, "phases"))) inputs.insert(std::get<std::int64_t>(key(p, "at").data) / 3);

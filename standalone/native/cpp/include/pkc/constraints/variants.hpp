@@ -112,7 +112,9 @@ struct VariantInputs {
     Envelopes envelopes;
     std::vector<ContactCheck> checks;
     std::vector<WalkOff> walk_offs;
-    std::optional<std::vector<std::array<double, 2>>> reference;  // the reference solve's horizontal positions
+    // The path the generator measures against (favoured half, switch window, option cost): at a solve's root the
+    // program run at its seed facings, in a repair node the hitting branch's solved horizontal positions.
+    std::optional<std::vector<std::array<double, 2>>> reference;
     std::optional<Objective> objective;
     // The anchor guide point the solve heads for: decides stay back vs go past at a hit face only when no landing block
     // after the hit does (past the goal).
@@ -146,9 +148,10 @@ public:
     const Obstacles& obstacles() const { return obstacles_; }
     // pkc::obstacle_key on this solve
     Obstacle obstacle_key(const std::string& face, std::int64_t tick, const std::array<double, 3>& position) const;
-    // The repair node avoiding `hit` on top of the path's `fixed` rows and `turned` corner sides; `saved` resumes a
-    // saved one.
+    // The repair node avoiding `hit` on top of the path's `fixed` rows and `turned` corner sides, measured against
+    // `reference`, the hitting branch's solved positions; `saved` resumes a saved one.
     std::unique_ptr<ConstraintVariants> child(const Obstacle& hit, std::vector<ConstraintRow> fixed, SideKey turned,
+                                              std::vector<std::array<double, 2>> reference,
                                               std::unique_ptr<State> saved) const;
     std::size_t item_count() const;
     // Hooks constraints/encounters uses on its owner.
