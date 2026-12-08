@@ -219,12 +219,13 @@ TEST(MovementUnitTests, TwoEpisodeCompositionCarriesUnitsAndSharedMasks) {
 
 TEST(MovementUnitTests, RejectsOutOfRangeStartsEndsAndTicks) {
     EXPECT_THROW(movement_unit(MovementType::normal, -1, 1), std::invalid_argument);
-    EXPECT_THROW(movement_unit(MovementType::normal, 200, 201), std::invalid_argument);
+    EXPECT_THROW(movement_unit(MovementType::normal, kMaxInputs, kMaxInputs + 1), std::invalid_argument);
     EXPECT_THROW(movement_unit(MovementType::normal, 5, 5), std::invalid_argument);
-    EXPECT_THROW(movement_unit(MovementType::normal, 0, 201), std::invalid_argument);
+    EXPECT_THROW(movement_unit(MovementType::normal, 0, kMaxInputs + 1), std::invalid_argument);
+    EXPECT_NO_THROW(movement_unit(MovementType::normal, 0, kMaxInputs));
     EXPECT_THROW(movement_program(0), std::invalid_argument);
-    EXPECT_THROW(movement_program(201), std::invalid_argument);
-    EXPECT_THROW(movement_program(201, {LadderEvent{}}), std::invalid_argument);
+    EXPECT_THROW(movement_program(kMaxInputs + 1), std::invalid_argument);
+    EXPECT_THROW(movement_program(kMaxInputs + 1, {LadderEvent{}}), std::invalid_argument);
 }
 
 }  // namespace

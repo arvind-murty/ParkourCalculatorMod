@@ -16,7 +16,6 @@
 
 #include "codec.hpp"
 #include "envelope_records.hpp"
-#include "pkc/numerics/disk.hpp"
 #include "pkc/vertical.hpp"
 #include "value_ops.hpp"
 
@@ -235,8 +234,7 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
     return out;
 }
 
-ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine,
-                                      const Objective* objective) {
+ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interaction& interaction) {
     const auto ruled_out = [](ProofReason reason) {
         ReachVerdict out;
         out.ruled_out = true;
@@ -249,7 +247,7 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
     if (!interaction.alternatives.empty()) {
         std::vector<ReachVerdict> results;
         for (const Interaction& item : interaction.alternatives)
-            results.push_back(interaction_reachability(envelopes, item, refine, objective));
+            results.push_back(interaction_reachability(envelopes, item));
         if (std::all_of(results.begin(), results.end(), [](const ReachVerdict& r) { return r.ruled_out; })) {
             ReachVerdict out = ruled_out(ProofReason::all_interaction_alternatives_excluded);
             out.alternatives = std::move(results);
@@ -342,16 +340,6 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
                 out.required = std::array<double, 2>{box[i], box[i + 3]};
                 return out;
             }
-        }
-    }
-    if (refine && envelopes.model) {
-        const std::optional<DiskScreen> checked =
-            disk_screen(*envelopes.model, interaction.rows, objective, DiskLimits{});
-        if (checked && checked->proof) {
-            ReachVerdict out = ruled_out(checked->proof->reason);
-            out.relaxation = checked->proof->relaxation;
-            out.status = checked->proof->status;
-            return out;
         }
     }
     return not_ruled_out;

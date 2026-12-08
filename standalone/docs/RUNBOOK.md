@@ -86,7 +86,10 @@ python -B -m tools.profiling.trace /path/to/report.json.gz --output /path/to/dir
 
 Add `--records` to also write the [search records](design/SEARCH_RECORDS.md) of every checked candidate to
 `records.jsonl`, and check them against the run with `python -B -m tools.profiling.records RUN/records.jsonl
-RUN/report.json.gz`.
+RUN/report.json.gz`. Add `--debug` for the [debug events](design/SEARCH_RECORDS.md#debug-events) too (every repair
+solve's trajectory, clips, climbs, walks, decisions and encounter options; p3a1/i78 writes 10.4 MB of records
+instead of 4.0 MB), and read
+them with `python -B -m tools.profiling.debug RUN/records.jsonl --node <prefix> --kind solve confirmation`.
 
 `pkc_solve` itself reads a case file and writes a checkpoint report; `--resume` continues a saved report.
 `--seconds` and `--max-solver-calls` override the case's settings (a `work_only` case ignores `--seconds` as it
@@ -95,7 +98,7 @@ ignores its own `seconds`). `pkc_report` prints a saved report as JSON.
 ```sh
 build/native/cpp/pkc_solve --input cases/real11/physical-anchors.json --output /path/to/report.json.gz \
   [--resume /path/to/earlier.json.gz] [--save-progress] [--seconds S] [--max-solver-calls N] \
-  [--records /path/to/records.jsonl]
+  [--records /path/to/records.jsonl [--debug]]
 build/native/cpp/pkc_report /path/to/report.json.gz [--output /path/to/report.json]
 ```
 

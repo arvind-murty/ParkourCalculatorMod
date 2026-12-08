@@ -60,6 +60,9 @@ struct SceneCheck {
     std::optional<std::string> face;
     std::optional<std::int64_t> rectangle, axis, direction;
     std::optional<std::array<double, 3>> position;
+    // A feasible check whose clip (the fields above) waits for the next movement: the face of the ending rectangle
+    // it lies past. The replay stopped there, so the ticks after it are checked by the next movement's solve.
+    std::optional<std::string> deferred;
 };
 
 // The replay of `request` on `scene`, colliding with `geometry`'s face table (built from the scene's solids);

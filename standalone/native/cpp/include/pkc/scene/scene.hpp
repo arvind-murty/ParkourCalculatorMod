@@ -53,6 +53,7 @@ struct Objective {
     Axis axis = Axis::x;  // X or Z
     ObjectiveSense sense = ObjectiveSense::maximize;
     std::optional<double> custom_yaw;  // a guide objective scores the position along this facing instead of the axis
+    std::optional<double> coast;       // a guide objective scores position + coast * velocity (needs custom_yaw)
 };
 
 // A scene's declared movement search: the limits and generator types it sets; movement_settings checks them and fills

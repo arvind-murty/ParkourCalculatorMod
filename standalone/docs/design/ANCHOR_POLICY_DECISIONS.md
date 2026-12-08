@@ -142,7 +142,7 @@ A decision level here means a completed jump/landing or selected physical contac
 
 For example, run3→jump→land on the same block is one completed movement decision including its run preparation. A second setup jump is another level. Required anchor arrival is always solved even if it occurs before the next scheduled level. Existing [`append_choice`](../../native/cpp/include/pkc/program.hpp), [`normal_choices`](../../native/cpp/include/pkc/movement/normal.hpp) and named-choice boundaries provide the underlying actual choices; distinguish raw construction steps from this solve cadence explicitly.
 
-Each feasible node retains the rows its repair chose (its route's own constraints: the exact avoidance/contact rows) of every stretch it settled ([side families](AVOIDANCE_PASSAGES.md#side-families-in-search-branches)), plus a yaw seed; no fixed X/Z/velocity seam is created. `evaluate_node` calls `commit_arrival`, whose `retain_prefix` preserves those rows before the next movement extension. Every other row (support regions, contact regions) is compiled again from the program itself, so it is never kept twice. Later node/anchor solves still optimize all earlier facings jointly from the original state, within the retained constraints. This does not introduce optional-support **comparison goals**: actual time comparisons/promotion remain at required anchors/final task. An internal feasible node is not a new required anchor. The [avoidance follow-up plan](AVOIDANCE_PASSAGES.md) separately records the need to specify recoverable passage-alternative retention; continuous reoptimization alone does not reopen a selected discrete side.
+Each feasible node retains the rows its repair chose (its route's own constraints: the exact avoidance/contact rows) ([side families](AVOIDANCE_PASSAGES.md#side-families-in-search-branches)), plus a yaw seed; no fixed X/Z/velocity seam is created. `evaluate_node` calls `commit_arrival`, whose `retain_prefix` preserves those rows before the next movement extension. Every other row (support regions, contact regions) is compiled again from the program itself, so it is never kept twice. Later node/anchor solves still optimize all earlier facings jointly from the original state, within the retained constraints. This does not introduce optional-support **comparison goals**: actual time comparisons/promotion remain at required anchors/final task. An internal feasible node is not a new required anchor. The [avoidance follow-up plan](AVOIDANCE_PASSAGES.md) separately records the need to specify recoverable passage-alternative retention; continuous reoptimization alone does not reopen a selected discrete side.
 
 Solving every 2 or 4 decision levels is not implemented; measuring it is deferred (S5 in the
 [deferred-work register](../DEFERRED_WORK.md)). Required anchors and the final task are always solved.
@@ -211,7 +211,7 @@ A program's `decisionPoint` and `decisionVelocity` are the position and stored v
 | --- | --- | --- |
 | `original_initial` | the first frame's roots (`DfsSearch::generate`, `search/dfs_search.cpp`; later frames' roots keep their arrival's point) | the task's initial state, tick 0 |
 | `validated_node` | a decision check that keeps its best point (`search/dfs.cpp`) | that node solve's witness, its last tick |
-| `validated_anchor` | a scored arrival (`DfsSearch::score`), a record's fallback variant (`variant_record`) or a frame-end answer (`frame_end`), all in `search/dfs_search.cpp` | that solve's witness, at the arrival tick |
+| `validated_anchor` | a scored arrival (`DfsSearch::score`), a leg's queued alternative (`variant_record`) or a frame-end answer (`frame_end`), all in `search/dfs_search.cpp` | that solve's witness, at the arrival tick |
 
 Children inherit their decision's annotations (`search/node.cpp`). The turnaround classifier (O5), the backward-move
 filter (O10) and the launch-face fit (O11) read them. The velocity is the kept witness's, from a
@@ -402,14 +402,17 @@ Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
 
 An ordinary
 decision (not a turnaround) generates no move that makes backward progress along its
-guide leg; turnarounds are where backward moves belong (O5, O7). The DFS gives the
-generator context the decision's validated point, the moves its current guide leg (the
-span's guide point to the next, horizontal) allows, and the turnaround margin (0.3
-blocks). A leg of zero horizontal length gives no filter.
+heading; turnarounds are where backward moves belong (O5, O7). The heading runs from
+the decision's validated point toward the anchor guide point its objective aims at
+(`decision_target`: the next unreached one, past a turn the point is inside; horizontal),
+so it follows the player as the decision moves past the guide points (`heading`,
+`search/node`). The DFS gives the generator context that point, the moves its heading
+allows, and the turnaround margin (0.3 blocks). No guide point left, or a point on it,
+gives no filter.
 
-The allowed moves come from the leg's direction class (`leg_class`,
+The allowed moves come from the heading's direction class (`leg_class`,
 `search/anchors/policy`, shared with O11; its one knob is `kAxisLegDegrees`, 22.5°).
-Within 22.5° of an axis the leg is that axis and allows moving forward and both ways
+Within 22.5° of an axis the heading is that axis and allows moving forward and both ways
 sideways, so only straight back is disallowed; otherwise it is its quadrant's diagonal
 and allows only its two forward axis directions. This is a heuristic for when the
 landing is not known; run-off avoidance, which knows its landing, keeps its own
@@ -461,9 +464,10 @@ is unknown.
 Minimum-run candidates (O9) keep their own reserves and are not tested. The test
 (`same_face_fit`, `search/node`):
 
-- **Direction:** the heading of the direction class of P's current guide leg d (the class
-  O10 uses, `leg_class`): within 22.5° of an axis it is that axis; otherwise it is the
-  diagonal of its quadrant. A leg of zero length gives no test.
+- **Direction:** the heading of the direction class of P's heading d (O10's: P's
+  validated point toward the anchor guide point its objective aims at, `leg_class`):
+  within 22.5° of an axis it is that axis; otherwise it is the diagonal of its quadrant.
+  No heading gives no test.
 - **Room R:** from P's validated position to the face's farthest corner along that
   direction. In Real11, B12's face is only 0.4 deep (z −1091.7 to −1091.3) because the
   higher B11 and B13A wall it in.
@@ -474,7 +478,7 @@ Minimum-run candidates (O9) keep their own reserves and are not tested. The test
 A held jump is not queued, sets no N and beats no run-tick candidate. It is reserved
 (the frontier's `alternatives`, watching P's node, or `frameStart` at the frame's initial
 program) and restored once P is exhausted: nothing below P pending, the search's
-unreleased reserves and fallbacks included, never after a validated
+unreleased reserves included, never after a validated
 group-end arrival below P. Entries waiting on one node come back one at a time in the
 queue's priority order, so a run-tick reserve (a copy of P) goes before a hop, and a
 two-tick grind back onto the face before a full hop. Each held jump is logged in
@@ -506,12 +510,12 @@ stair boost is a real option.
   solves.
 - **Forward outcome** (`side_outcome`, `search/dfs`): once the forward node is fully
   solved, its kept solution's distance from its own row at the take-off is read; within
-  1e-3 (`kSideSlack`) it is `tight`, else `slack`. A node that is not solved (solve
+  1e-3 (`kSideSlack`, `search/repair`) it is `tight`, else `slack`. A node that is not solved (solve
   interval) counts as tight. An oracle-rejected, exhausted or deferred (numerically
   unknown) node, or one dropped when taken from the queue, has failed.
 - **Promote or reserve**: once every forward of the move has an outcome, its sides are
-  queued when none is slack. Otherwise each is held like a node's alternatives
-  (`alternatives`, watching the slack forwards and their held node alternatives):
+  queued when none is slack. Otherwise each is held (`alternatives`, watching the slack
+  forwards and their node's siblings):
   restored once those branches died, never below a validated group-end arrival. An
   unresolved node is rejected, so it never keeps a branch alive.
 - **Run ticks**: a held side counts live in `restore_alternatives`, so a run-tick reserve

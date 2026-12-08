@@ -70,7 +70,7 @@ struct Envelopes {
     std::optional<ReachContradiction> contradiction;
     std::vector<double> radii;  // the travel radius after each tick
     std::optional<std::array<double, 2>> origin;
-    std::optional<Model> model;            // a refined screen runs the disk screen over it
+    std::optional<Model> model;            // conditioning on rows rebuilds the envelopes over it
     std::optional<std::string> model_key;  // the digest of the model's coefficients
 };
 
@@ -130,10 +130,8 @@ struct ReachVerdict {
 // The verdict of a contradiction: ruled out with its fields.
 ReachVerdict contradiction_verdict(const ReachContradiction& contradiction);
 
-// Whether `interaction` is reachable within `envelopes`; `objective` may be null. A refined screen of envelopes with a
-// model runs the disk screen.
-ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interaction& interaction, bool refine = false,
-                                      const Objective* objective = nullptr);
+// Whether `interaction` is reachable within `envelopes`.
+ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interaction& interaction);
 
 // One interaction_reachability verdict per interaction.
 std::vector<ReachVerdict> interaction_reachability_many(const Envelopes& envelopes,

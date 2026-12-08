@@ -14,7 +14,7 @@
 
 namespace pkc {
 
-enum class NumericalObjectiveKind { position, motion };
+enum class NumericalObjectiveKind { position, motion, coast };
 enum class ObjectiveMode { configured, constant_zero };
 
 struct NumericalObjective {
@@ -23,6 +23,7 @@ struct NumericalObjective {
     std::optional<double> custom_yaw;  // scores the position along this facing instead of the axis
     std::int64_t tick = 0;
     NumericalObjectiveKind type = NumericalObjectiveKind::position;
+    std::optional<double> coast;  // COAST: scores position + coast * velocity at the tick
     double smooth_lambda{};
 };
 
@@ -50,7 +51,7 @@ struct Problem : Model {
     std::int64_t version = 1;
     std::vector<double> yaw;
     NumericalObjective objective;
-    std::optional<std::vector<double>> warm_yaw;  // post-alarm hint (numerics/post_alarm.hpp): the parent's facings
+    std::optional<std::vector<double>> warm_yaw;  // post-alarm hint (numerics/post_alarm.hpp): the route's warmYaw
     double start_yaw{};
     // null: no wall limit (a work-only run, pkc/work.hpp); JSON carries no infinity
     std::optional<double> seconds{10.};

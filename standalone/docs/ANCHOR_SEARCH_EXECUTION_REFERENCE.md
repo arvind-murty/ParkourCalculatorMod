@@ -29,7 +29,7 @@ A frame searches one [encounter group](design/ANCHOR_POLICY_DECISIONS.md#o8--enc
 consecutive anchor pairs S→E (start/finish supports are implicit anchors) whose
 encounters touch. All choices within the group are coupled, and anchors inside it
 stay required and ordered, but alternatives are compared (anchor query, best kept,
-fallbacks, peer deferral) only at the group's end. A one-pair group is a
+queued alternatives, peer deferral) only at the group's end. A one-pair group is a
 single span. Per-pair rules (hard latch, remaining-time bound, turnaround test,
 decision-check objective) use the pair the program is in, capped at the group's
 last pair. Optional supports remain choices until a validated one-transfer jump
@@ -77,16 +77,19 @@ a no-stepping/no-shortening-ceiling flight between fixed heights.
 | Local hard-arrival peer comparison | One compatible validated peer must be strictly earlier, with no more-J or lower-cost protection for the candidate. | **Recoverably defer**, retaining exact program/ownership/proof. Open prefixes and unlatched spans are not suppressed by this arrival rule. | No. |
 | Queue selection | A frame scores its whole queue in shared ordinary/turn priority order: every arrival its generator yields, every interrupted solve refined, until the generator is exhausted. Only then does it choose, by fewest ticks and then best objective (the guide objective at an anchor, `candidate_rank`), lazily rechecking the chosen record against current peers/incumbent. Reserved work (deferred slower run-tick arrivals, held alternatives) is not part of the queue. | Descend via DFS; unchosen arrivals stay for the frame's later chooses. Priority alone is not a deferral proof. | No. |
 | Selected meaningful internal decision | Every completed meaningful movement decision; retain prior contacts/anchors but omit the pending end-anchor predicate. | Evaluate exact node from original state. Reuse saved exact feasible/rejected node result where applicable; unknown work remains saved. | Possibly. Eligible solve preparation can still screen/block before a wrapper call. |
-| Required anchor arrival | Query the actual achieved anchor clock, regardless of cadence. | Optimize the onward guide objective over the alternatives the switch-tick climb visits, keep the best and up to two close fallbacks; physical validation; validated arrival can learn hard topology and become peer evidence. | Yes for every visited alternative; screens and caps can still prevent a call. |
+| Required anchor arrival | Query the actual achieved anchor clock, regardless of cadence. | Optimize the onward guide objective over the alternatives the switch-tick climb visits, keep the best and queue up to two close alternatives as records of their own; physical validation; validated arrival can learn hard topology and become peer evidence. | Yes for every visited alternative; screens and caps can still prevent a call. |
 | Final physical landing | Optimize configured terminal objective at fixed candidate T; outer search compares actual T first, then terminal objective. | Update the single validated incumbent with the finish's frame-end answer (below). | Normally for surviving terminal variants: `stopOnFeasible: false`, so a feasible seed does not replace optimization. Caps/screens may prevent a call. |
 | Rejected / suspended result | Distinguish exact operational oracle rejection, exhausted repair catalogue, budget-interrupted work and feasible evidence. An unresolved branch (uncertain step/grind geometry, a geometry error, a solver error, or a solve ending without a verdict) is infeasible: never retried, logged in `repairState.unresolved` with its `cause`. A deadline or cancellation instead leaves the branch in flight, and a resume repeats it. A constraint generator exhausted before emitting any numerical branch is also exhausted when no pending/in-flight repair remains. An alternative whose every attempt the pre-solve check on its compiled problem blocked keeps those certificates and is `proven`; with oracle rejection a node closes when each alternative is oracle-rejected, proven or unresolved. | Only the exact solved model receives its rejection. Empty-domain exhaustion backtracks its node without inventing an IPOPT rejection. A failed child never invalidates an unqueried ancestor. | No additional ancestor-probing pass. |
-| Feasibility recovery | A failure at any point of what the frame chose (its frame-end re-solve, or a later frame that closes without a validated finish, whatever the reason) plus drained runnable first-class work in its owning context; a validated finish never reopens reserved work. | First restore the next fallback of a failed record (`failedCandidates`, in failure order, transition `restore_alternative`), then its solve's [repair reserves](#repair-reserves) (`restore_reserve`); only when none remains restore one eligible reserve with frame-scoped bypass: a saved slower run-tick alternative, or a final-frame reserve once it can beat the frame's best live finish. Skip globally excluded alternatives; reuse matching saved witness when available. Keep all hard/cap/order limits. | Only if restored work needs a query; not automatically on every restoration. |
+| Feasibility recovery | A failure at any point of what the frame chose (its frame-end re-solve, or a later frame that closes without a validated finish, whatever the reason) plus drained runnable first-class work in its owning context; a validated finish never reopens reserved work, so it retires the reserves of every frame on its route, and any those frames reserve later, at once (`retire_reserve`): they no longer count as pending at their nodes (`live_programs`). | Once the frame has no untried record left (queued alternatives included), restore one eligible reserve with frame-scoped bypass: a saved slower run-tick alternative, or a final-frame reserve once it can beat the frame's best live finish. Skip globally excluded alternatives; reuse matching saved witness when available. Keep all hard/cap/order limits. | Only if restored work needs a query; not automatically on every restoration. |
 
 A **candidate evaluation**, **solver wrapper invocation** and **worker launch** are
 three counts. One evaluation can enumerate several fixed variants, be screened,
 or reuse work. In early-stop mode a validated feasible yaw seed can return from
 the wrapper without IPOPT. Worker feasibility still needs the recorded vertical
-and scene checks before anchor/terminal acceptance.
+and scene checks before anchor/terminal acceptance. Every solve but the final arrival leaves a clip in its last
+movement past the ending rectangle to the next movement
+([deferred clips](design/AVOIDANCE_PASSAGES.md#deferred-clips)); the final arrival and the whole-route validation
+check every tick.
 
 ### Numerical backend and frame-end re-solves
 
@@ -104,17 +107,19 @@ scalar validator rejects (`termination: "disk_rejected"`). IPOPT answers only re
 finish stays relaxed, and the switch-tick climb compares relaxed objectives.
 
 A point whose relaxed optimum leaves more than 10% of a jump tick's acceleration unused (`alarmTicks`) is alarmed.
-With `PostAlarm::pipeline` (the default) the [post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline)
-answers it with a full-strength point. With `PostAlarm::ipopt`, a confirmation walk at the loop's end
-(`RepairLoop::walk`, `search/repair.cpp`) takes each side family's best accepted point plus a second one with the
-same ticks within `kFallbackGap` (0.3 blocks) and visits them best first by `candidate_rank`: an alarmed point is
-re-solved once by IPOPT on its own branch (`RelaxedDispatch` in `confirmed` mode) and must pass the same audit; any
-other point is accepted as is. An IPOPT timeout or unknown counts as infeasible. The walk stops when its best
-confirmed point ranks at least as well as the next relaxed one, which bounds its own branch, or after 3 examined
-candidates once one is confirmed (`kWalkLimit`). With none confirmed it keeps walking, and if nothing confirms the
-check has no point: a decision check is `oracle_rejected`, or `exhausted` when another branch failed differently,
-and both drop the branch. Walk-rejected points are never held as alternatives, and confirmed ones are held with their
-IPOPT point. A walk cut off by the budget leaves its candidate in flight, so a resume repeats only the walk (`work`:
+A confirmation walk at the loop's end (`RepairLoop::walk`, `search/repair.cpp`) takes the accepted points of each
+side family's kept switch timings (its 3 best, `kKept`) and visits them best first by `candidate_rank`: an alarmed
+point is answered once on its own branch (`RelaxedDispatch` in `confirmed` mode), by
+the [post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline) with `PostAlarm::pipeline` (the
+default) or by IPOPT with `PostAlarm::ipopt`, and the answer must pass the same audit; any other point is accepted
+as is. No answer (no pipeline answer, an IPOPT timeout or unknown) counts as infeasible. An answer that clips a face
+is a hit point, as a relaxed point's clip is (`RepairLoop::examine`): the loop runs its repair node and walks again,
+until a walk records no new hit point. Once one is confirmed, the walk stops at a relaxed point that ranks more than
+`kCompetitiveGap` (0.3 blocks) below the best confirmed one (its relaxed point bounds its own confirmation, so it cannot
+join the top points), or after 3 examined candidates (`kWalkLimit`).
+With none confirmed it keeps walking, and if nothing confirms the check has no point: a decision check is
+`oracle_rejected`, or `exhausted` when another branch failed differently, and both drop the branch. Walk-rejected
+points are never held as alternatives, and confirmed ones are held with their confirmed point. A walk cut off by the budget leaves its candidate in flight, so a resume repeats only the walk (`work`:
 `confirmations`, `confirmationIpoptCalls`, `confirmationClarabelSolves`, `materialGaps`). The anchor
 `feasibilityPolicy` has one value, `numerical_oracle`: the numerical backend's infeasibility verdict (IPOPT
 `Infeasible_Problem_Detected` or a Clarabel infeasible status) rejects the node.
@@ -128,12 +133,14 @@ run's budget ends inside a final frame, the frame confirms its best scored finis
 (falling back to the next) before the run returns; the rest of its queue waits for a resume. The re-solve repairs the
 witness's own branch route through the repair loop with solve policy `numerical='full_strength'`,
 `rankEqualCost=False` and oracle rejection, on a fresh work budget, so a geometry conflict on the exact trajectory is
-repaired by the usual avoidance sources. Each request is answered by `RelaxedDispatch` in `full_strength` mode
+repaired as in any solve: the tree starts at that branch, never draws the program's other route variants, and a hit's
+node is the solve's generator's child. Each request is answered by `RelaxedDispatch` in `full_strength` mode
 ([frame-end re-solves](reference/NUMERICAL_SOLVER.md#frame-end-re-solves)): the relaxed point itself when it is
 already full strength, else the post-alarm pipeline's full-strength answer, then one IPOPT polish from that answer's
 exact facings, keeping the better. Without an answer, IPOPT starts from the relaxed facings turned by `ipopt_seed`. On
 success the record's witness and child become the answer's (transition `frame_end_confirmed`), so an anchor's next
-frame starts from the answer's end state. On failure the record keeps `frameEnd` with `status='failed'`, the
+frame starts from the answer's end state; the child keeps the faces the witness's kept corners turn onto
+([kept corners](design/AVOIDANCE_PASSAGES.md)), which the fixed branch does not name. On failure the record keeps `frameEnd` with `status='failed'`, the
 transition `frame_end_rejected` is logged, and the frame takes its next option; a frame out of options backtracks as
 usual. Each solve has no deadline: it runs past the run's deadline and outside its call budget, up to
 `kFrameEndSeconds` (600 s), which only bounds a hung solve and which a
@@ -142,29 +149,20 @@ the record untried, so a resume repeats it; a confirmed record is never solved a
 answers, so the run publishes its incumbent as is, also when cancelled; with none, it publishes no route. `work`
 counts `frameEnds`, `frameEndRejections` and `frameEndIpoptCalls` apart from the traversal's counters.
 
-### Repair reserves
+### Repair hit points
 
 Every solve repairs the faces its branches hit in a [repair tree](design/AVOIDANCE_PASSAGES.md#the-repair-tree):
-inside the solve, hit points in top overall are expanded depth first, and when no clean point exists the solve keeps
-expanding until one does or none is left. Hit points never expanded are the solve's reserves (`repairState.hitPoints`
-with a null `serial`). They come back only once everything the solve offered died, through the holder its caller
-already has, with the state released by `released_reserves` (clean points cleared, `expansionDue` true; everything
-solved kept, so the resumed solve repeats no request and expands the best reserves):
-
-- A decision check (`evaluate_node`, `search/dfs`) appends one more held program after its node alternatives: the
-  input program with the released state, `decisionNode` = `digest([node, "repairReserve"])` and `alternativeOf` the
-  node. The frontier restores it after the chosen branch and every alternative died; its node solve resumes the repair
-  exactly (same solve identity and repair context).
-- An anchor leg (`DfsSearch::restore_fallback`, `search/dfs_search`): once a failed record's fallbacks are used up,
-  its reserves become a record of their own (id `digest([record, "repairReserve"])`, the record's program with the
-  released state, no witness; transition `restore_reserve` with its `source`), which the refine path solves; the
-  original's state is marked `reservesReleased`. The new record is an original itself, so its own fallbacks and
-  reserves follow when it fails.
-- A frame-end re-solve has no holder: only the in-solve expansion applies.
+inside the solve, hit points that can still join the top points are expanded depth first and the others dropped
+(`dropped`), and when no clean point exists the solve keeps expanding until one does or none is left. Nothing of a
+solve's repair waits outside it: once the solve returns, a hit point is expanded (`repairState.hitPoints` with a
+`serial`) or dropped, unless a budget or deadline cut the solve short, which leaves the rest pending for its resume.
 
 A state with a running node or `expansionDue` is pending: a decision check is `suspended` (resumed exactly first), a
-record is refined (`numerical_pending`), and outcome classification does not close the node. Unifying the two holders
-is deferred (S15, [deferred work](DEFERRED_WORK.md)).
+record is refined (`numerical_pending`), and outcome classification does not close the node. A decision check and a
+leg handle the repair's runner-ups alike: its other top points (`node_alternatives`) are queued beside the best at
+once, a decision check's as the node's siblings in the frontier's queue, a leg's as frame records of their own
+(`variant_record`, transition `queued_alternative`, `variantOf` naming the original) that the frame takes in its
+finish order once the original's subtree is done.
 
 ## Tick policy, protections and examples
 
@@ -250,7 +248,7 @@ keys or adding a pose constraint. No mixed or uncertainty mode exists.
 | Restore slower unprotected work only on actual feasibility fallback | Extra preparations should remain reconstructable without consuming routine improvement search after success. | Lossless saved alternatives, one-at-a-time restoration, scoped bypass and failed-edge cause. |
 | One incumbent, lazy strict bound checks | Queue-wide rescans repeated unnecessary work and equality can improve Z. | Check new/selected candidates only; strict greater-than cutoff; no incumbent-triggered queue scan. |
 | Shared prerequisite/model preparation | Independent lower/higher tests allowed jointly impossible stepping cases to fan out; identical screens/compiles were repeated. | `InteractionGate` owns preparation/coefficients/analyses; common-case check precedes fan-out; model-changing rows retain separate keys. |
-| Feasibility never chooses | A first feasible alternative is an arbitrary choice; comparing alternatives needs their optimized objectives. | Anchor legs use `stopOnFeasible=False`, `rankEqualCost=True` with the switch-tick climb; decision checks use the same policy at their [decision objective](design/ANCHOR_POLICY_DECISIONS.md#o3--finite-extended-b7-backward-guides-and-onward-objectives), keep the best as an intermediate choice for the branch (the exact rows of every stretch settled at the node; the open stretch's rows go), and hold the other choices' best points and close timings, restored one at a time when the branch below the node dies. No constant-zero default or slack proxy. |
+| Feasibility never chooses | A first feasible alternative is an arbitrary choice; comparing alternatives needs their optimized objectives. | Anchor legs use `stopOnFeasible=False`, `rankEqualCost=True` with the switch-tick climb; decision checks use the same policy at their [decision objective](design/ANCHOR_POLICY_DECISIONS.md#o3--finite-extended-b7-backward-guides-and-onward-objectives), keep the best as an intermediate choice for the branch (every row its repair chose), and hold the other choices' best points and close timings, restored one at a time when the branch below the node dies. No constant-zero default or slack proxy. |
 | Exact-node queries at every meaningful decision | Reject a selected impossible action before extending it, with unambiguous ownership. | No raw-hold NLPs or separate ancestor tests. Cadence 2/4 is deferred (S5). |
 | Binary spatial turnaround, observable | A single decision needs one clear priority; witness positions can change on later re-solves. | One 110° edge+margin classification, frozen key, distances/query/replay-flip records. Preliminary heuristic, not a completeness theorem. |
 | No inter-block revisits yet | Cyclic histories enlarge the decision domain and need dedicated repeat-family design. | Departed-owner filter; same-owner hops remain. [Revisit plan](../research/design-plans/REVISIT_DISCOVERY_DEFERRED_PLAN.md) stays deferred. |
@@ -266,7 +264,7 @@ Paths are under `native/cpp/include/pkc` and `native/cpp/src`.
 | [`search/anchors/policy`](../native/cpp/include/pkc/search/anchors/policy.hpp) | Face visits, required order/caps, source preparation versus hard transfer, encounter groups, guide plan, decision and onward objectives. |
 | [`search/comparison`](../native/cpp/include/pkc/search/comparison.hpp) | Sole intermediate count/key, OR-protection, peer verdict and strict-incumbent predicate owner. |
 | [`search/dfs`](../native/cpp/include/pkc/search/dfs.hpp), [`search/dfs_search`](../native/cpp/include/pkc/search/dfs_search.hpp) | Decision checks, traversal, validated peer index, the `minimumRunExclusions` table, selected-only checks and recovery. Generator contexts keep a contact on a face of several rectangles open as a `regionChoices` entry; a kept leg closes the entries it solved (their rows become retained constraints), a decision check closes the entries it commits (siblings take the other rectangles), and a restored fallback keeps its own rectangle. The run-tick deferral never defers across an open entry in the ground hold and keys entries after takeoff into the pattern. Every landing, step and named case onto the goal block carries the goal block's exposed top itself; there is no separate goal-region item, so decision checks apply it too. |
-| [`movement/generation`](../native/cpp/include/pkc/movement/generation.hpp), [`search/frontier`](../native/cpp/include/pkc/search/frontier.hpp), [`search/node`](../native/cpp/include/pkc/search/node.hpp) | Shared composition/assessment, owned endpoints, raw ordinals, projected flag, queued nodes and `nodeInFlight`. At an ordinary decision the expansion withholds run-tick choices and `minimum_runs` adds the minimum run ticks per advantageous-jump target after the types finish; it computes every level before changing frontier state, so a deadline inside it redoes the step on resume. Its reserves are `alternatives` entries with a `watch` list and a `minimumRunSearch` program, restored by `restore_alternatives` like held branch choices. A jump-now child landing back on the merged launch face that does not fit it (O11) is held in the expansion and, when it ends, reserved the same way, watching the decision's node (`kFrameStart` at the frame's initial program). A held entry comes back only once its node is exhausted: the search passes its unreleased reserves and fallbacks to `restore_alternatives` as live markers at the node that holds them (`live_programs`), so a pending reserve below a node keeps it waiting. Waiting entries are released in the queue's priority order, and a program `restore_alternatives` restores counts as alive for the entries after it in the same pass; a screened reserve restored into the frontier gets a node of its own under the node that reserved it. The non-forward sides of a step or slab boost (`sideVariant`, O12) are held in the expansion (`sides`), reserved behind its queued forward nodes when it ends (`sideReserves`), and queued once every forward is tight or failed, or else held as one `alternatives` entry each (`side`, watching the slack forwards and their node alternatives); a held side counts as alive in `restore_alternatives`. |
+| [`movement/generation`](../native/cpp/include/pkc/movement/generation.hpp), [`search/frontier`](../native/cpp/include/pkc/search/frontier.hpp), [`search/node`](../native/cpp/include/pkc/search/node.hpp) | Shared composition/assessment, owned endpoints, raw ordinals, projected flag, queued nodes and `nodeInFlight`. At an ordinary decision the expansion withholds run-tick choices and `minimum_runs` adds the minimum run ticks per advantageous-jump target after the types finish; it computes every level before changing frontier state, so a deadline inside it redoes the step on resume. Its reserves are `alternatives` entries with a `watch` list and a `minimumRunSearch` program, restored by `restore_alternatives` like held branch choices. A jump-now child landing back on the merged launch face that does not fit it (O11) is held in the expansion and, when it ends, reserved the same way, watching the decision's node (`kFrameStart` at the frame's initial program). A held entry comes back only once its node is exhausted: the search passes its unreleased reserves to `restore_alternatives` as live markers at the node that holds them (`live_programs`), so a pending reserve below a node keeps it waiting. Waiting entries are released in the queue's priority order, and a program `restore_alternatives` restores counts as alive for the entries after it in the same pass; a screened reserve restored into the frontier gets a node of its own under the node that reserved it. The non-forward sides of a step or slab boost (`sideVariant`, O12) are held in the expansion (`sides`), reserved behind its queued forward nodes when it ends (`sideReserves`), and queued once every forward is tight or failed, or else held as one `alternatives` entry each (`side`, watching the slack forwards and their node alternatives); a held side counts as alive in `restore_alternatives`. |
 | [`reachability/service`](../native/cpp/include/pkc/reachability/service.hpp), [`coefficients`](../native/cpp/include/pkc/coefficients.hpp) | Disposable bounded session cache for preparation, canonical coefficient payloads, exact envelopes/screens and common-case eligibility. |
 | [`envelopes`](../native/cpp/include/pkc/envelopes.hpp), [`numerics/disk`](../native/cpp/include/pkc/numerics/disk.hpp) | Conservative phase envelopes and the disk-relaxation screen; named internal probe uncertainty retained. |
 | [`search/dfs_state`](../native/cpp/include/pkc/search/dfs_state.hpp) (`transfer_time_bounds`), [`search/bounds/remaining`](../native/cpp/include/pkc/search/bounds/remaining.hpp) | Conditional duration certificates, phase-correct state covers, H/V and paid-input residuals. |
@@ -275,6 +273,10 @@ Paths are under `native/cpp/include/pkc` and `native/cpp/src`.
 | [`search/feasibility`](../native/cpp/include/pkc/search/feasibility.hpp), [`io/search_checkpoint`](../native/cpp/include/pkc/io/search_checkpoint.hpp), [`io/checkpoint_store`](../native/cpp/include/pkc/io/checkpoint_store.hpp) | Exact-model outcome and when a solve is due, all mutable aliases at dispatch, lossless manifest/SQLite persistence, isolated external decode. |
 | [`numerics/solver`](../native/cpp/include/pkc/numerics/solver.hpp), [`search/ordered_route`](../native/cpp/include/pkc/search/ordered_route.hpp) | Seed check/worker lifecycle/scalar validation; terminal actualT/objective ranking stays distinct from intermediate J/R/A policy. |
 | [`numerics/disk`](../native/cpp/include/pkc/numerics/disk.hpp) `RelaxedDispatch` | Relaxed candidate requests, their IPOPT fallbacks, and the frame-end `full_strength` answers. |
+
+Only a feasible node keeps its repair state, and a rejected confirmation is kept nowhere; with `pkc_solve --debug`
+each repair's solves, confirmations, climb steps, walks and decision points are written as
+[debug events](design/SEARCH_RECORDS.md#debug-events).
 
 The search's checkpoint context fingerprints its policies, the DFS `numericalBackend`, the solve policy's
 `numerical` field and the constraint generation policy; matching schema numbers alone do not make an older checkpoint

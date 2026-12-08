@@ -97,7 +97,7 @@ TEST(InteractionReachabilityTests, AllAccelerationDirectionsAndSweptPhasesRemain
         put(model, "walls", array(walls));
         const Envelopes envelope = envelopes(prepare_problem(object(model)), reals(std::vector<double>(n + 1, 2.)));
         EXPECT_FALSE(envelope.contradiction);
-        EXPECT_FALSE(ruled_out(interaction_reachability(envelope, Interaction{}, true)));
+        EXPECT_FALSE(ruled_out(interaction_reachability(envelope, Interaction{})));
         const Array& states = items(positions);
         const Value phases = key(to_value(envelope), "phases");
         for (std::size_t t = 0; t + 1 < states.size(); ++t) {
@@ -137,18 +137,6 @@ TEST(InteractionReachabilityTests, RequiredAndUnwantedInteractionsUseTheSameQuer
     EXPECT_FALSE(ruled_out(interaction_reachability(envelope, Interaction{{}, {}, {distant, nearby}})));
 }
 
-TEST(InteractionReachabilityTests, DiskRelaxationRulesOutVelocityPositionCoupling) {
-    Object model{{"ticks", integer_value(2)}, {"position", json("[0.0, 0.0]")}, {"velocity", json("[0.0, 0.0]")},
-                 {"magnitude", json("[1.0, 0.0]")}, {"friction", json("[1.0, 1.0]")}, {"threshold", real(0.)},
-                 {"walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", 1.5)})}};
-    const Envelopes envelope = envelopes(object(model));
-    EXPECT_FALSE(ruled_out(interaction_reachability(envelope, Interaction{})));
-    EXPECT_EQ(ProofReason::disk_control_relaxation_infeasible,
-              interaction_reachability(envelope, Interaction{}, true).reason);
-    put(model, "walls", array({wall("X", 1, "GE", .9), wall("X", 2, "LE", 2.1)}));
-    EXPECT_FALSE(ruled_out(interaction_reachability(envelopes(object(model)), Interaction{}, true)));
-}
-
 TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControls) {
     test::Random rng(37091);
     for (std::int64_t axis : {0, 1}) {
@@ -183,8 +171,7 @@ TEST(InteractionReachabilityTests, SelectedClipsDoNotExcludeTheirFeasibleControl
                 }
             }
             put(model, "walls", array(walls));
-            EXPECT_FALSE(
-                ruled_out(interaction_reachability(envelopes(prepare_problem(object(model))), Interaction{}, true)));
+            EXPECT_FALSE(ruled_out(interaction_reachability(envelopes(prepare_problem(object(model))), Interaction{})));
         }
     }
 }
@@ -501,7 +488,6 @@ TEST(PersistentGenerationTests, ConstraintGenerationCursorSurvivesANewFacingGues
                                           "walls": []})"),
                                  json("[1.0, 1.0, 1.0, 1.0, 1.0]"));
     inputs.through = 4;
-    inputs.refine = true;
     // The player runs from x = -2 into the wall's X- face.
     const Obstacles hit{{0, "w0 X-"}};
     ConstraintVariants source(inputs, hit, nullptr);

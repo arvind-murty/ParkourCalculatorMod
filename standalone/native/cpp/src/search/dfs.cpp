@@ -80,6 +80,12 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
         program.profile.constraint_owners.value_or(std::vector<std::int64_t>(old_rows, 0));
     owners.insert(owners.end(), profile.position_constraints.size() - old_rows, 0);
     profile.constraint_owners = std::move(owners);
+    if (best.turned) {  // the faces the kept corners turn onto, for every later repair
+        std::vector<TurnedSide> turned = result.turned.value_or(std::vector<TurnedSide>{});
+        for (const TurnedSide& side : *best.turned)
+            if (std::find(turned.begin(), turned.end(), side) == turned.end()) turned.push_back(side);
+        result.turned = std::move(turned);
+    }
     std::vector<double>& yaw = *result.guide_seed_yaw;
     yaw.resize(std::min<std::size_t>(n, yaw.size()));
     if (!keep_region_choices) {
@@ -99,7 +105,9 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     // A forward side variant reports whether its keep-outside row is tight (sideOutcome); an unsolved one is.
     const std::optional<SideVariant> side_variant = program.notes.side_variant;  // a copy: `program` is edited below
     const bool forward = side_variant && side_variant->forward;
-    auto unchanged = [&](NodeStatus status) { return NodeEvaluation{status, program, {}, std::nullopt, true}; };
+    auto unchanged = [&](NodeStatus status) {
+        return NodeEvaluation{status, program, std::nullopt, true, std::nullopt};
+    };
     if (!solve_due(program.notes, options.solve_interval)) {
         NodeEvaluation untested = unchanged(NodeStatus::untested);
         if (forward) untested.side_outcome = SideOutcome::tight;
@@ -108,8 +116,8 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
     if (const std::optional<NodeEntry>& saved = options.saved) {
         if (saved->status == NodeStatus::oracle_rejected) return unchanged(NodeStatus::oracle_rejected);
         if (saved->status == NodeStatus::feasible) {  // the saved program carries physical rows and a free-yaw seed
-            NodeEvaluation out{NodeStatus::feasible, saved->program.value(),
-                               saved->alternatives.value_or(std::vector<Program>{}), std::nullopt, false};
+            NodeEvaluation out{NodeStatus::feasible, saved->program.value(), std::nullopt, false, std::nullopt,
+                               saved->siblings.value_or(std::vector<Program>{})};
             if (forward) out.side_outcome = saved->side_outcome.value();
             return out;
         }
@@ -131,6 +139,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             hooks.progress(repair);
         };
     SolveResult result;
+    std::optional<Objective> solved_objective;
     if (hooks.solve_override && prepared) {
         result = hooks.solve_override(program);
     } else if (NodeSolve solve = hooks.begin_solve(); !prepared) {
@@ -145,7 +154,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
             route.guide_objective = solve.objective;
         }
-        if (solve.guide_point) route.guide_point = solve.guide_point;
+        solved_objective = route.guide_objective.value_or(route.objective);
         EvaluateHooks evaluate = solve.hooks;
         evaluate.on_progress = on_progress;
         EvaluateOptions eo;
@@ -179,48 +188,19 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         query.status = NodeStatus::suspended;
     const NodeStatus status = query.status;
     hooks.observe(query.model, status, monotonic() - t, result.work);
-    std::vector<Program> alternatives;
+    std::vector<Program> siblings;
     bool input_program = true;
     NodeHooks::Repair record_repair;
     std::optional<SideOutcome> side_outcome;
     if (status == NodeStatus::feasible) {
-        if (forward) {  // the side outcome: within kSideSlack of binding is tight
-            const ConstraintRow& row = side_variant->row;
-            const auto& positions = best->candidate.positions;
-            const double value =
-                positions.at(static_cast<std::size_t>(*row.t1)).at(row.mode == ConstraintMode::x ? 0 : 1);
-            const double rhs = row.rhs;
-            const double slack = row.cmp == Comparison::less_equal ? rhs - value : value - rhs;
-            side_outcome = slack <= kSideSlack ? SideOutcome::tight : SideOutcome::slack;
-        }
-        const std::int64_t duration = program.profile.duration;
-        const std::int64_t settled = std::max(settled_through(variant_profile(program.profile), duration),
-                                              program.settled_through.value_or(0));
+        if (forward)  // the side outcome: within kSideSlack of binding is tight
+            side_outcome = row_slack(side_variant->row, best->candidate.positions) <= kSideSlack ? SideOutcome::tight
+                                                                                                : SideOutcome::slack;
         const Program source = program;
         auto branch_program = [&](const RouteBest& chosen) {
-            // Retain selected physical walls; never endpoint/velocity/yaw equalities. A decision check makes an
-            // intermediate choice for this branch: the exact rows of every stretch settled (closed) at the node stay,
-            // so later checks never re-decide them; the open stretch's rows go.
-            RouteBest witness = chosen;
-            std::vector<std::tuple<ConstraintMode, std::int64_t, Comparison, double>> unsettled;
-            for (const ConstraintRow& row : witness.alternative_rows.value_or(std::vector<ConstraintRow>{}))
-                if (row.t1.value() >= settled) unsettled.emplace_back(row.mode, *row.t1, row.cmp, row.rhs);
-            std::vector<ConstraintRow> walls;
-            for (const ConstraintRow& wall : witness.plan.walls) {
-                const std::tuple<ConstraintMode, std::int64_t, Comparison, double> key{wall.mode, wall.t1.value(),
-                                                                                      wall.cmp, wall.rhs};
-                if (std::find(unsettled.begin(), unsettled.end(), key) == unsettled.end()) walls.push_back(wall);
-            }
-            witness.plan.walls = std::move(walls);
-            Program kept = commit_arrival(source, witness, nullptr, true);
-            if (kept.profile.region_choices) {
-                std::vector<RegionChoice> regions;
-                for (const RegionChoice& c : *kept.profile.region_choices)
-                    if (c.offset >= settled) regions.push_back(c);
-                kept.profile.region_choices.reset();
-                if (!regions.empty()) kept.profile.region_choices = std::move(regions);
-            }
-            kept.settled_through = settled;
+            // Retain selected physical walls; never endpoint/velocity/yaw equalities. The node keeps every row its
+            // repair chose, as an arrival does: a clip past the jump the node ends in was deferred without a row.
+            Program kept = commit_arrival(source, chosen, nullptr, false);
             kept.notes.decision_node = program.notes.decision_node;
             kept.notes.decision_parent = program.notes.decision_parent;
             kept.notes.decision_depth = program.notes.decision_depth;
@@ -232,37 +212,28 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
             // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
             kept.notes.decision_point = std::vector<double>{point[0], point[1]};
             kept.notes.decision_velocity = std::vector<double>{velocity[0], velocity[1]};
-            kept.notes.decision_point_tick = duration;
+            kept.notes.decision_point_tick = source.profile.duration;
             kept.notes.decision_point_source = "validated_node";
             kept.notes.decision_turnaround =
                 classify(options.guide_plan, options.span, point[0], point[1]).is_turnaround;
             return kept;
         };
         const Program updated = branch_program(*best);
-        // Other branch choices and close switch timings wait, best first, until this branch dies.
+        // The repair's other top points are queued beside this branch (user, 2026-12-07).
         record_repair = result.repair_state;
         std::vector<std::string> known{candidate_key(updated)};
-        const ObjectiveSense sense = best->route.value().objective.sense;
-        for (const AcceptedVariant& variant :
-             node_alternatives(repair.accepted_variants, repair.incumbent, sense)) {
-            Program held = branch_program(variant.best);
-            std::string key = candidate_key(held);
+        const Route& solved = best->route.value();
+        const ObjectiveSense sense = solved.guide_objective.value_or(solved.objective).sense;
+        for (const AcceptedVariant& variant : node_alternatives(repair, sense)) {
+            Program other = branch_program(variant.best);
+            std::string key = candidate_key(other);
             if (std::find(known.begin(), known.end(), key) != known.end()) continue;
             known.push_back(std::move(key));
-            held.notes.decision_node = std::optional<std::string>{digest(array(
-                {text(identity), text("alternative"), integer_value(static_cast<std::int64_t>(alternatives.size()))}))};
-            held.notes.alternative_of = identity;
-            alternatives.push_back(std::move(held));
-        }
-        // The repair's reserved hit points wait last, until this branch and every alternative died: this node's
-        // solve resumes with the clean points cleared and expands them.
-        if (record_repair && holds_reserves(*record_repair)) {
-            Program reserve = source;
-            reserve.repair_state = std::make_shared<const RepairState>(released_reserves(*record_repair));
-            reserve.notes.decision_node =
-                std::optional<std::string>{digest(array({text(identity), text("repairReserve")}))};
-            reserve.notes.alternative_of = identity;
-            alternatives.push_back(std::move(reserve));
+            const auto index = static_cast<std::int64_t>(siblings.size());
+            other.notes.decision_node = std::optional<std::string>{
+                digest(array({text(identity), text("alternative"), integer_value(index)}))};
+            other.notes.alternative_of = identity;
+            siblings.push_back(std::move(other));
         }
         hooks.replay(best->candidate.positions, query.model);
         program = updated;
@@ -277,13 +248,18 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         recovery = Recovery{RecoveryReason::restored_internal_preparation_failed, identity, query.model, {}, {}};
     const std::optional<std::string> parent = program.notes.decision_parent.value_or(std::optional<std::string>{});
     NodeEntry record{status, parent, nullptr, query, depth, program.notes.last_solved_depth.value_or(0), program,
-                     std::nullopt, side_outcome};
-    if (!alternatives.empty()) record.alternatives = alternatives;
-    // The committed program drops its repair; the solve report reads the node's alternatives from it.
+                     side_outcome};
+    if (!siblings.empty()) record.siblings = siblings;
+    // The committed program drops its repair; the solve report reads the node's siblings from it.
     if (status == NodeStatus::feasible && record_repair)
         record.repair_state = record_repair;
     hooks.store(identity, record, NodeResult{parent, depth, std::nullopt, query}, recovery);
-    return NodeEvaluation{status, std::move(program), std::move(alternatives), side_outcome, input_program};
+    std::optional<NodeSolveObjective> solved;
+    if (solved_objective)
+        solved = NodeSolveObjective{*solved_objective, status == NodeStatus::feasible
+                                                           ? std::optional<double>{best->candidate.objective}
+                                                           : std::nullopt};
+    return NodeEvaluation{status, std::move(program), side_outcome, input_program, solved, std::move(siblings)};
 }
 
 }  // namespace pkc

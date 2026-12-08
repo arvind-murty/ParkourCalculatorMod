@@ -9,8 +9,7 @@
 
 namespace pkc {
 
-ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::vector<ConstraintRow>& extra_rows,
-                                         bool refine, const Objective* objective) {
+ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::vector<ConstraintRow>& extra_rows) {
     std::vector<ConstraintRow> rows = extra_rows;
     for (auto& row : rows)
         if (!row.t1) row.t1 = row.offset;
@@ -45,8 +44,7 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
                 if (rhs + kRowWidening < range[1]) range[1] = rhs + kRowWidening;
         }
     }
-    ReachVerdict checked =
-        proof.ruled_out ? std::move(proof) : interaction_reachability(tightened, {}, refine, objective);
+    ReachVerdict checked = proof.ruled_out ? std::move(proof) : interaction_reachability(tightened, {});
     return {std::move(tightened), std::move(checked)};
 }
 

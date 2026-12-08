@@ -41,8 +41,8 @@ bool is_ladder_type(MovementType type) {
 
 MovementUnit movement_unit(MovementType kind, std::int64_t start, std::int64_t end) {
     if (!types().count(kind)) fail("Unsupported movement type: " + std::string(codec::enum_name(kind)));
-    check_range(start, "unit start", 0, 199);
-    check_range(end, "unit end", start + 1, 200);
+    check_range(start, "unit start", 0, kMaxInputs - 1);
+    check_range(end, "unit end", start + 1, kMaxInputs);
     MovementUnit unit;
     unit.type = kind;
     unit.start = start;
@@ -51,7 +51,7 @@ MovementUnit movement_unit(MovementType kind, std::int64_t start, std::int64_t e
 }
 
 std::vector<MovementUnit> movement_program(std::int64_t ticks) {
-    check_range(ticks, "movement program ticks", 1, 200);
+    check_range(ticks, "movement program ticks", 1, kMaxInputs);
     return {movement_unit(MovementType::normal, 0, ticks)};
 }
 
@@ -121,7 +121,7 @@ std::vector<MovementUnit> ladder_units(const LadderSchedule& schedule, const std
 
 std::vector<MovementUnit> movement_program(std::int64_t ticks, const std::vector<LadderEvent>& events_value) {
     if (events_value.empty()) return movement_program(ticks);
-    check_range(ticks, "movement program ticks", 1, 200);
+    check_range(ticks, "movement program ticks", 1, kMaxInputs);
     std::vector<const LadderEvent*> events;
     for (const LadderEvent& e : events_value) events.push_back(&e);
     std::stable_sort(events.begin(), events.end(), [](const LadderEvent* a, const LadderEvent* b) {

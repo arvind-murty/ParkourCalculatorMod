@@ -15,11 +15,14 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
+#include "pkc/movement/generation.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/normalize.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "pkc/work.hpp"
 #include "constraints/variant_state.hpp"
 #include "schema.hpp"
+#include "search/application_internal.hpp"
 #include "search/anchors/guide_records.hpp"
 #include "search/dfs_state_records.hpp"
 #include "search/application_records.hpp"
@@ -541,6 +544,39 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
     EXPECT_EQ(nullptr, get(fields(key(key(rerun, "best"), "candidate")), "model"));
     EXPECT_EQ(published, (std::pair<std::size_t, std::size_t>{requests.size(), frame_ends.size()}));
     EXPECT_TRUE(json_eq(key(key(rerun, "best"), "candidate"), key(key(complete, "best"), "candidate")));
+}
+
+// solve_program checks one fixed program as the anchor search checks a node: a jump from the start onto a goal a block
+// away solves, and its witness passes the independent replay.
+TEST(SolveProgramTests, AJumpOntoTheGoalSolvesAndItsWitnessReplays) {
+    REQUIRE_WORKER();
+    Object request = flat_request();
+    // A gap of a block: closer than a player's width, the two tops would merge into one face.
+    put(request, "initial", json(R"({"position": [2.5, 1, 0], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90})"));
+    put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]},
+                                    {"id": "goal", "boxes": [[4, 0, -1, 5, 1, 1]]}])"));
+    const Scene scene = prepare_scene(object(request));
+    const std::string goal = scene_geometry(scene).block_top("goal").name;
+    const Program start = empty_program(scene.initial, 0.);
+    GenerationContext context;
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    context.threshold = 0.;
+    context.max_inputs = 30;
+    context.program = std::make_shared<const Program>(start);
+    context.state = boundary_state(start);
+    std::optional<Program> program;
+    for (const MovementChoice& choice : generate_choices(MovementType::normal, context))
+        if (!program && choice.profile.jump.front() && choice.terminal_support == goal)
+            program = append_choice(start, choice);
+    ASSERT_TRUE(program);
+    program->notes.decision_node = std::optional<std::string>{"n"};
+    program->notes.decision_depth = 1;
+    SolveCaseOptions options;
+    options.worker = worker();
+    const ProgramSolve solved = solve_program(scene, *program, options, 8);
+    ASSERT_EQ(solved.evaluation.status, NodeStatus::feasible);
+    ASSERT_TRUE(solved.repair_state && solved.repair_state->accepted_result && solved.repair_state->accepted_result->best);
+    EXPECT_TRUE(replay_witness(scene, *solved.repair_state->accepted_result->best).passed);
 }
 
 }  // namespace

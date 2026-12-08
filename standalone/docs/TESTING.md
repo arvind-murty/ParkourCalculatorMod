@@ -28,6 +28,7 @@ whenever it has casadi; without it they fail rather than skip.
 | Executables | `tools/solve_test.cpp`, `tools/ipopt_test.cpp`, `tools/report_test.cpp` |
 | Checkpoints and resume | `io/store_test.cpp`, `io/search_checkpoint_test.cpp` |
 | Search records | `search/node_test.cpp` (`SearchRecordsTests`), `program_test.cpp` (`MoveKeyTests`); on real runs, `tools.profiling.records` ([search records](design/SEARCH_RECORDS.md#checker)) |
+| Debug events | `tools/solve_test.cpp` (`DebugEventsOnlyAddRecords`), `search/repair_test.cpp` (`DebugEventsDescribeTheTreeAndChangeNothing`, `AConfirmationThatClipsAFaceOpensItsNode`), `constraints/encounters_test.cpp` (`TheEncounterDebugEventListsItsOptions`); the reader: `python -B -m unittest tools.tests.test_debug` |
 | Existing ladders (movement level; the search-level tests wait for M6) | `scene/ladders_test.cpp`, `movement/ladder/*_test.cpp`, `movement/contacts_test.cpp` |
 
 The numerics tests (`numerics/`: `model_test.cpp` for scalar equations, constraints, ladder and movement models, `constraints_test.cpp`, `continuation_test.cpp` for incumbents and inertia phases, `disk_test.cpp`, `post_alarm_test.cpp`, real-worker `solver_test.cpp`, `worker_test.cpp`; `io/capture_test.cpp`), including the worker lifecycle, independent validation and failure handling. Reuse these instead of creating a second acceptance oracle.

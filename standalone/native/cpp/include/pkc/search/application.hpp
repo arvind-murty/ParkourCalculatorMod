@@ -67,6 +67,7 @@ struct SolveCaseOptions {
     // Empty starts fresh; the input boundary owns the checkpoint bytes and decoding.
     std::function<EventSearchState()> load_resume_state;
     std::shared_ptr<SearchRecords> records;  // the run's search records (io/search_records.hpp); null writes none
+    bool debug = false;  // also write the debug events (pkc/debug.hpp) into the records
     // Test seam: called before (result null) and after each relaxed request a
     // node solve dispatches, with the mode ('solve', 'confirmed', 'full_strength'); empty observes nothing.
     std::function<void(const std::string& mode, const Problem& problem, double seconds, bool stop_on_feasible,
@@ -108,6 +109,27 @@ struct WitnessReplay {
 
 // The best candidate's witness replayed on the scene.
 WitnessReplay replay_witness(const Scene& scene, const RouteBest& best);
+
+// The numerical problem the witness of `best` was solved on, rebuilt as the replay rebuilds it. The plan (with its
+// vertical replay) and the problem are absent when the witness's vertical replay fails.
+struct WitnessProblem {
+    Route route;
+    std::optional<Plan> plan;
+    std::optional<Problem> problem;
+};
+WitnessProblem witness_problem(const Scene& scene, const RouteBest& best);
+
+// One decision check of `program` (which names its decision node and depth) with the anchor search's node machinery:
+// the gate's preparation, the relaxed pipeline and the repair loop over contact and obstacle-side variants, within
+// `seconds`. Unlike a search node it has no guide plan or prior anchors (its candidate check accepts every witness),
+// and it optimizes `objective` when given (the search's node objective, as AnchorScene::program_objective computes
+// it), else the route's own objective. A feasible check's repair_state->accepted_result->best is its witness.
+struct ProgramSolve {
+    NodeEvaluation evaluation;
+    std::shared_ptr<const RepairState> repair_state;  // the check's last repair state
+};
+ProgramSolve solve_program(const Scene& scene, const Program& program, const SolveCaseOptions& options, double seconds,
+                           const std::optional<Objective>& objective = std::nullopt);
 
 // The transfer-time bounds of the guide plan on a fresh gate, continuing from the `saved` records, as the entry's
 // searches compute them.

@@ -19,8 +19,8 @@ struct EnumNames<BranchKind> {
 
 template <>
 struct EnumNames<WayPastKind> {
-    inline static constexpr std::array<std::pair<WayPastKind, std::string_view>, 3> values{{
-        {WayPastKind::corner, "corner"}, {WayPastKind::over, "over"}, {WayPastKind::under, "under"}}};
+    inline static constexpr std::array<std::pair<WayPastKind, std::string_view>, 1> values{{
+        {WayPastKind::corner, "corner"}}};
 };
 
 PKC_RECORD(WayPastFamily);
@@ -59,7 +59,8 @@ void describe(R& x, V& v, Variant*) {
     v.req("forward", x.forward);
     v.req("branchChoices", x.branch_choices);
     v.req("branchKey", x.branch_key);
-    v.req("reserve", x.reserve);
+    v.req("turned", x.turned);
+    v.req("hitRows", x.hit_rows);
 }
 
 }  // namespace pkc::codec

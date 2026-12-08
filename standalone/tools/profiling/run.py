@@ -29,6 +29,8 @@ def main():
     parser.add_argument('--resume', type=Path)
     parser.add_argument('--records', action='store_true',
                         help='write the search records to records.jsonl (pkc_solve --records)')
+    parser.add_argument('--debug', action='store_true',
+                        help='add the debug events to the records (pkc_solve --debug; read them with tools.profiling.debug)')
     parser.add_argument('--solve-tool', type=Path, default=SOLVE_TOOL)
     parser.add_argument('--report-tool', type=Path, default=REPORT_TOOL)
     args = parser.parse_args()
@@ -45,8 +47,10 @@ def main():
         command.append('--save-progress')
     if args.resume is not None:
         command += ['--resume', str(args.resume)]
-    if args.records:
+    if args.records or args.debug:
         command += ['--records', str(args.output / 'records.jsonl')]
+    if args.debug:
+        command.append('--debug')
     provenance = dict(
         sourceRevision=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=REPOSITORY_ROOT, text=True).strip(),
         fixture=fixture, command=command, toolArguments=sys.argv, solveToolSHA256=sha256(args.solve_tool))

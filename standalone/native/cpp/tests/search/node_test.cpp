@@ -26,6 +26,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/frontier.hpp"
 #include "search/application_internal.hpp"
+#include "search/comparison_records.hpp"
 #include "search/exclusion_records.hpp"
 #include "search/result_records.hpp"
 #include "support/search.hpp"
@@ -123,7 +124,8 @@ struct Options {  // MinimumRunTickTests.frontier's keyword arguments
     std::vector<Program> live;
     bool keep_emitted = false;
     std::optional<std::vector<Program>> initial;
-    std::vector<GuidePoint> guide;  // a guide leg, which gives the same-face fit
+    std::vector<GuidePoint> guide;  // the guide points, which give the backward-move rule and the same-face fit
+    std::function<std::vector<MovementChoice>(MovementType, const GenerationContext&)> choices;  // unset: generated
     std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
     std::function<void(const Value& event)> record;  // the search records' sink
 };
@@ -154,11 +156,12 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     FrontierRun run(scene);
     if (o.screen) run.screen = [&o](Program& p) { return o.screen(p); };
     run.evaluate = [](Program& p, OrderedMap<NodeEntry>&) {
-        return NodeEvaluation{NodeStatus::feasible, p, {}, std::nullopt, true};
+        return NodeEvaluation{NodeStatus::feasible, p, std::nullopt, true, std::nullopt};
     };
     run.policy_context = DecisionPolicy{};
     run.seconds = 20;
     run.guide_points = o.guide;
+    run.choices = o.choices;
     run.gate.answer_query = o.answer_query;
     run.record = o.record;
     if (o.policy == Policy::ground)
@@ -439,6 +442,24 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
     EXPECT_GT(fates["queued"], 0);
     EXPECT_GT(sources["minimum_runs"], 0);
     EXPECT_EQ(0, fates["accepted"]);  // an accepted move's fate is settled where it is queued
+    // A queued program's label is its queue priority's (the frame's span starts at tick 0).
+    std::map<std::string, Value> labels;
+    for (const Value& event : events)
+        if (as_text(key(event, "event")) == "candidate" && !is_null(key(event, "candidate")))
+            labels[as_text(key(event, "candidate"))] = key(event, "label");
+    EXPECT_FALSE(on.state.pending.empty());
+    for (const Program& p : on.state.pending) {
+        const std::string id = candidate_key(p);
+        const ComparisonLabel l = comparison_label(p, 0, std::nullopt, id,
+                                                   p.notes.priority_turnaround.value_or(false)
+                                                       ? ComparisonMode::turnaround : ComparisonMode::ordinary);
+        const Value expected = object({{"T", codec::encode(l.T)}, {"start", codec::encode(l.start)},
+                                       {"J", codec::encode(l.J)}, {"R", codec::encode(l.R)},
+                                       {"A", codec::encode(l.A)}, {"tickCost", codec::encode(l.tick_cost)},
+                                       {"mode", codec::encode(l.mode)}});
+        ASSERT_EQ(1u, labels.count(id)) << id;
+        EXPECT_TRUE(json_eq(expected, labels[id])) << id;
+    }
 }
 
 TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
@@ -455,6 +476,36 @@ TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
     o.policy = Policy::none;
     r = frontier(s, o);
     EXPECT_TRUE(contains(runs(r.state.pending), integer_value(1)));
+}
+
+TEST(MinimumRunTickTests, TheBackwardMoveRuleHeadsFromTheDecisionPointToItsGuidePoint) {
+    // The guide points run +X, but the decision stands past the goal's point: its heading is -X, so -X moves are
+    // forward and +X ones backward.
+    const Scene s = step35();
+    const double x = s.initial.position[0], z = s.initial.position[2];
+    Options o;
+    o.guide = {GuidePoint{x - 10., 1., z}, GuidePoint{x - 1., 2., z}};
+    std::optional<Forward> forward;
+    o.choices = [&](MovementType, const GenerationContext& context) {
+        if (!forward) forward = context.forward;
+        return std::vector<MovementChoice>{};
+    };
+    frontier(s, o);
+    ASSERT_TRUE(forward.has_value());
+    EXPECT_EQ(leg_class(-1., 0.).allowed, forward->allowed);
+    EXPECT_NE(leg_class(1., 0.).allowed, forward->allowed);
+    // No guide point left past the decision's: no rule.
+    o.guide = {GuidePoint{x, 1., z}};
+    forward.reset();
+    bool called = false;
+    o.choices = [&](MovementType, const GenerationContext& context) {
+        called = true;
+        forward = context.forward;
+        return std::vector<MovementChoice>{};
+    };
+    frontier(s, o);
+    EXPECT_TRUE(called);
+    EXPECT_FALSE(forward.has_value());
 }
 
 TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBranchOfItsDecision) {

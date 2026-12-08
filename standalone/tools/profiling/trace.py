@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -9,17 +10,23 @@ import subprocess
 from tools.paths import STANDALONE_ROOT
 
 # The solver's values, for the labels: native/cpp/src/constraints/encounters.cpp kPhases,
-# include/pkc/search/node.hpp kSameFaceFitFactor, src/search/repair.cpp kFallbackLimit and kFallbackGap.
+# include/pkc/search/node.hpp kSameFaceFitFactor, src/search/repair.cpp kKept - 1 and kQueuedGap.
 PHASES = ('Y', 'X', 'Z')
 SAME_FACE_FIT_FACTOR = .7
-FALLBACK_LIMIT = 2
-FALLBACK_GAP = 0.3
+QUEUED_LIMIT = 2
+QUEUED_GAP = 0.3
 REPORT_TOOL = STANDALONE_ROOT / 'build/native/cpp/pkc_report'
 
 
+MODES, COMPARISONS = ('DXZ', 'DZX', 'F', 'X', 'Y', 'Z'), ('EQ', 'GE', 'LE')  # the solver's enum order
+
+
 def branch_key(rows):
-    """The key the solver files a repair branch's choices under (native/cpp/include/pkc/search/repair.hpp)."""
-    return json.dumps(sorted({(r['t1'], r['mode'], r['cmp'], r['rhs']) for r in rows}), sort_keys=True)
+    """The key the solver files a repair branch's choices under (search/repair.cpp branch_key): the digest of its
+    distinct (t1, mode, cmp, rhs) in the solver's order."""
+    rows = sorted({(r['t1'], MODES.index(r['mode']), COMPARISONS.index(r['cmp']), r['rhs']) for r in rows})
+    text = json.dumps([[t1, MODES[mode], COMPARISONS[cmp], rhs] for t1, mode, cmp, rhs in rows], sort_keys=True)
+    return hashlib.sha256(text.encode()).hexdigest()
 
 
 def read_report(path, tool=REPORT_TOOL):
@@ -41,8 +48,15 @@ def frames(state):
                 yield frame
 
 
+def face_text(name):
+    """A face name for reading: its blocks in capitals, then its side as named (`B5+B6 X+`, `B3 under`; a top face is
+    named by its blocks alone)."""
+    blocks, _, rest = name.partition(' ')
+    return blocks.upper()+(' '+rest if rest else '')
+
+
 def route(frame, record):
-    return dict(frame=frame['id'],goal=frame['goal'].get('block'),record=record['id'],
+    return dict(frame=frame['id'],goal=frame['goal']['face'],record=record['id'],
                 recordStatus=record['status'],node=(record.get('nodeFeasibility') or {}).get('status'))
 
 
@@ -65,7 +79,7 @@ def stop_report(state, requests):
     suspended = []
     for frame in state['dfs'].get('suspended',[]):
         repairs = [r['program'].get('repairState',{}) for r in frame['records']]
-        suspended.append(dict(frame=frame['id'],goal=frame['goal'].get('block'),records=len(frame['records']),
+        suspended.append(dict(frame=frame['id'],goal=frame['goal']['face'],records=len(frame['records']),
             unresolvedBranches=sum(len(r.get('unresolved') or []) for r in repairs),
             pendingBranches=sum(len(r.get('pending') or []) for r in repairs)))
     rejected = [route(frame,record) for frame in frames(state) for record in frame['records']
@@ -97,18 +111,18 @@ def item_label(item):
         return 'contact check', [item['contactCheck']['offset']]*2
     rows = [r for option in item.get('rows',[]) for r in option]
     ticks = [r['t1'] for r in rows]
-    name = rows[0].get('name','') if rows else ''
-    if item.get('role') == 'contact_region':
-        name = item['face']+' region'
-    return (name.split(':')[1] if name.startswith('event:') else name or 'route guard'), [min(ticks),max(ticks)] if ticks else None
+    name = dict(contact_region=' region',walk_off=' walk-off').get(item.get('role'))
+    return (item['face']+name if name else 'route guard'), [min(ticks),max(ticks)] if ticks else None
 
 
-def family_sides(choices, family, regions=()):
-    first = family['points'][family['order'][0]]['keys'][0]
-    chosen = {tuple(r) for r in json.loads(first)}
-    rectangles = [f'{item["face"].upper()}: '+region_text(option) for item in regions for option in item['rows']
+def family_sides(choices, rows_by_key, family, regions=()):
+    """A family's sides: its first point's obstacle choices and the contact rectangles its rows pick. `rows_by_key` maps
+    a branch key to the branch's rows (its completed branches)."""
+    first = family['points'][0]['keys'][0]
+    chosen = {(r['t1'],r['mode'],r['cmp'],r['rhs']) for r in rows_by_key.get(first,[])}
+    rectangles = [f'{face_text(item["face"])}: '+region_text(option) for item in regions for option in item['rows']
                   if all((r['t1'],r['mode'],r['cmp'],r['rhs']) in chosen for r in option)]
-    return '; '.join([f'{p["owner"].upper()}: '+' then '.join(side(f) for f in p['faces'])
+    return '; '.join([f'{face_text(p["owner"])}: '+' then '.join(side(f) for f in p['faces'])
                       for p in choices.get(first,[])]+rectangles) or 'no obstacle sides'
 
 
@@ -120,7 +134,7 @@ def family_point(point, index):
     return f'{ticks} ({solved+": " if solved else ""}{outcome})'
 
 
-def repair_trace(repair, final=False):
+def repair_trace(repair):
     generation = repair.get('constraintGeneration') or {}
     attempts = {a['problemHash']:dict(status=a['status'],reason=(a.get('certificate') or {}).get('reason'))
                 for a in repair.get('attemptLog',[]) if 'problemHash' in a}
@@ -143,19 +157,19 @@ def repair_trace(repair, final=False):
                                        optionRows=e['optionRows'],passage=e['passage'])
                                   if 'item' in e else {}))
                           for e in generation.get('screenExclusions',[])],
-        alternatives=[dict(branch=c['branch'],rows=json.loads(c['branch']),status=c['status'],validation=c.get('validationStatus'),
+        alternatives=[dict(branch=c['branch'],rows=c['rows'],status=c['status'],validation=c.get('validationStatus'),
                            oracleRejected=c.get('oracleRejected',False),proven=c.get('proven',False),
                            certificates=[e['reason'] for e in c.get('certificates',[])],
                            solves=[dict(problemHash=h,**attempts.get(h,{})) for h in c.get('problemHashes',[])])
                       for c in repair.get('completed',[])],
-        families=[dict(sides=family_sides(repair.get('interactionChoices',{}),f,
+        families=[dict(sides=family_sides(repair.get('interactionChoices',{}),
+                                          {c['branch']:c['rows'] for c in repair.get('completed',[])},f,
                                           [i for i in items if i.get('role') == 'contact_region']),
-                       points=[dict({k:f['points'][n][k] for k in ('switches','status','rank','objective','keys')},
-                                    held=len(f['points'][n]['held'])) for n in f['order']])
+                       points=[dict({k:p[k] for k in ('switches','status','rank','objective','keys')},
+                                    held=len(p['held'])) for p in f['points']])
                   for f in (repair.get('families') or {}).values()],
         kept=branch_key(repair['incumbent']['rows'])
              if repair.get('incumbent') else None,
-        fallbacks=None if final else [v['branch'] for v in repair.get('fallbackVariants') or []],
         unresolved=[b['rows'] for b in repair.get('unresolved') or []],
         pending=[b['rows'] for b in repair.get('pending') or []])
 
@@ -178,10 +192,10 @@ SIDE_ROWS = dict(grind=[('grind:outside',0,'XZ')], normal_step=[('case:outside',
 
 def movement(profile, names):
     def where(event):
-        # An event names its face; ladder events and reports before faces name blocks or carry boxes.
+        # An event names its face; ladder events name a block or carry boxes.
         boxes = event['boxes'] if 'boxes' in event else [event['box']] if 'box' in event else []
         members = sorted({names.get(tuple(box),'unnamed box') for box in boxes}) or ['unnamed box']
-        return dict(block=event.get('blockId') or event.get('face') or '+'.join(members),
+        return dict(face=event.get('face') or event.get('blockId') or '+'.join(members),
                     tick=event.get('offset'))
     events = profile.get('contactEvents',[])
     def case(event):
@@ -195,14 +209,13 @@ def movement(profile, names):
                     for r in profile.get('positionConstraints',[])
                     if r.get('name','').startswith('ceiling_clear:') and r.get('t1') == tick]
         return dict(case=event.get('case'),tick=tick,entries=entries,ceilings=ceilings,
-                    # The face's blocks: a grind's face is an underside ("b3 under"), named like the others.
-                    **({'block':event['face'].split(' ')[0]} if 'face' in event else {}),
+                    **({'face':event['face']} if 'face' in event else {}),
                     **({'lower':lower} if lower else {}))
     return dict(jumps=[t for t,jump in enumerate(profile.get('jump',[])) if jump],
                 landings=[where(e) for e in events if e.get('role') == 'landing'],
                 ceilings=[where(e) for e in events if e.get('role') == 'ceiling'],
-                # A hit moving +X meets the box's X- face; a named face is already that side.
-                walls=[dict(where(e),face=None if 'face' in e else e['axis']+('-' if e['direction'] > 0 else '+'))
+                # A hit moving +X meets the box's X- side; a named face is already that side.
+                walls=[dict(where(e),side=None if 'face' in e else e['axis']+('-' if e['direction'] > 0 else '+'))
                        for e in events if e.get('role') == 'contact'],
                 cases=[case(e) for e in profile.get('caseEvents',[])])
 
@@ -225,7 +238,7 @@ def route_trace(state, scene=None):
                 owners[record['candidateKey']] = record
                 for c in repair['completed']:
                     for h in c.get('problemHashes',[]):
-                        accepted[h] = json.loads(c['branch'])
+                        accepted[h] = c['rows']
         parent = records.get((frame.get('parent') or {}).get('candidate'))
         walls = (parent.get('witness') or {}).get('plan',{}).get('walls',[]) if parent else []
         retained = [{k:v for k,v in w.items() if k in ('mode','t1','t2','op','cmp','rhs','name')} for w in walls
@@ -239,11 +252,20 @@ def route_trace(state, scene=None):
                 solvedTicks=witness['plan']['ticks'] if witness else None,
                 objective=witness['candidate'].get('objective') if witness else None,
                 acceptedAlternative=accepted.get(witness['problemHash']) if witness else None,
+                deferred=deferred_text((witness or {}).get('geometryCheck')),
                 inheritedRows=[r for r in retained if r in rows],
                 movement=movement(record['program']['profile'],names),
                 seededFacings='guideSeedYaw' in record['program'],
-                repair=repair_trace(record['program']['repairState'],record.get('complete',False)) if record is owner else None))
+                repair=repair_trace(record['program']['repairState']) if record is owner else None))
     return routes
+
+
+def deferred_text(check):
+    """A clip the route's solve left to the next movement (its last movement's face past the ending rectangle)."""
+    if not check or not check.get('deferred'):
+        return None
+    return (f'Deferred to the next movement: {face_text(check["face"])} at tick {check["tick"]} phase '
+            f'{"XYZ"[check["axis"]]} (past the ending rectangle on {face_text(check["deferred"])})')
 
 
 def steps(profile, start, names, sides=()):
@@ -252,27 +274,26 @@ def steps(profile, start, names, sides=()):
     after it are run ticks. `sides` are kept obstacle choices, each face a list of (blocks, side) bounds."""
     m = movement(profile, names)
     end, jumps = len(profile.get('jump',[])), set(m['jumps'])
-    ground = {l['tick']:l['block'] for l in m['landings'] if l['tick'] is not None and l['tick'] not in jumps}
+    ground = {l['tick']:l['face'] for l in m['landings'] if l['tick'] is not None and l['tick'] not in jumps}
     out = [(t,f'jumps t{t}') for t in jumps if t >= start]
     t = start
     while t < end:
         if t not in ground:
             t += 1
             continue
-        block, first = ground[t], t
-        while t+1 in ground and ground[t+1] == block:
+        face, first = ground[t], t
+        while t+1 in ground and ground[t+1] == face:
             t += 1
         if first > 0 and first-1 not in ground:
-            out.append((first,f'lands on {block.upper()} t{first}'))
+            out.append((first,f'lands on {face_text(face)} t{first}'))
             first += 1
         if t >= first:
-            out.append((first,f'runs {plural(t-first+1,"tick")} on {block.upper()} ({ticks_text(list(range(first,t+1)))})'))
+            out.append((first,f'runs {plural(t-first+1,"tick")} on {face_text(face)} ({ticks_text(list(range(first,t+1)))})'))
         if t+1 < end and t+1 not in jumps:
-            out.append((t+1,f'walks off {block.upper()} after t{t}'))
+            out.append((t+1,f'walks off {face_text(face)} after t{t}'))
         t += 1
-    out += [(c['tick'],f'hits the ceiling of {c["block"].upper()} t{c["tick"]}') for c in m['ceilings'] if c['tick'] >= start]
-    out += [(w['tick'],f'hits {w["block"].upper()}' + (f'\'s {w["face"]} face' if w['face'] else '') + f' t{w["tick"]}')
-            for w in m['walls'] if w['tick'] >= start]
+    out += [(c['tick'],f'hits the ceiling {face_text(c["face"])} t{c["tick"]}') for c in m['ceilings'] if c['tick'] >= start]
+    out += [(w['tick'],wall_text(w)) for w in m['walls'] if w['tick'] >= start]
     out += [(c['tick'],case_text(c)) for c in m['cases'] if c['tick'] is not None and c['tick'] >= start]
     out += [(p['segment'][0],'keeps to '+', then '.join(' and '.join(f'the {face} side of {blocks}' for blocks,face in bounds)
                                                      for bounds in p['faces'])+
@@ -280,12 +301,18 @@ def steps(profile, start, names, sides=()):
     return ', '.join(text for _,text in sorted(out,key=lambda o:o[0])) or 'no movement of its own'
 
 
+def wall_text(w):
+    # A ladder contact names a block, so its side comes from the hit's direction.
+    return f'hits {face_text(w["face"])}'+(f'\'s {w["side"]} face' if w['side'] else '')+f' t{w["tick"]}'
+
+
 def case_text(c):
     """A named case with its faces: the lower face a blip lands on, the side entered from or kept clear of, and the
-    corner a corner case passes (it ends beside the block, not on it)."""
-    block, side = c.get('block','?').upper(), '/'.join(c['entries'])
-    landing = f'lands on {c["lower"].upper()} and ' if c.get('lower') else ''
-    ceilings = ''.join(f', keeping to the {s} side of ceiling {owner.upper()}' for owner,s in c.get('ceilings',[]))
+    corner a corner case passes (it ends beside the face, not on it)."""
+    # The verb names the side, so the face shows its blocks: a grind's face is an underside ("b3 under").
+    block, side = face_text(c.get('face','?').split(' ')[0]), '/'.join(c['entries'])
+    landing = f'lands on {face_text(c["lower"])} and ' if c.get('lower') else ''
+    ceilings = ''.join(f', keeping to the {s} side of ceiling {face_text(owner)}' for owner,s in c.get('ceilings',[]))
     if c['case'] in ('corner_jump_cancel','corner_blip','corner_blip_up'):
         verb = dict(corner_jump_cancel='corner jump cancel',corner_blip='corner blips',corner_blip_up='corner blips up')[c['case']]
         return f'{landing}{verb} past {block}\'s {"".join(c["entries"]) or "?"} corner t{c["tick"]}{ceilings}'
@@ -327,7 +354,7 @@ def node_trace(state, scene=None):
             repair = node.get('repairState') or program.get('repairState')
             kept = (repair or {}).get('incumbent')
             # Every side of a passage avoids its one hit face, the passage owner.
-            sides = [dict(segment=p['segment'],faces=[[(p['owner'].upper(),side(b)) for b in f.get('bounds') or [f]]
+            sides = [dict(segment=p['segment'],faces=[[(face_text(p['owner']),side(b)) for b in f.get('bounds') or [f]]
                                                       for f in p['faces']])
                      for p in (repair.get('interactionChoices',{}).get(branch_key(kept['rows']),[])
                                if kept else [])]
@@ -339,7 +366,7 @@ def node_trace(state, scene=None):
                               pruned=dict(pruned.get(key,{})),minimumRuns=runs.get(key,[]),queued=queued[key],
                               sideVariants=held_sides.get(key,[])))
         generation = frame['generation']
-        trees[frame['id']] = dict(goal=frame['goal'].get('block'),nodes=nodes,
+        trees[frame['id']] = dict(goal=frame['goal']['face'],nodes=nodes,
             rootPruned=dict(sum((pruned.get(r,Counter()) for r in roots),Counter())),
             rootMinimumRuns=[c for r in roots for c in runs.get(r,[])],rootQueued=sum(queued[r] for r in roots),
             rootSideVariants=[s for r in roots for s in held_sides.get(r,[])],
@@ -385,17 +412,15 @@ OUTCOMES = dict(
 
 def generator_exclusions(result):
     """The movement generators' reachability rejections per DFS frame, one row per choice and check."""
-    names = block_names((result.get('task') or {}).get('scene'))
     grouped = {}
     for entry in (result.get('interactionGate') or {}).get('exclusions', []):
         proof = entry['proof']
         if 'cases' in entry:
-            owner = '+'.join(sorted({names.get(tuple(box), 'unnamed box') for case in entry['cases']
-                                     for box in case.get('boxes', [])})) or 'unnamed box'
+            owner = ' + '.join(sorted({face_text(case['face']) for case in entry['cases'] if 'face' in case})) or 'no face'
             role = ' + '.join(case['case'] for case in entry['cases'])+' (joint prerequisites)'
             ticks, area, example = [proof.get('input', entry['input'])], None, innermost(proof)
         else:
-            owner, role, ticks = entry['owner'], entry['role'], [entry['input']]
+            owner, role, ticks = face_text(entry['owner']), entry['role'], [entry['input']]
             proof = example = innermost(proof)
             area = 'X [{:.3f}, {:.3f}] × Z [{:.3f}, {:.3f}]'.format(*(entry['horizontal'][i] for i in (0, 2, 1, 3)))
         row = grouped.setdefault((entry.get('frame'), owner, role, area, proof.get('reason')),
@@ -429,7 +454,7 @@ def exclusion_lines(rows):
              '(a choice is checked again for every prefix the frame extends, for a jump and a no-jump start, and by every '
              'generator that offers it, so one choice can be ruled out several times).','']+
             table(['Choice','Player-centre area','Ticks','Check','Times','Example'],
-                  [[f'{r["owner"].upper()} {r["role"]}',r['area'] or '-',ticks_text(r['ticks']),CHECKS.get(r['check'],r['check']),
+                  [[f'{r["owner"]} {r["role"]}',r['area'] or '-',ticks_text(r['ticks']),CHECKS.get(r['check'],r['check']),
                     r['count'],proof_text(r['example'])]
                    for r in sorted(rows, key=lambda r: (r['owner'], r['role'], r['area'] or '', r['ticks']))]))
 
@@ -488,7 +513,7 @@ def number(value):
     return f'{value:.3f}' if isinstance(value,(int,float)) else str(value)
 
 
-def rows_text(rows, owners=()):
+def rows_text(rows, owners=(), digits=3):
     parts = {}
     for row in rows:
         if isinstance(row,(list,tuple)):
@@ -506,7 +531,7 @@ def rows_text(rows, owners=()):
                 spans.append(f't{start}' if start == previous else f't{start}-{previous}')
                 start = tick
         text.append(('/'.join(names)+': ' if names else '')+
-                    f'{axis} {"≥" if cmp == "GE" else "≤" if cmp == "LE" else "="} {rhs:.3f} at {", ".join(spans)}')
+                    f'{axis} {"≥" if cmp == "GE" else "≤" if cmp == "LE" else "="} {rhs:.{digits}f} at {", ".join(spans)}')
     return '; '.join(text) or 'none'
 
 
@@ -567,31 +592,31 @@ def table(header, rows):
 def support_text(landings):
     spans = []
     for l in landings:
-        if spans and spans[-1][0] == l['block'] and spans[-1][2] == l['tick']-1:
+        if spans and spans[-1][0] == l['face'] and spans[-1][2] == l['tick']-1:
             spans[-1][2] = l['tick']
         else:
-            spans.append([l['block'],l['tick'],l['tick']])
+            spans.append([l['face'],l['tick'],l['tick']])
     text = []
-    for block, start, end in spans:
+    for face, start, end in spans:
         verb = 'starts on' if start == 0 else 'lands'
-        text.append(f'{verb} {block.upper()} t{start}'+(f', runs to t{end}' if end > start else ''))
+        text.append(f'{verb} {face_text(face)} t{start}'+(f', runs to t{end}' if end > start else ''))
     return '; '.join(text) or 'no landing'
 
 
 def movement_text(m):
     parts = ['jumps at t'+', t'.join(map(str,m['jumps'])) if m['jumps'] else 'no jump',support_text(m['landings'])]
-    parts.append('hits the ceiling of '+', '.join(f'{c["block"].upper()} t{c["tick"]}' for c in m['ceilings'])
+    parts.append('hits the ceiling '+', '.join(f'{face_text(c["face"])} t{c["tick"]}' for c in m['ceilings'])
                  if m['ceilings'] else 'no ceiling hit')
     if m['walls']:
-        parts.append('hits '+', '.join(f'{w["block"].upper()}\'s {w["face"]} face t{w["tick"]}' for w in m['walls']))
+        parts.append(', '.join(wall_text(w) for w in m['walls']))
     if m['cases']:
         parts.append(', '.join(f'{c["case"]} t{c["tick"]}' for c in m['cases']))
     return '; '.join(parts)
 
 
 def row_owners(repair):
-    faces = [(name.upper(),a,c,plane) for _,name,a,c,plane in repair['faceOwners']]
-    regions = [(f'{region["face"].upper()} region',r['mode'],r['cmp'],r['rhs']) for region in repair.get('contactRegions',[])
+    faces = [(face_text(name),a,c,plane) for _,name,a,c,plane in repair['faceOwners']]
+    regions = [(f'{face_text(region["face"])} region',r['mode'],r['cmp'],r['rhs']) for region in repair.get('contactRegions',[])
                for option in region['options'] for r in option]
     return faces+regions
 
@@ -623,15 +648,15 @@ def repair_lines(repair, goal, request_index):
     decisions = sorted({(e['owner'],e['segment'][0],e['segment'][1]) for e in interacting if e['possiblePhases']})
     contact_regions = repair.get('contactRegions',[])
     if decisions or contact_regions:
-        lines += ['Decisions:','']+[f'- which sides of {o.upper()} to keep (segment t{a}-{b})' for o,a,b in decisions]+[
-            f'- which of {r["face"].upper()}\'s {len(r["options"])} face rectangles to touch at '
+        lines += ['Decisions:','']+[f'- which sides of {face_text(o)} to keep (segment t{a}-{b})' for o,a,b in decisions]+[
+            f'- which of {face_text(r["face"])}\'s {len(r["options"])} rectangles to touch at '
             f't{", t".join(map(str,r["ticks"]))}: '+' or '.join(region_text(o) for o in r['options'])
             for r in contact_regions]+['']
     rejected = repair['screenRejections']
     lines += [f'Options rejected before solving: {len(rejected)}'+
               (' ('+', '.join(f'{n} {CHECKS.get(k,k)}' for k,n in Counter(e['reason'] for e in rejected).most_common())+')' if rejected else '')+'.','']
     lines += table(['#','Decision','Option','Check','Detail'],
-        [[i,(e['encounter'].upper() if e['encounter'].endswith(' region') else f'{e["encounter"].upper()} sides')+
+        [[i,(face_text(e['encounter'])+('' if e['encounter'].endswith((' region',' walk-off')) else ' sides'))+
             (f' t{e["segment"][0]}' if e['segment'][0] == e['segment'][1] else f' t{e["segment"][0]}-{e["segment"][1]}')
           if e.get('segment') else e.get('encounter','whole branch'),
           (region_text(e['optionRows']) if e['encounter'].endswith('region') else rows_text(e['optionRows'],row_owners(repair)))
@@ -642,7 +667,7 @@ def repair_lines(repair, goal, request_index):
         lines += [f'Options dropped without solving: {len(dropped)} ('+
                   ', '.join(f'{n} {k}' for k,n in Counter(d['reason'] for d in dropped).most_common())+').','']
         lines += table(['#','Decision','Reason','Option'],
-            [[i,f'{d["owner"].upper()} sides t{d["segment"][0]}-{d["segment"][1]}',
+            [[i,f'{face_text(d["owner"])} sides t{d["segment"][0]}-{d["segment"][1]}',
               d['reason'],rows_text(d['rows'],row_owners(repair))]
              for i,d in enumerate(dropped,1)])
     choice = interacting or any(a['rows'] for a in repair['alternatives'])
@@ -664,12 +689,7 @@ def repair_lines(repair, goal, request_index):
               next((family_point(p,index) for p in sorted((p for p in f['points'] if p['rank'] is not None),
                                                          key=lambda p:p['rank'])),'none feasible'),
               sum(p['held'] for p in f['points'])] for f in repair['families']])
-        kept = f'Kept: alternative #{index[repair["kept"]]}' if repair['kept'] in index else 'Kept: none'
-        if repair['fallbacks'] is None:
-            lines += [kept+' (the last leg keeps no fallbacks).','']
-        else:
-            lines += [kept+'; fallbacks: '+(', '.join(f'alternative #{index[b]}' for b in repair['fallbacks'] if b in index)
-                                            or 'none')+'.','']
+        lines += [(f'Kept: alternative #{index[repair["kept"]]}' if repair['kept'] in index else 'Kept: none')+'.','']
     for label, branches in (('Unresolved',repair['unresolved']),('Pending',repair['pending'])):
         if branches:
             lines += [f'{label} alternatives (kept for an explicit retry):','']+[f'- {rows_text(b,row_owners(repair))}' for b in branches]+['']
@@ -687,7 +707,8 @@ def minimum_run_text(candidates, numbers):
     """A decision's minimum-run candidates: each kept one with its run ticks and children, the others grouped."""
     def label(c):
         kind, *target = json.loads(c['key'])
-        target = [dict(next='to the next anchor',block='to another block').get(t,str(t).upper()) for t in target]
+        target = [dict(next='to the next anchor',block='to another block').get(t) or face_text(t) for t in target
+                  if t is not None]
         fit = [f'(room {c["room"]:.2f} ≤ {SAME_FACE_FIT_FACTOR:g} × jump {c["jump"]:.2f})'] if 'room' in c else []
         return ' '.join([RUN_CANDIDATES.get(kind,kind)]+target+fit)
     kept = [f'{label(c)} after {plural(c["k"],"run tick")}, landing after {c["total"] if c["total"] is not None else "-"} '
@@ -719,7 +740,7 @@ def side_variant_lines(records, numbers):
         else:
             text = 'promoted: '+', '.join(f"{node(n)}'s {side} side row was tight" if outcomes[n] == 'tight' else
                                           f'{node(n)} failed' for n,side in r['forwards'])
-        lines.append(f'- {r["case"].replace("_"," ")} onto {r["face"].upper()} from its {r["side"]} side: {text}.')
+        lines.append(f'- {r["case"].replace("_"," ")} onto {face_text(r["face"])} from its {r["side"]} side: {text}.')
     return ['Side variants:','',*lines,''] if lines else []
 
 
@@ -727,7 +748,7 @@ def tree_lines(tree, request_index, numbers):
     """A frame's decision nodes: an outline, then each node's movement, alternatives and expansion."""
     nodes = tree['nodes']
     local = {n['node'] for n in nodes}
-    goal = tree['goal'].upper()
+    goal = face_text(tree['goal'])
     def origin(parent):
         return f'node {numbers[parent]}' if parent in local else 'the frame start'
     lines = ['#### Search tree','',
@@ -784,7 +805,7 @@ def render(report, requests, routes, stop, trees):
     def name(record):
         r = by_record[record]
         landed = r['movement']['landings']
-        return f'route {numbers[record]} (lands '+(f'{landed[-1]["block"].upper()} t{landed[-1]["tick"]}' if landed else 'nowhere')+')'
+        return f'route {numbers[record]} (lands '+(f'{face_text(landed[-1]["face"])} t{landed[-1]["tick"]}' if landed else 'nowhere')+')'
     node_numbers, node_requests = {}, {}
     for fid, tree in trees.items():
         for i, n in enumerate(tree['nodes'],1):
@@ -819,7 +840,7 @@ def render(report, requests, routes, stop, trees):
     if stop['suspendedFrames']:
         lines += ['Frames left suspended (not fully explored):','']
         lines += table(['Frame','Goal','Routes','Unresolved alternatives','Pending alternatives'],
-                       [[f['frame'],f['goal'],f['records'],f['unresolvedBranches'],f['pendingBranches']]
+                       [[f['frame'],face_text(f['goal']),f['records'],f['unresolvedBranches'],f['pendingBranches']]
                         for f in stop['suspendedFrames']])
     else:
         lines += ['No frame was left suspended.','']
@@ -848,7 +869,7 @@ def render(report, requests, routes, stop, trees):
     def tree(fid, depth):
         group = by_frame[fid]
         counts = Counter(r['node'] for r in group)
-        lines.append('  '*depth+f'- Frame {fid} → {group[0]["goal"].upper()}: {plural(len(group),"route")} ('+
+        lines.append('  '*depth+f'- Frame {fid} → {face_text(group[0]["goal"])}: {plural(len(group),"route")} ('+
                      ', '.join(f'{n} {k}' for k,n in counts.items())+')'+
                      (f', from {name(group[0]["parent"])}' if group[0]['parent'] in by_record else ''))
         for child in sorted(children.get(fid,[])):
@@ -860,9 +881,10 @@ def render(report, requests, routes, stop, trees):
               '- **Movement**: the fixed part of a route, its jumps and landings. Routes sharing a movement differ only in '
               'which side of each obstacle they pass.',
               '- **Rows** read `obstacle: axis ≥/≤ value at ticks`, on the player\'s centre at the start of each tick, so a '
-              'block edge appears shifted by the 0.3 half-width (B7\'s +X face at 730 is `X ≥ 730.3`). '
-              'The prefix names the obstacle whose side the row keeps; a plane shared by two boxes names both.',
-              '- **Obstacle**: a group of touching blocks the player cannot pass between, named like `B6+B7`. '
+              'block edge appears shifted by the 0.3 half-width (`B7 X+` at 730 is `X ≥ 730.3`). '
+              'The prefix names the obstacle whose side the row keeps; a plane shared by two faces names both.',
+              '- **Obstacle**: a face the route hits, named by its blocks and side like `B6+B7 Z-` (touching blocks '
+              'share one face; a top face is named by its blocks alone, `B2`). '
               '**Obstacle check**: every obstacle is paired with every landing segment (the ticks from one landing or jump '
               'to the next). A ground tick on a block is its own segment.',
               '- **Phase**: one sweep of one tick. Minecraft moves the player along Y, then X, then Z each tick and checks '
@@ -877,23 +899,23 @@ def render(report, requests, routes, stop, trees):
               '- **Decision**: one thing to choose, either the sides to keep around one obstacle or which rectangle of a '
               'contacted face to touch (a face a neighbour clips or two touching blocks merge into one can have '
               'several). **Option**: one choice for one decision. **Alternative**: one '
-              'surviving option per decision, combined. Each leg keeps only its best feasible alternative.',
+              'surviving option per decision, combined. Each leg keeps its best feasible alternative.',
               '- **Family**: alternatives that differ only in when the route switches sides of an obstacle. A switch is '
               'named by the input whose sweep first uses the new side, so that side\'s rows start at the next tick. '
               'The climb solves one switch input, then its neighbours, and stops when neither is better; the inputs it '
-              f'never needed are counted as not solved. **Fallbacks**: up to {FALLBACK_LIMIT} other alternatives within '
-              f'{FALLBACK_GAP} blocks of the best (same ticks), restored only if the route fails further on.',
+              f'never needed are counted as not solved. **Queued**: up to {QUEUED_LIMIT} other top alternatives within '
+              f'{QUEUED_GAP} blocks of the best (same ticks) become candidates of their own, tried after it.',
               '- Request numbers index `requests.json`.','']
     excluded = generator_exclusions(result)
-    goals = {f['id']: f['goal'].get('block') for f in frames(result['searchState'])}
+    goals = {f['id']: f['goal']['face'] for f in frames(result['searchState'])}
     for fid in sorted(set(by_frame)|set(trees)|{f for f in excluded if f is not None}):
         if fid not in by_frame:
-            lines += [f'### Frame {fid}: reach {(goals.get(fid) or "?").upper()}, no route','']+exclusion_lines(excluded.get(fid,[]))
+            lines += [f'### Frame {fid}: reach {face_text(goals.get(fid,"?"))}, no route','']+exclusion_lines(excluded.get(fid,[]))
             lines += tree_lines(trees[fid],request_index,node_numbers) if fid in trees else []
             continue
         group = by_frame[fid]
         first = group[0]
-        lines += [f'### Frame {fid}: reach {first["goal"].upper()}'+
+        lines += [f'### Frame {fid}: reach {face_text(first["goal"])}'+
                   (f' from {name(first["parent"])}' if first['parent'] in by_record else ' from the start'),'']
         if first['parent']:
             names = Counter(r.get('name','') for r in first['inheritedRows'])
@@ -904,7 +926,7 @@ def render(report, requests, routes, stop, trees):
         for owner in (r for r in group if r['repair']):
             repair = owner['repair']
             members = [r for r in group if r['repairOwner'] == owner['record']]
-            goal = first['goal'].upper()
+            goal = face_text(first['goal'])
             lines += [f'#### Movement: {movement_text(owner["movement"])}','',
                       ('This movement produced one route.' if len(members) == 1 else
                        f'{len(members)} routes use this movement: same jumps and landings, different sides of the obstacles.'),'']
@@ -912,6 +934,8 @@ def render(report, requests, routes, stop, trees):
                 [[numbers[r['record']],r['node'],r['solvedTicks'] if r['solvedTicks'] is not None else '-',
                   number(r['objective']) if r['objective'] is not None else '-',
                   alternative_text(r['acceptedAlternative'],row_owners(repair))] for r in members])
+            lines += [f'Route {numbers[r["record"]]}: {r["deferred"]}.' for r in members if r.get('deferred')]
+            lines += [''] if any(r.get('deferred') for r in members) else []
             lines += repair_lines(repair,goal,request_index)
         follow = sorted(children.get(fid,[]))
         if follow:

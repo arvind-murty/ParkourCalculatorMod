@@ -359,7 +359,7 @@ std::pair<std::optional<Candidate>, NumericalTermination> Pipeline::answer() {
     if (!plain.feasible) return {std::nullopt, NumericalTermination::post_alarm_none};
     Controls start = plain.central;
     if (problem_.warm_yaw && !problem_.warm_yaw->empty()) {
-        // A child starts its shared prefix from the parent's answer at full strength.
+        // The ticks warm_yaw covers start at full strength along it, the rest from the central point.
         const std::vector<double> &magnitude = problem_.magnitude, &base = problem_.base, &yaw = *problem_.warm_yaw;
         Controls warmed;
         for (std::size_t t = 0; t < std::min({magnitude.size(), base.size(), yaw.size()}); ++t) {

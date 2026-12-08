@@ -297,6 +297,7 @@ PhaseOutcome fixed_phase(const CasadiInputs& problem, const std::vector<double>&
         const double angle = radians(*objective.custom_yaw);
         SX direction = SX(DM(std::vector<double>{-std::sin(angle), std::cos(angle)}));
         if (objective.type == NumericalObjectiveKind::motion && tick > 0) point = p[tick] - p[tick - 1];
+        if (objective.type == NumericalObjectiveKind::coast) point = point + SX(*objective.coast) * v[tick];
         cost = dot(direction, point);
     } else {
         cost = point(objective.axis == Axis::x ? 0 : 1);

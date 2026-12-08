@@ -166,9 +166,6 @@ public:
     // The objective toward the next required anchor (decision_objective).
     Objective program_objective(const Program& program, const GuidePlan& guides,
                                 const std::vector<std::string>& anchors) const;
-    // The anchor guide point program_objective aims at, or none when it falls back to the scene objective.
-    std::optional<GuidePoint> program_target(const Program& program, const GuidePlan& guides,
-                                             const std::vector<std::string>& anchors) const;
     // The minimum-run targets `child` reaches past `base`; a slab boost or corner cancel on no face has no name.
     std::set<EntryKey> advantageous_targets(
         const Program& base, const Program& child, const std::string& next_owner) const;
@@ -182,7 +179,9 @@ private:
 // `point` keeps its numbers' kinds in the label.
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point);
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, double x, double z);
-// The guide point a decision at `point` aims at (the next unreached one, past a turn it is inside), or none.
+// The guide index a decision at `point` aims at (the next unreached one, past a turn it is inside), or none.
+std::optional<std::int64_t> decision_index(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point);
+// The guide point at decision_index, or none.
 std::optional<GuidePoint> decision_target(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point);
 Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
                              const Objective& fallback);

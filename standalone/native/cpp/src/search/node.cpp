@@ -241,9 +241,9 @@ std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene
 }
 
 SameFaceFit same_face_fit(const std::vector<double>& point, const std::vector<double>& velocity,
-                          const std::array<double, 2>& leg, const std::vector<Region>& regions,
+                          const std::array<double, 2>& direction, const std::vector<Region>& regions,
                           const std::vector<double>& magnitudes, const std::vector<double>& frictions) {
-    const auto [dx, dz] = leg;
+    const auto [dx, dz] = direction;
     const std::array<double, 2> u = leg_class(dx, dz).heading;
     const double px = point[0], pz = point[1];
     double room = -INFINITY;
@@ -309,6 +309,22 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
 
 namespace {
 
+// The direction a decision heads: from its decision point toward the anchor guide point its objective aims at
+// (decision_target), as a unit [x, z]; none with no guide point left or the point on it.
+std::optional<std::array<double, 2>> heading(const NodeSearch& search, const Program& decision) {
+    const NodeFrame& f = search.frame;
+    const std::int64_t reached = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
+    if (reached + 1 >= static_cast<std::int64_t>(f.guide_plan.points.size())) return std::nullopt;  // none left
+    const std::vector<double>& point = decision.notes.decision_point.value();
+    const std::optional<GuidePoint> target =
+        decision_target(f.guide_plan, reached, GuidePoint{point.at(0), 0., point.at(1)});
+    if (!target) return std::nullopt;
+    const double dx = (*target)[0] - point.at(0), dz = (*target)[2] - point.at(1);
+    const double length = std::hypot(dx, dz);
+    if (length <= 1e-12) return std::nullopt;
+    return std::array<double, 2>{dx / length, dz / length};
+}
+
 std::vector<MovementChoice> choices_of(const NodeSearch& search, MovementType kind, const GenerationContext& context) {
     return search.choices_fn ? search.choices_fn(kind, context) : generate_choices(kind, context);
 }
@@ -331,20 +347,12 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.region_items = true;
     if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;
     context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_face, *program);
-    if (!decision.notes.decision_turnaround.value_or(false)) {
-        const std::int64_t k = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
-        const std::vector<GuidePoint>& points = f.guide_plan.points;
-        if (k + 1 < static_cast<std::int64_t>(points.size())) {
-            const GuidePoint &a = points[static_cast<std::size_t>(k)], &b = points[static_cast<std::size_t>(k + 1)];
-            const double dx = b[0] - a[0], dz = b[2] - a[2];
-            const double length = std::hypot(dx, dz);
-            if (length > 1e-12) {
-                const std::vector<double>& point = decision.notes.decision_point.value();
-                context.forward = Forward{{point.at(0), point.at(1)},
-                                          leg_class(dx / length, dz / length).allowed, f.turnaround_margin};
-            }
+    if (!decision.notes.decision_turnaround.value_or(false))
+        if (const auto toward = heading(search, decision)) {
+            const std::vector<double>& point = decision.notes.decision_point.value();
+            context.forward = Forward{{point.at(0), point.at(1)}, leg_class((*toward)[0], (*toward)[1]).allowed,
+                                      f.turnaround_margin};
         }
-    }
     return context;
 }
 
@@ -501,6 +509,9 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
         event.node = node(*program);
         event.movement.target = program->terminal_support;
         event.move_key = move_key(parent, *program);
+        const bool turnaround = program->notes.priority_turnaround.value_or(false);
+        event.label = comparison_label(*program, search.frame.span_start, std::nullopt, *event.candidate,
+                                       turnaround ? ComparisonMode::turnaround : ComparisonMode::ordinary);
     }
     event.fate = fate;
     event.proof = checked.proof;
@@ -655,17 +666,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                     for (std::size_t i = 1; i < landings.size(); ++i)
                         if (landings[i].second.profile.duration < landings[first].second.profile.duration) first = i;
                     const Program& landing = landings[first].second;
-                    // the same-face fit: null without a guide leg or a physics model.
-                    const std::int64_t k = std::min(search.anchors->audit(*parent, f.anchors).reached, f.group_end);
-                    const std::vector<GuidePoint>& points = f.guide_plan.points;
-                    std::optional<std::array<double, 2>> leg;
-                    if (k + 1 < static_cast<std::int64_t>(points.size())) {
-                        const GuidePoint &a = points[static_cast<std::size_t>(k)];
-                        const GuidePoint &b = points[static_cast<std::size_t>(k + 1)];
-                        const double dx = b[0] - a[0], dz = b[2] - a[2];
-                        const double length = std::hypot(dx, dz);
-                        if (length > 1e-12) leg = std::array<double, 2>{dx / length, dz / length};
-                    }
+                    // the same-face fit: null without a heading or a physics model.
+                    const std::optional<std::array<double, 2>> leg = heading(search, *parent);
                     auto analysis = search.gate->analysis(std::make_shared<const Program>(landing));
                     if (leg && analysis) {
                         const std::vector<double> &magnitude = analysis->model.magnitude,

@@ -134,33 +134,182 @@ std::vector<std::size_t> active(const Face& face, const std::vector<Piece>& piec
     return out;
 }
 
-// The horizontal direction [x, z] an objective maximizes, as the disk relaxation's cost reads it.
-std::array<double, 2> objective_direction(const Objective& objective) {
-    const double sense = objective.sense == ObjectiveSense::maximize ? 1. : -1.;
-    if (objective.custom_yaw) {
-        const double angle = *objective.custom_yaw * M_PI / 180.;
-        return {-std::sin(angle) * sense, std::cos(angle) * sense};
-    }
-    return objective.axis == Axis::x ? std::array<double, 2>{sense, 0.} : std::array<double, 2>{0., sense};
+// A contact that ends a stretch: a landing or a step onto a top.
+bool ends_stretch(const ContactEvent& e) {
+    return e.axis == Axis::y && e.direction == -1 && (e.role == ContactRole::landing || e.role == ContactRole::step);
 }
 
-// The item's stay-back region, the outward half-plane of its face as a side region [x0, z0, x1, z1] (null unbounded),
-// and the favoured half: stay back only when the guide point (else the objective direction) lies on the face's
-// outward side, else go past. A face across Y (a top or underside) has no stay back.
-std::pair<std::optional<std::array<std::optional<double>, 4>>, Half> stay_back(const Face& face,
-                                                                              const VariantInputs& inputs) {
-    if (face.axis == 1) return {std::nullopt, Half::go_past};
-    bool back = false;
-    if (inputs.guide_point)
-        back = face.sign * ((*inputs.guide_point)[static_cast<std::size_t>(face.axis)] - face.plane) >= 0;
-    else if (inputs.objective)
-        back = face.sign * objective_direction(*inputs.objective)[face.axis / 2] >= 0;
+// A state at which the program stands on a face, and that face's regions.
+struct Standing {
+    std::int64_t state = 0;
+    std::string face;
+    const std::vector<Region>* regions = nullptr;
+};
+
+// Every state by `through` at which the program stands on a face, in state order (a contact's first when two share a
+// state). A landing or step contact holds the state after its input on its regions. A stepping case records its own
+// face instead: the higher top it ends on (normal step, slab boost, blip, blip-up), or for a corner blip or corner
+// blip-up, which end beside the higher face past its corner, the lower landing. A corner jump cancel or grind never
+// stands on its face (zero rise, beside a corner or under a ceiling).
+std::vector<Standing> standings(const VariantProfile& profile, const SceneGeometry& geometry, std::int64_t through) {
+    std::vector<Standing> out;
+    const auto on = [&](std::int64_t at, const std::string& name, const std::vector<Region>& regions) {
+        if (at <= through && !regions.empty()) out.push_back({at, name, &regions});
+    };
+    for (const ContactEvent& e : profile.contact_events)
+        if (ends_stretch(e) && e.regions) on(e.offset + 1, e.face.value_or(""), *e.regions);
+    for (const CaseEvent& c : profile.case_events) {
+        const auto at = [&](const char* anchor, const std::optional<std::string>& name) {
+            if (name) on(c.anchors.at(anchor), *name, geometry.face(*name).regions);
+        };
+        switch (c.movement_case) {
+            case MovementCase::normal_step:
+            case MovementCase::blip:
+            case MovementCase::blip_up: at("hit", c.face); break;
+            case MovementCase::slab_boost: at("jump", c.face); break;
+            case MovementCase::corner_blip:
+            case MovementCase::corner_blip_up: at("landing", c.lower_face); break;
+            default: break;
+        }
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Standing& a, const Standing& b) { return a.state < b.state; });
+    out.erase(std::unique(out.begin(), out.end(), [](const Standing& a, const Standing& b) { return a.state == b.state; }),
+              out.end());
+    return out;
+}
+
+// The region a standing targets: the one holding the position there, else the nearest (the solver's tolerance can
+// leave a region row's position just outside).
+const Region& targeted(const Standing& standing, const std::vector<std::array<double, 2>>& positions) {
+    const std::array<double, 2>& at = positions.at(static_cast<std::size_t>(standing.state));
+    const Region* out = nullptr;
+    double nearest = kInf;
+    for (const Region& r : *standing.regions) {
+        const double dx = std::max({r[0] - at[0], 0., at[0] - r[2]}), dz = std::max({r[1] - at[1], 0., at[1] - r[3]});
+        if (!out || dx * dx + dz * dz < nearest) {
+            nearest = dx * dx + dz * dz;
+            out = &r;
+        }
+    }
+    return *out;
+}
+
+// Whether a region [x0, z0, x1, z1] lies wholly behind a side face, on its inner side of the plane: an edge on the
+// plane included.
+bool region_beyond(const Face& face, const Region& r) {
+    const std::size_t lo = face.axis == 0 ? 0 : 1;  // the region's bounds on the face's axis
+    return face.sign < 0 ? r[lo] >= face.plane : r[lo + 2] <= face.plane;
+}
+
+// The item's stay-back region, the outward half-plane of its face as a side region [x0, z0, x1, z1] (null unbounded).
+// A face across Y (a top or underside) has no stay back.
+std::optional<std::array<std::optional<double>, 4>> stay_back(const Face& face) {
+    if (face.axis == 1) return std::nullopt;
     std::array<std::optional<double>, 4> half{};
     half[static_cast<std::size_t>(face.axis / 2 + (face.sign < 0 ? 2 : 0))] = face.plane;
-    return {half, back ? Half::stay_back : Half::go_past};
+    return half;
+}
+
+// Whether a move's reach lies wholly beyond a side face's plane: the player cannot stay in front of it.
+bool wholly_past(const Face& face, const SpaceBox& reach) {
+    const auto [lo, hi] = range_of(reach, face.axis == 0 ? ConstraintMode::x : ConstraintMode::z);
+    return face.sign < 0 ? lo > face.plane : hi < face.plane;
 }
 
 // The side above (direction 1) or below (-1) a feet height: it constrains nothing horizontally.
+// A side face's own side: in front of its plane (the side face_sides gives it first).
+SideBound own_bound(const Face& face) { return {static_cast<Axis>(face.axis), face.sign, face.plane}; }
+
+// Whether `row` holds `bound`'s side: its axis, its comparison facing the bound's way and its rhs on the bound's plane
+// (the plane plus or minus a margin; lines closer than kEdgeTolerance are one).
+bool on_bound(const ConstraintRow& row, const SideBound& bound) {
+    return row.mode == coordinate_mode(bound.axis) &&
+           row.cmp == (bound.direction > 0 ? Comparison::greater_equal : Comparison::less_equal) &&
+           std::fabs(row.rhs - bound.plane) <= kEdgeTolerance;
+}
+
+// The latest state where the path's rows named after face `corner` hold `bound`'s side: the program's kept rows, this
+// solve's repair rows, then the node's.
+std::optional<std::int64_t> last_held(const ConstraintVariants& owner, const std::string& corner,
+                                      const SideBound& bound) {
+    const std::string name = "avoidance:" + corner;
+    std::optional<std::int64_t> out;
+    for (const std::vector<ConstraintRow>* rows :
+         {&owner.profile().position_constraints, &owner.inputs().route.constraints, &owner.inputs().fixed})
+        for (const ConstraintRow& row : *rows)
+            if (row.name == name && row.t1 && on_bound(row, bound) && (!out || *row.t1 > *out)) out = row.t1;
+    return out;
+}
+
+// A re-hit of a kept corner on the hit face: the path holds a corner of this face that rounded the edge where face
+// `onto` turns off it, last holding that side at state `held`, and the hit is before that edge (`position`, where
+// the clipped move stopped, not past `onto`'s plane), by a move along the face's axis reading that side's axis at
+// `reads`, after `held`. The crossing slipped past the corner. A hit beyond the edge (on the face's far part, past a
+// gap the corner went into) is a fresh hit.
+struct Rehit {
+    std::string onto;
+    SideBound bound;
+    std::int64_t held, reads;
+};
+std::optional<Rehit> rehit_of(const ConstraintVariants& owner, const Face& face, std::int64_t hit,
+                              const std::array<double, 3>& position) {
+    const MovementPhase along = face.axis == 0 ? MovementPhase::x : MovementPhase::z;
+    std::optional<Rehit> out;
+    for (const TurnedSide& t : owner.inputs().turned) {
+        if (t.corner != face.name) continue;
+        const SideBound bound = own_bound(owner.geometry().face(t.face));
+        const double u = position[bound.axis == Axis::x ? 0 : 2];
+        if (static_cast<double>(bound.direction) * (u - bound.plane) > kEdgeTolerance) continue;  // beyond the edge
+        const std::optional<std::int64_t> held = last_held(owner, face.name, bound);
+        const std::vector<std::int64_t> states = phase_states(hit, along, bound.axis);
+        const std::int64_t reads = *std::min_element(states.begin(), states.end());
+        if (held && *held < reads && (!out || *held > out->held)) out = Rehit{t.face, bound, *held, reads};
+    }
+    return out;
+}
+
+// A hit on a face earlier corners on the path turned onto: the latest state the path holds this face's side after one
+// of them (`held`, by that corner's face `by`), and every such corner's own side, to go back round.
+struct TurnedOnto {
+    std::optional<std::int64_t> held;
+    std::string by;
+    std::vector<SideBound> back;
+};
+TurnedOnto turned_onto(const ConstraintVariants& owner, const Face& face) {
+    TurnedOnto out;
+    for (const TurnedSide& t : owner.inputs().turned) {
+        if (t.face != face.name) continue;
+        const std::optional<std::int64_t> held = last_held(owner, t.corner, own_bound(face));
+        if (!held) continue;
+        out.back.push_back(own_bound(owner.geometry().face(t.corner)));
+        if (!out.held || *held > *out.held) {
+            out.held = held;
+            out.by = t.corner;
+        }
+    }
+    return out;
+}
+
+// The face a corner of `face` going `direction` along it, on its move at phase index `at`, turns onto: the opening's
+// bound in that direction is the edge it rounds (past an end, or into a gap past its near wall), and the face there is
+// the touching face facing that way on that edge's plane, at the player's height in that move. None where nothing
+// faces that way there (the face's cover cut off by another solid).
+std::optional<TurnedSide> turned_face(const Face& face, const EncounterSide& opening, std::int64_t direction,
+                                      std::int64_t at, const Envelopes& envelopes) {
+    const PhaseBoxes& boxes = envelopes.phases.at(at / 3);
+    const MovementPhase move = kPhases[at % 3];
+    const SpaceBox& box = move == MovementPhase::x ? boxes.x : boxes.z;
+    const auto [y_lo, y_hi] = range_of(box, ConstraintMode::y);
+    for (const SideBound& edge : opening.bounds)
+        if (edge.direction == direction)
+            for (const Face* f : face.touching)
+                if (static_cast<Axis>(f->axis) == edge.axis && f->sign == edge.direction &&
+                    std::fabs(f->plane - edge.plane) <= kEdgeTolerance &&
+                    !active(*f, pieces_of(*f), move, y_lo, y_hi).empty())
+                    return TurnedSide{face.name, f->name};
+    return std::nullopt;
+}
+
 EncounterSide y_side(double plane, std::int64_t direction) {
     EncounterSide out;
     out.key = {{Axis::y, direction, plane}};
@@ -181,48 +330,18 @@ EncounterSide vertical_side(const std::vector<Piece>& pieces, double y_lo) {
     return y_side(plane, -1);
 }
 
-// The hit part of a side face: the pieces holding the hit's horizontal coordinate, joined along y into the run that
-// holds the hit height, as one piece spanning that run (its edges' flags are the run's ends'). None when no piece
-// holds the hit (a hit position outside the cover).
-std::optional<Piece> hit_part(const Face& face, const std::vector<Piece>& pieces, const std::array<double, 3>& hit) {
-    const std::size_t h0 = face.axis == 0 ? 2 : 0;  // the piece box's horizontal tangent: Z for an X face, X for a Z face
-    const double u = hit[h0], y = hit[1];
-    std::vector<const Piece*> column;
-    for (const auto& p : pieces)
-        if (p.box[h0] <= u && u <= p.box[h0 + 3]) column.push_back(&p);
-    std::optional<Piece> run;
-    for (bool grew = true; grew;) {
-        grew = false;
-        for (const Piece* p : column) {
-            const bool joins = run ? p->y0 <= run->y1 && run->y0 <= p->y1 : p->y0 <= y && y <= p->y1;
-            if (!joins || (run && run->y0 <= p->y0 && p->y1 <= run->y1)) continue;
-            if (!run) {
-                run = *p;
-            } else {
-                if (p->y0 < run->y0) run->y0 = p->y0, run->closed[0] = p->closed[0];
-                if (p->y1 > run->y1) run->y1 = p->y1, run->closed[1] = p->closed[1];
-            }
-            grew = true;
-        }
-    }
-    return run;
-}
-
 enum class LandingSide { ambiguous, before, beyond };
 
-// The landing ending a stretch against a side face's plane: before when all its regions lie in front of the face,
-// beyond when all lie behind it, else (straddling, or no landing ends the stretch) ambiguous.
-LandingSide landing_side(const VariantProfile& profile, const Face& face, std::int64_t landing) {
+// The landing ending a stretch at state `end` against a side face's plane, by its targeted rectangle: before when it
+// lies in front of the face, beyond when behind it, else (straddling, or nothing stands at `end`) ambiguous.
+LandingSide landing_side(const Face& face, const std::vector<Standing>& standing, std::int64_t end,
+                         const VariantInputs& inputs) {
     const std::size_t lo = face.axis == 0 ? 0 : 1;  // a region [x0, z0, x1, z1]'s bounds on the face's axis
-    for (const ContactEvent& e : profile.contact_events) {
-        if (e.role != ContactRole::landing || e.offset != landing || !e.regions) continue;
-        bool before = true, beyond = true;
-        for (const Region& r : *e.regions) {
-            const double r0 = r[lo], r1 = r[lo + 2];
-            before = before && (face.sign < 0 ? r1 <= face.plane : r0 >= face.plane);
-            beyond = beyond && (face.sign < 0 ? r0 >= face.plane : r1 <= face.plane);
-        }
-        return before ? LandingSide::before : beyond ? LandingSide::beyond : LandingSide::ambiguous;
+    for (const Standing& s : standing) {
+        if (s.state != end) continue;
+        const Region& r = targeted(s, inputs.reference.value());
+        if (face.sign < 0 ? r[lo + 2] <= face.plane : r[lo] >= face.plane) return LandingSide::before;
+        return region_beyond(face, r) ? LandingSide::beyond : LandingSide::ambiguous;
     }
     return LandingSide::ambiguous;
 }
@@ -269,8 +388,7 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
     // A query ending at an airborne head hit does not create a landing boundary.
     std::set<std::int64_t> cuts{0, through};
     for (const ContactEvent& e : profile.contact_events) {
-        if (e.axis != Axis::y || e.direction != -1 || !(e.role == ContactRole::landing || e.role == ContactRole::step))
-            continue;
+        if (!ends_stretch(e)) continue;
         const std::int64_t cut = e.offset + 1;
         if (0 < cut && cut < through) cuts.insert(cut);
     }
@@ -284,14 +402,40 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
 }
 
 VariantProfile variant_profile(const Profile& profile) {
-    return {profile.grounded, profile.contact_events, profile.case_events, profile.region_choices};
+    return {profile.grounded, profile.contact_events, profile.case_events, profile.region_choices,
+            profile.position_constraints};
 }
 
-std::int64_t settled_through(const VariantProfile& profile, std::int64_t through) {
-    // `through` when the prefix ends grounded, else the start of its last (airborne) segment.
-    if (through < static_cast<std::int64_t>(profile.grounded.size()) && profile.grounded[through]) return through;
-    const auto segments = landing_segments(profile, through);
-    return segments.empty() ? 0 : segments.back().first;
+std::optional<ProgramEnding> program_ending(const VariantProfile& profile, const SceneGeometry& geometry,
+                                            const std::vector<std::array<double, 2>>& positions, std::int64_t through) {
+    // The final contact: the latest standing (a corner jump cancel or grind stands on no face of its own, so the
+    // face it launched from, its last landing, stays final).
+    const std::vector<Standing> standing = standings(profile, geometry, through);
+    if (standing.empty()) return std::nullopt;
+    const Standing& last = standing.back();
+    ProgramEnding out;
+    out.state = last.state;
+    out.face = last.face;
+    for (const auto& [b, e] : landing_segments(profile, through))
+        if (b < last.state && last.state <= e) out.first = b;  // the stretch holding the move into that state
+    out.rectangle = targeted(last, positions);
+    return out;
+}
+
+bool deferred_clip(const Face& face, std::int64_t tick, const ProgramEnding& ending, const std::array<double, 2>& start) {
+    if (tick < ending.first) return false;  // only the last movement waits
+    const Region& r = ending.rectangle;
+    if (face.axis != 1) return !region_beyond(face, r);
+    // A top or underside waits unless its outline lies between the movement's start and the rectangle: a plane
+    // separates the two with the start on the outline's side.
+    Region outline{kInf, kInf, -kInf, -kInf};
+    for (const Rect& c : face.cover)
+        outline = {std::min(outline[0], c[0]), std::min(outline[1], c[1]), std::max(outline[2], c[2]),
+                   std::max(outline[3], c[3])};
+    for (std::size_t i = 0; i < 2; ++i)
+        if ((outline[i + 2] <= r[i] && start[i] <= r[i]) || (outline[i] >= r[i + 2] && start[i] >= r[i + 2]))
+            return false;
+    return true;
 }
 
 std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows) {
@@ -381,15 +525,17 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     if (envelopes.model && envelopes.model->vertical)
         for (const VerticalContact& c : envelopes.model->vertical->contacts)
             if (c.movement_case) uncertain.insert(c.state - 1);
-    // The switch window, where corners and over/under may sit (a side face): the hit's stretch when the landing ending
-    // it lies beyond the face; the next stretch, from the first position after the landing, when it lies before the
-    // face; else the generator's whole horizon. Corners start at `start` and climb both ways, or forward only.
+    // The switch window, where corners may sit (a side face): the hit's stretch when the landing ending it lies beyond
+    // the face; the next stretch, from the first position after the landing, when it lies before the face; else (it
+    // straddles the plane) the hit's stretch and the next one, or the hit's stretch alone when no landing ends it or
+    // the next one is past the horizon. Corners start at `start` and climb both ways, or forward only.
     const std::int64_t begin = *item.begin, end = *item.end, hit = *item.hit_tick;
     std::int64_t lo = begin, hi = end - 1, start = hit;
     bool forward = false;
     const int along = face.axis == 0 ? 1 : 2;  // the move crossing a side face, as a phase index
+    const std::vector<Standing> standing = standings(profile, owner.geometry(), owner.through());
     if (face.axis != 1) {
-        const LandingSide side = landing_side(profile, face, end - 1);
+        const LandingSide side = landing_side(face, standing, end, owner.inputs());
         if (side == LandingSide::before) {
             start = face.axis == 2 ? end - 1 : end;  // x(L + 1) for a z-facing face; x and z at L + 1 for an x-facing
             forward = true;
@@ -397,12 +543,13 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             hi = start - 1;  // empty unless the next stretch is within the horizon
             for (const auto& [b, e] : landing_segments(profile, owner.through()))
                 if (b == end) hi = e - 1;
-        } else if (side == LandingSide::ambiguous) {
-            lo = owner.inputs().settled;
-            hi = owner.through() - 1;
+        } else if (side == LandingSide::ambiguous &&
+                   std::any_of(standing.begin(), standing.end(), [&](const Standing& s) { return s.state == end; })) {
+            for (const auto& [b, e] : landing_segments(profile, owner.through()))
+                if (b == end) hi = e - 1;
         }
     }
-    const std::optional<Piece> part = face.axis == 1 ? std::nullopt : hit_part(face, pieces, *item.hit_position);
+    std::optional<std::int64_t> past_at;  // the first move at the face's height wholly past its plane
     std::set<std::int64_t> required_x, required_z;
     for (std::int64_t tick = std::min(begin, lo); tick <= std::max(end - 1, hi); ++tick) {
         const bool extra = tick < begin || tick >= end;  // a window move outside the stretch: for corners only
@@ -448,6 +595,8 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             const std::vector<ReachVerdict> checks = interaction_reachability_many(envelopes, queries);
             for (std::size_t n = reachable.size(); n-- > 0;)
                 if (checks[n].ruled_out) reachable.erase(reachable.begin() + static_cast<std::ptrdiff_t>(n));
+            if (reachable.empty() && face.axis != 1 && !past_at && !uncertain.count(tick) && wholly_past(face, bounds))
+                past_at = at_phase;
             if (reachable.empty() && extra) continue;
             if (reachable.empty()) {
                 std::vector<std::int64_t> certain;
@@ -500,14 +649,35 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             phases.push_back(std::move(entry_phase));
         }
     }
+    // The moves a corner may sit on: each window move along the face's axis that can cross its plane where the face is
+    // at the player's height, with the sides of its whole cover there. A corner only has to get past an end, so its sides are the face's real
+    // ends, not the part the move can reach, and a move already past one counts. An end is not offered on a move whose
+    // previous one is already wholly past it: a corner there is staying back.
+    std::vector<EncounterPhase> corner_moves;
+    if (face.axis != 1) {
+        const auto along_move = [&](std::int64_t tick) -> const SpaceBox& {
+            return along == 1 ? envelopes.phases.at(tick).x : envelopes.phases.at(tick).z;
+        };
+        for (std::int64_t tick = lo; tick <= hi; ++tick) {
+            if (uncertain.count(tick)) continue;
+            owner.check();
+            const auto [a_lo, a_hi] = range_of(along_move(tick), face.axis == 0 ? ConstraintMode::x : ConstraintMode::z);
+            if (face.plane < a_lo || face.plane > a_hi) continue;
+            const auto [y_lo, y_hi] = range_of(along_move(tick), ConstraintMode::y);
+            const auto at_height = active(face, pieces, kPhases[along], y_lo, y_hi);
+            if (at_height.empty()) continue;
+            EncounterPhase move;
+            move.at = 3 * tick + along;
+            for (auto i : sides_of(cover_of(at_height)))
+                if (tick == 0 || !satisfied(sides[i], along_move(tick - 1))) move.sides.push_back(i);
+            corner_moves.push_back(std::move(move));
+        }
+    }
     std::vector<std::tuple<std::int64_t, MovementPhase>> possible;
     for (const EncounterPhase& p : phases)
         if (!p.extra) possible.emplace_back(p.at / 3, kPhases[p.at % 3]);
     VariantItem result = item;
-    // Over or under the hit part: the sides above its top and below its bottom.
-    if (part)
-        result.hit_part = HitPart{part->y0, part->y1, part->closed, index(y_side(part->y1, 1)),
-                                  index(y_side(part->y0, -1))};
+    if (face.axis != 1) result.corner_moves = std::move(corner_moves);
     // A top or underside's ways off it, as the walk-off leaves a footprint: past each edge of its cover's bounding box.
     if (face.axis == 1) {
         Region edge{kInf, kInf, -kInf, -kInf};  // x0, z0, x1, z1
@@ -538,9 +708,8 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     result.window = std::array<std::int64_t, 2>{lo, hi};
     result.start = start;
     result.forward = forward;
-    const auto [stay, favoured] = stay_back(face, owner.inputs());
-    result.stay_back = stay;
-    result.favoured = favoured;
+    result.stay_back = stay_back(face);
+    result.past_at = past_at;
     auto& state = owner.mutable_state();
     const std::array<std::int64_t, 2> segment{begin, end};
     if (!uncertain_at.empty()) {
@@ -551,7 +720,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
                          }))
             state.uncertain_interactions.push_back(record);
     }
-    state.encounter_log.push_back({*item.faces, *item.owner, favoured, hit, {lo, hi}, start, forward, segment, sides,
+    state.encounter_log.push_back({*item.faces, *item.owner, hit, {lo, hi}, start, forward, segment, sides,
                                    possible, covered, excluded_faces, vertical_clear, uncertain_at});
     owner.metric("preparedEncounters");
     return result;
@@ -574,7 +743,7 @@ Passage describe(const VariantItem& item, const Spans& spans) {
             if (a <= p.at && p.at <= b) timeline.emplace_back(p.at, f);
             first = first || p.at == a;
         }
-        if (!first) timeline.emplace_back(a, f);  // an over/under corner sits on a clear phase
+        if (!first) timeline.emplace_back(a, f);  // a corner may sit on a move outside the item's phases
     }
     const std::vector<std::int64_t>& entry = *item.entry_faces;
     if (!spans.empty() && entry.size() == 1 && !same(item, entry[0], spans[0][2]))
@@ -619,32 +788,28 @@ Passage describe(const VariantItem& item, const Spans& spans) {
     return p;
 }
 
-// Stay back: every chosen side lies within the face's outward half-plane, and the face is still at the player's height
-// after the last row (a face clear to the end of the stretch is gone past, over or under it).
-bool stays_back(const VariantItem& item, const Spans& spans) {
-    if (!item.stay_back) return false;
-    const std::int64_t last = spans.back()[1];
-    for (const auto& [a, f] : *item.vertical_clear)
-        if (a > last) return false;
-    const Region outer = region(*item.stay_back);
-    return std::all_of(spans.begin(), spans.end(),
-                       [&](const auto& s) { return region_within(outer, region(side_at(item, s[2]))); });
-}
-
 // The item's options, next one last (encounter_option pops from the back). H is the face's own side (the side within
 // its outward half-plane) and A the axis it faces along: only a move along A crosses the face.
-// - Go away (side faces): H's existing rows on every move where the face is at the player's height (both ends of each
-//   move); a move whose side the rows so far already prove needs none.
+// - Stay back (side faces): H's existing rows (both ends of each move) on every move of the hit's stretch and the
+//   switch window where the player can reach the face; a move whose side the rows so far already prove needs none. A
+//   move wholly above or below the face needs none either: going over or under is staying back. None when the player
+//   must be past the plane at the face's height on one of those moves (`past_at`, or H unreachable or not offered).
 // - Go past one corner at tick k: where tick k's A move starts, the player both in front of the face (H) and past one
-//   of its ends or in a gap (an edge side E). The two sides' bounds on that one position, nothing before or after.
-// - Over or under, per run of moves clear of the face: in front of it where the run's first A move starts.
+//   of its real ends or in a gap (an edge side E), overshooting allowed. The two sides' bounds on that one position,
+//   nothing before or after.
 // - A top or underside (no H): beside it, one option per side, at its first Y move that crosses it and that the
 //   envelope does not already settle.
-// Corners and over/under are climbed families on the item's switch window (prepare_encounter). A corner family is one
-// direction along the face and one opening in it (the nearest to the hit, the next, ...): at each tick it sits past
-// that opening at that tick's height, built where its own rows are reachable. It starts at the window's start, or,
-// when it has no corner there, at its first later one, climbing forward only. Over/under holds the in-front row from
-// the first tick after the hit where the hit part is below or above the player, climbing forward.
+// Corners are climbed families on the item's switch window (prepare_encounter). A corner family is one direction along
+// the face and one opening in it (the nearest to the hit, the next, ...): at each tick it sits past that opening at
+// that tick's height, built where its own rows are reachable. It starts at the window's start, or, when it has no
+// corner there, at its first later one, climbing forward only.
+// The path's kept corners (`turned`, with their rows in the program's kept rows, the solve's repair rows or the node's):
+// - A re-hit: the hit face is a kept corner's own face, hit before the edge the corner rounded by a move that reads
+//   the turned-onto side's axis after the corner's last row on it (the crossing slipped later). The one option holds
+//   that side on every state from that row to the one the hit's move reads; no stay back, no corners.
+// - A hit on a face a kept corner turned onto: every option also holds H from the state after that corner's last row
+//   on H up to its own first H row, where the face is at the player's height; no corner family goes back round that
+//   corner (an opening on the corner face's own side).
 // Order: each family's start first; then the existing priority (the hitting solve's squared violation of the rows),
 // fewer sides, a later corner.
 std::vector<EncounterOption> build_options(ConstraintVariants& owner, const VariantItem& item,
@@ -660,13 +825,16 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         EncounterOption option;
     };
     std::vector<Built> built;
+    const bool debug = static_cast<bool>(owner.inputs().debug);
+    Object debug_fields;  // the encounter debug event's build-specific fields
     auto add = [&](const std::vector<ConstraintRow>& rows, Spans spans, double cost, int sides, std::int64_t switch_at,
-                   const std::optional<WayPastFamily>& family = std::nullopt, bool start = true, bool forward = false) {
+                   const std::optional<WayPastFamily>& family = std::nullopt, bool start = true, bool forward = false,
+                   std::vector<ConstraintRow> hit_rows = {}) {
         std::vector<ConstraintRow> canonical = canonical_rows(rows);
         if (canonical.empty()) spans.clear();  // no rows, no passage
         std::string key = owner.effective_key(canonical);
         built.push_back({start, cost, sides, switch_at, std::move(key),
-                         {std::move(canonical), std::move(spans), family, switch_at / 3, forward}});
+                         {std::move(canonical), std::move(spans), family, switch_at / 3, forward, std::move(hit_rows)}});
         owner.metric("optionsBuilt");
     };
     auto proved = [&](const std::vector<ConstraintRow>& rows, std::size_t i) {
@@ -692,6 +860,9 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         }
         return canonical_rows(rows);
     };
+    const Face& hit_face = owner.geometry().face(face);
+    const std::optional<Rehit> rehit =
+        item.stay_back ? rehit_of(owner, hit_face, *item.hit_tick, *item.hit_position) : std::nullopt;
     if (!item.stay_back) {
         // A top or underside: beside it at the Y move that hit it (else the first one the envelope does not settle),
         // leaving by the walk-off's faces toward the landing ending the hit's jump; a face whose row is unreachable is
@@ -742,41 +913,89 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
                 if (open) break;
             }
         }
+    } else if (rehit) {
+        // A re-hit of a kept corner: its turned-onto side held on through the state the hit's move reads, the one
+        // option (no stay back, no corners). Its span is the item's side on that bound, over the moves along the face's
+        // axis whose starts read those states.
+        std::vector<ConstraintRow> rows;
+        for (std::int64_t s = rehit->held + 1; s <= rehit->reads; ++s)
+            rows.push_back(owner.face_row(rehit->bound, s, face));
+        const MovementPhase along = hit_face.axis == 0 ? MovementPhase::x : MovementPhase::z;
+        const std::vector<std::int64_t> lag = phase_states(0, along, rehit->bound.axis);
+        const std::int64_t offset = *std::min_element(lag.begin(), lag.end());
+        const std::int64_t p = hit_face.axis == 0 ? 1 : 2;
+        Spans spans;
+        for (std::size_t s = 0; s < item.sides->size(); ++s) {
+            const std::vector<SideBound>& bounds = side_at(item, static_cast<std::int64_t>(s)).bounds;
+            if (bounds.size() == 1 && bounds[0].axis == rehit->bound.axis &&
+                bounds[0].direction == rehit->bound.direction &&
+                std::fabs(bounds[0].plane - rehit->bound.plane) <= kEdgeTolerance)
+                spans = {{3 * (rehit->held + 1 - offset) + p, 3 * (rehit->reads - offset) + p, static_cast<std::int64_t>(s)}};
+        }
+        add(rows, spans, violation(owner, rows, envelopes), 1, std::numeric_limits<std::int64_t>::max());
+        if (debug)
+            debug_fields.emplace_back("rehit", object({{"onto", text(rehit->onto)}, {"held", integer_value(rehit->held)}}));
     } else {
         const Region half = region(*item.stay_back);
         const bool x_face = (*item.stay_back)[0] || (*item.stay_back)[2];
         const MovementPhase axis = x_face ? MovementPhase::x : MovementPhase::z;
-        const std::int64_t along = x_face ? 1 : 2;  // the face's axis as a phase index
+        // A hit on a face an earlier corner on the path turned onto: an option also holds this face's side from the
+        // state after that corner's last row on it up to the option's own first row on it (`own`, its rows on this
+        // face's side), where the face is at the player's height in the move along its axis.
+        const TurnedOnto onto = turned_onto(owner, hit_face);
+        const std::vector<Piece> pieces = pieces_of(hit_face);
+        auto extension = [&](const std::vector<ConstraintRow>& own) {
+            std::vector<ConstraintRow> out;
+            if (!onto.held || own.empty()) return out;
+            std::int64_t first = *own.front().t1;
+            for (const ConstraintRow& r : own) first = std::min(first, *r.t1);
+            for (std::int64_t s = *onto.held + 1; s < first; ++s) {
+                const SpaceBox& box = axis == MovementPhase::x ? envelopes.phases.at(s).x : envelopes.phases.at(s).z;
+                const auto [y_lo, y_hi] = range_of(box, ConstraintMode::y);
+                if (!active(hit_face, pieces, axis, y_lo, y_hi).empty())
+                    out.push_back(owner.face_row(own_bound(hit_face), s, face));
+            }
+            return out;
+        };
+        if (debug && onto.held)
+            debug_fields.emplace_back("turnedOnto", object({{"corner", text(onto.by)}, {"held", integer_value(*onto.held)}}));
         auto own = [&](const EncounterPhase& phase) -> std::optional<std::string> {
             for (const auto& [side, _] : phase.options.items)
                 if (region_within(half, region(side_at(item, std::stoll(side))))) return side;
             return std::nullopt;
         };
-        // Go away.
+        // Stay back.
         std::vector<ConstraintRow> rows;
         Spans spans;
         std::optional<std::pair<std::int64_t, std::string>> open;  // the current H span's first phase and side
         std::int64_t open_to = 0;
         double paid = 0.;
         bool reached_end = true;
+        const auto stopped = [&](std::int64_t at, const char* why) {  // where and why stay back was not built
+            reached_end = false;
+            if (debug)
+                debug_fields.emplace_back("stayBackStop",
+                                          object({{"phase", integer_value(at)}, {"reason", text(why)}}));
+        };
         auto spans_now = [&] {
             Spans out = spans;
             if (open) out.push_back({open->first, open_to, std::stoll(open->second)});
             return out;
         };
-        for (std::size_t i = 0; i < n; ++i) {
+        if (item.past_at) stopped(*item.past_at, "past");
+        for (std::size_t i = 0; i < n && reached_end; ++i) {
             owner.check();
-            if (phases[i].extra) continue;  // stay back holds the hit's stretch only
             const std::optional<std::string> h = own(phases[i]);
             bool h_phase = h && rows_entailed(envelopes, rows, *phases[i].options.find(*h));
             if (!h_phase && !proved(rows, i)) {
                 if (!h) {
-                    reached_end = false;
+                    stopped(phases[i].at, "no_own_side");
                     break;
                 }
+                // Each row bounds its own state (interaction_reachability): unreachable, the player must be past.
                 std::vector<ConstraintRow> with_h = joined(rows, *phases[i].options.find(*h));
                 if (!reachable(with_h)) {
-                    reached_end = false;
+                    stopped(phases[i].at, "past");
                     break;
                 }
                 rows = std::move(with_h);
@@ -795,31 +1014,43 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
                 open.reset();
             }
         }
-        if (reached_end) add(rows, spans_now(), paid, 1, std::numeric_limits<std::int64_t>::max());
+        if (reached_end) {
+            const std::vector<ConstraintRow> more = extension(rows);
+            if (!more.empty()) paid += violation(owner, more, envelopes);
+            add(joined(rows, more), spans_now(), paid, 1, std::numeric_limits<std::int64_t>::max());
+        }
         std::optional<std::int64_t> h_side;
         for (std::size_t s = 0; s < item.sides->size(); ++s)
             if (region_within(half, region(side_at(item, static_cast<std::int64_t>(s))))) h_side = static_cast<std::int64_t>(s);
-        const std::int64_t lo = (*item.window)[0], hi = (*item.window)[1], start = *item.start;
-        const std::int64_t hit = *item.hit_tick;
+        const std::int64_t start = *item.start;
         const bool forward = *item.forward;
-        // Go past one corner. Each candidate: a window tick's move along the face's axis and an opening of it on one
+        // Go past one corner. Each candidate: a corner move (prepare_encounter) and an opening of the face's cover on one
         // side of the hit along the face (a side touching the face's half-plane without lying in it).
         const std::size_t t0 = x_face ? 1 : 0;  // a region [x0, z0, x1, z1]'s bounds along the face
         const double u = (*item.hit_position)[x_face ? 2 : 0];
         struct Corner {
             std::int64_t direction, ordinal, at, side;
-            std::vector<ConstraintRow> rows;
+            std::vector<ConstraintRow> rows, hit_rows;  // its rows, and the hit face's alone
         };
         std::vector<Corner> corners;
         std::vector<Interaction> queries;
-        for (std::size_t i = 0; i < n && h_side; ++i) {
+        for (const EncounterPhase& move : *item.corner_moves) {
+            if (!h_side) break;
             owner.check();
-            const std::int64_t a = phases[i].at;
-            if (a % 3 != along || a / 3 < lo || a / 3 > hi) continue;
+            const std::int64_t a = move.at;
             std::vector<std::pair<double, std::int64_t>> openings[2];  // -/+ along the face: (distance from the hit, side)
-            for (const std::int64_t s : phases[i].sides) {
+            for (const std::int64_t s : move.sides) {
                 const Region r = region(side_at(item, s));
                 if (region_within(half, r) || !intersects(half, r)) continue;
+                // Not back round a corner that turned onto this face.
+                const auto back = [&](const SideBound& b) {
+                    return std::any_of(onto.back.begin(), onto.back.end(), [&](const SideBound& g) {
+                        return g.axis == b.axis && g.direction == b.direction &&
+                               std::fabs(g.plane - b.plane) <= kEdgeTolerance;
+                    });
+                };
+                const std::vector<SideBound>& bounds = side_at(item, s).bounds;
+                if (std::any_of(bounds.begin(), bounds.end(), back)) continue;
                 if (r[t0] >= u) openings[1].emplace_back(r[t0] - u, s);
                 else if (r[t0 + 2] <= u) openings[0].emplace_back(u - r[t0 + 2], s);
             }
@@ -827,23 +1058,32 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
                 std::stable_sort(openings[k].begin(), openings[k].end());
                 for (std::size_t o = 0; o < openings[k].size(); ++o) {
                     const std::int64_t s = openings[k][o].second;
-                    std::vector<ConstraintRow> corner = joined(corner_rows(*h_side, a / 3, axis), corner_rows(s, a / 3, axis));
+                    std::vector<ConstraintRow> hit_rows = corner_rows(*h_side, a / 3, axis);
+                    std::vector<ConstraintRow> corner =
+                        joined(joined(hit_rows, corner_rows(s, a / 3, axis)), extension(hit_rows));
                     queries.push_back({corner, {}, {}});
-                    corners.push_back({k ? 1 : -1, static_cast<std::int64_t>(o), a, s, std::move(corner)});
+                    corners.push_back({k ? 1 : -1, static_cast<std::int64_t>(o), a, s, std::move(corner), std::move(hit_rows)});
                 }
             }
         }
         const std::vector<ReachVerdict> checks =
             queries.empty() ? std::vector<ReachVerdict>{} : interaction_reachability_many(envelopes, queries);
         std::vector<std::pair<std::int64_t, std::int64_t>> families;  // (direction, ordinal), first seen
+        Array ruled_out;
         for (std::size_t c = 0; c < corners.size(); ++c) {
             if (checks[c].ruled_out) {
                 owner.metric("optionsRuledOut");
+                if (debug)
+                    ruled_out.push_back(object({{"tick", integer_value(corners[c].at / 3)},
+                                                {"direction", integer_value(corners[c].direction)},
+                                                {"ordinal", integer_value(corners[c].ordinal)},
+                                                {"rows", codec::encode(corners[c].rows)}}));
                 continue;
             }
             const std::pair<std::int64_t, std::int64_t> f{corners[c].direction, corners[c].ordinal};
             if (std::find(families.begin(), families.end(), f) == families.end()) families.push_back(f);
         }
+        if (debug) debug_fields.emplace_back("cornersRuledOut", array(std::move(ruled_out)));
         for (const auto& [direction, ordinal] : families) {
             std::vector<const Corner*> ticks;
             for (std::size_t c = 0; c < corners.size(); ++c)
@@ -859,40 +1099,43 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             for (const Corner* c : ticks) {
                 if (ahead && c->at < first->at) continue;
                 add(c->rows, {{c->at, c->at, *h_side}, {c->at, c->at, c->side}}, violation(owner, c->rows, envelopes),
-                    2, c->at, family, c == first, ahead);
-            }
-        }
-        // Over or under the hit part: the in-front row from the first tick after the hit (from the start, for a window
-        // after the landing) whose move along the face has the hit part below or above the player, on while it stays so.
-        if (item.hit_part && h_side) {
-            const HitPart& part = *item.hit_part;
-            std::int64_t kind = 0, first = 0;
-            for (std::int64_t k = std::max(lo, forward ? start : hit + 1); k <= hi; ++k) {
-                owner.check();
-                const PhaseBoxes& boxes = envelopes.phases.at(k);
-                const auto [y_lo, y_hi] = range_of(along == 1 ? boxes.x : boxes.z, ConstraintMode::y);
-                const std::int64_t now = (part.closed[1] ? y_lo > part.top : y_lo >= part.top)          ? 1
-                                         : (part.closed[0] ? y_hi < part.bottom : y_hi <= part.bottom) ? -1
-                                                                                                       : 0;
-                if (!kind) {
-                    if (!now) continue;
-                    kind = now;
-                    first = k;
-                } else if (now != kind) {
-                    break;
-                }
-                const std::int64_t a = 3 * k + along;
-                const std::vector<ConstraintRow> corner = corner_rows(*h_side, k, axis);
-                const WayPastFamily family{kind > 0 ? WayPastKind::over : WayPastKind::under,
-                                           side_at(item, *h_side).key, std::nullopt, std::nullopt};
-                add(corner, {{a, a, *h_side}, {a, a, kind > 0 ? part.over : part.under}},
-                    violation(owner, corner, envelopes), 1, a, family, k == first, true);
+                    2, c->at, family, c == first, ahead, c->hit_rows);
             }
         }
     }
     std::stable_sort(built.begin(), built.end(), [](const Built& a, const Built& b) {
         return std::tie(a.start, b.cost, b.sides, a.switch_at, b.key) < std::tie(b.start, a.cost, a.sides, b.switch_at, a.key);
     });
+    if (debug) {
+        Array options;  // in pop order: encounter_option takes the last first
+        for (auto b = built.rbegin(); b != built.rend(); ++b) {
+            const EncounterOption& o = b->option;
+            Object option{{"kind", text(o.family                ? std::string(codec::enum_name(o.family->kind))
+                                        : o.rows.empty()        ? "none"
+                                        : rehit                 ? "extend"
+                                        : item.stay_back        ? "stay_back"
+                                                                : "beside")},
+                          {"start", boolean(b->start)},
+                          {"cost", real(b->cost)},
+                          {"rows", codec::encode(o.rows)}};
+            if (o.family) {
+                option.emplace_back("tick", integer_value(o.switch_tick));
+                if (o.family->direction) option.emplace_back("direction", integer_value(*o.family->direction));
+                if (o.family->ordinal) option.emplace_back("ordinal", integer_value(*o.family->ordinal));
+            }
+            options.push_back(object(std::move(option)));
+        }
+        Object fields{{"faces", codec::encode(*item.faces)},
+                      {"hitTick", codec::encode(item.hit_tick)},
+                      {"hitPosition", codec::encode(item.hit_position)},
+                      {"stretch", array({codec::encode(item.begin), codec::encode(item.end)})},
+                      {"window", codec::encode(item.window)},
+                      {"start", codec::encode(item.start)},
+                      {"forward", codec::encode(item.forward)},
+                      {"options", array(std::move(options))}};
+        for (auto& f : debug_fields) fields.push_back(std::move(f));
+        owner.inputs().debug("encounter", std::move(fields));
+    }
     std::vector<EncounterOption> out;
     for (auto& b : built) out.push_back(std::move(b.option));
     return out;
@@ -907,6 +1150,11 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
     if (!cursor.pending) cursor.pending = build_options(owner, item, envelopes);
     if (!cursor.completed) cursor.completed.emplace();
     auto& state = owner.mutable_state();
+    const auto leaf = [&](const EncounterOption& o, const char* fate) {
+        if (!owner.inputs().debug) return;
+        Object fields{{"faces", codec::encode(*item.faces)}, {"rows", codec::encode(o.rows)}, {"fate", text(fate)}};
+        owner.inputs().debug("option", std::move(fields));
+    };
     while (!cursor.pending->empty()) {
         owner.check();
         const EncounterOption next = std::move(cursor.pending->back());
@@ -917,10 +1165,12 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
             owner.metric("duplicateOptions");
             state.dropped_options.push_back(
                 {*item.faces, {*item.begin, *item.end}, DropReason::duplicate, next.rows});
+            leaf(next, "duplicate");
             continue;
         }
         if (interaction_reachability(envelopes, {next.rows, {}, {}}).ruled_out) {
             owner.metric("optionsRuledOut");
+            leaf(next, "ruled_out");
             continue;
         }
         cursor.completed->push_back(key);
@@ -931,14 +1181,17 @@ std::optional<VariantOption> encounter_option(ConstraintVariants& owner, const V
             option.family = next.family;
             option.switches = std::vector<std::int64_t>{next.switch_tick};
             option.forward = next.forward;
+            option.hit_rows = next.hit_rows;
+            // A corner's spans: its face's own side, then the side it turns onto.
+            const std::array<std::int64_t, 3>& onto = next.spans.back();
+            option.turned = turned_face(owner.geometry().face(item.faces->at(0)), side_at(item, onto[2]),
+                                        *next.family->direction, onto[0], envelopes);
             owner.metric("waysPast");
-            option.half = Half::go_past;
         } else if (!next.spans.empty()) {
             option.passage = describe(item, next.spans);
-            const bool back = stays_back(item, next.spans);
-            owner.metric(back ? "stayBack" : "waysPast");
-            option.half = back ? Half::stay_back : Half::go_past;
+            owner.metric(item.stay_back ? "stayBack" : "waysPast");  // a top or underside's side is a way past
         }
+        leaf(next, "offered");
         return option;
     }
     return std::nullopt;

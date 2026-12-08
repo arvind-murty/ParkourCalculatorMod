@@ -74,7 +74,6 @@ struct Record {  // a frame's scored candidate (score, variant_record)
     std::optional<std::int64_t> refinement_session;
     std::optional<ExclusionProof> preparation_deferral, time_bound_exclusion, refinement_time_exclusion;
     std::optional<std::string> variant_of;
-    std::optional<std::int64_t> restored_fallbacks;
     std::optional<FrameEndCheck> frame_end;  // once it ran
 };
 
@@ -100,7 +99,6 @@ struct Frame {  // make_frame
     std::optional<std::int64_t> tick_peer_revision;
     std::optional<Recovery> recovery_failure;
     std::optional<bool> validated_finish;
-    std::optional<std::vector<std::string>> failed_candidates;
 };
 
 struct WindowCheckpoint {

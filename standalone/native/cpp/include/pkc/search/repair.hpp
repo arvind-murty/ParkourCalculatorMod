@@ -1,5 +1,5 @@
 // The contact-branch repair loop of one node solve: a depth-first tree over the faces its branches hit.
-// With its resume context, reserves and branch keys, the scene geometry check and the contact conflicts.
+// With its resume context and branch keys, the scene geometry check and the contact conflicts.
 #pragma once
 
 #include <array>
@@ -41,7 +41,6 @@ struct RepairRouteContext {
     std::vector<LadderEvent> ladder_events;
     std::optional<bool> shared_movement;
     std::optional<double> physics_threshold;
-    std::optional<std::array<double, 3>> guide_point;
 };
 
 struct RepairContextPolicy {
@@ -72,6 +71,11 @@ struct RepairOptions {
     bool rank_equal_cost = false, optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     bool oracle_rejection = false, climb_families = false;
+    // A clip the next movement repairs is accepted (deferred_clip): every solve but the route's final arrival.
+    bool defer_last_movement = false;
+    // The frame-end re-solve: the route is a chosen witness's branch, so the loop starts at it and the generator only
+    // builds its hit nodes, never the program's route variants the witness already chose among.
+    bool fixed_branch = false;
     std::optional<CollisionScene> geometry;
     std::shared_ptr<const SceneGeometry> faces;  // the scene's face table (geometry's solids, named)
     std::optional<RepairScope> repair_scope;
@@ -81,6 +85,7 @@ struct RepairOptions {
     std::function<FilterVerdict(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical)>
         candidate_filter;
     std::function<void(const std::shared_ptr<const RepairState>& state)> on_progress;  // may be empty
+    DebugSink debug;  // the solve, confirmation, climb, walk and decision debug events; empty emits none
     // Test seams: route_search replaces find_route (`confirmation` is true for the confirmation walk's call, whose
     // numerical solve is `confirm`) and vertical_check validate_vertical_schedule; empty runs the real ones.
     std::function<SolveResult(const Route& route, const SolveHooks& hooks, const RouteSearch& search,
@@ -90,8 +95,9 @@ struct RepairOptions {
 };
 
 // The contact-branch repair of a prepared route: each branch adds rows and is solved by find_route, its points
-// audited. `initial_variants` (may be null) is the caller's root generator; each hit point the loop expands runs a
-// child of it (or, without one, a generator rebuilt from the clipped plan).
+// audited. `initial_variants` is the caller's root generator; each hit point the loop expands runs a child of it, and
+// without one a hit ends its branch unrepaired. With `options.fixed_branch` the loop starts at the route itself and
+// never draws the generator's variants.
 SolveResult solve_contact_branches(const Route& route, const RouteProfile& profile,
                                    const std::vector<ContactCheck>& checks, const SolveHooks& hooks,
                                    const RepairOptions& options, ConstraintVariants* initial_variants);
@@ -105,17 +111,18 @@ struct HitPathEntry {
 bool operator==(const HitPathEntry& a, const HitPathEntry& b);
 
 // A generated branch's family meta: its variant's family, switch ticks, whether its climb steps forward only, its
-// decisions with their key, whether it is a reserve, the hit path of its repair node and the hit point it came from
-// (empty for the root generator).
+// decisions with their key, the hit path of its repair node and the hit point it came from (empty for the root
+// generator).
 struct BranchMeta {
     std::string family;
     std::vector<std::int64_t> switches;
     bool forward = false;
     std::vector<BranchChoice> branch_choices;
     std::string branch_key;
-    bool reserve = false;
     std::vector<HitPathEntry> path;
     std::string origin;
+    std::vector<TurnedSide> turned;  // the faces the path's corners turn onto
+    std::vector<std::vector<ConstraintRow>> hit_rows;  // per switch tick: a climbed way past's hit-face rows there
 };
 
 // A contact branch: the rows a solve adds to the route, with its queue score, the yaw it
@@ -158,12 +165,19 @@ AcceptedVariant accepted_variant_from_value(const Value& value);
 
 enum class MemberStatus { held, visited, settled };
 
+// A keep-outside row within this of binding is tight: a forward side's outcome, a climbed way past's hit-face row.
+inline constexpr double kSideSlack = 1e-3;
+
+// How far inside its bound `positions` (per state, [x, z]) keep a horizontal row; negative when they break it.
+double row_slack(const ConstraintRow& row, const std::vector<std::array<double, 2>>& positions);
+
 // One switch point of a family: its branches held until the climb reaches it, and its best rank once settled.
 struct RepairMember {
     std::vector<std::int64_t> switches;
     MemberStatus status = MemberStatus::held;
     std::optional<CandidateRank> rank;
     std::optional<double> objective;
+    std::vector<std::int64_t> slack;  // the switches (by index) whose hit-face rows its best solve left slack
     std::vector<RepairBranch> held;
     std::int64_t pending = 0;
     std::vector<std::string> keys;
@@ -195,14 +209,11 @@ struct HitPoint {
     std::optional<BranchMeta> meta;
     std::vector<Passage> selected;
     std::vector<double> warm_yaw;
+    // The hitting branch's solved horizontal positions: its repair node measures against them (VariantInputs::reference).
+    std::vector<std::array<double, 2>> positions;
     CandidateRank rank;
-    bool reserved = false;
-    std::optional<std::int64_t> serial;  // the order of its expansion; null while unexpanded (a reserve)
-    std::optional<Route> route;
-    std::optional<Plan> plan;
-    std::optional<VerticalCheck> vertical;
-    std::optional<Candidate> candidate;
-    std::optional<SceneCheck> collision;
+    std::optional<std::int64_t> serial;  // the order of its expansion; null while unexpanded
+    bool dropped = false;                // a decision point dropped it unexpanded
 };
 
 // A pruned hit: the same face, tick and cover rectangle again in one path, so the repair did not move it.
@@ -223,7 +234,8 @@ struct RepairNode {
 enum class BranchValidation { accepted, no_candidate, not_run, rejected };
 
 struct CompletedBranch {
-    std::string branch;
+    std::string branch;               // branch_key(rows)
+    std::vector<ConstraintRow> rows;  // the rows the branch adds, for reports (the key is only their digest)
     NumericalStatus status = NumericalStatus::unknown;
     // Its candidate's audit: no candidate, not run yet, accepted, or rejected (by the rejection's reason when there is
     // one).
@@ -236,7 +248,7 @@ struct CompletedBranch {
 // The repair loop's saved state: its queue, tree, logs and accepted results, which a later solve of the same context
 // resumes. `expansion_due`: a decision point would still expand a hit point.
 struct RepairState {
-    std::int64_t version = 4;
+    std::int64_t version = 8;
     std::optional<RepairContext> context;
     std::optional<RepairNode> node;
     std::vector<HitPoint> hit_points;
@@ -248,7 +260,6 @@ struct RepairState {
     std::optional<RepairBranch> incumbent;
     std::vector<AcceptedVariant> accepted_variants;
     OrderedMap<RepairFamily> families;
-    std::optional<std::vector<AcceptedVariant>> fallback_variants;  // with equal-cost ranking
     std::optional<SolveResult> accepted_result;
     std::optional<RepairBranch> in_flight;
     std::vector<CompletedBranch> completed;
@@ -258,20 +269,11 @@ struct RepairState {
     std::shared_ptr<const ConstraintVariants::State> constraint_generation;  // the root generator's saved state
     std::vector<RouteAttempt> attempt_log;
     std::vector<ContactAttempt> contact_log;
-    // A search record's solve whose reserves already came back as a record of their own (search/dfs_search).
-    std::optional<bool> reserves_released;
 };
 
 Value to_value(const RepairState& state);
 
-// Whether a finished repair state reserved hit points: branches that hit a face and were never expanded.
-bool holds_reserves(const RepairState& state);
-// The repair state with its reserves released, for a holder once everything they wait on died: its clean points
-// are cleared, so resuming it expands the best reserves.
-RepairState released_reserves(RepairState state);
-
-// A decision check's held alternatives, reserves last, best first.
-std::vector<AcceptedVariant> node_alternatives(const std::vector<AcceptedVariant>& accepted,
-                                               const std::optional<RepairBranch>& incumbent, ObjectiveSense sense);
+// A decision check's other clean points, best first, without the winner: the repair's top points, queued beside it.
+std::vector<AcceptedVariant> node_alternatives(const RepairState& repair, ObjectiveSense sense);
 
 }  // namespace pkc

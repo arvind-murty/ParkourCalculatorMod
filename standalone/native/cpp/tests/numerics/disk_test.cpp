@@ -305,6 +305,9 @@ TEST(IpoptOracleTests, MinimizedAndCustomYawObjectives) {
     compare(request(3, .2,
                     {{"objective", json(R"({"axis": "X", "sense": "MAX", "tick": 2, "customYaw": 30.0,
                                             "type": "MOTION"})")}}));
+    compare(request(3, .2,
+                    {{"objective", json(R"({"axis": "X", "sense": "MAX", "tick": 3, "customYaw": 30.0,
+                                            "type": "COAST", "coast": 4.5})")}}));
 }
 
 // ---- StartAndStatusTests

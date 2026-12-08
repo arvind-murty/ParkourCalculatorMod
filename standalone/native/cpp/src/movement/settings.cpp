@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "../schema.hpp"
+#include "pkc/program.hpp"
 
 namespace pkc {
 
@@ -28,7 +29,7 @@ MovementSettings movement_settings(const Scene& scene, const std::vector<Movemen
         if (*value) {
             const std::string name = key;
             const std::int64_t lower = name == "maxEntryInputs" ? 0 : 1;
-            const std::int64_t upper = name == "maxInputs" || name == "maxInteractions" ? 200 : 200000;
+            const std::int64_t upper = name == "maxInputs" ? kMaxInputs : name == "maxInteractions" ? 200 : 200000;
             if (**value < lower || **value > upper) fail(name + " is out of range");
             *out = **value;
         }

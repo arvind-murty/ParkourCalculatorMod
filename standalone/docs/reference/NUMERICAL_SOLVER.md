@@ -104,8 +104,12 @@ answer ends the search; later steps run only without one.
    the exact disk `|a| <= magnitude`. Setup solves follow the disk solve's limits
    (`decide`); a limit the deadline cut short is no verdict.
 2. Push: up to `PUSH_CAP` (10) solves of `w*cost - sum_t y_t.a_t` updated through
-   Clarabel's linear-cost update, from the central point (a child's warm prefix,
-   `warmYaw`, starts at full strength along the parent's facings). `w` starts at
+   Clarabel's linear-cost update, from the central point, except the ticks
+   `warmYaw` covers, which start at full strength along those facings. A repair
+   walk's confirmation passes its branch's own relaxed point's facings, every tick;
+   a frame-end re-solve passes its repair branch's seed (the repair incumbent's
+   facings once one is accepted, else the hit's; the fixed first branch the
+   witness route's `warmYaw`). `w` starts at
    0.3; after a full-strength step that follows another, `w` grows by 1.2 (to
    1e3) and `y` moves on with momentum 0.5; a short step after one halves `w` and
    returns `y` to the last full-strength point. A point is accepted only at full
@@ -200,7 +204,7 @@ For each axis, the model zeroes an incoming component only if its absolute value
 
 The `walls` field contains all scalar constraints. Modes `X`, `Z` and `F` evaluate a single state/input or combine `t1` and optional `t2` with `op: PLUS` or `MINUS`. Comparisons are `GE`, `LE` or `EQ`. Facing residuals wrap to (-180,180]. `DXZ` evaluates `abs(dx) - abs(dz)` and `DZX` reverses the axes, using the two referenced position states. Bounds/equality corridors from a TAS are compiled before export; a direct `EQ` row is checked as an equality at the solver tolerance.
 
-The objective selects X or Z with `MAX`/`MIN`. Optional `customYaw` projects onto `(-sin(yaw), cos(yaw))`. `type: MOTION` requires a custom yaw and a positive tick; it projects that tick's displacement instead of position. `smoothLambda` must be zero. Optional `maxIterations` defaults to 10000. Optional `fallbackYaw` contains `n` facings for an alternative automatic-inertia initialization. Like `yaw`, it is excluded from the physical problem hash. Explicit inertia patterns and threshold-zero requests retain their single-phase solve.
+The objective selects X or Z with `MAX`/`MIN`. Optional `customYaw` projects onto `(-sin(yaw), cos(yaw))`. `type: MOTION` requires a custom yaw and a positive tick; it projects that tick's displacement instead of position. `type: COAST` requires a custom yaw and a `coast` factor `A >= 0`; it projects the coast point `position + A * velocity` at the tick (the stored velocity, after friction), where the player would end up drifting with no input over ticks whose friction products sum to `A`; a route's guide objective asks for it with a `coast` factor beside its `customYaw` (`plan_problem`). Every objective is linear in the states, so the disk relaxation and every post-alarm step take it unchanged. `smoothLambda` must be zero. Optional `maxIterations` defaults to 10000. Optional `fallbackYaw` contains `n` facings for an alternative automatic-inertia initialization. Like `yaw`, it is excluded from the physical problem hash. Explicit inertia patterns and threshold-zero requests retain their single-phase solve.
 
 A contact is `{"state": 356, "axis": 0, "plane": 700.4250000119209, "direction": -1}`. Axes 0/1 mean X/Z; direction +1 approaches an upper plane, -1 a lower plane. The proposed move must reach the plane from the allowed side, after which normal position is anchored and stored normal velocity is zero. Tangential motion continues. The NLP requires the move to cross the plane by `SOLVER_MARGIN` (1e-4, `schema`), so rounding never leaves a planned contact short. Independent replay refuses to reset a component for any missed plane, including a shortfall below the positional tolerance. The optional exporter infers this schedule from recorded collisions and zero normal velocities, including history before the selected start. An unresolvable direction causes an export error.
 

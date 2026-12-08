@@ -37,8 +37,6 @@ struct LegArgs {
     std::string landing;
     SolvePolicy policy;
     std::optional<Objective> guide_objective;  // the stage's progress objective; absent in the final frame
-    // The frame's landing anchor guide point: decides stay back vs go past at each hit face; absent in the final frame.
-    std::optional<GuidePoint> guide_point;
     double seconds = 0;
     std::optional<double> candidate_seconds;
     bool progress = false, own_work = false;
@@ -113,6 +111,7 @@ struct DfsOptions {
     std::int64_t prior_calls = 0, initial_expanded = 0;
     std::int64_t comparison_policy = 0;  // the comparison policy version
     std::shared_ptr<SearchRecords> records;  // the run's search records; null writes none
+    bool debug = false;  // the records also get the node and leg solves' debug events
 };
 
 class DfsSearch {
@@ -140,6 +139,8 @@ private:
     void transition(SearchEventKind kind, const Frame& f, Transition event = {}, TransitionRecordExtras recorded = {});
     // A search-records fate event of `candidate` in `f` when records are on.
     void record(const Frame& f, const std::string& candidate, SearchEventKind fate, FateEvent event = {});
+    // The debug events' sink of `program`'s node (`node` set) or leg solve in `f`; empty unless records and debug are on.
+    DebugSink debug_sink(const Frame& f, const Program& program, const std::optional<std::string>& node) const;
     FramePtr frame(std::int64_t index, const std::vector<Program>& parents, const std::optional<FrameParent>& parent,
                    const std::optional<AnchorCursor>& cursor);
     FramePtr make_frame(std::int64_t index, const std::vector<Program>& parents,
@@ -166,6 +167,7 @@ private:
     std::optional<std::int64_t> best_arrival(const Frame& f) const;
     std::optional<ExclusionProof> reserve_slower(const SharedProgram& program, Frame& f);
     bool restore_first(Frame& f, const std::vector<std::size_t>& reserves, const std::optional<Recovery>& recovery);
+    void retire_reserve(Frame& f, MinimumRunExclusion& reserve);
     // The program filter's proof, else none.
     std::optional<ExclusionProof> ineligibility(const SharedProgram& program, Frame& f);
     std::optional<ExclusionProof> reject_time(const Program& program, Frame& f);
@@ -177,9 +179,6 @@ private:
     RecordPtr score(Frame& f, const SharedProgram& program, const RecordPtr& old);
     void refine(Frame& f, const RecordPtr& pending);
     RecordPtr variant_record(Frame& f, const Record& record, const AcceptedVariant& variant);
-    std::vector<RecordPtr> fallback_sources(Frame& f);
-    bool restore_fallback(Frame& f, const Recovery& recovery);
-    void mark_failed(Frame& f, const std::string& candidate);
     void close_frame(const FramePtr& f);
     bool frame_end(Frame& f, Record& chosen);
     CandidateRank witness_rank(const Record& record) const;

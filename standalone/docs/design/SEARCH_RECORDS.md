@@ -11,6 +11,8 @@
 - Only some fates are physics verdicts; the rest are the search's pruning ([physics and policy
   fates](#physics-and-policy-fates)).
 - `tools.profiling.records` checks a run's records against its report ([checker](#checker)).
+- `--debug` (with `--records`) adds [debug events](#debug-events) between them; the other records stay byte-identical
+  and the report unchanged.
 
 ## Overview
 
@@ -46,6 +48,7 @@ final fate is its last event.
 | `source`, `rule` | `expansion` with `{type, ordinal}`, or `minimum_runs` with `{role, level[, entry]}`: `role` `base` (a run-tick base), `move` (an entry's move, `entry` its key) or `scan` (a scanned landing); `level` counts the run-tick bases below it. |
 | `movement` | `{type, cases, ticks, runTicks, jump, support, target, side}` of the appended choice. |
 | `moveKey` | `move_key(parent, program)` (`program.hpp`): the text the learned search's dataset matches moves by. `fullMoveKey` is the whole choice's key when the checked program is its projection onto a goal landing. |
+| `label` | The checked program's queue-priority counts (`comparison_label` from the frame's span start, as `DfsSearch::priority`): `{T, start, J, R, A, tickCost, mode}`, `T` the program's ticks and `J`/`R`/`A` its jump, run and air ticks from `start`. Absent without a program. |
 | `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved (the projected arrival may differ from the candidate), `unusedExtensionProof` the full choice's screen proof when only its projection passed, `fit` a held same-face hop's fit. |
 
 Fates at generation: `invalid` (`proof.reason` `no_program` or `entry_impossible`), `duplicate` (already queued),
@@ -61,21 +64,35 @@ The frontier's events carry the program's `node`:
 | `emitted` | A complete program leaves the frontier for scoring. |
 | `policy_rejected_at_take` | The program filter refused it when taken from the queue (`proof`). |
 | `limit_drop` | Taken at the input or interaction limit (`limit`). |
-| `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` the held branch programs `{candidate, node}`. |
+| `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` the siblings queued at once `{candidate, node}`; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
 | `expanded` | Its children are being generated. |
 | `released` | A held alternative went back into the queue. |
 | `side_settled` | A held side variant was queued or held behind slack forwards (`outcome`). |
 | `runs_reserved` | A minimum-run reserve of `decision` was held (a copy of the solved decision, so a new id). |
 
-The node-solve and expansion events use the id the program had when taken, before the node solve added
-`settledThrough`. The DFS mirrors every transition that names a candidate (`dispatch`, `scored`,
-`candidate_exclusion`, `restore_run`, `restore_alternative`, `frame_end_rejected`, `frame_end_confirmed`, `choose`,
+The node-solve and expansion events use the id the program had when taken, before the node solve kept
+its repair's rows. The DFS mirrors every transition that names a candidate (`dispatch`, `scored`,
+`candidate_exclusion`, `restore_run`, `queued_alternative` (a leg's alternative queued beside it, `source` the leg), `frame_end_rejected`, `frame_end_confirmed`, `choose`,
 `incumbent`) with the transition's fields, plus `frame_root` for each frame's initial programs, `arrival_seen` for an
-emitted duplicate, `preparation_deferral` at refinement, `reserve_retired` and `descendant_failed`. A scored arrival's
+emitted duplicate, `preparation_deferral` at refinement, `reserve_retired` (with the bound's proof at a restore, without one
+when a validated finish retires it) and `descendant_failed`. A scored arrival's
 DFS record id is a score key: those events name the program's candidate id and keep the record id as `record`.
 Filter refusals carry the filter's actual proof (time bound, `global_single_jump_latch`, `frame_best_reached`,
 `higher_ticks_without_structural_advantage`, `accepted_program`, `initial_jump_inputs`, `stage_policy`), where the
 saved exclusion only says `search_policy`.
+
+## Quantities for research
+
+What the search already keeps in the report is not repeated in the records; join on the ids:
+
+| Quantity | Where |
+| --- | --- |
+| A solved node's decision point, velocity, point tick and source (the kept witness's last tick) | report `result.searchState.dfs.frames[]` by `id` (`frame`), then `generation.continuation.nodes[node].program`: `decisionPoint`, `decisionVelocity`, `decisionPointTick`, `decisionPointSource`; `node` from `node_solved` |
+| A node solve's objective and kept value | `node_solved` `solvedObjective` and `objective` |
+| A candidate's comparison counts | `candidate` `label` |
+| A frame's anchor span | report `result.searchState.dfs.frames[]` by `id` (`frame`): `semanticCursor` `{anchorIndex, groupEnd, spanStart}` |
+| The guide plan | report `result.anchorSearch.guidePlan` (one per solve; its `id` is the plan's digest) |
+| A scored arrival's objective value | report frame `records[]` by `id` (the event's `record`, else `candidate`): `witness.candidate.objective` |
 
 ## Physics and policy fates
 
@@ -101,9 +118,37 @@ Per frame, against the saved generation continuation:
 `generated` does not count minimum-run candidates, while the accepted (`seen`) and excluded programs include them, so
 accepted plus excluded can exceed `generated`; run-tick bases enter neither.
 
+## Debug events
+
+`pkc_solve --records PATH --debug` (or `tools.profiling.run --debug`) also writes what each repair saw and decided,
+for investigations: the saved state keeps a repair only for feasible nodes and keeps no rejected confirmation, so
+these are otherwise lost. They change nothing: with and without them the report and the other records are identical
+(`SolveToolTests.DebugEventsOnlyAddRecords`). Diagnostics an investigation needs go here, not into temporary prints.
+
+Each is `{"event": "debug", "kind": K, "frame": F, "node": <decision node id, null for a leg solve>, "candidate":
+<the program's candidate id>, "solve": "node" | "leg", ...}`. The search sets the sink (`DebugSink`,
+`pkc/debug.hpp`) on a node or leg solve's `EvaluateHooks`; the repair loop (`search/repair`) and its constraint
+generators (`constraints/encounters`) emit, building fields only when it is set. Rows use the row encoding (`mode`,
+`cmp`, `rhs`, `t1`, `name`); a trajectory is `ticks`, `jumps` and `grounded` (tick lists), `contacts` ([state, face,
+axis, direction]), `objective`, `positions` ([x, z] per state) and `y` (the vertical schedule's, per state).
+
+| Kind | Where | Fields |
+|---|---|---|
+| `solve` | each repair branch's relaxed solve | `branch`, `rows` (the branch's), `inherited` (the route's `avoidance:` rows), `family`/`switches`/`origin` for a generated branch; `status`, `termination`, `outcome`: `accepted`, `hit` (`hit`: the stretch's begin, face, tick and position; `repeat` when the path already had it), `rejected` (`reason`, `conflicts`), `conflict` or `none` (`proven`, `oracleRejected`); `sceneCheck`; the trajectory, `slack` (the switches whose hit-face rows it left slack) and `alarmTicks` |
+| `confirmation` | each post-alarm confirmation of the walk | the branch fields, `relaxedObjective`, `alarmTicks`, `status`, `termination`, `outcome`: `confirmed`, `hit`, `rejected` or `no_point`; the audit's fields and the confirmed solve's trajectory |
+| `climb` | each step of a family's switch climb that visits timings, and when it becomes done | `family`, `source` (hit point), `forward`, `members` (`switches`, `status`, `objective`, `slack`), `best`, `visit`, `skipped` back steps (`switch`, `reason`: `forward` or `slack`), `done` |
+| `walk` | each confirmation walk | `order` (the branch fields, `objective`, `alarmed`, `confirmed`: objective, null for no point, absent while unconfirmed), `examined`, `stop` (`limit`, `not_competitive`, `no_budget`, `end`), `incumbent` |
+| `decision` | each decision point with a hit point to expand or drop | `top` (the top clean points' `rank`), `candidates` and `dropped` (`hitPoint`, `origin`, `hit`, `rank`), `next` |
+| `encounter` | each encounter's options, when built | `faces`, `hitTick`, `hitPosition`, `stretch`, `window`, `start`, `forward`, `stayBackStop` (`phase`, `reason`: `past` or `no_own_side`), a re-hit's `rehit` (`onto`: the kept corner's turned-onto face, `held`: its last state on that side), a turned-onto face's `turnedOnto` (`corner`: the kept corner's face, `held`: its last state on this face's side), `options` in pop order (`kind`: `stay_back`, `corner`, `beside`, `extend` (a re-hit's one option), `none`; `direction`, `ordinal`, `tick`, `start`, `cost`, `rows`), `cornersRuledOut` by reachability (`tick`, `direction`, `ordinal`, `rows`) |
+| `option` | each encounter option popped | `faces`, `rows`, `fate` (`offered`, `duplicate`, `ruled_out`) |
+
+`python -B -m tools.profiling.debug RECORDS.jsonl [--frame N] [--node PREFIX] [--candidate PREFIX] [--kind K ...]
+[--face NAME] [--tick N] [--states LO:HI]` prints them for reading: the program as runs and jumps, rows to 4
+decimals with each row's slack, clips by face, tick and phase, and x, z, y per state around a hit.
+
 ## Checker
 
 `python -B -m tools.profiling.records RECORDS.jsonl REPORT.json.gz` checks every frame of a run: the counter map, that
 every fate event's candidate was introduced by an event (a checked candidate, a reserve, a frame root, a node solve's
-alternative, a held minimum-run search or a restored fallback), and that each frame on the best route chose an
+alternative, a held minimum-run search or a leg's queued alternative), and that each frame on the best route chose an
 emitted arrival whose decision nodes were all queued, every node above it expanded, from an expanded frame root.

@@ -137,6 +137,7 @@ void describe(R& o, V& v, Objective*) {
     v.req("axis", o.axis);
     v.req("sense", o.sense);
     v.opt("customYaw", o.custom_yaw);
+    v.opt("coast", o.coast);
 }
 
 template <class R, class V>
@@ -232,6 +233,7 @@ void describe(R& c, V& v, SceneCheck*) {
     v.opt("axis", c.axis);
     v.opt("direction", c.direction);
     v.opt("position", c.position);
+    v.opt("deferred", c.deferred);
 }
 
 template <class R, class V>
@@ -332,7 +334,6 @@ void describe(R& r, V& v, Route*) {
     v.opt("physicsThreshold", r.physics_threshold);
     v.opt("warmYaw", r.warm_yaw);
     v.opt("guideObjective", r.guide_objective);
-    v.opt("guidePoint", r.guide_point);
 }
 
 }  // namespace pkc::codec

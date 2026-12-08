@@ -22,14 +22,21 @@ namespace pkc {
 
 enum class SideOutcome { failed, slack, tight };
 
-// A decision check's outcome (search/dfs.hpp): the program the search continues from and the branch choices that wait
-// behind it.
+// A decision check's outcome (search/dfs.hpp): the program the search continues from, the other top points queued
+// beside it (`siblings`) and the programs held until those branches died (`alternatives`).
+// For the search records: what a node solve optimized, and the kept witness's value when it found one.
+struct NodeSolveObjective {
+    Objective objective;
+    std::optional<double> value;
+};
+
 struct NodeEvaluation {
     NodeStatus status = NodeStatus::untested;
     Program program;
-    std::vector<Program> alternatives;
     std::optional<SideOutcome> side_outcome;  // a forward side variant's: tight or slack
     bool input_program = true;                // `program` is the checked program, with every assign applied
+    std::optional<NodeSolveObjective> solved;  // absent when this call solved nothing (a saved node)
+    std::vector<Program> siblings;
 };
 
 using SideForward = std::tuple<std::optional<std::string>, AxisSide>;  // [decision node, side]
@@ -58,7 +65,9 @@ struct ExpansionState {  // one decision's expansion, a movement type at a time
     std::optional<std::vector<SideMove>> sides;  // hold_sides reserves them at the expansion's end
 };
 
-struct HeldAlternative {  // a node's held alternative
+// Programs held until other branches die: a node's siblings (restored when it was solved), held sides, a held same-face
+// hop.
+struct HeldAlternative {
     std::vector<Program> programs;
     std::vector<std::string> restored;  // decision nodes of the programs restored so far
     std::int64_t next = 0;
@@ -86,7 +95,7 @@ struct SideVariantRecord {
 };
 
 // A decision node's entry in the node table: a running check's state (its program's repair state, null before one is
-// saved), replaced by the check's record (its verdict, program and held alternatives) once it decides.
+// saved), replaced by the check's record (its verdict, program and queued siblings) once it decides.
 struct NodeEntry {
     NodeStatus status = NodeStatus::suspended;
     std::optional<std::string> parent;
@@ -94,8 +103,8 @@ struct NodeEntry {
     std::optional<NodeFeasibility> query;
     std::optional<std::int64_t> depth, last_solved_depth;
     std::optional<Program> program;
-    std::optional<std::vector<Program>> alternatives;
     std::optional<SideOutcome> side_outcome;
+    std::optional<std::vector<Program>> siblings;
 };
 
 struct Continuation {  // persistent_programs' state
@@ -147,7 +156,7 @@ inline constexpr const char* kFrameStart = "frameStart";
 using PriorityHook = std::function<PriorityKey(const Program& program, const std::string& identity)>;
 
 // Queues each held decision-node alternative whose branch died;
-// whether anything was queued. `extra_live` adds the search's own pending work, its unreleased reserves and fallbacks
+// whether anything was queued. `extra_live` adds the search's own pending work, its unreleased reserves
 // included; every live program also keeps kFrameStart alive. Entries are released in the queue's priority order.
 bool restore_alternatives(Continuation& state, const std::vector<Program>& extra_live,
                           const PriorityHook& priority);

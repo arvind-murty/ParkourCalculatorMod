@@ -24,7 +24,8 @@ add_library(pkc_core STATIC src/canonical.cpp src/coefficients.cpp src/envelopes
             src/numerics/builders.cpp src/numerics/constraints.cpp src/numerics/disk.cpp src/numerics/post_alarm.cpp src/numerics/result.cpp src/numerics/continuation.cpp src/numerics/model.cpp src/numerics/solver.cpp
             src/scene/geometry.cpp src/scene/ladders.cpp src/scene/normalize.cpp src/scene/objectives.cpp src/scene/route.cpp src/scene/scene.cpp src/scene/static_collision.cpp
             src/spatial/cells.cpp src/spatial/reach.cpp src/spatial/regions.cpp src/spatial/surfaces.cpp
-            src/validation/numerical.cpp src/validation/vertical.cpp)
+            src/validation/numerical.cpp src/validation/vertical.cpp
+            src/frame/guide_points.cpp src/frame/moves.cpp src/frame/natural_jump.cpp src/frame/sweep.cpp)
 target_include_directories(pkc_core PUBLIC include)
 
 # Clarabel.cpp's C API over the Rust solver, at 0.11.1. Only its Rust wrapper is built (its C++ API needs Eigen);

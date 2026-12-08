@@ -116,7 +116,7 @@ Problem prepare_problem(const Value& request) {
         numbers(get(problem, key), key, length, std::string(key) + " has the wrong length");
     if (const Value* fallback = get(problem, "fallbackYaw"))
         numbers(fallback, "fallbackYaw", ticks, "fallbackYaw has the wrong length");
-    // Post-alarm hint (numerics/post_alarm.hpp), not physical: the parent answer's facings on the shared prefix.
+    // Post-alarm hint (numerics/post_alarm.hpp), not physical: facings the push starts its first ticks along.
     if (const Value* warm = get(problem, "warmYaw")) {
         if (!is_list(*warm) || items(*warm).empty() || items(*warm).size() > ticks) fail("warmYaw has the wrong length");
         for (const auto& value : items(*warm)) number(value, "warmYaw");
@@ -193,14 +193,17 @@ Problem prepare_problem(const Value& request) {
     // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
     get_or_insert(objective, "type", text("POSITION"));
     get_or_insert(objective, "smoothLambda", real(0.0));
-    if (!is_one_of(at(objective, "type"), {"POSITION", "MOTION"}) ||
+    if (!is_one_of(at(objective, "type"), {"POSITION", "MOTION", "COAST"}) ||
         !json_equal(at(objective, "smoothLambda"), integer_value(0)))
-        fail("Only position/motion objectives with zero smooth lambda are supported");
+        fail("Only position, motion and coast objectives with zero smooth lambda are supported");
     const Value& custom = get_or_null(objective, "customYaw");
     if (!is_null(custom)) number(custom, "customYaw");
     if (is_text(at(objective, "type"), "MOTION") &&
         (is_null(get_or_null(objective, "customYaw")) || as_int(at(objective, "tick")) == 0))
         fail("A motion objective needs customYaw and a tick greater than zero");
+    if (is_text(at(objective, "type"), "COAST") &&
+        (is_null(custom) || number(get_or_null(objective, "coast"), "coast factor") < 0))
+        fail("A coast objective needs customYaw and a coast factor of at least zero");
     put(problem, "objective", object(std::move(objective)));
 
     if (const Value* pattern = get(problem, "inertiaPattern")) {

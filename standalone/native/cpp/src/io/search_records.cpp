@@ -64,6 +64,17 @@ void SearchRecords::write(const SearchEvent& event) {
             v.opt("unusedExtensionProof", e.unused_extension_proof);
             v.opt("fullMoveKey", e.full_move_key);
             v.opt("fit", e.fit);
+            if (e.label) {
+                codec::Writer label(7);
+                label.req("T", e.label->T);
+                label.req("start", e.label->start);
+                label.req("J", e.label->J);
+                label.req("R", e.label->R);
+                label.req("A", e.label->A);
+                label.req("tickCost", e.label->tick_cost);
+                label.req("mode", e.label->mode);
+                v.req("label", label.done());
+            }
         } else {
             v.req("event", std::string("fate"));
             v.req("candidate", e.candidate);
@@ -93,6 +104,7 @@ void SearchRecords::write(const SearchEvent& event) {
                     alternatives.push_back(object({{"candidate", text(a.candidate)}, {"node", codec::encode(a.node)}}));
                 v.req("alternatives", array(std::move(alternatives)));
             }
+            v.opt("solvedObjective", e.solved_objective);
         }
         write(v.done());
     }, event);

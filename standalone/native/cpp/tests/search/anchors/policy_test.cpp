@@ -464,8 +464,6 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
     EXPECT_EQ(std::optional<GuidePoint>(GuidePoint{10., 0., 0.}), decision_target(g, 1, GuidePoint{3., 5., -1.}));
     EXPECT_EQ(std::optional<GuidePoint>(GuidePoint{0., 0., 10.}), decision_target(g, 1, GuidePoint{3., -5., 1.}));
     EXPECT_FALSE(decision_target(g, 3, GuidePoint{3., 5., -1.}).has_value());
-    EXPECT_EQ(std::optional<GuidePoint>(adapter.guide_plan.points.at(1)),
-              adapter.scene->program_target(history(s, {"start", "mid"}), adapter.guide_plan, adapter.anchors));
 }
 
 TEST(AnchorPolicyTests, NearestPreservesDisconnectedCoverAndStableTies) {

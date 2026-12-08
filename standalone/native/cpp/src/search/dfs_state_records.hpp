@@ -147,8 +147,8 @@ void describe(R& e, V& v, NodeEntry*) {
     v.opt("depth", e.depth);
     v.opt("lastSolvedDepth", e.last_solved_depth);
     v.opt("program", e.program);
-    v.opt("alternatives", e.alternatives);
     v.opt("sideOutcome", e.side_outcome);
+    v.opt("siblings", e.siblings);
 }
 
 template <class R, class V>
@@ -253,7 +253,6 @@ void describe(R& r, V& v, Record*) {
     v.opt("timeBoundExclusion", r.time_bound_exclusion);
     v.opt("refinementTimeExclusion", r.refinement_time_exclusion);
     v.opt("variantOf", r.variant_of);
-    v.opt("restoredFallbacks", r.restored_fallbacks);
     v.opt("frameEnd", r.frame_end);
 }
 
@@ -281,7 +280,6 @@ void describe(R& f, V& v, Frame*) {
     v.opt("tickPeerRevision", f.tick_peer_revision);
     v.opt("recoveryFailure", f.recovery_failure);
     v.opt("validatedFinish", f.validated_finish);
-    v.opt("failedCandidates", f.failed_candidates);
 }
 
 template <class R, class V>

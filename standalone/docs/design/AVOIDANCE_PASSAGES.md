@@ -17,15 +17,15 @@ See [measurements and validation](../../research/geometry-passages/README.md) an
 - A face gets passages only once a solve hits it (a hit is keyed `[stretch, face]`); faces no solve touches are
   ignored. The hit makes the branch a hit point, which the solve may expand into a repair node avoiding that face
   on top of the branch's rows.
-- Each encounter's options are staying back (the face's own side on every move where the face is at the player's
-  height) or going past it at one corner (one position in front of the face and past one of its ends; nothing before
-  or after) or over or under it; the anchor guide point decides which half is favoured, and the other half's points
-  are reserved.
+- Each encounter's options are staying back (the face's own side on every move of the hit's jump and the switch
+  window where the player can reach the face; going over or under it is staying back) or going past it at one corner
+  (one position in front of the face and past one of its ends; nothing before or after). Every option competes on
+  the same terms.
 - One builder serves every solve; later domains are conditioned on actual earlier rows.
-- No local avoidance, repair, switch-count or retention caps; global budgets keep unfinished work lazy.
-- Each side family's switch timings are climbed on optimized solves; the best point is kept with up to 2 close
-  fallbacks (same ticks, objective within 0.3 blocks). A decision check keeps the best point for the stretches it
-  settled and holds the other choices until the branch below dies; reserves come back only after them.
+- No local avoidance, repair or switch-count caps; global budgets keep unfinished work lazy.
+- Each side family's switch timings are climbed on optimized solves and a family keeps its 3 best; the repair keeps
+  its top 3 points (same ticks, objective within 0.3 blocks of the best) and drops what cannot join them. A decision
+  check keeps the best point's rows and queues the other top points beside it.
 
 ## Movement, geometry and the passage domain
 
@@ -61,13 +61,23 @@ its blocks. All requirements share the original motion model.
 A face can only be crossed by a move along its own axis A (X for an X face, Z for a
 Z face, Y for a top or underside). The options (`build_options`):
 
-- **Stay back** (side faces): H's rows on every move where the face is at the
-  player's height (both ends of each move, `phase_states`); a move whose side the
-  rows so far already prove needs none. A move where H is not offered and nothing is
-  proved, or where H's rows are ruled out, leaves no stay back.
+- **Stay back** (side faces): one option, H's rows (both ends of each move,
+  `phase_states`) on every move of the hit's stretch and the switch window where the
+  player can reach the face; a move whose side the rows so far already prove needs
+  none. A move wholly above or below the face, or one that cannot reach it, needs none
+  either: going over or under the face is staying back, and the solver picks when.
+  A move at the face's height wholly past its plane (`pastAt`), or one where H's row
+  is ruled out (each row bounds its own state, so the player must be past) or H is
+  not offered while nothing is proved, leaves no stay back. A move with a stepping case
+  gets no row (an uncertain interaction).
 - **Go past one corner** at tick k: where tick k's A move starts, the player is both
   in front of the face (H) and past one of its ends or in a gap (an edge side E: a
-  side touching H's half-plane without lying inside it). H's and E's bounds hold on
+  side touching H's half-plane without lying inside it). The ends are the face's real
+  ends at that height (the sides of its whole cover there, not of the part the move can
+  reach), and overshooting them is fine. The corner moves (`prepare_encounter`) are the
+  window's A moves that can cross the face's plane while the face is at the player's
+  height; an end is not offered on a move whose previous A move is already wholly past
+  it (a corner there is staying back). H's and E's bounds hold on
   that one position only (a bound on coordinate c holds at the smallest state of
   `phase_states(k, A, c)`); nothing before or after it is constrained. For an X face
   both are at state k; for a Z face H's z is at k and E's x at k+1, since x moves
@@ -76,48 +86,79 @@ Z face, Y for a top or underside). The options (`build_options`):
   nearest to u_h, the next, and so on. At each tick it sits past that opening at the
   height of that tick's A move, so an end that moves as the player rises over one of
   a merged face's blocks stays one family. An opening containing u_h belongs to no
-  direction (over or under covers it). A corner is built where its own rows are
-  reachable (`interaction_reachability`), whether or not H's rows hold for the whole
-  move.
-- **Go over or under** the hit part (the face's cover at u_h, the vertical run holding
-  the hit height): H's bound where the A move starts, from the first tick after the
-  hit whose A move has the hit part below or above the player (by its closed or open
-  height edges), on while it stays so. A family climbed forward only.
+  direction (staying back covers going over or under it). A corner is built where its
+  own rows are reachable (`interaction_reachability`), whether or not H's rows hold for
+  the whole move. A corner past one part's end while under or over another part is
+  built without checking that part: a hit on it is repaired like any hit.
 - **A top or underside** (no H): beside it at the Y move that hit it (else the first
   Y move crossing it that the envelope does not settle), leaving by the walk-off's
   faces of its cover's bounding box toward the landing ending the hit's jump
   (`leave_sets`, shared with the walk-off): one row past an edge per option. A face
   whose row is ruled out is blocked, and the next set is tried.
 
-**The switch window** decides where corners and over/under sit, from the landing ending
-the hit's stretch (`landing_side`): all of its regions behind the face's plane
-(beyond), the hit's stretch, corners starting at the hit tick and climbing both ways;
-all in front of it (before), the next stretch, starting at the landing tick (z-facing)
-or the one after it (x-facing) and climbing forward only; otherwise (straddling, or no
-landing ends the stretch) the generator's whole horizon from the hit tick, both ways.
-A family with no corner at its start starts at its first later corner and climbs
-forward only. Window moves outside the stretch are prepared for corners only.
+**Kept corners.** A corner on face G that the path keeps rounds one edge of G, where face
+F turns off it (`TurnedSide{G, F}`, below): the opening's bound in the corner's direction
+along G, past an end or into a gap past its near wall, so F always faces that direction.
+The path's rows are the program's
+kept rows (`VariantProfile::position_constraints`, earlier frames' repairs), the solve's
+repair rows (`VariantInputs::route`) and the node's (`fixed`); a row holds a side's bound
+when its axis and comparison match and its rhs is within `kEdgeTolerance` of the plane.
+- **A re-hit**: G hit again before that edge (the hit not past F's plane) by a move that
+  reads F's axis at a state N after the last row of G's corner on F's side (s_E < N: the
+  crossing slipped later); a hit beyond it, on G's part past a gap, is a fresh hit. The one option holds
+  F's side on every state s_E+1..N; no stay back, no corners. With several such corners,
+  the latest s_E.
+- **A hit on F**: every option (each corner member and stay back) also holds F's own side
+  H from s_E+1 up to its own first H row, on each state whose tick's A move has F at the
+  player's height (s_E: the last row of G's corner on H, the latest over such corners).
+  No corner family goes back round G (an opening on G's own side). A corner member's
+  extra rows count toward its reachability and cost, not its hit rows.
+
+**Landing blocks.** The program stands on a face at each landing or step contact (the
+state after its input, on the contact's regions) and at each stepping case that ends
+on a face (normal step, blip and blip-up on the higher top at the hit, slab boost at
+the jump, corner blip and corner blip-up on the lower landing; a corner jump cancel or
+grind stands on no face of its own) (`standings`). A standing's rectangle is the region
+holding the reference path's position there, else the nearest (`targeted`). The reference
+path (`VariantInputs::reference`) is, at a solve's root, the program run at its seed facings
+(the parent's solved facings on its committed ticks, then a straight heading), and in a
+repair node the solved path of the branch whose hit it repairs. It lies
+beyond a side face when wholly behind its plane, an edge on the plane included.
+
+**The switch window** decides where corners sit, from the landing ending the hit's
+stretch (`landing_side`, the standing at the stretch's end): its rectangle beyond the
+face, the hit's stretch, corners starting at the hit tick and climbing both ways; in
+front of it (before), the next stretch, starting at the landing tick (z-facing) or the
+one after it (x-facing) and climbing forward only; straddling the plane, the hit's
+stretch and the next one, from the hit tick both ways. With no landing ending the
+stretch, or the next stretch past the horizon, it is the hit's stretch alone. A family
+with no corner at its start starts at its first later corner and climbs forward only.
+Window moves outside the stretch are prepared along the face's axis only; stay back
+holds them as well as the hit's stretch.
 
 A second corner (going on round the block) is never part of an option: a solve that
 then runs into another face of the block hits that face, which gets its own repair
 node. Options are built once per encounter. Each family's start comes first, then the
 existing priority (the hitting solve's squared violation of the rows), fewer sides, a
 later corner; one with the same effective rows as an earlier one is dropped
-(`duplicateOptions`). A corner or over/under option carries its family key, switch
-tick and climb mode (`EncounterOption`), which the variant's `family`, `switches` and
-`forward` carry to the repair's climb.
+(`duplicateOptions`). A corner option carries its family key, switch
+tick, climb mode and the hit face's rows at its switch tick (`EncounterOption`), which
+the variant's `family`, `switches`, `forward` and `hitRows` carry to the repair's climb.
 
-Stay back is the stay-back half unless a clear move follows its last row (the face
-is gone past over or under it); every other option goes past. A face across Y (a top
-or underside) has no stay back. Each returned option is tagged with its half
-(`stayBack` and `waysPast` metrics). The favoured half is
-the one toward the anchor guide point (decision checks: `decision_target`; anchor
-legs: the frame's landing; else the objective's direction): stay back when that
-point lies on the face's outward side, else go past. A variant with any choice in
-the other half carries `reserve`; its accepted point is `reserved`, and every
-choice among accepted points (`point_less`) takes favoured points first, then
-`candidate_rank`, so reserved points are held by the same holders as other close
-alternatives and come back only after the favoured ones died.
+A face across Y (a top or underside) has no stay back. The `stayBack` metric counts
+stay-back options; `waysPast` counts corners and a top's or underside's sides. The
+`encounter` [debug event](SEARCH_RECORDS.md#debug-events) lists the options built, the
+corners reachability ruled out, why stay back was not built (`stayBackStop`), and a
+re-hit's (`rehit`) or a turned-onto face's (`turnedOnto`) kept corner. A corner's option
+records the face it turns onto (`turned`: at the edge it rounds, the touching face facing
+the corner's direction on that edge's plane at the player's height in the corner's move;
+none where nothing faces that way): the branch meta joins them
+along the repair path, the kept point carries them (`RouteBest::turned`),
+`commit_arrival` adds them to the program's (`Program::turned`, copied into every
+child; a frame end, whose re-solve keeps the witness's rows on a fixed branch, takes
+them from the witness), each solve starts from the program's (`VariantInputs::turned`)
+and a repair node adds its path's. Every choice among
+accepted points (`point_less`) is by `candidate_rank`.
 
 Infer entry/exit regions from finite support geometry. Ordinary landing overlap
 precedes that input's horizontal motion, so its next-state envelope may extend
@@ -126,7 +167,7 @@ supplies Z− entry; a genuinely ambiguous source can admit both X-first and Z-f
 This metadata adds no position or facing pin. Destination geometry and existing
 requirements decide whether another exit face is needed.
 
-A wholly over/under-clear segment emits no horizontal rows. Mixed
+A segment wholly over or under the face emits no horizontal rows. Mixed
 horizontal/vertical and interleaved obstacles use the same representation, one
 encounter per hit face.
 
@@ -207,7 +248,7 @@ carries that choice on the program (`walkOffs` `{offset, face, options}`, [obsta
 relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). The node solve does not treat
 leaving the launch face as a generic floor check: `search/engine` drops the floor checks
 on the selection's face at its tick, and `ConstraintVariants` adds one `walk_off` item
-per selection between `settled` and `through`, with one option per carried side. One
+per selection before `through`, with one option per carried side. One
 side is a fixed row in effect; a diagonal tie's two sides branch.
 
 Floor checks (`constraints/contacts` `floor_checks`) are per top face: an
@@ -219,14 +260,18 @@ climb, and choose their exact rows (`kind='walk_off'`).
 
 ## The repair tree
 
-Every solve (decision check, anchor leg, final frame, finalization re-solve) runs the
+Every solve (decision check, anchor leg, final frame, frame-end re-solve) runs the
 same repair loop (`search/repair` `RepairLoop`), a depth-first tree of generators.
 The root is the caller's generator (`search/engine`) with no hit face, so contact
 checks, contact regions and walk-off choices are enumerated up front but faces are
-not; a finalization re-solve has no generator and its root is its fixed branch. A
-first solve therefore runs without avoidance rows.
+not. A first solve therefore runs without avoidance rows. A frame-end re-solve
+(`RepairOptions::fixed_branch`) starts at the chosen witness's own branch route
+instead and never draws the root's variants, which the witness already chose among;
+its generator, built over the witness's route, only builds its hit nodes.
 
-When an accepted point's scene replay meets a face, the scene check reports that
+When an accepted point's scene replay meets a face (a relaxed point's, or an alarmed
+point's confirmed answer in the
+[confirmation walk](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md)), the scene check reports that
 face (the hit face), the clip's direction, where the clipped move stopped and the
 lowest cover rectangle holding that point
 ([collision on faces](SCENE_SURFACES.md#collision-on-faces)). The stretch is the one whose
@@ -244,33 +289,51 @@ Only the same key again in one path (the repair did not move the hit) is pruned
 investigation. Going on round a block's second corner is a hit on its next face. The
 switch climb ranks a hit point by its own objective, as a clean one.
 
+### Deferred clips
+
+A solve that a later movement follows (every node and leg solve but the route's final
+arrival: `RepairOptions::defer_last_movement`, set from the solve policy's purpose)
+leaves some clips to the next movement (`RepairLoop::scene_check`). `program_ending`
+(`constraints/encounters.cpp`) finds the program's final contact, the latest state it
+stands on a face: a landing or step contact's state after its input, or a
+[stepping case](STEPPING_CASES.md)'s own face (the higher top a normal step, slab boost,
+blip or blip-up ends on; the lower landing of a corner blip or corner blip-up, which
+end beside the higher face; a corner jump cancel or grind stands on no face of its own,
+so the landing it launched from stays final). The last movement is the stretch whose
+move reaches that state (from the previous cut), plus any inputs after it; the ending
+rectangle is that face's region holding the position there, else the nearest. `deferred_clip` defers a clip only in that last movement: on a side face when
+the rectangle is not wholly behind the face (an edge on the plane counts as behind), on
+a top or underside unless a plane separates its outline from the rectangle with the
+movement's start on the outline's side. A deferred check is feasible and keeps the clip
+with `deferred` naming the final contact's face; the replay stopped at the clip, so the
+next frame, which re-solves the program from t0, checks the rest and repairs the clip
+knowing where the route goes on. The report shows it under its route ("Deferred to the
+next movement: ...").
+
 Expanding a hit point runs a **repair node**: `ConstraintVariants::child(hit, rows)`,
-the root's inputs, building only that face's item, on top of the point's rows (which hold
-every rectangle, walk-off and contact check chosen on the path; `VariantInputs::fixed`; a finalization node rebuilds its inputs from the clipped plan,
-`for_plan`). Its variants keep those rows and add the face's; its families are keyed
+the root's inputs measured against the hit point's own solved path (`HitPoint::positions`),
+building only that face's item, on top of the point's rows (which hold
+every rectangle, walk-off and contact check chosen on the path; `VariantInputs::fixed`).
+Its variants keep those rows and add the face's; its families are keyed
 with the node and climb like the root's. A further hit below opens a node below it,
-so a hit on a settled stretch is repaired the same way and keeps that stretch's rows.
+so a hit on a stretch a parent already passed is repaired the same way.
 
 Once nothing is left to pull (queue empty, root exhausted, no node running, so every
-family is settled) a **decision point** chooses what to expand. The pool is every
-usable clean point and each family's candidate: a family's best live point when that
-is an unexpanded hit point (an expanded one stays live while its node runs or while a
-clean point or a live hit point descends from it), so a family's other timings wait
-until its best's subtree is dead. Top overall is the keep rule over the pool
-(favoured first, then `candidate_rank`; the first and up to `kFallbackLimit` 2 more
-with its ticks and an objective within `kFallbackGap` 0.3). The decision point
-expands one candidate in top overall, from the most recently expanded node first, best
-first; one node runs at a time, and the loop ends when top overall holds no
-candidate. A hit point's objective is that of a solve that ignored the face it hit,
-and its descendants only add rows, so a hit point outside top overall cannot produce a
-better clean point than those already kept. Without a clean point the pool holds only
-candidates, so expansion goes on until a subtree yields one or none is left.
+family is settled) a **decision point** chooses what to expand (user, 2026-12-07). The
+**top points** are the usable clean points of the families' kept timings, ordered by
+`candidate_rank`: the best and up to 2 more (`kKept` 3 in all) with
+its ticks and an objective within `kCompetitiveGap` 0.3. Every unexpanded hit point of a
+kept timing is a candidate unless it ranks below the third top point or more than 0.3
+below the best; such a hit point, or one of a timing its family dropped, is dropped
+(`dropped`). A hit point's objective is that of a solve that ignored the face it hit,
+and its descendants only add rows, so a dropped hit point cannot produce a clean point
+among the top points. The decision point expands a candidate competing with the best
+point overall (clean or candidate: within 0.3 with its ticks, or better), from the most
+recently expanded node first, best first; one node runs at a time, and the loop ends
+when no candidate is left. Without a clean point every hit point is a candidate, so
+expansion goes on until a subtree yields one or none is left.
 
-Hit points never expanded are the solve's reserves (`hitPoints`). They come back only
-after everything chosen died ([execution reference](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#repair-reserves)):
-`released_reserves` clears the state's clean points and sets `expansionDue`, so the
-resumed solve, which repeats no request, expands the best of them. Faces no solve
-touches never get items: the optimum without them bounds every variant, so they can be
+Faces no solve touches never get items: the optimum without them bounds every variant, so they can be
 ignored safely. Partial combinations are screened by intervals only, because every
 branch is solved and the solve is the relaxation check. Up-front enumeration of every
 obstacle was slower for equal best relaxed objectives
@@ -283,14 +346,6 @@ Their internal Y probes remain uncertain. Keep the selected prerequisites and
 let the existing named-case scene replay judge them; rejected uncertain repair
 work remains unresolved rather than acquiring an absence certificate.
 
-Without an initial generator (the frame-end re-solve of a fixed branch), a repair
-node's generator comes from `for_plan`: bounds from the real compiler and the
-selected vertical schedule of the clipped plan, the branch's rows fixed, the hit face
-its one item, and screens refined by the disk relaxation (`VariantInputs::refine`).
-It uses the same phase builder; its rows carry program ticks. There is no second
-bounded permutation implementation. Earlier facings remain adjustable; shared scene
-validation still judges the result.
-
 ## Budgets, continuation and compatibility
 
 Avoidance/repair runs until completion, the session's global time/call limit or
@@ -301,7 +356,8 @@ unrelated movement/wall-hit domain settings keep their separate meanings.
 The frontier saves a selected option before interruptible analysis, publishes a
 complete expansion atomically and retains untried siblings. The repair tree's hit
 points and running node (with its generator cursor) survive JSON/checkpoint
-persistence (repair state version 4: `hitPoints`, `node`, `expansionDue`); ephemeral
+persistence (repair state version 8: `hitPoints` with their solved paths, `node`,
+`expansionDue`); ephemeral
 infinity-containing envelopes are rebuilt. A running node or a due expansion counts
 as pending in outcome classification.
 Completed exact requests are not dispatched again unless explicitly retrying
@@ -310,24 +366,28 @@ unresolved work under its own contract.
 ## Choosing among alternatives
 
 Each emitted variant carries a `family`, a digest of every chosen item with its
-side keys or, for a corner or over/under, its family key (or the effective key of a
+side keys or, for a corner, its family key (or the effective key of a
 non-passage option such as a landing rectangle), `switches`, the input of every side
 change in item order, and `forward`. Variants of one family differ only in when they
 switch. In rank mode with `climb_families` (anchor legs and the last leg of the anchor
 search) `solve_contact_branches` solves a family's first arrival (its start), then the
 held variants one switch input away from its best point (only the later one for a
-`forward` family), until neither neighbour improves; a family without a feasible
+`forward` family, or for a switch whose hit-face rows the best point's solve keeps more
+than `kSideSlack` (1e-3) from binding: that switch does not bind, so an earlier one
+cannot do better), until neither neighbour improves; a family without a feasible
 point visits its next held point in arrival order, and an unknown outcome counts as
 infeasible; a hit point ranks by its objective. Variants never visited are counted as
 `heldUnsolved`. A family of a repair node is keyed with that node and climbs
-separately. Every family is climbed, the best accepted alternative (favoured first,
-then `candidate_rank`) is kept, and
-up to `kFallbackLimit` (2) others with the same ticks and an objective within
-`kFallbackGap` (0.3 blocks) are saved as `fallbackVariants` for the DFS to restore
-if a later leg fails. On the relaxed backend these are relaxed points; an alarmed one is answered at full
-strength ([numerical backend](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)),
-and a point rejected there is never saved as a fallback. The family state and held variants persist in the repair
-snapshot, so a resumed climb solves nothing twice.
+separately. A family keeps its 3 best solved timings, hit or clean (`kKept`); a point
+of any other timing is dropped, so the
+[repair tree](#the-repair-tree), the confirmation walk and the node's other top points
+see only kept timings. Every family is climbed and the best accepted alternative (by
+`candidate_rank`) is kept; an anchor leg queues the other top points beside it as a decision check does
+([side families](#side-families-in-search-branches)). On the relaxed backend these are relaxed points; an alarmed one
+is answered at full strength
+([numerical backend](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)), and a point
+rejected there is never queued. The family state and held variants persist in the repair snapshot, so a resumed climb
+solves nothing twice.
 
 The DFS context fingerprints the constraint generation and repair policies, so a generator cursor saved under
 another policy is refused. The scene fields `maxContactBranches`, `maxPassageCandidates`, `maxBlockagesPerObstacle`,
@@ -337,58 +397,46 @@ another policy is refused. The scene fields `maxContactBranches`, `maxPassageCan
 ## Side families in search branches
 
 Terms: a **commit** keeps a decision for the rest of the solve
-and is walked back only on infeasibility, through fallbacks (group-end arrivals,
-`commit_arrival`, `search/dfs`). An **intermediate choice** is a branch decision inside an
+and is walked back only through the candidates queued beside it and, on infeasibility, the reserves (group-end
+arrivals, `commit_arrival`, `search/dfs`). An **intermediate choice** is a branch decision inside an
 [encounter group](ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups) that sibling
 branches can still replace; decision checks make intermediate choices.
 
 Inside a group, movement and avoidance are decided together: a feasible decision
 check climbs every side family's switch timings at the node objective, keeps the
-best point as the branch's intermediate choice for the stretches it settled, and
-holds the other choices.
+best point as the branch's intermediate choice, and queues the other top points beside it.
 `ConstraintVariants` `branch_choice` defines what an accepted variant chooses:
 
-- a face item whose landing segment is closed (it ends before `through`, or
-  at a grounded `through`) chooses its side family `{kind: face, faces, begin, end,
-  sides}` (the same side keys the climb's `family` uses); a repair node's variant
+- a face item chooses its side family `{kind: face, faces, begin, end, sides}` (the same side keys the climb's `family` uses); a repair node's variant
   carries its path's choices before its own;
 - a `contact_region` item chooses its exact rows (`kind='region'`, `face`,
   `offset`); a contact check chooses its exact rows (`kind='contact'`, identified by
   `face` and `offset`), and so does a walk-off item (`kind='walk_off'`, `face`, `offset`).
 
 Each variant carries `branchChoices` (those choices, canonically sorted) and
-`branchKey`. The decision check (`search/dfs` node evaluation) computes the
-program's settled tick (`settled_through`, `constraints/encounters`: `through` when the prefix
-ends grounded, else the start of its last landing segment) and keeps the
-witness's exact rows (avoidance, contact-region, contact-check and contact-repair
-rows) before it as retained position constraints; rows at or after it, which
-belong to the open stretch, are dropped, and so are `regionChoices` before it.
-The program records `settledThrough`; `append_choice` passes it to children and
-`truncate_program` clamps it. Group-end arrivals already keep every repair row up to the
-arrival and record `settledThrough` = the arrival tick. Every later solve builds
-`ConstraintVariants(settled=settledThrough)`, which creates no contact-check or
-walk-off item before the settled tick, and a hit face's item exists only once a
-solve hits it, so a settled choice is never re-decided. Scene validation of every solve still covers
-those stretches: a re-solve can drift into a face no settled row covers, and that
-face then gets a repair node on its settled stretch like any other hit
-(`obstacle_key`).
-The other choices are held, not queued (`search/repair` `node_alternatives`):
-accepted variants are grouped by `branchKey` (open stretches are re-decided
-later, so families that differ only there are one choice), and each group keeps
-its best point plus up to `kFallbackLimit` (2) others with the same ticks and an
-objective within `kFallbackGap` (0.3) of it, all ordered favoured first, then by
-`candidate_rank`, without the winner. The solve's reserved hit points wait after
-them as one more held program ([repair reserves](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#repair-reserves)). Each becomes a solved program built like the winner (its own
-settled rows) with its own `decisionNode` and the winner's `decisionParent`; one
+`branchKey`. The decision check (`search/dfs` node evaluation) keeps every row
+the witness's repair chose (avoidance, contact-region, contact-check and
+contact-repair rows) as retained position constraints, as a group-end arrival does
+(`commit_arrival`), and drops the `regionChoices` up to the node, whose rows are now
+kept. A node ending mid-air keeps the rows of the jump it ends in too: a clip on that
+jump on a face past its ending rectangle was deferred without a row
+([deferred clips](#deferred-clips)), and one in front of the target
+landing was repaired toward it. `append_choice` copies the rows into every child. A
+later solve's scene validation still covers the earlier stretches: a re-solve can drift
+into a face no kept row covers, and that face gets a repair node on its stretch like any
+other hit (`obstacle_key`).
+The other top points are queued beside the winner (`search/repair` `node_alternatives`,
+user 2026-12-07): the accepted points of the families' kept timings over the whole
+repair tree, whatever their branch choices, ordered by `candidate_rank`; the best and
+up to 2 more with its ticks and an objective within `kQueuedGap` (0.3, at most the repair's `kCompetitiveGap`: the
+repair confirms and keeps nothing farther behind), without the winner, are the node's `siblings`, and every other
+clean point is dropped. An anchor leg queues the same points (`DfsSearch::score`), each a frame record of its own
+(`variant_record`) that the frame takes in its finish order once the original's subtree is done. Each becomes
+a solved program built like the winner (its own
+rows) with its own `decisionNode` and the winner's `decisionParent`; one
 that equals an earlier program is dropped. The frontier keeps them per node in its
-continuation (`alternatives`, with `decisionParents`) and queues the next one only
-when the branch died: no live program (queued, in flight, expanding, or waiting
-in the frame for a group-end solve) descends from the node or from an alternative
-already restored for it (`restore_alternatives`, `search/frontier`, checked before every
-take, before the frontier reports exhaustion, and by the DFS once the frame's
-source is exhausted). A node with a validated group-end arrival below it
-(`succeededNodes`) restores nothing; group-end fallbacks recover from later
-failures there. Held alternatives are stored in the node cache entry, so a resume
+continuation (`alternatives`, with `decisionParents`) and queues them at once, as
+restored (`search/frontier`). Siblings are stored in the node cache entry, so a resume
 that re-evaluates the in-flight node does not lose them. A check interrupted mid-climb (cancelled, out of
 time or calls) has a best but has not decided the node: it is `suspended`, and the
 resume continues the same climb before the node's choice is used.
@@ -418,9 +466,8 @@ names the item it assigned, the option rows and the passage.
 Timings distinguish preparation, generation and conditional analysis; inclusive
 times overlap. `avoidanceMetrics` combines the root's, the finished nodes' and the
 running node's metrics, and counts the tree: `hitPoints`, `repairNodes` (expanded hit
-points), `reservedHits` (never expanded), `repeatedHits` (pruned repeats of a path's
-hit), `heldUnsolved`, `reservedAccepted` and
-`reservedChosen` (accepted and chosen points of a reserved half).
+points), `droppedHits` (dropped unexpanded), `repeatedHits` (pruned repeats of a path's
+hit) and `heldUnsolved`.
 `tools.profiling` records conditional propagation/relaxation screen calls, copies/persistence,
 solver wrappers/workers and instrumentation overhead. Do not exhaust a lazy
 catalogue just to count its hypothetical size.

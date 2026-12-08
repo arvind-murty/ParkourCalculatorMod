@@ -28,7 +28,6 @@ struct NodeSolve {
     EvaluateHooks hooks;  // without on_progress, which the check sets
     double seconds = 0;
     std::optional<Objective> objective;  // the node view's objective
-    std::optional<GuidePoint> guide_point;  // the anchor guide point the objective aims at
     std::optional<EventCorridor> adapter_identity;  // the node view's corridor
 };
 
@@ -63,9 +62,6 @@ struct NodeOptions {
     std::int64_t frame = 0;  // the frame's id
     double candidate_seconds = 1;
 };
-
-// A forward side's keep-outside row within this of binding is tight.
-inline constexpr double kSideSlack = 1e-3;
 
 // The decision check of `program`. A prepared route with wall hits or ladder events throws Unsupported before
 // the check begins (only a saved repair state may have been assigned).

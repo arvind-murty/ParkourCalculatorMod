@@ -1,6 +1,6 @@
 // pkc_solve: one task through the solve entry (search/application.hpp). The report is a checkpoint store at --output;
 // --resume continues from a report (io/store.hpp read_report); --records writes the search records
-// (io/search_records.hpp), appending to them on --resume.
+// (io/search_records.hpp), appending to them on --resume, and --debug adds the debug events (pkc/debug.hpp) to them.
 #include <atomic>
 #include <csignal>
 #include <cstdint>
@@ -27,7 +27,7 @@ extern "C" void on_signal(int) { cancel = true; }
 
 int usage(const std::string& message) {
     std::cerr << "usage: pkc_solve --input CASE.json --output REPORT.json.gz [--resume REPORT] [--save-progress] "
-                 "[--seconds S] [--max-solver-calls N] [--records RECORDS.jsonl]\n"
+                 "[--seconds S] [--max-solver-calls N] [--records RECORDS.jsonl [--debug]]\n"
               << message << "\n";
     return 2;
 }
@@ -64,11 +64,14 @@ int main(int argc, char** argv) {
         } else if (arg == "--records") {
             records = next();
             if (!records) return usage("--records needs a value");
+        } else if (arg == "--debug") {
+            options.debug = true;
         } else {
             return usage("unknown argument " + arg);
         }
     }
     if (!input || !output) return usage("--input and --output are required");
+    if (options.debug && !records) return usage("--debug writes into the search records: it needs --records");
     std::ifstream in(*input, std::ios::binary);
     if (!in) return usage("cannot read " + *input);
     std::stringstream text;

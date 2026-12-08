@@ -9,7 +9,9 @@
 
 #include "pkc/program.hpp"
 #include "pkc/reachability/viability.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/screen.hpp"
+#include "pkc/search/comparison.hpp"
 #include "pkc/search/exclusions.hpp"
 #include "pkc/search/goals.hpp"
 #include "pkc/search/ordered_route.hpp"
@@ -20,8 +22,8 @@ enum class SearchEventKind {
     accepted, arrival_seen, backtrack, candidate_exclusion, choose, descendant_failed, dispatch, duplicate,
     emitted, expanded, frame_end_confirmed, frame_end_rejected, frame_root, generated_batch, hard_jump_latched,
     held_same_face, held_side, incumbent, invalid, limit_drop, node_solved, open, policy_rejected,
-    policy_rejected_at_take, preparation_deferral, queued, released, reserve_retired, restore_alternative,
-    restore_node_alternative, restore_reserve, restore_run, run_base, runs_reserved, scored, screened, side_settled
+    policy_rejected_at_take, preparation_deferral, queued, queued_alternative, released, reserve_retired,
+    restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, side_settled
 };
 enum class MinimumRunRole { base, move, scan };
 enum class RecordLimit { inputs, interactions };
@@ -71,6 +73,7 @@ struct CandidateEvent {
     std::optional<ScreenProof> proof, unused_extension_proof;
     std::optional<std::string> reserve, full_move_key;
     std::optional<std::optional<SameFaceFit>> fit;
+    std::optional<ComparisonLabel> label;  // the checked program's priority label (DfsSearch::priority)
 };
 
 struct FrameParent {  // a frame's or discovery's parent
@@ -119,6 +122,7 @@ struct FateEvent : TransitionDetails {
     // Absent: no query field; present null: the node table has no query, emitted as {}.
     std::optional<std::optional<NodeFeasibility>> query;
     std::optional<std::vector<RecordedAlternative>> alternatives;
+    std::optional<Objective> solved_objective;  // what a node solve optimized; `objective` is the kept witness's value
 };
 
 using SearchEvent = std::variant<CandidateEvent, FateEvent>;

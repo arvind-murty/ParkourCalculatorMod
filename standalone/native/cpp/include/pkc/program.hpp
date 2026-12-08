@@ -65,6 +65,12 @@ enum class RowOperation { minus, plus };
 enum class RouteRowPhase { departure, run };
 enum class Axis { x, y, z };
 using Move = std::pair<Axis, std::int64_t>;
+using SideKey = std::vector<std::tuple<Axis, std::int64_t, double>>;  // [axis, direction, plane] per bound
+// A kept corner on face `corner` that turns onto face `face`, the block's own side round that end.
+struct TurnedSide {
+    std::string corner, face;
+    bool operator==(const TurnedSide& other) const { return corner == other.corner && face == other.face; }
+};
 // A horizontal axis and sign, named X+, X-, Z+, Z- and declared in their order: sorts and ties follow the names.
 enum class AxisSide { x_plus, x_minus, z_plus, z_minus };
 AxisSide axis_side(Axis axis, std::int64_t sign);  // x or z
@@ -425,7 +431,9 @@ struct Program {
     // Keys append_choice carries into a child.
     std::optional<double> threshold;
     std::optional<std::vector<double>> guide_seed_yaw;
-    std::optional<std::int64_t> committed_through, settled_through;
+    std::optional<std::int64_t> committed_through;
+    // The faces the corners of its kept rows turn onto, for every later repair (re-hits and turned-onto extensions).
+    std::optional<std::vector<TurnedSide>> turned;
     std::optional<std::vector<WalkOff>> walk_offs;
     std::shared_ptr<const RepairState> repair_state;  // the last solve's repair loop state; may be null
     // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).
@@ -470,10 +478,13 @@ struct Unsupported : std::logic_error {
     using std::logic_error::logic_error;
 };
 
+// The longest program, in ticks.
+constexpr std::int64_t kMaxInputs = 400;
+
 // The program extended by `choice`, or nullopt when the choice does not compose.
 // Malformed input throws std::invalid_argument.
 std::optional<Program> append_choice(const Program& program, const MovementChoice& choice,
-                                     std::int64_t max_inputs = 200);
+                                     std::int64_t max_inputs = kMaxInputs);
 
 // The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);

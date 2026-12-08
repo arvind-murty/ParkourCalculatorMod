@@ -85,16 +85,16 @@ writes these files to its output directory:
 | `provenance.json`, `profile.json`, `bookkeeping.json` | Source revision and hashes, fixture, interpreter; timing buckets. |
 
 `report.md` names routes by what they do, never by hash: route `F.N` is route N of
-frame F, grouped under its movement (jump ticks, the blocks it starts on, lands on
+frame F, grouped under its movement (jump ticks, the faces it starts on, lands on
 and runs across, ceiling hits, wall touches and named cases), and each route lists
-the obstacles it passes with the sides taken (for example `B5+B6+B7: Z- then X-`; an obstacle is a
-cluster of touching blocks, and a corner side reads `X+Z+`).
+the obstacles it passes with the sides taken (for example `B6+B7 Z-: Z- then X-`; an obstacle is a
+face the route hits, named by its blocks and side, a top face by its blocks alone, and a corner side reads `X+Z+`).
 Each partial route in `report.md` and `routes.json` has:
 
 - its parent route, the constraint rows inherited from the parent's solved route
   (what `retain_prefix` copies) and whether its starting facings were seeded from it;
 - the choices the movement generators ruled out by reachability before building them
-  (the `InteractionGate` exclusions, tagged with the frame and the generator's block and
+  (the `InteractionGate` exclusions, tagged with the frame and the generator's face and
   contact kind): the choice, the player-centre area checked, the ticks, the check, how
   often it was ruled out and the first reason; a frame whose generators built nothing
   still gets this section;
@@ -108,7 +108,9 @@ Each partial route in `report.md` and `routes.json` has:
   (interval, travel-distance, single-row or linear-relaxation reachability) and
   where it failed; duplicate and dominated options; every alternative sent to the
   solver with its outcome, its solves (request number, status, IPOPT status, seconds)
-  and scene validation; an alternative without a solution is `infeasible (<check>)`
+  and scene validation (a route whose solve left a clip to the next movement says
+  "Deferred to the next movement: <face> at tick N phase P (past the ending rectangle on <block>)" under its
+  table); an alternative without a solution is `infeasible (<check>)`
   when the pre-solve check on its compiled problem proved every attempt infeasible,
   `infeasible (IPOPT local)` when IPOPT reported local infeasibility for every solve
   (the search counts both as infeasible and never retries them), `infeasible (disk relaxation)`
@@ -116,8 +118,7 @@ Each partial route in `report.md` and `routes.json` has:
   outcomes, and otherwise the alternative's own status; the movement's total solver seconds; a families table (the
   alternatives that differ only in when they switch obstacle sides, each switch
   named by its input, with the switches the climb solved, the best one and how many
-  were never solved); the kept alternative and its fallbacks (the last leg keeps
-  none); and the unresolved or pending alternatives.
+  were never solved); the kept alternative; and the unresolved or pending alternatives.
 
 Every frame whose frontier solved decision nodes, finished or not, also gets a search
 tree. Node `F.N` is the Nth node frame F solved; a node built from a held minimum-run
@@ -125,10 +126,10 @@ reserve or alternative sits under the node that held it. The tree opens with the
 counts: nodes by outcome, prefixes generated, ruled out by the screens, rejected by
 the search policy (when generated or when taken from the queue), expanded and left
 unexpanded. An outline follows, nesting each node under its parent with its inputs and
-its own movement in words: run ticks on a block, jumps, walk-offs, the obstacle sides it
-keeps to (`keeps to the Z- side of B6+B7, then the X+ side of B6`; a side bounded on two
-axes names both faces, `the Z- side of B13B and the Z+ side of B6+B7`, the free space
-between them), ceiling hits, grinds with the side of the box they enter from, step cases,
+its own movement in words: run ticks on a face, jumps, walk-offs, the obstacle sides it
+keeps to (`keeps to the Z+ side of B6 Z+, then the X+ side of B6 Z+`; a side bounded on two
+axes names both, `the X+ side of B6 Z+ and the Z+ side of B6 Z+`, the corner space
+past them), ceiling hits, grinds with the side of the block they enter from, step cases,
 and landings. A landing input ends an airtime, so the ground inputs after it
 are run ticks. A node can start on a landing input, after a two-tick jump. Each node then
 gets a section with its outcome, the same repair detail as a route (obstacle checks,

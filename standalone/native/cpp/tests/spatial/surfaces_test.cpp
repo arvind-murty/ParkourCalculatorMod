@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <map>
 #include <string>
 #include <tuple>
@@ -130,6 +131,34 @@ TEST(FaceTableTests, AFaceTooNarrowToStandInsideIsKeptWithoutRegions) {
     EXPECT_FALSE(tops[0]->cover.empty());
     EXPECT_TRUE(tops[0]->regions.empty());
     for (const Face* f : geometry.contact_faces(1, 1)) EXPECT_NE("b0", f->name);
+}
+
+TEST(FaceSideTests, ASideFacesSidesAreItsOwnItsEndsAndEachGapInTheCoverGiven) {
+    // Tall b0 and b2 with low b1 between them along z (x 0-1) are one X+ face. Over its whole cover its sides are its
+    // own (x >= 1.3) and past its two ends; over the cover at feet above b1 (b0's and b2's parts) there is also the
+    // gap between them, one side bounded on both ends.
+    const SceneGeometry geometry = named(json("[[0, 0, 0, 1, 4, 1], [0, 0, 1, 1, 1, 3], [0, 0, 3, 1, 4, 4]]"));
+    const Face& face = geometry.face("b0+b1+b2 X+");
+    auto sides = [&](double feet) {
+        std::vector<Rect> cover;  // an X face's rectangles are [y0, z0, y1, z1]
+        for (const Rect& r : face.cover)
+            if (r[0] < feet && feet < r[2]) cover.push_back(r);
+        std::vector<std::vector<std::string>> out;
+        for (const FaceSide& s : face_sides(face, cover)) {
+            std::vector<std::string> bounds;
+            for (const SideBound& b : s.bounds) {
+                char text[32];
+                std::snprintf(text, sizeof text, "%c %s %.4f", "XYZ"[static_cast<int>(b.axis)],
+                              b.direction > 0 ? ">=" : "<=", b.plane);
+                bounds.push_back(text);
+            }
+            out.push_back(bounds);
+        }
+        return out;
+    };
+    using Sides = std::vector<std::vector<std::string>>;
+    EXPECT_EQ((Sides{{"X >= 1.3000"}, {"Z <= -0.3000"}, {"Z >= 4.3000"}}), sides(.5));
+    EXPECT_EQ((Sides{{"X >= 1.3000"}, {"Z <= -0.3000"}, {"Z <= 2.7000", "Z >= 1.3000"}, {"Z >= 4.3000"}}), sides(1.42));
 }
 
 // A cover's union as disjoint strips, cut as the table cuts its regions (canonical_cover).

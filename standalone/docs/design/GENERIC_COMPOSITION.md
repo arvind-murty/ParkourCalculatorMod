@@ -38,7 +38,7 @@ Normal air leading to an event can be included in a choice. The same existing Y 
 
 The anchor search drives composition through `search/frontier`.
 
-`movementSearch` accepts `maxInputs` (default 200), `maxPrefixes` (256), `maxQueuedPrefixes` (512), `maxChoicesPerType` (64), `maxInteractions` (200), `maxEntryInputs` (14) and `types` (all registered types by default). These are reported work bounds. They impose no one-event or fixed type-order restriction. Incomplete numerical attempts, queue drops and generation caps do not establish global time or objective optimality.
+`movementSearch` accepts `maxInputs` (default 200, at most `kMaxInputs` = 400 in [`program.hpp`](../../native/cpp/include/pkc/program.hpp)), `maxPrefixes` (256), `maxQueuedPrefixes` (512), `maxChoicesPerType` (64), `maxInteractions` (200), `maxEntryInputs` (14) and `types` (all registered types by default). These are reported work bounds. They impose no one-event or fixed type-order restriction. Incomplete numerical attempts, queue drops and generation caps do not establish global time or objective optimality.
 
 ## Evidence and current limits
 

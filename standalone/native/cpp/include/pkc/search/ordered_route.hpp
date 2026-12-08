@@ -98,8 +98,7 @@ using CandidateCheck =
     std::function<FilterVerdict(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical)>;
 
 // A route search's witness: the route's candidate and the plan it solved. The repair loop adds the branch it solved
-// and the checks it passed (repair.cpp enrich_point), and marks a point of the half the guide point did not favour
-// reserved; the node solve adds its validation scope.
+// and the checks it passed (repair.cpp enrich_point); the node solve adds its validation scope.
 struct RouteBest {
     Candidate candidate;
     std::optional<std::string> problem_hash;  // the solved problem's hash
@@ -107,9 +106,9 @@ struct RouteBest {
     std::optional<Route> route;
     std::optional<SceneCheck> geometry_check;
     std::optional<std::vector<ConstraintRow>> alternative_rows;
-    std::optional<bool> reserved;
     std::optional<std::vector<BranchChoice>> alternative_branch_choices;
     std::optional<std::string> alternative_branch_key;
+    std::optional<std::vector<TurnedSide>> turned;  // the faces its repair path's corners turn onto
     std::optional<RouteProfile> profile;
     std::optional<std::vector<ContactCheck>> contact_checks;
     std::optional<std::vector<Passage>> passages;
@@ -193,13 +192,12 @@ struct ContactAttempt {
 };
 
 // The repair's avoidance counters by name, whether its generation stopped before exhausting, and how many held
-// family branches it left unsolved; its repair tree's hit points (expanded into repair nodes or left as reserves),
-// pruned repeated hits, and the reserved points it accepted and chose.
+// family branches it left unsolved; its repair tree's hit points (expanded into repair nodes or dropped) and pruned
+// repeated hits.
 struct AvoidanceMetrics {
     bool generation_incomplete = false;
     std::int64_t held_unsolved = 0;
-    std::int64_t hit_points = 0, repeated_hits = 0, repair_nodes = 0, reserved_hits = 0, reserved_accepted = 0,
-                 reserved_chosen = 0;
+    std::int64_t hit_points = 0, repeated_hits = 0, repair_nodes = 0, dropped_hits = 0;
     OrderedMap<std::int64_t> counts;
 };
 

@@ -222,6 +222,21 @@ void DfsSearch::record(const Frame& f, const std::string& candidate, SearchEvent
     options_.records->write(std::move(event));
 }
 
+DebugSink DfsSearch::debug_sink(const Frame& f, const Program& program, const std::optional<std::string>& node) const {
+    if (!options_.records || !options_.debug) return {};
+    return [records = options_.records, frame = f.id, candidate = candidate_key(program), node](const char* kind,
+                                                                                               Object fields) {
+        Object event{{"event", text("debug")},
+                     {"kind", text(kind)},
+                     {"frame", integer_value(frame)},
+                     {"node", node ? text(*node) : kNull},
+                     {"candidate", text(candidate)},
+                     {"solve", text(node ? "node" : "leg")}};
+        for (auto& field : fields) event.push_back(std::move(field));
+        records->write(object(std::move(event)));
+    };
+}
+
 void DfsSearch::transition(SearchEventKind kind, const Frame& f, Transition event, TransitionRecordExtras recorded) {
     event.kind = kind;
     event.frame = f.id;
@@ -454,6 +469,8 @@ void DfsSearch::apply(const NodeEffects& effects, Frame& f, const std::string& c
     for (const MinimumRunExclusion& exclusion : effects.minimum_run_exclusions) {
         excluded_runs_.insert({f.id, exclusion.candidate});
         state_.minimum_run_exclusions.push_back(exclusion);
+        // A frame with a validated finish never reopens reserved work (commit_finish).
+        if (f.validated_finish.value_or(false)) retire_reserve(f, state_.minimum_run_exclusions.back());
     }
     viability_checked_ += effects.viability_checked;
     viability_excluded_ += effects.viability_excluded;
@@ -684,14 +701,12 @@ void DfsSearch::generate(Frame& f) {
 // ---- scoring
 
 LegArgs DfsSearch::evaluation_args(Frame& f) {
-    const Stage& view = stage(f);  // the solve's adapter
     const bool final = final_frame(f);
     LegArgs args;
     args.landing = f.goal.face;
     args.policy = SolvePolicy{1, final ? PolicyPurpose::terminal : PolicyPurpose::anchor, false, true, true,
                               options_.numerical_backend};
     args.guide_objective = guide_objective(f);
-    if (!final) args.guide_point = view.guide.target;
     return args;
 }
 
@@ -722,11 +737,11 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
         route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
         route.guide_objective = args.guide_objective;
     }
-    if (args.guide_point) route.guide_point = args.guide_point;
     NodeSolve solve = hooks_.begin_leg(program, args.policy.numerical, args.seconds, args.own_work);
     solve.adapter_identity = stage(f).corridor;
     EvaluateHooks evaluate = solve.hooks;
     evaluate.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, false);
+    evaluate.debug = debug_sink(f, program, std::nullopt);
     if (args.progress)
         evaluate.on_progress = [this](const NodeHooks::Repair& repair) { score_progress(repair); };
     EvaluateOptions eo;
@@ -841,7 +856,6 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         record->witness = *best;
         succeed(f, *program);
         Program child = commit_arrival(*program, *best, &source_program, false);
-        child.settled_through = child.profile.duration;
         child.notes.search_parent = identity;
         const Candidate& candidate = best->candidate;
         // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
@@ -865,7 +879,6 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     } else {
         f.records.push_back(record);
     }
-    // Anchor legs keep only their optimized best; close losers wait in repairState as fallbacks.
     if (record->witness) {
         const auto [first, last, group_start] = group_span(f);
         const Audit arrivals = visited(*program);
@@ -914,6 +927,21 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     scored.status = node_status(record->status);
     scored.arrival = record->arrival;
     transition(SearchEventKind::scored, f, std::move(scored));
+    // The leg's other top points are queued beside its best, as a decision node's are (user, 2026-12-06: "keep the
+    // competitive alternatives queued, not reserved"); the frame takes each in its finish order.
+    if (best && repair_result) {
+        const Route& solved = best->route.value();
+        for (const AcceptedVariant& variant :
+             node_alternatives(*repair_result, solved.guide_objective.value_or(solved.objective).sense))
+            if (RecordPtr alternate = variant_record(f, *record, variant)) {
+                f.records.push_back(alternate);
+                Transition queued;
+                queued.candidate = alternate->id;
+                TransitionRecordExtras recorded;
+                recorded.source = record->id;
+                transition(SearchEventKind::queued_alternative, f, std::move(queued), std::move(recorded));
+            }
+    }
     if (result.status == NumericalStatus::error || result.status == NumericalStatus::cancelled)
         throw Timeout(result.status == NumericalStatus::cancelled ? Termination::cancelled : Termination::error);
     return record;
@@ -946,7 +974,6 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     const RouteBest& best = variant.best;
     const std::int64_t at_tick = source_program.profile.duration;
     Program child = commit_arrival(source_program, best, &source_program, false);
-    child.settled_through = at_tick;
     const Candidate& candidate = best.candidate;
     const auto tick = static_cast<std::size_t>(at_tick);
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
@@ -967,9 +994,13 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     alternate->variant_of = record.id;
     alternate->arrival = at_tick;
     alternate->value = candidate.objective;
-    alternate->restored_fallbacks.reset();
     alternate->frame_end.reset();
     return alternate;
+}
+
+void DfsSearch::retire_reserve(Frame& f, MinimumRunExclusion& reserve) {
+    reserve.retired = true;
+    record(f, reserve.candidate, SearchEventKind::reserve_retired);
 }
 
 // restore_first: restore the first of the reserves in priority order that the incumbent and hard bounds still allow,
@@ -1054,99 +1085,6 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
     return false;
 }
 
-namespace {
-
-std::vector<AcceptedVariant> fallbacks_of(const Record& record) {
-    const RepairState* repair = record.program->repair_state.get();
-    return repair && repair->fallback_variants ? *repair->fallback_variants : std::vector<AcceptedVariant>{};
-}
-
-// Whether the record's solve reserved hit points that no failure released yet.
-bool unreleased_reserves(const Record& record) {
-    const RepairState* repair = record.program->repair_state.get();
-    return repair && holds_reserves(*repair) && !repair->expansion_due && !repair->reserves_released.value_or(false);
-}
-
-}  // namespace
-
-std::vector<DfsSearch::RecordPtr> DfsSearch::fallback_sources(Frame& f) {
-    // The original record of each failed candidate (in failure order) with fallback variants not yet restored.
-    std::vector<RecordPtr> out;
-    if (!f.failed_candidates) return out;
-    const auto by_id = [&](const std::string& id) -> RecordPtr {
-        for (const RecordPtr& r : f.records)
-            if (r->id == id) return r;
-        return nullptr;
-    };
-    for (const std::string& candidate : *f.failed_candidates) {
-        RecordPtr original = by_id(candidate);
-        while (original && original->variant_of && !original->variant_of->empty()) original = by_id(*original->variant_of);
-        if (original &&
-            (original->restored_fallbacks.value_or(0) < static_cast<std::int64_t>(fallbacks_of(*original).size()) ||
-             unreleased_reserves(*original)))
-            out.push_back(original);
-    }
-    return out;
-}
-
-void DfsSearch::mark_failed(Frame& f, const std::string& candidate) {
-    if (!f.failed_candidates) f.failed_candidates.emplace();
-    auto& failed = *f.failed_candidates;
-    if (std::find(failed.begin(), failed.end(), candidate) == failed.end()) failed.push_back(candidate);
-}
-
-bool DfsSearch::restore_fallback(Frame& f, const Recovery& recovery) {
-    for (const RecordPtr& original : fallback_sources(f)) {
-        const std::vector<AcceptedVariant> fallbacks = fallbacks_of(*original);
-        while (original->restored_fallbacks.value_or(0) < static_cast<std::int64_t>(fallbacks.size())) {
-            const AcceptedVariant& variant = fallbacks.at(original->restored_fallbacks.value_or(0));
-            original->restored_fallbacks = original->restored_fallbacks.value_or(0) + 1;
-            RecordPtr alternate = variant_record(f, *original, variant);
-            if (alternate) {
-                f.records.push_back(alternate);
-                Transition restored;
-                restored.candidate = alternate->id;
-                restored.recovery = recovery;
-                TransitionRecordExtras recorded;
-                recorded.source = original->id;
-                transition(SearchEventKind::restore_alternative, f, std::move(restored), std::move(recorded));
-                return true;
-            }
-        }
-        // Its fallbacks died too: its solve's reserved hit points come back as a record of their own (a new child
-        // frame, as a fallback's), whose solve resumes the repair on the refine path.
-        if (unreleased_reserves(*original)) {
-            const RepairState& repair = *original->program->repair_state;
-            auto reserve = std::make_shared<Record>();
-            reserve->id = digest(array({text(original->id), text("repairReserve")}));
-            Program released = *original->program;
-            released.repair_state = std::make_shared<const RepairState>(released_reserves(repair));
-            reserve->program = std::make_shared<Program>(std::move(released));
-            reserve->status = NumericalStatus::unknown;
-            reserve->objective_mode = original->objective_mode;
-            reserve->goal = original->goal;
-            reserve->goal_key = original->goal_key;
-            reserve->candidate_key = original->candidate_key;
-            reserve->score_context_key = original->score_context_key;
-            reserve->guide_id = original->guide_id;
-            reserve->ticks = original->ticks;
-            reserve->complete = original->complete;
-            RepairState marked = repair;
-            marked.reserves_released = true;
-            original->program->repair_state = std::make_shared<const RepairState>(std::move(marked));
-            f.records.push_back(reserve);
-            Transition restored;
-            restored.candidate = reserve->id;
-            restored.recovery = recovery;
-            TransitionRecordExtras recorded;
-            recorded.source = original->id;
-            transition(SearchEventKind::restore_reserve, f, std::move(restored), std::move(recorded));
-            return true;
-        }
-    }
-    return false;
-}
-
 void DfsSearch::close_frame(const FramePtr& f) {
     state_.stack.pop_back();
     const auto old = std::find_if(state_.frames.begin(), state_.frames.end(),
@@ -1164,7 +1102,6 @@ void DfsSearch::close_frame(const FramePtr& f) {
                 }
         if (parent) {
             parent->recovery_failure = Recovery{RecoveryReason::descendant_failed, {}, {}, f->id, {}};
-            mark_failed(*parent, f->parent->candidate);
             FateEvent event;
             event.child = f->id;
             record(*parent, f->parent->candidate, SearchEventKind::descendant_failed, std::move(event));
@@ -1178,9 +1115,9 @@ void DfsSearch::close_frame(const FramePtr& f) {
 }
 
 std::vector<Program> DfsSearch::live_programs(Frame& f) {
-    // Frame programs outside the frontier that can still produce a group-end arrival, and the reserves and fallbacks
-    // not yet released, at their nodes: a node is exhausted only once nothing below it is pending (user, 2026-11-24).
-    // A reserve or fallback stands in as an empty program at its node.
+    // Frame programs outside the frontier that can still produce a group-end arrival, and the reserves not yet
+    // released, at their nodes: a node is exhausted only once nothing below it is pending (user, 2026-11-24). A reserve
+    // stands in as an empty program at its node.
     const auto at_node = [](const std::optional<std::string>& node) {
         Program marker;
         marker.notes.decision_node = node;
@@ -1194,7 +1131,6 @@ std::vector<Program> DfsSearch::live_programs(Frame& f) {
     for (const MinimumRunExclusion& r : state_.minimum_run_exclusions)
         if (r.frame == f.id && !r.restored.value_or(false) && !r.retired.value_or(false))
             out.push_back(at_node(std::optional<std::string>{r.decision}));
-    for (const RecordPtr& r : fallback_sources(f)) out.push_back(at_node(node_of(r->child ? **r->child : *r->program)));
     return out;
 }
 
@@ -1266,9 +1202,9 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
         // The frame's node view: for_node(program)'s decision objective and candidate check.
         NodeSolve solve = hooks_.begin_solve(program);
         solve.objective = anchors_->program_objective(program, options_.guide_plan, anchor_names_);
-        solve.guide_point = anchors_->program_target(program, options_.guide_plan, anchor_names_);
         solve.adapter_identity = stage(f).corridor;
         solve.hooks.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, true);
+        solve.hooks.debug = debug_sink(f, program, identity);
         return solve;
     };
     h.assign = [&](const NodeHooks::Repair& repair) { program.repair_state = repair; };
@@ -1372,13 +1308,19 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
         transition(SearchEventKind::frame_end_rejected, f, std::move(rejected));
         return false;
     }
-    Program child = commit_arrival(program, *best, &program, false);
-    // The search fields score and variant_record set on the relaxed witness's child, where it has them.
+    // The re-solve keeps the witness's rows on a fixed branch with no corners of its own: the faces the witness's kept
+    // corners turn onto come from the witness's child.
     const Program& relaxed = **chosen.child;
+    RouteBest kept = *best;
+    if (relaxed.turned) {
+        kept.turned = *relaxed.turned;
+        if (best->turned) kept.turned->insert(kept.turned->end(), best->turned->begin(), best->turned->end());
+    }
+    Program child = commit_arrival(program, kept, &program, false);
+    // The search fields score and variant_record set on the relaxed witness's child, where it has them.
     const auto keep = [](auto& field, const auto& relaxed_field) {
         if (relaxed_field) field = relaxed_field;
     };
-    keep(child.settled_through, relaxed.settled_through);
     keep(child.notes.search_parent, relaxed.notes.search_parent);
     keep(child.notes.decision_node, relaxed.notes.decision_node);
     keep(child.notes.decision_parent, relaxed.notes.decision_parent);
@@ -1428,7 +1370,14 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
     chose.arrival = chosen.arrival;
     chose.key = record_priority(chosen, f);
     transition(SearchEventKind::choose, f, std::move(chose));
-    for (const FramePtr& ancestor : state_.stack) ancestor->validated_finish = true;
+    // A validated finish never reopens reserved work, so its frames drop their reserves: a reserve whose parent is
+    // feasible would only count as pending and keep held work at its node from being released (user, 2026-12-07).
+    for (const FramePtr& ancestor : state_.stack) {
+        ancestor->validated_finish = true;
+        for (MinimumRunExclusion& r : state_.minimum_run_exclusions)
+            if (r.frame == ancestor->id && !r.restored.value_or(false) && !r.retired.value_or(false))
+                retire_reserve(*ancestor, r);
+    }
     const Incumbent candidate{*chosen.child,
                               {gate_->geometry().start_face(options_.scene).name,
                                gate_->geometry().goal_face(options_.scene).name},
@@ -1630,10 +1579,8 @@ Ending DfsSearch::run() {
                 // A finish that cannot beat the incumbent needs no answer.
                 if (options_.numerical_backend != NumericalBackend::ipopt && (!final_frame(*f) || improves(*chosen)) &&
                     !(chosen->frame_end && chosen->frame_end->status == FrameEndStatus::confirmed) &&
-                    !frame_end(*f, *chosen)) {
-                    mark_failed(*f, chosen->id);
+                    !frame_end(*f, *chosen))
                     continue;
-                }
                 if (final_frame(*f)) {
                     // The frame stays open: its next finish may still beat this one's answer.
                     commit_finish(*f, *chosen);
@@ -1676,16 +1623,10 @@ Ending DfsSearch::run() {
                 continue;
             }
             if (!f->validated_finish.value_or(false)) {
-                // Everything the frame chose failed, at its frame-end re-solve or below (user, 2026-11-24): fallbacks
-                // of the failed candidates first, then the reserves; final-frame reserves once they can beat the
-                // frame's best live finish.
+                // Everything the frame chose failed, at its frame-end re-solve or below (user, 2026-11-24): the
+                // reserves; final-frame reserves once they can beat the frame's best live finish.
                 const std::optional<Recovery> recovery = f->recovery_failure;
                 f->recovery_failure.reset();
-                if (restore_fallback(*f, recovery ? *recovery
-                                                  : Recovery{RecoveryReason::frame_options_failed, {}, {}, {}, {}})) {
-                    f->phase = FramePhase::select;
-                    continue;
-                }
                 const std::optional<std::int64_t> tick = best_arrival(*f);
                 std::vector<std::size_t> deferred;
                 for (std::size_t i = 0; i < state_.minimum_run_exclusions.size(); ++i) {
