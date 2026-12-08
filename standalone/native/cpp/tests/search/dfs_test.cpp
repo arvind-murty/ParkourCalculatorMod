@@ -648,12 +648,10 @@ Tree recovery_tree(const Recovery& rule) {
                                                  {"objective", real(0.)}})},
                            {"route", json(R"({"objective": {"axis": "X", "sense": "MAX"}, "constraints": []})")}});
         Object repair = fields(json(R"({"pending": [], "unresolved": [], "constraintGeneration": {"exhausted": true}})"));
-        // Fallbacks on anchor-leg solves only: the real frontier's decision checks
-        // would otherwise hold fallback-row branches as node alternatives.
+        // Alternatives on anchor-leg solves only: on a node solve they would be queued as the node's siblings.
         if (rule.fallbacks && support_of(p) == kAnchor && !node) {
             Array alternatives;
             for (int i : {0, 1}) alternatives.push_back(fallback_variant(best, n, i));
-            put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
         }
         const std::string feasibility = rejected ? (rule.oracle ? "oracle_rejected" : "suspended") : "feasible";
@@ -756,7 +754,6 @@ Tree recovery_source_tree(const RecoveryRun& rule, const std::shared_ptr<Calls>&
         if (rule.fallbacks && support_of(p) == kAnchor) {
             Array alternatives;
             for (int i : {0, 1}) alternatives.push_back(fallback_variant(best, n, i));
-            put(repair, "fallbackVariants", array(alternatives));
             put(repair, "acceptedVariants", array(alternatives));
         }
         const std::string feasibility = rejected ? (rule.oracle ? "oracle_rejected" : "suspended") : "feasible";
@@ -1947,64 +1944,74 @@ TEST(AnchorDFSTests, ADescendantFailingWithoutAnOracleRejectionRestoresDeferredR
     EXPECT_TRUE(json_eq(integer_value(1), key(key(r.result, "anchorSearch"), "runRestorations")));
 }
 
-// One finish frame's finishes, and no reserved program dispatched.
-void expect_one_finish_frame(const TreeRun& r) {
-    std::set<std::int64_t> finish_frames;
-    for (const Leg& l : legs_to(r.legs, kFinish)) finish_frames.insert(l.frame);
-    EXPECT_EQ(1u, finish_frames.size());
-    for (const std::string& k : program_keys(r)) EXPECT_FALSE(dispatched(r.legs, k));
-}
-
-// The literal calls become one finish frame's finishes and no deferred program dispatched.
-TEST(AnchorDFSTests, AnchorLegKeepsFallbacksWithoutSiblingRecords) {
-    Recovery rule;
-    rule.reject_first = false;
-    rule.fallbacks = true;
-    const TreeRun r = run_tree(recovery_tree(rule));
-    expect_one_finish_frame(r);
-    for (const char* group : {"frames", "stack"})
-        for (const Value& f : items(key(r.dfs(), group)))
-            for (const Value& record : items(key(f, "records"))) EXPECT_FALSE(is_truthy(get_or_null(fields(record), "variantOf")));
-}
-
-TEST(AnchorDFSTests, FailedFinishRestoresAFallbackBeforeSlowerRuns) {
-    RecoveryRun rule;
-    rule.fallbacks = true;
-    auto calls = std::make_shared<Calls>();
-    const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["finish", 31]])"), call_list(*calls)));
-    EXPECT_TRUE(json_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
-    EXPECT_EQ(1u, r.transitions("restore_alternative").size());
-    EXPECT_TRUE(json_eq(integer_value(31), key(key(key(r.result, "best"), "plan"), "ticks")));
-}
-
-// The setup arrival joins frame 0's saved queue (with_injected); best ticks are the accepted finish's duration instead of
-// 51.
-TEST(AnchorDFSTests, EveryFailedRecordKeepsItsFallbacks) {
-    Recovery rule;
-    rule.fallbacks = true;
-    rule.reject_all = true;
-    const auto [stopped, r] = with_injected(recovery_tree(rule), setup_arrival(prepare_scene(scene_f())));
+// Frame 0 of `r` and the candidates it chose, in order.
+std::pair<Value, Array> frame_zero_choices(const TreeRun& r) {
     const Value dfs = r.dfs();
     Value frame = kNull;
     for (const char* group : {"frames", "stack"})
         for (const Value& f : items(key(dfs, group)))
             if (is_null(frame) && as_int(key(f, "index")) == 0) frame = f;
-    ASSERT_FALSE(is_null(frame));
-    Array chosen, restored;
-    for (const Value& tr : items(key(dfs, "transitions"))) {
-        if (as_text(key(tr, "kind")) == "choose" && json_equal(key(tr, "frame"), key(frame, "id"))) chosen.push_back(key(tr, "candidate"));
-        if (as_text(key(tr, "kind")) == "restore_alternative") restored.push_back(key(tr, "candidate"));
-    }
-    ASSERT_GE(chosen.size(), 2u);
-    const Array& failed = items(key(frame, "failedCandidates"));
-    ASSERT_GE(failed.size(), 2u);
-    EXPECT_TRUE(json_eq(array(Array(chosen.begin(), chosen.begin() + 2)), array(Array(failed.begin(), failed.begin() + 2))));
-    ASSERT_FALSE(restored.empty());
-    Value variant_of = kNull;
+    if (is_null(frame)) throw std::out_of_range("no frame 0");
+    Array chosen;
+    for (const Value& tr : items(key(dfs, "transitions")))
+        if (as_text(key(tr, "kind")) == "choose" && json_equal(key(tr, "frame"), key(frame, "id")))
+            chosen.push_back(key(tr, "candidate"));
+    return {frame, chosen};
+}
+
+// The variantOf of `frame`'s record `id`: the record it was queued beside, null for an original.
+Value variant_of(const Value& frame, const Value& id) {
     for (const Value& record : items(key(frame, "records")))
-        if (json_equal(key(record, "id"), restored[0])) variant_of = key(record, "variantOf");
-    EXPECT_TRUE(json_eq(chosen[0], variant_of));
+        if (json_equal(key(record, "id"), id)) return get_or_null(fields(record), "variantOf");
+    throw std::out_of_range("no record " + as_text(id));
+}
+
+// A leg's other top points are queued beside it as records: the frame chooses each once the original's subtree is
+// done, though that subtree succeeded.
+TEST(AnchorDFSTests, AnAnchorLegQueuesItsOtherTopPointsAndTheFrameChoosesEach) {
+    Recovery rule;
+    rule.reject_first = false;
+    rule.fallbacks = true;
+    const TreeRun r = run_tree(recovery_tree(rule));
+    const auto [frame, chosen] = frame_zero_choices(r);
+    ASSERT_EQ(3u, chosen.size());
+    EXPECT_TRUE(is_null(variant_of(frame, chosen[0])));
+    EXPECT_TRUE(json_eq(chosen[0], variant_of(frame, chosen[1])));
+    EXPECT_TRUE(json_eq(chosen[0], variant_of(frame, chosen[2])));
+    Array queued;
+    for (const Value& tr : r.transitions("queued_alternative")) queued.push_back(key(tr, "candidate"));
+    EXPECT_TRUE(json_eq(array(Array(chosen.begin() + 1, chosen.end())), array(std::move(queued))));
+    std::set<std::int64_t> finish_frames;
+    for (const Leg& l : legs_to(r.legs, kFinish)) finish_frames.insert(l.frame);
+    EXPECT_EQ(3u, finish_frames.size());
+}
+
+// A failed finish takes the leg's queued alternatives (one tick longer under their row) before any slower run.
+TEST(AnchorDFSTests, AFailedFinishTakesTheLegsQueuedAlternativesBeforeSlowerRuns) {
+    RecoveryRun rule;
+    rule.fallbacks = true;
+    auto calls = std::make_shared<Calls>();
+    const TreeRun r = run_tree(recovery_source_tree(rule, calls));
+    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["finish", 31], ["finish", 31]])"), call_list(*calls)));
+    EXPECT_TRUE(json_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
+    EXPECT_EQ(2u, r.transitions("queued_alternative").size());
+    EXPECT_TRUE(json_eq(integer_value(31), key(key(key(r.result, "best"), "plan"), "ticks")));
+}
+
+// The setup arrival joins frame 0's saved queue (with_injected); every finish without the alternatives' row fails, so
+// the first leg chosen fails and its queued alternatives still run. Best ticks are the accepted finish's duration
+// instead of 51.
+TEST(AnchorDFSTests, ALegsQueuedAlternativesRunAfterItsFinishFails) {
+    Recovery rule;
+    rule.fallbacks = true;
+    rule.reject_all = true;
+    const auto [stopped, r] = with_injected(recovery_tree(rule), setup_arrival(prepare_scene(scene_f())));
+    const auto [frame, chosen] = frame_zero_choices(r);
+    ASSERT_FALSE(chosen.empty());
+    EXPECT_TRUE(is_null(variant_of(frame, chosen[0])));
+    std::int64_t alternatives = 0;
+    for (const Value& c : chosen) alternatives += json_equal(variant_of(frame, c), chosen[0]);
+    EXPECT_EQ(2, alternatives);
     ASSERT_FALSE(is_null(key(r.result, "best")));
     const std::vector<Leg> accepted = legs_to(concat(stopped.legs, r.legs), kFinish);
     ASSERT_FALSE(accepted.empty());

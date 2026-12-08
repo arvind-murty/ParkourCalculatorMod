@@ -179,9 +179,6 @@ private:
     RecordPtr score(Frame& f, const SharedProgram& program, const RecordPtr& old);
     void refine(Frame& f, const RecordPtr& pending);
     RecordPtr variant_record(Frame& f, const Record& record, const AcceptedVariant& variant);
-    std::vector<RecordPtr> fallback_sources(Frame& f);
-    bool restore_fallback(Frame& f, const Recovery& recovery);
-    void mark_failed(Frame& f, const std::string& candidate);
     void close_frame(const FramePtr& f);
     bool frame_end(Frame& f, Record& chosen);
     CandidateRank witness_rank(const Record& record) const;

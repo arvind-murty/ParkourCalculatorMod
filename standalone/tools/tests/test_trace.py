@@ -98,7 +98,6 @@ class TraceTests(unittest.TestCase):
                           dict(point, switches=[3], rank=[4, 2.1], objective=-2.1, keys=[later]),
                           dict(point, switches=[4], status='held', rank=None, objective=None, held=[{}], keys=['k4'])])),
                       interactionChoices={branch: [dict(owner='b6', faces=[side('Z', -1, -2.), side('X', -1, 0.)])]},
-                      fallbackVariants=[dict(branch=later, best={})],
                       incumbent=dict(rows=branch_rows),
                       attemptLog=[dict(status='feasible', problemHash='h1')],
                       constraintGeneration=dict(items=[dict(owner='b6', faces=['b6'], begin=0, end=2),
@@ -148,7 +147,7 @@ class TraceTests(unittest.TestCase):
         self.assertIn('| 1 | Z ≤ -2.000 at t2 | feasible | passed | request 1 feasible, IPOPT Solve_Succeeded, 0.25 s |', markdown)
         self.assertIn('Solver time for this movement: 0.25 s over 1 request.', markdown)
         self.assertIn('| B6: Z- then X- | input 2 (#1: -2.000); input 3 (#2: -2.100) | input 2 (#1: -2.000) | 1 |', markdown)
-        self.assertIn('Kept: alternative #1; fallbacks: alternative #2.', markdown)
+        self.assertIn('Kept: alternative #1.', markdown)
         self.assertIn('| b6 | 0-2 | 1X | 1 | X+ at 1X | none | none |', markdown)
         from tools.profiling.trace import rows_text
         self.assertEqual(rows_text([dict(mode='X', t1=1, cmp='GE', rhs=1.000001)], [('B6', 'X', 'GE', 1.), ('B7', 'X', 'GE', 1.)]),

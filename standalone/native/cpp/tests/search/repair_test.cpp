@@ -323,6 +323,15 @@ Value objectives(const Value& variants) {  // each variant's best candidate obje
     return array(std::move(out));
 }
 
+// The objectives of what a decision node or leg queues beside a solve's best (node_alternatives of its repair state).
+Value queued_objectives(const Value& result) {
+    const std::shared_ptr<const RepairState> state = test::repair_state(key(result, "repairState"));
+    Array queued;
+    for (const AcceptedVariant& v : node_alternatives(*state, route_from_value(route()).objective.sense))
+        queued.push_back(to_value(v));
+    return objectives(array(std::move(queued)));
+}
+
 using test::front_faces;
 using test::walls;
 
@@ -1206,7 +1215,7 @@ TEST(RepairTreeTests, AResumedTreeSolvesNothingTwice) {
         const Tree first = tree(source.get(), value, first_unavoided, cut);
         EXPECT_TRUE(json_eq(text("numerical_call_limit"), key(first.result, "termination")));
         const Value saved = round_trip(key(first.result, "repairState"));
-        EXPECT_EQ(7, as_int(key(saved, "version")));
+        EXPECT_EQ(8, as_int(key(saved, "version")));
         const std::unique_ptr<ConstraintVariants> resumed = wall0_root(key(saved, "constraintGeneration"));
         const Tree second = tree(resumed.get(), value, first_unavoided, 1000, saved, first.requests);
         EXPECT_TRUE(is_truthy(key(key(second.result, "repairResume"), "exact")));
@@ -1577,7 +1586,7 @@ TEST(RepairResumeTests, EveryFamilyIsClimbedAndTheBestAcrossFamiliesWins) {
 
 // The six one-point families become the first points of the first six families of front_faces(3); their other
 // points are unknown, so "every family requested" is checked on the six roles.
-TEST(RepairResumeTests, FallbacksKeepAtMostTwoCloseLosersWithTheSameTicks) {
+TEST(RepairResumeTests, AtMostTwoCloseLosersWithTheSameTicksAreQueued) {
     const Twin twin(front_faces(3));
     const std::vector<std::size_t> roles = twin.first_points(6);
     const std::vector<double> values{10, 9.9, 9.8, 9.75, 9.5};
@@ -1602,7 +1611,7 @@ TEST(RepairResumeTests, FallbacksKeepAtMostTwoCloseLosersWithTheSameTicks) {
     std::sort(requests.begin(), requests.end());
     EXPECT_EQ((std::vector<int>{0, 1, 2, 3, 4, 5}), requests);
     EXPECT_EQ(10., objective_of(result));
-    EXPECT_TRUE(json_eq(json("[9.9, 9.8]"), objectives(key(key(result, "repairState"), "fallbackVariants"))));
+    EXPECT_TRUE(json_eq(json("[9.9, 9.8]"), queued_objectives(result)));
 }
 
 TEST(RepairResumeTests, NodeAlternativesAreTheTopPoints) {
@@ -1699,7 +1708,7 @@ TEST(RepairResumeTests, WalkMovesPastAnIpoptRejectionAndNeverHoldsIt) {
     const Walk w = walk(twin, source.get(), twin.first_points(3), {10, 9.9, 9.8}, {{0, std::nullopt}});
     EXPECT_EQ(std::vector<int>{0}, w.walks);
     EXPECT_EQ(9.9, objective_of(w.result));
-    EXPECT_TRUE(json_eq(json("[9.8]"), objectives(key(key(w.result, "repairState"), "fallbackVariants"))));
+    EXPECT_TRUE(json_eq(json("[9.8]"), queued_objectives(w.result)));
 }
 
 // One to one on roles.

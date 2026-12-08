@@ -156,7 +156,7 @@ inline constexpr const char* kFrameStart = "frameStart";
 using PriorityHook = std::function<PriorityKey(const Program& program, const std::string& identity)>;
 
 // Queues each held decision-node alternative whose branch died;
-// whether anything was queued. `extra_live` adds the search's own pending work, its unreleased reserves and fallbacks
+// whether anything was queued. `extra_live` adds the search's own pending work, its unreleased reserves
 // included; every live program also keeps kFrameStart alive. Entries are released in the queue's priority order.
 bool restore_alternatives(Continuation& state, const std::vector<Program>& extra_live,
                           const PriorityHook& priority);

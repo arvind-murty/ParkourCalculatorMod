@@ -879,7 +879,6 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     } else {
         f.records.push_back(record);
     }
-    // Anchor legs keep only their optimized best; close losers wait in repairState as fallbacks.
     if (record->witness) {
         const auto [first, last, group_start] = group_span(f);
         const Audit arrivals = visited(*program);
@@ -928,6 +927,21 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     scored.status = node_status(record->status);
     scored.arrival = record->arrival;
     transition(SearchEventKind::scored, f, std::move(scored));
+    // The leg's other top points are queued beside its best, as a decision node's are (user, 2026-12-06: "keep the
+    // competitive alternatives queued, not reserved"); the frame takes each in its finish order.
+    if (best && repair_result) {
+        const Route& solved = best->route.value();
+        for (const AcceptedVariant& variant :
+             node_alternatives(*repair_result, solved.guide_objective.value_or(solved.objective).sense))
+            if (RecordPtr alternate = variant_record(f, *record, variant)) {
+                f.records.push_back(alternate);
+                Transition queued;
+                queued.candidate = alternate->id;
+                TransitionRecordExtras recorded;
+                recorded.source = record->id;
+                transition(SearchEventKind::queued_alternative, f, std::move(queued), std::move(recorded));
+            }
+    }
     if (result.status == NumericalStatus::error || result.status == NumericalStatus::cancelled)
         throw Timeout(result.status == NumericalStatus::cancelled ? Termination::cancelled : Termination::error);
     return record;
@@ -980,7 +994,6 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     alternate->variant_of = record.id;
     alternate->arrival = at_tick;
     alternate->value = candidate.objective;
-    alternate->restored_fallbacks.reset();
     alternate->frame_end.reset();
     return alternate;
 }
@@ -1072,62 +1085,6 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
     return false;
 }
 
-namespace {
-
-std::vector<AcceptedVariant> fallbacks_of(const Record& record) {
-    const RepairState* repair = record.program->repair_state.get();
-    return repair && repair->fallback_variants ? *repair->fallback_variants : std::vector<AcceptedVariant>{};
-}
-
-}  // namespace
-
-std::vector<DfsSearch::RecordPtr> DfsSearch::fallback_sources(Frame& f) {
-    // The original record of each failed candidate (in failure order) with fallback variants not yet restored.
-    std::vector<RecordPtr> out;
-    if (!f.failed_candidates) return out;
-    const auto by_id = [&](const std::string& id) -> RecordPtr {
-        for (const RecordPtr& r : f.records)
-            if (r->id == id) return r;
-        return nullptr;
-    };
-    for (const std::string& candidate : *f.failed_candidates) {
-        RecordPtr original = by_id(candidate);
-        while (original && original->variant_of && !original->variant_of->empty()) original = by_id(*original->variant_of);
-        if (original &&
-            original->restored_fallbacks.value_or(0) < static_cast<std::int64_t>(fallbacks_of(*original).size()))
-            out.push_back(original);
-    }
-    return out;
-}
-
-void DfsSearch::mark_failed(Frame& f, const std::string& candidate) {
-    if (!f.failed_candidates) f.failed_candidates.emplace();
-    auto& failed = *f.failed_candidates;
-    if (std::find(failed.begin(), failed.end(), candidate) == failed.end()) failed.push_back(candidate);
-}
-
-bool DfsSearch::restore_fallback(Frame& f, const Recovery& recovery) {
-    for (const RecordPtr& original : fallback_sources(f)) {
-        const std::vector<AcceptedVariant> fallbacks = fallbacks_of(*original);
-        while (original->restored_fallbacks.value_or(0) < static_cast<std::int64_t>(fallbacks.size())) {
-            const AcceptedVariant& variant = fallbacks.at(original->restored_fallbacks.value_or(0));
-            original->restored_fallbacks = original->restored_fallbacks.value_or(0) + 1;
-            RecordPtr alternate = variant_record(f, *original, variant);
-            if (alternate) {
-                f.records.push_back(alternate);
-                Transition restored;
-                restored.candidate = alternate->id;
-                restored.recovery = recovery;
-                TransitionRecordExtras recorded;
-                recorded.source = original->id;
-                transition(SearchEventKind::restore_alternative, f, std::move(restored), std::move(recorded));
-                return true;
-            }
-        }
-    }
-    return false;
-}
-
 void DfsSearch::close_frame(const FramePtr& f) {
     state_.stack.pop_back();
     const auto old = std::find_if(state_.frames.begin(), state_.frames.end(),
@@ -1145,7 +1102,6 @@ void DfsSearch::close_frame(const FramePtr& f) {
                 }
         if (parent) {
             parent->recovery_failure = Recovery{RecoveryReason::descendant_failed, {}, {}, f->id, {}};
-            mark_failed(*parent, f->parent->candidate);
             FateEvent event;
             event.child = f->id;
             record(*parent, f->parent->candidate, SearchEventKind::descendant_failed, std::move(event));
@@ -1159,9 +1115,9 @@ void DfsSearch::close_frame(const FramePtr& f) {
 }
 
 std::vector<Program> DfsSearch::live_programs(Frame& f) {
-    // Frame programs outside the frontier that can still produce a group-end arrival, and the reserves and fallbacks
-    // not yet released, at their nodes: a node is exhausted only once nothing below it is pending (user, 2026-11-24).
-    // A reserve or fallback stands in as an empty program at its node.
+    // Frame programs outside the frontier that can still produce a group-end arrival, and the reserves not yet
+    // released, at their nodes: a node is exhausted only once nothing below it is pending (user, 2026-11-24). A reserve
+    // stands in as an empty program at its node.
     const auto at_node = [](const std::optional<std::string>& node) {
         Program marker;
         marker.notes.decision_node = node;
@@ -1175,7 +1131,6 @@ std::vector<Program> DfsSearch::live_programs(Frame& f) {
     for (const MinimumRunExclusion& r : state_.minimum_run_exclusions)
         if (r.frame == f.id && !r.restored.value_or(false) && !r.retired.value_or(false))
             out.push_back(at_node(std::optional<std::string>{r.decision}));
-    for (const RecordPtr& r : fallback_sources(f)) out.push_back(at_node(node_of(r->child ? **r->child : *r->program)));
     return out;
 }
 
@@ -1624,10 +1579,8 @@ Ending DfsSearch::run() {
                 // A finish that cannot beat the incumbent needs no answer.
                 if (options_.numerical_backend != NumericalBackend::ipopt && (!final_frame(*f) || improves(*chosen)) &&
                     !(chosen->frame_end && chosen->frame_end->status == FrameEndStatus::confirmed) &&
-                    !frame_end(*f, *chosen)) {
-                    mark_failed(*f, chosen->id);
+                    !frame_end(*f, *chosen))
                     continue;
-                }
                 if (final_frame(*f)) {
                     // The frame stays open: its next finish may still beat this one's answer.
                     commit_finish(*f, *chosen);
@@ -1670,16 +1623,10 @@ Ending DfsSearch::run() {
                 continue;
             }
             if (!f->validated_finish.value_or(false)) {
-                // Everything the frame chose failed, at its frame-end re-solve or below (user, 2026-11-24): fallbacks
-                // of the failed candidates first, then the reserves; final-frame reserves once they can beat the
-                // frame's best live finish.
+                // Everything the frame chose failed, at its frame-end re-solve or below (user, 2026-11-24): the
+                // reserves; final-frame reserves once they can beat the frame's best live finish.
                 const std::optional<Recovery> recovery = f->recovery_failure;
                 f->recovery_failure.reset();
-                if (restore_fallback(*f, recovery ? *recovery
-                                                  : Recovery{RecoveryReason::frame_options_failed, {}, {}, {}, {}})) {
-                    f->phase = FramePhase::select;
-                    continue;
-                }
                 const std::optional<std::int64_t> tick = best_arrival(*f);
                 std::vector<std::size_t> deferred;
                 for (std::size_t i = 0; i < state_.minimum_run_exclusions.size(); ++i) {

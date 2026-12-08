@@ -72,7 +72,7 @@ The frontier's events carry the program's `node`:
 
 The node-solve and expansion events use the id the program had when taken, before the node solve kept
 its repair's rows. The DFS mirrors every transition that names a candidate (`dispatch`, `scored`,
-`candidate_exclusion`, `restore_run`, `restore_alternative`, `frame_end_rejected`, `frame_end_confirmed`, `choose`,
+`candidate_exclusion`, `restore_run`, `queued_alternative` (a leg's alternative queued beside it, `source` the leg), `frame_end_rejected`, `frame_end_confirmed`, `choose`,
 `incumbent`) with the transition's fields, plus `frame_root` for each frame's initial programs, `arrival_seen` for an
 emitted duplicate, `preparation_deferral` at refinement, `reserve_retired` (with the bound's proof at a restore, without one
 when a validated finish retires it) and `descendant_failed`. A scored arrival's
@@ -150,5 +150,5 @@ decimals with each row's slack, clips by face, tick and phase, and x, z, y per s
 
 `python -B -m tools.profiling.records RECORDS.jsonl REPORT.json.gz` checks every frame of a run: the counter map, that
 every fate event's candidate was introduced by an event (a checked candidate, a reserve, a frame root, a node solve's
-alternative, a held minimum-run search or a restored fallback), and that each frame on the best route chose an
+alternative, a held minimum-run search or a leg's queued alternative), and that each frame on the best route chose an
 emitted arrival whose decision nodes were all queued, every node above it expanded, from an expanded frame root.

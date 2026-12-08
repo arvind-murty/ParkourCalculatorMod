@@ -322,7 +322,7 @@ Once nothing is left to pull (queue empty, root exhausted, no node running, so e
 family is settled) a **decision point** chooses what to expand (user, 2026-12-07). The
 **top points** are the usable clean points of the families' kept timings, ordered by
 `candidate_rank`: the best and up to 2 more (`kKept` 3 in all) with
-its ticks and an objective within `kFallbackGap` 0.3. Every unexpanded hit point of a
+its ticks and an objective within `kCompetitiveGap` 0.3. Every unexpanded hit point of a
 kept timing is a candidate unless it ranks below the third top point or more than 0.3
 below the best; such a hit point, or one of a timing its family dropped, is dropped
 (`dropped`). A hit point's objective is that of a solve that ignored the face it hit,
@@ -356,7 +356,7 @@ unrelated movement/wall-hit domain settings keep their separate meanings.
 The frontier saves a selected option before interruptible analysis, publishes a
 complete expansion atomically and retains untried siblings. The repair tree's hit
 points and running node (with its generator cursor) survive JSON/checkpoint
-persistence (repair state version 7: `hitPoints` with their solved paths, `node`,
+persistence (repair state version 8: `hitPoints` with their solved paths, `node`,
 `expansionDue`); ephemeral
 infinity-containing envelopes are rebuilt. A running node or a due expansion counts
 as pending in outcome classification.
@@ -381,14 +381,13 @@ infeasible; a hit point ranks by its objective. Variants never visited are count
 separately. A family keeps its 3 best solved timings, hit or clean (`kKept`); a point
 of any other timing is dropped, so the
 [repair tree](#the-repair-tree), the confirmation walk and the node's other top points
-see only kept timings. Every family is climbed, the best accepted alternative (by
-`candidate_rank`) is kept, and
-up to `kFallbackLimit` (2) others with the same ticks and an objective within
-`kFallbackGap` (0.3 blocks) are saved as `fallbackVariants` for the DFS to restore
-if a later leg fails. On the relaxed backend these are relaxed points; an alarmed one is answered at full
-strength ([numerical backend](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)),
-and a point rejected there is never saved as a fallback. The family state and held variants persist in the repair
-snapshot, so a resumed climb solves nothing twice.
+see only kept timings. Every family is climbed and the best accepted alternative (by
+`candidate_rank`) is kept; an anchor leg queues the other top points beside it as a decision check does
+([side families](#side-families-in-search-branches)). On the relaxed backend these are relaxed points; an alarmed one
+is answered at full strength
+([numerical backend](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#numerical-backend-and-frame-end-re-solves)), and a point
+rejected there is never queued. The family state and held variants persist in the repair snapshot, so a resumed climb
+solves nothing twice.
 
 The DFS context fingerprints the constraint generation and repair policies, so a generator cursor saved under
 another policy is refused. The scene fields `maxContactBranches`, `maxPassageCandidates`, `maxBlockagesPerObstacle`,
@@ -398,8 +397,8 @@ another policy is refused. The scene fields `maxContactBranches`, `maxPassageCan
 ## Side families in search branches
 
 Terms: a **commit** keeps a decision for the rest of the solve
-and is walked back only on infeasibility, through fallbacks (group-end arrivals,
-`commit_arrival`, `search/dfs`). An **intermediate choice** is a branch decision inside an
+and is walked back only through the candidates queued beside it and, on infeasibility, the reserves (group-end
+arrivals, `commit_arrival`, `search/dfs`). An **intermediate choice** is a branch decision inside an
 [encounter group](ANCHOR_POLICY_DECISIONS.md#o8--encounter-groups) that sibling
 branches can still replace; decision checks make intermediate choices.
 
@@ -429,8 +428,10 @@ other hit (`obstacle_key`).
 The other top points are queued beside the winner (`search/repair` `node_alternatives`,
 user 2026-12-07): the accepted points of the families' kept timings over the whole
 repair tree, whatever their branch choices, ordered by `candidate_rank`; the best and
-up to 2 more with its ticks and an objective within `kFallbackGap` (0.3), without the
-winner, are the node's `siblings`, and every other clean point is dropped. Each becomes
+up to 2 more with its ticks and an objective within `kQueuedGap` (0.3, at most the repair's `kCompetitiveGap`: the
+repair confirms and keeps nothing farther behind), without the winner, are the node's `siblings`, and every other
+clean point is dropped. An anchor leg queues the same points (`DfsSearch::score`), each a frame record of its own
+(`variant_record`) that the frame takes in its finish order once the original's subtree is done. Each becomes
 a solved program built like the winner (its own
 rows) with its own `decisionNode` and the winner's `decisionParent`; one
 that equals an earlier program is dropped. The frontier keeps them per node in its

@@ -10,11 +10,11 @@ import subprocess
 from tools.paths import STANDALONE_ROOT
 
 # The solver's values, for the labels: native/cpp/src/constraints/encounters.cpp kPhases,
-# include/pkc/search/node.hpp kSameFaceFitFactor, src/search/repair.cpp kFallbackLimit and kFallbackGap.
+# include/pkc/search/node.hpp kSameFaceFitFactor, src/search/repair.cpp kKept - 1 and kQueuedGap.
 PHASES = ('Y', 'X', 'Z')
 SAME_FACE_FIT_FACTOR = .7
-FALLBACK_LIMIT = 2
-FALLBACK_GAP = 0.3
+QUEUED_LIMIT = 2
+QUEUED_GAP = 0.3
 REPORT_TOOL = STANDALONE_ROOT / 'build/native/cpp/pkc_report'
 
 
@@ -134,7 +134,7 @@ def family_point(point, index):
     return f'{ticks} ({solved+": " if solved else ""}{outcome})'
 
 
-def repair_trace(repair, final=False):
+def repair_trace(repair):
     generation = repair.get('constraintGeneration') or {}
     attempts = {a['problemHash']:dict(status=a['status'],reason=(a.get('certificate') or {}).get('reason'))
                 for a in repair.get('attemptLog',[]) if 'problemHash' in a}
@@ -170,7 +170,6 @@ def repair_trace(repair, final=False):
                   for f in (repair.get('families') or {}).values()],
         kept=branch_key(repair['incumbent']['rows'])
              if repair.get('incumbent') else None,
-        fallbacks=None if final else [v['branch'] for v in repair.get('fallbackVariants') or []],
         unresolved=[b['rows'] for b in repair.get('unresolved') or []],
         pending=[b['rows'] for b in repair.get('pending') or []])
 
@@ -257,7 +256,7 @@ def route_trace(state, scene=None):
                 inheritedRows=[r for r in retained if r in rows],
                 movement=movement(record['program']['profile'],names),
                 seededFacings='guideSeedYaw' in record['program'],
-                repair=repair_trace(record['program']['repairState'],record.get('complete',False)) if record is owner else None))
+                repair=repair_trace(record['program']['repairState']) if record is owner else None))
     return routes
 
 
@@ -690,12 +689,7 @@ def repair_lines(repair, goal, request_index):
               next((family_point(p,index) for p in sorted((p for p in f['points'] if p['rank'] is not None),
                                                          key=lambda p:p['rank'])),'none feasible'),
               sum(p['held'] for p in f['points'])] for f in repair['families']])
-        kept = f'Kept: alternative #{index[repair["kept"]]}' if repair['kept'] in index else 'Kept: none'
-        if repair['fallbacks'] is None:
-            lines += [kept+' (the last leg keeps no fallbacks).','']
-        else:
-            lines += [kept+'; fallbacks: '+(', '.join(f'alternative #{index[b]}' for b in repair['fallbacks'] if b in index)
-                                            or 'none')+'.','']
+        lines += [(f'Kept: alternative #{index[repair["kept"]]}' if repair['kept'] in index else 'Kept: none')+'.','']
     for label, branches in (('Unresolved',repair['unresolved']),('Pending',repair['pending'])):
         if branches:
             lines += [f'{label} alternatives (kept for an explicit retry):','']+[f'- {rows_text(b,row_owners(repair))}' for b in branches]+['']
@@ -905,12 +899,12 @@ def render(report, requests, routes, stop, trees):
               '- **Decision**: one thing to choose, either the sides to keep around one obstacle or which rectangle of a '
               'contacted face to touch (a face a neighbour clips or two touching blocks merge into one can have '
               'several). **Option**: one choice for one decision. **Alternative**: one '
-              'surviving option per decision, combined. Each leg keeps only its best feasible alternative.',
+              'surviving option per decision, combined. Each leg keeps its best feasible alternative.',
               '- **Family**: alternatives that differ only in when the route switches sides of an obstacle. A switch is '
               'named by the input whose sweep first uses the new side, so that side\'s rows start at the next tick. '
               'The climb solves one switch input, then its neighbours, and stops when neither is better; the inputs it '
-              f'never needed are counted as not solved. **Fallbacks**: up to {FALLBACK_LIMIT} other alternatives within '
-              f'{FALLBACK_GAP} blocks of the best (same ticks), restored only if the route fails further on.',
+              f'never needed are counted as not solved. **Queued**: up to {QUEUED_LIMIT} other top alternatives within '
+              f'{QUEUED_GAP} blocks of the best (same ticks) become candidates of their own, tried after it.',
               '- Request numbers index `requests.json`.','']
     excluded = generator_exclusions(result)
     goals = {f['id']: f['goal']['face'] for f in frames(result['searchState'])}

@@ -248,7 +248,7 @@ struct CompletedBranch {
 // The repair loop's saved state: its queue, tree, logs and accepted results, which a later solve of the same context
 // resumes. `expansion_due`: a decision point would still expand a hit point.
 struct RepairState {
-    std::int64_t version = 7;
+    std::int64_t version = 8;
     std::optional<RepairContext> context;
     std::optional<RepairNode> node;
     std::vector<HitPoint> hit_points;
@@ -260,7 +260,6 @@ struct RepairState {
     std::optional<RepairBranch> incumbent;
     std::vector<AcceptedVariant> accepted_variants;
     OrderedMap<RepairFamily> families;
-    std::optional<std::vector<AcceptedVariant>> fallback_variants;  // with equal-cost ranking
     std::optional<SolveResult> accepted_result;
     std::optional<RepairBranch> in_flight;
     std::vector<CompletedBranch> completed;

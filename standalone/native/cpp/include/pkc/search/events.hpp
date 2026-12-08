@@ -22,7 +22,7 @@ enum class SearchEventKind {
     accepted, arrival_seen, backtrack, candidate_exclusion, choose, descendant_failed, dispatch, duplicate,
     emitted, expanded, frame_end_confirmed, frame_end_rejected, frame_root, generated_batch, hard_jump_latched,
     held_same_face, held_side, incumbent, invalid, limit_drop, node_solved, open, policy_rejected,
-    policy_rejected_at_take, preparation_deferral, queued, released, reserve_retired, restore_alternative,
+    policy_rejected_at_take, preparation_deferral, queued, queued_alternative, released, reserve_retired,
     restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, side_settled
 };
 enum class MinimumRunRole { base, move, scan };

@@ -487,7 +487,6 @@ void describe(R& s, V& v, RepairState*) {
     v.req("incumbent", s.incumbent);
     v.req("acceptedVariants", s.accepted_variants);
     v.req("families", s.families);
-    v.opt("fallbackVariants", s.fallback_variants);
     v.req("acceptedResult", s.accepted_result);
     v.req("inFlight", s.in_flight);
     v.req("completed", s.completed);

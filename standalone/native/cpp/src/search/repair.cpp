@@ -45,9 +45,12 @@ bool operator==(const HitPathEntry& a, const HitPathEntry& b) {
 
 namespace {
 
-// Close losers are kept only to recover when the route fails later; objectives are positions in blocks.
-constexpr std::size_t kFallbackLimit = 2;
-constexpr double kFallbackGap = 0.3;
+// How far behind the best (same ticks, objective in blocks) a point still competes inside the repair: its tree's
+// expansion and drops and the confirmation walk's stop.
+constexpr double kCompetitiveGap = 0.3;
+// How far behind the best a top point is still queued beside it by a decision node or leg (node_alternatives). At most
+// kCompetitiveGap: the repair confirms and keeps nothing farther behind.
+constexpr double kQueuedGap = 0.3;
 // The confirmation walk stops after this many examined candidates once one is confirmed.
 constexpr std::int64_t kWalkLimit = 3;
 // A family keeps its best solved timings, and the repair its top clean points, up to this many (user, 2026-12-07).
@@ -378,21 +381,20 @@ bool point_less(const RouteBest& a, const RouteBest& b, ObjectiveSense sense) {
     return rank_less(candidate_rank(a, sense), candidate_rank(b, sense));
 }
 
-// Whether a point competes with `best`: one ranking at least as well, or with its ticks and an objective within
-// kFallbackGap.
-bool competitive(const CandidateRank& point, const CandidateRank& best) {
-    return !rank_less(best, point) || within_gap(point, best, kFallbackGap);
+// Whether a point competes with `best`: one ranking at least as well, or with its ticks and an objective within `gap`.
+bool competitive(const CandidateRank& point, const CandidateRank& best, double gap = kCompetitiveGap) {
+    return !rank_less(best, point) || within_gap(point, best, gap);
 }
 
-// The top points (indices into `points`, best first): the best and up to kKept in all competitive with it.
-std::vector<std::size_t> top_points(const std::vector<CandidateRank>& points) {
+// The top points (indices into `points`, best first): the best and up to kKept in all competitive with it within `gap`.
+std::vector<std::size_t> top_points(const std::vector<CandidateRank>& points, double gap) {
     std::vector<std::size_t> order(points.size());
     for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
     std::stable_sort(order.begin(), order.end(),
                      [&](std::size_t a, std::size_t b) { return rank_less(points[a], points[b]); });
     std::vector<std::size_t> out;
     for (std::size_t i : order)
-        if (out.size() < kKept && (out.empty() || competitive(points[i], points[out[0]]))) out.push_back(i);
+        if (out.size() < kKept && (out.empty() || competitive(points[i], points[out[0]], gap))) out.push_back(i);
     return out;
 }
 
@@ -530,7 +532,6 @@ private:
     void advance_all();
     void arrive(RepairBranch branch, const std::vector<Passage>& selected, const std::optional<std::string>& source);
     void settle(const Settling& done);
-    std::vector<AcceptedVariant> fallbacks() const;
     std::shared_ptr<const RepairState> snapshot();
     void publish(const std::shared_ptr<const RepairState>* state = nullptr);
     SolveResult finish(SolveResult result);
@@ -868,24 +869,6 @@ SolveResult RepairLoop::finish_without_best(NumericalStatus status, Termination 
     return finish(std::move(result));
 }
 
-std::vector<AcceptedVariant> RepairLoop::fallbacks() const {
-    if (!best_result_ || !best_branch_) return {};
-    const CandidateRank top = candidate_rank(*best_result_->best, sense());
-    const std::string chosen = branch_key(best_branch_->rows);
-    std::vector<std::pair<CandidateRank, const AcceptedVariant*>> close;
-    const std::vector<AcceptedVariant> kept = usable(accepted_variants_);
-    for (const AcceptedVariant& v : kept)
-        if (v.branch != chosen) close.emplace_back(candidate_rank(v.best, sense()), &v);
-    std::stable_sort(close.begin(), close.end(),
-                     [&](const auto& a, const auto& b) { return point_less(a.second->best, b.second->best, sense()); });
-    std::vector<AcceptedVariant> out;
-    for (const auto& [rank, v] : close) {
-        if (out.size() >= kFallbackLimit) break;
-        if (within_gap(rank, top, kFallbackGap)) out.push_back(*v);
-    }
-    return out;
-}
-
 std::shared_ptr<const RepairState> RepairLoop::snapshot() {
     auto state = std::make_shared<RepairState>();
     RepairState& out = *state;
@@ -917,7 +900,6 @@ std::shared_ptr<const RepairState> RepairLoop::snapshot() {
         RepairFamily& family = out.families.items.emplace_back(k, *f).second;
         for (auto& member : family.points) member = std::make_shared<RepairMember>(*member);  // a copy
     }
-    if (o_.rank_equal_cost) out.fallback_variants = fallbacks();
     out.in_flight = in_flight_;
     out.completed = completed_;
     out.reference_warm_yaw = reference_yaw_;
@@ -1266,7 +1248,7 @@ RepairLoop::Decision RepairLoop::next_expansion() const {
     for (const AcceptedVariant& v : usable(accepted_variants_))
         if (kept(v.state.meta)) clean.push_back(candidate_rank(v.best, sense()));
     std::vector<CandidateRank> top;
-    for (std::size_t i : top_points(clean)) top.push_back(clean[i]);
+    for (std::size_t i : top_points(clean, kCompetitiveGap)) top.push_back(clean[i]);
     Decision out;
     std::vector<std::pair<CandidateRank, std::size_t>> candidates;
     for (std::size_t i = 0; i < hit_points_.size(); ++i) {
@@ -1347,7 +1329,7 @@ SolveResult RepairLoop::run() {
     climbing_ = o_.climb_families && o_.rank_equal_cost;
     current_context_ = repair_context(route_, profile_, o_);
     const RepairState* resume = o_.resume_state.get();
-    resuming_ = resume && resume->version == 7 && resume->context &&
+    resuming_ = resume && resume->version == 8 && resume->context &&
                 compatible_repair_context(*resume->context, current_context_);
     exact_resume_ = resuming_ && comparison_key(*resume->context) == comparison_key(current_context_);
     if (exact_resume_) {
@@ -1878,7 +1860,7 @@ std::vector<AcceptedVariant> node_alternatives(const RepairState& repair, Object
             ranks.push_back(candidate_rank(v.best, sense));
         }
     std::vector<AcceptedVariant> out;
-    for (std::size_t k : top_points(ranks))
+    for (std::size_t k : top_points(ranks, kQueuedGap))
         if (out.size() < kKept - 1 && (!chosen || points[k].branch != *chosen)) out.push_back(points[k]);
     return out;
 }

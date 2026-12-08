@@ -211,7 +211,7 @@ A program's `decisionPoint` and `decisionVelocity` are the position and stored v
 | --- | --- | --- |
 | `original_initial` | the first frame's roots (`DfsSearch::generate`, `search/dfs_search.cpp`; later frames' roots keep their arrival's point) | the task's initial state, tick 0 |
 | `validated_node` | a decision check that keeps its best point (`search/dfs.cpp`) | that node solve's witness, its last tick |
-| `validated_anchor` | a scored arrival (`DfsSearch::score`), a record's fallback variant (`variant_record`) or a frame-end answer (`frame_end`), all in `search/dfs_search.cpp` | that solve's witness, at the arrival tick |
+| `validated_anchor` | a scored arrival (`DfsSearch::score`), a leg's queued alternative (`variant_record`) or a frame-end answer (`frame_end`), all in `search/dfs_search.cpp` | that solve's witness, at the arrival tick |
 
 Children inherit their decision's annotations (`search/node.cpp`). The turnaround classifier (O5), the backward-move
 filter (O10) and the launch-face fit (O11) read them. The velocity is the kept witness's, from a
@@ -478,7 +478,7 @@ Minimum-run candidates (O9) keep their own reserves and are not tested. The test
 A held jump is not queued, sets no N and beats no run-tick candidate. It is reserved
 (the frontier's `alternatives`, watching P's node, or `frameStart` at the frame's initial
 program) and restored once P is exhausted: nothing below P pending, the search's
-unreleased reserves and fallbacks included, never after a validated
+unreleased reserves included, never after a validated
 group-end arrival below P. Entries waiting on one node come back one at a time in the
 queue's priority order, so a run-tick reserve (a copy of P) goes before a hop, and a
 two-tick grind back onto the face before a full hop. Each held jump is logged in

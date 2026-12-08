@@ -118,8 +118,7 @@ Each partial route in `report.md` and `routes.json` has:
   outcomes, and otherwise the alternative's own status; the movement's total solver seconds; a families table (the
   alternatives that differ only in when they switch obstacle sides, each switch
   named by its input, with the switches the climb solved, the best one and how many
-  were never solved); the kept alternative and its fallbacks (the last leg keeps
-  none); and the unresolved or pending alternatives.
+  were never solved); the kept alternative; and the unresolved or pending alternatives.
 
 Every frame whose frontier solved decision nodes, finished or not, also gets a search
 tree. Node `F.N` is the Nth node frame F solved; a node built from a held minimum-run
