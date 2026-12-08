@@ -454,6 +454,8 @@ void DfsSearch::apply(const NodeEffects& effects, Frame& f, const std::string& c
     for (const MinimumRunExclusion& exclusion : effects.minimum_run_exclusions) {
         excluded_runs_.insert({f.id, exclusion.candidate});
         state_.minimum_run_exclusions.push_back(exclusion);
+        // A frame with a validated finish never reopens reserved work (commit_finish).
+        if (f.validated_finish.value_or(false)) retire_reserve(f, state_.minimum_run_exclusions.back());
     }
     viability_checked_ += effects.viability_checked;
     viability_excluded_ += effects.viability_excluded;
@@ -972,6 +974,11 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     return alternate;
 }
 
+void DfsSearch::retire_reserve(Frame& f, MinimumRunExclusion& reserve) {
+    reserve.retired = true;
+    record(f, reserve.candidate, SearchEventKind::reserve_retired);
+}
+
 // restore_first: restore the first of the reserves in priority order that the incumbent and hard bounds still allow,
 // retiring the ones they exclude, and point the frame at the work it restored; false when none came back.
 bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves,
@@ -1431,7 +1438,14 @@ void DfsSearch::commit_finish(Frame& f, Record& chosen) {
     chose.arrival = chosen.arrival;
     chose.key = record_priority(chosen, f);
     transition(SearchEventKind::choose, f, std::move(chose));
-    for (const FramePtr& ancestor : state_.stack) ancestor->validated_finish = true;
+    // A validated finish never reopens reserved work, so its frames drop their reserves: a reserve whose parent is
+    // feasible would only count as pending and keep held work at its node from being released (user, 2026-12-07).
+    for (const FramePtr& ancestor : state_.stack) {
+        ancestor->validated_finish = true;
+        for (MinimumRunExclusion& r : state_.minimum_run_exclusions)
+            if (r.frame == ancestor->id && !r.restored.value_or(false) && !r.retired.value_or(false))
+                retire_reserve(*ancestor, r);
+    }
     const Incumbent candidate{*chosen.child,
                               {gate_->geometry().start_face(options_.scene).name,
                                gate_->geometry().goal_face(options_.scene).name},

@@ -1810,8 +1810,9 @@ TEST(AnchorDFSTests, EveryFrameScoresItsWholeQueueThenTakesFewestTicksThenBestOb
 }
 
 // The equally timed finishes of each finish frame are the scored one and its frame_best_reached reserve; the first
-// dispatched finish scores 0, the reserve -1; frameBestTick 20 is the shortest finish.
-TEST(AnchorDFSTests, AConfirmedFinalFinishNeverRestoresAnEquallyTimedReserve) {
+// dispatched finish scores 0, the reserve -1; frameBestTick 20 is the shortest finish. The confirmed finish retires the
+// reserve, so it no longer counts as pending below its node.
+TEST(AnchorDFSTests, AConfirmedFinalFinishRetiresAnEquallyTimedReserve) {
     Tree t;
     t.relaxed = true;
     t.objective = first_finish_rule();
@@ -1830,6 +1831,7 @@ TEST(AnchorDFSTests, AConfirmedFinalFinishNeverRestoresAnEquallyTimedReserve) {
     for (const Value& e : reserves) {
         EXPECT_TRUE(json_eq(integer_value(best_tick), key(key(e, "proof"), "frameBestTick")));
         EXPECT_FALSE(is_truthy(get_or_null(fields(e), "restored")));
+        EXPECT_TRUE(is_truthy(get_or_null(fields(e), "retired")));
     }
 }
 

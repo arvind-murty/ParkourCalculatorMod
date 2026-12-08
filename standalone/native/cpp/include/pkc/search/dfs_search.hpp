@@ -168,6 +168,7 @@ private:
     std::optional<std::int64_t> best_arrival(const Frame& f) const;
     std::optional<ExclusionProof> reserve_slower(const SharedProgram& program, Frame& f);
     bool restore_first(Frame& f, const std::vector<std::size_t>& reserves, const std::optional<Recovery>& recovery);
+    void retire_reserve(Frame& f, MinimumRunExclusion& reserve);
     // The program filter's proof, else none.
     std::optional<ExclusionProof> ineligibility(const SharedProgram& program, Frame& f);
     std::optional<ExclusionProof> reject_time(const Program& program, Frame& f);

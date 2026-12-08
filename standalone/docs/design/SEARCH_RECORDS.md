@@ -72,7 +72,8 @@ The node-solve and expansion events use the id the program had when taken, befor
 its repair's rows. The DFS mirrors every transition that names a candidate (`dispatch`, `scored`,
 `candidate_exclusion`, `restore_run`, `restore_alternative`, `frame_end_rejected`, `frame_end_confirmed`, `choose`,
 `incumbent`) with the transition's fields, plus `frame_root` for each frame's initial programs, `arrival_seen` for an
-emitted duplicate, `preparation_deferral` at refinement, `reserve_retired` and `descendant_failed`. A scored arrival's
+emitted duplicate, `preparation_deferral` at refinement, `reserve_retired` (with the bound's proof at a restore, without one
+when a validated finish retires it) and `descendant_failed`. A scored arrival's
 DFS record id is a score key: those events name the program's candidate id and keep the record id as `record`.
 Filter refusals carry the filter's actual proof (time bound, `global_single_jump_latch`, `frame_best_reached`,
 `higher_ticks_without_structural_advantage`, `accepted_program`, `initial_jump_inputs`, `stage_policy`), where the
