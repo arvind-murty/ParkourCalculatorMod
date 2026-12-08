@@ -1,4 +1,4 @@
-# Shared Codex and Claude Code setup
+# Shared Codex, Claude Code and Antigravity setup
 
 Use one `AGENTS.md` per scope. Every `CLAUDE.md` is a relative symlink to the
 adjacent `AGENTS.md`; do not keep a second copy or an `@AGENTS.md` adapter.
@@ -8,10 +8,10 @@ continue to resolve in new Git worktrees.
 ## Global and project guidance
 
 On this machine, the canonical personal rules are
-`~/.config/agent-config/AGENTS.md`. Both `~/.codex/AGENTS.md` and
-`~/.claude/AGENTS.md` link there; `~/.claude/CLAUDE.md` links to `AGENTS.md`.
-Global files are machine-local; install their links separately on another
-machine. Do not copy personal rules into the repository.
+`~/.config/agent-config/AGENTS.md`. `~/.codex/AGENTS.md`, `~/.claude/AGENTS.md`
+and `~/.gemini/AGENTS.md` link there; `~/.claude/CLAUDE.md` links to
+`AGENTS.md`. Global files are machine-local; install their links separately on
+another machine. Do not copy personal rules into the repository.
 
 Start standalone sessions in the assigned worktree's `standalone/` directory.
 The current Codex user setting `project_root_markers = []` treats that starting
@@ -32,6 +32,21 @@ Claude session when it reads, or writes, a file its `paths:` match, and points t
 break there. They link docs rather than restate them; the code-to-doc table in `AGENTS.md` stays the owner, since
 Codex does not read these rules. Compaction drops a loaded rule; it loads again the next time the session reads a
 matching file (measured with Claude Code 2.1.311 in headless sessions).
+
+Antigravity (`agy`) reads `AGENTS.md` directly and ignores `claudeMdExcludes` in
+`standalone/.claude/settings.json`, so an `agy` session started in `standalone/`
+also sees the repository-root `AGENTS.md` (capped at Antigravity's 24,000-byte
+per-file rule limit); [standalone/AGENTS.md](../AGENTS.md) still governs standalone
+tasks. `standalone/.agents/rules/` mirrors the three path-scoped rules using
+Antigravity's `trigger: model_decision` frontmatter (kept separate from
+`standalone/.claude/rules/` because Claude reads `paths:` while Antigravity CLI
+exposes `model_decision` rules by `description:`), and `standalone/.agents/skills/` holds
+the canonical progressive-disclosure workflows (`solve-and-report`,
+`standalone-checks`), with per-skill relative symlinks from
+`standalone/.claude/skills/<name>` to `../../.agents/skills/<name>` for Claude Code.
+When `standalone/` is the sole sandboxed workspace in `agy`, `git` commands
+cannot walk to `.git` in `..` inside the sandbox and require repo-root access or
+an unsandboxed/root-terminal run.
 
 ## Branches and worktrees
 

@@ -14,7 +14,7 @@ Use [current state](docs/CURRENT_STATE.md) for ongoing work and [decisions and p
 
 | Need | Read |
 | --- | --- |
-| New Codex/Claude sessions, worktrees and branches | [Agent setup](docs/AGENT_SETUP.md) |
+| New Codex/Claude/Antigravity sessions, worktrees and branches | [Agent setup](docs/AGENT_SETUP.md) |
 | Current capabilities, status and focus areas | [Current state](docs/CURRENT_STATE.md), [decisions](docs/DECISIONS_AND_PLANS.md) |
 | Where solver time goes and what speedups must preserve | [Performance](docs/PERFORMANCE.md) |
 | Deferred work and resumption pointers | [Deferred-work register](docs/DEFERRED_WORK.md) |

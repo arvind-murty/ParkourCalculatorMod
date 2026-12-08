@@ -1,0 +1,41 @@
+---
+name: standalone-checks
+description: >-
+  Build and verify standalone C++ solver changes and documentation updates
+  across release, UBSan, and ASan trees plus layout/doc tools. Use after editing
+  C++ code, tests, fixtures, or standalone docs before wrapping up work.
+---
+
+# Standalone Build, Test, and Doc Checks
+
+Follow [testing](../../../docs/TESTING.md), [the runbook](../../../docs/RUNBOOK.md#build),
+and [development](../../../docs/DEVELOPMENT.md#keeping-the-codebase-clean) from `standalone/`.
+
+## 1. Build Trees (when needed)
+
+```sh
+cmake -S native/cpp -B build/native/cpp
+cmake -S native/cpp -B build/native/cpp-sanitize -DPKC_SANITIZE=ON
+cmake -S native/cpp -B build/native/cpp-address -DCMAKE_BUILD_TYPE=Debug \
+  -DCMAKE_CXX_FLAGS='-fsanitize=address -fno-omit-frame-pointer' -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address
+cmake --build build/native/cpp -j2
+```
+
+Or build/record provenance with `python -m tools.native_cpp build [--variant sanitize|address]`.
+
+## 2. Test Tiers
+
+- **Each C++ change:** run focused tests in release and `cpp-sanitize`:
+  ```sh
+  ctest --test-dir build/native/cpp --output-on-failure -R <pattern>
+  ctest --test-dir build/native/cpp-sanitize --output-on-failure -R <pattern>
+  ```
+- **Milestones / before commit or push / orchestration, worker, replay, or persistence edits:** run the full suite in all three trees (`build/native/cpp`, `build/native/cpp-sanitize`, `build/native/cpp-address`).
+- Note: `LadderRegionTests.DISABLED_RepeatedLadderCeilingEventsRegenerateTheCompleteSchedule` in `movement/ladder/episodes_test.cpp` is a known disabled test; report it if encountered without fixing unrelated ladder behavior.
+
+## 3. Documentation & Layout Checks
+
+- After adding, moving, or renaming tracked files: `python -m tools.docs_index`
+- After editing documentation: `python -m tools.check_docs`
+- Before completing any feature: `python -m tools.validate_layout`
+- Docs-only changes need the doc/layout checks, not C++ solver reruns.

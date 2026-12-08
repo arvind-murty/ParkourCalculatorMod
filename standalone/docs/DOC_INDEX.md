@@ -6,6 +6,11 @@ current revision; files under `research/` are dated evidence.
 
 | Document | Status / purpose |
 | --- | --- |
+| [.agents/rules/numerics.md](../.agents/rules/numerics.md) | Current navigation / implementation or evidence record: numerics.md |
+| [.agents/rules/research.md](../.agents/rules/research.md) | Current navigation / implementation or evidence record: research.md |
+| [.agents/rules/search.md](../.agents/rules/search.md) | Current navigation / implementation or evidence record: search.md |
+| [.agents/skills/solve-and-report/SKILL.md](../.agents/skills/solve-and-report/SKILL.md) | Current navigation / implementation or evidence record: Solve and Report Workflow |
+| [.agents/skills/standalone-checks/SKILL.md](../.agents/skills/standalone-checks/SKILL.md) | Current navigation / implementation or evidence record: Standalone Build, Test, and Doc Checks |
 | [.claude/rules/numerics.md](../.claude/rules/numerics.md) | Current navigation / implementation or evidence record: numerics.md |
 | [.claude/rules/research.md](../.claude/rules/research.md) | Current navigation / implementation or evidence record: research.md |
 | [.claude/rules/search.md](../.claude/rules/search.md) | Current navigation / implementation or evidence record: search.md |
@@ -13,7 +18,7 @@ current revision; files under `research/` are dated evidence.
 | [CLAUDE.md](../CLAUDE.md) | Current navigation / implementation or evidence record: Standalone agent entry point |
 | [README.md](../README.md) | Current navigation / implementation or evidence record: Standalone parkour solver |
 | [cases/real11/README.md](../cases/real11/README.md) | Current navigation / implementation or evidence record: Real11 cases |
-| [docs/AGENT_SETUP.md](AGENT_SETUP.md) | Current navigation / implementation or evidence record: Shared Codex and Claude Code setup |
+| [docs/AGENT_SETUP.md](AGENT_SETUP.md) | Current navigation / implementation or evidence record: Shared Codex, Claude Code and Antigravity setup |
 | [docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md](ANCHOR_SEARCH_EXECUTION_REFERENCE.md) | Current navigation / implementation or evidence record: Anchor search: combinations, pruning and solver dispatch |
 | [docs/ARCHITECTURE.md](ARCHITECTURE.md) | Current navigation / implementation or evidence record: Architecture and execution flow |
 | [docs/CHECKPOINT_STORAGE.md](CHECKPOINT_STORAGE.md) | Current navigation / implementation or evidence record: Search checkpoint storage |
