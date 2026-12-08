@@ -52,7 +52,7 @@ Problem numerical_problem(const Route& route, const Plan& plan, const Coefficien
     problem.ladder_ticks = plan.ladder_ticks;
     problem.yaw = initial_guess(route, plan, parent);
     if (!parent && route.warm_yaw && !route.warm_yaw->empty()) {
-        // The parent answer's facings, kept apart from `yaw`.
+        // The repair branch's warm facings (docs/reference/NUMERICAL_SOLVER.md, push), kept apart from `yaw`.
         const std::vector<double>& yaw = *route.warm_yaw;
         const auto ticks = static_cast<std::size_t>(std::min<std::int64_t>(plan.ticks, yaw.size()));
         problem.warm_yaw.emplace(yaw.begin(), yaw.begin() + static_cast<std::ptrdiff_t>(ticks));

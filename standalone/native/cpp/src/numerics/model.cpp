@@ -116,7 +116,7 @@ Problem prepare_problem(const Value& request) {
         numbers(get(problem, key), key, length, std::string(key) + " has the wrong length");
     if (const Value* fallback = get(problem, "fallbackYaw"))
         numbers(fallback, "fallbackYaw", ticks, "fallbackYaw has the wrong length");
-    // Post-alarm hint (numerics/post_alarm.hpp), not physical: the parent answer's facings on the shared prefix.
+    // Post-alarm hint (numerics/post_alarm.hpp), not physical: facings the push starts its first ticks along.
     if (const Value* warm = get(problem, "warmYaw")) {
         if (!is_list(*warm) || items(*warm).empty() || items(*warm).size() > ticks) fail("warmYaw has the wrong length");
         for (const auto& value : items(*warm)) number(value, "warmYaw");

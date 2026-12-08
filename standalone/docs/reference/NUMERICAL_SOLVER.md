@@ -104,8 +104,12 @@ answer ends the search; later steps run only without one.
    the exact disk `|a| <= magnitude`. Setup solves follow the disk solve's limits
    (`decide`); a limit the deadline cut short is no verdict.
 2. Push: up to `PUSH_CAP` (10) solves of `w*cost - sum_t y_t.a_t` updated through
-   Clarabel's linear-cost update, from the central point (a child's warm prefix,
-   `warmYaw`, starts at full strength along the parent's facings). `w` starts at
+   Clarabel's linear-cost update, from the central point, except the ticks
+   `warmYaw` covers, which start at full strength along those facings. A repair
+   walk's confirmation passes its branch's own relaxed point's facings, every tick;
+   a frame-end re-solve passes its repair branch's seed (the repair incumbent's
+   facings once one is accepted, else the hit's; the fixed first branch the
+   witness route's `warmYaw`). `w` starts at
    0.3; after a full-strength step that follows another, `w` grows by 1.2 (to
    1e3) and `y` moves on with momentum 0.5; a short step after one halves `w` and
    returns `y` to the last full-strength point. A point is accepted only at full
