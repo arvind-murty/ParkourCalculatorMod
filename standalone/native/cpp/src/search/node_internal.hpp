@@ -22,9 +22,10 @@ bool program_allowed(const AnchorScene& scene, const std::vector<std::string>& a
 std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene, const std::vector<std::string>& anchors,
                                                         std::int64_t group_end, const std::string& task_face,
                                                         const Program& program);
-// Whether a jump from `point` with `velocity` along the guide leg fits on the same face.
+// Whether a jump from `point` with `velocity` along `direction` (the decision's heading toward its anchor guide point)
+// fits on the same face.
 SameFaceFit same_face_fit(const std::vector<double>& point, const std::vector<double>& velocity,
-                          const std::array<double, 2>& leg, const std::vector<Region>& regions,
+                          const std::array<double, 2>& direction, const std::vector<Region>& regions,
                           const std::vector<double>& magnitudes, const std::vector<double>& frictions);
 
 }  // namespace pkc

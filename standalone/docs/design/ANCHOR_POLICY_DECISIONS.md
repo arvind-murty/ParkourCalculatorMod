@@ -402,14 +402,17 @@ Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
 
 An ordinary
 decision (not a turnaround) generates no move that makes backward progress along its
-guide leg; turnarounds are where backward moves belong (O5, O7). The DFS gives the
-generator context the decision's validated point, the moves its current guide leg (the
-span's guide point to the next, horizontal) allows, and the turnaround margin (0.3
-blocks). A leg of zero horizontal length gives no filter.
+heading; turnarounds are where backward moves belong (O5, O7). The heading runs from
+the decision's validated point toward the anchor guide point its objective aims at
+(`decision_target`: the next unreached one, past a turn the point is inside; horizontal),
+so it follows the player as the decision moves past the guide points (`heading`,
+`search/node`). The DFS gives the generator context that point, the moves its heading
+allows, and the turnaround margin (0.3 blocks). No guide point left, or a point on it,
+gives no filter.
 
-The allowed moves come from the leg's direction class (`leg_class`,
+The allowed moves come from the heading's direction class (`leg_class`,
 `search/anchors/policy`, shared with O11; its one knob is `kAxisLegDegrees`, 22.5°).
-Within 22.5° of an axis the leg is that axis and allows moving forward and both ways
+Within 22.5° of an axis the heading is that axis and allows moving forward and both ways
 sideways, so only straight back is disallowed; otherwise it is its quadrant's diagonal
 and allows only its two forward axis directions. This is a heuristic for when the
 landing is not known; run-off avoidance, which knows its landing, keeps its own
@@ -461,9 +464,10 @@ is unknown.
 Minimum-run candidates (O9) keep their own reserves and are not tested. The test
 (`same_face_fit`, `search/node`):
 
-- **Direction:** the heading of the direction class of P's current guide leg d (the class
-  O10 uses, `leg_class`): within 22.5° of an axis it is that axis; otherwise it is the
-  diagonal of its quadrant. A leg of zero length gives no test.
+- **Direction:** the heading of the direction class of P's heading d (O10's: P's
+  validated point toward the anchor guide point its objective aims at, `leg_class`):
+  within 22.5° of an axis it is that axis; otherwise it is the diagonal of its quadrant.
+  No heading gives no test.
 - **Room R:** from P's validated position to the face's farthest corner along that
   direction. In Real11, B12's face is only 0.4 deep (z −1091.7 to −1091.3) because the
   higher B11 and B13A wall it in.

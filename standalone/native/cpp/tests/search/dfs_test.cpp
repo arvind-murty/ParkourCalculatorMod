@@ -1008,14 +1008,14 @@ bool has_entry_for_node(const std::vector<Value>& entries, const Value& node) {
     return std::any_of(entries.begin(), entries.end(), [&](const Value& e) { return json_equal(key(e, "node"), node); });
 }
 
-// The largest x_hi of the regions of the one merged top face named `name`.
-double top_face_far_edge(InteractionGate& gate, const std::string& name) {
+// The largest bound `bound` (2: x_hi, 3: z_hi) of the regions of the one merged top face named `name`.
+double top_face_far_edge(InteractionGate& gate, const std::string& name, std::size_t bound = 2) {
     std::vector<const Face*> found;
     for (const Face* o : gate.top_faces())
         if (o->name == name) found.push_back(o);
     if (found.size() != 1) throw std::runtime_error("" + std::to_string(found.size()) + " faces " + name);
     double edge = -std::numeric_limits<double>::infinity();
-    for (const Region& region : found[0]->regions) edge = std::max(edge, region.at(2));
+    for (const Region& region : found[0]->regions) edge = std::max(edge, region.at(bound));
     return edge;
 }
 
@@ -1137,8 +1137,12 @@ TEST(AnchorDFSTests, AJumpOntoABlockMergedIntoTheLaunchFaceLandsBackOnThatFace) 
     EXPECT_TRUE(json_eq(decision_node, key(held[0], "node")));
     const double room = num(key(held[0], "room"));
     ASSERT_LT(room, kSameFaceFitFactor * num(key(held[0], "jump")));
+    // The room runs along the decision's heading: from (2.5, 0.5) toward mid's anchor guide point (3.7, 1.3), 33.7
+    // degrees off X, so the +X+Z diagonal, to pad+rest's far corner.
     InteractionGate gate(prepare_scene(t.request));
-    EXPECT_EQ(top_face_far_edge(gate, "pad+rest") - 2.5, room);
+    const std::array<double, 2> u = leg_class(1., 1.).heading;
+    EXPECT_EQ((top_face_far_edge(gate, "pad+rest") - 2.5) * u[0] + (top_face_far_edge(gate, "pad+rest", 3) - 0.5) * u[1],
+              room);
 }
 
 // Literal dispatches become relations over the real arrivals, on Scene R (three anchor arrivals in frame 0); calls 100
