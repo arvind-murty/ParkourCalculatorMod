@@ -493,8 +493,8 @@ A normal step or slab boost onto a block is generated once
 per exposed side its decision allows (O10). The side the decision faces moves forward over
 the block; entering another side gains only distance, and needs moving one way then back.
 So the forward side is queued as usual and the others are held until it is limited.
-Grinds, stair boosts, blips, blip-ups and corner cases are not held: an edge grind or
-stair boost is a real option.
+A stair boost is a slab boost ([stepping cases](STEPPING_CASES.md#slab-boost--stair-boost)), so its sides are held too.
+Grinds, blips, blip-ups and corner cases are not held: an edge grind is a real option.
 
 - **Move and sides** (`side_variants`, `movement/generation`): one move is a case onto one
   merged face with one set of top and ceiling-clearance rows; its sides differ only in

@@ -40,6 +40,9 @@ Grounded movement rises by at most 0.6. All inputs in this movement are run inpu
 
 ### Slab boost / stair boost
 
+A stair boost and a slab boost are the same move: one case, `slab_boost`, whatever the higher block is. Every rule that
+names a slab boost covers stair boosts.
+
 The position before the jump tick is on the lower level. The jump tick is on the higher level, with the specified rise approximately 0.42 through 0.6. The jump impulse and usual jump horizontal movement apply, while stepping changes the Y outcome. One air input follows the jump, producing the ordinary two-input airtime/cycle before subsequent movement.
 
 **Take-off ceilings (normal step, slab boost, corner jump cancel).** Minecraft's step rises from the take-off box, so a ceiling above it that leaves less than 1.8 of room over the higher top (expanded underside below b) stops the rise short. A slab boost or corner jump cancel is then a normal jump in front of a wall, with that ceiling handled as an ordinary ceiling hit. The take-off of these cases must be outside every such ceiling: one outside row per exposed side of each one it can reach (`ceiling_clear:<ceiling>`), as grind's outside rows. Grind already enters from outside its ceiling.
