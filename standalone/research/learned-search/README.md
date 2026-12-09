@@ -208,7 +208,8 @@ movement cases, unnamed route rows and a contact's own avoidance rows stay unmap
 
 `pkc::frame::contact_guides` turns the route's contact events (the take-off floor, landings and steps, ceilings,
 walls) into distinct guide points in tick order: each region's point nearest the next one's, the last one's nearest
-a point past the sequence, so a landing's point is the edge of its region toward where the route goes next.
+a point past the sequence, so a landing's point is the edge of its region toward where the route goes next. The point
+is the nearest over the region's rectangles, by the rule the search's objective uses (`pkc::contact_point`).
 `pkc::frame::face_corners` gives the corners a player passes a face around: a side face's two ends (over its cover
 rectangles at a given height), or a top or underside's edge on a row's line.
 

@@ -12,6 +12,7 @@
 #include "exclusion_records.hpp"
 #include "result_records.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/observability/turns.hpp"
@@ -348,6 +349,15 @@ std::optional<Objective> DfsSearch::guide_objective(Frame& f) {
     // The stage's progress objective; a final frame keeps the scene objective.
     if (final_frame(f)) return std::nullopt;
     return stage(f).objective;
+}
+
+Objective DfsSearch::program_objective(const Program& program) {
+    // The objective the program's creation screen built (search/node.cpp), from the same cached preparation and
+    // analysis, so its node solve's first relaxed call reuses the screen's.
+    const auto [prepared, analysis] = gate_->analyzed(std::make_shared<const Program>(program));
+    if (!prepared) return options_.scene.objective;  // the solve stops at its vertical schedule first
+    return anchors_->program_objective(program, options_.guide_plan, anchor_names_, prepared->result.route,
+                                       analysis ? &analysis->envelopes : nullptr);
 }
 
 std::pair<std::int64_t, std::int64_t> DfsSearch::span_info(Frame& f) {
@@ -734,8 +744,9 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     if (hooks_.solve_override) return hooks_.solve_override(f.id, program, &args, false);
     const double prepared_at = hooks_.monotonic();
     if (args.guide_objective) {
+        // The arrival aims from its own end point; arrivals are still ranked on the stage's objective (witness_rank).
         route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
-        route.guide_objective = args.guide_objective;
+        route.guide_objective = program_objective(program);
     }
     NodeSolve solve = hooks_.begin_leg(program, args.policy.numerical, args.seconds, args.own_work);
     solve.adapter_identity = stage(f).corridor;
@@ -1201,7 +1212,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     h.begin_solve = [&] {
         // The frame's node view: for_node(program)'s decision objective and candidate check.
         NodeSolve solve = hooks_.begin_solve(program);
-        solve.objective = anchors_->program_objective(program, options_.guide_plan, anchor_names_);
+        solve.objective = program_objective(program);
         solve.adapter_identity = stage(f).corridor;
         solve.hooks.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, true);
         solve.hooks.debug = debug_sink(f, program, identity);
@@ -1348,10 +1359,18 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     return true;
 }
 
-CandidateRank DfsSearch::witness_rank(const Record& record) const {
-    // Ticks, then the objective the frame's witnesses optimize: a guide objective at an anchor.
-    const Route& route = record.witness->route.value();
-    return candidate_rank(*record.witness, route.guide_objective.value_or(route.objective).sense);
+CandidateRank DfsSearch::witness_rank(const Record& record, Frame& f) {
+    // Ticks, then the objective. Each arrival at an anchor solves its own objective, so the solved values don't
+    // compare: rank them on the stage's objective scored on the witness's own path (a tie-break; nothing is re-solved).
+    const RouteBest& witness = *record.witness;
+    if (final_frame(f)) {
+        const Route& route = witness.route.value();
+        return candidate_rank(witness, route.guide_objective.value_or(route.objective).sense);
+    }
+    const Objective& objective = stage(f).objective;
+    const double value = objective_score(numerical_objective(objective, witness.plan.ticks),
+                                         witness.candidate.positions, witness.candidate.velocity);
+    return {witness.plan.ticks, objective.sense == ObjectiveSense::maximize ? -value : value};
 }
 
 bool DfsSearch::improves(const Record& record) const {
@@ -1405,7 +1424,7 @@ void DfsSearch::confirm_at_budget_end() {
     std::vector<std::pair<FinishKey, RecordPtr>> options;
     for (const RecordPtr& r : f->records)
         if (r->witness && !r->tried && !r->preparation_deferral && improves(*r))
-            options.emplace_back(FinishKey{witness_rank(*r), record_priority(*r, *f)}, r);
+            options.emplace_back(FinishKey{witness_rank(*r, *f), record_priority(*r, *f)}, r);
     std::stable_sort(options.begin(), options.end(),
                      [](const auto& a, const auto& b) { return finish_before(a.first, b.first); });
     for (const auto& [_, chosen] : options) {
@@ -1548,9 +1567,9 @@ Ending DfsSearch::run() {
             if (!options.empty()) {
                 // Fewest ticks, then objective, at every frame (user, 2026-11-23).
                 RecordPtr chosen = options.front();
-                FinishKey chosen_key{witness_rank(*chosen), record_priority(*chosen, *f)};
+                FinishKey chosen_key{witness_rank(*chosen, *f), record_priority(*chosen, *f)};
                 for (std::size_t i = 1; i < options.size(); ++i) {
-                    FinishKey key{witness_rank(*options[i]), record_priority(*options[i], *f)};
+                    FinishKey key{witness_rank(*options[i], *f), record_priority(*options[i], *f)};
                     if (finish_before(key, chosen_key)) {
                         chosen = options[i];
                         chosen_key = std::move(key);

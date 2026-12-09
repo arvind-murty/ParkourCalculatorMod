@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <tuple>
 
 #include "../../angles.hpp"
@@ -45,27 +46,36 @@ NumBox cover_bounds(const Face& top) {
 AnchorScene::AnchorScene(Scene scene) : scene_(std::move(scene)), geometry_(scene_geometry(scene_)) {}
 
 std::vector<Visit> AnchorScene::visits(const Program& program) const {
+    std::vector<Visit> result;
+    for (auto& [visit, _] : sourced_visits(program)) result.push_back(std::move(visit));
+    return result;
+}
+
+std::vector<std::pair<Visit, std::optional<std::size_t>>> AnchorScene::sourced_visits(const Program& program) const {
     const Profile& profile = program.profile;
-    std::vector<std::tuple<std::int64_t, int, std::string, std::string>> events;  // (tick, kind, tie-break, face)
-    for (const auto& e : profile.contact_events)
+    // (tick, kind, tie-break, face, contact event index)
+    std::vector<std::tuple<std::int64_t, int, std::string, std::string, std::optional<std::size_t>>> events;
+    for (std::size_t i = 0; i < profile.contact_events.size(); ++i) {
+        const ContactEvent& e = profile.contact_events[i];
         if (e.axis == Axis::y && e.direction == -1 && e.face)
-            events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face);
+            events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face, i);
+    }
     for (const auto& e : profile.case_events) {
         const std::int64_t t = e.input + 1;
-        if (e.lower_face) events.emplace_back(e.input, 1, *e.lower_face, *e.lower_face);
+        if (e.lower_face) events.emplace_back(e.input, 1, *e.lower_face, *e.lower_face, std::nullopt);
         if (!e.face || !profile.grounded.at(t)) continue;
         // A case visits its face when the feet end on it: a top at the feet' height (never a grind's underside).
         const Face& f = geometry_.face(*e.face);
         if (f.axis == 1 && f.sign > 0 && std::fabs(profile.position.at(t) - f.plane) <= 1e-7)
-            events.emplace_back(e.input, 2, digest(to_value(e)), *e.face);
+            events.emplace_back(e.input, 2, digest(to_value(e)), *e.face, std::nullopt);
     }
     std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) {
         return std::tie(std::get<0>(a), std::get<1>(a), std::get<2>(a)) <
                std::tie(std::get<0>(b), std::get<1>(b), std::get<2>(b));
     });
-    std::vector<Visit> result{{0, geometry_.start_face(scene_).name}};
-    for (const auto& [tick, _, __, name] : events) result.emplace_back(tick + 1, name);
-    if (program.terminal_support) result.emplace_back(profile.duration, *program.terminal_support);
+    std::vector<std::pair<Visit, std::optional<std::size_t>>> result{{{0, geometry_.start_face(scene_).name}, {}}};
+    for (const auto& [tick, _, __, name, contact] : events) result.push_back({{tick + 1, name}, contact});
+    if (program.terminal_support) result.push_back({{profile.duration, *program.terminal_support}, {}});
     return result;
 }
 
@@ -275,20 +285,30 @@ std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Progra
 
 bool within_caps(const SearchCaps& caps, const Program& program) { return !caps_refusal(caps, program); }
 
-GuidePoint AnchorScene::decision_point(const Program& program, const GuidePlan& guides) const {
-    const std::string name = visits(program).back().second;
-    for (std::size_t k = 0; k < guides.anchors.size(); ++k)
-        if (guides.anchors[k] == name) return guides.points.at(k);
-    // Another face's decision point: its cover's point nearest the centre of the cover's bounding box.
-    const Face& face = geometry_.face(name);
-    const NumBox box = cover_bounds(face);
-    return nearest(cover_boxes(face), {(box[0] + box[3]) / 2, face.plane, (box[2] + box[5]) / 2});
-}
-
-Objective AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
-                                         const std::vector<std::string>& anchors) const {
-    return decision_objective(guides, audit(program, anchors).reached, decision_point(program, guides),
-                              scene_.objective);
+GuidePoint AnchorScene::end_point(const Program& program, const GuidePlan& guides, const Route& route,
+                                  const Envelopes* reach, const GuidePoint& target) const {
+    const Profile& profile = program.profile;
+    std::vector<std::pair<Visit, std::optional<std::size_t>>> visited = sourced_visits(program);
+    // The terminal support repeats the final landing's face; the landing's own event comes before it.
+    if (program.terminal_support) visited.pop_back();
+    auto [last, contact] = visited.back();
+    if (program.terminal_support && last.second != *program.terminal_support) {
+        last = {profile.duration, *program.terminal_support};
+        contact.reset();
+    }
+    if (!profile.grounded.back()) {
+        std::optional<std::size_t> ceiling;  // the latest ceiling contact since the last visit
+        for (std::size_t i = 0; i < profile.contact_events.size(); ++i) {
+            const ContactEvent& e = profile.contact_events[i];
+            if (e.axis == Axis::y && e.direction == 1 && e.offset + 1 >= last.first &&
+                (!ceiling || e.offset >= profile.contact_events[*ceiling].offset))
+                ceiling = i;
+        }
+        if (ceiling) return contact_point(route.contact_events.at(*ceiling), target, reach);
+    }
+    if (contact) return contact_point(route.contact_events.at(*contact), target, reach);
+    if (visited.size() == 1 && last.second == visited.front().first.second) return guides.points.at(0);
+    return nearest(cover_boxes(geometry_.face(last.second)), target);
 }
 
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point) {
@@ -361,14 +381,6 @@ std::optional<GuidePoint> decision_target(const GuidePlan& guides, std::int64_t 
     return guides.points[static_cast<std::size_t>(*i)];
 }
 
-// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
-Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
-                             const Objective& fallback) {
-    const std::optional<GuidePoint> target = decision_target(guides, reached, point);
-    if (!target) return fallback;
-    return toward((*target)[0] - point[0], (*target)[2] - point[2], fallback);
-}
-
 Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback) {
     // At E aim onward to N, rather than back toward E's landing point.
     const std::int64_t i = span + 1;
@@ -376,6 +388,23 @@ Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Obj
     const GuidePoint& e = guides.points[static_cast<std::size_t>(i)];
     const GuidePoint& n = guides.points[static_cast<std::size_t>(i + 1)];
     return toward(n[0] - e[0], n[2] - e[2], fallback);
+}
+
+// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
+Objective AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
+                                         const std::vector<std::string>& anchors, const Route& route,
+                                         const Envelopes* reach) const {
+    const Objective& fallback = scene_.objective;
+    const std::int64_t reached = audit(program, anchors).reached, first = reached + 1;
+    if (first >= static_cast<std::int64_t>(guides.points.size())) return fallback;
+    GuidePoint point = end_point(program, guides, route, reach, guides.points[static_cast<std::size_t>(first)]);
+    const std::optional<std::int64_t> i = decision_index(guides, reached, point);
+    if (!i) return fallback;
+    const GuidePoint& target = guides.points[static_cast<std::size_t>(*i)];
+    if (*i != first) point = end_point(program, guides, route, reach, target);  // inside first's turn: aim past it
+    const double dx = target[0] - point[0], dz = target[2] - point[2];
+    if (std::hypot(dx, dz) <= 1e-12) return onward_objective(guides, *i - 1, fallback);
+    return toward(dx, dz, fallback);
 }
 
 }  // namespace pkc
@@ -412,6 +441,32 @@ GuidePoint nearest(const std::vector<NumBox>& cover, const GuidePoint& point) {
         }
     }
     return best;
+}
+
+GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next, const Envelopes* reach) {
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    const std::int64_t tick = contact_region_offset(event);
+    const SpaceBox* clip = reach && tick < static_cast<std::int64_t>(reach->states.size())
+                               ? &reach->states[static_cast<std::size_t>(tick)]
+                               : nullptr;
+    const int axis = event.axis == Axis::x ? 0 : event.axis == Axis::y ? 1 : 2;
+    std::vector<NumBox> boxes, clipped;
+    for (const Region& region : event.regions.value()) {
+        NumBox box{-inf, -inf, -inf, inf, inf, inf};  // [x0, y0, z0, x1, y1, z1]; only the region rows bound it
+        for (const ConstraintRow& row : finite_rows(axis, region, tick)) {
+            const std::size_t a = row.mode == ConstraintMode::x ? 0 : 2;
+            if (row.cmp == Comparison::greater_equal) box[a] = row.rhs;
+            else box[a + 3] = row.rhs;
+        }
+        boxes.push_back(box);
+        if (!clip) continue;
+        box[0] = std::max(box[0], clip->x[0]);
+        box[3] = std::min(box[3], clip->x[1]);
+        box[2] = std::max(box[2], clip->z[0]);
+        box[5] = std::min(box[5], clip->z[1]);
+        if (box[0] <= box[3] && box[2] <= box[5]) clipped.push_back(box);
+    }
+    return nearest(clipped.empty() ? boxes : clipped, next);
 }
 
 namespace {

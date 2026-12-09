@@ -161,16 +161,26 @@ public:
     // The transfer structure of `program` from `start` between the `source` and `target` anchors.
     TransferStructure transfer_structure(const Program& program, std::int64_t start, const std::string& source,
                                          const std::string& target, bool complete, bool until_arrival) const;
-    // The program's decision point on the guide plan.
-    GuidePoint decision_point(const Program& program, const GuidePlan& guides) const;
-    // The objective toward the next required anchor (decision_objective).
-    Objective program_objective(const Program& program, const GuidePlan& guides,
-                                const std::vector<std::string>& anchors) const;
+    // Where the program ends, as a guide point toward `target`: its ceiling contact's point when it ends airborne after
+    // one, else its last landing contact's point, else the end face's cover point nearest `target` (a case), or the
+    // start's guide point. `route` is the gate's preparation of the program (its validated contact events) and
+    // `reach` its envelopes, or null.
+    GuidePoint end_point(const Program& program, const GuidePlan& guides, const Route& route, const Envelopes* reach,
+                         const GuidePoint& target) const;
+    // The objective toward the next required anchor, from the program's end point: placed toward that anchor's guide
+    // point, then toward the one after it when that point is inside the anchor's turn. A zero-length aim aims onward
+    // from the target (onward_objective); none left keeps the scene objective.
+    Objective program_objective(const Program& program, const GuidePlan& guides, const std::vector<std::string>& anchors,
+                                const Route& route, const Envelopes* reach) const;
     // The faster take-offs' targets `child` reaches past `base`; a slab boost or corner cancel on no face has no name.
     std::set<EntryKey> advantageous_targets(
         const Program& base, const Program& child, const std::string& next_owner) const;
 
 private:
+    // visits() with each visit's landing contact event: its index in the profile's contact events, none for the start,
+    // a case or the terminal support.
+    std::vector<std::pair<Visit, std::optional<std::size_t>>> sourced_visits(const Program& program) const;
+
     Scene scene_;
     const SceneGeometry& geometry_;  // the scene's face table, owned by scene_
 };
@@ -183,9 +193,11 @@ GuideClassification classify(const GuidePlan& guides, std::int64_t span, double 
 std::optional<std::int64_t> decision_index(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point);
 // The guide point at decision_index, or none.
 std::optional<GuidePoint> decision_target(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point);
-Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
-                             const Objective& fallback);
 Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback);
+// A route contact event's guide point: the point of its region nearest `next`, each of its rectangles first clipped to
+// `reach` at the contact's region state (contact_region_offset); the unclipped region when the clip leaves none. Only X
+// and Z are bounded, so a wall's normal axis and the height keep `next`'s.
+GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next, const Envelopes* reach);
 
 // A unit horizontal guide leg's heading and the moves ('X'|'Z', +1|-1)
 // its direction class allows. Within kAxisLegDegrees of an axis: that axis, forward and both sideways; otherwise its

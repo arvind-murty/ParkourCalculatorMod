@@ -97,23 +97,29 @@ Support allows player-body overlap, so the player-space edge is the legal player
 
 Anchor guide points are inferred backward from this finite endpoint, projecting each successor point into the previous anchor face's cover (player space, from the scene's face table). Reuse clamping/nearest-patch helpers; retain physical owner/height provenance, stable ties and original initial position. Do not average disconnected covers into blocked space.
 
-At arrival E, optimize in the onward direction to the next guide point N:
+The stage's onward direction at arrival E runs from E's guide point to the next guide point N:
 
 ```text
 d = normalize_xz(q_N - q_E)
 objective_E = maximize(d.x * X[T_E] + d.z * Z[T_E])
 ```
 
-`onward_objective` (`search/anchors/policy.cpp`) builds it as a POSITION objective with `customYaw`. Physical landing constraints remain independent. No waypoint equality, progress-based pruning, slack work or constant FEASIBILITY objective is introduced.
+`onward_objective` (`search/anchors/policy.cpp`) builds it as a POSITION objective with `customYaw`. It ranks a frame's
+arrivals at equal ticks, scored on each arrival's own witness path (`DfsSearch::witness_rank`), and it is the aim of a
+program whose end point is its target (below). Physical landing constraints remain independent. No waypoint equality,
+progress-based pruning, slack work or constant FEASIBILITY objective is introduced.
 
-A decision check, and the relaxation screen of a child when it is created, optimize the program's own
-decision objective (`AnchorScene::program_objective`, `decision_objective`). The program ends on block X: the block its last movement landed on, or the block it took
-off from when it ends airborne (a ceiling contact). X's point is its guide point when X is the start, an
-anchor or the task, otherwise its top-face centre. The objective aims from that point toward the next
-required anchor's guide point. When X's point is inside that anchor's turnaround boundary, it aims at the
-anchor after it instead. Landing on a group's last anchor therefore aims like that group's end, and
-landing on the task keeps the scene objective. Guide points are a deferred improvement
-([P14](../DEFERRED_WORK.md)).
+A decision check, the relaxation screen of a child when it is created, and an anchor arrival optimize the program's
+own objective (`AnchorScene::program_objective`). It aims from the program's end point toward the next required
+anchor's guide point. The end point (`AnchorScene::end_point`) is the guide point of the contact the program ends on,
+placed toward that target by the rule the anchor guide points use (`contact_point`): the point of the contact's region
+nearest the target, over the region's rectangles, each first clipped to the program's reach at the contact's tick. That
+contact is the ceiling contact when the program ends airborne after one, else its last landing contact. A final landing
+that is a stepping case with no contact event uses the end face's cover point nearest the target; before any landing
+the end point is the start's guide point. When the end point is inside the target anchor's turnaround boundary, it is
+placed again toward the anchor after it, and the objective aims there. When the end point is the target itself the
+objective aims onward from it (`onward_objective`), and landing on the task keeps the scene objective. Landing on a
+group's last anchor across its whole cover therefore aims like that group's end.
 
 Node and leg solves optimize their objective (`stopOnFeasible` false); they keep scene/anchor acceptance, repair,
 feasible-yaw seeds and original-state re-solves. The final landing optimizes the task objective (MAXZ).

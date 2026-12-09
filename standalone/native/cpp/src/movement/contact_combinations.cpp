@@ -146,10 +146,13 @@ std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int6
     return finite_rows(axis, region, at);
 }
 
-std::vector<ConstraintRow> contact_region_rows(const ContactEvent& event) {
+std::int64_t contact_region_offset(const ContactEvent& event) {
     const bool step = event.role == ContactRole::step;
-    const std::int64_t region_offset = event.offset + (event.axis == Axis::z || (event.axis == Axis::y && step));
-    return finite_rows(axis_index(event.axis), bounding_region(*event.regions), region_offset);
+    return event.offset + (event.axis == Axis::z || (event.axis == Axis::y && step));
+}
+
+std::vector<ConstraintRow> contact_region_rows(const ContactEvent& event) {
+    return finite_rows(axis_index(event.axis), bounding_region(*event.regions), contact_region_offset(event));
 }
 
 CompiledContacts compile_contact_events(const Route& route) {

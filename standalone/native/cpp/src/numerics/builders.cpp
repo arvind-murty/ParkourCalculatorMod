@@ -31,18 +31,23 @@ Problem plan_problem(const Route& route, const Plan& plan, const Coefficients& c
     static_cast<Model&>(problem) = plan_model(route, plan, coefficients, start);
     for (ConstraintRow& wall : problem.walls)
         if (!wall.op) wall.op = RowOperation::plus;
-    const Objective& objective = route.guide_objective.value_or(route.objective);
-    problem.objective.axis = objective.axis;
-    problem.objective.sense = objective.sense;
-    problem.objective.custom_yaw = objective.custom_yaw;
-    problem.objective.tick = plan.ticks;
+    problem.objective = numerical_objective(route.guide_objective.value_or(route.objective), plan.ticks);
+    return problem;
+}
+
+NumericalObjective numerical_objective(const Objective& objective, std::int64_t tick) {
+    NumericalObjective out;
+    out.axis = objective.axis;
+    out.sense = objective.sense;
+    out.custom_yaw = objective.custom_yaw;
+    out.tick = tick;
     if (objective.coast) {
         if (!objective.custom_yaw || *objective.coast < 0)
             fail("A coast objective needs customYaw and a coast factor of at least zero");
-        problem.objective.type = NumericalObjectiveKind::coast;
-        problem.objective.coast = objective.coast;
+        out.type = NumericalObjectiveKind::coast;
+        out.coast = objective.coast;
     }
-    return problem;
+    return out;
 }
 
 Problem numerical_problem(const Route& route, const Plan& plan, const Coefficients& coefficients,
