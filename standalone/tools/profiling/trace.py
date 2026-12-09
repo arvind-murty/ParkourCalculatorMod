@@ -154,7 +154,7 @@ def repair_trace(repair):
                         for d in generation.get('droppedOptions',[])],
         screenRejections=[dict(rowsHash=e['rowsHash'],**e['proof'],
                                **(dict(zip(('encounter','segment'),item_label(items[e['item']])),
-                                       optionRows=e['optionRows'],passage=e['passage'])
+                                       optionRows=e['optionRows'],passage=e.get('passage'))
                                   if 'item' in e else {}))
                           for e in generation.get('screenExclusions',[])],
         alternatives=[dict(branch=c['branch'],rows=c['rows'],status=c['status'],validation=c.get('validationStatus'),
