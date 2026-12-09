@@ -301,8 +301,12 @@ struct GuideView {
     std::shared_ptr<AnchorScene> scene;
     Scene source;
     Value program_objective(const Program& p) const { return program_objective(p, contact_route(source, p)); }
+    // A program without a decision point takes the initial position's, as every frame root does.
     Value program_objective(const Program& p, const Route& route) const {
-        return to_value(scene->program_objective(p, guide_plan, anchors, route, nullptr));
+        Program decided = p;
+        if (!decided.notes.decision_point)
+            decided.notes.decision_point = std::vector<double>{source.initial.position[0], source.initial.position[2]};
+        return to_value(scene->program_objective(decided, guide_plan, anchors, route, nullptr));
     }
 };
 
@@ -426,10 +430,21 @@ TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
     EXPECT_TRUE(json_eq(key(to_value(s.initial), "position"), points.front()));
     EXPECT_TRUE(json_eq(codec::encode(nearest(*plan.covers.find("mid"), plan.points.back())), points.at(1)));
     EXPECT_FALSE(plan.turns.empty());
+    // The goal's guide set is its whole far edge; mid's, the point of its cover nearest that edge, is mid's point.
+    const Face& goal = scene_geometry(s).face(top_face(s, "goal"));
+    const GuidePoint far = plan.points.back();
+    EXPECT_EQ((std::vector<NumBox>{{goal.cover.at(0)[0], far[1], far[2], goal.cover.at(0)[2], far[1], far[2]}}),
+              plan.sets.back());
+    EXPECT_EQ((std::vector<NumBox>{{plan.points[1][0], plan.points[1][1], plan.points[1][2], plan.points[1][0],
+                                    plan.points[1][1], plan.points[1][2]}}),
+              plan.sets.at(1));
+    // Onward from mid aims at the goal edge's point nearest mid.
     const Value objective = to_value(onward_objective(plan, 0, s.objective));
     ASSERT_EQ(3u, points.size());
-    const Array &e = items(points.at(1)), &n = items(points.at(2));
-    const double expected = std::atan2(-(num(n[0]) - num(e[0])), num(n[2]) - num(e[2])) * (180.0 / M_PI);
+    const GuidePoint end = nearest(plan.sets.back(), plan.points[1]);
+    EXPECT_NE(far, end);
+    const GuidePoint& e = plan.points[1];
+    const double expected = std::atan2(-(end[0] - e[0]), end[2] - e[2]) * (180.0 / M_PI);
     EXPECT_NEAR(expected, num(key(objective, "customYaw")), 5e-8);  // equal to 7 decimal places
     EXPECT_NO_THROW(dumps(guides, false, false));  // no NaN or infinity
 }
@@ -464,11 +479,14 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheEndContactTowardTheNextRequi
     airborne.profile.grounded.back() = false;
     EXPECT_TRUE(json_eq(adapter.program_objective(landed), adapter.program_objective(airborne)));
     // The end point is placed toward the next anchor; inside that anchor's turnaround it is placed again toward the
-    // anchor after it, and aims there.
+    // goal's edge, and aims at that edge's point nearest it.
     const Array toward_mid = items(cover_point(s, "optional", points[1]));
     EXPECT_TRUE(classify(adapter.guide_plan, 0, num(toward_mid[0]), num(toward_mid[2])).is_turnaround);
-    EXPECT_TRUE(json_eq(aim(cover_point(s, "optional", points[2]), points[2]),
-                        adapter.program_objective(history(s, {"start", "optional"}))));
+    const Value toward_goal = cover_point(s, "optional", points[2]);
+    const Value goal_end = codec::encode(
+        nearest(adapter.guide_plan.sets.back(), codec::from_value<GuidePoint>(toward_goal, "point")));
+    EXPECT_FALSE(json_eq(points[2], goal_end));  // the edge's end, not its midpoint
+    EXPECT_TRUE(json_eq(aim(toward_goal, goal_end), adapter.program_objective(history(s, {"start", "optional"}))));
     // The finish keeps the scene objective.
     EXPECT_TRUE(json_eq(to_value(s.objective), adapter.program_objective(history(s, {"start", "mid", "goal"}))));
     // A face that is not an anchor aims from its landing region's point nearest the target.
@@ -482,6 +500,7 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheEndContactTowardTheNextRequi
     g.id = "g";
     g.points = {{0., 0., 0.}, {5., 0., 0.}, {10., 0., 0.},
                 {0., 0., 10.}};
+    for (const GuidePoint& p : g.points) g.sets.push_back({{p[0], p[1], p[2], p[0], p[1], p[2]}});
     GuideTurn t;
     t.id = "t";
     t.index = 2;
@@ -522,12 +541,16 @@ TEST(AnchorPolicyTests, ContactPointIsTheNearestPointOfItsRectanglesWithinReach)
     EXPECT_EQ((GuidePoint{5., 7., 1.}), contact_point(wall, GuidePoint{5., 7., 2.2}, nullptr));
 }
 
-TEST(AnchorPolicyTests, EndPointReadsTheContactTheProgramEndsOn) {
+TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
     const Scene s = scene();
     const GuideView view = guide_view(landing_task(s), s, {"mid"});
     const GuidePoint target{0.5, 3., 3.3};
+    // Toward a point the end set is one point.
     const auto end = [&](const Program& p, const Route& route) {
-        return view.scene->end_point(p, view.guide_plan, route, nullptr, target);
+        const std::vector<NumBox> set = view.scene->end_set(
+            p, view.guide_plan, route, nullptr, {{target[0], target[1], target[2], target[0], target[1], target[2]}});
+        EXPECT_EQ(1u, set.size());
+        return nearest(set, target);
     };
     // A hop back onto one face: the later landing decides.
     const Program hop = history(s, {"start", "mid", "mid"});
@@ -574,6 +597,87 @@ TEST(AnchorPolicyTests, NearestPreservesDisconnectedCoverAndStableTies) {
     const GuidePoint point{2., 1., .5};
     EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), codec::encode(nearest(boxes, point))));
     EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), codec::encode(nearest({boxes.rbegin(), boxes.rend()}, point))));
+}
+
+TEST(AnchorPolicyTests, NearestSetIsTheOverlapOrTheNearestEndAndKeepsTies) {
+    const NumBox edge{0., 1., 5., 2., 1., 5.};  // x 0..2 at z 5
+    // Overlapping along the edge: the overlap, at the box's z nearest it.
+    EXPECT_EQ((std::vector<NumBox>{{1., 1., 3., 2., 1., 3.}}), nearest_set({{1., 1., 0., 4., 1., 3.}}, {edge}));
+    // Not overlapping: the box's corner nearest the edge.
+    EXPECT_EQ((std::vector<NumBox>{{3., 1., 3., 3., 1., 3.}}), nearest_set({{3., 1., 0., 4., 1., 3.}}, {edge}));
+    // Two overlapping rectangles give one piece.
+    EXPECT_EQ((std::vector<NumBox>{{0., 1., 3., 2., 1., 3.}}),
+              nearest_set({{0., 1., 0., 1.5, 1., 3.}, {.5, 1., 1., 2., 1., 3.}}, {edge}));
+    // Two disjoint pieces at one distance both stay.
+    EXPECT_EQ((std::vector<NumBox>{{-1., 1., 3., -1., 1., 3.}, {3., 1., 3., 3., 1., 3.}}),
+              nearest_set({{-2., 1., 0., -1., 1., 3.}, {3., 1., 0., 4., 1., 3.}}, {edge}));
+    // A region unbounded in height takes the target's height.
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    EXPECT_EQ((std::vector<NumBox>{{1., 1., 3., 2., 1., 3.}}), nearest_set({{1., -inf, 0., 4., inf, 3.}}, {edge}));
+}
+
+// Faces lined up along +Z: every guide is an edge, the heading and the objective go straight.
+Scene lined_up_scene() {
+    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "maxWallHits": 0,
+        "initial": {"position": [0.5, 1, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": 0},
+        "geometryBounds": [-5, -5, -5, 10, 10, 12], "startBlock": "start", "goalBlock": "goal", "blocks": [
+            {"id": "start", "boxes": [[0, 0, 0, 1, 1, 1]]}, {"id": "a", "boxes": [[0, 0, 3, 1, 1, 4]]},
+            {"id": "b", "boxes": [[3, 0, 6, 4, 1, 7]]}, {"id": "goal", "boxes": [[0, 0, 9, 1, 1, 10]]}],
+        "objective": {"axis": "Z", "sense": "MAX"}, "movementSearch": {"types": ["normal"], "maxInputs": 60}})"));
+}
+
+TEST(AnchorPolicyTests, LinedUpFacesKeepEdgeGuidesUntilOneCollapses) {
+    const Scene s = lined_up_scene();
+    const GuidePlan straight = guide_view(landing_task(s), s, {"a"}).guide_plan;
+    const double near = straight.covers.find(top_face(s, "a"))->at(0)[0], far = straight.covers.find(top_face(s, "a"))->at(0)[3];
+    // a's guide is its whole far edge, lined up with the goal's; the points are unchanged.
+    ASSERT_EQ(3u, straight.sets.size());
+    EXPECT_EQ(1u, straight.sets[1].size());
+    EXPECT_EQ(near, straight.sets[1][0][0]);
+    EXPECT_EQ(far, straight.sets[1][0][3]);
+    EXPECT_EQ(nearest(*straight.covers.find(top_face(s, "a")), straight.points[2]), straight.points[1]);
+    // b sits to the side: its guide collapses to a point, and so does every guide before it.
+    const GuidePlan side = guide_view(landing_task(s), s, {"a", "b"}).guide_plan;
+    const auto is_point = [](const std::vector<NumBox>& set) {
+        return set.size() == 1 && set[0][0] == set[0][3] && set[0][2] == set[0][5];
+    };
+    EXPECT_FALSE(is_point(side.sets[3]));
+    EXPECT_TRUE(is_point(side.sets[2]));
+    EXPECT_TRUE(is_point(side.sets[1]));
+    // The heading's target is the edge's point nearest the decision point.
+    EXPECT_EQ((GuidePoint{1.2, straight.points[1][1], straight.points[1][2]}),
+              decision_target(straight, 0, GuidePoint{1.2, 0., .5}));
+}
+
+TEST(AnchorPolicyTests, AcrossLinedUpEdgesTheObjectiveAimsAlongTheirNormal) {
+    const Scene s = lined_up_scene();
+    GuideView view = guide_view(landing_task(s), s, {"a"});
+    const Value straight = to_value(direction_objective(0., 1.));
+    // Back on the start face, wherever the decision point is along the edge.
+    for (const double x : {-.2, .5, 1.2}) {
+        Program p = history(s, {"start"});
+        p.notes.decision_point = std::vector<double>{x, .5};
+        EXPECT_TRUE(json_eq(straight, view.program_objective(p))) << x;
+    }
+    // Onward from a's edge to the goal's.
+    EXPECT_TRUE(json_eq(straight, to_value(onward_objective(view.guide_plan, 0, s.objective))));
+    // A turn at a whose boundary (x >= 0.5) crosses the start face's end edge: the edge's point nearest the decision
+    // point decides, and past the turn the aim goes to the next guide.
+    GuideTurn turn;
+    turn.id = "t";
+    turn.index = 1;
+    turn.spans = {0, 1};
+    turn.normal = {1., 0.};
+    turn.offset = .5;
+    view.guide_plan.turns = {turn};
+    const GuidePoint aside{5., view.guide_plan.points[2][1], view.guide_plan.points[2][2]};
+    view.guide_plan.sets[2] = {{aside[0], aside[1], aside[2], aside[0], aside[1], aside[2]}};
+    Program outside = history(s, {"start"}), inside = outside;
+    outside.notes.decision_point = std::vector<double>{0., .5};
+    inside.notes.decision_point = std::vector<double>{1.2, .5};
+    EXPECT_TRUE(json_eq(straight, view.program_objective(outside)));
+    const Value corner = cover_point(s, "start", codec::encode(aside));
+    EXPECT_TRUE(json_eq(aim(corner, codec::encode(aside)), view.program_objective(inside)));
 }
 
 TEST(AnchorPolicyTests, AxisAndDiagonalBinaryEdgeEqualityScopeAndReflection) {

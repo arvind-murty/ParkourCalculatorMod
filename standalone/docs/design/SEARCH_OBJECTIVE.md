@@ -14,11 +14,13 @@
   optimize speed: the witness's velocity is the kept witness's, not the program's fastest speed or its position/velocity
   trade-off
   ([time-progress frontier](TIME_PROGRESS_FRONTIER.md#contract)).
-- The direction depends on the node. A decision check, and an anchor arrival, aim from the program's end point toward
-  the next required anchor's guide point (`AnchorScene::program_objective`). The end point is the guide point of the
-  contact the program ends on (`AnchorScene::end_point`): the point of that contact's region nearest the target, each
-  region rectangle clipped to the program's reach at that tick (`contact_point`). When that point is inside the
-  anchor's turnaround it is placed again toward the anchor after it, and aims there; when it is the target itself the
+- The direction depends on the node. A decision check, and an anchor arrival, aim from the program's end toward the
+  next required anchor's guide set, an edge or a point (`AnchorScene::program_objective`). The end set is the guide set
+  of the contact the program ends on (`AnchorScene::end_set`): the part of that contact's region nearest the target,
+  each region rectangle clipped to the program's reach at that tick (`contact_set`). Its point nearest the program's
+  decision point is the end point. When that point is inside the anchor's turnaround the end set is placed again
+  toward the anchor after it, and aims there. The aim runs from the end point to the target's point nearest it, a
+  nearest pair of the two sets: across lined-up edges, their normal. When the end point is on the target the
   objective aims onward from the target (`onward_objective`). The final leg uses the task's objective. All live in
   `search/anchors/policy.cpp`; the child screen and the node solve build the same objective from the gate's cached
   preparation and analysis, so the node solve reuses the screen's decided relaxation.

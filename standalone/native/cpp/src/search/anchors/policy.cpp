@@ -285,8 +285,8 @@ std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Progra
 
 bool within_caps(const SearchCaps& caps, const Program& program) { return !caps_refusal(caps, program); }
 
-GuidePoint AnchorScene::end_point(const Program& program, const GuidePlan& guides, const Route& route,
-                                  const Envelopes* reach, const GuidePoint& target) const {
+std::vector<NumBox> AnchorScene::end_set(const Program& program, const GuidePlan& guides, const Route& route,
+                                         const Envelopes* reach, const std::vector<NumBox>& target) const {
     const Profile& profile = program.profile;
     std::vector<std::pair<Visit, std::optional<std::size_t>>> visited = sourced_visits(program);
     // The terminal support repeats the final landing's face; the landing's own event comes before it.
@@ -304,11 +304,11 @@ GuidePoint AnchorScene::end_point(const Program& program, const GuidePlan& guide
                 (!ceiling || e.offset >= profile.contact_events[*ceiling].offset))
                 ceiling = i;
         }
-        if (ceiling) return contact_point(route.contact_events.at(*ceiling), target, reach);
+        if (ceiling) return contact_set(route.contact_events.at(*ceiling), target, reach);
     }
-    if (contact) return contact_point(route.contact_events.at(*contact), target, reach);
-    if (visited.size() == 1 && last.second == visited.front().first.second) return guides.points.at(0);
-    return nearest(cover_boxes(geometry_.face(last.second)), target);
+    if (contact) return contact_set(route.contact_events.at(*contact), target, reach);
+    if (visited.size() == 1 && last.second == visited.front().first.second) return guides.sets.at(0);
+    return nearest_set(cover_boxes(geometry_.face(last.second)), target);
 }
 
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point) {
@@ -378,15 +378,14 @@ std::optional<std::int64_t> decision_index(const GuidePlan& guides, std::int64_t
 std::optional<GuidePoint> decision_target(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point) {
     const std::optional<std::int64_t> i = decision_index(guides, reached, point);
     if (!i) return std::nullopt;
-    return guides.points[static_cast<std::size_t>(*i)];
+    return nearest(guides.sets[static_cast<std::size_t>(*i)], point);
 }
 
 Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback) {
     // At E aim onward to N, rather than back toward E's landing point.
-    const std::int64_t i = span + 1;
-    if (i + 1 >= static_cast<std::int64_t>(guides.points.size())) return fallback;
-    const GuidePoint& e = guides.points[static_cast<std::size_t>(i)];
-    const GuidePoint& n = guides.points[static_cast<std::size_t>(i + 1)];
+    const auto i = static_cast<std::size_t>(span + 1);
+    if (i + 1 >= guides.points.size()) return fallback;
+    const GuidePoint e = nearest(guides.sets[i], guides.points[i]), n = nearest(guides.sets[i + 1], e);
     return toward(n[0] - e[0], n[2] - e[2], fallback);
 }
 
@@ -397,11 +396,18 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
     const Objective& fallback = scene_.objective;
     const std::int64_t reached = audit(program, anchors).reached, first = reached + 1;
     if (first >= static_cast<std::int64_t>(guides.points.size())) return fallback;
-    GuidePoint point = end_point(program, guides, route, reach, guides.points[static_cast<std::size_t>(first)]);
+    // An end edge's tie is broken at the solved position the program carries (its parent's, until its own solve).
+    const std::vector<double>& decision = program.notes.decision_point.value();
+    const GuidePoint from{decision.at(0), 0., decision.at(1)};
+    const auto place = [&](std::int64_t target) {
+        return nearest(end_set(program, guides, route, reach, guides.sets[static_cast<std::size_t>(target)]), from);
+    };
+    GuidePoint point = place(first);
     const std::optional<std::int64_t> i = decision_index(guides, reached, point);
     if (!i) return fallback;
-    const GuidePoint& target = guides.points[static_cast<std::size_t>(*i)];
-    if (*i != first) point = end_point(program, guides, route, reach, target);  // inside first's turn: aim past it
+    if (*i != first) point = place(*i);  // inside first's turn: aim past it
+    // Every point of the end set is nearest the target set, so this is a nearest pair whichever point was placed.
+    const GuidePoint target = nearest(guides.sets[static_cast<std::size_t>(*i)], point);
     const double dx = target[0] - point[0], dz = target[2] - point[2];
     if (std::hypot(dx, dz) <= 1e-12) return onward_objective(guides, *i - 1, fallback);
     return toward(dx, dz, fallback);
@@ -443,7 +449,85 @@ GuidePoint nearest(const std::vector<NumBox>& cover, const GuidePoint& point) {
     return best;
 }
 
-GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next, const Envelopes* reach) {
+namespace {
+
+NumBox point_box(const GuidePoint& p) { return {p[0], p[1], p[2], p[0], p[1], p[2]}; }
+
+bool inside(const NumBox& a, const NumBox& b) {  // a within b
+    for (std::size_t k = 0; k < 3; ++k)
+        if (a[k] < b[k] || b[k + 3] < a[k + 3]) return false;
+    return true;
+}
+
+// Boxes that touch and share their extent on two axes, joined into one; else none.
+std::optional<NumBox> joined(const NumBox& a, const NumBox& b) {
+    int shared = 0;
+    for (std::size_t k = 0; k < 3; ++k) {
+        if (a[k] > b[k + 3] || b[k] > a[k + 3]) return std::nullopt;
+        shared += a[k] == b[k] && a[k + 3] == b[k + 3];
+    }
+    if (shared < 2) return std::nullopt;
+    NumBox out{};
+    for (std::size_t k = 0; k < 3; ++k) {
+        out[k] = std::min(a[k], b[k]);
+        out[k + 3] = std::max(a[k + 3], b[k + 3]);
+    }
+    return out;
+}
+
+// The union of `pieces` without a piece inside another, and with pieces that continue one another along one axis
+// joined.
+std::vector<NumBox> merged(std::vector<NumBox> pieces) {
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (std::size_t a = 0; a < pieces.size() && !changed; ++a)
+            for (std::size_t b = 0; b < pieces.size() && !changed; ++b) {
+                if (a == b) continue;
+                if (inside(pieces[b], pieces[a])) {
+                    pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(b));
+                    changed = true;
+                } else if (const std::optional<NumBox> j = joined(pieces[a], pieces[b])) {
+                    pieces[a] = *j;
+                    pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(b));
+                    changed = true;
+                }
+            }
+    }
+    return pieces;
+}
+
+}  // namespace
+
+std::vector<NumBox> nearest_set(const std::vector<NumBox>& region, const std::vector<NumBox>& target) {
+    if (region.empty()) fail("Anchor has no exposed landing region");
+    std::vector<NumBox> pieces;
+    double best = 0.;
+    for (const NumBox& r : region)
+        for (const NumBox& t : target) {
+            NumBox piece{};
+            std::array<double, 3> gap{};
+            for (std::size_t k = 0; k < 3; ++k) {
+                const double lo = std::max(r[k], t[k]), hi = std::min(r[k + 3], t[k + 3]);
+                if (lo <= hi) {  // overlap
+                    piece[k] = lo;
+                    piece[k + 3] = hi;
+                } else {  // r's end nearest t
+                    piece[k] = piece[k + 3] = r[k + 3] < t[k] ? r[k + 3] : r[k];
+                    gap[k] = lo - hi;
+                }
+            }
+            const double distance = std::hypot(gap[0], gap[1], gap[2]);
+            if (pieces.empty() || distance < best) {
+                pieces = {piece};
+                best = distance;
+            } else if (distance == best) {
+                pieces.push_back(piece);
+            }
+        }
+    return merged(std::move(pieces));
+}
+
+std::vector<NumBox> contact_set(const ContactEvent& event, const std::vector<NumBox>& next, const Envelopes* reach) {
     constexpr double inf = std::numeric_limits<double>::infinity();
     const std::int64_t tick = contact_region_offset(event);
     const SpaceBox* clip = reach && tick < static_cast<std::int64_t>(reach->states.size())
@@ -466,7 +550,11 @@ GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next, cons
         box[5] = std::min(box[5], clip->z[1]);
         if (box[0] <= box[3] && box[2] <= box[5]) clipped.push_back(box);
     }
-    return nearest(clipped.empty() ? boxes : clipped, next);
+    return nearest_set(clipped.empty() ? boxes : clipped, next);
+}
+
+GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next, const Envelopes* reach) {
+    return nearest(contact_set(event, {point_box(next)}, reach), next);
 }
 
 namespace {
@@ -481,6 +569,21 @@ GuidePoint terminal_point(const Scene& scene, const Face& goal) {
     point[axis] = box[high ? axis + 3 : axis];
     point[other] = (box[other] + box[other + 3]) / 2;
     return nearest(cover_boxes(goal), point);
+}
+
+// The terminal guide set: the goal face's far edge along the objective, the cover boxes that reach the cover bounding
+// box's far side, each flattened onto it.
+std::vector<NumBox> terminal_set(const Scene& scene, const Face& goal) {
+    const std::size_t axis = scene.objective.axis == Axis::x ? 0 : 2;
+    const std::size_t far = scene.objective.sense == ObjectiveSense::maximize ? axis + 3 : axis;
+    const double edge = cover_bounds(goal)[far];
+    std::vector<NumBox> out;
+    for (NumBox b : cover_boxes(goal))
+        if (b[far] == edge) {
+            b[axis] = b[axis + 3] = edge;
+            out.push_back(b);
+        }
+    return merged(std::move(out));
 }
 
 // The unit vector along (x, z), or nullopt for no length.
@@ -507,6 +610,11 @@ GuidePlan build_guides(const Scene& scene, const FaceGoal& task, const AnchorPol
     for (const std::string& name : names) plan.covers[name] = cover_boxes(geometry.face(name));
     for (std::size_t i = n - 2; i > 0; --i) points[i] = nearest(*plan.covers.find(names[i]), points[i + 1]);
     points[0] = scene.initial.position;
+    std::vector<std::vector<NumBox>>& sets = plan.sets;
+    sets.resize(n);
+    sets[n - 1] = terminal_set(scene, geometry.face(names[n - 1]));
+    for (std::size_t i = n - 2; i > 0; --i) sets[i] = nearest_set(*plan.covers.find(names[i]), sets[i + 1]);
+    sets[0] = {point_box(points[0])};
     for (std::size_t i = 1; i + 1 < n; ++i) {
         const GuidePoint &s = points[i - 1], &e = points[i], &nx = points[i + 1];
         const auto incoming = unit(e[0] - s[0], e[2] - s[2]);

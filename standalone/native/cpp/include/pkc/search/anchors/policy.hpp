@@ -114,11 +114,16 @@ struct SearchCaps {
 
 enum class CoverPhase { pre_or_post, pre, post };
 
-// The guide over the start, the anchors and the task: each one's landing point and landing cover (its top face's
-// cover, player space), and the sharp turns between them.
+// The guide over the start, the anchors and the task: each one's landing set, landing point and landing cover (its
+// top face's cover, player space), and the sharp turns between them.
 struct GuidePlan {
-    std::int64_t version = 2;
+    std::int64_t version = 3;
     std::vector<std::string> anchors;
+    // Each guide's set: the goal's far edge along the objective, then each anchor's cover part nearest the next set
+    // (an edge, or a point once one collapses); the start's point.
+    std::vector<std::vector<NumBox>> sets;
+    // The sets' chain from the goal edge's midpoint (each point nearest the next), which turn boundaries and reports
+    // read.
     std::vector<GuidePoint> points;
     OrderedMap<std::vector<NumBox>> covers;
     CoverPhase cover_phase = CoverPhase::pre_or_post;
@@ -161,15 +166,16 @@ public:
     // The transfer structure of `program` from `start` between the `source` and `target` anchors.
     TransferStructure transfer_structure(const Program& program, std::int64_t start, const std::string& source,
                                          const std::string& target, bool complete, bool until_arrival) const;
-    // Where the program ends, as a guide point toward `target`: its ceiling contact's point when it ends airborne after
-    // one, else its last landing contact's point, else the end face's cover point nearest `target` (a case), or the
-    // start's guide point. `route` is the gate's preparation of the program (its validated contact events) and
-    // `reach` its envelopes, or null.
-    GuidePoint end_point(const Program& program, const GuidePlan& guides, const Route& route, const Envelopes* reach,
-                         const GuidePoint& target) const;
-    // The objective toward the next required anchor, from the program's end point: placed toward that anchor's guide
-    // point, then toward the one after it when that point is inside the anchor's turn. A zero-length aim aims onward
-    // from the target (onward_objective); none left keeps the scene objective.
+    // Where the program ends, as a guide set toward `target`: its ceiling contact's set when it ends airborne after
+    // one, else its last landing contact's set, else the end face's cover part nearest `target` (a case), or the
+    // start's guide set. `route` is the gate's preparation of the program (its validated contact events) and `reach`
+    // its envelopes, or null.
+    std::vector<NumBox> end_set(const Program& program, const GuidePlan& guides, const Route& route,
+                                const Envelopes* reach, const std::vector<NumBox>& target) const;
+    // The objective toward the next required anchor, from the program's end set: placed toward that anchor's guide
+    // set, then toward the one after it when the end set's point nearest the program's decision point is inside the
+    // anchor's turn. It aims along a nearest pair of the two sets (across lined-up edges, along their normal). A
+    // zero-length aim aims onward from the target (onward_objective); none left keeps the scene objective.
     Objective program_objective(const Program& program, const GuidePlan& guides, const std::vector<std::string>& anchors,
                                 const Route& route, const Envelopes* reach) const;
     // The faster take-offs' targets `child` reaches past `base`; a slab boost or corner cancel on no face has no name.
@@ -191,12 +197,16 @@ GuideClassification classify(const GuidePlan& guides, std::int64_t span, const s
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, double x, double z);
 // The guide index a decision at `point` aims at (the next unreached one, past a turn it is inside), or none.
 std::optional<std::int64_t> decision_index(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point);
-// The guide point at decision_index, or none.
+// The point of the guide set at decision_index nearest `point`, or none.
 std::optional<GuidePoint> decision_target(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point);
+// The direction from guide span + 1's set to the next one's, along a nearest pair (from the set's point nearest its
+// guide point, so one direction per stage).
 Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback);
-// A route contact event's guide point: the point of its region nearest `next`, each of its rectangles first clipped to
+// A route contact event's guide set: the part of its region nearest `next`, each of its rectangles first clipped to
 // `reach` at the contact's region state (contact_region_offset); the unclipped region when the clip leaves none. Only X
-// and Z are bounded, so a wall's normal axis and the height keep `next`'s.
+// and Z are bounded, so a wall's normal axis and the height follow `next`.
+std::vector<NumBox> contact_set(const ContactEvent& event, const std::vector<NumBox>& next, const Envelopes* reach);
+// The contact set's point nearest `next`, toward a point.
 GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next, const Envelopes* reach);
 
 // A unit horizontal guide leg's heading and the moves ('X'|'Z', +1|-1)

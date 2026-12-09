@@ -1980,7 +1980,13 @@ TEST(AnchorDFSTests, AnAnchorLegQueuesItsOtherTopPointsAndTheFrameChoosesEach) {
     EXPECT_TRUE(json_eq(chosen[0], variant_of(frame, chosen[2])));
     Array queued;
     for (const Value& tr : r.transitions("queued_alternative")) queued.push_back(key(tr, "candidate"));
-    EXPECT_TRUE(json_eq(array(Array(chosen.begin() + 1, chosen.end())), array(std::move(queued))));
+    // The alternatives' witnesses are identical, so their order is their record ids' (digests): compare them as sets.
+    const auto sorted = [](Array values) {
+        std::sort(values.begin(), values.end(),
+                  [](const Value& a, const Value& b) { return as_text(a) < as_text(b); });
+        return array(std::move(values));
+    };
+    EXPECT_TRUE(json_eq(sorted(Array(chosen.begin() + 1, chosen.end())), sorted(std::move(queued))));
     std::set<std::int64_t> finish_frames;
     for (const Leg& l : legs_to(r.legs, kFinish)) finish_frames.insert(l.frame);
     EXPECT_EQ(3u, finish_frames.size());
@@ -1992,7 +1998,15 @@ TEST(AnchorDFSTests, AFailedFinishTakesTheLegsQueuedAlternativesBeforeSlowerRuns
     rule.fallbacks = true;
     auto calls = std::make_shared<Calls>();
     const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["finish", 31], ["finish", 31]])"), call_list(*calls)));
+    // The direct arrival, then a finish from it and from each alternative, no slower arrival. The original and its
+    // alternatives have identical witnesses, so which finish runs first is their record ids' order (digests).
+    Array finishes = items(call_list(*calls));
+    ASSERT_EQ(4u, finishes.size());
+    EXPECT_TRUE(json_eq(json(R"(["goal", 12])"), finishes.front()));
+    finishes.erase(finishes.begin());
+    std::sort(finishes.begin(), finishes.end(),
+              [](const Value& a, const Value& b) { return as_int(items(a)[1]) < as_int(items(b)[1]); });
+    EXPECT_TRUE(json_eq(json(R"([["finish", 30], ["finish", 31], ["finish", 31]])"), array(std::move(finishes))));
     EXPECT_TRUE(json_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
     EXPECT_EQ(2u, r.transitions("queued_alternative").size());
     EXPECT_TRUE(json_eq(integer_value(31), key(key(key(r.result, "best"), "plan"), "ticks")));

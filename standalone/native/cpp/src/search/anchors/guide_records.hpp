@@ -221,6 +221,7 @@ template <class R, class V>
 void describe(R& g, V& v, GuidePlan*) {
     v.req("version", g.version);
     v.req("anchors", g.anchors);
+    v.req("sets", g.sets);
     v.req("points", g.points);
     v.req("covers", g.covers);
     v.req("coverPhase", g.cover_phase);
