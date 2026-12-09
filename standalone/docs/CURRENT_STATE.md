@@ -30,12 +30,10 @@ solver's own.
 
 ## Active work
 
-- C++ migration, typed internals: replaces the JSON-shaped values inside the core with typed structs, enums and
-  keys; branch `refactor/typed-internals`, PR #18.
-- Learned search research: a learned per-frame move proposal model built from search records; local branch, code
-  under `research/learned-search` there.
-- Agent structure: these docs, contract pointers in the code and path-scoped agent rules; branch
-  `docs/agent-structure`.
+- Learned search research: a learned per-frame move proposal model built from search records; branch
+  `research/learned-search`, code under `research/learned-search`.
+- Minimum held ticks: the held-strat prototype (`pkc/frame/held_strats.hpp`, `frame_facts probe`) restored to be
+  reworked into the learned search's held ladder; branch `research/min-held-ticks`.
 
 ## Focus areas and where to read
 
