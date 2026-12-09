@@ -235,6 +235,23 @@ side solved infeasible and dropped is kept only by its branch key, so it is not 
 choices share a description and the first variant that passes the screen is built, so an entry or obstacle side can
 differ from the one meant; the solve uses the route's own objective, not the search's node objective.
 
+## Probing a frame's held strats (prototype)
+
+The minimum held tick prototype, restored as it was before its deletion so it can be reworked toward PLAN step 5's
+ladder. It enumerates instead of finding the fewest run ticks by solving, and caps run ticks below the shortest hop.
+
+`frame_facts probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS` builds the held strats over the held SET
+(comma list of faces held as one, register S12) from the case's initial state with `pkc/frame/held_strats.hpp`: it
+lands on ENTRY (`move:face` or `face`) by an ordinary move, tries run ticks on the set only while no jump onto a face
+of the set fits, then run ticks followed by one, two, ... such jumps, all run ticks first, and keeps the strats
+grounded on TAKEOFF. A slab boost between two faces of the set is one of those jumps. The jumps come from the core's
+own generators, including grinds and ceiling hops, unscreened. Each strat is followed by every way to land on TARGET,
+and the first LIMIT are each solved once with `solve_program` and their witness's guide points written. The solved
+strats' obstacle sides are shared by the frame, and every line gets `facts` per side: the side's corner nearest the
+take-off face, the take-off guide point (that face's point nearest the corner), the direction of progress between
+them, and per held move its ticks, its offset (how far its rows hold the player off the line of progress) and its
+distance from the guide point. `frame_facts solve CASE PROBES OUT SECONDS` re-solves a probe's lines.
+
 ## Legacy
 
 Unverified but potentially useful: kept for profiling the search again; verify before relying on their output.
