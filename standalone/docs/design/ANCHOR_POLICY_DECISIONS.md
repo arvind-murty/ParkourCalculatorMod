@@ -81,28 +81,40 @@ B7: [729, 0, -1095, 730, 7, -1093]
      xmin ymin zmin xmax ymax zmax
 ```
 
-The terminal anchor guide point is the goal face's player-space +Z edge, X midpoint: the point of the face's cover
-nearest the middle of the cover bounding box's far edge along the objective (on a rectangular face, that edge's
-midpoint; on a notched face, still on the face):
+The terminal anchor guide is the goal face's whole player-space far edge along the objective, here +Z: the cover boxes
+that reach the cover bounding box's far side, each flattened onto it (`terminal_set`):
 
 ```text
-q_finish = (729.5, 7, -1092.7)  # the block edge -1093 plus the half-width
+G_finish = x 728.7..730.3 at (y 7, z -1092.7)  # the block edge -1093 plus the half-width
 ```
 
-X midpoint is a neutral guide choice because the objective has no X preference. Actual finite support still imposes horizontal landing bounds; the task has no X<729.7 inequality or virtual height goal.
+The objective has no X preference, so the guide keeps every X along the edge instead of picking one. The terminal guide
+point, which turn boundaries and reports read, is the cover point nearest that edge's middle (on a rectangular face,
+its midpoint; on a notched face, still on the face): `q_finish = (729.5, 7, -1092.7)`. Actual finite support still
+imposes horizontal landing bounds; the task has no X<729.7 inequality or virtual height goal.
 
 Support allows player-body overlap, so the player-space edge is the legal player-centre bound, subject to the solver clearance on the face's regions. Do not add a new centre cap at the guide point or remove normal overhang support merely to make the picture and optimum coincide.
 
 ### Guide recursion and objective
 
-Anchor guide points are inferred backward from this finite endpoint, projecting each successor point into the previous anchor face's cover (player space, from the scene's face table). Reuse clamping/nearest-patch helpers; retain physical owner/height provenance, stable ties and original initial position. Do not average disconnected covers into blocked space.
+Anchor guides are inferred backward from this finite edge. Each anchor's guide set is the part of its face's cover
+nearest the next guide set (player space, from the scene's face table; `nearest_set`): per cover box and axis, the
+box's overlap with the next set, else its end nearest it. Lined-up faces keep an edge; a face off to the side
+collapses it to a point, and every earlier guide is then a point. Ties between disjoint pieces stay in the set. The
+start's guide is the original initial position. The guide points (`GuidePlan::points`) are the same chain from the
+terminal point, each the cover point nearest the next; turn boundaries (O5) and reports read them. Do not average
+disconnected covers into blocked space.
 
-The stage's onward direction at arrival E runs from E's guide point to the next guide point N:
+The stage's onward direction at arrival E runs along a nearest pair of E's guide set and the next one, N's: from E's
+set point nearest E's guide point, so a stage has one direction.
 
 ```text
-d = normalize_xz(q_N - q_E)
+p_E = nearest(G_E, q_E);  p_N = nearest(G_N, p_E)
+d = normalize_xz(p_N - p_E)
 objective_E = maximize(d.x * X[T_E] + d.z * Z[T_E])
 ```
+
+Across lined-up edges d is their normal: the axis of the course.
 
 `onward_objective` (`search/anchors/policy.cpp`) builds it as a POSITION objective with `customYaw`. It ranks a frame's
 arrivals at equal ticks, scored on each arrival's own witness path (`DfsSearch::witness_rank`), and it is the aim of a
@@ -110,16 +122,19 @@ program whose end point is its target (below). Physical landing constraints rema
 progress-based pruning, slack work or constant FEASIBILITY objective is introduced.
 
 A decision check, the relaxation screen of a child when it is created, and an anchor arrival optimize the program's
-own objective (`AnchorScene::program_objective`). It aims from the program's end point toward the next required
-anchor's guide point. The end point (`AnchorScene::end_point`) is the guide point of the contact the program ends on,
-placed toward that target by the rule the anchor guide points use (`contact_point`): the point of the contact's region
-nearest the target, over the region's rectangles, each first clipped to the program's reach at the contact's tick. That
-contact is the ceiling contact when the program ends airborne after one, else its last landing contact. A final landing
-that is a stepping case with no contact event uses the end face's cover point nearest the target; before any landing
-the end point is the start's guide point. When the end point is inside the target anchor's turnaround boundary, it is
-placed again toward the anchor after it, and the objective aims there. When the end point is the target itself the
-objective aims onward from it (`onward_objective`), and landing on the task keeps the scene objective. Landing on a
-group's last anchor across its whole cover therefore aims like that group's end.
+own objective (`AnchorScene::program_objective`). It aims from the program's end set toward the next required
+anchor's guide set. The end set (`AnchorScene::end_set`) is the guide set of the contact the program ends on, placed
+toward that target by the rule the anchor guides use (`contact_set`): the part of the contact's region nearest the
+target, over the region's rectangles, each first clipped to the program's reach at the contact's tick. That contact is
+the ceiling contact when the program ends airborne after one, else its last landing contact. A final landing that is a
+stepping case with no contact event uses the end face's cover part nearest the target; before any landing the end set
+is the start's guide. An end edge's tie is broken at the decision point the program carries (below): the end set's
+point nearest it is the end point. When the end point is inside the target anchor's turnaround boundary, the end set is
+placed again toward the anchor after it, and the objective aims there. The aim runs from the end point to the target
+set's point nearest it: a nearest pair of the two sets, so across lined-up edges it is their normal wherever the end
+point lies along them. When the end point is on the target the objective aims onward from it (`onward_objective`), and
+landing on the task keeps the scene objective. Landing on a group's last anchor across its whole cover therefore aims
+like that group's end.
 
 Node and leg solves optimize their objective (`stopOnFeasible` false); they keep scene/anchor acceptance, repair,
 feasible-yaw seeds and original-state re-solves. The final landing optimizes the task objective (MAXZ).
@@ -223,9 +238,8 @@ Children inherit their decision's annotations (`search/node.cpp`). The turnaroun
 filter (O10) and the launch-face fit (O11) read them. The velocity is the kept witness's, from a
 position-maximizing solve, not an optimized speed ([search objective](SEARCH_OBJECTIVE.md#contract)).
 
-The decision objective's aim does not use `decisionPoint`: it starts from `AnchorScene::decision_point`
-(`search/anchors/policy.cpp`), the guide point of the face the program last visited when that face is an anchor, else
-that face's top centre (O3).
+The decision objective (`AnchorScene::program_objective`) reads `decisionPoint` only to break an end edge's tie: before
+a node's own solve that is its parent's point, so the creation screen and the node solve build the same objective.
 
 ### Required observability for this preliminary rule
 
@@ -410,9 +424,10 @@ Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
 An ordinary
 decision (not a turnaround) generates no move that makes backward progress along its
 heading; turnarounds are where backward moves belong (O5, O7). The heading runs from
-the decision's validated point toward the anchor guide point its objective aims at
-(`decision_target`: the next unreached one, past a turn the point is inside; horizontal),
-so it follows the player as the decision moves past the guide points (`heading`,
+the decision's validated point toward the anchor guide its objective aims at
+(`decision_target`: the next unreached one, past a turn the point is inside; on an edge
+guide, the edge's point nearest the decision point; horizontal),
+so it follows the player as the decision moves past the guides (`heading`,
 `search/node`). The DFS gives the generator context that point, the moves its heading
 allows, and the turnaround margin (0.3 blocks). No guide point left, or a point on it,
 gives no filter.
@@ -472,7 +487,7 @@ Faster take-off candidates (O9) keep their own reserves and are not tested. The 
 (`same_face_fit`, `search/node`):
 
 - **Direction:** the heading of the direction class of P's heading d (O10's: P's
-  validated point toward the anchor guide point its objective aims at, `leg_class`):
+  validated point toward the anchor guide its objective aims at, `leg_class`):
   within 22.5° of an axis it is that axis; otherwise it is the diagonal of its quadrant.
   No heading gives no test.
 - **Room R:** from P's validated position to the face's farthest corner along that
