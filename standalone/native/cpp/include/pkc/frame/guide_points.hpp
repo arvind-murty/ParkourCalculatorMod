@@ -71,7 +71,8 @@ struct ContactGuide {
 
 // The route's contacts as distinct guide points, in tick order: each contact event (a landing or step on a top face,
 // an underside, a side face) with its point: the region's point nearest the next contact's point, the last one's
-// nearest `beyond` (the guide point past the sequence). A landing's point is the edge of its region toward where the
+// nearest `beyond` (the guide point past the sequence), over the region's rectangles as the search places it
+// (pkc::contact_point, unclipped). A landing's point is the edge of its region toward where the
 // route goes next.
 std::vector<ContactGuide> contact_guides(const Route& route, const Point& beyond);
 

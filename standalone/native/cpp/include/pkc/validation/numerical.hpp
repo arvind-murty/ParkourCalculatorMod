@@ -85,6 +85,10 @@ Candidate validate_controls(const Problem& problem, const std::vector<std::array
 // velocity above the problem's threshold plus the facing's full acceleration.
 std::vector<std::array<double, 2>> raw_movement(const Problem& problem, const Candidate& candidate);
 
+// The replay's score of `objective` on a path's positions and velocities (a candidate's `positions` and `velocity`).
+double objective_score(const NumericalObjective& objective, const std::vector<std::array<double, 2>>& positions,
+                       const std::vector<std::array<double, 2>>& velocities);
+
 // Each wall's slack at replayed positions and facings (a candidate's `positions` and `yaw`), positive when satisfied;
 // an EQ wall's slack is minus its residual's magnitude.
 std::vector<double> wall_slacks(const Problem& problem, const std::vector<std::array<double, 2>>& positions,

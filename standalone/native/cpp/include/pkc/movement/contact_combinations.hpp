@@ -22,8 +22,10 @@ Region bounding_region(const std::vector<Region>& regions);
 Region expanded_face(const Box& box, int axis, double clearance);
 // The rows that keep the position on the tangent rectangle `region` of a face on `axis`, at state t1.
 std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t t1);
-// The region rows ('contact:region') of a route contact event: its finite region on the tangent X and Z axes, at the
-// event's tick, one later for a Z contact or a step.
+// The state a route contact event's region rows bind: the event's tick, one later for a Z contact or a step.
+std::int64_t contact_region_offset(const ContactEvent& event);
+// The region rows ('contact:region') of a route contact event: its finite region on the tangent X and Z axes, at
+// contact_region_offset.
 std::vector<ConstraintRow> contact_region_rows(const ContactEvent& event);
 struct CompiledContacts {
     std::vector<ConstraintRow> rows;

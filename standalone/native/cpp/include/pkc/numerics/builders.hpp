@@ -16,6 +16,9 @@ Model plan_model(const Route& route, const Plan& plan, const Coefficients& coeff
 // plan's last tick; the facings are the caller's.
 Problem plan_problem(const Route& route, const Plan& plan, const Coefficients& coefficients, const SceneInitial& start);
 
+// A route objective as the numerical objective scored at `tick`.
+NumericalObjective numerical_objective(const Objective& objective, std::int64_t tick);
+
 // The problem of a scheduled plan from the route's start, its vertical setup and ladder ticks, facing the initial
 // guess; `parent` may be null.
 Problem numerical_problem(const Route& route, const Plan& plan, const Coefficients& coefficients,

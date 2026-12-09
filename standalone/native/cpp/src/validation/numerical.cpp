@@ -26,6 +26,19 @@ void finite(double value, const std::string& name) {
 
 }  // namespace
 
+double objective_score(const NumericalObjective& objective, const std::vector<Pair>& positions,
+                       const std::vector<Pair>& velocities) {
+    const auto tick = static_cast<std::size_t>(objective.tick);
+    if (!objective.custom_yaw) return positions[tick][objective.axis == Axis::x ? 0 : 1];
+    const double angle = radians(*objective.custom_yaw);
+    Pair point = positions[tick];
+    if (objective.type == NumericalObjectiveKind::motion && tick > 0)
+        point = {point[0] - positions[tick - 1][0], point[1] - positions[tick - 1][1]};
+    if (objective.type == NumericalObjectiveKind::coast)
+        point = {point[0] + *objective.coast * velocities[tick][0], point[1] + *objective.coast * velocities[tick][1]};
+    return -std::sin(angle) * point[0] + std::cos(angle) * point[1];
+}
+
 double wrap(double value) {  // into (-180, 180]
     value = std::fmod(value, 360);
     if (value > 180) value -= 360;
@@ -188,20 +201,7 @@ Candidate replay(const Problem& problem, const std::vector<double>& yaw, const s
             worst_name = wall.name.value_or(as_text(codec::encode(mode)) + "@" + std::to_string(t1));
         }
     }
-    const NumericalObjective& objective = problem.objective;
-    const std::int64_t tick = objective.tick;
-    double score{};
-    if (!objective.custom_yaw) {
-        score = positions[tick][objective.axis == Axis::x ? 0 : 1];
-    } else {
-        const double angle = radians(*objective.custom_yaw);
-        Pair point = positions[tick];
-        if (objective.type == NumericalObjectiveKind::motion && tick > 0)
-            point = {point[0] - positions[tick - 1][0], point[1] - positions[tick - 1][1]};
-        if (objective.type == NumericalObjectiveKind::coast)
-            point = {point[0] + *objective.coast * velocities[tick][0], point[1] + *objective.coast * velocities[tick][1]};
-        score = -std::sin(angle) * point[0] + std::cos(angle) * point[1];
-    }
+    const double score = objective_score(problem.objective, positions, velocities);
     finite(score, "objective");
     const bool feasible = worst <= kReplayTolerance && missed.empty() && wrong_side.empty() && mismatches.empty() &&
                           cap_mismatches.empty() && vertical_failures.empty() && movement_mismatches.empty();

@@ -64,6 +64,19 @@ namespace {
 
 using frame::Point;
 
+// The centre of a top face: its cover's point nearest the centre of the cover's bounding box.
+pkc::GuidePoint face_centre(const Face& face) {
+    std::vector<NumBox> cover;
+    for (const Rect& c : face.cover) cover.push_back({c[0], face.plane, c[1], c[2], face.plane, c[3]});
+    NumBox box = cover.at(0);
+    for (const NumBox& b : cover)
+        for (std::size_t k = 0; k < 3; ++k) {
+            box[k] = std::min(box[k], b[k]);
+            box[k + 3] = std::max(box[k + 3], b[k + 3]);
+        }
+    return nearest(cover, {(box[0] + box[3]) / 2, face.plane, (box[2] + box[5]) / 2});
+}
+
 template <class T>
 Value encoded(const T& value) {
     return codec::encode(value);
@@ -847,7 +860,6 @@ const RouteBest* solved_witness(const ProgramSolve& solved) {
 int loop(const std::string& report_path, const std::string& out_path, double seconds, const std::vector<std::string>& finals) {
     SavedSearch search(report_path);
     const AnchorScene anchors(search.scene);
-    const GuidePlan no_guides;
     SolveCaseOptions options;
     options.worker = PKC_NUMERICS_WORKER;
     const auto clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
@@ -896,7 +908,8 @@ int loop(const std::string& report_path, const std::string& out_path, double sec
                     const frame::ContactGuide* next = next_contact(*guides, tick + 1);
                     const Point point = next ? next->point : *target;
                     const std::int64_t until = next ? next->tick : route.profile.duration;
-                    const pkc::GuidePoint from = anchors.decision_point(program, no_guides);
+                    const std::string face = anchors.visits(program).back().second;
+                    const pkc::GuidePoint from = face_centre(scene_geometry(search.scene).face(face));
                     const double dx = point[0] - from[0], dz = point[1] - from[2];
                     const double length = std::hypot(dx, dz);
                     std::optional<Objective> objective;

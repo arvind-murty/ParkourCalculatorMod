@@ -280,12 +280,29 @@ FaceGoal landing_task(const Scene& s) { return goal_spec(s, json(R"({"kind": "la
 
 // The anchor adapter's guide plan for `anchors` (with its encounter groups, as the session builds it) and the program
 // objective over it.
+// The gate's preparation of a history program's contact events, as program_objective reads them: each event with its
+// face's plane and its face's cover as its regions.
+Route contact_route(const Scene& s, const Program& p) {
+    Route route;
+    route.contact_events = p.profile.contact_events;
+    for (ContactEvent& e : route.contact_events) {
+        const Face& face = scene_geometry(s).face(*e.face);
+        e.plane = face.plane;
+        std::vector<Region> regions;
+        for (const Rect& c : face.cover) regions.push_back({c[0], c[1], c[2], c[3]});
+        e.regions = std::move(regions);
+    }
+    return route;
+}
+
 struct GuideView {
     GuidePlan guide_plan;
     std::vector<std::string> anchors;
     std::shared_ptr<AnchorScene> scene;
-    Value program_objective(const Program& p) const {
-        return to_value(scene->program_objective(p, guide_plan, anchors));
+    Scene source;
+    Value program_objective(const Program& p) const { return program_objective(p, contact_route(source, p)); }
+    Value program_objective(const Program& p, const Route& route) const {
+        return to_value(scene->program_objective(p, guide_plan, anchors, route, nullptr));
     }
 };
 
@@ -295,7 +312,7 @@ GuideView guide_view(const FaceGoal& task, const Scene& s, const std::vector<std
     const AnchorPolicy policy = anchor_settings(object({{"anchors", array(names)}}), s);
     GuidePlan plan = build_guides(s, task, policy);
     plan.groups = encounter_groups(plan.anchors, scene_geometry(s));
-    return {std::move(plan), policy.anchors, std::make_shared<AnchorScene>(s)};
+    return {std::move(plan), policy.anchors, std::make_shared<AnchorScene>(s), s};
 }
 
 // The anchor adapter over the landing task, and its stage view for a goal request and cursor (a copy of the cursor):
@@ -417,32 +434,49 @@ TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
     EXPECT_NO_THROW(dumps(guides, false, false));  // no NaN or infinity
 }
 
-TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequiredAnchor) {
+// The point of block `name`'s top-face cover nearest `target`.
+Value cover_point(const Scene& s, const std::string& name, const Value& target) {
+    const Face& face = scene_geometry(s).face(top_face(s, name));
+    std::vector<NumBox> boxes;
+    for (const Rect& c : face.cover) boxes.push_back({c[0], face.plane, c[1], c[2], face.plane, c[3]});
+    const Array& t = items(target);
+    return codec::encode(nearest(boxes, GuidePoint{num(t[0]), num(t[1]), num(t[2])}));
+}
+
+TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheEndContactTowardTheNextRequiredAnchor) {
     const Scene s = scene();
     const FaceGoal task = landing_task(s);
     GuideView adapter = guide_view(task, s, {"mid"});
     Array points = items(codec::encode(adapter.guide_plan.points));
-    // The start's guide point is the initial position.
-    EXPECT_TRUE(json_eq(aim(points[0], points[1]), adapter.program_objective(history(s, {"start"}))));
-    // Landing on the group's last anchor aims as the group end does.
+    // Before any landing the end point is the start's guide point, the initial position; a landing back on the start
+    // aims from that landing's point.
+    EXPECT_TRUE(json_eq(aim(points[0], points[1]), adapter.program_objective(history(s, {}))));
+    EXPECT_TRUE(json_eq(aim(cover_point(s, "start", points[1]), points[1]),
+                        adapter.program_objective(history(s, {"start"}))));
+    // Landing on the group's last anchor aims as the group end does: its landing's point toward the next point is the
+    // anchor's own point when the landing region is the anchor's whole cover.
     const Program landed = history(s, {"start", "mid"});
     EXPECT_TRUE(
         json_eq(to_value(onward_objective(adapter.guide_plan, 0, s.objective)), adapter.program_objective(landed)));
-    // Ending airborne aims from the block it took off from.
+    // Ending airborne with no ceiling contact aims from the block it took off from.
     Program airborne = history(s, {"start", "mid"});
     airborne.terminal_support.reset();
     airborne.profile.grounded.back() = false;
     EXPECT_TRUE(json_eq(adapter.program_objective(landed), adapter.program_objective(airborne)));
-    // Inside the next anchor's turnaround a program aims past it.
-    EXPECT_TRUE(classify(adapter.guide_plan, 0, 6.5, 0.5).is_turnaround);
-    EXPECT_TRUE(json_eq(aim(json("[6.5, 2, 0.5]"), points[2]), adapter.program_objective(history(s, {"start", "optional"}))));
+    // The end point is placed toward the next anchor; inside that anchor's turnaround it is placed again toward the
+    // anchor after it, and aims there.
+    const Array toward_mid = items(cover_point(s, "optional", points[1]));
+    EXPECT_TRUE(classify(adapter.guide_plan, 0, num(toward_mid[0]), num(toward_mid[2])).is_turnaround);
+    EXPECT_TRUE(json_eq(aim(cover_point(s, "optional", points[2]), points[2]),
+                        adapter.program_objective(history(s, {"start", "optional"}))));
     // The finish keeps the scene objective.
     EXPECT_TRUE(json_eq(to_value(s.objective), adapter.program_objective(history(s, {"start", "mid", "goal"}))));
-    // A block that is not an anchor aims from its top-face centre.
+    // A face that is not an anchor aims from its landing region's point nearest the target.
     adapter = guide_view(task, s, {"optional"});
     points = items(codec::encode(adapter.guide_plan.points));
-    EXPECT_FALSE(classify(adapter.guide_plan, 0, 4.5, 0.5).is_turnaround);
-    EXPECT_TRUE(json_eq(aim(json("[4.5, 2, 0.5]"), points[1]), adapter.program_objective(history(s, {"start", "mid"}))));
+    const Value on_mid = cover_point(s, "mid", points[1]);
+    EXPECT_FALSE(classify(adapter.guide_plan, 0, num(items(on_mid)[0]), num(items(on_mid)[2])).is_turnaround);
+    EXPECT_TRUE(json_eq(aim(on_mid, points[1]), adapter.program_objective(history(s, {"start", "mid"}))));
     // Turnaround membership reads the end point's X and Z, never its height.
     GuidePlan g;
     g.id = "g";
@@ -456,14 +490,82 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheLastBlockTowardTheNextRequir
     t.offset = 0.;
     t.margin = .3;
     g.turns = {t};
-    EXPECT_TRUE(json_eq(aim(json("[3, 5, -1]"), json("[10, 0, 0]")),
-                        to_value(decision_objective(g, 1, GuidePoint{3., 5., -1.}, s.objective))));
-    EXPECT_TRUE(json_eq(aim(json("[3, -5, 1]"), json("[0, 0, 10]")),
-                        to_value(decision_objective(g, 1, GuidePoint{3., -5., 1.}, s.objective))));
     // The target is the point the objective aims at; past the last point there is none.
     EXPECT_EQ(std::optional<GuidePoint>(GuidePoint{10., 0., 0.}), decision_target(g, 1, GuidePoint{3., 5., -1.}));
     EXPECT_EQ(std::optional<GuidePoint>(GuidePoint{0., 0., 10.}), decision_target(g, 1, GuidePoint{3., -5., 1.}));
     EXPECT_FALSE(decision_target(g, 3, GuidePoint{3., 5., -1.}).has_value());
+}
+
+TEST(AnchorPolicyTests, ContactPointIsTheNearestPointOfItsRectanglesWithinReach) {
+    ContactEvent landing;
+    landing.axis = Axis::y;
+    landing.direction = -1;
+    landing.offset = 2;
+    landing.regions = std::vector<Region>{{0., 0., 1., 3.}, {0., 0., 3., 1.}};  // an L, each [x0, z0, x1, z1]
+    const GuidePoint next{2.5, 7., 2.2};
+    // The nearest point over the rectangles, on the face (their bounding box holds next itself, off the face); the
+    // height keeps next's.
+    EXPECT_EQ((GuidePoint{2.5, 7., 1.}), contact_point(landing, next, nullptr));
+    // Each rectangle is first clipped to the reach at the contact's region state.
+    Envelopes reach;
+    reach.states.assign(4, SpaceBox{{-10., 10.}, {-10., 10.}, {-10., 10.}});
+    reach.states[2] = SpaceBox{{0., 2.}, {-10., 10.}, {0., .5}};
+    EXPECT_EQ((GuidePoint{2., 7., .5}), contact_point(landing, next, &reach));
+    // A reach that misses every rectangle leaves the region unclipped.
+    reach.states[2] = SpaceBox{{10., 11.}, {-10., 10.}, {10., 11.}};
+    EXPECT_EQ((GuidePoint{2.5, 7., 1.}), contact_point(landing, next, &reach));
+    // A wall's region bounds only its tangent horizontal axis; its normal axis keeps next's.
+    ContactEvent wall;
+    wall.axis = Axis::x;
+    wall.direction = 1;
+    wall.regions = std::vector<Region>{{0., 0., 2., 1.}};  // [y0, z0, y1, z1]
+    EXPECT_EQ((GuidePoint{5., 7., 1.}), contact_point(wall, GuidePoint{5., 7., 2.2}, nullptr));
+}
+
+TEST(AnchorPolicyTests, EndPointReadsTheContactTheProgramEndsOn) {
+    const Scene s = scene();
+    const GuideView view = guide_view(landing_task(s), s, {"mid"});
+    const GuidePoint target{0.5, 3., 3.3};
+    const auto end = [&](const Program& p, const Route& route) {
+        return view.scene->end_point(p, view.guide_plan, route, nullptr, target);
+    };
+    // A hop back onto one face: the later landing decides.
+    const Program hop = history(s, {"start", "mid", "mid"});
+    Route route = contact_route(s, hop);
+    route.contact_events[1].regions = std::vector<Region>{{3.7, -.3, 4., 0.}};
+    route.contact_events[2].regions = std::vector<Region>{{5., 1., 5.3, 1.3}};
+    EXPECT_EQ((GuidePoint{5., 3., 1.3}), end(hop, route));
+    // A final landing that is a case, with no landing contact: the end face's cover point nearest the target.
+    Program stepped = history(s, {"start"});
+    stepped.profile.case_events.push_back(
+        case_event(0, MovementType::stepping, MovementCase::normal_step, top_face(s, "mid")));
+    stepped.profile.position.back() = scene_geometry(s).face(top_face(s, "mid")).plane;
+    stepped.terminal_support = top_face(s, "mid");
+    EXPECT_TRUE(json_eq(cover_point(s, "mid", codec::encode(target)),
+                        codec::encode(end(stepped, contact_route(s, stepped)))));
+    // Ending airborne after a ceiling contact: the ceiling's point.
+    Program bonk = history(s, {"start"});
+    bonk.terminal_support.reset();
+    bonk.profile.grounded.back() = false;
+    ContactEvent ceiling;
+    ceiling.axis = Axis::y;
+    ceiling.direction = 1;
+    ceiling.face = top_face(s, "mid");  // contact_route reads a face; the region below is the ceiling's
+    bonk.profile.contact_events.push_back(ceiling);
+    route = contact_route(s, bonk);
+    route.contact_events[1].regions = std::vector<Region>{{4., .2, 4.5, .4}};
+    EXPECT_EQ((GuidePoint{4., 3., .4}), end(bonk, route));
+}
+
+TEST(AnchorPolicyTests, AnEndPointOnItsTargetAimsOnwardFromIt) {
+    const Scene s = scene();
+    const GuideView view = guide_view(landing_task(s), s, {"mid", "optional"});
+    const GuidePoint& mid = view.guide_plan.points.at(1);
+    ASSERT_TRUE(view.guide_plan.turns.empty() || view.guide_plan.turns.front().index != 1);  // no turn at mid
+    const Program p = history(s, {"start"});
+    Route route = contact_route(s, p);
+    route.contact_events[0].regions = std::vector<Region>{{mid[0] - .1, mid[2] - .1, mid[0] + .1, mid[2] + .1}};
+    EXPECT_TRUE(json_eq(to_value(onward_objective(view.guide_plan, 0, s.objective)), view.program_objective(p, route)));
 }
 
 TEST(AnchorPolicyTests, NearestPreservesDisconnectedCoverAndStableTies) {

@@ -296,8 +296,14 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
         return viability;
     }
     auto shared = std::make_shared<const Program>(program);
-    auto [proof, selection] =
-        gate->check_program(shared, anchors->program_objective(program, f.guide_plan, f.anchors));
+    // The node solve builds the same objective from the same cached preparation and analysis, so it can reuse this
+    // screen's decided relaxation. Without a preparation check_program proves the schedule infeasible first.
+    const auto [prepared, analysis] = gate->analyzed(shared);
+    const Objective objective = prepared ? anchors->program_objective(program, f.guide_plan, f.anchors,
+                                                                      prepared->result.route,
+                                                                      analysis ? &analysis->envelopes : nullptr)
+                                         : f.scene.objective;
+    auto [proof, selection] = gate->check_program(shared, objective);
     if (selection) {
         std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
         walk_offs.push_back(std::move(*selection));
