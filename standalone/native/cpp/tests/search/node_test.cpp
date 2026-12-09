@@ -1,4 +1,4 @@
-// The minimum-run bookkeeping of an ordinary decision (minimum_runs, expand_type) through the Frontier with the real
+// The faster take-offs of an ordinary decision (faster_takeoffs, expand_type) through the Frontier with the real
 // gate. Where the gate drops the move a test needs, the test moves a block or the start state until the move exists.
 #include "pkc/search/node.hpp"
 
@@ -117,7 +117,7 @@ using Screen = std::function<Value(const Program&)>;
 
 enum class Policy { ground, none, turnaround };  // ordinary decisions, no run policy, turnaround roots (see :547)
 
-struct Options {  // MinimumRunTickTests.frontier's keyword arguments
+struct Options {  // FasterTakeoffTests.frontier's keyword arguments
     Screen screen;
     Policy policy = Policy::ground;
     std::optional<Continuation> continuation;
@@ -150,7 +150,7 @@ Program annotated(Program program, const Scene& scene, bool turnaround) {
     return program;
 }
 
-// MinimumRunTickTests.frontier: maxPrefixes 1, a 20 s deadline, policy context {version 1, span 0}, every node
+// FasterTakeoffTests.frontier: maxPrefixes 1, a 20 s deadline, policy context {version 1, span 0}, every node
 // feasible, no program filter; the run policy's ordinary decision is a program on the ground.
 Outcome frontier(const Scene& scene, const Options& o = {}) {
     FrontierRun run(scene);
@@ -230,16 +230,16 @@ std::string sort_text(const Value& v) {  // a reserve member's sort text
     return dumps(v, false, true);
 }
 
-// A continuation's minimum-run log, as the solve report writes it.
+// A continuation's take-off log, as the solve report writes it.
 std::vector<Value> logs(const Continuation& state) {
     std::vector<Value> out;
-    for (const MinimumRunLog& r : state.minimum_run_candidates.value()) out.push_back(codec::encode(r));
+    for (const TakeoffLog& r : state.takeoff_candidates.value()) out.push_back(codec::encode(r));
     return out;
 }
 
-// A program's held minimum-run search, as its checkpoint writes it; null without one.
+// A program's held take-off search, as its checkpoint writes it; null without one.
 Value search_of(const Program& p) {
-    return p.notes.minimum_run_search ? codec::encode(*p.notes.minimum_run_search) : kNull;
+    return p.notes.takeoff_search ? codec::encode(*p.notes.takeoff_search) : kNull;
 }
 
 // Waiting reserves registered for the root decision (its node is null): (kind, entry key or scan target, start).
@@ -284,7 +284,7 @@ Value candidates(const Continuation& state, const Value& outcome = kNull, const 
     return array(out);
 }
 
-Value with_key(const Continuation& state, const char* search_key) {  // [r for r in minimumRunCandidates if key == ...]
+Value with_key(const Continuation& state, const char* search_key) {  // [r for r in takeoffCandidates if key == ...]
     Array out;
     for (const Value& r : logs(state))
         if (test::is(key(r, "key"), search_key)) out.push_back(r);
@@ -355,7 +355,7 @@ const Value& only(const Value& list) {  // (x,) = list
     return items(list).at(0);
 }
 
-// The program's decision node (null: none) and its minimum-run search (null: none).
+// The program's decision node (null: none) and its take-off search (null: none).
 Value node_value(const Program& p) {
     return p.notes.decision_node && *p.notes.decision_node ? text(**p.notes.decision_node) : kNull;
 }
@@ -375,7 +375,7 @@ Program only_node(const std::vector<Program>& programs, const Value& node) {
     return found[0];
 }
 
-TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
+TEST(FasterTakeoffTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     // pad and rest make one face. Landings on start and goal are screened out, so the only jump-now landings are on
     // the launch face and there is no N: run counts are scanned instead.
     const Scene s = prepare_scene(request(
@@ -419,7 +419,7 @@ TEST(MinimumRunTickTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
 // The frontier's search records leave the search unchanged and reconcile with its counters.
 TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounters) {
     const Scene s = step35();
-    Options o = screened(late(3));  // screens the early run counts, so the minimum-run search scans past them
+    Options o = screened(late(3));  // screens the early run counts, so the take-off search scans past them
     const Outcome off = frontier(s, o);
     std::vector<Value> events;
     o.record = [&events](const Value& event) { events.push_back(event); };
@@ -440,7 +440,7 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
     EXPECT_EQ(on.state.emitted, fates["emitted"]);
     EXPECT_GT(fates["screened"], 0);
     EXPECT_GT(fates["queued"], 0);
-    EXPECT_GT(sources["minimum_runs"], 0);
+    EXPECT_GT(sources["faster_takeoffs"], 0);
     EXPECT_EQ(0, fates["accepted"]);  // an accepted move's fate is settled where it is queued
     // A queued program's label is its queue priority's (the frame's span starts at tick 0).
     std::map<std::string, Value> labels;
@@ -462,7 +462,7 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
     }
 }
 
-TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
+TEST(FasterTakeoffTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
     const Scene s = step35();
     Outcome r = frontier(s);
     EXPECT_TRUE(json_eq(json("[[0], [0]]"), array({runs(r.emitted), runs(r.state.pending)})));
@@ -478,7 +478,7 @@ TEST(MinimumRunTickTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
     EXPECT_TRUE(contains(runs(r.state.pending), integer_value(1)));
 }
 
-TEST(MinimumRunTickTests, TheBackwardMoveRuleHeadsFromTheDecisionPointToItsGuidePoint) {
+TEST(FasterTakeoffTests, TheBackwardMoveRuleHeadsFromTheDecisionPointToItsGuidePoint) {
     // The guide points run +X, but the decision stands past the goal's point: its heading is -X, so -X moves are
     // forward and +X ones backward.
     const Scene s = step35();
@@ -508,7 +508,7 @@ TEST(MinimumRunTickTests, TheBackwardMoveRuleHeadsFromTheDecisionPointToItsGuide
     EXPECT_FALSE(forward.has_value());
 }
 
-TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBranchOfItsDecision) {
+TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBranchOfItsDecision) {
     const Scene s = step35();
     // A guide leg toward the goal gives the real fit.
     const std::vector<GuidePoint> guide{GuidePoint{.5, 1., .5},
@@ -554,7 +554,7 @@ TEST(MinimumRunTickTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBr
     EXPECT_TRUE(json_eq(json(R"(["held"])"), array(outcomes)));
 }
 
-TEST(MinimumRunTickTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRestoredWhenItDies) {
+TEST(FasterTakeoffTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRestoredWhenItDies) {
     const Scene s = step35();
     const Outcome r = frontier(s, screened(late(3)));
     EXPECT_TRUE(json_eq(json("[3]"), runs(r.emitted)));
@@ -580,7 +580,7 @@ TEST(MinimumRunTickTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRest
     EXPECT_TRUE(json_eq(json(R"([["scan", "next", 5]])"), reserves(again.state)));
 }
 
-TEST(MinimumRunTickTests, ScanCountsAWalkOffInputAsARunTick) {
+TEST(FasterTakeoffTests, ScanCountsAWalkOffInputAsARunTick) {
     // goal is flush with start and one lower; with every jump screened out there is no N and the scan keeps a run-off.
     const Scene s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
                                           {block("start", box({-2, 0, -2, 1, 1, 2})), block("goal", box({1, -1, -2, 4, 0, 2}))},
@@ -598,9 +598,9 @@ TEST(MinimumRunTickTests, ScanCountsAWalkOffInputAsARunTick) {
                       array({key(scan, "k"), key(scan, "A"), key(scan, "N")})));
 }
 
-TEST(MinimumRunTickTests, NoRunOptionOrReservePastTheCap) {
+TEST(FasterTakeoffTests, NoRunOptionOrReservePastTheCap) {
     const Scene s = prepare_scene(step_request());
-    const std::int64_t cap = max_advantageous_run_ticks();
+    const std::int64_t cap = max_takeoff_run_ticks();
     Outcome r = frontier(s, screened(late(cap + 1)));
     EXPECT_TRUE(json_eq(json("[[], [0], []]"), array({array(to_values(r.emitted)), runs(r.state.pending), reserves(r.state)})));
     r = frontier(s, screened(late(cap)));
@@ -616,7 +616,7 @@ Value search_keys(const std::vector<Program>& programs) {  // the programs' sear
     return array(out);
 }
 
-TEST(MinimumRunTickTests, TurnaroundDecisionGeneratesRunTicksAsBefore) {
+TEST(FasterTakeoffTests, TurnaroundDecisionGeneratesRunTicksAsBefore) {
     const Scene s = step35();
     // The run policy stays but no decision is ordinary: the DFS's hook on a root annotated as a turnaround decision.
     Options turnaround;
@@ -634,7 +634,7 @@ TEST(MinimumRunTickTests, TurnaroundDecisionGeneratesRunTicksAsBefore) {
     EXPECT_TRUE(turned.state.alternatives->items.empty());
 }
 
-TEST(MinimumRunTickTests, RunoffOntoTheBlockNLandsOnIsQueuedWhenItLandsFirst) {
+TEST(FasterTakeoffTests, RunoffOntoTheBlockNLandsOnIsQueuedWhenItLandsFirst) {
     // middle is flush with start and one lower; jumping now lands on it (N) slower than running off it,
     // although the run-off plus the jump to goal takes longer than N.
     const Scene s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
@@ -656,7 +656,7 @@ TEST(MinimumRunTickTests, RunoffOntoTheBlockNLandsOnIsQueuedWhenItLandsFirst) {
     EXPECT_TRUE(contains(array(kept), array({text(R"(["landing", "middle"])"), integer_value(jumped)})));
 }
 
-TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
+TEST(FasterTakeoffTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
     const Scene s = ceil35();
     const Value search_key = text(R"(["landing", "low"])");
     const auto lands = [](const Continuation& state, bool jump) {
@@ -704,7 +704,7 @@ TEST(MinimumRunTickTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
     EXPECT_TRUE(json_eq(json("[[], [], []]"), array({lands(r.state, true), lands(r.state, false), candidates(r.state, kNull, search_key)})));
 }
 
-TEST(MinimumRunTickTests, RunStepIsOneBranchOfOneOrTwoRunTicks) {
+TEST(FasterTakeoffTests, RunStepIsOneBranchOfOneOrTwoRunTicks) {
     const Scene s = stepup2();
     const Value search_key = text(R"(["step", "slab"])");
     const auto steps = [](const Continuation& state) {
@@ -737,7 +737,7 @@ TEST(MinimumRunTickTests, RunStepIsOneBranchOfOneOrTwoRunTicks) {
     }
 }
 
-TEST(MinimumRunTickTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksToN) {
+TEST(FasterTakeoffTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksToN) {
     // lid's underside is .5 above head height over start: a ceiling jump now, or after run ticks. low is
     // too deep for its run-off to beat N.
     const Scene s = ceil35(4.3);
@@ -772,7 +772,7 @@ TEST(MinimumRunTickTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksTo
     EXPECT_TRUE(json_eq(json("[]"), array(own)));
 }
 
-TEST(MinimumRunTickTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
+TEST(FasterTakeoffTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
     // The slab boost's choice stops at its jump tick; it lands on slab on the next input. goal is out of jump
     // reach, so that landing is N.
     const Scene s = stepup2(3);
@@ -805,7 +805,7 @@ TEST(MinimumRunTickTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
     EXPECT_TRUE(json_eq(json(R"([["[\"step\", \"slab\"]", "kept"]])"), array(all)));
 }
 
-TEST(MinimumRunTickTests, ACeilingJumpBeatsWithItsBuiltLandingNotTheTable) {
+TEST(FasterTakeoffTests, ACeilingJumpBeatsWithItsBuiltLandingNotTheTable) {
     // The table puts a lid hit's landing on ledge, the highest top start reaches; with ledge screened out the
     // built hits land back on start, later, and the jump-now hit no longer beats its run-up.
     const Scene s = ceil35(4.3, 2.4);
@@ -827,7 +827,7 @@ TEST(MinimumRunTickTests, ACeilingJumpBeatsWithItsBuiltLandingNotTheTable) {
     EXPECT_GT(as_int(key(kept, "A")), as_int(key(table, "A")));
 }
 
-TEST(MinimumRunTickTests, WithoutNAScanCountsACeilingJumpByItsLanding) {
+TEST(FasterTakeoffTests, WithoutNAScanCountsACeilingJumpByItsLanding) {
     // Every landing off start without a ceiling hit, or without a run tick, is screened out: no jump-now
     // child lands elsewhere, and only a hit after a run tick reaches low.
     const Scene s = prepare_scene(covered_request(4.3));
@@ -844,7 +844,7 @@ TEST(MinimumRunTickTests, WithoutNAScanCountsACeilingJumpByItsLanding) {
                       array({key(scan, "k"), key(scan, "N")})));
 }
 
-TEST(MinimumRunTickTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
+TEST(FasterTakeoffTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
     // A jump-now lid hit lands on low before the unhit jump would; a run-off must land before it.
     // Started at x 1.2 moving at .25: with the real gate a run-off from x 1 at rest lands on low too late for any run
     // count.
@@ -883,7 +883,7 @@ TEST(MinimumRunTickTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
     EXPECT_EQ((std::vector<bool>{true, false}), fits);
 }
 
-TEST(MinimumRunTickTests, WhenNBlockDiesNWidensToTheNextLanding) {
+TEST(FasterTakeoffTests, WhenNBlockDiesNWidensToTheNextLanding) {
     // a is a quick landing, b a slow one; goal needs three run ticks (screen), so it only fits under b's N.
     // The goal sits at x 3.5: with the real gate the three-run-tick jump reaches it there, not at x 5.
     const Scene s = prepare_scene(request("[-10, -5, -10, 20, 12, 10]", kRunning,
@@ -910,7 +910,7 @@ TEST(MinimumRunTickTests, WhenNBlockDiesNWidensToTheNextLanding) {
     EXPECT_TRUE(json_eq(array({array({goal, integer_value(3), integer_value(na), integer_value(nb), integer_value(1)})}), array(widened)));
 }
 
-TEST(MinimumRunTickTests, DeadlineInsideTheMinimumRunStepRedoesItOnResume) {
+TEST(FasterTakeoffTests, DeadlineInsideTheFasterTakeoffStepRedoesItOnResume) {
     const Scene s = step35();
     const Screen late3 = late(3);
     const Outcome whole = frontier(s, screened(late3));
@@ -922,7 +922,7 @@ TEST(MinimumRunTickTests, DeadlineInsideTheMinimumRunStepRedoesItOnResume) {
                       array({codec::encode(interrupted.termination), array(to_values(interrupted.emitted)),
                              runs(interrupted.state.pending), reserves(interrupted.state)})));
     ASSERT_TRUE(interrupted.state.expansion.has_value());
-    // The minimum-run step runs after the expansion's types (kind == types.size()), from cursor 0.
+    // The take-off step runs after the expansion's types (kind == types.size()), from cursor 0.
     EXPECT_EQ(static_cast<std::int64_t>(movement_settings(s).domain.types.size()),
               interrupted.state.expansion->kind);
     EXPECT_EQ(0, interrupted.state.expansion->cursor);

@@ -30,19 +30,19 @@ struct EnumNames<ExclusionScope> {
 };
 
 template <>
-struct EnumNames<MinimumRunOutcome> {
-    inline static constexpr std::array<std::pair<MinimumRunOutcome, std::string_view>, 4> values{{
-        {MinimumRunOutcome::kept, "kept"},
-        {MinimumRunOutcome::dominated, "dominated"},
-        {MinimumRunOutcome::unreached, "unreached"},
-        {MinimumRunOutcome::held, "held"}}};
+struct EnumNames<TakeoffOutcome> {
+    inline static constexpr std::array<std::pair<TakeoffOutcome, std::string_view>, 4> values{{
+        {TakeoffOutcome::kept, "kept"},
+        {TakeoffOutcome::dominated, "dominated"},
+        {TakeoffOutcome::unreached, "unreached"},
+        {TakeoffOutcome::held, "held"}}};
 };
 
 PKC_RECORD(ExclusionProof);
 PKC_RECORD(Recovery);
 PKC_RECORD(FrontierExclusion);
 PKC_RECORD(SameFaceFit);
-PKC_RECORD(MinimumRunLog);
+PKC_RECORD(TakeoffLog);
 PKC_RECORD(TimeBoundExclusion);
 PKC_RECORD(MinimumRunExclusion);
 
@@ -110,7 +110,7 @@ void describe(R& f, V& v, SameFaceFit*) {
 }
 
 template <class R, class V>
-void describe(R& l, V& v, MinimumRunLog*) {
+void describe(R& l, V& v, TakeoffLog*) {
     v.req("node", l.node);
     v.req("key", l.key);
     v.req("k", l.k);

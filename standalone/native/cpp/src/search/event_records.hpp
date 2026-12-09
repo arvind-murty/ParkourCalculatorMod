@@ -49,9 +49,9 @@ struct EnumNames<SearchEventKind> {
 };
 
 template <>
-struct EnumNames<MinimumRunRole> {
-    inline static constexpr std::array<std::pair<MinimumRunRole, std::string_view>, 3> values{{
-        {MinimumRunRole::base, "base"}, {MinimumRunRole::move, "move"}, {MinimumRunRole::scan, "scan"}}};
+struct EnumNames<TakeoffRole> {
+    inline static constexpr std::array<std::pair<TakeoffRole, std::string_view>, 3> values{{
+        {TakeoffRole::base, "base"}, {TakeoffRole::move, "move"}, {TakeoffRole::scan, "scan"}}};
 };
 template <>
 struct EnumNames<RecordLimit> {

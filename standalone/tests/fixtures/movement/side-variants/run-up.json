@@ -11,7 +11,7 @@
    "X-",
    "X+"
   ],
-  "note": "two blocks short of the forward face: slab boosts come after run ticks (minimum_runs), pairs form per run count"
+  "note": "two blocks short of the forward face: slab boosts come after run ticks (faster_takeoffs), pairs form per run count"
  },
  "request": {
   "version": 1,

@@ -25,7 +25,7 @@ enum class SearchEventKind {
     policy_rejected_at_take, preparation_deferral, queued, queued_alternative, released, reserve_retired,
     restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, side_settled
 };
-enum class MinimumRunRole { base, move, scan };
+enum class TakeoffRole { base, move, scan };
 enum class RecordLimit { inputs, interactions };
 enum class SideSettlement { held, queued };
 
@@ -45,12 +45,12 @@ struct ExpansionRule {
     MovementType type = MovementType::normal;
     std::int64_t ordinal = 0;
 };
-struct MinimumRunRule {
-    MinimumRunRole role = MinimumRunRole::base;
+struct TakeoffRule {
+    TakeoffRole role = TakeoffRole::base;
     std::int64_t level = 0;
     std::optional<EntryKey> entry;
 };
-using CandidateRule = std::variant<ExpansionRule, MinimumRunRule>;
+using CandidateRule = std::variant<ExpansionRule, TakeoffRule>;
 
 struct RecordedMovement {
     MovementType type = MovementType::normal;
@@ -118,7 +118,7 @@ struct FateEvent : TransitionDetails {
     std::optional<ExclusionProof> proof;
     std::optional<RecordLimit> limit;
     std::optional<SideSettlement> outcome;
-    std::optional<MinimumRunSearch> reserve;
+    std::optional<TakeoffSearch> reserve;
     // Absent: no query field; present null: the node table has no query, emitted as {}.
     std::optional<std::optional<NodeFeasibility>> query;
     std::optional<std::vector<RecordedAlternative>> alternatives;

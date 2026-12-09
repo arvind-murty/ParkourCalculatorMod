@@ -170,7 +170,7 @@ void describe(R& c, V& v, Continuation*) {
     v.opt("decisionParents", c.decision_parents);
     v.opt("alternatives", c.alternatives);
     v.opt("succeededNodes", c.succeeded_nodes);
-    v.opt("minimumRunCandidates", c.minimum_run_candidates);
+    v.opt("takeoffCandidates", c.takeoff_candidates);
     v.opt("nodeInFlight", c.node_in_flight);
     v.opt("sideReserves", c.side_reserves);
     v.opt("sideVariants", c.side_variants);

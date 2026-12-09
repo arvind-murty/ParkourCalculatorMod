@@ -67,7 +67,7 @@ struct NodeEffects {
 };
 
 enum class ExclusionScope { owned_proposal, unused_extension };
-enum class MinimumRunOutcome { kept, dominated, unreached, held };
+enum class TakeoffOutcome { kept, dominated, unreached, held };
 enum class ProposalOutcome { screened, rejected, seen, queued, held };
 
 // A proposal the frontier excluded: its key's digest, its ticks, where the screen ran (owned_proposal or
@@ -98,7 +98,7 @@ struct NodeSearch {
     // gate that relies on those exclusions cannot use it. Empty runs both.
     std::function<std::optional<ScreenProof>(Program& program, NodeEffects& effects)> screen_fn;
     // Build a search-records candidate event for each checked proposal (ProposalRecord::candidate,
-    // MinimumRuns::candidates); the search itself is the same either way.
+    // FasterTakeoffs::candidates); the search itself is the same either way.
     bool records = false;
 
     std::optional<ExclusionProof> time_bound(const Program& program) const;
@@ -115,33 +115,33 @@ struct NodeSearch {
     std::optional<ScreenProof> screen(Program& program, NodeEffects& effects) const;
 };
 
-// One minimum-run search step at a decision node: an entry's key with its run count k, total ticks, airtime A and
+// One take-off search step at a decision node: an entry's key with its run count k, total ticks, airtime A and
 // landing limit N, the round's lower bound and number, its outcome (kept, dominated, unreached, or held for a
 // same-face jump, which adds its room and jump) and the decision nodes it queued.
-struct MinimumRunLog {
+struct TakeoffLog {
     std::optional<std::string> node;
     EntryKey key;
     std::optional<std::int64_t> k, total, airtime, landing_limit;
     std::int64_t lower = 0, round = 0;
-    MinimumRunOutcome outcome = MinimumRunOutcome::kept;
+    TakeoffOutcome outcome = TakeoffOutcome::kept;
     std::vector<std::optional<std::string>> nodes;
     std::optional<double> room, jump;
 };
 
-// A minimum-run search held as an alternative of its decision until the watched nodes' branches die.
-struct HeldMinimumRun {
-    MinimumRunSearch search;
+// A take-off search held as an alternative of its decision until the watched nodes' branches die.
+struct HeldTakeoff {
+    TakeoffSearch search;
     std::vector<std::optional<std::string>> watch;
 };
 
 // A child that reached advantageous targets: the decision node and its landing's ticks (null without a landing).
 using ReachedBy = std::tuple<std::optional<std::string>, std::optional<std::int64_t>>;
 
-// The expansion's minimum runs without the frontier state changes: the frontier commits `exclusions` (one entry per
+// The expansion's faster take-offs without the frontier state changes: the frontier commits `exclusions` (one entry per
 // screened proposal, in order) and queues `queued` (search keys and whether each choice was meaningful), appends
-// `log` to minimumRunCandidates and holds each reserve; `effects` are the DFS state changes.
-// The expansion's `reached` and `landings` are absent for a held minimum-run search.
-struct MinimumRuns {
+// `log` to takeoffCandidates and holds each reserve; `effects` are the DFS state changes.
+// The expansion's `reached` and `landings` are absent for a held take-off search.
+struct FasterTakeoffs {
     std::vector<ScreenBatch> exclusions;
     NodeEffects effects;
     struct Queued {
@@ -152,19 +152,19 @@ struct MinimumRuns {
         std::optional<SideVariant> side_variant;  // its choice's side-variant tag
     };
     std::vector<Queued> queued;
-    std::vector<MinimumRunLog> log;
-    std::vector<HeldMinimumRun> reserves;
+    std::vector<TakeoffLog> log;
+    std::vector<HeldTakeoff> reserves;
     std::vector<CandidateEvent> candidates;  // with records: one event per checked proposal, in check order
 };
-MinimumRuns minimum_runs(const NodeSearch& search, const Program& program,
+FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                          const std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>>& reached,
                          const std::optional<std::vector<ExpansionLanding>>& landings,
                          const std::array<double, 4>& initial_bounds,
                          std::int64_t settings_max_inputs, const std::set<std::string>& seen,
                          const std::function<void()>& budget);
 
-// The advantageous candidates from `launch` toward `next_owner`, sorted by key. A null launch is a program on no face.
-std::vector<AdvantageousEntry> advantageous_candidates(InteractionGate& gate, const std::optional<std::string>& launch,
+// The faster take-off entries from `launch` toward `next_owner`, sorted by key. A null launch is a program on no face.
+std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const std::optional<std::string>& launch,
                                                        double top,
                                                        const std::string& next_owner,
                                                        const std::vector<MovementType>& types, double threshold);
@@ -192,7 +192,7 @@ struct ProposalRecord {
 };
 
 // The frontier's loop over the proposals of `kind` from `cursor` for an expansion of `parent`; an `ordinary` decision
-// also finds each accepted child's landings, same-face fit and advantageous targets for its minimum-run bookkeeping. `seen` holds the queued search keys; `budget` is called per
+// also finds each accepted child's landings, same-face fit and advantageous targets for its faster take-offs. `seen` holds the queued search keys; `budget` is called per
 // proposal and may throw (nothing is returned then). It stops after a proposal that brings
 // the cursor to a multiple of `choices_per_type` while a complete program is ready, so the frontier can emit it;
 // `finished` says whether the type's proposals ran out instead.

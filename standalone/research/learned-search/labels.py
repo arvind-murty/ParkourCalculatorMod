@@ -44,7 +44,7 @@ def unpack_run(report, summary):
     for frame in dfs['frames']:
         cont = frame['generation']['continuation']
         minimum_run = {}
-        for entry in cont['minimumRunCandidates']:
+        for entry in cont['takeoffCandidates']:
             for node in entry['nodes']:
                 minimum_run[node] = json.loads(entry['key'])[0]
         frames.append({

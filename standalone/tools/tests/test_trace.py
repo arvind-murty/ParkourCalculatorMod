@@ -176,7 +176,7 @@ class TraceTests(unittest.TestCase):
         continuation = dict(nodes=nodes, decisionParents=dict(reserve='b'),
                             pending=[dict(needsNodeSolve=True, decisionParent='reserve')], exclusions=[
             dict(node='a', proof=dict(reason='search_policy')), dict(node='root', proof=dict(reason='disk_control_relaxation_infeasible'))],
-            minimumRunCandidates=[dict(node='root', key='["ceiling", "b3"]', k=1, total=9, N=12, outcome='kept', nodes=['a']),
+            takeoffCandidates=[dict(node='root', key='["ceiling", "b3"]', k=1, total=9, N=12, outcome='kept', nodes=['a']),
                                   dict(node='a', key='["step", "b2"]', k=None, total=None, N=None, outcome='unreached', nodes=[])],
             # Node a's held side variants: one restored behind its slack forward b, one promoted, one still waiting.
             sideVariants=[dict(node='a', child='s1', case='slab_boost', face='b2', side='X-', forwards=[['b', 'Z-']],
@@ -206,13 +206,13 @@ class TraceTests(unittest.TestCase):
                       '  - node 3.2 (feasible, t6-7): runs 1 tick on B2 (t6), jumps t7, grinds under B3 t7 from its X- '
                       'side\n    - node 3.3 (exhausted, t8-8): lands on B2 t8', markdown)
         self.assertIn('Solved children: node 3.1.\nChildren queued but not yet solved: 0.\nChildren pruned when generated: 1 disk '
-                      'control relaxation.\nMinimum run ticks: ceiling jump under B3 after 1 run tick, landing after 9 inputs '
+                      'control relaxation.\nFaster take-offs: ceiling jump under B3 after 1 run tick, landing after 9 inputs '
                       '(bound 12) → node 3.1.', markdown)
         self.assertIn('Solved children: node 3.3.\nChildren queued but not yet solved: 1.', markdown)
         self.assertIn('| 1 | no avoidance rows | feasible | accepted | request 4 feasible, Clarabel Solved, 0.01 s |', markdown)
         self.assertIn('Solved children: node 3.2.\nChildren queued but not yet solved: 0.\nChildren pruned when generated: 1 '
                       'search policy (time, hard-anchor latch '
-                      'or minimum-run bound).\nMinimum run ticks: no run count below the bound passed the screens: step-up '
+                      'or minimum-run bound).\nFaster take-offs: no run count below the bound passed the screens: step-up '
                       'onto B2.\n\nSide variants:\n\n- slab boost onto B2 from its X- side: reserved behind node 3.2 (its Z- '
                       "side row was slack); restored: node 3.2's branch died.\n- normal step onto B2 from its X+ side: promoted: "
                       "node 3.2's Z- side row was tight, an unsolved node failed.\n\n", markdown)

@@ -31,7 +31,7 @@ std::optional<std::string> parent_of(const Program& program) {
     return program.notes.decision_parent.value_or(std::optional<std::string>{});
 }
 
-bool minimum_run_search(const Program& program) { return program.notes.minimum_run_search.has_value(); }
+bool takeoff_search(const Program& program) { return program.notes.takeoff_search.has_value(); }
 
 }  // namespace
 
@@ -197,18 +197,18 @@ void Frontier::commit(const std::vector<FrontierExclusion>& exclusions, std::int
     state_->policy_rejections += policy_rejections;
 }
 
-void Frontier::hold_minimum_runs(ExpansionState& e, const std::optional<std::string>& node,
-                                 const std::vector<MinimumRunLog>& log, const std::vector<HeldMinimumRun>& reserves) {
-    // Log a minimum-run search's candidates and hold each reserved run count as an alternative of the decision.
-    if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
-    state_->minimum_run_candidates->insert(state_->minimum_run_candidates->end(), log.begin(), log.end());
-    for (const HeldMinimumRun& reserve : reserves) {
+void Frontier::hold_takeoffs(ExpansionState& e, const std::optional<std::string>& node,
+                                 const std::vector<TakeoffLog>& log, const std::vector<HeldTakeoff>& reserves) {
+    // Log a take-off search's candidates and hold each reserved run count as an alternative of the decision.
+    if (!state_->takeoff_candidates) state_->takeoff_candidates.emplace();
+    state_->takeoff_candidates->insert(state_->takeoff_candidates->end(), log.begin(), log.end());
+    for (const HeldTakeoff& reserve : reserves) {
         const std::string key =
-            digest(array({node_value(node), text("minimumRunTicks"), codec::encode(reserve.search)}));
+            digest(array({node_value(node), text("takeoffTicks"), codec::encode(reserve.search)}));
         if (state_->alternatives->contains(key)) continue;
         Program held = e.program;
         held.notes.needs_node_solve.reset();
-        held.notes.minimum_run_search = reserve.search;
+        held.notes.takeoff_search = reserve.search;
         held.notes.decision_node = std::optional<std::string>{key};
         held.notes.decision_parent = node;
         HeldAlternative alternative;
@@ -224,27 +224,27 @@ void Frontier::hold_minimum_runs(ExpansionState& e, const std::optional<std::str
     }
 }
 
-void Frontier::minimum_runs(ExpansionState& e) {
-    // The expansion's minimum runs through the node search (search/node.hpp), applied in order.
+void Frontier::faster_takeoffs(ExpansionState& e) {
+    // The expansion's faster take-offs through the node search (search/node.hpp), applied in order.
     const std::optional<std::string> node =
-        minimum_run_search(e.program) ? e.program.notes.minimum_run_search->node : node_id(e.program);
+        takeoff_search(e.program) ? e.program.notes.takeoff_search->node : node_id(e.program);
     std::string context_id;
     const NodeSearch native = hooks_.node_search(context_id);
-    const MinimumRuns result =
-        pkc::minimum_runs(native, e.program, e.reached, e.landings, initial_bounds_, max_inputs_, seen_, hooks_.budget);
+    const FasterTakeoffs result =
+        pkc::faster_takeoffs(native, e.program, e.reached, e.landings, initial_bounds_, max_inputs_, seen_, hooks_.budget);
     hooks_.apply(result.effects, context_id);
     if (hooks_.record)
         for (const CandidateEvent& event : result.candidates) hooks_.record(event);
     for (const ScreenBatch& found : result.exclusions)
         commit(found.exclusions, found.screened, found.policy_rejections, node);
-    for (const MinimumRuns::Queued& queued : result.queued) {
+    for (const FasterTakeoffs::Queued& queued : result.queued) {
         const Program& child = queued.child;
         if (queued.meaningful) (*state_->decision_parents)[node_id(child).value()] = *child.notes.decision_parent;
         seen_.insert(queued.identity);
         state_->seen.push_back(queued.identity);
         queue_child(e, *queued.parent, queued.side_variant, child);
     }
-    hold_minimum_runs(e, node, result.log, result.reserves);
+    hold_takeoffs(e, node, result.log, result.reserves);
 }
 
 void Frontier::hold_same_face(ExpansionState& e) {
@@ -262,11 +262,11 @@ void Frontier::hold_same_face(ExpansionState& e) {
             std::optional<std::string>{node && !node->empty() ? *node : std::string(kFrameStart)}};
         (*state_->alternatives)[digest(array({node_value(node), text("sameFace"), node_value(node_id(child))}))] =
             std::move(alternative);
-        if (!state_->minimum_run_candidates) state_->minimum_run_candidates.emplace();
-        MinimumRunLog log{node, EntryKey{EntryKind::same_face, fit.face.value()},
-                          {0}, {fit.total.value()}, {}, {}, 0, 0, MinimumRunOutcome::held, {node_id(child)},
+        if (!state_->takeoff_candidates) state_->takeoff_candidates.emplace();
+        TakeoffLog log{node, EntryKey{EntryKind::same_face, fit.face.value()},
+                          {0}, {fit.total.value()}, {}, {}, 0, 0, TakeoffOutcome::held, {node_id(child)},
                           fit.room, fit.jump};
-        state_->minimum_run_candidates->push_back(std::move(log));
+        state_->takeoff_candidates->push_back(std::move(log));
     }
 }
 
@@ -589,9 +589,9 @@ std::optional<Program> Frontier::run() {
                 }
                 ExpansionState e;
                 e.program = program;
-                e.kind = minimum_run_search(program) ? static_cast<std::int64_t>(types_.size()) : 0;
-                if (!minimum_run_search(program) && hooks_.ordinary(program)) {
-                    // Ordinary decision: the types yield jump-now children; minimum_runs adds run ticks.
+                e.kind = takeoff_search(program) ? static_cast<std::int64_t>(types_.size()) : 0;
+                if (!takeoff_search(program) && hooks_.ordinary(program)) {
+                    // Ordinary decision: the types yield jump-now children; faster_takeoffs adds run ticks.
                     e.reached.emplace();
                     e.landings.emplace();
                 }
@@ -602,7 +602,7 @@ std::optional<Program> Frontier::run() {
             }
             ExpansionState& e = *s.expansion;
             if (e.kind == static_cast<std::int64_t>(types_.size())) {
-                if (e.reached || minimum_run_search(e.program)) minimum_runs(e);
+                if (e.reached || takeoff_search(e.program)) faster_takeoffs(e);
                 hold_same_face(e);
                 hold_sides(e);
                 s.expansion.reset();

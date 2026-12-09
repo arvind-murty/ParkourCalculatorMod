@@ -23,7 +23,7 @@ Writing the records never changes the search: with them on and off a work-only r
 wall-time fields. The writer is `io/search_records`; the events are built where the search already computed their
 values (`search/node`, `search/frontier`, `search/dfs_search`), and nothing is screened or solved for them.
 
-`search/events.hpp` owns the typed candidate/fate payloads and the shared lifecycle enum. Expansion and minimum-run
+`search/events.hpp` owns the typed candidate/fate payloads and the shared lifecycle enum. Expansion and take-off
 rules are distinct variant alternatives; their source labels are derived by the writer. Frontier hooks carry these
 records, and `SearchRecords::write` encodes them. Saved DFS transitions share their semantic fields with fate events,
 so mirroring a transition does not serialize and strip a temporary JSON object. Optional fields preserve omission;
@@ -43,9 +43,9 @@ final fate is its last event.
 | Field | Meaning |
 | --- | --- |
 | `candidate`, `physicsId` | The checked program's candidate id and physics-key digest (the screen exclusions' id); null for a proposal that built no program. |
-| `parentNode`, `parentTicks` | The decision node and duration of the program the move is composed onto: the expanded program, or for a minimum-run move its run-tick base. `frameStart` at a frame's root. |
+| `parentNode`, `parentTicks` | The decision node and duration of the program the move is composed onto: the expanded program, or for a faster take-off its run-tick base. `frameStart` at a frame's root. |
 | `node` | The child's decision node once linked, else null. |
-| `source`, `rule` | `expansion` with `{type, ordinal}`, or `minimum_runs` with `{role, level[, entry]}`: `role` `base` (a run-tick base), `move` (an entry's move, `entry` its key) or `scan` (a scanned landing); `level` counts the run-tick bases below it. |
+| `source`, `rule` | `expansion` with `{type, ordinal}`, or `faster_takeoffs` with `{role, level[, entry]}`: `role` `base` (a run-tick base), `move` (an entry's move, `entry` its key) or `scan` (a scanned landing); `level` counts the run-tick bases below it. |
 | `movement` | `{type, cases, ticks, runTicks, jump, support, target, side}` of the appended choice. |
 | `moveKey` | `move_key(parent, program)` (`program.hpp`): the text the learned search's dataset matches moves by. `fullMoveKey` is the whole choice's key when the checked program is its projection onto a goal landing. |
 | `label` | The checked program's queue-priority counts (`comparison_label` from the frame's span start, as `DfsSearch::priority`): `{T, start, J, R, A, tickCost, mode}`, `T` the program's ticks and `J`/`R`/`A` its jump, run and air ticks from `start`. Absent without a program. |
@@ -68,7 +68,7 @@ The frontier's events carry the program's `node`:
 | `expanded` | Its children are being generated. |
 | `released` | A held alternative went back into the queue. |
 | `side_settled` | A held side variant was queued or held behind slack forwards (`outcome`). |
-| `runs_reserved` | A minimum-run reserve of `decision` was held (a copy of the solved decision, so a new id). |
+| `runs_reserved` | A take-off reserve of `decision` was held (a copy of the solved decision, so a new id). |
 
 The node-solve and expansion events use the id the program had when taken, before the node solve kept
 its repair's rows. The DFS mirrors every transition that names a candidate (`dispatch`, `scored`,
@@ -115,7 +115,7 @@ Per frame, against the saved generation continuation:
 | `emitted` | `emitted` events. |
 | `exclusions` (length) | `screened` plus `policy_rejected` candidates plus those with `unusedExtensionProof`. |
 
-`generated` does not count minimum-run candidates, while the accepted (`seen`) and excluded programs include them, so
+`generated` does not count faster take-off candidates, while the accepted (`seen`) and excluded programs include them, so
 accepted plus excluded can exceed `generated`; run-tick bases enter neither.
 
 ## Debug events
@@ -150,5 +150,5 @@ decimals with each row's slack, clips by face, tick and phase, and x, z, y per s
 
 `python -B -m tools.profiling.records RECORDS.jsonl REPORT.json.gz` checks every frame of a run: the counter map, that
 every fate event's candidate was introduced by an event (a checked candidate, a reserve, a frame root, a node solve's
-alternative, a held minimum-run search or a leg's queued alternative), and that each frame on the best route chose an
+alternative, a held take-off search or a leg's queued alternative), and that each frame on the best route chose an
 emitted arrival whose decision nodes were all queued, every node above it expanded, from an expanded frame root.

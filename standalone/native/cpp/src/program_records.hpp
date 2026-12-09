@@ -168,10 +168,10 @@ struct EnumNames<LadderTerminal> {
 };
 
 template <>
-struct EnumNames<MinimumRunSearchKind> {
-    inline static constexpr std::array<std::pair<MinimumRunSearchKind, std::string_view>, 4> values{{
-        {MinimumRunSearchKind::dominated, "dominated"}, {MinimumRunSearchKind::next, "next"},
-        {MinimumRunSearchKind::scan, "scan"}, {MinimumRunSearchKind::widen, "widen"}}};
+struct EnumNames<TakeoffSearchKind> {
+    inline static constexpr std::array<std::pair<TakeoffSearchKind, std::string_view>, 4> values{{
+        {TakeoffSearchKind::dominated, "dominated"}, {TakeoffSearchKind::next, "next"},
+        {TakeoffSearchKind::scan, "scan"}, {TakeoffSearchKind::widen, "widen"}}};
 };
 
 template <>
@@ -205,12 +205,12 @@ PKC_RECORD(VerticalFailure);
 PKC_RECORD(TraceResume);
 PKC_RECORD(VerticalTrace);
 PKC_RECORD(Trace);
-PKC_RECORD(AdvantageousEntry);
+PKC_RECORD(TakeoffEntry);
 PKC_RECORD(KeptRun);
 PKC_RECORD(LandedOwner);
 PKC_RECORD(ExpansionLanding);
 PKC_RECORD(HeldEntry);
-PKC_RECORD(MinimumRunSearch);
+PKC_RECORD(TakeoffSearch);
 PKC_RECORD(Program);
 PKC_RECORD(MovementChoice);
 // The search's checkpoints encode the same programs again and again (search/dfs_state.cpp).
@@ -230,7 +230,7 @@ void describe(R& s, V& v, SideVariant*) {
 }
 
 template <class R, class V>
-void describe(R& e, V& v, AdvantageousEntry*) {
+void describe(R& e, V& v, TakeoffEntry*) {
     v.req("key", e.key);
     v.req("A", e.airtime);
     v.req("via", e.via);
@@ -265,7 +265,7 @@ void describe(R& h, V& v, HeldEntry*) {
 }
 
 template <class R, class V>
-void describe(R& s, V& v, MinimumRunSearch*) {
+void describe(R& s, V& v, TakeoffSearch*) {
     v.req("node", s.node);
     v.req("kind", s.kind);
     v.opt("entry", s.entry);
@@ -504,7 +504,7 @@ void describe(R& p, V& v, Program*) {
     v.opt("decisionNode", n.decision_node);
     v.opt("needsNodeSolve", n.needs_node_solve);
     v.opt("searchParent", n.search_parent);
-    v.opt("minimumRunSearch", n.minimum_run_search);
+    v.opt("takeoffSearch", n.takeoff_search);
     v.opt("sideVariant", n.side_variant);
     v.opt("alternativeOf", n.alternative_of);
     v.opt("restoredRun", n.restored_run);

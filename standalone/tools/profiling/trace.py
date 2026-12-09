@@ -339,7 +339,7 @@ def node_trace(state, scene=None):
         for exclusion in source.get('exclusions',[]):
             reasons = pruned.setdefault(solved(exclusion.get('node')),Counter())
             reasons[exclusion['proof'].get('reason')] += 1
-        for candidate in source.get('minimumRunCandidates',[]):
+        for candidate in source.get('takeoffCandidates',[]):
             runs.setdefault(solved(candidate['node']),[]).append(candidate)
         held_sides = {}
         for record in source.get('sideVariants',[]):
@@ -363,12 +363,12 @@ def node_trace(state, scene=None):
             nodes.append(dict(node=key,parent=parent,status=node['status'],depth=node['depth'],start=start,
                               end=ends[key],steps=steps(program['profile'],start,names,sides),
                               repair=repair_trace(repair) if repair else None,
-                              pruned=dict(pruned.get(key,{})),minimumRuns=runs.get(key,[]),queued=queued[key],
+                              pruned=dict(pruned.get(key,{})),takeoffs=runs.get(key,[]),queued=queued[key],
                               sideVariants=held_sides.get(key,[])))
         generation = frame['generation']
         trees[frame['id']] = dict(goal=frame['goal']['face'],nodes=nodes,
             rootPruned=dict(sum((pruned.get(r,Counter()) for r in roots),Counter())),
-            rootMinimumRuns=[c for r in roots for c in runs.get(r,[])],rootQueued=sum(queued[r] for r in roots),
+            rootTakeoffs=[c for r in roots for c in runs.get(r,[])],rootQueued=sum(queued[r] for r in roots),
             rootSideVariants=[s for r in roots for s in held_sides.get(r,[])],
             generated=generation.get('generated'),screened=generation.get('screenedPrefixes'),
             policyRejections=generation.get('policyRejections'),expanded=generation.get('totalExpandedPrefixes'),
@@ -703,8 +703,8 @@ RUN_OUTCOMES = dict(dominated='beaten by a kept candidate', unreached='no run co
                     held='held (does not fit its face)')
 
 
-def minimum_run_text(candidates, numbers):
-    """A decision's minimum-run candidates: each kept one with its run ticks and children, the others grouped."""
+def takeoff_text(candidates, numbers):
+    """A decision's faster take-off candidates: each kept one with its run ticks and children, the others grouped."""
     def label(c):
         kind, *target = json.loads(c['key'])
         target = [dict(next='to the next anchor',block='to another block').get(t) or face_text(t) for t in target
@@ -772,9 +772,9 @@ def tree_lines(tree, request_index, numbers):
                 f'Children queued but not yet solved: {queued}.',
                 'Children pruned when generated: '+(', '.join(f'{n} {CHECKS.get(k,k)}' for k,n in
                                                               Counter(pruned).most_common()) or 'none')+'.',
-                *([f'Minimum run ticks: {minimum_run_text(runs,numbers)}.'] if runs else []),'',
+                *([f'Faster take-offs: {takeoff_text(runs,numbers)}.'] if runs else []),'',
                 *side_variant_lines(sides,numbers)]
-    lines += ['The frame start\'s expansion:','']+expansion(children.get(None,[]),tree['rootPruned'],tree['rootMinimumRuns'],
+    lines += ['The frame start\'s expansion:','']+expansion(children.get(None,[]),tree['rootPruned'],tree['rootTakeoffs'],
                                                                  tree['rootQueued'],tree['rootSideVariants'])
     for n in nodes:
         lines += [f'##### Node {numbers[n["node"]]}: {n["steps"]}','',
@@ -782,8 +782,8 @@ def tree_lines(tree, request_index, numbers):
                   f'Inputs t{n["start"]}-{n["end"]-1}, decision depth {n["depth"]}.','']
         if n['repair']:
             lines += repair_lines(n['repair'],goal,request_index)
-        if n['status'] == 'feasible' or n['pruned'] or n['minimumRuns'] or n['queued']:
-            lines += expansion(children.get(n['node'],[]),n['pruned'],n['minimumRuns'],n['queued'],n['sideVariants'])
+        if n['status'] == 'feasible' or n['pruned'] or n['takeoffs'] or n['queued']:
+            lines += expansion(children.get(n['node'],[]),n['pruned'],n['takeoffs'],n['queued'],n['sideVariants'])
     return lines
 
 
