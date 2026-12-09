@@ -59,7 +59,7 @@ def parse(text):
 PURPOSES = (('frameEnd', ('DfsSearch::frame_end',)), ('arrival', ('DfsSearch::score',)),
             ('node solve', ('DfsSearch::evaluate_node', 'DfsSearch::node_search')),
             ('screen', ('NodeSearch::screen', 'NodeSearch::eligible', 'DfsSearch::eligible', 'DfsSearch::screen')),
-            ('enumeration', ('generate_choices', 'append_choice', 'Frontier::expand', 'minimum_runs')))
+            ('enumeration', ('generate_choices', 'append_choice', 'Frontier::expand', 'faster_takeoffs')))
 # Its kind is the innermost match, read from the top of the stack.
 KINDS = (('worker wait', ('__psynch_cvwait', 'condition_variable')),
          ('numerical', ('solve_numerical', 'DiskProblem', 'disk_decide', 'clarabel', 'Clarabel', 'qdldl', 'QDLDL')),

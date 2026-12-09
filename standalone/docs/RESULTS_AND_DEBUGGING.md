@@ -121,7 +121,7 @@ Each partial route in `report.md` and `routes.json` has:
   were never solved); the kept alternative; and the unresolved or pending alternatives.
 
 Every frame whose frontier solved decision nodes, finished or not, also gets a search
-tree. Node `F.N` is the Nth node frame F solved; a node built from a held minimum-run
+tree. Node `F.N` is the Nth node frame F solved; a node built from a held take-off
 reserve or alternative sits under the node that held it. The tree opens with the frame's
 counts: nodes by outcome, prefixes generated, ruled out by the screens, rejected by
 the search policy (when generated or when taken from the queue), expanded and left
@@ -137,7 +137,7 @@ rejected options, every alternative solved with its requests, families, kept cho
 what its expansion generated: the nodes it led to, the children still queued unsolved, its
 children pruned when generated, grouped by reason (the screens' reachability,
 disk-relaxation and bound proofs, and the search policy's rejections), and its
-minimum-run candidates (each kept one with its run ticks, built landing, bound and
+faster take-off candidates (each kept one with its run ticks, built landing, bound and
 children; the others grouped as beaten by a kept candidate or not reached below the
 bound, and jumps back onto the launch face held because they do not fit it, with their
 room and natural jump), and its held side variants of steps and slab boosts (each reserved

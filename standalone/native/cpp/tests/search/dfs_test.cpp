@@ -978,16 +978,16 @@ Value frame_root(const TreeRun& r, std::int64_t index) {
     return items(key(frames[0], "parents")).at(0);
 }
 
-// The minimum-run log of the frames with index `index` (every frame without one): the run policy's decisions, saved in
-// the generation continuation's minimumRunCandidates (frontier.cpp:262-289).
-std::vector<Value> minimum_run_entries(const TreeRun& r, std::optional<std::int64_t> index = std::nullopt) {
+// The take-off log of the frames with index `index` (every frame without one): the run policy's decisions, saved in
+// the generation continuation's takeoffCandidates (frontier.cpp:262-289).
+std::vector<Value> takeoff_entries(const TreeRun& r, std::optional<std::int64_t> index = std::nullopt) {
     std::vector<Value> out;
     for (const Value& f : saved_frames(r, index)) {
         const Value generation = get_or_null(fields(f), "generation");
         if (is_null(generation)) continue;
         const Value continuation = get_or_null(fields(generation), "continuation");
         if (is_null(continuation)) continue;
-        const Value entries = get_or_null(fields(continuation), "minimumRunCandidates");
+        const Value entries = get_or_null(fields(continuation), "takeoffCandidates");
         if (is_null(entries)) continue;
         for (const Value& e : items(entries)) out.push_back(e);
     }
@@ -1024,24 +1024,24 @@ std::function<Value(std::int64_t)> best_at(const char* point) {
     };
 }
 
-// The run policy is inline in the frontier and expand_type, so `ordinary`, `back` and `fits` are read from the minimum-run log of a real-frontier run, and `targets`,
+// The run policy is inline in the frontier and expand_type, so `ordinary`, `back` and `fits` are read from the take-off log of a real-frontier run, and `targets`,
 // `next`, `face` and `candidates` are their public parts on the frame root.
-TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) {
+TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     Tree t;
     t.request = anchor_tree_request();
     t.anchor_search = mid_anchor_search();
     const TreeRun a = run_tree(t);
     const Value root = frame_root(a, 0);
     EXPECT_TRUE(json_eq(boolean(false), key(root, "decisionTurnaround")));
-    // The minimum-run search ran for the root's decision.
-    const std::vector<Value> frame0 = minimum_run_entries(a, 0);
+    // The take-off search ran for the root's decision.
+    const std::vector<Value> frame0 = takeoff_entries(a, 0);
     EXPECT_TRUE(has_entry_for_node(entries_keyed(frame0, R"(["anchor", "mid"])"), get_or_null(fields(root), "decisionNode")));
     // A root with decisionTurnaround is not ordinary: an anchor child frame whose root lies in mid's turnaround
-    // gets no minimum-run search, where run A's frame 1, not a turnaround, does.
+    // gets no take-off search, where run A's frame 1, not a turnaround, does.
     const Value a_child = frame_root(a, 1);
     ASSERT_TRUE(json_eq(boolean(false), key(a_child, "decisionTurnaround")));
     ASSERT_TRUE(boundary_state(program_from_value(a_child)).on_ground);
-    EXPECT_TRUE(has_entry_for_node(minimum_run_entries(a, 1), get_or_null(fields(a_child), "decisionNode")));
+    EXPECT_TRUE(has_entry_for_node(takeoff_entries(a, 1), get_or_null(fields(a_child), "decisionNode")));
     Tree turning = t;
     turning.leg_best = best_at("[4.5, 0.5]");
     const TreeRun b = run_tree(turning);
@@ -1049,7 +1049,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     ASSERT_TRUE(json_eq(boolean(true), key(b_child, "decisionTurnaround")));
     ASSERT_TRUE(boundary_state(program_from_value(b_child)).on_ground);
     // Precondition: run B expanded that root (its frame logged entries for the root's children).
-    const std::vector<Value> b_frame1 = minimum_run_entries(b, 1);
+    const std::vector<Value> b_frame1 = takeoff_entries(b, 1);
     ASSERT_FALSE(b_frame1.empty());
     EXPECT_FALSE(has_entry_for_node(b_frame1, get_or_null(fields(b_child), "decisionNode")));
 
@@ -1069,8 +1069,8 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     EXPECT_EQ("start", face);
     const std::vector<MovementType> types = s.movement_search.value().types.value();
     std::vector<EntryKey> candidate_keys;
-    for (const AdvantageousEntry& e :
-         advantageous_candidates(gate, face, rp.profile.position.back(), next, types, 0.))
+    for (const TakeoffEntry& e :
+         faster_takeoff_entries(gate, face, rp.profile.position.back(), next, types, 0.))
         candidate_keys.push_back(e.key);
     EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), mid));
 
@@ -1128,7 +1128,7 @@ TEST(AnchorDFSTests, AJumpOntoABlockMergedIntoTheLaunchFaceLandsBackOnThatFace) 
     ASSERT_FALSE(decisions.empty());
     const Value decision_node = get_or_null(fields(decisions[0].program), "decisionNode");
     ASSERT_FALSE(is_null(decision_node));
-    const std::vector<Value> held = entries_keyed(minimum_run_entries(r), R"(["same_face", "pad+rest"])");
+    const std::vector<Value> held = entries_keyed(takeoff_entries(r), R"(["same_face", "pad+rest"])");
     ASSERT_EQ(1u, held.size());
     EXPECT_EQ("held", as_text(key(held[0], "outcome")));
     EXPECT_TRUE(json_eq(decision_node, key(held[0], "node")));

@@ -34,14 +34,14 @@ void SearchRecords::write(const SearchEvent& event) {
             v.req("parentTicks", e.parent_ticks);
             v.req("node", e.node);
             const bool expansion = std::holds_alternative<ExpansionRule>(e.rule);
-            v.req("source", std::string(expansion ? "expansion" : "minimum_runs"));
+            v.req("source", std::string(expansion ? "expansion" : "faster_takeoffs"));
             codec::Writer rule(3);
             if (expansion) {
                 const ExpansionRule& r = std::get<ExpansionRule>(e.rule);
                 rule.req("type", r.type);
                 rule.req("ordinal", r.ordinal);
             } else {
-                const MinimumRunRule& r = std::get<MinimumRunRule>(e.rule);
+                const TakeoffRule& r = std::get<TakeoffRule>(e.rule);
                 rule.req("role", r.role);
                 rule.req("level", r.level);
                 rule.opt("entry", r.entry);

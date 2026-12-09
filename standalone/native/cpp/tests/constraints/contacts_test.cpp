@@ -949,7 +949,7 @@ TEST(RunTickChoiceTests, WithheldRunTickChoicesAreExactlyTheGroundedNoJumpOnes) 
     EXPECT_TRUE(std::includes(withheld.begin(), withheld.end(), wanted.begin(), wanted.end()));
 }
 
-TEST(RunTickChoiceTests, AdvantageousRunTicksStopBeforeAFlatJumpCouldLand) {
+TEST(RunTickChoiceTests, FasterTakeoffRunTicksStopBeforeAFlatJumpCouldLand) {
     ScalarState rest;
     rest.position = 0.;
     rest.velocity = kRestCarry;
@@ -957,7 +957,7 @@ TEST(RunTickChoiceTests, AdvantageousRunTicksStopBeforeAFlatJumpCouldLand) {
     const std::optional<std::int64_t> descent = first_descent(replay(rest, 30, true, {}, {}, 0.), 0.);
     ASSERT_TRUE(descent.has_value());
     EXPECT_EQ(flat_jump_ticks(), *descent + 1);
-    EXPECT_EQ((std::pair<std::int64_t, std::int64_t>{12, 11}), (std::pair{flat_jump_ticks(), max_advantageous_run_ticks()}));
+    EXPECT_EQ((std::pair<std::int64_t, std::int64_t>{12, 11}), (std::pair{flat_jump_ticks(), max_takeoff_run_ticks()}));
 }
 
 }  // namespace

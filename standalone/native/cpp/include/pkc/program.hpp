@@ -45,7 +45,7 @@ enum class ClimbWallMode { fall_only };
 enum class LadderEntryFamily { front, side };
 enum class LadderExitKind { bottom, side, top };
 enum class LadderTerminal { airborne, landed };
-enum class MinimumRunSearchKind { dominated, next, scan, widen };
+enum class TakeoffSearchKind { dominated, next, scan, widen };
 
 
 using Box = std::array<double, 6>;     // min x, y, z, max x, y, z
@@ -313,11 +313,11 @@ struct RestoredRun {
     std::string candidate;
 };
 
-// The kind of a minimum-run target: an anchor or ceiling jump, an advantageous case (grind, slab boost, corner jump
+// The kind of a faster take-off's target: an anchor or ceiling jump, an advantageous case (grind, slab boost, corner jump
 // cancel), a run-off landing or step-up, a same-face jump, or a scan.
 enum class EntryKind { anchor, ceiling, corner_jump_cancel, grind, landing, same_face, scan, slab_boost, step };
 
-// A minimum-run target: its kind and the face, owners or scan target it names (none for a slab boost or corner cancel
+// A faster take-off's target: its kind and the face, owners or scan target it names (none for a slab boost or corner cancel
 // on no face). Saved as the JSON list text ["kind", "name"] (null name when absent).
 struct EntryKey {
     EntryKind kind = EntryKind::anchor;
@@ -327,9 +327,9 @@ bool operator==(const EntryKey& a, const EntryKey& b);
 bool operator!=(const EntryKey& a, const EntryKey& b);
 bool operator<(const EntryKey& a, const EntryKey& b);
 
-// An advantageous move from a launch toward the next owner (search/node.hpp advantageous_candidates): its key, its
+// A faster take-off from a launch toward the next owner (search/node.hpp faster_takeoff_entries): its key, its
 // fastest airtime, the face a run-off or step-up reaches (null for a jump), and a run-off's tick limit.
-struct AdvantageousEntry {
+struct TakeoffEntry {
     EntryKey key;
     std::int64_t airtime = 0;  // key "A"
     std::optional<std::string> via;
@@ -357,22 +357,22 @@ struct ExpansionLanding {
     std::optional<std::string> node;
 };
 
-// A dominated advantageous entry held for later, and the run count it resumes from.
+// A dominated take-off entry held for later, and the run count it resumes from.
 struct HeldEntry {
-    AdvantageousEntry entry;
+    TakeoffEntry entry;
     std::int64_t start = 0;
 };
 
-// A held minimum-run search at a decision node, and the state its kind resumes from: the next run count of an entry
+// A held take-off search at a decision node, and the state its kind resumes from: the next run count of an entry
 // (next), the dominated entries (dominated), a scan for a target past dead owners (scan), or a widened round past
 // the blocking owner (widen).
 // What a scan looks for: the next owner, or any other block past the dead owners.
 enum class ScanTarget { block, next };
 
-struct MinimumRunSearch {
+struct TakeoffSearch {
     std::optional<std::string> node;
-    MinimumRunSearchKind kind = MinimumRunSearchKind::next;
-    std::optional<AdvantageousEntry> entry;
+    TakeoffSearchKind kind = TakeoffSearchKind::next;
+    std::optional<TakeoffEntry> entry;
     std::optional<std::vector<HeldEntry>> entries;
     std::optional<ScanTarget> target;
     std::optional<std::vector<std::string>> dead;
@@ -411,7 +411,7 @@ struct SearchNotes {
     std::optional<std::optional<std::string>> decision_parent, decision_node;
     std::optional<bool> needs_node_solve;
     std::optional<std::string> search_parent, alternative_of;
-    std::optional<MinimumRunSearch> minimum_run_search;
+    std::optional<TakeoffSearch> takeoff_search;
     std::optional<SideVariant> side_variant;
     std::optional<RestoredRun> restored_run;
 };

@@ -16,7 +16,7 @@ plan.
   turn; the label picks the ordering key (O5, O7).
 - Inter-block returns are not generated; repeated jumps on the current face are (O6).
 - An encounter group is one frame; its alternatives are compared only at its end (O8).
-- An ordinary decision generates jump-now children plus only the minimum run ticks (O9), no backward moves (O10),
+- An ordinary decision generates jump-now children plus only faster take-offs (O9), no backward moves (O10),
   launch-face jumps only when they fit (O11), and holds a step's or slab boost's other sides behind its forward side
   (O12).
 - Every node and leg solve optimizes its objective ([search objective](SEARCH_OBJECTIVE.md#contract)).
@@ -302,10 +302,11 @@ and every latched pair the program has entered is enforced. Slower-arrival
 deferral at a group end applies only when every pair of the group is latched, so
 a one-pair group behaves like a single pair.
 
-## O9 — Minimum run ticks for advantageous jumps
+## O9 — Faster take-offs
 
-A run tick (a grounded tick without a jump) leaves
-the player on the same block, so outside turnarounds it is generated only as the
+The **take-off search** decides how long the player stays on a face before the jump that leaves it. Its faster
+take-offs are the run-tick moves that reach somewhere sooner than jumping now. A run tick (a grounded tick without a
+jump) leaves the player on the same block, so outside turnarounds it is generated only as the
 minimum that lets the jump after it be **advantageous**: the jump lands on the
 next required anchor (anchors are visited in order; the task block after the
 last), or it hits a ceiling, or it is a `grind`, `slab_boost` or
@@ -317,7 +318,7 @@ ticks for hard jumps (`run_bound`, O7).
 An **ordinary decision** P is a grounded program whose last decision is not a
 turnaround (`decisionTurnaround`). Its expansion generates jump-now children only
 (`run_tick_choices` false in the generator context: `choice_approaches` and the
-stepping generator's `normal_step`); ladder walk-ins are not affected. `minimum_runs`
+stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_takeoffs`
 (`search/frontier`) then adds run ticks, bounded by time:
 
 - **Airtime** counts the jump input and the air inputs after it through the
@@ -338,7 +339,7 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `minimum_
   there, else on any face other than P's own (a flush neighbour of P's block is P's face). "N is a heuristic for how many run
   ticks we tolerate": it bounds run ticks only, and a built move that lands past it
   is kept.
-- **Candidates** come from `advantageous_candidates` (`search/node`)
+- **Candidates** come from `faster_takeoff_entries` (`search/node`)
   without building anything: the launch tables (`face_table`, measured from P's face) give the top faces and
   undersides (candidate keys name them: a ceiling or grind by its underside, `lid under`), vertical replays give each
   move's airtime A (A = 2 for slab boosts;
@@ -348,7 +349,7 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `minimum_
   can be after the hit). There are three kinds:
   1. **Advantageous jump**: k same-face run ticks then the jump, built while
      k + A < N, cheapest (total, A) first, at most
-     `max_advantageous_run_ticks()` = 11 run ticks (a flat jump
+     `max_takeoff_run_ticks()` = 11 run ticks (a flat jump
      lasts 12 ticks), on top of the request caps and the time bound. One beaten on
      both total and A by a kept one (advantageous jump-now children count) is not
      built. A kept one beats with its built landing (total and A), not the table's.
@@ -394,7 +395,7 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `minimum_
   reserved. A run-off's walk-off input counts as a run tick here too, so its A is
   its airborne inputs.
 
-Every resolution is logged in the frontier's `minimumRunCandidates`. This mirrors
+Every resolution is logged in the frontier's `takeoffCandidates`. This mirrors
 minimum run ticks for hard jumps (`run_bound`, O7).
 Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
 
@@ -437,7 +438,7 @@ A generated choice is skipped, or loses the rectangles concerned, for:
 Both skips are logged with the generators' reachability exclusions (reasons
 `behind_decision_point` and `entry_against_guide`), so the solve report lists them per
 frame. Run-tick bases and the peeked children of `landings_of` use their decision's
-point and leg, so minimum-run candidates are filtered the same way. Run ticks are not
+point and leg, so faster take-off candidates are filtered the same way. Run ticks are not
 generated moves and are not filtered.
 
 ## O11 — Jumps back onto the launch face must fit it
@@ -461,7 +462,7 @@ A child of P lands back on it when it jumps on its first input and every landing
 corner jump cancel's earliest landings) stands on exactly that face. A support whose
 top solids cut into several faces is never counted, since an unsolved landing's piece
 is unknown.
-Minimum-run candidates (O9) keep their own reserves and are not tested. The test
+Faster take-off candidates (O9) keep their own reserves and are not tested. The test
 (`same_face_fit`, `search/node`):
 
 - **Direction:** the heading of the direction class of P's heading d (O10's: P's
@@ -482,7 +483,7 @@ unreleased reserves included, never after a validated
 group-end arrival below P. Entries waiting on one node come back one at a time in the
 queue's priority order, so a run-tick reserve (a copy of P) goes before a hop, and a
 two-tick grind back onto the face before a full hop. Each held jump is logged in
-`minimumRunCandidates` (key `["same_face", <face name>]`) with outcome `held`, its room
+`takeoffCandidates` (key `["same_face", <face name>]`) with outcome `held`, its room
 and its jump. Restoring it
 earlier, once the run ticks spent below P reach its airtime, is deferred
 ([S9](../DEFERRED_WORK.md)).

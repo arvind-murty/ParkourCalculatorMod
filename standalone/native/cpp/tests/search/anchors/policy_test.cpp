@@ -775,15 +775,15 @@ TEST(AnchorPolicyTests, TheFaceTableNamesMergedTopsAndCutPieces) {
     EXPECT_EQ("start", geometry.block_top("start").name);
 }
 
-TEST(AnchorPolicyTests, AMergedPairGivesOneAdvantageousEntryAndOneTargetKey) {
+TEST(AnchorPolicyTests, AMergedPairGivesOneTakeoffEntryAndOneTargetKey) {
     // P+Q is a raised merged pair beside start (a step-up or slab boost), C+D a lower one (a run-off).
     const Scene s = flush_scene(block_json("P", "[0, 0, 1, 1, 1.5, 2]") + block_json("Q", "[0, 0, 2, 1, 1.5, 3]") +
                                 block_json("C", "[0, 0, -2, 1, 0.5, -1]") + block_json("D", "[0, 0, -3, 1, 0.5, -2]"));
     InteractionGate gate(s);
     const AnchorScene a(s);
     Array keys;
-    for (const AdvantageousEntry& e :
-         advantageous_candidates(gate, std::string("start"), 1., "goal",
+    for (const TakeoffEntry& e :
+         faster_takeoff_entries(gate, std::string("start"), 1., "goal",
                                   {MovementType::normal, MovementType::stepping}, 0.)) {
         if (e.key.name != "A+B" && e.key.name != "goal") keys.push_back(json(as_text(codec::encode(e.key))));
     }
@@ -860,7 +860,7 @@ TEST(AnchorPolicyTests, AdvantageousTargetsAreTheNextAnchorCeilingsAndNamedJumpC
                                            {case_event(1, MovementType::stepping, c, top_face(s, "optional"))})));
 }
 
-TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
+TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     // From start (top 2): low is a run-off with roof over it, slab a step-up, lid a low ceiling, goal a jump;
     // ledge, flush with start past slab's Z- edge, lets a corner jump cancel land.
     auto course = [](const Value& ledge_top) {  // null, integer 2 or real 1.5
@@ -927,8 +927,8 @@ TEST(AnchorPolicyTests, AdvantageousCandidatesMatchTheGeneratorsAirtimes) {
     auto entries_of = [&](const std::vector<MovementType>& kinds) {
         InteractionGate gate(s);
         std::map<EntryKey, Value> out;
-        for (const AdvantageousEntry& e :
-             advantageous_candidates(gate, std::string("start"), 2., "goal", kinds, 0.))
+        for (const TakeoffEntry& e :
+             faster_takeoff_entries(gate, std::string("start"), 2., "goal", kinds, 0.))
             out[e.key] = codec::encode(e);  // the last entry of a key wins
         return out;
     };

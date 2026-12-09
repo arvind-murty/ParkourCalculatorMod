@@ -217,7 +217,7 @@ the search still ends in the B4 → B22 frame. Time goes to `preparation.analyze
 Source `fb50d8f8` plus the run-tick revision (uncommitted at measurement): an ordinary
 decision builds only the advantageous jumps and the run-offs/step-ups onto other blocks
 that finish before its fastest jump-now landing N
-([O9](../../docs/design/ANCHOR_POLICY_DECISIONS.md#o9--minimum-run-ticks-for-advantageous-jumps)).
+([O9](../../docs/design/ANCHOR_POLICY_DECISIONS.md#o9--faster-take-offs)).
 Same inputs as the phase 4 controls. Step-7 time is the wall time inside the frontier's
 `minimum_runs`, measured with `sys.monitoring`.
 
@@ -257,7 +257,7 @@ ticks, its walk-off input included (1 to 11), landing before a jump onto B would
 when a jump-now child lands on B, with no reserve; a walking step-up (its step input a run
 tick) only on the first tick or after one run tick; a run-off must leave its launch block
 by an open face, checked by the generators and the creation screen and carried to the node
-solve ([O9](../../docs/design/ANCHOR_POLICY_DECISIONS.md#o9--minimum-run-ticks-for-advantageous-jumps)).
+solve ([O9](../../docs/design/ANCHOR_POLICY_DECISIONS.md#o9--faster-take-offs)).
 Same inputs and step-7 timing as above. Both runs shared the machine with other
 applications (load average 4.5 to 7); the extended run's minimum-run step took 4.1 s per
 call against 2.4 s for the same rule on the previous source, so its work counts are
@@ -290,7 +290,7 @@ than the table, 1 reaching N.
 Source `f7c41c13` (base) against `f7c41c13` plus the bonk-landing change (uncommitted at
 measurement): a ceiling hit's or grind's earliest screened landing on each block counts
 toward N, the run-off bound and the no-N scan, and every advantageous jump beats with its
-built landing ([O9](../../docs/design/ANCHOR_POLICY_DECISIONS.md#o9--minimum-run-ticks-for-advantageous-jumps)).
+built landing ([O9](../../docs/design/ANCHOR_POLICY_DECISIONS.md#o9--faster-take-offs)).
 Same inputs as the phase 4 controls, run back to back (new 13:34:46, base 13:40:18 PST;
 load average 5.2 to 7.7, so timings are not compared).
 

@@ -47,7 +47,7 @@ std::int64_t flat_jump_ticks() {
     return ticks;
 }
 
-std::int64_t max_advantageous_run_ticks() { return flat_jump_ticks() - 1; }
+std::int64_t max_takeoff_run_ticks() { return flat_jump_ticks() - 1; }
 
 std::vector<Approach> approaches(const GenerationContext& context) {
     const ScalarState& initial = context.state;
