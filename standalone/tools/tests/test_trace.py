@@ -107,7 +107,7 @@ class TraceTests(unittest.TestCase):
                               coveredPhases=[[3, [0]]], excludedFaces=[[4, 1]], verticalClear=[], uncertain=[])],
                           droppedOptions=[dict(faces=['b6'], segment=[0, 2], reason='duplicate', rows=[avoid])],
                           screenExclusions=[dict(rowsHash='r', proof=dict(ruledOut=True, state=2, axis=1,
-                              reason='interval_reach_contradiction'), item=0, optionRows=[avoid], passage=None)]))
+                              reason='interval_reach_contradiction'), item=0, optionRows=[avoid])]))
         parent = record('p', 'k0', [landing], repair, dict(problemHash='h1', candidate=dict(objective=-2.), plan=dict(ticks=4, walls=[
             dict(avoid, t2=2), dict(mode='F', t1=0, cmp='GE', rhs=0.), dict(landing, name='checkpoint_probe:x')])))
         sibling = record('s', 'k0', [landing], witness=dict(problemHash='h1', candidate=dict(objective=-2.), plan=dict(ticks=4),
