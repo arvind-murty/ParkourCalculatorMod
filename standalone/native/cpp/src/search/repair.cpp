@@ -1666,6 +1666,14 @@ SolveResult RepairLoop::run() {
             fields.emplace_back("status", codec::encode(result.status));
             fields.emplace_back("termination", codec::encode(result.termination));
             fields.emplace_back("outcome", text(outcome));
+            // Each relaxed call's decided-cache use: whether it was a hit, and which solve kind stored it.
+            Array relaxed;
+            for (const RouteAttempt& attempt : tried)
+                for (const NumericalDiagnostic& d : attempt.diagnostics.value_or(std::vector<NumericalDiagnostic>{}))
+                    if (d.disk)
+                        relaxed.push_back(object({{"cached", boolean(d.disk->cached)},
+                                                  {"cachedFrom", d.disk->cached_from ? text(*d.disk->cached_from) : kNull}}));
+            fields.emplace_back("relaxed", array(std::move(relaxed)));
             for (auto& e : extra) fields.push_back(std::move(e));
             if (checked) add_rejection(fields, *checked);
             if (result.best) {
