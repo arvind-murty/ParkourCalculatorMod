@@ -77,7 +77,7 @@ struct AnchorPolicy {
     std::int64_t version = 1;
     std::vector<std::string> anchors;
     TurnaroundSettings turnaround;
-    std::optional<BackwardRules> backward_rules;  // absent: every rule off
+    BackwardRules backward_rules{RuleMode::on, RuleMode::off, .01, std::nullopt};  // anchor_settings' default
     std::int64_t solve_every_decision_levels = 1;
     std::string feasibility_policy = "numerical_oracle";
     bool observability = true;

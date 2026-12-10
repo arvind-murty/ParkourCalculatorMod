@@ -413,18 +413,18 @@ TEST(AnchorPolicyTests, UniqueAnchorsAndExplicitPolicyValidation) {
         EXPECT_THROW(settings(value, s), std::invalid_argument);
 }
 
-TEST(AnchorPolicyTests, BackwardRulesAreAbsentUntilGivenAndNeedAMarginWhenNotOff) {
+TEST(AnchorPolicyTests, BackwardRulesDefaultToCloserOnAndNeedAMarginWhenNotOff) {
     const Scene s = scene();
-    EXPECT_FALSE(get(fields(settings(json("{}"), s)), "backwardRules"));
+    EXPECT_TRUE(json_eq(json(R"({"closer": "on", "closerMargin": 0.01, "arrivesAway": "off"})"),
+                        key(settings(json("{}"), s), "backwardRules")));
     EXPECT_TRUE(json_eq(json(R"({"closer": "on", "closerMargin": 0.05, "arrivesAway": "off"})"),
-                        key(settings(json(R"({"backwardRules": {"closer": "on", "closerMargin": 0.05}})"), s),
-                            "backwardRules")));
-    EXPECT_TRUE(json_eq(json(R"({"closer": "off", "arrivesAway": "count", "awayMargin": 0})"),
-                        key(settings(json(R"({"backwardRules": {"arrivesAway": "count", "awayMargin": 0}})"), s),
+                        key(settings(json(R"({"backwardRules": {"closerMargin": 0.05}})"), s), "backwardRules")));
+    EXPECT_TRUE(json_eq(json(R"({"closer": "off", "closerMargin": 0.01, "arrivesAway": "count", "awayMargin": 0})"),
+                        key(settings(json(R"({"backwardRules": {"closer": "off", "arrivesAway": "count", "awayMargin": 0}})"), s),
                             "backwardRules")));
     for (const char* bad : {R"({"backwardRules": []})", R"({"backwardRules": {"behind": "on"}})",
-                            R"({"backwardRules": {"closer": "maybe", "closerMargin": 0.1}})",
-                            R"({"backwardRules": {"closer": "on"}})",
+                            R"({"backwardRules": {"closer": "maybe"}})",
+                            R"({"backwardRules": {"arrivesAway": "on"}})",
                             R"({"backwardRules": {"arrivesAway": "count", "awayMargin": -0.1}})"})
         EXPECT_THROW(settings(json(bad), s), std::invalid_argument) << bad;
 }

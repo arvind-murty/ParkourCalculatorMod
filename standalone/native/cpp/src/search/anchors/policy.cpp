@@ -550,20 +550,23 @@ AnchorPolicy anchor_settings(const Value& value, const Scene& scene) {
     Object result{{"version", integer_value(1)},
                   {"anchors", array({})},
                   {"turnaround", object({{"degrees", real(110.)}, {"spatialMargin", real(.3)}})},
+                  {"backwardRules", object({})},
                   {"solveEveryDecisionLevels", integer_value(1)},
                   {"feasibilityPolicy", text("numerical_oracle")},
                   {"observability", boolean(true)}};
     if (!is_object(value)) fail("Unsupported anchorSearch fields");
     for (const auto& [k, v] : fields(value))
-        if (!get(result, k) && k != "backwardRules") fail("Unsupported anchorSearch fields");
+        if (!get(result, k)) fail("Unsupported anchorSearch fields");
     for (const auto& [k, v] : fields(value)) put(result, k, v);
-    if (const Value* rules = get(result, "backwardRules")) {
-        if (!is_object(*rules)) fail("Unsupported backwardRules settings");
-        for (const auto& [k, v] : fields(*rules))
+    {
+        const Value& rules = at(result, "backwardRules");
+        if (!is_object(rules)) fail("Unsupported backwardRules settings");
+        for (const auto& [k, v] : fields(rules))
             if (k != "closer" && k != "closerMargin" && k != "arrivesAway" && k != "awayMargin")
                 fail("Unsupported backwardRules settings");
-        Object merged{{"closer", text("off")}, {"arrivesAway", text("off")}};
-        for (const auto& [k, v] : fields(*rules)) put(merged, k, v);
+        // Closer is on at 0.01 by default (user, 2026-12-09); arrives away is off.
+        Object merged{{"closer", text("on")}, {"closerMargin", real(.01)}, {"arrivesAway", text("off")}};
+        for (const auto& [k, v] : fields(rules)) put(merged, k, v);
         for (const auto& [rule, margin] : {std::pair{"closer", "closerMargin"}, std::pair{"arrivesAway", "awayMargin"}}) {
             const auto* mode = std::get_if<std::string>(&at(merged, rule).data);
             if (!mode || (*mode != "off" && *mode != "count" && *mode != "on"))
