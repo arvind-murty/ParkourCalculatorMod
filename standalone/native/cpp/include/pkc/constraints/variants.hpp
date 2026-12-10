@@ -26,7 +26,7 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 30;  // the variants' generation policy version
+inline constexpr std::int64_t kGenerationPolicy = 31;  // the variants' generation policy version
 inline constexpr std::int64_t kVariantStateVersion = 17;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
@@ -52,7 +52,8 @@ struct VariantProfile {
     std::vector<ContactEvent> contact_events;
     std::vector<CaseEvent> case_events;
     std::optional<std::vector<RegionChoice>> region_choices;
-    std::vector<ConstraintRow> position_constraints;  // the program's kept rows (earlier frames' repairs)
+    // the program's position rows: each move's own (case rows) and the repair rows kept from earlier frames
+    std::vector<ConstraintRow> position_constraints;
 };
 
 // The generator's view of a program profile.
@@ -117,6 +118,8 @@ struct VariantInputs {
     std::vector<ConstraintRow> fixed;  // the rows chosen on a repair node's path: every variant builds on them
     // The faces earlier corners turn onto (the program's kept ones, then a repair node's path).
     std::vector<TurnedSide> turned;
+    // The scene's start face: the launch face of a ground stepping case nothing was stood on before (user).
+    std::string start_face;
     // Throws to interrupt (cancel event, budget, deadline).
     std::function<void()> check;
     DebugSink debug;  // the encounter and option debug events; empty emits none
@@ -208,6 +211,22 @@ std::optional<ProgramEnding> program_ending(const VariantProfile& profile, const
 // underside's outline does not lie between the movement's `start` position and the rectangle.
 bool deferred_clip(const Face& face, std::int64_t tick, double y, const ProgramEnding& ending,
                    const std::array<double, 2>& start);
+
+// Where a hit's corners may sit: the corner moves' ticks [lo, hi], the tick corners start from, and whether they climb
+// forward only.
+struct SwitchWindow {
+    std::int64_t lo = 0, hi = -1, start = 0;
+    bool forward = false;
+};
+// The switch window of a hit on `face` at movement `tick` stopped at `at`, against the path `positions` (states
+// 0..through) and the reach `envelopes`. A top or underside: the hit's stretch. A side face, by where the player
+// stands at the end of the hit's jump against the face (docs/design/AVOIDANCE_PASSAGES.md#stay-back-or-go-past): a
+// landing's rectangle, or a stepping case's two regions (where it starts, its position after); `start_face` is the
+// launch face of a ground case nothing was stood on before.
+SwitchWindow switch_window(const Face& face, const VariantProfile& profile, const SceneGeometry& geometry,
+                           const Envelopes& envelopes, const std::vector<std::array<double, 2>>& positions,
+                           std::int64_t through, std::int64_t tick, const std::array<double, 3>& at,
+                           const std::string& start_face);
 
 // The obstacle for a solve that hit `face` at `position` on movement `tick` (< through): a stretch's encounter sweeps
 // its movements begin..end-1, so a movement into a landing belongs to the stretch before it.

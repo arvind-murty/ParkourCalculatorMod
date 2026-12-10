@@ -134,16 +134,32 @@ past an end of the face along it, where the face is the cover rectangles at the 
 height (`span_at`; an end included): a landing past a wall's end is reached round that end.
 It lies before the face when wholly in front of the plane and not past an end.
 
-**The switch window** decides where corners sit, from the landing ending the hit's
-stretch (`landing_side`, the standing at the stretch's end): its rectangle beyond the
-face, the hit's stretch, corners starting at the hit tick and climbing both ways; in
-front of it (before), the next stretch, starting at the landing tick (z-facing) or the
-one after it (x-facing) and climbing forward only; straddling the plane, the hit's
-stretch and the next one, from the hit tick both ways. With no landing ending the
-stretch, or the next stretch past the horizon, it is the hit's stretch alone. A family
-with no corner at its start starts at its first later corner and climbs forward only.
-Window moves outside the stretch are prepared along the face's axis only; stay back
-holds them as well as the hit's stretch.
+**The switch window** decides where corners sit (`switch_window`; a top or underside's
+is the hit's stretch). At a landing ending the hit's stretch (the standing at the
+stretch's end): its rectangle beyond the face, the hit's stretch, corners starting at
+the hit tick and climbing both ways; in front of it (before), the next stretch, starting
+at the landing tick (z-facing) or the one after it (x-facing) and climbing forward only;
+straddling the plane, the hit's stretch and the next one, from the hit tick both ways.
+With nothing standing at the stretch's end, or the next stretch past the horizon, it is
+the hit's stretch alone.
+
+At a [stepping case](STEPPING_CASES.md#where-a-case-puts-the-player) with input L
+ending the hit's stretch `[c, L + 1)` (every case at a program's end; inside a program
+only the flight cases, blip, blip-up, corner blip and corner blip-up, end a stretch),
+or a ground case (normal step, slab boost, corner jump cancel, grind) ending the next
+stretch when the hit is in the stretch before it, the case is judged by two regions:
+where it starts (a flight case's lower face at L; a ground case's launch face, the last
+face stood on by L, else the scene's start face, `VariantInputs::start_face`) and its
+position after at L + 1 (the higher top; the corner or underside its rows bound,
+`after_region`, a side no row bounds closed by the reach at L + 1). Both beyond the
+face: this jump, the jump before and the stepping move (a flight case's own stretch; a
+ground case's stretch and the one before it, the jump that landed on its launch face),
+from the hit both ways. Both before it: the next jump, the stepping move and the jump
+after it (from L for a flight case, whose input holds no corner, from c for a ground
+case, to the end of the stretch after L + 1), climbing forward only. Else both jumps,
+from the hit both ways. A family with no corner at its start starts at its first later
+corner and climbs forward only. Window moves outside the stretch are prepared along the
+face's axis only; stay back holds them as well as the hit's stretch.
 
 A second corner (going on round the block) is never part of an option: a solve that
 then runs into another face of the block hits that face, which gets its own repair

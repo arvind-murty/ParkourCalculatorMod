@@ -1,6 +1,8 @@
 #include "pkc/heuristics/stepping.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -45,6 +47,38 @@ TEST(SteppingTests, EachCaseHasItsLandingAndItsPositionAfter) {
         EXPECT_EQ(event.lower_face.value(), s.landing->face);
         EXPECT_EQ(event.input, s.landing->input);
         EXPECT_TRUE(has_row(program, "case:lower_landing", s.landing->input));
+    }
+}
+
+TEST(SteppingTests, EachCasesRowsBoundItsPositionAfter) {
+    // The row bounding each side [x0, z0, x1, z1] of the position after, at input + 1: a top's `case:region`, an
+    // underside's `case:finite`, a corner's X edge `case:cross_x` and Z edge `case:outside`, open on both far sides (its
+    // tangent `case:finite` rows left out). The fixtures' corners go round toward -x and -z.
+    using Names = std::array<const char*, 4>;  // nullptr: no row bounds that side
+    const Names top{"case:region", "case:region", "case:region", "case:region"};
+    const Names corner{nullptr, nullptr, "case:cross_x", "case:outside"};
+    const std::map<std::string, Names> bounds{
+        {"normal_step", top}, {"slab_boost", top}, {"blip", top}, {"blip_up", top}, {"corner_blip", corner},
+        {"corner_blip_up", corner}, {"corner_jump_cancel", corner},
+        {"grind", {"case:finite", "case:finite", "case:finite", "case:finite"}}};
+    for (const auto& [name, names] : bounds) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const std::int64_t state = program.profile.duration;
+        const auto& rows = program.profile.position_constraints;
+        const Region r = after_region(after_rows(program.profile.case_events.back(), rows));
+        for (std::size_t i = 0; i < 4; ++i) {
+            SCOPED_TRACE(i);
+            const ConstraintMode mode = i % 2 == 0 ? ConstraintMode::x : ConstraintMode::z;
+            const Comparison cmp = i < 2 ? Comparison::greater_equal : Comparison::less_equal;
+            const auto row = std::find_if(rows.begin(), rows.end(), [&](const ConstraintRow& c) {
+                return names[i] && c.name == names[i] && c.t1 == state && c.mode == mode && c.cmp == cmp;
+            });
+            if (!names[i]) EXPECT_TRUE(std::isinf(r[i]));
+            else if (row == rows.end()) ADD_FAILURE() << "no " << names[i] << " row";
+            else EXPECT_EQ(row->rhs, r[i]);
+        }
     }
 }
 
