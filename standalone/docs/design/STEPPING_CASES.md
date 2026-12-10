@@ -114,8 +114,9 @@ is never called a landing. `stepping` (`heuristics/stepping`) gives both per cas
 
 Each reader picks what it needs: the repair tree's standings ([avoidance passages](AVOIDANCE_PASSAGES.md)), the
 anchor policy's visits (the landing, then the higher top when the position after is on or over it) and feet touches
-([anchor policy](ANCHOR_POLICY_DECISIONS.md)) and a run-off's first landing
-([obstacle relevance](OBSTACLE_RELEVANCE.md)).
+([anchor policy](ANCHOR_POLICY_DECISIONS.md)), goal reach (a normal step or blip at the top's height, or a blip-up
+above it: `landing_prefixes` and the frame solve's final `landing_satisfied`, `search/goals`) and a run-off's first
+landing ([obstacle relevance](OBSTACLE_RELEVANCE.md)).
 
 ## Implementation
 

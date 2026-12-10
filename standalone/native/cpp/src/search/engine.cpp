@@ -156,7 +156,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         // Anchor search always validates a partial corridor: its frames see only their own goal.
         FilterVerdict verdict = hooks.candidate(plan_in, candidate, full_vertical);
         if (verdict.accepted && options.required_landing &&
-            !landing_satisfied(*options.required_landing, full_vertical)) {
+            !landing_satisfied(scene_geometry(scene).face(*options.required_landing), program, full_vertical)) {
             verdict.accepted = false;
             verdict.reason = std::optional<AnchorFilterReason>{AnchorFilterReason::spatial_goal_not_satisfied};
         }
