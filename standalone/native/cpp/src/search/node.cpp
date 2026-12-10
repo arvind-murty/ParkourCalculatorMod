@@ -416,15 +416,18 @@ struct Checked {  // check_child: both screens and acceptance, without frontier 
     std::optional<std::string> reserve;
 };
 
+// `held`: a backward variant being held, checked solve-free (entry and seen): the take screens it later, and policy
+// stays out so a held program never counts as a peer.
 Checked check(const NodeSearch& search, Composed& proposal, const std::array<double, 4>& initial_bounds,
-              const std::set<std::string>& seen, const std::set<std::string>* queued, NodeEffects& effects) {
+              const std::set<std::string>& seen, const std::set<std::string>* queued, NodeEffects& effects,
+              bool held = false) {
     Checked out;
     const std::size_t reserved = effects.minimum_run_exclusions.size();
     const auto note_reserve = [&] {
         if (effects.minimum_run_exclusions.size() > reserved)
             out.reserve = effects.minimum_run_exclusions.back().candidate;
     };
-    if (proposal.owned) {  // assess_proposal
+    if (proposal.owned && !held) {  // assess_proposal
         std::optional<ScreenProof> proof = search.screen(*proposal.owned, effects);
         if (!proof && proposal.projected && !search.screen_fn) {
             std::optional<ProgramProof> full_proof =
@@ -447,7 +450,7 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
         ProgramProof proof;
         proof.reason = proposal.owned ? ProofReason::entry_impossible : ProofReason::no_program;
         out.proof = std::move(proof);
-    } else if (std::optional<ExclusionProof> refused = search.ineligibility(*proposal.owned, effects)) {
+    } else if (std::optional<ExclusionProof> refused = held ? std::nullopt : search.ineligibility(*proposal.owned, effects)) {
         out.policy_rejections = 1;
         ProgramProof refused_proof;
         refused_proof.reason = ProofReason::search_policy;
@@ -564,6 +567,7 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
     std::vector<Composed> proposed;
     for (const auto& type : search.frame.types)
         for (const auto& choice : choices_of(search, type, inner)) {
+            if (choice.backward_verdict) continue;  // held, not a landing of the child
             Composed c = compose(search, child, choice, supports, settings_max_inputs);
             if (c.owned && c.owned->profile.grounded.back()) proposed.push_back(std::move(c));
         }
@@ -627,12 +631,23 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
         ProposalRecord record;
         record.ordinal = static_cast<std::int64_t>(ordinal);
         Composed proposal = compose(search, *parent, choices[ordinal], supports, settings_max_inputs);
-        const Checked checked = check(search, proposal, initial_bounds, seen, nullptr, record.effects);
+        const std::optional<BackwardVerdict>& backward = choices[ordinal].backward_verdict;
+        const Checked checked = check(search, proposal, initial_bounds, seen, nullptr, record.effects, backward.has_value());
         record.exclusions = checked.exclusions;
         record.screened = checked.screened;
         record.policy_rejections = checked.policy_rejections;
         record.outcome = proposal_outcome(checked.outcome);
-        if (checked.outcome == CheckedOutcome::accepted) {
+        if (checked.outcome == CheckedOutcome::accepted && backward) {
+            // A backward variant is held unscreened, restored after the decision's other moves and reserves and
+            // screened when taken (search/frontier.cpp): it has no landings, sets no N and makes nothing ready.
+            Program child = std::move(*proposal.owned);
+            record.meaningful = meaningful_choice(choices[ordinal]);
+            link(search, *parent, record.meaningful, child, complete(child));
+            child.notes.held_backward = backward;
+            seen.insert(program_search_key(child));
+            record.outcome = ProposalOutcome::held_backward;
+            record.child = std::move(child);
+        } else if (checked.outcome == CheckedOutcome::accepted) {
             Program child = std::move(*proposal.owned);
             // Found before any frontier state changes (landings_of and the same-face fit).
             std::vector<std::pair<std::optional<std::string>, std::int64_t>> landed;  // face, ticks after the decision
@@ -703,6 +718,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
         if (search.records) {
             SearchEventKind fate = checked_fate(checked);
             if (record.outcome == ProposalOutcome::held) fate = SearchEventKind::held_same_face;
+            if (record.outcome == ProposalOutcome::held_backward) fate = SearchEventKind::held_backward;
             if (record.outcome == ProposalOutcome::queued)
                 fate = held_side(choices[ordinal]) ? SearchEventKind::held_side : SearchEventKind::queued;
             const Program* program = record.child ? &*record.child : proposal.owned ? &*proposal.owned : nullptr;
@@ -711,12 +727,21 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                                 ExpansionRule{kind, record.ordinal}, fate);
             if (record.outcome == ProposalOutcome::held)
                 record.candidate->fit = record.ordinary->fit;
+            record.candidate->backward = backward;
         }
         records.push_back(std::move(record));
         if (emits(records.back().ordinal)) return expansion;
     }
     expansion.finished = true;
     return expansion;
+}
+
+HeldScreen screen_held(const NodeSearch& search, Program& program) {
+    HeldScreen out;
+    out.proof = search.screen(program, out.effects);
+    if (out.proof) out.exclusions.push_back(exclusion(program, *out.proof, ExclusionScope::owned_proposal));
+    program.notes.held_backward.reset();
+    return out;
 }
 
 std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
@@ -966,6 +991,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                 const GenerationContext context = expansion_context(search, base, program, settings_max_inputs, true, budget);
                 for (const auto& type : f.types)
                     for (auto& choice : choices_of(search, type, context)) {
+                        if (choice.backward_verdict) continue;  // the take-off search only tries forward moves
                         Composed c = compose(search, *base, choice, supports, settings_max_inputs);
                         if (!c.owned) continue;
                         Item item;

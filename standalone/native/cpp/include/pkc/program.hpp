@@ -433,6 +433,8 @@ struct SearchNotes {
     std::optional<TakeoffSearch> takeoff_search;
     std::optional<SideVariant> side_variant;
     std::optional<RestoredRun> restored_run;
+    // A held backward variant's verdict until the take screens it (search/frontier.cpp).
+    std::optional<BackwardVerdict> held_backward;
 };
 
 // A program's hash chain over its states through `state`: [state, hex sha256].
@@ -471,9 +473,11 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     bool interaction = false;
     // The side-variant tag on a normal step's or slab boost's side; append_choice ignores it.
     std::optional<SideVariant> side_variant;
-    // The backward rules' measures on each landing region the choice keeps, none with every rule off; append_choice
+    // The landing rules' measures on each landing region the choice keeps, none with every rule off; append_choice
     // ignores them.
     std::vector<BackwardMeasures> backward;
+    // Set on a backward variant (heuristics/backward.hpp): the search holds it in reserve; append_choice ignores it.
+    std::optional<BackwardVerdict> backward_verdict;
 };
 
 // Throw std::invalid_argument naming the offending path.

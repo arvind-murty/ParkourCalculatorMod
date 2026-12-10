@@ -117,6 +117,8 @@ void describe(R& h, V& v, HeldAlternative*) {
     v.req("next", h.next);
     v.opt("watch", h.watch);
     v.opt("side", h.side);
+    v.opt("depth", h.depth);
+    v.opt("backward", h.backward);
 }
 
 template <class R, class V>

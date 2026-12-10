@@ -67,7 +67,7 @@ struct NodeEffects {
 
 enum class ExclusionScope { owned_proposal, unused_extension };
 enum class TakeoffOutcome { kept, dominated, unreached, held };
-enum class ProposalOutcome { screened, rejected, seen, queued, held };
+enum class ProposalOutcome { screened, rejected, seen, queued, held, held_backward };
 
 // A proposal the frontier excluded: its key's digest, its ticks, where the screen ran (owned_proposal or
 // unused_extension; none for a policy rejection) and the proof, and the decision node whose expansion made it once
@@ -171,8 +171,8 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
 // One proposal's outcome, in ordinal order.
 struct ProposalRecord {
     std::int64_t ordinal = 0;
-    ProposalOutcome outcome = ProposalOutcome::queued;  // screened | rejected | seen | queued | held
-    std::optional<Program> child;   // the linked child, when queued
+    ProposalOutcome outcome = ProposalOutcome::queued;  // screened | rejected | seen | queued | held | held_backward
+    std::optional<Program> child;   // the linked child, when queued or held
     bool meaningful = false;
     std::vector<FrontierExclusion> exclusions;  // the frontier exclusions this proposal adds (node set by the caller)
     std::int64_t screened = 0, policy_rejections = 0;
@@ -203,5 +203,14 @@ Expansion expand_type(const NodeSearch& search, const Program& parent, MovementT
                       const std::array<double, 4>& initial_bounds,
                       std::int64_t settings_max_inputs, std::int64_t choices_per_type, bool ready, bool ordinary,
                       std::set<std::string> seen, const std::function<void()>& budget);
+
+// The take's screen of a restored backward variant, which expand_type held unscreened: the creation screen it skipped
+// (its proof and exclusion when it fails). Clears the program's held_backward note.
+struct HeldScreen {
+    std::optional<ScreenProof> proof;
+    std::vector<FrontierExclusion> exclusions;
+    NodeEffects effects;
+};
+HeldScreen screen_held(const NodeSearch& search, Program& program);
 
 }  // namespace pkc

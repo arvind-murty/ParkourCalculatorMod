@@ -534,6 +534,7 @@ void describe(R& p, V& v, Program*) {
     v.opt("sideVariant", n.side_variant);
     v.opt("alternativeOf", n.alternative_of);
     v.opt("restoredRun", n.restored_run);
+    v.opt("heldBackward", n.held_backward);
 }
 
 template <class R, class V>
@@ -546,6 +547,7 @@ void describe(R& c, V& v, MovementChoice*) {
     v.req("terminalSupport", c.terminal_support);
     v.req("interaction", c.interaction);
     v.opt("sideVariant", c.side_variant);
+    v.opt("backwardVerdict", c.backward_verdict);
 }
 
 PKC_RECORD(LadderRegion);

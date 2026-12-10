@@ -22,7 +22,7 @@ namespace pkc {
 enum class SearchEventKind {
     accepted, arrival_seen, backtrack, candidate_exclusion, choose, descendant_failed, dispatch, duplicate,
     emitted, expanded, frame_end_confirmed, frame_end_rejected, frame_root, generated_batch, hard_jump_latched,
-    held_same_face, held_side, incumbent, invalid, limit_drop, node_solved, open, policy_rejected,
+    held_backward, held_same_face, held_side, incumbent, invalid, limit_drop, node_solved, open, policy_rejected,
     policy_rejected_at_take, preparation_deferral, queued, queued_alternative, released, reserve_retired,
     restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, side_settled
 };
@@ -66,8 +66,9 @@ struct CandidateEvent {
     std::optional<std::string> reserve, full_move_key;
     std::optional<std::optional<SameFaceFit>> fit;
     std::optional<ComparisonLabel> label;  // the checked program's priority label (DfsSearch::priority)
-    // The backward rules' measures on each landing region the move keeps; none with every rule off.
+    // The landing rules' measures on each landing region the move keeps; none with every rule off.
     std::optional<std::vector<BackwardMeasures>> backward_rules;
+    std::optional<BackwardVerdict> backward;  // a backward variant's verdict (held_backward)
 };
 
 struct FrameParent {  // a frame's or discovery's parent

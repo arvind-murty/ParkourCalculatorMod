@@ -91,19 +91,21 @@ std::vector<ConstraintRow> corner_rows(const Corner& corner, std::int64_t first,
     return result;
 }
 
-std::vector<std::pair<std::vector<ConstraintRow>, std::vector<RegionChoice>>> top_choices(
-    const GenerationContext& context, const Face& face, std::int64_t state, const std::string& name, bool jumping) {
-    auto option = reachable_option(context, face, state, jumping,
-                                   {face.name, name == "case:lower_landing" ? "lower landing" : "top"});
-    if (!option) return {};
-    std::vector<ConstraintRow> rows = named_rows(finite_rows(1, bounding_region(option->regions), state), name);
-    std::vector<RegionChoice> choices;
-    if (option->regions.size() > 1 && context.region_items) {
-        RegionChoice choice{state, face.name, {}};
-        for (const auto& region : option->regions) choice.options.push_back(named_rows(finite_rows(1, region, state), name));
-        choices.push_back(std::move(choice));
+std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
+                                   const std::string& name, bool jumping) {
+    std::vector<TopChoice> out;
+    for (ReachedOption& part : reachable_option(context, face, state, jumping,
+                                                {face.name, name == "case:lower_landing" ? "lower landing" : "top"})) {
+        const std::vector<Region>& regions = part.face.regions;
+        TopChoice top{named_rows(finite_rows(1, bounding_region(regions), state), name), {}, std::move(part.backward)};
+        if (regions.size() > 1 && context.region_items) {
+            RegionChoice choice{state, face.name, {}};
+            for (const auto& region : regions) choice.options.push_back(named_rows(finite_rows(1, region, state), name));
+            top.regions.push_back(std::move(choice));
+        }
+        out.push_back(std::move(top));
     }
-    return {{std::move(rows), std::move(choices)}};
+    return out;
 }
 
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
@@ -193,29 +195,35 @@ std::vector<RegionChoice> region_choices(const GenerationContext& context, const
     return {std::move(choice)};
 }
 
-std::optional<Face> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
-                                     bool jumping, const GateLabel& label, std::vector<BackwardMeasures>* measures) {
-    Face kept = option;
-    kept.regions.clear();
-    for (const Region& r : option.regions) {  // each region's reachability, its O10 check, then the backward rules
+std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
+                                            bool jumping, const GateLabel& label, bool landing_rules) {
+    ReachedOption passed{option, {}, std::nullopt}, backward{option, {}, std::nullopt};
+    passed.face.regions.clear();
+    backward.face.regions.clear();
+    for (const Region& r : option.regions) {  // each region's reachability, then O10 and the landing rules
         if (!bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, tick, label, jumping,
                                  {MovementPhase::y})[0])
             continue;
         std::optional<BackwardMeasures> measured;
+        std::optional<BackwardVerdict> verdict;
         if (context.forward) {
             const std::optional<Region> part = reachable_part(context, r, tick, jumping);
-            if (measures) measured = backward_measures(*context.forward, part);
-            if (part)
-                if (const std::optional<BackwardVerdict> verdict = judge_region(*context.forward, *part, measured)) {
-                    exclude_backward(context, r, tick, label, *verdict);
-                    continue;
-                }
+            if (landing_rules) measured = backward_measures(*context.forward, part);
+            if (part) verdict = judge_region(*context.forward, *part, measured);
         }
-        kept.regions.push_back(r);
-        if (measured) measures->push_back(*measured);
+        if (verdict && context.launch_face == option.name) {
+            exclude_backward(context, r, tick, label, *verdict);
+            continue;
+        }
+        ReachedOption& into = verdict ? backward : passed;
+        into.face.regions.push_back(r);
+        if (measured) into.measures.push_back(*measured);
+        if (verdict && (!into.backward || *verdict->need < *into.backward->need)) into.backward = std::move(verdict);
     }
-    if (kept.regions.empty()) return std::nullopt;
-    return kept;
+    std::vector<ReachedOption> out;
+    for (ReachedOption* part : {&passed, &backward})
+        if (!part->face.regions.empty()) out.push_back(std::move(*part));
+    return out;
 }
 
 }  // namespace pkc
