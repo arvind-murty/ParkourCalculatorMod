@@ -893,9 +893,12 @@ TEST(AnchorPolicyTests, EachSteppingCaseTouchesItsFacesAfterItsInput) {
 
 TEST(AnchorPolicyTests, EachSteppingCaseButAGrindIsSteppingDuringATransfer) {
     // A hard transfer from the start onto the case's face counts every case whose feet meet a face as stepping; a
-    // grind only meets an underside with the head.
-    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
-                                   "corner_jump_cancel", "grind"}) {
+    // grind only meets an underside with the head. The transfer arrives when the case visits its face.
+    const std::map<std::string, bool> arrives{
+        {"normal_step", true},     {"slab_boost", false},     {"blip", true},
+        {"blip_up", false},        {"corner_blip", false},    {"corner_blip_up", false},
+        {"corner_jump_cancel", false}, {"grind", false}};
+    for (const auto& [name, arrival] : arrives) {
         SCOPED_TRACE(name);
         Scene scene;
         const Program program = test::stepping_program(name, scene);
@@ -906,6 +909,7 @@ TEST(AnchorPolicyTests, EachSteppingCaseButAGrindIsSteppingDuringATransfer) {
         const std::vector<std::int64_t> expected =
             name == "grind" ? std::vector<std::int64_t>{} : std::vector<std::int64_t>(1, event.input);
         EXPECT_EQ(expected, t.transfer_stepping_inputs);
+        EXPECT_EQ(arrival ? std::optional<std::int64_t>(event.input + 1) : std::nullopt, t.arrival);
     }
 }
 
@@ -914,10 +918,10 @@ TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItIsGroundedO
     // grounded at its height after the input, once as the case and once as the terminal support. A slab boost is still
     // airborne then, a blip-up keeps its landing height over the top, a corner case ends past the corner and a grind
     // under a ceiling, so none of them visits its face.
-    const std::map<std::string, std::pair<bool, bool>> visited{  // its lower face, its top
-        {"normal_step", {false, true}},         {"slab_boost", {false, false}},  {"blip", {true, true}},
-        {"blip_up", {true, false}},             {"corner_blip", {true, false}},  {"corner_blip_up", {true, false}},
-        {"corner_jump_cancel", {false, false}}, {"grind", {false, false}}};
+    const std::map<std::string, std::pair<bool, std::size_t>> visited{  // its lower face, its top's visits
+        {"normal_step", {false, 2}},         {"slab_boost", {false, 0}},  {"blip", {true, 2}},
+        {"blip_up", {true, 0}},              {"corner_blip", {true, 0}},  {"corner_blip_up", {true, 0}},
+        {"corner_jump_cancel", {false, 0}}, {"grind", {false, 0}}};
     for (const auto& [name, faces] : visited) {
         SCOPED_TRACE(name);
         Scene scene;
@@ -925,11 +929,95 @@ TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItIsGroundedO
         const CaseEvent& event = program.profile.case_events.back();
         std::vector<Visit> expected;
         if (faces.first) expected.emplace_back(event.input + 1, event.lower_face.value());
-        if (faces.second) expected.insert(expected.end(), 2, Visit{event.input + 1, event.face.value()});
+        expected.insert(expected.end(), faces.second, Visit{event.input + 1, event.face.value()});
         const std::vector<Visit> visits = AnchorScene(scene).visits(program);
         ASSERT_FALSE(visits.empty());
         EXPECT_EQ(0, visits.front().first);  // the start
         EXPECT_EQ(expected, std::vector<Visit>(visits.begin() + 1, visits.end()));
+    }
+}
+
+// The face a stepping program last visited after its case: its top, its lower face, or still the start.
+enum class LastVisit { top, lower, start };
+const std::map<std::string, LastVisit> kLastVisit{
+    {"normal_step", LastVisit::top},         {"slab_boost", LastVisit::start},  {"blip", LastVisit::top},
+    {"blip_up", LastVisit::lower},           {"corner_blip", LastVisit::lower}, {"corner_blip_up", LastVisit::lower},
+    {"corner_jump_cancel", LastVisit::start}, {"grind", LastVisit::start}};
+
+TEST(AnchorPolicyTests, EachSteppingCaseLaunchesFromAndReachesItsLastVisit) {
+    // The next move launches from the last face visited, and the case's face is a reached anchor only once visited.
+    for (const auto& [name, last] : kLastVisit) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const CaseEvent& event = program.profile.case_events.back();
+        const AnchorScene a(scene);
+        const std::string start = a.visits(program).front().second;
+        const std::string expected = last == LastVisit::top     ? event.face.value()
+                                     : last == LastVisit::lower ? event.lower_face.value()
+                                                                : start;
+        const std::optional<Visit> launch = a.launch(program);
+        ASSERT_TRUE(launch);
+        EXPECT_EQ(expected, launch->second);
+        EXPECT_EQ(last == LastVisit::top ? 1 : 0, a.audit(program, {event.face.value()}).reached);
+    }
+}
+
+TEST(AnchorPolicyTests, EachSteppingCaseEndsWhereItLastVisited) {
+    // The objective's end set: the last visited top's cover, or the start's guide set when nothing since the start was
+    // visited.
+    for (const auto& [name, last] : kLastVisit) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const CaseEvent& event = program.profile.case_events.back();
+        const GuideView view = guide_view(goal_spec(scene, kNull), scene, {});
+        const std::vector<NumBox>& target = view.guide_plan.sets.back();
+        const std::vector<NumBox> set =
+            view.scene->end_set(program, view.guide_plan, contact_route(scene, program), nullptr, target);
+        if (last == LastVisit::start) {
+            EXPECT_EQ(view.guide_plan.sets.at(0), set);
+            continue;
+        }
+        const Face& face =
+            scene_geometry(scene).face(last == LastVisit::top ? event.face.value() : event.lower_face.value());
+        ASSERT_FALSE(set.empty());
+        for (const NumBox& b : set) {
+            EXPECT_EQ(face.plane, b[1]);
+            EXPECT_EQ(face.plane, b[4]);
+            EXPECT_TRUE(std::any_of(face.cover.begin(), face.cover.end(), [&](const Rect& c) {
+                return c[0] <= b[0] && b[3] <= c[2] && c[1] <= b[2] && b[5] <= c[3];
+            }));
+        }
+    }
+}
+
+TEST(AnchorPolicyTests, EachSteppingCaseReachesAGoalOnItsFaceWhenItLandsThere) {
+    // A program reaches a goal on the case's face (a landing prefix, and the frame solve's final check) when the case
+    // ends grounded at that top's height: a normal step or a blip.
+    const std::map<std::string, bool> reaches{
+        {"normal_step", true},     {"slab_boost", false},     {"blip", true},
+        {"blip_up", false},        {"corner_blip", false},    {"corner_blip_up", false},
+        {"corner_jump_cancel", false}, {"grind", false}};
+    for (const auto& [name, reached] : reaches) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const CaseEvent& event = program.profile.case_events.back();
+        const Face& goal = scene_geometry(scene).face(event.face.value());
+        VerticalCheck replay;  // the program's own vertical replay
+        replay.on_ground = program.profile.grounded;
+        replay.y = program.profile.position;
+        EXPECT_EQ(reached, landing_satisfied(goal.plane, replay));
+        const std::vector<LandingPrefix> prefixes = landing_prefixes(program, goal, false);
+        if (!reached) {
+            EXPECT_TRUE(prefixes.empty());
+            continue;
+        }
+        ASSERT_EQ(1u, prefixes.size());
+        EXPECT_EQ(event.input + 1, prefixes[0].program.profile.duration);
+        EXPECT_EQ(LandingPhase::post, prefixes[0].program.profile.landing_phase);
+        EXPECT_EQ(std::optional<std::string>(goal.name), prefixes[0].program.terminal_support);
     }
 }
 
