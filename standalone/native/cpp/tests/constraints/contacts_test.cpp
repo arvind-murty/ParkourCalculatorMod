@@ -175,6 +175,26 @@ TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCan
     EXPECT_TRUE(floor_checks(scene, profile_of(stairs[0]), nullptr).empty());
 }
 
+TEST(FloorContactTests, EachSteppingCaseSkipsOnlyTheStairItSelects) {
+    // A normal step or slab boost on its first input selects the stair onto its top; any other case is checked against
+    // an unplanned stair onto the case's face on the first movement when that top is within a stair of the start (a
+    // corner jump cancel must not step onto the top it jumps beside; the blip fixture's top is 0.5 above its start).
+    const std::map<std::string, bool> checked{
+        {"normal_step", false},       {"slab_boost", false},     {"blip", true},
+        {"blip_up", false},           {"corner_blip", false},    {"corner_blip_up", false},
+        {"corner_jump_cancel", true}, {"grind", false}};
+    for (const auto& [name, expected] : checked) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const std::string& face = program.profile.case_events.back().face.value();
+        bool stair = false;
+        for (const ContactCheck& c : floor_checks(scene, profile_of(program), nullptr))
+            stair = stair || (c.reason == ContactCheckReason::unplanned_stair && c.face == face && c.offset == 1);
+        EXPECT_EQ(expected, stair);
+    }
+}
+
 TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLowerTarget) {
     const Scene scene = descending_collision_scene();
     const Route route = compile_program(scene, scene_geometry(scene), ordinary_jump(scene), true);
