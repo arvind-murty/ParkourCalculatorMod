@@ -465,10 +465,11 @@ generated moves and are not filtered.
 ### Landing rules (`anchorSearch.backwardRules`)
 
 Two further rules judge a normal move's landing regions against the decision's target,
-the guide set its heading aims at (T). They are settings, each `off` (the default),
-`count` or `on`, with its own margin in blocks, required when the rule is not `off` and
-unrelated to the turnaround margin:
-`{"closer": MODE, "closerMargin": M, "arrivesAway": MODE, "awayMargin": M}`.
+the guide set its heading aims at (T). They are settings, each `off`, `count` or `on`,
+with its own margin in blocks, required when the rule is not `off` and unrelated to the
+turnaround margin:
+`{"closer": MODE, "closerMargin": M, "arrivesAway": MODE, "awayMargin": M}`. The default is
+closer `on` at 0.01 and arrives away `off` ([decisions](../DECISIONS_AND_PLANS.md)).
 
 Each landing rectangle is clipped to the reachable envelope as above (out of reach: no
 measure). Its part nearest T (`nearest_set`) is the landing set S. Distances are

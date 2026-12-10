@@ -196,7 +196,7 @@ void describe(R& p, V& v, AnchorPolicy*) {
     v.req("version", p.version);
     v.req("anchors", p.anchors);
     v.req("turnaround", p.turnaround);
-    v.opt("backwardRules", p.backward_rules);
+    v.req("backwardRules", p.backward_rules);
     v.req("solveEveryDecisionLevels", p.solve_every_decision_levels);
     v.req("feasibilityPolicy", p.feasibility_policy);
     v.req("observability", p.observability);
