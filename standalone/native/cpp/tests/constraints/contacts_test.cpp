@@ -319,7 +319,8 @@ TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGo
 GenerationContext rule_context(const Scene& scene, std::array<double, 2> d, std::array<double, 2> t,
                                BackwardRules rules) {
     GenerationContext c = landing_context(scene);
-    c.forward = Forward{d, leg_class(t[0] - d[0], t[1] - d[1]).allowed, .3, {{t[0], 1., t[1], t[0], 1., t[1]}}, rules};
+    c.forward = Forward{d, leg_class(t[0] - d[0], t[1] - d[1]).allowed, .3, {{t[0], 1., t[1], t[0], 1., t[1]}}, "goal",
+                        rules};
     return c;
 }
 
@@ -368,12 +369,18 @@ TEST(ExposedTopTests, LandingRulesMeasureAgainstTheTargetAndDropOnlyWhenOn) {
         EXPECT_EQ(0., m.backward.at(0).arrives_away);
     }
 
-    // A landing back on the launch face, or with every rule off, gets no measures and is never dropped.
+    // A landing back on the launch face or on the target's face (here past the target's guide point, as when its guide
+    // edge faces the approach), or with every rule off, gets no measures and is never dropped.
     GenerationContext launch = rule_context(scene, {1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .5});
     launch.launch_face = "floor";
     const std::vector<MovementChoice> hops = floor_landings(launch);
     EXPECT_EQ(past.size(), hops.size());
     for (const MovementChoice& m : hops) EXPECT_TRUE(m.backward.empty());
+    GenerationContext anchor = rule_context(scene, {1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .5});
+    anchor.forward->target_face = "floor";
+    const std::vector<MovementChoice> arrivals = floor_landings(anchor);
+    EXPECT_EQ(past.size(), arrivals.size());
+    for (const MovementChoice& m : arrivals) EXPECT_TRUE(m.backward.empty());
     for (const MovementChoice& m : floor_landings(rule_context(scene, {1., -3.}, {1., -1.}, {})))
         EXPECT_TRUE(m.backward.empty());
 }

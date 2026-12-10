@@ -318,6 +318,7 @@ namespace {
 struct Heading {
     std::array<double, 2> unit;  // [x, z]
     std::vector<NumBox> target;  // the guide set it aims at
+    std::string face;            // the target's face
 };
 
 // The direction a decision heads: from its decision point toward the anchor guide its objective aims at
@@ -333,8 +334,8 @@ std::optional<Heading> heading(const NodeSearch& search, const Program& decision
     const double dx = (*target)[0] - point.at(0), dz = (*target)[2] - point.at(1);
     const double length = std::hypot(dx, dz);
     if (length <= 1e-12) return std::nullopt;
-    const std::int64_t i = decision_index(f.guide_plan, reached, from).value();
-    return Heading{{dx / length, dz / length}, f.guide_plan.sets[static_cast<std::size_t>(i)]};
+    const auto i = static_cast<std::size_t>(decision_index(f.guide_plan, reached, from).value());
+    return Heading{{dx / length, dz / length}, f.guide_plan.sets[i], f.guide_plan.anchors[i]};
 }
 
 std::vector<MovementChoice> choices_of(const NodeSearch& search, MovementType kind, const GenerationContext& context) {
@@ -363,7 +364,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
         if (const auto toward = heading(search, decision)) {
             const std::vector<double>& point = decision.notes.decision_point.value();
             context.forward = Forward{{point.at(0), point.at(1)}, leg_class(toward->unit[0], toward->unit[1]).allowed,
-                                      f.turnaround_margin, toward->target, f.backward_rules};
+                                      f.turnaround_margin, toward->target, toward->face, f.backward_rules};
         }
     return context;
 }
