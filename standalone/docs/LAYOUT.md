@@ -17,7 +17,7 @@ Source directories follow responsibilities: `scene` (geometry, normalization, ob
 scene checks, ladder columns), `movement` (contact events, units, ladders, generators and vertical traces), `spatial`
 (the face table, reach tables, planar covers, box helpers, passages), `constraints` (encounters, avoidance alternatives, contacts),
 `reachability` (the interaction gate, screens, viability), `heuristics` (the search's pure
-heading judges: backward moves, the launch-face fit, the forward side), `numerics` (request checks, the disk relaxation over
+heading judges: backward moves, the launch-face fit, the forward side; and where a stepping case puts the player), `numerics` (request checks, the disk relaxation over
 Clarabel, the continuation, the relaxed dispatch and the IPOPT driver), `search` (the anchor DFS, its frontier, node
 solves, repair loop, comparison, goals, bounds and anchor policy, and the solve entry `search/application.hpp`),
 `validation` (numerical and vertical replays), `io` (the checkpoint store, its object encoding and the search saver),
