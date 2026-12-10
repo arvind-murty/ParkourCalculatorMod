@@ -26,7 +26,7 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 29;  // the variants' generation policy version
+inline constexpr std::int64_t kGenerationPolicy = 30;  // the variants' generation policy version
 inline constexpr std::int64_t kVariantStateVersion = 17;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
@@ -202,11 +202,12 @@ struct ProgramEnding {
 std::optional<ProgramEnding> program_ending(const VariantProfile& profile, const SceneGeometry& geometry,
                                             const std::vector<std::array<double, 2>>& positions, std::int64_t through);
 
-// Whether a clip on `face` at movement `tick` waits for the next movement instead of being repaired (user,
-// 2026-12-06): only in the last movement, when a side face lies past any part of the ending rectangle (the rectangle
-// is not wholly behind it), or a top or underside's outline does not lie between the movement's `start` position and
-// the rectangle.
-bool deferred_clip(const Face& face, std::int64_t tick, const ProgramEnding& ending, const std::array<double, 2>& start);
+// Whether a clip on `face` at movement `tick`, feet at height `y`, waits for the next movement instead of being
+// repaired (user, 2026-12-06): only in the last movement, when a side face lies past any part of the ending rectangle
+// (the rectangle is neither wholly behind it nor wholly past an end of the face at height `y`), or a top or
+// underside's outline does not lie between the movement's `start` position and the rectangle.
+bool deferred_clip(const Face& face, std::int64_t tick, double y, const ProgramEnding& ending,
+                   const std::array<double, 2>& start);
 
 // The obstacle for a solve that hit `face` at `position` on movement `tick` (< through): a stretch's encounter sweeps
 // its movements begin..end-1, so a movement into a landing belongs to the stretch before it.

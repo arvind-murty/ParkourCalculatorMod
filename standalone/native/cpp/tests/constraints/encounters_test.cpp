@@ -608,7 +608,7 @@ TEST(EncounterTests, EachSteppingCasePicksItsSwitchWindowAsToday) {
     const std::map<std::string, std::pair<SideWindows, SideWindows>> after_landing{
         {"normal_step", {{own, own, own, own}, {next, before, before, before}}},
         {"slab_boost", {{own, own, own, own}, {next, before, before, before}}},
-        {"corner_jump_cancel", {{own, own, own, own}, {next, before, both, both}}},
+        {"corner_jump_cancel", {{own, own, own, own}, {next, before, before, before}}},
         {"grind", {{own, own, own, own}, {both, before, both, before}}}};
     for (const std::string& name : kSteppingCases) {
         SCOPED_TRACE(name);
@@ -628,7 +628,8 @@ TEST(EncounterTests, EachSteppingCasePicksItsSwitchWindowAsToday) {
 
 using Deferred = std::array<bool, 5>;  // a clip on the case face's X-, X+, Z-, Z+ sides, then on the case face itself
 
-// Whether a clip at `tick` on each side of the case face, and on the case face, waits for the next movement.
+// Whether a clip at `tick` on each side of the case face (at hit_point), and on the case face, waits for the next
+// movement.
 Deferred deferred_clips(const SteppingProfile& s, const Scene& scene, std::int64_t through, std::int64_t tick) {
     const SceneGeometry& geometry = scene_geometry(scene);
     const std::vector<Point> positions = stepping_reference(s, scene, through);
@@ -636,9 +637,11 @@ Deferred deferred_clips(const SteppingProfile& s, const Scene& scene, std::int64
     const std::array<std::string, 4> sides = case_sides(scene, *s.event.face);
     Deferred out{};
     if (!ending) return out;
-    for (std::size_t i = 0; i < 5; ++i)
-        out[i] = deferred_clip(geometry.face(i < 4 ? sides[i] : *s.event.face), tick, *ending,
+    for (std::size_t i = 0; i < 5; ++i) {
+        const Face& face = geometry.face(i < 4 ? sides[i] : *s.event.face);
+        out[i] = deferred_clip(face, tick, i < 4 ? hit_point(face)[1] : face.plane, *ending,
                                positions.at(static_cast<std::size_t>(ending->first)));
+    }
     return out;
 }
 
@@ -650,7 +653,7 @@ TEST(EncounterTests, EachSteppingCaseDefersItsLastMovementClipsAsToday) {
     const std::map<std::string, Deferred> at_end{
         {"normal_step", {false, false, false, false, true}},   {"slab_boost", {false, false, false, false, true}},
         {"blip", {false, false, false, false, true}},          {"blip_up", {false, false, false, false, true}},
-        {"corner_blip", {false, true, true, true, true}},      {"corner_blip_up", {false, true, true, true, true}},
+        {"corner_blip", {false, true, false, false, true}},    {"corner_blip_up", {false, true, false, false, true}},
         {"corner_jump_cancel", {false, false, false, false, false}}, {"grind", {false, false, false, false, false}}};
     // The ground cases after a landing on the start face (stretches [0, 3) and [3, 5)), a clip at 3 and at 2. A normal
     // step or slab boost ends on its higher top, so the last movement is [3, 5); a corner jump cancel or grind ends on
@@ -658,7 +661,7 @@ TEST(EncounterTests, EachSteppingCaseDefersItsLastMovementClipsAsToday) {
     const std::map<std::string, std::pair<Deferred, Deferred>> after_landing{
         {"normal_step", {{false, false, false, false, true}, {false, false, false, false, false}}},
         {"slab_boost", {{false, false, false, false, true}, {false, false, false, false, false}}},
-        {"corner_jump_cancel", {{true, false, true, true, false}, {true, false, true, true, false}}},
+        {"corner_jump_cancel", {{true, false, false, false, false}, {true, false, false, false, false}}},
         {"grind", {{true, false, true, false, true}, {true, false, true, false, true}}}};
     for (const std::string& name : kSteppingCases) {
         SCOPED_TRACE(name);
@@ -705,16 +708,16 @@ TEST(EncounterTests, ACeilingHitProgramDefersItsLastMovementAsToday) {
     const Face front = side_face(0, -1, 2.), behind = side_face(0, -1, -2.), roof = underside_face({3., -1., 4., 1.});
     for (const std::int64_t tick : {2, 5}) {
         SCOPED_TRACE(tick);
-        EXPECT_TRUE(deferred_clip(front, tick, *ending, positions[0]));
-        EXPECT_FALSE(deferred_clip(behind, tick, *ending, positions[0]));
-        EXPECT_TRUE(deferred_clip(roof, tick, *ending, positions[0]));
+        EXPECT_TRUE(deferred_clip(front, tick, 1., *ending, positions[0]));
+        EXPECT_FALSE(deferred_clip(behind, tick, 1., *ending, positions[0]));
+        EXPECT_TRUE(deferred_clip(roof, tick, 1., *ending, positions[0]));
     }
 }
 
-TEST(EncounterTests, APerpendicularWallIsJudgedByItsPlaneOnly) {
-    // The wall's X- face (plane -0.3, Z -0.5..0.5 in player space) hit at tick 1 by a jump landing at state 2 on a
-    // region in front of its plane and past its +Z end (stretches [0, 2) and [2, 5)): only the plane counts, so the
-    // landing is in front and the ways past move to the next jump.
+TEST(EncounterTests, ALandingPastAPerpendicularWallsEndIsBeyondIt) {
+    // The wall's X- face (plane -0.3, Z -0.5..0.5 in player space at the hit's height) hit at tick 1 by a jump landing
+    // at state 2 on a region in front of its plane and past its +Z end (stretches [0, 2) and [2, 5)): the landing is
+    // beyond the face, so the ways past stay on the hit's jump, from the hit both ways.
     Args a;
     a.n = 5;
     a.magnitude = .5;
@@ -723,35 +726,35 @@ TEST(EncounterTests, APerpendicularWallIsJudgedByItsPlaneOnly) {
     a.obstacles = Obstacles{{0, "b0 X-", 1, {-.3, 1., 0.}}};
     Source s = source(a);
     const Value item = to_value(s.owner->prepare_item(clustered_item(*s.owner)));
-    EXPECT_TRUE(json_eq(json("[2, 4]"), key(item, "window")));
-    EXPECT_EQ(2, as_int(key(item, "start")));
-    EXPECT_TRUE(is_truthy(key(item, "forward")));
+    EXPECT_TRUE(json_eq(json("[0, 1]"), key(item, "window")));
+    EXPECT_EQ(1, as_int(key(item, "start")));
+    EXPECT_FALSE(is_truthy(key(item, "forward")));
 }
 
 TEST(EncounterTests, OnlyTheLastMovementDefersAClipPastItsEndingRectangle) {
     const ProgramEnding ending{22, 11, {-0.3, 4.0, 1.3, 4.7}, "b2"};
     const Face wall = side_face(2, -1, 4.7);  // B3 Z-: the rectangle lies in front of it
-    EXPECT_TRUE(deferred_clip(wall, 21, ending, {0.5, 1.}));
-    EXPECT_TRUE(deferred_clip(wall, 11, ending, {0.5, 1.}));
-    EXPECT_FALSE(deferred_clip(wall, 10, ending, {0.5, 1.}));  // an earlier movement is repaired now
+    EXPECT_TRUE(deferred_clip(wall, 21, 1., ending, {0.5, 1.}));
+    EXPECT_TRUE(deferred_clip(wall, 11, 1., ending, {0.5, 1.}));
+    EXPECT_FALSE(deferred_clip(wall, 10, 1., ending, {0.5, 1.}));  // an earlier movement is repaired now
     // A face the rectangle lies wholly behind, an edge on its plane included, stands in front of the target.
-    EXPECT_FALSE(deferred_clip(side_face(2, -1, 4.0), 21, ending, {0.5, 1.}));
-    EXPECT_FALSE(deferred_clip(side_face(2, 1, 4.7), 21, ending, {0.5, 1.}));
-    EXPECT_FALSE(deferred_clip(side_face(0, -1, -0.3), 21, ending, {0.5, 1.}));
+    EXPECT_FALSE(deferred_clip(side_face(2, -1, 4.0), 21, 1., ending, {0.5, 1.}));
+    EXPECT_FALSE(deferred_clip(side_face(2, 1, 4.7), 21, 1., ending, {0.5, 1.}));
+    EXPECT_FALSE(deferred_clip(side_face(0, -1, -0.3), 21, 1., ending, {0.5, 1.}));
     // A face across the rectangle (any part of it past the face) waits.
-    EXPECT_TRUE(deferred_clip(side_face(2, -1, 4.3), 21, ending, {0.5, 1.}));
-    EXPECT_TRUE(deferred_clip(side_face(0, 1, 0.5), 21, ending, {0.5, 1.}));
+    EXPECT_TRUE(deferred_clip(side_face(2, -1, 4.3), 21, 1., ending, {0.5, 1.}));
+    EXPECT_TRUE(deferred_clip(side_face(0, 1, 0.5), 21, 1., ending, {0.5, 1.}));
 }
 
 TEST(EncounterTests, ATopOrUndersideDefersUnlessItLiesBetweenTheStartAndTheEndingRectangle) {
     const ProgramEnding ending{22, 11, {-0.3, 4.0, 1.3, 4.7}, "b2"};
     Face ceiling = side_face(1, -1, 3.);
     ceiling.cover = {{-0.3, 1.5, 1.3, 2.5}};  // between the start (Z 1) and the rectangle
-    EXPECT_FALSE(deferred_clip(ceiling, 15, ending, {0.5, 1.}));
-    EXPECT_TRUE(deferred_clip(ceiling, 15, ending, {0.5, 6.}));  // from a start past the rectangle it lies beyond it
+    EXPECT_FALSE(deferred_clip(ceiling, 15, 1., ending,{0.5, 1.}));
+    EXPECT_TRUE(deferred_clip(ceiling, 15, 1., ending,{0.5, 6.}));  // from a start past the rectangle it lies beyond it
     ceiling.cover = {{-0.3, 4.2, 1.3, 5.}};  // over the far part of the rectangle
-    EXPECT_TRUE(deferred_clip(ceiling, 15, ending, {0.5, 1.}));
-    EXPECT_FALSE(deferred_clip(ceiling, 10, ending, {0.5, 1.}));
+    EXPECT_TRUE(deferred_clip(ceiling, 15, 1., ending,{0.5, 1.}));
+    EXPECT_FALSE(deferred_clip(ceiling, 10, 1., ending, {0.5, 1.}));
 }
 
 TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {

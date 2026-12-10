@@ -966,7 +966,7 @@ SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate,
     // the next frame re-solves the program from t0 and repairs it knowing where the route goes on.
     const std::optional<ProgramEnding> ending =
         program_ending(variant_profile(profile_.profile), scene(), candidate.positions, plan.ticks);
-    if (ending && deferred_clip(scene().face(*checked.face), *checked.tick, *ending,
+    if (ending && deferred_clip(scene().face(*checked.face), *checked.tick, checked.position.value()[1], *ending,
                                 candidate.positions.at(static_cast<std::size_t>(ending->first)))) {
         checked.feasible = true;
         checked.deferred = ending->face;
