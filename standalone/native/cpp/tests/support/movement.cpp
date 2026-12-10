@@ -1,9 +1,12 @@
 #include "support/movement.hpp"
 
+#include <algorithm>
 #include <map>
 #include <memory>
+#include <stdexcept>
 
 #include "pkc/movement/units.hpp"
+#include "pkc/scene/normalize.hpp"
 #include "pkc/vertical.hpp"
 #include "codec.hpp"
 #include "program_records.hpp"
@@ -65,6 +68,25 @@ Value stepping_fixture(const std::string& name) {
     const auto renamed = files.find(name);
     const Value data = fixture("movement/stepping/" + (renamed == files.end() ? name : renamed->second) + ".json");
     return name == "corner_blip" ? object(with(fields(data), "case", text("corner_blip"))) : data;
+}
+
+Program stepping_program(const std::string& name, Scene& scene) {
+    const Value data = stepping_fixture(name);
+    scene = prepare_scene(key(data, "request"));
+    const Program program = empty_program(scene.initial, .005);
+    const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+    GenerationContext context;
+    context.program = std::make_shared<const Program>(program);
+    context.state = boundary_state(program);
+    context.max_inputs = 40;
+    context.cases = std::set<MovementCase>{kind};
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    for (const MovementChoice& c :
+         generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context))
+        if (std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
+                        [&](const CaseEvent& e) { return e.movement_case == kind; }))
+            if (std::optional<Program> appended = append_choice(program, c)) return *appended;
+    throw std::out_of_range("no " + name + " choice");
 }
 
 std::vector<Program> landing_programs(const Scene& scene, MovementType kind, const std::string& goal,

@@ -375,25 +375,7 @@ TEST(EncounterTests, AProgramEndsAtItsLastLandingOnTheRegionHoldingThePlayer) {
     EXPECT_FALSE(program_ending(two_landings(), geometry, positions, 10));
 }
 
-Program stepping_program(const std::string& name, Scene& scene) {
-    // The fixture's stepping case appended to an empty program, as the stepping generators make it (normal_test).
-    const Value data = test::stepping_fixture(name);
-    scene = prepare_scene(key(data, "request"));
-    const Program program = empty_program(scene.initial, .005);
-    const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
-    GenerationContext context;
-    context.program = std::make_shared<const Program>(program);
-    context.state = boundary_state(program);
-    context.max_inputs = 40;
-    context.cases = std::set<MovementCase>{kind};
-    context.scene = std::make_shared<const GenerationScene>(scene);
-    for (const MovementChoice& c :
-         generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context))
-        if (std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
-                        [&](const CaseEvent& e) { return e.movement_case == kind; }))
-            if (std::optional<Program> appended = append_choice(program, c)) return *appended;
-    throw std::out_of_range("no " + name + " choice");
-}
+using test::stepping_program;
 
 TEST(EncounterTests, AProgramEndingInAStepEndsOnTheFaceItStandsOn) {
     // The face a stepping case leaves the player standing on: the higher top for a normal step, slab boost, blip or

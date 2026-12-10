@@ -3,6 +3,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -24,10 +25,12 @@
 #include "pkc/search/node.hpp"
 #include "pkc/search/ordered_route.hpp"
 #include "reachability/records.hpp"
+#include "reachability/service_internal.hpp"
 #include "screen_records.hpp"
 #include "search/application_internal.hpp"
 #include "search/node_internal.hpp"
 #include "support/compiler.hpp"
+#include "support/movement.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 
@@ -404,6 +407,25 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     EXPECT_EQ(0, corner_calls);  // no late corner fan-out
     EXPECT_TRUE(choices.empty());
     EXPECT_GE(metric(gate.metrics().counts, "sequenceExclusions"), 2);
+}
+
+TEST(InteractionGateTests, ARunOffFirstLandsOnAStepsLowerFace) {
+    // The first landing at or after the cut: a flight case's lower face; a ground case records no landing, and these
+    // programs have no landing contact.
+    const std::map<std::string, bool> lands{{"normal_step", false},        {"slab_boost", false},
+                                            {"blip", true},                {"blip_up", true},
+                                            {"corner_blip", true},         {"corner_blip_up", true},
+                                            {"corner_jump_cancel", false}, {"grind", false}};
+    for (const auto& [name, on_lower] : lands) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const SceneGeometry& geometry = scene_geometry(scene);
+        const CaseEvent& event = program.profile.case_events.back();
+        const std::vector<Region> expected =
+            on_lower ? geometry.face(event.lower_face.value()).regions : std::vector<Region>{};
+        EXPECT_EQ(expected, landing_regions(geometry, program, 0));
+    }
 }
 
 }  // namespace

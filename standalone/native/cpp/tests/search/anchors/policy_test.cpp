@@ -1,5 +1,6 @@
 #include "pkc/search/anchors/policy.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <map>
@@ -31,6 +32,7 @@
 #include "pkc/observability/turns.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "envelopes_internal.hpp"
+#include "support/movement.hpp"
 #include "search/anchors/policy_internal.hpp"
 #include "search/comparison_records.hpp"
 #include "search/application_internal.hpp"
@@ -867,6 +869,50 @@ TEST(AnchorPolicyTests, ABlipLandingOnOneOwnerAndSteppingOntoAnotherIsNotAReturn
         if (v.first == 2) at_two.push_back(v);
     EXPECT_EQ((std::vector<Visit>{{2, "optional"}, {2, "mid"}, {2, "mid"}}), at_two);
     EXPECT_FALSE(a.audit(p, {"mid"}).reason.has_value());
+}
+
+TEST(AnchorPolicyTests, EachSteppingCaseTouchesItsFacesAfterItsInput) {
+    // The feet touch the case's face after its input (a grind's underside only meets the head), and a flight case's
+    // lower face too.
+    const std::map<std::string, std::pair<bool, bool>> touches{  // its face, its lower face
+        {"normal_step", {true, false}},       {"slab_boost", {true, false}},  {"blip", {true, true}},
+        {"blip_up", {true, true}},            {"corner_blip", {true, true}},  {"corner_blip_up", {true, true}},
+        {"corner_jump_cancel", {true, false}}, {"grind", {false, false}}};
+    for (const auto& [name, faces] : touches) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const CaseEvent& event = program.profile.case_events.back();
+        std::vector<Visit> expected;
+        if (faces.first) expected.emplace_back(event.input + 1, event.face.value());
+        if (faces.second) expected.emplace_back(event.input + 1, event.lower_face.value());
+        std::sort(expected.begin(), expected.end());
+        EXPECT_EQ(expected, AnchorScene(scene).feet_touches(program));
+    }
+}
+
+TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItIsGroundedOn) {
+    // After the start: a flight case's lower face after its landing input, then the case's top when the program is
+    // grounded at its height after the input, once as the case and once as the terminal support. A slab boost is still
+    // airborne then, a blip-up keeps its landing height over the top, a corner case ends past the corner and a grind
+    // under a ceiling, so none of them visits its face.
+    const std::map<std::string, std::pair<bool, bool>> visited{  // its lower face, its top
+        {"normal_step", {false, true}},         {"slab_boost", {false, false}},  {"blip", {true, true}},
+        {"blip_up", {true, false}},             {"corner_blip", {true, false}},  {"corner_blip_up", {true, false}},
+        {"corner_jump_cancel", {false, false}}, {"grind", {false, false}}};
+    for (const auto& [name, faces] : visited) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const CaseEvent& event = program.profile.case_events.back();
+        std::vector<Visit> expected;
+        if (faces.first) expected.emplace_back(event.input + 1, event.lower_face.value());
+        if (faces.second) expected.insert(expected.end(), 2, Visit{event.input + 1, event.face.value()});
+        const std::vector<Visit> visits = AnchorScene(scene).visits(program);
+        ASSERT_FALSE(visits.empty());
+        EXPECT_EQ(0, visits.front().first);  // the start
+        EXPECT_EQ(expected, std::vector<Visit>(visits.begin() + 1, visits.end()));
+    }
 }
 
 TEST(AnchorPolicyTests, RunTicksAcrossAFlushSeamStayOnOneFace) {
