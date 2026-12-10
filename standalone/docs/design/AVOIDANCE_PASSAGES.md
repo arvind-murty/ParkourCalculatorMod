@@ -66,6 +66,11 @@ Z face, Y for a top or underside). The options (`build_options`):
   player can reach the face; a move whose side the rows so far already prove needs
   none. A move wholly above or below the face, or one that cannot reach it, needs none
   either: going over or under the face is staying back, and the solver picks when.
+  Nor does a move at whose height the face is open over the hit point: u_h (below)
+  lies in an opening of the face's whole cover there, by the same test that keeps
+  corners off that opening (`opening`, `Opening::holds_hit`), so the two always agree.
+  A taller part of the face elsewhere, still reachable, does not hold the player back
+  there; if the path then hits it, that is a fresh hit.
   A move at the face's height wholly past its plane (`pastAt`), or one where H's row
   is ruled out (each row bounds its own state, so the player must be past) or H is
   not offered while nothing is proved, leaves no stay back. A move with a stepping case
@@ -86,7 +91,7 @@ Z face, Y for a top or underside). The options (`build_options`):
   nearest to u_h, the next, and so on. At each tick it sits past that opening at the
   height of that tick's A move, so an end that moves as the player rises over one of
   a merged face's blocks stays one family. An opening containing u_h belongs to no
-  direction (staying back covers going over or under it). A corner is built where its
+  direction (stay back leaves that move free, above). A corner is built where its
   own rows are reachable (`interaction_reachability`), whether or not H's rows hold for
   the whole move. A corner past one part's end while under or over another part is
   built without checking that part: a hit on it is repaired like any hit.

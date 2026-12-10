@@ -30,6 +30,7 @@ struct EncounterPhase {
     OrderedMap<std::vector<ConstraintRow>> options;  // by side index
     OrderedMap<double> costs;
     std::vector<std::int64_t> sides;
+    std::vector<std::int64_t> cover;  // the sides of the face's whole cover at the move's height (stay back's openings)
     bool extra = false;
 };
 
@@ -281,6 +282,7 @@ void describe(R& p, V& v, EncounterPhase*) {
     v.req("options", p.options);
     v.req("costs", p.costs);
     v.req("sides", p.sides);
+    v.req("cover", p.cover);
     v.req("extra", p.extra);
 }
 

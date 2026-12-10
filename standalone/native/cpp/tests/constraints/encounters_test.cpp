@@ -974,6 +974,28 @@ std::vector<Value> options_of(ConstraintVariants& owner) {
 }
 std::vector<Value> options_of(Source& s) { return options_of(*s.owner); }
 
+TEST(EncounterTests, StayBackIgnoresTheFaceWhereItIsOpenAboveTheHitPoint) {
+    // A low ledge (b0, top 0.5) and a tall pillar (b1) beside it share one X- face (plane -0.3). The player hits the
+    // ledge at z -1, left of the pillar (player-space z from -0.5), with feet at 0, then rises to 1, above the ledge
+    // but beside the pillar. Above the ledge the face is open over the hit point, so stay back holds the face only on
+    // the moves at the ledge's height (states 0 and 1), even though the pillar stays reachable.
+    Args a;
+    a.boxes = {{0., 0., -1.5, 1., .5, -.2}, {0., 0., -.2, 1., 3., .2}};
+    a.position = {-1., -1.};
+    a.y = std::vector<double>{0., 0., 1., 1.};
+    Source probe = source(a);
+    ASSERT_NE(nullptr, probe.owner->geometry().find_face("b0+b1 X-"));
+    a.obstacles = Obstacles{{0, "b0+b1 X-", 0, {-.3, 0., -1.}}};
+    Source s = source(a);
+    std::vector<std::int64_t> states;
+    for (const Value& option : options_of(s)) {
+        if (has(option, "family")) continue;  // stay back is the one option without a way-past family
+        for (const Value& row : items(key(option, "rows"))) states.push_back(static_cast<std::int64_t>(d(key(row, "t1"))));
+    }
+    ASSERT_FALSE(states.empty());
+    EXPECT_LE(*std::max_element(states.begin(), states.end()), 1);
+}
+
 // Each variant's passages as their side keys, by family.
 std::map<std::string, std::set<std::string>> families_of(const std::vector<Value>& variants) {
     std::map<std::string, std::set<std::string>> out;

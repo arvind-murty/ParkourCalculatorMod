@@ -49,6 +49,18 @@ bool intersects(const Region& a, const Region& b) {
     return true;
 }
 
+// Where a side of a side face's cover lies along the face from the hit point `u` (`t0`: a region's bounds along the
+// face), given the face's stay-back half-plane: not an opening (the face's own side, or off the half-plane), wholly
+// after or before `u`, or holding `u` (the face is open over the hit point). One rule for the corners' openings and
+// stay back's, so the two always agree.
+enum class Opening { none, after, before, holds_hit };
+Opening opening(const Region& half, const Region& r, std::size_t t0, double u) {
+    if (region_within(half, r) || !intersects(half, r)) return Opening::none;
+    if (r[t0] >= u) return Opening::after;
+    if (r[t0 + 2] <= u) return Opening::before;
+    return Opening::holds_hit;
+}
+
 const EncounterSide& side_at(const VariantItem& item, std::int64_t i) { return item.sides->at(i); }
 
 // Sides of different active sets describe one place when their regions nest.
@@ -624,6 +636,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             const std::vector<ReachVerdict> face_checks = interaction_reachability_many(envelopes, face_queries);
             EncounterPhase entry_phase;
             entry_phase.at = at_phase;
+            entry_phase.cover = sides_of(cover_of(at_height));
             entry_phase.extra = extra;
             for (std::size_t n = 0; n < faces.size(); ++n) {
                 const auto& [i, rows] = faces[n];
@@ -786,7 +799,9 @@ Passage describe(const VariantItem& item, const Spans& spans) {
 // its outward half-plane) and A the axis it faces along: only a move along A crosses the face.
 // - Stay back (side faces): H's existing rows (both ends of each move) on every move of the hit's stretch and the
 //   switch window where the player can reach the face; a move whose side the rows so far already prove needs none. A
-//   move wholly above or below the face needs none either: going over or under is staying back. None when the player
+//   move wholly above or below the face needs none either: going over or under is staying back. Nor does a move at
+//   whose height the hit point lies in an opening of the face's cover (`Opening::holds_hit`, the rule that also keeps
+//   corners off that opening): over the hit point the face is open there. None when the player
 //   must be past the plane at the face's height on one of those moves (`past_at`, or H unreachable or not offered).
 // - Go past one corner at tick k: where tick k's A move starts, the player both in front of the face (H) and past one
 //   of its real ends or in a gap (an edge side E), overshooting allowed. The two sides' bounds on that one position,
@@ -933,6 +948,15 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         const Region half = region(*item.stay_back);
         const bool x_face = (*item.stay_back)[0] || (*item.stay_back)[2];
         const MovementPhase axis = x_face ? MovementPhase::x : MovementPhase::z;
+        const std::size_t t0 = x_face ? 1 : 0;  // a region [x0, z0, x1, z1]'s bounds along the face
+        const double u = (*item.hit_position)[x_face ? 2 : 0];
+        // The face is open over the hit point at a move's height: no stay back there (a hit on the face elsewhere later
+        // is a fresh hit for the repair).
+        const auto open_over_hit = [&](const EncounterPhase& phase) {
+            return std::any_of(phase.cover.begin(), phase.cover.end(), [&](std::int64_t s) {
+                return opening(half, region(side_at(item, s)), t0, u) == Opening::holds_hit;
+            });
+        };
         // A hit on a face an earlier corner on the path turned onto: an option also holds this face's side from the
         // state after that corner's last row on it up to the option's own first row on it (`own`, its rows on this
         // face's side), where the face is at the player's height in the move along its axis.
@@ -981,7 +1005,7 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             owner.check();
             const std::optional<std::string> h = own(phases[i]);
             bool h_phase = h && rows_entailed(envelopes, rows, *phases[i].options.find(*h));
-            if (!h_phase && !proved(rows, i)) {
+            if (!h_phase && !proved(rows, i) && !open_over_hit(phases[i])) {
                 if (!h) {
                     stopped(phases[i].at, "no_own_side");
                     break;
@@ -1020,8 +1044,6 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         const bool forward = *item.forward;
         // Go past one corner. Each candidate: a corner move (prepare_encounter) and an opening of the face's cover on one
         // side of the hit along the face (a side touching the face's half-plane without lying in it).
-        const std::size_t t0 = x_face ? 1 : 0;  // a region [x0, z0, x1, z1]'s bounds along the face
-        const double u = (*item.hit_position)[x_face ? 2 : 0];
         struct Corner {
             std::int64_t direction, ordinal, at, side;
             std::vector<ConstraintRow> rows, hit_rows;  // its rows, and the hit face's alone
@@ -1035,7 +1057,8 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             std::vector<std::pair<double, std::int64_t>> openings[2];  // -/+ along the face: (distance from the hit, side)
             for (const std::int64_t s : move.sides) {
                 const Region r = region(side_at(item, s));
-                if (region_within(half, r) || !intersects(half, r)) continue;
+                const Opening where = opening(half, r, t0, u);
+                if (where == Opening::none || where == Opening::holds_hit) continue;
                 // Not back round a corner that turned onto this face.
                 const auto back = [&](const SideBound& b) {
                     return std::any_of(onto.back.begin(), onto.back.end(), [&](const SideBound& g) {
@@ -1045,8 +1068,8 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
                 };
                 const std::vector<SideBound>& bounds = side_at(item, s).bounds;
                 if (std::any_of(bounds.begin(), bounds.end(), back)) continue;
-                if (r[t0] >= u) openings[1].emplace_back(r[t0] - u, s);
-                else if (r[t0 + 2] <= u) openings[0].emplace_back(u - r[t0 + 2], s);
+                if (where == Opening::after) openings[1].emplace_back(r[t0] - u, s);
+                else openings[0].emplace_back(u - r[t0 + 2], s);
             }
             for (int k = 0; k < 2; ++k) {
                 std::stable_sort(openings[k].begin(), openings[k].end());
