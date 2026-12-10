@@ -200,11 +200,31 @@ const Region& targeted(const Standing& standing, const std::vector<std::array<do
     return *out;
 }
 
-// Whether a region [x0, z0, x1, z1] lies wholly behind a side face, on its inner side of the plane: an edge on the
-// plane included.
-bool region_beyond(const Face& face, const Region& r) {
+// A side face's span along its horizontal tangent where feet at height `y` meet it: its cover rectangles at that
+// height (none: no span).
+std::optional<std::array<double, 2>> span_at(const Face& face, double y) {
+    std::optional<std::array<double, 2>> out;
+    for (std::size_t k = 0; k < face.cover.size(); ++k) {
+        if (!at_height(face, k, y, y)) continue;
+        const auto [y0, y1, h0, h1] = side_extent(face, k);
+        out = out ? std::array<double, 2>{std::min((*out)[0], h0), std::max((*out)[1], h1)}
+                  : std::array<double, 2>{h0, h1};
+    }
+    return out;
+}
+
+// Whether a region [x0, z0, x1, z1] lies wholly past either end of a side face's span along it: an edge on the end
+// included.
+bool past_end(const Face& face, const Region& r, const std::optional<std::array<double, 2>>& span) {
+    const std::size_t along = face.axis == 0 ? 1 : 0;  // the region's bounds along the face
+    return span && (r[along + 2] <= (*span)[0] || r[along] >= (*span)[1]);
+}
+
+// Whether a region lies wholly beyond a side face: behind its plane, on its inner side (an edge on the plane
+// included), or past an end of its span.
+bool region_beyond(const Face& face, const Region& r, const std::optional<std::array<double, 2>>& span) {
     const std::size_t lo = face.axis == 0 ? 0 : 1;  // the region's bounds on the face's axis
-    return face.sign < 0 ? r[lo] >= face.plane : r[lo + 2] <= face.plane;
+    return past_end(face, r, span) || (face.sign < 0 ? r[lo] >= face.plane : r[lo + 2] <= face.plane);
 }
 
 // The item's stay-back region, the outward half-plane of its face as a side region [x0, z0, x1, z1] (null unbounded).
@@ -338,16 +358,18 @@ EncounterSide vertical_side(const std::vector<Piece>& pieces, double y_lo) {
 
 enum class LandingSide { ambiguous, before, beyond };
 
-// The landing ending a stretch at state `end` against a side face's plane, by its targeted rectangle: before when it
-// lies in front of the face, beyond when behind it, else (straddling, or nothing stands at `end`) ambiguous.
-LandingSide landing_side(const Face& face, const std::vector<Standing>& standing, std::int64_t end,
-                         const VariantInputs& inputs) {
+// The landing ending a stretch at state `end` against a side face with span `span` (span_at the hit's height), by its
+// targeted rectangle: before when it lies in front of the face's plane and not past an end, beyond when behind the
+// plane or past an end, else (straddling, or nothing stands at `end`) ambiguous.
+LandingSide landing_side(const Face& face, const std::optional<std::array<double, 2>>& span,
+                         const std::vector<Standing>& standing, std::int64_t end, const VariantInputs& inputs) {
     const std::size_t lo = face.axis == 0 ? 0 : 1;  // a region [x0, z0, x1, z1]'s bounds on the face's axis
     for (const Standing& s : standing) {
         if (s.state != end) continue;
         const Region& r = targeted(s, inputs.reference.value());
-        if (face.sign < 0 ? r[lo + 2] <= face.plane : r[lo] >= face.plane) return LandingSide::before;
-        return region_beyond(face, r) ? LandingSide::beyond : LandingSide::ambiguous;
+        if (!past_end(face, r, span) && (face.sign < 0 ? r[lo + 2] <= face.plane : r[lo] >= face.plane))
+            return LandingSide::before;
+        return region_beyond(face, r, span) ? LandingSide::beyond : LandingSide::ambiguous;
     }
     return LandingSide::ambiguous;
 }
@@ -428,10 +450,11 @@ std::optional<ProgramEnding> program_ending(const VariantProfile& profile, const
     return out;
 }
 
-bool deferred_clip(const Face& face, std::int64_t tick, const ProgramEnding& ending, const std::array<double, 2>& start) {
+bool deferred_clip(const Face& face, std::int64_t tick, double y, const ProgramEnding& ending,
+                   const std::array<double, 2>& start) {
     if (tick < ending.first) return false;  // only the last movement waits
     const Region& r = ending.rectangle;
-    if (face.axis != 1) return !region_beyond(face, r);
+    if (face.axis != 1) return !region_beyond(face, r, span_at(face, y));
     // A top or underside waits unless its outline lies between the movement's start and the rectangle: a plane
     // separates the two with the start on the outline's side.
     Region outline{kInf, kInf, -kInf, -kInf};
@@ -532,16 +555,18 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
         for (const VerticalContact& c : envelopes.model->vertical->contacts)
             if (c.movement_case) uncertain.insert(c.state - 1);
     // The switch window, where corners may sit (a side face): the hit's stretch when the landing ending it lies beyond
-    // the face; the next stretch, from the first position after the landing, when it lies before the face; else (it
-    // straddles the plane) the hit's stretch and the next one, or the hit's stretch alone when no landing ends it or
-    // the next one is past the horizon. Corners start at `start` and climb both ways, or forward only.
+    // the face (behind its plane or past an end of the face at the hit's height); the next stretch, from the first
+    // position after the landing, when it lies before the face; else (it straddles the plane) the hit's stretch and
+    // the next one, or the hit's stretch alone when no landing ends it or the next one is past the horizon. Corners
+    // start at `start` and climb both ways, or forward only.
     const std::int64_t begin = *item.begin, end = *item.end, hit = *item.hit_tick;
     std::int64_t lo = begin, hi = end - 1, start = hit;
     bool forward = false;
     const int along = face.axis == 0 ? 1 : 2;  // the move crossing a side face, as a phase index
     const std::vector<Standing> standing = standings(profile, owner.geometry(), owner.through());
     if (face.axis != 1) {
-        const LandingSide side = landing_side(face, standing, end, owner.inputs());
+        const LandingSide side =
+            landing_side(face, span_at(face, item.hit_position.value()[1]), standing, end, owner.inputs());
         if (side == LandingSide::before) {
             start = face.axis == 2 ? end - 1 : end;  // x(L + 1) for a z-facing face; x and z at L + 1 for an x-facing
             forward = true;

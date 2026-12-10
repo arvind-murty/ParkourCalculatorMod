@@ -129,7 +129,10 @@ holding the reference path's position there, else the nearest (`targeted`). The 
 path (`VariantInputs::reference`) is, at a solve's root, the program run at its seed facings
 (the parent's solved facings on its committed ticks, then a straight heading), and in a
 repair node the solved path of the branch whose hit it repairs. It lies
-beyond a side face when wholly behind its plane, an edge on the plane included.
+beyond a side face when wholly behind its plane, an edge on the plane included, or wholly
+past an end of the face along it, where the face is the cover rectangles at the hit's feet
+height (`span_at`; an end included): a landing past a wall's end is reached round that end.
+It lies before the face when wholly in front of the plane and not past an end.
 
 **The switch window** decides where corners sit, from the landing ending the hit's
 stretch (`landing_side`, the standing at the stretch's end): its rectangle beyond the
@@ -308,7 +311,8 @@ end beside the higher face; a corner jump cancel or grind stands on no face of i
 so the landing it launched from stays final). The last movement is the stretch whose
 move reaches that state (from the previous cut), plus any inputs after it; the ending
 rectangle is that face's region holding the position there, else the nearest. `deferred_clip` defers a clip only in that last movement: on a side face when
-the rectangle is not wholly behind the face (an edge on the plane counts as behind), on
+the rectangle is not beyond the face (wholly behind its plane, an edge on the plane
+included, or past an end of the face at the clip's feet height), on
 a top or underside unless a plane separates its outline from the rectangle with the
 movement's start on the outline's side. A deferred check is feasible and keeps the clip
 with `deferred` naming the final contact's face; the replay stopped at the clip, so the
