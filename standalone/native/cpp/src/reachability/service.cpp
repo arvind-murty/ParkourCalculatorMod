@@ -436,10 +436,6 @@ bool interaction_allowed(const GenerationContext& context, const Face& face, std
     return std::find(allowed.begin(), allowed.end(), true) != allowed.end();
 }
 
-namespace {
-
-// The part of a player-centre region within the decision's approach reach at `tick`; the whole region without a
-// known reach, none when it is out of reach.
 std::optional<Region> reachable_part(const GenerationContext& context, const Region& region, std::int64_t tick,
                                      bool jumping) {
     InteractionGate* gate = context.gate;
@@ -453,103 +449,11 @@ std::optional<Region> reachable_part(const GenerationContext& context, const Reg
     return part;
 }
 
-// A horizontal box: unbounded in height, so nearest points and gaps are measured in x and z.
-NumBox horizontal(double x0, double z0, double x1, double z1) {
-    constexpr double inf = std::numeric_limits<double>::infinity();
-    return {x0, -inf, z0, x1, inf, z1};
-}
-
-}  // namespace
-
-bool behind_decision(const GenerationContext& context, const Region& region, std::int64_t tick, bool jumping,
-                     const GateLabel& label, const std::optional<BackwardMeasures>& measures) {
-    if (!context.forward) return false;
-    const Forward& forward = *context.forward;
-    InteractionGate* gate = context.gate;
-    const std::int64_t at_tick = context.program->profile.duration + tick;
-    const std::optional<Region> part = reachable_part(context, region, tick, jumping);
-    if (!part) return false;
-    const double x0 = (*part)[0], z0 = (*part)[1], x1 = (*part)[2], z1 = (*part)[3];
-    // Order disallowed moves by larger need, then larger side name.
-    std::optional<std::pair<double, AxisSide>> worst;
-    for (Axis axis : {Axis::x, Axis::z})
-        for (std::int64_t sign : {-1, 1}) {
-            if (forward.allowed.count({axis, sign})) continue;
-            const double point = forward.point[axis == Axis::x ? 0 : 1];
-            const double need = sign < 0 ? point - (axis == Axis::x ? x1 : z1) : (axis == Axis::x ? x0 : z0) - point;
-            std::pair<double, AxisSide> candidate{need, axis_side(axis, sign)};
-            if (!worst || candidate > *worst) worst = std::move(candidate);
-        }
-    if (worst->first <= forward.margin) return false;
-    if (!gate) return true;
-    const GuideProof proof{GuideReason::behind_decision_point, worst->second, worst->first, forward.margin, measures};
-    gate->exclusions.push_back(
-        {label.owner, label.role, std::nullopt, {context.frame_id}, region, at_tick, proof, std::nullopt});
-    return true;
-}
-
-std::optional<BackwardMeasures> backward_measures(const GenerationContext& context, const Region& region,
-                                                  std::int64_t tick, bool jumping) {
-    if (!context.forward) return std::nullopt;
-    const Forward& forward = *context.forward;
-    const BackwardRules& rules = forward.rules;
-    if (rules.closer == RuleMode::off && rules.arrives_away == RuleMode::off) return std::nullopt;
-    const std::optional<Region> part = reachable_part(context, region, tick, jumping);
-    if (!part) return BackwardMeasures{};
-    std::vector<NumBox> target;
-    for (const NumBox& b : forward.target) target.push_back(horizontal(b[0], b[2], b[3], b[5]));
-    const std::array<double, 3> d{forward.point[0], 0., forward.point[1]};
-    const auto gap = [&](const std::array<double, 3>& p) {
-        const std::array<double, 3> q = nearest(target, p);
-        return std::hypot(q[0] - p[0], q[2] - p[2]);
-    };
-    // The part of the landing nearest the target; a rule fires only where it fires at every point of it.
-    const std::vector<NumBox> set = nearest_set({horizontal((*part)[0], (*part)[1], (*part)[2], (*part)[3])}, target);
-    std::vector<std::array<double, 3>> corners;
-    for (const NumBox& b : set)
-        for (const double x : {b[0], b[3]})
-            for (const double z : {b[2], b[5]}) corners.push_back({x, 0., z});
-    BackwardMeasures out;
-    // Every point of the set has the same gap to the target.
-    if (rules.closer != RuleMode::off) out.closer = gap(corners.front()) - gap(d);
-    if (rules.arrives_away != RuleMode::off) {
-        // How far past the line through q (the target's point nearest the corner) normal to d -> q, the least of
-        // the corners: for the pieces nearest_set makes, that is the least over the piece.
-        for (const std::array<double, 3>& p : corners) {
-            const std::array<double, 3> q = nearest(target, p);
-            const double ux = q[0] - d[0], uz = q[2] - d[2], length = std::hypot(ux, uz);
-            const double past = ((p[0] - q[0]) * ux + (p[2] - q[2]) * uz) / length;
-            if (!out.arrives_away || past < *out.arrives_away) out.arrives_away = past;
-        }
-    }
-    return out;
-}
-
-bool backward_dropped(const GenerationContext& context, const Region& region, std::int64_t tick,
-                      const BackwardMeasures& measures, const GateLabel& label) {
-    const BackwardRules& rules = context.forward->rules;
-    std::optional<GuideProof> proof;
-    if (rules.closer == RuleMode::on && measures.closer && *measures.closer > *rules.closer_margin)
-        proof = GuideProof{GuideReason::closer, std::nullopt, measures.closer, rules.closer_margin, measures};
-    else if (rules.arrives_away == RuleMode::on && measures.arrives_away && *measures.arrives_away > *rules.away_margin)
-        proof = GuideProof{GuideReason::arrives_away, std::nullopt, measures.arrives_away, rules.away_margin, measures};
-    if (!proof) return false;
+void exclude_backward(const GenerationContext& context, const Region& region, std::int64_t tick,
+                      const GateLabel& label, const BackwardVerdict& verdict) {
     if (InteractionGate* gate = context.gate)
         gate->exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id}, region,
-                                    context.program->profile.duration + tick, *proof, std::nullopt});
-    return true;
-}
-
-bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t sign, const Region& region,
-                    const GateLabel& label) {
-    if (!context.forward || context.forward->allowed.count({axis, -sign})) return false;
-    InteractionGate* gate = context.gate;
-    if (!gate) return true;
-    const GuideProof proof{GuideReason::entry_against_guide, axis_side(axis, sign), std::nullopt, std::nullopt,
-                           std::nullopt};
-    gate->exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id}, region,
-                                context.program->profile.duration, proof, std::nullopt});
-    return true;
+                                    context.program->profile.duration + tick, verdict, std::nullopt});
 }
 
 bool walk_off_allowed(const GenerationContext& context, const std::vector<Region>& landing_regions,

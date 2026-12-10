@@ -332,15 +332,6 @@ GuideClassification classify(const GuidePlan& guides, std::int64_t span, double 
     return classify(guides, span, std::vector<double>{x, z});
 }
 
-LegClass leg_class(double dx, double dz) {
-    const std::int64_t sx = std::copysign(1., dx) > 0 ? 1 : -1, sz = std::copysign(1., dz) > 0 ? 1 : -1;
-    if (std::min(std::fabs(dx), std::fabs(dz)) <= std::tan(radians(kAxisLegDegrees)) * std::max(std::fabs(dx), std::fabs(dz))) {
-        if (std::fabs(dx) >= std::fabs(dz)) return {{static_cast<double>(sx), 0.}, {{Axis::x, sx}, {Axis::z, 1}, {Axis::z, -1}}};
-        return {{0., static_cast<double>(sz)}, {{Axis::z, sz}, {Axis::x, 1}, {Axis::x, -1}}};
-    }
-    return {{std::copysign(std::sqrt(.5), dx), std::copysign(std::sqrt(.5), dz)}, {{Axis::x, sx}, {Axis::z, sz}}};
-}
-
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
 Objective direction_objective(double x, double z) {
     return {Axis::x, ObjectiveSense::maximize, degrees(std::atan2(-x, z))};

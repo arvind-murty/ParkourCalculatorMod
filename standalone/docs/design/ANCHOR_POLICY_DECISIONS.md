@@ -433,7 +433,7 @@ allows, and the turnaround margin (0.3 blocks). No guide point left, or a point 
 gives no filter.
 
 The allowed moves come from the heading's direction class (`leg_class`,
-`search/anchors/policy`, shared with O11; its one knob is `kAxisLegDegrees`, 22.5°).
+`heuristics/backward`, shared with O11; its one knob is `kAxisLegDegrees`, 22.5°).
 Within 22.5° of an axis the heading is that axis and allows moving forward and both ways
 sideways, so only straight back is disallowed; otherwise it is its quadrant's diagonal
 and allows only its two forward axis directions. This is a heuristic for when the
@@ -445,13 +445,14 @@ A generated choice is skipped, or loses the rectangles concerned, for:
 - **a region behind the decision**: a rectangle the move must reach (a landing, lower
   landing, step or flight-case top, ceiling underside or grind underside), clipped to the
   reachable envelope at its input, that lies more than the margin beyond the decision
-  point in a disallowed direction (`behind_decision`, `reachability/service`). The
+  point in a disallowed direction (`judge_region`, `heuristics/backward`, on the part
+  `reachable_part` clips, `reachability/service`). The
   check runs in `reachable_option` (`movement/generation`, `movement/cases`), which every
   region-carrying generator already calls, so a behind rectangle is dropped like an
   unreachable one and a move goes only when none is left;
 - **an entry by a disallowed move**: a move that crosses a block's side, or contacts
   a side wall, from outside it moves against that side's outward axis
-  (`entry_backward`). It covers grinds (`movement/generation`), normal steps,
+  (`judge_entry`, `heuristics/backward`). It covers grinds (`movement/generation`), normal steps,
   slab boosts, blip-ups, corner jump cancels, corner blips and corner blip-ups (`movement/generation`;
   corner rows cross the X side and only pass the Z side). A blip's wall avoidance rows are
   not entries.
@@ -515,7 +516,7 @@ corner jump cancel's earliest landings) stands on exactly that face. A support w
 top solids cut into several faces is never counted, since an unsolved landing's piece
 is unknown.
 Faster take-off candidates (O9) keep their own reserves and are not tested. The test
-(`same_face_fit`, `search/node`):
+(`same_face_fit`, `heuristics/takeoff`):
 
 - **Direction:** the heading of the direction class of P's heading d (O10's: P's
   validated point toward the anchor guide its objective aims at, `leg_class`):
@@ -552,7 +553,7 @@ Grinds, blips, blip-ups and corner cases are not held: an edge grind is a real o
 - **Move and sides** (`side_variants`, `movement/generation`): one move is a case onto one
   merged face with one set of top and ceiling-clearance rows; its sides differ only in
   their `case:outside` row. A side is **forward** when the decision point already
-  satisfies that row. A move with a forward side and at least one other side tags each
+  satisfies that row (`forward_side`, `heuristics/sides`). A move with a forward side and at least one other side tags each
   choice `sideVariant` (`forward`, the row, the case, face and side). A move without a
   forward side (it is covered, or O10 dropped it) or with one side is not tagged.
 - **Hold** (`queue_child`, `search/frontier`): at the end of the expansion
@@ -585,6 +586,23 @@ node, not its subtree; restoring when the forward's branch dies covers the subtr
 Each held side is logged in `sideVariants` (its decision, case, face, side,
 forwards, their outcomes and its alternative entry); the solve report lists them under the
 decision's expansion.
+
+## Heuristics index
+
+Every heading-based heuristic, what it does to a move and where it lives. The pure judges are in `heuristics/`;
+the search keeps what needs the guide plan or the frontier.
+
+| Heuristic | Does | Judge | Call sites |
+| --- | --- | --- | --- |
+| O5 turnaround or ordinary | an ordinary decision gets a heading, a turnaround none, so none of the rows below apply | `classify` (`search/anchors/policy`) | `search/dfs`, `search/dfs_search` |
+| Heading | the target and unit vector every row below reads | `heading` (`search/node`), `decision_target` (`search/anchors/policy`) | `expansion_context` (`search/node`) puts it in the generator context's `Forward`; `expand_type` reads it for O11 |
+| Direction class | the moves the heading allows | `leg_class` (`heuristics/backward`) | `expansion_context`, `same_face_fit`; the research-only held strats (`frame/held_strats`) |
+| O9 faster take-offs | reserves the next run count | `faster_takeoffs` (`search/node`) | held by `Frontier::hold_takeoffs` |
+| O10 region behind the decision | drops the region | `judge_region` (`heuristics/backward`) on `reachable_part` (`reachability/service`) | `reachable_option` (`movement/cases`): normal landings, ceiling hits and grind undersides (`movement/generation`); step, slab boost, blip and blip-up tops and flight-case lower landings through `top_choices` |
+| O10 entry by a disallowed move | drops the side | `judge_entry` (`heuristics/backward`) | `entry_backward` (`movement/generation`): normal steps, slab boosts, blip-ups, corner blips and blip-ups, corner jump cancels, grinds |
+| Landing rules: closer, arrives away | drops the region when `on`, measures it when not `off` | `backward_measures`, `judge_region` (`heuristics/backward`) | `reachable_option` for normal landings |
+| O11 launch-face fit | holds a jump back onto the launch face that does not fit | `same_face_fit` (`heuristics/takeoff`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
+| O12 forward side | holds a step's or slab boost's other sides behind its forward one | `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`); held by `Frontier::hold_sides` |
 
 ## Future work
 

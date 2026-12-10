@@ -13,6 +13,8 @@
 #include "exclusion_records.hpp"
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/heuristics/backward.hpp"
+#include "pkc/heuristics/takeoff.hpp"
 #include "pkc/movement/cases.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/reachability/viability.hpp"
@@ -238,25 +240,6 @@ std::function<bool(const std::string&)> feet_allowed_fn(const AnchorScene& scene
     for (std::size_t a = group_end + 1; a < anchors.size(); ++a) excluded.insert(anchors[a]);
     if (group_end < static_cast<std::int64_t>(anchors.size())) excluded.insert(task_face);
     return [excluded](const std::string& name) { return !excluded.count(name); };
-}
-
-SameFaceFit same_face_fit(const std::vector<double>& point, const std::vector<double>& velocity,
-                          const std::array<double, 2>& direction, const std::vector<Region>& regions,
-                          const std::vector<double>& magnitudes, const std::vector<double>& frictions) {
-    const auto [dx, dz] = direction;
-    const std::array<double, 2> u = leg_class(dx, dz).heading;
-    const double px = point[0], pz = point[1];
-    double room = -INFINITY;
-    for (const Region& r : regions)
-        for (double x : {r[0], r[2]})
-            for (double z : {r[1], r[3]}) room = std::max(room, (x - px) * u[0] + (z - pz) * u[1]);
-    double speed = velocity[0] * dx + velocity[1] * dz, radius = 0.;
-    for (std::size_t t = 0; t < magnitudes.size(); ++t) {
-        const double move = speed + magnitudes[t] + 0.;  // travel_radii
-        radius += move;
-        speed = frictions[t] * move;
-    }
-    return {room, radius, room > kSameFaceFitFactor * radius, {}, {}};
 }
 
 bool NodeSearch::admitted(const Program& program) const { return !refusal(program); }

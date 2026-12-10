@@ -25,8 +25,6 @@
 
 namespace pkc {
 
-inline constexpr double kSameFaceFitFactor = .7;  // a same-face jump fits when the room exceeds this share of its radius
-
 // The frame and search state the node search reads.
 struct NodeFrame {
     Scene scene;  // the frame's target scene

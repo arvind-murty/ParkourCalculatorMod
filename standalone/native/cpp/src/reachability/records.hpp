@@ -23,22 +23,12 @@ struct EnumNames<ViabilityReason> {
 };
 
 template <>
-struct EnumNames<GuideReason> {
-    inline static constexpr std::array<std::pair<GuideReason, std::string_view>, 4> values{{
-        {GuideReason::behind_decision_point, "behind_decision_point"},
-        {GuideReason::entry_against_guide, "entry_against_guide"},
-        {GuideReason::closer, "closer"},
-        {GuideReason::arrives_away, "arrives_away"}}};
-};
-
-template <>
 struct EnumNames<GateExclusionReason> {
     inline static constexpr std::array<std::pair<GateExclusionReason, std::string_view>, 1> values{{
         {GateExclusionReason::joint_prerequisites_unreachable, "joint_prerequisites_unreachable"}}};
 };
 
 PKC_RECORD(GateMetrics);
-PKC_RECORD(GuideProof);
 PKC_RECORD(GateExclusion);
 PKC_RECORD(FloorExclusion);
 PKC_RECORD(Viability);
@@ -46,15 +36,6 @@ PKC_RECORD(Viability);
 template <class R, class V>
 void describe(R& m, V& v, GateMetrics*) {
     v.extra(m.counts);
-}
-
-template <class R, class V>
-void describe(R& p, V& v, GuideProof*) {
-    v.req("reason", p.reason);
-    v.opt("side", p.side);
-    v.opt("need", p.need);
-    v.opt("margin", p.margin);
-    v.opt("measures", p.measures);
 }
 
 template <class R, class V>

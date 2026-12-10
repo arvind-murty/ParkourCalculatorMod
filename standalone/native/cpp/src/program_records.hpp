@@ -40,6 +40,16 @@ struct TextCodec<EntryKey> {
 
 PKC_RECORD(SideVariant);
 PKC_RECORD(BackwardMeasures);
+PKC_RECORD(BackwardVerdict);
+
+template <>
+struct EnumNames<BackwardReason> {
+    inline static constexpr std::array<std::pair<BackwardReason, std::string_view>, 4> values{{
+        {BackwardReason::behind_decision_point, "behind_decision_point"},
+        {BackwardReason::entry_against_guide, "entry_against_guide"},
+        {BackwardReason::closer, "closer"},
+        {BackwardReason::arrives_away, "arrives_away"}}};
+};
 
 template <>
 struct EnumNames<Axis> {
@@ -234,6 +244,15 @@ template <class R, class V>
 void describe(R& m, V& v, BackwardMeasures*) {
     v.opt("closer", m.closer);
     v.opt("arrivesAway", m.arrives_away);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, BackwardVerdict*) {
+    v.req("reason", p.reason);
+    v.opt("side", p.side);
+    v.opt("need", p.need);
+    v.opt("margin", p.margin);
+    v.opt("measures", p.measures);
 }
 
 template <class R, class V>

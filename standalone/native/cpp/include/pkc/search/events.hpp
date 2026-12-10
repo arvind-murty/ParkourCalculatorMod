@@ -7,6 +7,7 @@
 #include <variant>
 #include <vector>
 
+#include "pkc/heuristics/takeoff.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/viability.hpp"
 #include "pkc/scene/scene.hpp"
@@ -31,15 +32,6 @@ enum class SideSettlement { held, queued };
 
 // The gate's program proof, a bound's exclusion proof, or a dead airborne prefix.
 using ScreenProof = std::variant<ProgramProof, ExclusionProof, Viability>;
-
-// Room ahead along the guide leg against a same-face jump's travel: fits when room exceeds kSameFaceFitFactor of
-// the jump. A held fit adds the face's name and landing ticks.
-struct SameFaceFit {
-    double room{}, jump{};
-    bool fits = false;
-    std::optional<std::string> face;
-    std::optional<std::int64_t> total;
-};
 
 struct ExpansionRule {
     MovementType type = MovementType::normal;
