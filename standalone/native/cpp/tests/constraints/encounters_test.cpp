@@ -359,76 +359,51 @@ Face side_face(std::int64_t axis, std::int64_t sign, double plane) {
     return face;
 }
 
-TEST(EncounterTests, AProgramEndsAtItsLastLandingOnTheRegionHoldingThePlayer) {
-    const SceneGeometry geometry({}, {});  // contact events carry their own regions
+// The switch window of a clip on `face` at `tick` (feet at height 1) in two_landings() cut at `through`.
+SwitchWindow two_landings_window(const Face& face, std::int64_t tick, std::int64_t through,
+                                 const std::vector<std::array<double, 2>>& positions) {
+    static const SceneGeometry geometry({}, {});  // contact events carry their own regions
+    return switch_window(face, two_landings(), geometry, Envelopes{}, positions, through, tick, {0.5, 1., 1.},
+                         "start");
+}
+
+TEST(EncounterTests, AClipWaitsWhileItsWindowNeedsAJumpWithNoLanding) {
+    // The last jump [11, 22) lands on B2 (a head hit does not cut it). A clip in it on a face B2's rectangle (the one
+    // holding the path) is not wholly behind wants the jump after, which is past the program's end: it waits. One
+    // behind, an edge on the plane included, gets this jump and is repaired now, as is a clip in the jump before.
     std::vector<std::array<double, 2>> positions(23, {0.5, 1.});
     positions[22] = {0.5, 4.5};
-    const std::optional<ProgramEnding> ending = program_ending(two_landings(), geometry, positions, 22);
-    ASSERT_TRUE(ending);
-    EXPECT_EQ(22, ending->state);
-    EXPECT_EQ(11, ending->first);  // the last movement starts after the previous landing; a head hit does not cut it
-    EXPECT_EQ((Region{-0.3, 4.0, 1.3, 4.7}), ending->rectangle);
-    EXPECT_EQ("b2", ending->face);
-    positions[22] = {0.5, 3.9999999};  // just outside both: the nearest region
-    EXPECT_EQ((Region{-0.3, 3.7, 1.3, 4.0}), program_ending(two_landings(), geometry, positions, 22)->rectangle);
-    // Cut before the second landing: the first one ends the program.
-    EXPECT_EQ(11, program_ending(two_landings(), geometry, positions, 20)->state);
-    EXPECT_FALSE(program_ending(two_landings(), geometry, positions, 10));
+    const Face wall = side_face(2, -1, 4.7);  // B3 Z-: the rectangle lies in front of it
+    EXPECT_TRUE(two_landings_window(wall, 21, 22, positions).past_end);
+    EXPECT_TRUE(two_landings_window(wall, 11, 22, positions).past_end);
+    EXPECT_EQ("b2", two_landings_window(wall, 21, 22, positions).after);
+    EXPECT_FALSE(two_landings_window(wall, 10, 22, positions).past_end);  // the next jump lands by the end
+    EXPECT_FALSE(two_landings_window(side_face(2, -1, 4.0), 21, 22, positions).past_end);
+    EXPECT_FALSE(two_landings_window(side_face(2, 1, 4.7), 21, 22, positions).past_end);
+    EXPECT_FALSE(two_landings_window(side_face(0, -1, -0.3), 21, 22, positions).past_end);
+    // A face across the rectangle (any part of it past the face) waits.
+    EXPECT_TRUE(two_landings_window(side_face(2, -1, 4.3), 21, 22, positions).past_end);
+    EXPECT_TRUE(two_landings_window(side_face(0, 1, 0.5), 21, 22, positions).past_end);
+    positions[22] = {0.5, 3.9999999};  // just outside both: the nearest region, in front of Z 4.0
+    EXPECT_TRUE(two_landings_window(side_face(2, -1, 4.0), 21, 22, positions).past_end);
+    // Cut at 20, the last jump has no landing: a clip in it waits, and so does one in the jump before whose window
+    // wants it. With nothing stood on yet, the start face is the last.
+    EXPECT_TRUE(two_landings_window(side_face(2, -1, 4.0), 15, 20, positions).past_end);
+    EXPECT_TRUE(two_landings_window(wall, 10, 20, positions).past_end);
+    EXPECT_FALSE(two_landings_window(side_face(2, 1, 4.7), 10, 20, positions).past_end);  // the landing behind it
+    EXPECT_TRUE(two_landings_window(wall, 5, 10, positions).past_end);
+    EXPECT_EQ("start", two_landings_window(wall, 5, 10, positions).after);
+}
+
+TEST(EncounterTests, ATopOrUndersideWaitsWhenItsJumpEndsAtTheProgramsEnd) {
+    std::vector<std::array<double, 2>> positions(23, {0.5, 1.});
+    Face ceiling = side_face(1, -1, 3.);
+    ceiling.cover = {{-0.3, 1.5, 1.3, 2.5}};
+    EXPECT_TRUE(two_landings_window(ceiling, 15, 22, positions).last_jump);
+    EXPECT_FALSE(two_landings_window(ceiling, 10, 22, positions).last_jump);
 }
 
 using test::stepping_program;
-
-TEST(EncounterTests, AProgramEndingInAStepEndsOnTheFaceItStandsOn) {
-    // The face a stepping case leaves the player standing on: the higher top for a normal step, slab boost, blip or
-    // blip-up; the lower landing for a corner blip or corner blip-up, which end beside the higher face.
-    const std::map<std::string, std::pair<const char*, bool>> expected{
-        {"normal_step", {"hit", false}}, {"slab_boost", {"jump", false}},   {"blip", {"hit", false}},
-        {"blip_up", {"hit", false}},     {"corner_blip", {"landing", true}}, {"corner_blip_up", {"landing", true}}};
-    for (const auto& [name, anchor] : expected) {
-        SCOPED_TRACE(name);
-        Scene scene;
-        const Program program = stepping_program(name, scene);
-        const VariantProfile profile = variant_profile(program.profile);
-        const CaseEvent& event = profile.case_events.back();
-        const std::string face = *(anchor.second ? event.lower_face : event.face);
-        const std::int64_t state = event.anchors.at(anchor.first);
-        const SceneGeometry& geometry = scene_geometry(scene);
-        const Region& region = geometry.face(face).regions.back();
-        const std::int64_t through = program.profile.duration;
-        std::vector<std::array<double, 2>> positions(static_cast<std::size_t>(through + 1), {0., 0.});
-        positions.at(static_cast<std::size_t>(state)) = {(region[0] + region[2]) / 2, (region[1] + region[3]) / 2};
-        const std::optional<ProgramEnding> ending = program_ending(profile, geometry, positions, through);
-        ASSERT_TRUE(ending);
-        EXPECT_EQ(face, ending->face);
-        EXPECT_EQ(state, ending->state);
-        EXPECT_EQ(region, ending->rectangle);
-        EXPECT_EQ(0, ending->first);  // the step is the program's only movement
-    }
-}
-
-TEST(EncounterTests, ACornerJumpCancelOrGrindEndsOnTheFaceItLaunchedFrom) {
-    // Zero rise beside a corner or under a ceiling: the case stands on no face of its own, so the program's last
-    // landing (here one the test adds on the launch face, the input before the case) stays its ending.
-    for (const std::string name : {"corner_jump_cancel", "grind"}) {
-        SCOPED_TRACE(name);
-        Scene scene;
-        const Program program = stepping_program(name, scene);
-        VariantProfile profile = variant_profile(program.profile);
-        const SceneGeometry& geometry = scene_geometry(scene);
-        const std::int64_t through = program.profile.duration;
-        const std::vector<std::array<double, 2>> positions(static_cast<std::size_t>(through + 1), {0., 0.});
-        EXPECT_FALSE(program_ending(profile, geometry, positions, through));
-        const std::int64_t input = profile.case_events.back().input;
-        profile.contact_events.push_back(codec::from_value<ContactEvent>(
-            object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(input - 1)},
-                    {"role", text("landing")}, {"face", text("launch")}, {"regions", json("[[-1, -1, 1, 1]]")}}),
-            "contactEvent"));
-        const std::optional<ProgramEnding> ending = program_ending(profile, geometry, positions, through);
-        ASSERT_TRUE(ending);
-        EXPECT_EQ("launch", ending->face);
-        EXPECT_EQ(input, ending->state);
-    }
-}
 
 const std::vector<std::string> kSteppingCases{"normal_step", "slab_boost", "blip", "blip_up", "corner_blip",
                                               "corner_blip_up", "corner_jump_cancel", "grind"};
@@ -659,39 +634,40 @@ TEST(EncounterTests, TheSwitchWindowJudgesAStepByWhereItStartsAndEnds) {
 using Deferred = std::array<bool, 5>;  // a clip on the case face's X-, X+, Z-, Z+ sides, then on the case face itself
 
 // Whether a clip at `tick` on each side of the case face (at hit_point), and on the case face, waits for the next
-// movement.
+// movement (a side face: its switch window reaches past the program's end; the case face: its jump ends there).
+// Every window names the case face as the last face the program stands on.
 Deferred deferred_clips(const SteppingProfile& s, const Scene& scene, std::int64_t through, std::int64_t tick) {
     const SceneGeometry& geometry = scene_geometry(scene);
     const std::vector<Point> positions = stepping_reference(s, scene, through);
-    const std::optional<ProgramEnding> ending = program_ending(s.profile, geometry, positions, through);
     const std::array<std::string, 4> sides = case_sides(scene, *s.event.face);
+    const Envelopes reach = stepping_source(s, scene, through, sides[0], tick).envelopes;
     Deferred out{};
-    if (!ending) return out;
     for (std::size_t i = 0; i < 5; ++i) {
         const Face& face = geometry.face(i < 4 ? sides[i] : *s.event.face);
-        out[i] = deferred_clip(face, tick, i < 4 ? hit_point(face)[1] : face.plane, *ending,
-                               positions.at(static_cast<std::size_t>(ending->first)));
+        const SwitchWindow w = switch_window(face, s.profile, geometry, reach, positions, through, tick,
+                                             i < 4 ? hit_point(face) : std::array<double, 3>{0., face.plane, 0.},
+                                             geometry.start_face(scene).name);
+        out[i] = i < 4 ? w.past_end : w.last_jump;
+        EXPECT_EQ(*s.event.face, w.after) << i;
     }
     return out;
 }
 
-TEST(EncounterTests, EachSteppingCaseDefersItsLastMovementClipsAsToday) {
+TEST(EncounterTests, EachSteppingCaseDefersItsLastJumpClips) {
     // A clip the tick before the case's input (the first tick of a ground case's stretch) on each side of the case
-    // face and on the face itself. Today the program's ending is its last standing: a normal step, slab boost, blip or
-    // blip-up's higher top, which lies behind its own sides (repaired now); a corner blip's lower landing; a corner jump
-    // cancel or grind that starts the program has stood on nothing, so nothing waits.
+    // face and on the face itself, the case ending the program. A side clip waits unless both the case's regions lie
+    // behind the face (this jump): the next jump is past the end. The case face's own clip is in the last jump.
     const std::map<std::string, Deferred> at_end{
-        {"normal_step", {false, false, false, false, true}},   {"slab_boost", {false, false, false, false, true}},
-        {"blip", {false, false, false, false, true}},          {"blip_up", {false, false, false, false, true}},
-        {"corner_blip", {false, true, false, false, true}},    {"corner_blip_up", {false, true, false, false, true}},
-        {"corner_jump_cancel", {false, false, false, false, false}}, {"grind", {false, false, false, false, false}}};
-    // The ground cases after a landing on the start face (stretches [0, 3) and [3, 5)), a clip at 3 and at 2. A normal
-    // step or slab boost ends on its higher top, so the last movement is [3, 5); a corner jump cancel or grind ends on
-    // the landing, so the last movement is [0, 5), judged by the landing's region.
+        {"normal_step", {true, false, false, false, true}},    {"slab_boost", {true, false, false, false, true}},
+        {"blip", {true, false, false, false, true}},           {"blip_up", {true, false, false, false, true}},
+        {"corner_blip", {false, true, true, false, true}},     {"corner_blip_up", {false, true, true, false, true}},
+        {"corner_jump_cancel", {true, false, true, false, true}}, {"grind", {true, false, true, false, true}}};
+    // The ground cases after a landing on the start face (stretches [0, 3) and [3, 5)), a clip at 3 and at 2: the jump
+    // that landed on the launch face is part of the case's jump, so both are judged at the case.
     const std::map<std::string, std::pair<Deferred, Deferred>> after_landing{
-        {"normal_step", {{false, false, false, false, true}, {false, false, false, false, false}}},
-        {"slab_boost", {{false, false, false, false, true}, {false, false, false, false, false}}},
-        {"corner_jump_cancel", {{true, false, false, false, false}, {true, false, false, false, false}}},
+        {"normal_step", {{true, false, false, false, true}, {true, false, false, false, true}}},
+        {"slab_boost", {{true, false, false, false, true}, {true, false, false, false, true}}},
+        {"corner_jump_cancel", {{true, false, true, false, true}, {true, false, true, false, true}}},
         {"grind", {{true, false, true, false, true}, {true, false, true, false, true}}}};
     for (const std::string& name : kSteppingCases) {
         SCOPED_TRACE(name);
@@ -725,23 +701,24 @@ Face underside_face(const Rect& cover) {
     return face;
 }
 
-TEST(EncounterTests, ACeilingHitProgramDefersItsLastMovementAsToday) {
-    // The last standing is the landing at 4, so the last movement starts at 0: a side face the landing lies in front
-    // of waits, one it lies behind is repaired now; an underside waits unless it lies between the start and the
-    // landing.
+TEST(EncounterTests, ACeilingHitProgramDefersUntilItLands) {
+    // The last jump [4, 7) has no landing by the program's end (user: "defer until we have a landing"): every clip in
+    // it waits. In the jump before, a side face the landing lies in front of wants that jump and waits, one it lies
+    // behind is repaired now, and so is an underside (its jump ends at 4).
     const SceneGeometry geometry(std::vector<Box>{}, std::vector<std::string>{});
     const std::vector<Point> positions(8, Point{0., 0.});
-    const std::optional<ProgramEnding> ending = program_ending(ceiling_program(), geometry, positions, 7);
-    ASSERT_TRUE(ending);
-    EXPECT_EQ(4, ending->state);
-    EXPECT_EQ(0, ending->first);
+    const auto window = [&](const Face& face, std::int64_t tick) {
+        return switch_window(face, ceiling_program(), geometry, Envelopes{}, positions, 7, tick, {0., 1., 0.}, "start");
+    };
     const Face front = side_face(0, -1, 2.), behind = side_face(0, -1, -2.), roof = underside_face({3., -1., 4., 1.});
-    for (const std::int64_t tick : {2, 5}) {
-        SCOPED_TRACE(tick);
-        EXPECT_TRUE(deferred_clip(front, tick, 1., *ending, positions[0]));
-        EXPECT_FALSE(deferred_clip(behind, tick, 1., *ending, positions[0]));
-        EXPECT_TRUE(deferred_clip(roof, tick, 1., *ending, positions[0]));
-    }
+    EXPECT_TRUE(window(front, 5).past_end);
+    EXPECT_TRUE(window(behind, 5).past_end);
+    EXPECT_TRUE(window(roof, 5).last_jump);
+    EXPECT_EQ("first", window(front, 5).after);  // the face the cut jump left
+    EXPECT_TRUE(window(front, 2).past_end);
+    EXPECT_FALSE(window(behind, 2).past_end);
+    EXPECT_FALSE(window(roof, 2).last_jump);
+    EXPECT_EQ("first", window(front, 2).after);
 }
 
 TEST(EncounterTests, ALandingPastAPerpendicularWallsEndIsBeyondIt) {
@@ -759,32 +736,6 @@ TEST(EncounterTests, ALandingPastAPerpendicularWallsEndIsBeyondIt) {
     EXPECT_TRUE(json_eq(json("[0, 1]"), key(item, "window")));
     EXPECT_EQ(1, as_int(key(item, "start")));
     EXPECT_FALSE(is_truthy(key(item, "forward")));
-}
-
-TEST(EncounterTests, OnlyTheLastMovementDefersAClipPastItsEndingRectangle) {
-    const ProgramEnding ending{22, 11, {-0.3, 4.0, 1.3, 4.7}, "b2"};
-    const Face wall = side_face(2, -1, 4.7);  // B3 Z-: the rectangle lies in front of it
-    EXPECT_TRUE(deferred_clip(wall, 21, 1., ending, {0.5, 1.}));
-    EXPECT_TRUE(deferred_clip(wall, 11, 1., ending, {0.5, 1.}));
-    EXPECT_FALSE(deferred_clip(wall, 10, 1., ending, {0.5, 1.}));  // an earlier movement is repaired now
-    // A face the rectangle lies wholly behind, an edge on its plane included, stands in front of the target.
-    EXPECT_FALSE(deferred_clip(side_face(2, -1, 4.0), 21, 1., ending, {0.5, 1.}));
-    EXPECT_FALSE(deferred_clip(side_face(2, 1, 4.7), 21, 1., ending, {0.5, 1.}));
-    EXPECT_FALSE(deferred_clip(side_face(0, -1, -0.3), 21, 1., ending, {0.5, 1.}));
-    // A face across the rectangle (any part of it past the face) waits.
-    EXPECT_TRUE(deferred_clip(side_face(2, -1, 4.3), 21, 1., ending, {0.5, 1.}));
-    EXPECT_TRUE(deferred_clip(side_face(0, 1, 0.5), 21, 1., ending, {0.5, 1.}));
-}
-
-TEST(EncounterTests, ATopOrUndersideDefersUnlessItLiesBetweenTheStartAndTheEndingRectangle) {
-    const ProgramEnding ending{22, 11, {-0.3, 4.0, 1.3, 4.7}, "b2"};
-    Face ceiling = side_face(1, -1, 3.);
-    ceiling.cover = {{-0.3, 1.5, 1.3, 2.5}};  // between the start (Z 1) and the rectangle
-    EXPECT_FALSE(deferred_clip(ceiling, 15, 1., ending,{0.5, 1.}));
-    EXPECT_TRUE(deferred_clip(ceiling, 15, 1., ending,{0.5, 6.}));  // from a start past the rectangle it lies beyond it
-    ceiling.cover = {{-0.3, 4.2, 1.3, 5.}};  // over the far part of the rectangle
-    EXPECT_TRUE(deferred_clip(ceiling, 15, 1., ending,{0.5, 1.}));
-    EXPECT_FALSE(deferred_clip(ceiling, 10, 1., ending, {0.5, 1.}));
 }
 
 TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {

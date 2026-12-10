@@ -86,8 +86,8 @@ A **candidate evaluation**, **solver wrapper invocation** and **worker launch** 
 three counts. One evaluation can enumerate several fixed variants, be screened,
 or reuse work. In early-stop mode a validated feasible yaw seed can return from
 the wrapper without IPOPT. Worker feasibility still needs the recorded vertical
-and scene checks before anchor/terminal acceptance. Every solve but the final arrival leaves a clip in its last
-movement past the ending rectangle to the next movement
+and scene checks before anchor/terminal acceptance. Every solve but the final arrival leaves a clip whose switch
+window reaches past the program's end to the next movement
 ([deferred clips](design/AVOIDANCE_PASSAGES.md#deferred-clips)); the final arrival and the whole-route validation
 check every tick.
 

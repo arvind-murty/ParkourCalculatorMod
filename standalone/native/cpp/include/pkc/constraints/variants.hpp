@@ -161,7 +161,9 @@ public:
     const VariantProfile& profile() const { return inputs_.profile; }
     std::int64_t through() const { return through_; }  // the generator's horizon: ticks before it
     State& mutable_state() { return *state_; }
-    const Envelopes& envelopes() const { return inputs_.envelopes; }  // public for tests
+    // The program's analysis: every repair node copies the root's inputs, so it is the same in all of them (the
+    // deferral's switch window reads it).
+    const Envelopes& envelopes() const { return inputs_.envelopes; }
     const VariantInputs& inputs() const { return inputs_; }       // the constructor's inputs, for the C++ tests
     // Public for tests.
     std::shared_ptr<const ConditionedEnvelopes> analyze(const std::vector<ConstraintRow>& rows);
@@ -193,30 +195,18 @@ private:
 std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile,
                                                                      std::int64_t through);
 
-// Where a program's last movement ends: the state of its final contact (the latest state standing on a face: a
-// landing or step contact's, or a stepping case's), the first input of the stretch whose movement reaches that state
-// (the last movement), and the ending rectangle (that face's region holding the position there, else the nearest).
-struct ProgramEnding {
-    std::int64_t state = 0, first = 0;
-    Region rectangle{};
-    std::string face;  // the final contact's face
-};
-// None when the program stands on no face by `through` (`positions`: states 0..through).
-std::optional<ProgramEnding> program_ending(const VariantProfile& profile, const SceneGeometry& geometry,
-                                            const std::vector<std::array<double, 2>>& positions, std::int64_t through);
-
-// Whether a clip on `face` at movement `tick`, feet at height `y`, waits for the next movement instead of being
-// repaired (user, 2026-12-06): only in the last movement, when a side face lies past any part of the ending rectangle
-// (the rectangle is neither wholly behind it nor wholly past an end of the face at height `y`), or a top or
-// underside's outline does not lie between the movement's `start` position and the rectangle.
-bool deferred_clip(const Face& face, std::int64_t tick, double y, const ProgramEnding& ending,
-                   const std::array<double, 2>& start);
-
 // Where a hit's corners may sit: the corner moves' ticks [lo, hi], the tick corners start from, and whether they climb
-// forward only.
+// forward only; and what deferral reads (docs/design/AVOIDANCE_PASSAGES.md#deferred-clips).
 struct SwitchWindow {
     std::int64_t lo = 0, hi = -1, start = 0;
     bool forward = false;
+    bool last_jump = false;  // the hit's jump ends at `through`
+    // The window's last jump has no landing by `through`: the jump after the hit's is wanted and missing or cut in the
+    // air at `through` (a ceiling hit's), or the hit's own jump is cut there.
+    bool past_end = false;
+    // The last face the program stands on at or before the end of the hit's jump: its landing, or the stepping case's
+    // face; for a jump cut in the air the face it left, else the start face.
+    std::string after;
 };
 // The switch window of a hit on `face` at movement `tick` stopped at `at`, against the path `positions` (states
 // 0..through) and the reach `envelopes`. A top or underside: the hit's stretch. A side face, by where the player

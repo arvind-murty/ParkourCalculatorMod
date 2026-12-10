@@ -71,7 +71,8 @@ struct RepairOptions {
     bool rank_equal_cost = false, optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     bool oracle_rejection = false, climb_families = false;
-    // A clip the next movement repairs is accepted (deferred_clip): every solve but the route's final arrival.
+    // A clip the next movement repairs is accepted (its switch window reaches past the program's end): every solve but
+    // the route's final arrival, with a generator (it reads the program's reach).
     bool defer_last_movement = false;
     // The frame-end re-solve: the route is a chosen witness's branch, so the loop starts at it and the generator only
     // builds its hit nodes, never the program's route variants the witness already chose among.

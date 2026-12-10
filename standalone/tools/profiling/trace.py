@@ -261,11 +261,12 @@ def route_trace(state, scene=None):
 
 
 def deferred_text(check):
-    """A clip the route's solve left to the next movement (its last movement's face past the ending rectangle)."""
+    """A clip the route's solve left to the next movement (its switch window reaches past the program's end)."""
     if not check or not check.get('deferred'):
         return None
     return (f'Deferred to the next movement: {face_text(check["face"])} at tick {check["tick"]} phase '
-            f'{"XYZ"[check["axis"]]} (past the ending rectangle on {face_text(check["deferred"])})')
+            f'{"XYZ"[check["axis"]]} (its switch window runs past the program\'s end, after '
+            f'{face_text(check["deferred"])})')
 
 
 def steps(profile, start, names, sides=()):

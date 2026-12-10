@@ -425,39 +425,6 @@ VariantProfile variant_profile(const Profile& profile) {
             profile.position_constraints};
 }
 
-std::optional<ProgramEnding> program_ending(const VariantProfile& profile, const SceneGeometry& geometry,
-                                            const std::vector<std::array<double, 2>>& positions, std::int64_t through) {
-    // The final contact: the latest standing (a corner jump cancel or grind stands on no face of its own, so the
-    // face it launched from, its last landing, stays final).
-    const std::vector<Standing> standing = standings(profile, geometry, through);
-    if (standing.empty()) return std::nullopt;
-    const Standing& last = standing.back();
-    ProgramEnding out;
-    out.state = last.state;
-    out.face = last.face;
-    for (const auto& [b, e] : landing_segments(profile, through))
-        if (b < last.state && last.state <= e) out.first = b;  // the stretch holding the move into that state
-    out.rectangle = targeted(last, positions);
-    return out;
-}
-
-bool deferred_clip(const Face& face, std::int64_t tick, double y, const ProgramEnding& ending,
-                   const std::array<double, 2>& start) {
-    if (tick < ending.first) return false;  // only the last movement waits
-    const Region& r = ending.rectangle;
-    if (face.axis != 1) return placement(face, r, span_at(face, y)) != Placement::beyond;
-    // A top or underside waits unless its outline lies between the movement's start and the rectangle: a plane
-    // separates the two with the start on the outline's side.
-    Region outline{kInf, kInf, -kInf, -kInf};
-    for (const Rect& c : face.cover)
-        outline = {std::min(outline[0], c[0]), std::min(outline[1], c[1]), std::max(outline[2], c[2]),
-                   std::max(outline[3], c[3])};
-    for (std::size_t i = 0; i < 2; ++i)
-        if ((outline[i + 2] <= r[i] && start[i] <= r[i]) || (outline[i] >= r[i + 2] && start[i] >= r[i + 2]))
-            return false;
-    return true;
-}
-
 SwitchWindow switch_window(const Face& face, const VariantProfile& profile, const SceneGeometry& geometry,
                            const Envelopes& envelopes, const std::vector<std::array<double, 2>>& positions,
                            std::int64_t through, std::int64_t hit, const std::array<double, 3>& at,
@@ -466,15 +433,15 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
     std::size_t k = 0;  // the hit's stretch
     while (k + 1 < stretches.size() && stretches[k].second <= hit) ++k;
     const std::int64_t begin = stretches.at(k).first, end = stretches.at(k).second;
-    SwitchWindow w{begin, end - 1, hit, false};
-    if (face.axis == 1) return w;  // a top or underside: the hit's stretch
     const auto stretch_end = [&](std::int64_t b) -> std::optional<std::int64_t> {  // of the stretch starting at b
         for (const auto& [sb, se] : stretches)
             if (sb == b) return se;
         return std::nullopt;
     };
-    const auto span = span_at(face, at[1]);
     const std::vector<Standing> standing = standings(profile, geometry, through);
+    const auto standing_at = [&](std::int64_t state) {
+        return std::find_if(standing.begin(), standing.end(), [&](const Standing& s) { return s.state == state; });
+    };
     // The stepping case ending the hit's stretch, else a ground case ending the next one (the hit is in its jump
     // before; only at a program's end does a ground case end a stretch).
     const CaseEvent* step = nullptr;
@@ -487,15 +454,37 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
             step = &e;
             own = k + 1;
         }
+    // A jump ending at `through` with nothing standing there and no stepping case is cut in the air (a ceiling hit's):
+    // it has no landing by the program's end (user: "defer until we have a landing").
+    const auto cut = [&](std::int64_t e) {
+        return e == through && standing_at(e) == standing.end() &&
+               std::none_of(profile.case_events.begin(), profile.case_events.end(), [&](const CaseEvent& c) {
+                   return c.movement_case != MovementCase::ceiling_hit && c.input + 1 == e;
+               });
+    };
+    const std::int64_t jump_end = step ? step->input + 1 : end;  // where the hit's jump ends
+    SwitchWindow w{begin, end - 1, hit, false, jump_end == through, false, start_face};
+    if (step) {
+        w.after = *stepping(*step).face;
+    } else {
+        for (const Standing& s : standing)
+            if (s.state <= jump_end) w.after = s.face;
+    }
+    if (face.axis == 1) return w;  // a top or underside: the hit's stretch
+    const auto span = span_at(face, at[1]);
     if (!step) {
         // A landing: its rectangle beyond the face, the hit's stretch from the hit both ways; before it, the next
         // stretch, from the first move reading the state after the landing, forward only (empty past the horizon);
         // across the plane, the hit's stretch and the next one from the hit both ways. With nothing standing at the
         // end, the hit's stretch.
-        const auto at_end = std::find_if(standing.begin(), standing.end(), [&](const Standing& s) { return s.state == end; });
-        if (at_end == standing.end()) return w;
+        const auto at_end = standing_at(end);
+        if (at_end == standing.end()) {
+            w.past_end = cut(end);
+            return w;
+        }
         const Placement p = placement(face, targeted(*at_end, positions), span);
         const std::optional<std::int64_t> next = stretch_end(end);
+        w.past_end = p != Placement::beyond && (!next || cut(*next));
         if (p == Placement::before) {
             w.start = face.axis == 2 ? end - 1 : end;  // x(L + 1) for a z-facing face; x and z at L + 1 for an x-facing
             w.forward = true;
@@ -541,9 +530,11 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
     const std::int64_t this_lo = ground && own > 0 ? stretches[own - 1].first : c;
     const std::optional<std::int64_t> jump_after = stretch_end(L + 1);
     const std::int64_t next_lo = ground ? c : L, next_hi = jump_after ? *jump_after - 1 : L;
-    if (a == Placement::beyond && b == Placement::beyond) return {this_lo, L, hit, false};
-    if (a == Placement::before && b == Placement::before) return {next_lo, next_hi, next_lo, true};
-    return {this_lo, next_hi, hit, false};
+    const bool past = !jump_after || cut(*jump_after);  // the next jump has no landing by the program's end
+    if (a == Placement::beyond && b == Placement::beyond) return {this_lo, L, hit, false, w.last_jump, false, w.after};
+    if (a == Placement::before && b == Placement::before)
+        return {next_lo, next_hi, next_lo, true, w.last_jump, past, w.after};
+    return {this_lo, next_hi, hit, false, w.last_jump, past, w.after};
 }
 
 std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows) {

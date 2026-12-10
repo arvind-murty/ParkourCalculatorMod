@@ -318,23 +318,24 @@ switch climb ranks a hit point by its own objective, as a clean one.
 
 A solve that a later movement follows (every node and leg solve but the route's final
 arrival: `RepairOptions::defer_last_movement`, set from the solve policy's purpose)
-leaves some clips to the next movement (`RepairLoop::scene_check`). `program_ending`
-(`constraints/encounters.cpp`) finds the program's final contact, the latest state it
-stands on a face: a landing or step contact's state after its input, or a
-[stepping case](STEPPING_CASES.md)'s own face (the higher top a normal step, slab boost,
-blip or blip-up ends on; the lower landing of a corner blip or corner blip-up, which
-end beside the higher face; a corner jump cancel or grind stands on no face of its own,
-so the landing it launched from stays final). The last movement is the stretch whose
-move reaches that state (from the previous cut), plus any inputs after it; the ending
-rectangle is that face's region holding the position there, else the nearest. `deferred_clip` defers a clip only in that last movement: on a side face when
-the rectangle is not beyond the face (wholly behind its plane, an edge on the plane
-included, or past an end of the face at the clip's feet height), on
-a top or underside unless a plane separates its outline from the rectangle with the
-movement's start on the outline's side. A deferred check is feasible and keeps the clip
-with `deferred` naming the final contact's face; the replay stopped at the clip, so the
-next frame, which re-solves the program from t0, checks the rest and repairs the clip
-knowing where the route goes on. The report shows it under its route ("Deferred to the
-next movement: ...").
+leaves some clips to the next movement (`RepairLoop::scene_check`): it reads the clip's
+[switch window](#stay-back-or-go-past) (`switch_window`, on the solve's path and the
+program's reach, which every repair node's own reach lies inside, so a node never wants a
+window deferral let through). A side-face clip waits when its window's last jump has no
+landing by the program's end (`SwitchWindow::past_end`): the window wants the jump after
+the hit's (in front of the face, or both) and that jump is past the end or cut in the air
+there (a ceiling hit's), or the hit's own jump is cut there. A landing behind the face, or
+a stepping case with both its regions behind it, gives this jump and is repaired now (the
+target landing is a good guide). At most one stepping move and one jump wait, or the jump
+before a cut one. A top or underside clip waits when its jump ends at the program's end
+(`last_jump`): its ways off are ordered toward the landing ending that jump, which the next
+movement can move. A solve with no generator (a test seam) defers nothing. A deferred
+check is feasible and keeps the clip with `deferred` naming the last face the program
+stands on at or before the end of the hit's jump (`SwitchWindow::after`); the replay
+stopped at the clip, so the next frame, which re-solves the program from t0, checks the
+rest and repairs the clip knowing where the route goes on. The report shows it under its
+route ("Deferred to the next movement: ... (its switch window runs past the program's
+end, after <face>)").
 
 Expanding a hit point runs a **repair node**: `ConstraintVariants::child(hit, rows)`,
 the root's inputs measured against the hit point's own solved path (`HitPoint::positions`),
@@ -445,7 +446,7 @@ the witness's repair chose (avoidance, contact-region, contact-check and
 contact-repair rows) as retained position constraints, as a group-end arrival does
 (`commit_arrival`), and drops the `regionChoices` up to the node, whose rows are now
 kept. A node ending mid-air keeps the rows of the jump it ends in too: a clip on that
-jump on a face past its ending rectangle was deferred without a row
+jump whose window reached past the program's end was deferred without a row
 ([deferred clips](#deferred-clips)), and one in front of the target
 landing was repaired toward it. `append_choice` copies the rows into every child. A
 later solve's scene validation still covers the earlier stretches: a re-solve can drift

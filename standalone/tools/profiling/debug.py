@@ -70,7 +70,7 @@ def check_text(check):
     x, y, z = check['position']
     text = (f'{face_text(check["face"])} in tick {check["tick"]} phase {AXES[check["axis"]]} '
             f'at ({x:.6f}, {y:.6f}, {z:.6f})')
-    return text + (f', deferred past {face_text(check["deferred"])}' if check.get('deferred') else '')
+    return text + (f', deferred after {face_text(check["deferred"])}' if check.get('deferred') else '')
 
 
 def rank_text(rank):
