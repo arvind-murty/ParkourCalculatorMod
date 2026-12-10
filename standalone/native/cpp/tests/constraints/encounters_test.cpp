@@ -3,6 +3,7 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <ostream>
 #include <memory>
 #include <optional>
 #include <set>
@@ -427,6 +428,304 @@ TEST(EncounterTests, ACornerJumpCancelOrGrindEndsOnTheFaceItLaunchedFrom) {
         EXPECT_EQ("launch", ending->face);
         EXPECT_EQ(input, ending->state);
     }
+}
+
+const std::vector<std::string> kSteppingCases{"normal_step", "slab_boost", "blip", "blip_up", "corner_blip",
+                                              "corner_blip_up", "corner_jump_cancel", "grind"};
+
+// The point `from` moved 0.05 inside each of `rows` at `state` it lies outside of.
+Point inside_rows(const std::vector<ConstraintRow>& rows, std::int64_t state, Point from) {
+    for (const ConstraintRow& r : rows) {
+        if (*r.t1 != state || r.mode == ConstraintMode::y) continue;
+        double& c = from[r.mode == ConstraintMode::x ? 0 : 1];
+        c = r.cmp == Comparison::greater_equal ? std::max(c, r.rhs + .05) : std::min(c, r.rhs - .05);
+    }
+    return from;
+}
+
+// A stepping program as the generator reads it: its profile, the feet heights and its case.
+struct SteppingProfile {
+    VariantProfile profile;
+    std::vector<double> y;
+    CaseEvent event;
+};
+
+SteppingProfile stepping_profile(const Program& program) {
+    return {variant_profile(program.profile), program.profile.position, program.profile.case_events.back()};
+}
+
+// A ground case's program (its case at input 0) moved 4 ticks later, after a jump from the start face that lands
+// back on it at state 3 and a run tick: stretches [0, 3) and [3, 5), the second ending at the case.
+SteppingProfile after_a_landing(const Program& program, const Scene& scene) {
+    constexpr std::int64_t k = 4;
+    SteppingProfile out = stepping_profile(program);
+    VariantProfile& p = out.profile;
+    const Face& start = scene_geometry(scene).start_face(scene);
+    std::vector<bool> grounded{true, false, false, true};
+    grounded.insert(grounded.end(), p.grounded.begin(), p.grounded.end());
+    p.grounded = grounded;
+    for (ContactEvent& e : p.contact_events) e.offset += k;
+    for (CaseEvent& e : p.case_events) {
+        e.input += k;
+        for (auto& [_, t] : e.anchors) t += k;
+    }
+    for (ConstraintRow& r : p.position_constraints) {
+        *r.t1 += k;
+        if (r.t2) *r.t2 += k;
+    }
+    if (p.region_choices)
+        for (RegionChoice& c : *p.region_choices) c.offset += k;
+    ContactEvent landing;
+    landing.axis = Axis::y;
+    landing.direction = -1;
+    landing.offset = k - 2;
+    landing.role = ContactRole::landing;
+    landing.face = start.name;
+    landing.plane = start.plane;
+    landing.regions = start.regions;
+    p.contact_events.insert(p.contact_events.begin(), landing);
+    const double floor = out.y.front();
+    std::vector<double> y{floor, floor + .4, floor + .4, floor};
+    y.insert(y.end(), out.y.begin(), out.y.end());
+    out.y = y;
+    out.event = p.case_events.back();
+    return out;
+}
+
+// The reference path of a stepping program over `through` ticks: the scene's start moved inside the case's rows at
+// its input L for every state up to L, then inside its rows at L + 1 for every later state.
+std::vector<Point> stepping_reference(const SteppingProfile& s, const Scene& scene, std::int64_t through) {
+    const std::int64_t L = s.event.input;
+    const Point before = inside_rows(s.profile.position_constraints, L,
+                                     {scene.initial.position[0], scene.initial.position[2]});
+    const Point after = inside_rows(s.profile.position_constraints, L + 1, before);
+    std::vector<Point> out;
+    for (std::int64_t t = 0; t <= through; ++t) out.push_back(t <= L ? before : after);
+    return out;
+}
+
+// The case face's side faces, X-, X+, Z-, Z+: the sides of the block its name holds (a merged side names each).
+std::array<std::string, 4> case_sides(const Scene& scene, const std::string& face) {
+    const std::string block = face.substr(0, face.find(' '));  // "ceiling under" is the ceiling block's underside
+    std::array<std::string, 4> out;
+    for (const Face& f : scene_geometry(scene).all_faces()) {
+        if (f.axis == 1) continue;
+        const std::string members = "+" + f.name.substr(0, f.name.rfind(' ')) + "+";
+        if (members.find("+" + block + "+") != std::string::npos)
+            out[static_cast<std::size_t>((f.axis == 0 ? 0 : 2) + (f.sign > 0 ? 1 : 0))] = f.name;
+    }
+    return out;
+}
+
+// Where a hit on side face `face` stops: on its plane, at mid-height and mid-span of its first cover rectangle.
+std::array<double, 3> hit_point(const Face& face) {
+    const auto [y0, y1, h0, h1] = side_extent(face, 0);
+    std::array<double, 3> at{};
+    at[static_cast<std::size_t>(face.axis)] = face.plane;
+    at[1] = (y0 + y1) / 2;
+    at[face.axis == 0 ? 2 : 0] = (h0 + h1) / 2;
+    return at;
+}
+
+// A generator on a stepping program over `through` ticks (its duration, or more: the program then goes on after its
+// case) avoiding side face `face`, hit at tick `tick` (hit_point): the program's face table, the reference path
+// stepping_reference, and the reach of a free run from its start over those ticks with the program's rows as walls.
+Source stepping_source(const SteppingProfile& s, const Scene& scene, std::int64_t through, const std::string& face,
+                       std::int64_t tick) {
+    std::vector<Point> reference = stepping_reference(s, scene, through);
+    Model model;
+    model.ticks = through;
+    model.position = reference.front();
+    model.magnitude.assign(static_cast<std::size_t>(through), 1.);
+    model.friction.assign(static_cast<std::size_t>(through), .9);
+    model.base.assign(static_cast<std::size_t>(through), 0.);
+    model.walls = s.profile.position_constraints;
+    std::vector<double> y = s.y;
+    y.resize(static_cast<std::size_t>(through + 1), y.back());
+    VariantInputs inputs;
+    inputs.geometry = scene.geometry;
+    inputs.profile = s.profile;
+    inputs.through = through;
+    inputs.envelopes = envelopes(model, reals(y));
+    inputs.reference = std::move(reference);
+    Source out;
+    out.envelopes = inputs.envelopes;
+    const Obstacle hit = obstacle_key(s.profile, through, face, tick, hit_point(scene_geometry(scene).face(face)));
+    out.owner = std::make_unique<ConstraintVariants>(std::move(inputs), Obstacles{hit}, nullptr);
+    return out;
+}
+
+// A prepared item's switch window: its corner ticks [lo, hi], the tick corners start from, and forward-only climbing.
+struct Window {
+    std::int64_t lo = 0, hi = 0, start = 0;
+    bool forward = false;
+};
+bool operator==(const Window& a, const Window& b) {
+    return a.lo == b.lo && a.hi == b.hi && a.start == b.start && a.forward == b.forward;
+}
+std::ostream& operator<<(std::ostream& os, const Window& w) {
+    return os << "{" << w.lo << ", " << w.hi << ", " << w.start << ", " << (w.forward ? "true" : "false") << "}";
+}
+using SideWindows = std::array<Window, 4>;  // for the case face's X-, X+, Z-, Z+ sides
+
+// The switch windows of a hit at `tick` on each side of the case face, over `through` ticks.
+SideWindows side_windows(const SteppingProfile& s, const Scene& scene, std::int64_t through, std::int64_t tick) {
+    SideWindows out;
+    const std::array<std::string, 4> sides = case_sides(scene, *s.event.face);
+    for (std::size_t i = 0; i < 4; ++i) {
+        Source source = stepping_source(s, scene, through, sides[i], tick);
+        const Value item = to_value(source.owner->prepare_item(clustered_item(*source.owner)));
+        const Array& w = items(key(item, "window"));
+        out[i] = {as_int(w.at(0)), as_int(w.at(1)), as_int(key(item, "start")), is_truthy(key(item, "forward"))};
+    }
+    return out;
+}
+
+TEST(EncounterTests, EachSteppingCasePicksItsSwitchWindowAsToday) {
+    // A hit on each side of the case face, the tick before the case's input L (the first tick of a ground case's
+    // stretch). Today only what stands at the stretch's end counts, against the face's plane: a normal step, slab
+    // boost, blip or blip-up stands on its higher top, which lies behind each of its own sides (this jump); a corner
+    // case or grind stands on nothing at L + 1 (this jump).
+    const Window first{0, 0, 0, false};
+    const std::map<std::string, SideWindows> at_end{
+        {"normal_step", {first, first, first, first}},
+        {"slab_boost", {first, first, first, first}},
+        {"blip", {Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}}},
+        {"blip_up", {Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}}},
+        {"corner_blip", {Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}}},
+        {"corner_blip_up", {Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}}},
+        {"corner_jump_cancel", {first, first, first, first}},
+        {"grind", {first, first, first, first}}};
+    // The flight cases with three ticks after L + 1: their stretch ends at L + 1 inside the program.
+    const std::map<std::string, SideWindows> inside{
+        {"blip", {Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}}},
+        {"blip_up", {Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}}},
+        {"corner_blip", {Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}}},
+        {"corner_blip_up", {Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}}}};
+    // The ground cases after a landing on the start face (after_a_landing: stretches [0, 3) and [3, 5)): a hit at
+    // tick 3, in the case's stretch, and at tick 2, in the jump before it, judged by that landing's region.
+    const Window own{3, 4, 3, false}, next{3, 4, 3, true}, before{0, 2, 2, false}, both{0, 4, 2, false};
+    const std::map<std::string, std::pair<SideWindows, SideWindows>> after_landing{
+        {"normal_step", {{own, own, own, own}, {next, before, before, before}}},
+        {"slab_boost", {{own, own, own, own}, {next, before, before, before}}},
+        {"corner_jump_cancel", {{own, own, own, own}, {next, before, both, both}}},
+        {"grind", {{own, own, own, own}, {both, before, both, before}}}};
+    for (const std::string& name : kSteppingCases) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = stepping_program(name, scene);
+        const SteppingProfile s = stepping_profile(program);
+        const std::int64_t L = s.event.input, tick = std::max<std::int64_t>(0, L - 1);
+        EXPECT_EQ(at_end.at(name), side_windows(s, scene, program.profile.duration, tick));
+        if (inside.count(name)) EXPECT_EQ(inside.at(name), side_windows(s, scene, program.profile.duration + 3, tick));
+        if (after_landing.count(name)) {
+            const SteppingProfile landed = after_a_landing(program, scene);
+            EXPECT_EQ(after_landing.at(name).first, side_windows(landed, scene, 5, 3));
+            EXPECT_EQ(after_landing.at(name).second, side_windows(landed, scene, 5, 2));
+        }
+    }
+}
+
+using Deferred = std::array<bool, 5>;  // a clip on the case face's X-, X+, Z-, Z+ sides, then on the case face itself
+
+// Whether a clip at `tick` on each side of the case face, and on the case face, waits for the next movement.
+Deferred deferred_clips(const SteppingProfile& s, const Scene& scene, std::int64_t through, std::int64_t tick) {
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const std::vector<Point> positions = stepping_reference(s, scene, through);
+    const std::optional<ProgramEnding> ending = program_ending(s.profile, geometry, positions, through);
+    const std::array<std::string, 4> sides = case_sides(scene, *s.event.face);
+    Deferred out{};
+    if (!ending) return out;
+    for (std::size_t i = 0; i < 5; ++i)
+        out[i] = deferred_clip(geometry.face(i < 4 ? sides[i] : *s.event.face), tick, *ending,
+                               positions.at(static_cast<std::size_t>(ending->first)));
+    return out;
+}
+
+TEST(EncounterTests, EachSteppingCaseDefersItsLastMovementClipsAsToday) {
+    // A clip the tick before the case's input (the first tick of a ground case's stretch) on each side of the case
+    // face and on the face itself. Today the program's ending is its last standing: a normal step, slab boost, blip or
+    // blip-up's higher top, which lies behind its own sides (repaired now); a corner blip's lower landing; a corner jump
+    // cancel or grind that starts the program has stood on nothing, so nothing waits.
+    const std::map<std::string, Deferred> at_end{
+        {"normal_step", {false, false, false, false, true}},   {"slab_boost", {false, false, false, false, true}},
+        {"blip", {false, false, false, false, true}},          {"blip_up", {false, false, false, false, true}},
+        {"corner_blip", {false, true, true, true, true}},      {"corner_blip_up", {false, true, true, true, true}},
+        {"corner_jump_cancel", {false, false, false, false, false}}, {"grind", {false, false, false, false, false}}};
+    // The ground cases after a landing on the start face (stretches [0, 3) and [3, 5)), a clip at 3 and at 2. A normal
+    // step or slab boost ends on its higher top, so the last movement is [3, 5); a corner jump cancel or grind ends on
+    // the landing, so the last movement is [0, 5), judged by the landing's region.
+    const std::map<std::string, std::pair<Deferred, Deferred>> after_landing{
+        {"normal_step", {{false, false, false, false, true}, {false, false, false, false, false}}},
+        {"slab_boost", {{false, false, false, false, true}, {false, false, false, false, false}}},
+        {"corner_jump_cancel", {{true, false, true, true, false}, {true, false, true, true, false}}},
+        {"grind", {{true, false, true, false, true}, {true, false, true, false, true}}}};
+    for (const std::string& name : kSteppingCases) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = stepping_program(name, scene);
+        const SteppingProfile s = stepping_profile(program);
+        const std::int64_t tick = std::max<std::int64_t>(0, s.event.input - 1);
+        EXPECT_EQ(at_end.at(name), deferred_clips(s, scene, program.profile.duration, tick));
+        if (!after_landing.count(name)) continue;
+        const SteppingProfile landed = after_a_landing(program, scene);
+        EXPECT_EQ(after_landing.at(name).first, deferred_clips(landed, scene, 5, 3));
+        EXPECT_EQ(after_landing.at(name).second, deferred_clips(landed, scene, 5, 2));
+    }
+}
+
+VariantProfile landings(const std::vector<std::tuple<std::int64_t, std::string, std::vector<Region>>>& contacts);
+
+// A landing on `first` at state 4 (Z, X -1..1), then a jump cut short at state 7, the program's end, by a ceiling it
+// hits: stretches [0, 4) and [4, 7), nothing standing at 7.
+VariantProfile ceiling_program() {
+    VariantProfile p = landings({{3, "first", {Region{-1., -1., 1., 1.}}}});
+    p.contact_events.push_back(codec::from_value<ContactEvent>(
+        json(R"({"axis": "Y", "direction": 1, "offset": 6, "role": "ceiling", "face": "roof"})"), "contactEvent"));
+    p.grounded = {true, false, false, false, true, false, false, false};
+    return p;
+}
+
+Face underside_face(const Rect& cover) {
+    Face face = side_face(1, -1, 3.);
+    face.cover = {cover};
+    return face;
+}
+
+TEST(EncounterTests, ACeilingHitProgramDefersItsLastMovementAsToday) {
+    // The last standing is the landing at 4, so the last movement starts at 0: a side face the landing lies in front
+    // of waits, one it lies behind is repaired now; an underside waits unless it lies between the start and the
+    // landing.
+    const SceneGeometry geometry(std::vector<Box>{}, std::vector<std::string>{});
+    const std::vector<Point> positions(8, Point{0., 0.});
+    const std::optional<ProgramEnding> ending = program_ending(ceiling_program(), geometry, positions, 7);
+    ASSERT_TRUE(ending);
+    EXPECT_EQ(4, ending->state);
+    EXPECT_EQ(0, ending->first);
+    const Face front = side_face(0, -1, 2.), behind = side_face(0, -1, -2.), roof = underside_face({3., -1., 4., 1.});
+    for (const std::int64_t tick : {2, 5}) {
+        SCOPED_TRACE(tick);
+        EXPECT_TRUE(deferred_clip(front, tick, *ending, positions[0]));
+        EXPECT_FALSE(deferred_clip(behind, tick, *ending, positions[0]));
+        EXPECT_TRUE(deferred_clip(roof, tick, *ending, positions[0]));
+    }
+}
+
+TEST(EncounterTests, APerpendicularWallIsJudgedByItsPlaneOnly) {
+    // The wall's X- face (plane -0.3, Z -0.5..0.5 in player space) hit at tick 1 by a jump landing at state 2 on a
+    // region in front of its plane and past its +Z end (stretches [0, 2) and [2, 5)): only the plane counts, so the
+    // landing is in front and the ways past move to the next jump.
+    Args a;
+    a.n = 5;
+    a.magnitude = .5;
+    a.friction = 0.;
+    a.profile = landings({{1, "pad", {Region{-1.5, 1., -.5, 2.}}}});
+    a.obstacles = Obstacles{{0, "b0 X-", 1, {-.3, 1., 0.}}};
+    Source s = source(a);
+    const Value item = to_value(s.owner->prepare_item(clustered_item(*s.owner)));
+    EXPECT_TRUE(json_eq(json("[2, 4]"), key(item, "window")));
+    EXPECT_EQ(2, as_int(key(item, "start")));
+    EXPECT_TRUE(is_truthy(key(item, "forward")));
 }
 
 TEST(EncounterTests, OnlyTheLastMovementDefersAClipPastItsEndingRectangle) {
