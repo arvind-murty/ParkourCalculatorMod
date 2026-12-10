@@ -961,15 +961,18 @@ const SceneGeometry& RepairLoop::scene() {
 SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
                                    double seconds) {
     SceneCheck checked = check_geometry(scene(), *o_.geometry, plan, candidate, vertical, hooks_, seconds);
-    if (checked.feasible || !o_.defer_last_movement || !checked.face || !checked.tick) return checked;
-    // A clip in the last movement on a face past the ending rectangle waits for the next movement (user, 2026-12-06):
-    // the next frame re-solves the program from t0 and repairs it knowing where the route goes on.
-    const std::optional<ProgramEnding> ending =
-        program_ending(variant_profile(profile_.profile), scene(), candidate.positions, plan.ticks);
-    if (ending && deferred_clip(scene().face(*checked.face), *checked.tick, checked.position.value()[1], *ending,
-                                candidate.positions.at(static_cast<std::size_t>(ending->first)))) {
+    if (checked.feasible || !o_.defer_last_movement || !checked.face || !checked.tick || !source_) return checked;
+    // A clip waits for the next movement when its switch window reaches a jump with no landing by the program's end, a
+    // top or underside's when its jump ends at the program's end (user, 2026-12-10): the next frame re-solves the
+    // program from t0 and repairs it knowing where the route goes on. The window reads the program's reach, which the
+    // repair node's own (conditioned on its path's rows) lies inside, so the node never wants a window deferral cut.
+    const Face& face = scene().face(*checked.face);
+    const SwitchWindow window =
+        switch_window(face, variant_profile(profile_.profile), scene(), source_->envelopes(), candidate.positions,
+                      plan.ticks, *checked.tick, checked.position.value(), source_->inputs().start_face);
+    if (face.axis == 1 ? window.last_jump : window.past_end) {
         checked.feasible = true;
-        checked.deferred = ending->face;
+        checked.deferred = window.after;
     }
     return checked;
 }

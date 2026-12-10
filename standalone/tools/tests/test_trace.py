@@ -129,7 +129,7 @@ class TraceTests(unittest.TestCase):
         self.assertEqual((routes['s']['repairOwner'], routes['s']['repair']), ('p', None))
         self.assertEqual(routes['s']['acceptedAlternative'], branch_rows)
         self.assertEqual(routes['s']['deferred'], 'Deferred to the next movement: B3 Z- at tick 3 phase Z '
-                                                  '(past the ending rectangle on B2)')
+                                                  "(its switch window runs past the program's end, after B2)")
         self.assertIsNone(routes['p']['deferred'])
         self.assertEqual((routes['c']['parent'], routes['c']['inheritedRows'], routes['c']['seededFacings']),
                          ('p', [dict(avoid, t2=2)], True))

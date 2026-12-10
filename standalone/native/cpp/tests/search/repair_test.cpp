@@ -859,8 +859,9 @@ Value clipped_last_movement(const std::string& face, bool defer) {
     });
 }
 
-TEST(RepairTreeTests, AClipPastTheEndingRectangleWaitsForTheNextMovement) {
-    // w1 X- (X 1.7) lies past the floor region: the root point is kept with the clip deferred, nothing repaired.
+TEST(RepairTreeTests, AClipWhoseWindowNeedsTheNextJumpWaitsForTheNextMovement) {
+    // w1 X- (X 1.7) lies past the floor region, so its window wants the jump after, past the program's end: the root
+    // point is kept with the clip deferred after the floor, nothing repaired.
     const Value deferred = clipped_last_movement("w1 X-", true);
     EXPECT_EQ(0, metric(deferred, "hitPoints"));
     EXPECT_TRUE(json_eq(text("floor"), key(key(key(deferred, "best"), "geometryCheck"), "deferred")));

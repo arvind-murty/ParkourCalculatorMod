@@ -109,7 +109,8 @@ Each partial route in `report.md` and `routes.json` has:
   where it failed; duplicate and dominated options; every alternative sent to the
   solver with its outcome, its solves (request number, status, IPOPT status, seconds)
   and scene validation (a route whose solve left a clip to the next movement says
-  "Deferred to the next movement: <face> at tick N phase P (past the ending rectangle on <block>)" under its
+  "Deferred to the next movement: <face> at tick N phase P (its switch window runs past the program's end, after
+  <face>)" under its
   table); an alternative without a solution is `infeasible (<check>)`
   when the pre-solve check on its compiled problem proved every attempt infeasible,
   `infeasible (IPOPT local)` when IPOPT reported local infeasibility for every solve
