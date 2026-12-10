@@ -63,7 +63,10 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
             if (!context.feet_allowed(name)) continue;
             const auto t = first_descent(trace, face.plane);
             if (!t) continue;
-            const auto option = reachable_option(context, face, *t, jumping, label(name, "landing"));
+            // The backward rules skip a landing back on the launch face: hops on it are the take-off search's.
+            std::vector<BackwardMeasures> measures;
+            const auto option = reachable_option(context, face, *t, jumping, label(name, "landing"),
+                                                 context.launch_face == name ? nullptr : &measures);
             if (!option) continue;
             ContactEvent event = contact_event(*option, Axis::y, -1, *t, ContactRole::landing);
             if (context.state.on_ground && !jumping && face.plane < context.state.position &&
@@ -80,8 +83,10 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
             parts.support = name;
             parts.landing_phase = LandingPhase::pre;
             if (auto choice = event_choice(context, MovementType::normal, context.state, *t + 1, jumping,
-                                           std::move(parts)))
+                                           std::move(parts))) {
+                choice->backward = std::move(measures);
                 out.push_back(std::move(*choice));
+            }
         }
     }
     return out;

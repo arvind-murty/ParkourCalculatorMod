@@ -48,6 +48,7 @@ struct NodeFrame {
     GuidePlan guide_plan;
     MotionBound motion;
     double turnaround_margin{};
+    BackwardRules backward_rules;  // the anchor policy's, every rule off when it has none
     std::vector<std::string> anchors;  // the anchor policy's
     std::string task_face;  // the task goal's face
     SearchCaps caps;

@@ -401,7 +401,9 @@ CHECKS = dict(
     global_single_jump_latch='hard-anchor latch',
     higher_ticks_without_structural_advantage='slower than a peer at the anchor (no structural advantage)',
     behind_decision_point='reached by a move the decision\'s guide leg disallows',
-    entry_against_guide='entered by a move the decision\'s guide leg disallows')
+    entry_against_guide='entered by a move the decision\'s guide leg disallows',
+    closer='a landing farther from the target than the decision point',
+    arrives_away='a landing past the target')
 OUTCOMES = dict(
     feasible='feasible',
     exhausted='no alternative survived (backtracks)',
@@ -575,6 +577,10 @@ def proof_text(entry):
         return f'needs {number(entry["need"])} blocks {entry["side"]}, margin {number(entry["margin"])}'
     if reason == 'entry_against_guide':
         return f'enters from its {entry["side"]} side'
+    if reason == 'closer':
+        return f'{number(entry["need"])} blocks farther from the target, margin {number(entry["margin"])}'
+    if reason == 'arrives_away':
+        return f'{number(entry["need"])} blocks past the target, margin {number(entry["margin"])}'
     if reason == 'interaction_distance_unreachable':
         return (f'at tick {entry["tick"]} the nearest point is {entry["gap"]:.3f} blocks away, '
                 f'travel at most {entry["travelUpperBound"]:.3f}')

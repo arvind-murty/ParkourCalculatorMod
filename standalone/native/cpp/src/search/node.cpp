@@ -315,20 +315,26 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
 
 namespace {
 
-// The direction a decision heads: from its decision point toward the anchor guide point its objective aims at
-// (decision_target), as a unit [x, z]; none with no guide point left or the point on it.
-std::optional<std::array<double, 2>> heading(const NodeSearch& search, const Program& decision) {
+struct Heading {
+    std::array<double, 2> unit;  // [x, z]
+    std::vector<NumBox> target;  // the guide set it aims at
+};
+
+// The direction a decision heads: from its decision point toward the anchor guide its objective aims at
+// (decision_target); none with no guide left or the point on it.
+std::optional<Heading> heading(const NodeSearch& search, const Program& decision) {
     const NodeFrame& f = search.frame;
     const std::int64_t reached = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
     if (reached + 1 >= static_cast<std::int64_t>(f.guide_plan.points.size())) return std::nullopt;  // none left
     const std::vector<double>& point = decision.notes.decision_point.value();
-    const std::optional<GuidePoint> target =
-        decision_target(f.guide_plan, reached, GuidePoint{point.at(0), 0., point.at(1)});
+    const GuidePoint from{point.at(0), 0., point.at(1)};
+    const std::optional<GuidePoint> target = decision_target(f.guide_plan, reached, from);
     if (!target) return std::nullopt;
     const double dx = (*target)[0] - point.at(0), dz = (*target)[2] - point.at(1);
     const double length = std::hypot(dx, dz);
     if (length <= 1e-12) return std::nullopt;
-    return std::array<double, 2>{dx / length, dz / length};
+    const std::int64_t i = decision_index(f.guide_plan, reached, from).value();
+    return Heading{{dx / length, dz / length}, f.guide_plan.sets[static_cast<std::size_t>(i)]};
 }
 
 std::vector<MovementChoice> choices_of(const NodeSearch& search, MovementType kind, const GenerationContext& context) {
@@ -356,8 +362,8 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     if (!decision.notes.decision_turnaround.value_or(false))
         if (const auto toward = heading(search, decision)) {
             const std::vector<double>& point = decision.notes.decision_point.value();
-            context.forward = Forward{{point.at(0), point.at(1)}, leg_class((*toward)[0], (*toward)[1]).allowed,
-                                      f.turnaround_margin};
+            context.forward = Forward{{point.at(0), point.at(1)}, leg_class(toward->unit[0], toward->unit[1]).allowed,
+                                      f.turnaround_margin, toward->target, f.backward_rules};
         }
     return context;
 }
@@ -509,6 +515,7 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
     event.movement.jump = run < choice.profile.jump.size();
     event.movement.support = parent.terminal_support;
     if (choice.side_variant) event.movement.side = choice.side_variant->side;
+    if (!choice.backward.empty()) event.backward_rules = choice.backward;
     if (program) {
         event.candidate = candidate_key(*program);
         event.physics_id = digest(text(program_physics_key(*program)));
@@ -673,7 +680,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                         if (landings[i].second.profile.duration < landings[first].second.profile.duration) first = i;
                     const Program& landing = landings[first].second;
                     // the same-face fit: null without a heading or a physics model.
-                    const std::optional<std::array<double, 2>> leg = heading(search, *parent);
+                    const std::optional<Heading> leg = heading(search, *parent);
                     auto analysis = search.gate->analysis(std::make_shared<const Program>(landing));
                     if (leg && analysis) {
                         const std::vector<double> &magnitude = analysis->model.magnitude,
@@ -681,7 +688,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                         const std::size_t begin = std::min<std::size_t>(start, magnitude.size());
                         const std::size_t end = std::max(begin, std::min<std::size_t>(landing.profile.duration, magnitude.size()));
                         SameFaceFit fitted = same_face_fit(
-                            parent->notes.decision_point.value(), parent->notes.decision_velocity.value(), *leg,
+                            parent->notes.decision_point.value(), parent->notes.decision_velocity.value(), leg->unit,
                             launch->regions, std::vector<double>(magnitude.begin() + begin, magnitude.begin() + end),
                             std::vector<double>(friction.begin() + begin, friction.begin() + end));
                         fitted.face = launch->name;

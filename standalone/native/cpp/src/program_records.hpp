@@ -39,6 +39,7 @@ struct TextCodec<EntryKey> {
 };
 
 PKC_RECORD(SideVariant);
+PKC_RECORD(BackwardMeasures);
 
 template <>
 struct EnumNames<Axis> {
@@ -227,6 +228,12 @@ void describe(R& s, V& v, SideVariant*) {
     v.req("case", s.movement_case);
     v.req("face", s.face);
     v.req("side", s.side);
+}
+
+template <class R, class V>
+void describe(R& m, V& v, BackwardMeasures*) {
+    v.opt("closer", m.closer);
+    v.opt("arrivesAway", m.arrives_away);
 }
 
 template <class R, class V>

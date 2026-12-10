@@ -98,7 +98,7 @@ Support allows player-body overlap, so the player-space edge is the legal player
 ### Guide recursion and objective
 
 Anchor guides are inferred backward from this finite edge. Each anchor's guide set is the part of its face's cover
-nearest the next guide set (player space, from the scene's face table; `nearest_set`): per cover box and axis, the
+nearest the next guide set (player space, from the scene's face table; `nearest_set`, `spatial/cells`): per cover box and axis, the
 box's overlap with the next set, else its end nearest it. Lined-up faces keep an edge; a face off to the side
 collapses it to a point, and every earlier guide is then a point. Ties between disjoint pieces stay in the set. The
 start's guide is the original initial position. The guide points (`GuidePlan::points`) are the same chain from the
@@ -461,6 +461,34 @@ Both skips are logged with the generators' reachability exclusions (reasons
 frame. Run-tick bases and the peeked children of `landings_of` use their decision's
 point and leg, so faster take-off candidates are filtered the same way. Run ticks are not
 generated moves and are not filtered.
+
+### Landing rules (`anchorSearch.backwardRules`)
+
+Two further rules judge a normal move's landing regions against the decision's target,
+the guide set its heading aims at (T). They are settings, each `off` (the default),
+`count` or `on`, with its own margin in blocks, required when the rule is not `off` and
+unrelated to the turnaround margin:
+`{"closer": MODE, "closerMargin": M, "arrivesAway": MODE, "awayMargin": M}`.
+
+Each landing rectangle is clipped to the reachable envelope as above (out of reach: no
+measure). Its part nearest T (`nearest_set`) is the landing set S. Distances are
+horizontal.
+
+- **closer**: the landing's distance to T less the decision point d's. A landing that
+  gets farther from the target by more than the margin goes.
+- **arrives away**: how far the landing lies past the target, the least over the corners
+  p of S of (p − q)·unit(q − d), with q T's point nearest p. Past means beyond the line
+  through q normal to d→q, so a landing level with the target but to its side is not
+  past. A landing past by more than the margin goes.
+
+A rule fires only where it fires at every point of S, so a landing on the target never
+fires. The rules run after the behind-the-decision check, on landings of normal moves only
+(`normal_choices`), and skip a landing back on the launch face (O11). They need a heading,
+so turnarounds skip them as above. A region a rule drops is logged with reason `closer` or
+`arrives_away` (the measure as `need`); `count` drops nothing and records each kept
+region's measures on the move's `candidate` search record (`backwardRules`), and a region
+the behind-the-decision check drops carries them in its proof (`measures`), so a `count`
+run searches exactly as with the rules off.
 
 ## O11 — Jumps back onto the launch face must fit it
 

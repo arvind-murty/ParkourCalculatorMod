@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <fstream>
 #include <functional>
+#include <iterator>
 #include <initializer_list>
 #include <map>
 #include <memory>
@@ -18,6 +20,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
+#include "pkc/io/search_records.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/settings.hpp"
@@ -29,6 +32,7 @@
 #include "search/comparison_records.hpp"
 #include "search/exclusion_records.hpp"
 #include "search/result_records.hpp"
+#include "support/process.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 
@@ -416,6 +420,24 @@ TEST(FasterTakeoffTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     EXPECT_EQ(std::set<std::string>{"scan"}, kinds);
 }
 
+// A candidate's landing-rule measures are written only when it has them.
+TEST(SearchRecordsTests, CandidateWritesBackwardRulesOnlyWithMeasures) {
+    const auto written = [](const CandidateEvent& event) {
+        test::TemporaryDirectory directory;
+        const std::string path = (directory.path() / "event.jsonl").string();
+        {
+            SearchRecords writer(path, false);
+            writer.write(SearchEvent{event});
+        }
+        std::ifstream input(path);
+        return loads(std::string(std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()));
+    };
+    CandidateEvent event;
+    EXPECT_FALSE(get(fields(written(event)), "backwardRules"));
+    event.backward_rules = std::vector<BackwardMeasures>{{.25, std::nullopt}, {}};
+    EXPECT_TRUE(json_eq(json(R"([{"closer": 0.25}, {}])"), key(written(event), "backwardRules")));
+}
+
 // The frontier's search records leave the search unchanged and reconcile with its counters.
 TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounters) {
     const Scene s = step35();
@@ -494,6 +516,8 @@ TEST(FasterTakeoffTests, TheBackwardMoveRuleHeadsFromTheDecisionPointToItsGuideP
     ASSERT_TRUE(forward.has_value());
     EXPECT_EQ(leg_class(-1., 0.).allowed, forward->allowed);
     EXPECT_NE(leg_class(1., 0.).allowed, forward->allowed);
+    // The landing rules' target is the guide set the heading aims at.
+    EXPECT_EQ((std::vector<NumBox>{point_box(o.guide[1])}), forward->target);
     // No guide point left past the decision's: no rule.
     o.guide = {GuidePoint{x, 1., z}};
     forward.reset();

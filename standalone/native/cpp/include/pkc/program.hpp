@@ -395,6 +395,13 @@ struct SideVariant {
     AxisSide side = AxisSide::x_plus;
 };
 
+// The backward filter's landing rules measured on one landing region, in blocks (reachability/service.hpp
+// backward_measures); a rule that is off has none.
+struct BackwardMeasures {
+    std::optional<double> closer;        // the landing's distance to the target less the decision point's
+    std::optional<double> arrives_away;  // how far the landing lies past the target's line
+};
+
 // The search's bookkeeping on a program (search/node.cpp, search/dfs*.cpp): the decision node it belongs to and what
 // the search learned about it.
 struct SearchNotes {
@@ -452,6 +459,9 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     bool interaction = false;
     // The side-variant tag on a normal step's or slab boost's side; append_choice ignores it.
     std::optional<SideVariant> side_variant;
+    // The backward rules' measures on each landing region the choice keeps, none with every rule off; append_choice
+    // ignores them.
+    std::vector<BackwardMeasures> backward;
 };
 
 // Throw std::invalid_argument naming the offending path.

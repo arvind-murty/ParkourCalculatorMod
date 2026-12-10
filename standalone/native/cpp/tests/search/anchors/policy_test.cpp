@@ -413,6 +413,22 @@ TEST(AnchorPolicyTests, UniqueAnchorsAndExplicitPolicyValidation) {
         EXPECT_THROW(settings(value, s), std::invalid_argument);
 }
 
+TEST(AnchorPolicyTests, BackwardRulesAreAbsentUntilGivenAndNeedAMarginWhenNotOff) {
+    const Scene s = scene();
+    EXPECT_FALSE(get(fields(settings(json("{}"), s)), "backwardRules"));
+    EXPECT_TRUE(json_eq(json(R"({"closer": "on", "closerMargin": 0.05, "arrivesAway": "off"})"),
+                        key(settings(json(R"({"backwardRules": {"closer": "on", "closerMargin": 0.05}})"), s),
+                            "backwardRules")));
+    EXPECT_TRUE(json_eq(json(R"({"closer": "off", "arrivesAway": "count", "awayMargin": 0})"),
+                        key(settings(json(R"({"backwardRules": {"arrivesAway": "count", "awayMargin": 0}})"), s),
+                            "backwardRules")));
+    for (const char* bad : {R"({"backwardRules": []})", R"({"backwardRules": {"behind": "on"}})",
+                            R"({"backwardRules": {"closer": "maybe", "closerMargin": 0.1}})",
+                            R"({"backwardRules": {"closer": "on"}})",
+                            R"({"backwardRules": {"arrivesAway": "count", "awayMargin": -0.1}})"})
+        EXPECT_THROW(settings(json(bad), s), std::invalid_argument) << bad;
+}
+
 // The objective of moving from `point` toward `target` in the XZ plane.
 Value aim(const Value& point, const Value& target) {
     const Array &p = items(point), &t = items(target);
@@ -589,31 +605,6 @@ TEST(AnchorPolicyTests, AnEndPointOnItsTargetAimsOnwardFromIt) {
     Route route = contact_route(s, p);
     route.contact_events[0].regions = std::vector<Region>{{mid[0] - .1, mid[2] - .1, mid[0] + .1, mid[2] + .1}};
     EXPECT_TRUE(json_eq(to_value(onward_objective(view.guide_plan, 0, s.objective)), view.program_objective(p, route)));
-}
-
-TEST(AnchorPolicyTests, NearestPreservesDisconnectedCoverAndStableTies) {
-    const std::vector<NumBox> boxes{{0., 1., 0., 1., 1., 1.},
-                                    {3., 1., 0., 4., 1., 1.}};
-    const GuidePoint point{2., 1., .5};
-    EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), codec::encode(nearest(boxes, point))));
-    EXPECT_TRUE(json_eq(json("[1, 1, 0.5]"), codec::encode(nearest({boxes.rbegin(), boxes.rend()}, point))));
-}
-
-TEST(AnchorPolicyTests, NearestSetIsTheOverlapOrTheNearestEndAndKeepsTies) {
-    const NumBox edge{0., 1., 5., 2., 1., 5.};  // x 0..2 at z 5
-    // Overlapping along the edge: the overlap, at the box's z nearest it.
-    EXPECT_EQ((std::vector<NumBox>{{1., 1., 3., 2., 1., 3.}}), nearest_set({{1., 1., 0., 4., 1., 3.}}, {edge}));
-    // Not overlapping: the box's corner nearest the edge.
-    EXPECT_EQ((std::vector<NumBox>{{3., 1., 3., 3., 1., 3.}}), nearest_set({{3., 1., 0., 4., 1., 3.}}, {edge}));
-    // Two overlapping rectangles give one piece.
-    EXPECT_EQ((std::vector<NumBox>{{0., 1., 3., 2., 1., 3.}}),
-              nearest_set({{0., 1., 0., 1.5, 1., 3.}, {.5, 1., 1., 2., 1., 3.}}, {edge}));
-    // Two disjoint pieces at one distance both stay.
-    EXPECT_EQ((std::vector<NumBox>{{-1., 1., 3., -1., 1., 3.}, {3., 1., 3., 3., 1., 3.}}),
-              nearest_set({{-2., 1., 0., -1., 1., 3.}, {3., 1., 0., 4., 1., 3.}}, {edge}));
-    // A region unbounded in height takes the target's height.
-    constexpr double inf = std::numeric_limits<double>::infinity();
-    EXPECT_EQ((std::vector<NumBox>{{1., 1., 3., 2., 1., 3.}}), nearest_set({{1., -inf, 0., 4., inf, 3.}}, {edge}));
 }
 
 // Faces lined up along +Z: every guide is an edge, the heading and the objective go straight.
