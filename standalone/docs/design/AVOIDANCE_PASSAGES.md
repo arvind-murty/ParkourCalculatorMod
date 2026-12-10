@@ -118,7 +118,8 @@ when its axis and comparison match and its rhs is within `kEdgeTolerance` of the
 state after its input, on the contact's regions) and at each stepping case that ends
 on a face (normal step, blip and blip-up on the higher top at the hit, slab boost at
 the jump, corner blip and corner blip-up on the lower landing; a corner jump cancel or
-grind stands on no face of its own) (`standings`). A standing's rectangle is the region
+grind stands on no face of its own) (`standings`, reading
+[where a case puts the player](STEPPING_CASES.md#where-a-case-puts-the-player)). A standing's rectangle is the region
 holding the reference path's position there, else the nearest (`targeted`). The reference
 path (`VariantInputs::reference`) is, at a solve's root, the program run at its seed facings
 (the parent's solved facings on its committed ticks, then a straight heading), and in a

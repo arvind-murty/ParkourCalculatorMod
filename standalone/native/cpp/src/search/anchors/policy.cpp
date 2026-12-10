@@ -13,15 +13,12 @@
 #include "../../scene/records.hpp"
 #include "guide_records.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/search/comparison.hpp"
 #include "pkc/spatial/cells.hpp"
 
 namespace pkc {
 namespace {
-
-const std::set<MovementCase> kFeetCases{
-    MovementCase::normal_step, MovementCase::slab_boost, MovementCase::blip, MovementCase::blip_up,
-    MovementCase::corner_jump_cancel, MovementCase::corner_blip, MovementCase::corner_blip_up};
 
 // A top face's cover as flat boxes [x0, plane, z0, x1, plane, z1] (player space).
 std::vector<NumBox> cover_boxes(const Face& top) {
@@ -63,7 +60,8 @@ std::vector<std::pair<Visit, std::optional<std::size_t>>> AnchorScene::sourced_v
     }
     for (const auto& e : profile.case_events) {
         const std::int64_t t = e.input + 1;
-        if (e.lower_face) events.emplace_back(e.input, 1, *e.lower_face, *e.lower_face, std::nullopt);
+        if (const auto landing = stepping(e).landing)
+            events.emplace_back(landing->input, 1, landing->face, landing->face, std::nullopt);
         if (!e.face || !profile.grounded.at(t)) continue;
         // A case visits its face when the feet end on it: a top at the feet' height (never a grind's underside).
         const Face& f = geometry_.face(*e.face);
@@ -95,9 +93,10 @@ std::optional<Visit> AnchorScene::launch(const Program& program, std::optional<s
 std::vector<Visit> AnchorScene::feet_touches(const Program& program) const {
     std::vector<Visit> result;
     for (const auto& e : program.profile.case_events) {
-        if (!kFeetCases.count(e.movement_case)) continue;
-        if (e.face) result.emplace_back(e.input + 1, *e.face);
-        if (e.lower_face) result.emplace_back(e.input + 1, *e.lower_face);
+        const Stepping s = stepping(e);
+        // An underside meets the head, not the feet.
+        if (s.after != After::underside && s.face) result.emplace_back(s.state, *s.face);
+        if (s.landing) result.emplace_back(s.state, s.landing->face);
     }
     std::sort(result.begin(), result.end());
     return result;
@@ -208,7 +207,7 @@ TransferStructure AnchorScene::transfer_structure(const Program& program, std::i
     const auto transfer = filtered(launches, [&](std::int64_t t) { return t >= boundary && (!arrival || t < *arrival); });
     std::vector<std::int64_t> stepping;
     for (const auto& e : p.case_events)
-        if ((e.type == MovementType::stepping || kFeetCases.count(e.movement_case)) && boundary <= e.input &&
+        if ((e.type == MovementType::stepping || pkc::stepping(e).after != After::underside) && boundary <= e.input &&
             (!arrival || e.input < *arrival))
             stepping.push_back(e.input);
     using R = TransferStructureReason;

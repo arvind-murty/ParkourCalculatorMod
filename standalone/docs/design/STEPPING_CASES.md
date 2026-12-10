@@ -98,6 +98,24 @@ Inside a ladder, `ladder_ceiling` is local handling within ladder climbing, with
 
 Repeated steps, axis directions, multiple boxes and compatible contact combinations are variations/compositions. Exact resolver branches and equality bookkeeping are not extra named movement types. Reuse the common continuous model, event constraints and existing acceptance helpers rather than reproduce the Minecraft step algorithm in orchestration.
 
+## Where a case puts the player
+
+A case has a landing, the lower face it touches down on during its input L, and a position after, at the state
+after its input, where its own rows hold the player and where the program its move builds ends. The position after
+is never called a landing. `stepping` (`heuristics/stepping`) gives both per case event:
+
+| Case | Landing | Position after |
+| --- | --- | --- |
+| normal step, slab boost | none | on or over the higher top (`case:region`) |
+| blip, blip-up | the lower face, input L | on or over the higher top (`case:region`) |
+| corner blip, corner blip-up | the lower face, input L | past the higher face's corner (`case:cross_x`, the Z edge's `case:outside`) |
+| corner jump cancel | none | past the higher face's corner |
+| grind | none | under the underside (`case:finite`) |
+
+Each reader picks what it needs: the repair tree's standings ([avoidance passages](AVOIDANCE_PASSAGES.md)), the
+anchor policy's visits and feet touches ([anchor policy](ANCHOR_POLICY_DECISIONS.md)) and a run-off's first landing
+([obstacle relevance](OBSTACLE_RELEVANCE.md)).
+
 ## Implementation
 
 The `collision_boxes` support graph calls the registered `stepping` and `ceiling`

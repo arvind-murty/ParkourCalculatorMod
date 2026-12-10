@@ -17,6 +17,7 @@
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/gate.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/disk.hpp"
@@ -51,9 +52,11 @@ std::vector<Region> landing_regions(const SceneGeometry& geometry, const Program
         if (e.offset >= cut && (e.role == ContactRole::landing || e.role == ContactRole::step) && e.regions &&
             (!first || e.offset < first->first))
             first = {e.offset, &*e.regions};
-    for (const auto& e : program.profile.case_events)
-        if (e.input >= cut && e.lower_face && (!first || e.input < first->first))
-            first = {e.input, &geometry.face(*e.lower_face).regions};
+    for (const auto& e : program.profile.case_events) {
+        const auto landing = stepping(e).landing;
+        if (landing && landing->input >= cut && (!first || landing->input < first->first))
+            first = {landing->input, &geometry.face(landing->face).regions};
+    }
     return first ? *first->second : std::vector<Region>{};
 }
 

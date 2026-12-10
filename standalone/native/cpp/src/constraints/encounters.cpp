@@ -14,6 +14,7 @@
 #include "pkc/constraints/avoidance.hpp"
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "../value_ops.hpp"
 #include "variant_state.hpp"
 
@@ -147,10 +148,10 @@ struct Standing {
 };
 
 // Every state by `through` at which the program stands on a face, in state order (a contact's first when two share a
-// state). A landing or step contact holds the state after its input on its regions. A stepping case records its own
-// face instead: the higher top it ends on (normal step, slab boost, blip, blip-up), or for a corner blip or corner
-// blip-up, which end beside the higher face past its corner, the lower landing. A corner jump cancel or grind never
-// stands on its face (zero rise, beside a corner or under a ceiling).
+// state). A landing or step contact holds the state after its input on its regions. A stepping case
+// (heuristics/stepping) whose position after is on its higher top stands there. One that ends past the higher face's
+// corner has no region of its own, so it stands where it landed: a corner blip's or corner blip-up's lower landing.
+// A corner jump cancel (no landing) or grind (under a ceiling) stands on no face of its own.
 std::vector<Standing> standings(const VariantProfile& profile, const SceneGeometry& geometry, std::int64_t through) {
     std::vector<Standing> out;
     const auto on = [&](std::int64_t at, const std::string& name, const std::vector<Region>& regions) {
@@ -159,18 +160,11 @@ std::vector<Standing> standings(const VariantProfile& profile, const SceneGeomet
     for (const ContactEvent& e : profile.contact_events)
         if (ends_stretch(e) && e.regions) on(e.offset + 1, e.face.value_or(""), *e.regions);
     for (const CaseEvent& c : profile.case_events) {
-        const auto at = [&](const char* anchor, const std::optional<std::string>& name) {
-            if (name) on(c.anchors.at(anchor), *name, geometry.face(*name).regions);
-        };
-        switch (c.movement_case) {
-            case MovementCase::normal_step:
-            case MovementCase::blip:
-            case MovementCase::blip_up: at("hit", c.face); break;
-            case MovementCase::slab_boost: at("jump", c.face); break;
-            case MovementCase::corner_blip:
-            case MovementCase::corner_blip_up: at("landing", c.lower_face); break;
-            default: break;
-        }
+        const Stepping s = stepping(c);
+        if (s.after == After::top && s.face)
+            on(s.state, *s.face, geometry.face(*s.face).regions);
+        else if (s.after == After::corner && s.landing)
+            on(s.landing->input, s.landing->face, geometry.face(s.landing->face).regions);
     }
     std::stable_sort(out.begin(), out.end(), [](const Standing& a, const Standing& b) { return a.state < b.state; });
     out.erase(std::unique(out.begin(), out.end(), [](const Standing& a, const Standing& b) { return a.state == b.state; }),
