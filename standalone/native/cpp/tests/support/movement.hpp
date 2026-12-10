@@ -23,6 +23,9 @@ const Value& rest_state();  // position 1., the rest carry, on the ground, no pr
 Program scalar_program(const Value& scalar);
 GenerationContext context(const Program& program, InteractionGate& gate);  // at the program's boundary state
 Value stepping_fixture(const std::string& name);  // a stepping case fixture by name
+// The fixture's stepping case appended to an empty program, as the stepping generators make it; `scene` is set to the
+// fixture's scene.
+Program stepping_program(const std::string& name, Scene& scene);
 // A fixture's profile; the fields it leaves out (a contacts-only evidence profile's) take Profile's defaults, a profile
 // with a duration but no Sneak, ladder or unit flags a plain program's, and the old route-profile keys (profileKind,
 // sourceBlock, targetBlock) are dropped.

@@ -10,6 +10,7 @@
 #include "../envelope_records.hpp"
 #include "../program_records.hpp"
 #include "../schema.hpp"
+#include "service_internal.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/constraints/contacts.hpp"
@@ -42,8 +43,8 @@ std::optional<std::int64_t> walk_off_tick(const Program& program) {
     return cut;
 }
 
-// The regions (player space) a run-off from `cut` first lands on: a landing or step contact's, or a case's lower
-// face's; none when it lands on none.
+}  // namespace
+
 std::vector<Region> landing_regions(const SceneGeometry& geometry, const Program& program, std::int64_t cut) {
     std::optional<std::pair<std::int64_t, const std::vector<Region>*>> first;  // the earliest tick, the first of equals
     for (const auto& e : program.profile.contact_events)
@@ -55,6 +56,8 @@ std::vector<Region> landing_regions(const SceneGeometry& geometry, const Program
             first = {e.input, &geometry.face(*e.lower_face).regions};
     return first ? *first->second : std::vector<Region>{};
 }
+
+namespace {
 
 // The coefficients of a coefficient request: the gate's coefficient compiler seam, or compile_coefficients.
 Coefficients compiled(const std::function<Coefficients(const CoefficientRequest&)>& compiler,
