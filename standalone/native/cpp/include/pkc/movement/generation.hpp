@@ -42,6 +42,7 @@ struct Forward {  // an ordinary decision's point and the moves its guide leg al
     std::set<Move> allowed;
     double margin{};
     std::vector<NumBox> target{};  // the guide set the heading aims at
+    std::string target_face{};     // the face it is on
     BackwardRules rules{};
 };
 

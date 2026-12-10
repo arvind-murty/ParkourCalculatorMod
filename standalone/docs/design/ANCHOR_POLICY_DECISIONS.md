@@ -481,9 +481,11 @@ horizontal.
   through q normal to d→q, so a landing level with the target but to its side is not
   past. A landing past by more than the margin goes.
 
-A rule fires only where it fires at every point of S, so a landing on the target never
-fires. The rules run after the behind-the-decision check, on landings of normal moves only
-(`normal_choices`), and skip a landing back on the launch face (O11). They need a heading,
+A rule fires only where it fires at every point of S. The rules run after the
+behind-the-decision check, on landings of normal moves only (`normal_choices`), and skip a
+landing back on the launch face (O11) and one on the target's face: that landing reaches the
+anchor even where its reachable part lies past a guide edge that faces the approach (a goal
+whose objective points back, or a turn). They need a heading,
 so turnarounds skip them as above. A region a rule drops is logged with reason `closer` or
 `arrives_away` (the measure as `need`); `count` drops nothing and records each kept
 region's measures on the move's `candidate` search record (`backwardRules`), and a region
