@@ -28,9 +28,15 @@ std::vector<Corner> convex_corners(const Face& face, std::int64_t x_direction, s
 std::vector<ConstraintRow> corner_rows(const Corner& corner, std::int64_t first, std::int64_t second,
                                        std::int64_t x_direction);
 
-// Zero or one (rows, region choices) holding the player on the reachable regions of `face` at `state`.
-std::vector<std::pair<std::vector<ConstraintRow>, std::vector<RegionChoice>>> top_choices(
-    const GenerationContext& context, const Face& face, std::int64_t state, const std::string& name, bool jumping);
+// The rows and region choices holding the player on one part of reachable_option (`backward` its verdict).
+struct TopChoice {
+    std::vector<ConstraintRow> rows;
+    std::vector<RegionChoice> regions;
+    std::optional<BackwardVerdict> backward;
+};
+// A TopChoice per part of the reachable regions of `face` at `state`: the passed regions first, then the backward ones.
+std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
+                                   const std::string& name, bool jumping);
 // Row sets keeping a step's, slab boost's or corner jump cancel's take-off from `feet` out from under every low
 // ceiling below `top` (one outside row per exposed edge per ceiling).
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
@@ -43,10 +49,17 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Corner
 ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction, std::int64_t offset, ContactRole role,
                            std::optional<std::string> block_id = std::nullopt);
 std::vector<RegionChoice> region_choices(const GenerationContext& context, const ContactEvent& event);
-// The option with only its regions reachable at `tick` and not behind the decision (O10). A landing passes
-// `measures`: the backward rules then also drop regions, and it receives each kept region's measures.
-std::optional<Face> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
-                                     bool jumping, const GateLabel& label,
-                                     std::vector<BackwardMeasures>* measures = nullptr);
+// One part of an option's reachable regions: those the backward judges pass, or those they call backward at an
+// ordinary decision, with the verdict of the one that needs least (heuristics/backward.hpp).
+struct ReachedOption {
+    Face face;
+    std::vector<BackwardMeasures> measures;  // each region's landing-rule measures, when asked for and not all off
+    std::optional<BackwardVerdict> backward;
+};
+// The option's regions reachable at `tick`, in at most two parts: the passed ones first, then the backward ones (O10).
+// A landing passes `landing_rules`: the rules then also judge its regions. A launch-face region O10 calls backward is
+// dropped: those hops belong to the take-off search.
+std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
+                                            bool jumping, const GateLabel& label, bool landing_rules = false);
 
 }  // namespace pkc

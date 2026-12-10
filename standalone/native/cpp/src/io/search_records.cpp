@@ -65,6 +65,7 @@ void SearchRecords::write(const SearchEvent& event) {
             v.opt("fullMoveKey", e.full_move_key);
             v.opt("fit", e.fit);
             v.opt("backwardRules", e.backward_rules);
+            v.opt("backward", e.backward);
             if (e.label) {
                 codec::Writer label(7);
                 label.req("T", e.label->T);

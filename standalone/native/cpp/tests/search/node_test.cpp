@@ -420,8 +420,9 @@ TEST(FasterTakeoffTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     EXPECT_EQ(std::set<std::string>{"scan"}, kinds);
 }
 
-// A candidate's landing-rule measures are written only when it has them.
-TEST(SearchRecordsTests, CandidateWritesBackwardRulesOnlyWithMeasures) {
+// A candidate's landing-rule measures are written only when it has them, and a held backward variant's verdict with
+// its fate.
+TEST(SearchRecordsTests, CandidateWritesBackwardRulesOnlyWithMeasuresAndAHeldBackwardVerdict) {
     const auto written = [](const CandidateEvent& event) {
         test::TemporaryDirectory directory;
         const std::string path = (directory.path() / "event.jsonl").string();
@@ -436,6 +437,13 @@ TEST(SearchRecordsTests, CandidateWritesBackwardRulesOnlyWithMeasures) {
     EXPECT_FALSE(get(fields(written(event)), "backwardRules"));
     event.backward_rules = std::vector<BackwardMeasures>{{.25, std::nullopt}, {}};
     EXPECT_TRUE(json_eq(json(R"([{"closer": 0.25}, {}])"), key(written(event), "backwardRules")));
+    EXPECT_FALSE(get(fields(written(event)), "backward"));
+    event.fate = SearchEventKind::held_backward;
+    event.backward = BackwardVerdict{BackwardReason::closer, std::nullopt, .25, .01, BackwardMeasures{.25, std::nullopt}};
+    const Value held = written(event);
+    EXPECT_TRUE(json_eq(json(R"(["held_backward", {"reason": "closer", "need": 0.25, "margin": 0.01,
+                                 "measures": {"closer": 0.25}}])"),
+                      array({key(held, "fate"), key(held, "backward")})));
 }
 
 // The frontier's search records leave the search unchanged and reconcile with its counters.
@@ -558,7 +566,7 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
     o.keep_emitted = false;
     r = frontier(s, o);
     EXPECT_TRUE(json_eq(key(entry, "nodes"), hops(r.state.pending)));
-    // A run-tick reserve restored in the same pass keeps it waiting.
+    // A faster take-off reserve restored in the same pass keeps it waiting.
     o.screen = late(3);
     r = frontier(s, o);
     EXPECT_TRUE(json_eq(json("[3]"), runs(r.emitted)));

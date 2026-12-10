@@ -419,11 +419,12 @@ Every resolution is logged in the frontier's `takeoffCandidates`. This mirrors
 minimum run ticks for hard jumps (`run_bound`, O7).
 Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
 
-## O10 — No backward moves at ordinary decisions
+## O10 — Backward moves at ordinary decisions are held in reserve
 
 An ordinary
-decision (not a turnaround) generates no move that makes backward progress along its
-heading; turnarounds are where backward moves belong (O5, O7). The heading runs from
+decision (not a turnaround) holds every move that makes backward progress along its
+heading in reserve, trying it only once the decision's other moves and reserves died;
+turnarounds are where backward moves belong (O5, O7). The heading runs from
 the decision's validated point toward the anchor guide its objective aims at
 (`decision_target`: the next unreached one, past a turn the point is inside; on an edge
 guide, the edge's point nearest the decision point; horizontal),
@@ -440,16 +441,18 @@ and allows only its two forward axis directions. This is a heuristic for when th
 landing is not known; run-off avoidance, which knows its landing, keeps its own
 beyond-on-both-axes test (`walk_off_faces`, `constraints/contacts`).
 
-A generated choice is skipped, or loses the rectangles concerned, for:
+A move is backward for:
 
 - **a region behind the decision**: a rectangle the move must reach (a landing, lower
   landing, step or flight-case top, ceiling underside or grind underside), clipped to the
   reachable envelope at its input, that lies more than the margin beyond the decision
   point in a disallowed direction (`judge_region`, `heuristics/backward`, on the part
   `reachable_part` clips, `reachability/service`). The
-  check runs in `reachable_option` (`movement/generation`, `movement/cases`), which every
-  region-carrying generator already calls, so a behind rectangle is dropped like an
-  unreachable one and a move goes only when none is left;
+  check runs in `reachable_option` (`movement/cases`), which every region-carrying
+  generator calls: it splits an option's reachable rectangles into the ones it passes and
+  the ones behind, and the generator builds the move once from each set (the second is the
+  move's backward variant, with its own region choices). A flight case is backward when its
+  lower landing or its top is;
 - **an entry by a disallowed move**: a move that crosses a block's side, or contacts
   a side wall, from outside it moves against that side's outward axis
   (`judge_entry`, `heuristics/backward`). It covers grinds (`movement/generation`), normal steps,
@@ -457,11 +460,20 @@ A generated choice is skipped, or loses the rectangles concerned, for:
   corner rows cross the X side and only pass the Z side). A blip's wall avoidance rows are
   not entries.
 
-Both skips are logged with the generators' reachability exclusions (reasons
-`behind_decision_point` and `entry_against_guide`), so the solve report lists them per
-frame. Run-tick bases and the peeked children of `landings_of` use their decision's
-point and leg, so faster take-off candidates are filtered the same way. Run ticks are not
-generated moves and are not filtered.
+The choice carries the verdict of the first part that is backward (lower landing, top,
+entry; of several rectangles, the one needing least), and O12 never tags it as a side.
+The expansion holds it without the creation screen, a relaxed solve (only the entry and
+duplicate checks run): it sets no N, has no landings or targets, beats no faster take-off
+and makes nothing ready. The frontier keeps it as its own alternative watching the
+decision's node (`Frontier::hold_backward`) and restores it once the decision is exhausted,
+after the decision's other reserves (restore order under O11). The take screens it before
+anything else uses it; a failed screen is its death, so the decision's next reserve comes
+back at the next take. The peeked children of `landings_of` and the faster take-off bases
+and moves skip backward variants. Run ticks are not generated moves and are not judged.
+
+The one exception is a backward landing back on the launch face: it is dropped, logged with
+reason `behind_decision_point`, since hops on the launch face belong to the take-off
+search.
 
 ### Landing rules (`anchorSearch.backwardRules`)
 
@@ -488,11 +500,11 @@ behind-the-decision check, on landings of normal moves only (`normal_choices`), 
 landing back on the launch face (O11) and one on the target's face: that landing reaches the
 anchor even where its reachable part lies past a guide edge that faces the approach (a goal
 whose objective points back, or a turn). They need a heading,
-so turnarounds skip them as above. A region a rule drops is logged with reason `closer` or
-`arrives_away` (the measure as `need`); `count` drops nothing and records each kept
-region's measures on the move's `candidate` search record (`backwardRules`), and a region
-the behind-the-decision check drops carries them in its proof (`measures`), so a `count`
-run searches exactly as with the rules off.
+so turnarounds skip them as above. A rule that is `on` makes the regions it fires on part
+of the move's backward variant, held as above, with reason `closer` or `arrives_away` (the
+measure as `need`). `count` holds nothing and records each region's measures on the move's
+`candidate` search record (`backwardRules`), and a backward verdict carries them
+(`measures`), so a `count` run searches as with the rules off.
 
 ## O11 — Jumps back onto the launch face must fit it
 
@@ -529,13 +541,16 @@ Faster take-off candidates (O9) keep their own reserves and are not tested. The 
   the landing's movement magnitudes and frictions (`travel_radii`).
 - **Fits** when R > 0.7·D (`kSameFaceFitFactor`).
 
-A held jump is not queued, sets no N and beats no run-tick candidate. It is reserved
+A held jump is not queued, sets no N and beats no faster take-off. It is reserved
 (the frontier's `alternatives`, watching P's node, or `frameStart` at the frame's initial
 program) and restored once P is exhausted: nothing below P pending, the search's
 unreleased reserves included, never after a validated
-group-end arrival below P. Entries waiting on one node come back one at a time in the
-queue's priority order, so a run-tick reserve (a copy of P) goes before a hop, and a
-two-tick grind back onto the face before a full hop. Each held jump is logged in
+group-end arrival below P. Entries that may come back are ordered by the depth of the
+decision they reserve for, deepest first (a decision's reserves before its ancestors'
+when both died), then O10's backward variants after the others, then the queue's priority
+order, so a faster take-off reserve (a copy of P) goes before a hop, and a two-tick grind
+back onto the face before a full hop. They come back one at a time: the first restored
+keeps its decision live, so the next waits until it dies. Each held jump is logged in
 `takeoffCandidates` (key `["same_face", <face name>]`) with outcome `held`, its room
 and its jump. Restoring it
 earlier, once the run ticks spent below P reach its airtime, is deferred
@@ -572,10 +587,10 @@ Grinds, blips, blip-ups and corner cases are not held: an edge grind is a real o
   forwards and their node's siblings):
   restored once those branches died, never below a validated group-end arrival. An
   unresolved node is rejected, so it never keeps a branch alive.
-- **Run ticks**: a held side counts live in `restore_alternatives`, so a run-tick reserve
-  or held jump watching it, or its decision, waits until the side variants are exhausted.
-  A held side otherwise counts as a queued child of its decision: its landings set N and
-  it can beat run-tick candidates (O9).
+- **Faster take-offs**: a held side counts live in `restore_alternatives`, so a faster
+  take-off reserve, held jump or backward variant watching it, or its decision, waits until
+  the side variants are exhausted. A held side otherwise counts as a queued child of its
+  decision: its landings set N and it can beat faster take-off candidates (O9).
 
 Why a slack forward may wait: the forward and another side are the same program but for
 one row, so for the convex disk relaxation of one avoidance family, a forward whose row is
@@ -598,9 +613,9 @@ the search keeps what needs the guide plan or the frontier.
 | Heading | the target and unit vector every row below reads | `heading` (`search/node`), `decision_target` (`search/anchors/policy`) | `expansion_context` (`search/node`) puts it in the generator context's `Forward`; `expand_type` reads it for O11 |
 | Direction class | the moves the heading allows | `leg_class` (`heuristics/backward`) | `expansion_context`, `same_face_fit`; the research-only held strats (`frame/held_strats`) |
 | O9 faster take-offs | reserves the next run count | `faster_takeoffs` (`search/node`) | held by `Frontier::hold_takeoffs` |
-| O10 region behind the decision | drops the region | `judge_region` (`heuristics/backward`) on `reachable_part` (`reachability/service`) | `reachable_option` (`movement/cases`): normal landings, ceiling hits and grind undersides (`movement/generation`); step, slab boost, blip and blip-up tops and flight-case lower landings through `top_choices` |
-| O10 entry by a disallowed move | drops the side | `judge_entry` (`heuristics/backward`) | `entry_backward` (`movement/generation`): normal steps, slab boosts, blip-ups, corner blips and blip-ups, corner jump cancels, grinds |
-| Landing rules: closer, arrives away | drops the region when `on`, measures it when not `off` | `backward_measures`, `judge_region` (`heuristics/backward`) | `reachable_option` for normal landings |
+| O10 region behind the decision | moves the region into the move's backward variant, held by `Frontier::hold_backward` (a launch-face landing is dropped) | `judge_region` (`heuristics/backward`) on `reachable_part` (`reachability/service`) | `reachable_option` (`movement/cases`): normal landings, ceiling hits and grind undersides (`movement/generation`); step, slab boost, blip and blip-up tops and flight-case lower landings through `top_choices` |
+| O10 entry by a disallowed move | makes the side a backward variant, held by `Frontier::hold_backward` | `judge_entry` (`heuristics/backward`) | `entry_verdict` (`movement/generation`): normal steps, slab boosts, blip-ups, corner blips and blip-ups, corner jump cancels, grinds |
+| Landing rules: closer, arrives away | moves the region into the backward variant when `on`, measures it when not `off` | `backward_measures`, `judge_region` (`heuristics/backward`) | `reachable_option` for normal landings |
 | O11 launch-face fit | holds a jump back onto the launch face that does not fit | `same_face_fit` (`heuristics/takeoff`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 forward side | holds a step's or slab boost's other sides behind its forward one | `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`); held by `Frontier::hold_sides` |
 

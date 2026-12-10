@@ -74,6 +74,10 @@ struct HeldAlternative {
     // The nodes whose branches must die first (else the key).
     std::optional<std::vector<std::optional<std::string>>> watch;
     std::optional<std::vector<std::string>> side;  // a held side variant's slack forward nodes (settle_sides)
+    // The depth of the decision it reserves for (restore goes deepest first), and whether it holds a backward variant
+    // (restored after its decision's other reserves).
+    std::optional<std::int64_t> depth;
+    std::optional<bool> backward;
 };
 
 struct SideReserve {  // held sides waiting for their forwards' node solves
@@ -207,6 +211,7 @@ private:
     void hold_takeoffs(ExpansionState& e, const std::optional<std::string>& node,
                            const std::vector<TakeoffLog>& log, const std::vector<HeldTakeoff>& reserves);
     void hold_same_face(ExpansionState& e);
+    void hold_backward(ExpansionState& e, const Program& child);
     void queue_child(ExpansionState& e, const Program& parent, const std::optional<SideVariant>& tag, Program child);
     void hold_sides(ExpansionState& e);
     void settle_sides(const std::optional<std::string>& node, const NodeEvaluation* result = nullptr);

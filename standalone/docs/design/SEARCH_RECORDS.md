@@ -49,12 +49,14 @@ final fate is its last event.
 | `movement` | `{type, cases, ticks, runTicks, jump, support, target, side}` of the appended choice. |
 | `moveKey` | `move_key(parent, program)` (`program.hpp`): the text the learned search's dataset matches moves by. `fullMoveKey` is the whole choice's key when the checked program is its projection onto a goal landing. |
 | `label` | The checked program's queue-priority counts (`comparison_label` from the frame's span start, as `DfsSearch::priority`): `{T, start, J, R, A, tickCost, mode}`, `T` the program's ticks and `J`/`R`/`A` its jump, run and air ticks from `start`. Absent without a program. |
-| `backwardRules` | With a landing rule not `off` ([O10's landing rules](ANCHOR_POLICY_DECISIONS.md#landing-rules-anchorsearchbackwardrules)): one `{closer, arrivesAway}` per landing region the move kept, each the rule's measure in blocks (absent for a rule that is off or a region out of reach). Absent otherwise. |
+| `backwardRules` | With a landing rule not `off` ([O10's landing rules](ANCHOR_POLICY_DECISIONS.md#landing-rules-anchorsearchbackwardrules)): one `{closer, arrivesAway}` per landing region of the move (of its backward variant, for one), each the rule's measure in blocks (absent for a rule that is off or a region out of reach). Absent otherwise. |
+| `backward` | A backward variant's verdict ([O10](ANCHOR_POLICY_DECISIONS.md#o10--backward-moves-at-ordinary-decisions-are-held-in-reserve)): `{reason, side, need, margin, measures}`, `reason` one of `behind_decision_point`, `entry_against_guide`, `closer`, `arrives_away`. Absent otherwise. |
 | `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved (the projected arrival may differ from the candidate), `unusedExtensionProof` the full choice's screen proof when only its projection passed, `fit` a held same-face hop's fit. |
 
 Fates at generation: `invalid` (`proof.reason` `no_program` or `entry_impossible`), `duplicate` (already queued),
 `screened`, `policy_rejected`, `queued`, `held_same_face` (a jump back onto its launch face that does not fit, O11),
-`held_side` (a non-forward side variant) and `run_base`.
+`held_backward` (a backward variant, O10: held unscreened; when it comes back it is `released`, and the take
+screens it, a failure recorded as `screened`), `held_side` (a non-forward side variant) and `run_base`.
 
 ### `fate`: a later change, keyed by candidate id
 

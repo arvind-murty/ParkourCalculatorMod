@@ -283,7 +283,7 @@ TEST(ExposedTopTests, LandingNextToATallerNeighbourIsTheClippedL) {
     EXPECT_TRUE(none);
 }
 
-TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGoingBack) {
+TEST(ExposedTopTests, AnOrdinaryDecisionSplitsOffTheRectanglesBehindItAsABackwardVariant) {
     const Scene scene = l_scene();
     Array regions;
     for (const MovementChoice& c : landings(scene)) {
@@ -298,20 +298,34 @@ TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGo
     GenerationContext c = landing_context(scene);
     c.forward = forward;
     c.region_items = true;
-    const std::vector<MovementChoice> walk = floor_landings(c);
-    Array walked, firsts;
+    // Each landing is built once from the rectangle ahead and once, as its backward variant, from the one behind.
+    Array walked, behind, firsts, seconds;
     bool no_items = true;
-    for (const MovementChoice& w : walk) {
+    for (const MovementChoice& w : floor_landings(c)) {
         const Value profile = to_value(w.profile);
-        walked.push_back(key(items(key(profile, "contactEvents")).at(0), "regions"));
+        (w.backward_verdict ? behind : walked).push_back(key(items(key(profile, "contactEvents")).at(0), "regions"));
         no_items = no_items && !w.profile.region_choices.has_value();
+        if (!w.backward_verdict) continue;
+        EXPECT_EQ(BackwardReason::behind_decision_point, w.backward_verdict->reason);
+        EXPECT_EQ(AxisSide::z_minus, w.backward_verdict->side);
+        // From the decision point at z 1.5 back to the rectangle's far edge.
+        EXPECT_EQ(1.5 - w.profile.contact_events.at(0).regions->at(0)[3], w.backward_verdict->need);
     }
-    for (const Value& r : regions) firsts.push_back(array({items(r).at(0)}));
+    for (const Value& r : regions) {
+        firsts.push_back(array({items(r).at(0)}));
+        seconds.push_back(array({items(r).at(1)}));
+    }
     EXPECT_TRUE(json_eq(array(firsts), array(walked)));
+    EXPECT_TRUE(json_eq(array(seconds), array(behind)));
     EXPECT_TRUE(no_items);
-    // At z 3 the whole face is more than 0.3 behind.
+    // At z 3 the whole face is more than 0.3 behind: each landing has only its backward variant.
     GenerationContext far = landing_context(scene);
     far.forward = Forward{{1., 3.}, forward.allowed, forward.margin};
+    const std::vector<MovementChoice> back = floor_landings(far);
+    EXPECT_EQ(regions.size(), back.size());
+    for (const MovementChoice& m : back) EXPECT_TRUE(m.backward_verdict.has_value());
+    // A backward landing back on the launch face is not generated (the take-off search owns those hops).
+    far.launch_face = "floor";
     EXPECT_TRUE(floor_landings(far).empty());
 }
 
@@ -326,7 +340,7 @@ GenerationContext rule_context(const Scene& scene, std::array<double, 2> d, std:
 
 Region floor_region(const MovementChoice& choice) { return choice.profile.contact_events.at(0).regions->at(0); }
 
-TEST(ExposedTopTests, LandingRulesMeasureAgainstTheTargetAndDropOnlyWhenOn) {
+TEST(ExposedTopTests, LandingRulesMeasureAgainstTheTargetAndReserveOnlyWhenOn) {
     const Scene scene = box_scene(json("[[0, 0, 0, 2, 1, 2]]"), {{"floor", integer_value(1)}});
     const BackwardRules count{RuleMode::count, RuleMode::count, 0., 0.};
     // From (-3, 1) toward (-3, 3) the floor lies to the +X side; its corner nearest the target is (x0, z1), farther from
@@ -340,13 +354,26 @@ TEST(ExposedTopTests, LandingRulesMeasureAgainstTheTargetAndDropOnlyWhenOn) {
         EXPECT_EQ(((r[0] - -3.) * 0. + (r[3] - 3.) * 2.) / 2., m.backward[0].arrives_away);
         EXPECT_GT(*m.backward[0].closer, .5);
         EXPECT_LT(*m.backward[0].arrives_away, 0.);
+        EXPECT_FALSE(m.backward_verdict.has_value());  // count only measures
     }
-    // closer on drops it above its margin only; arrives away on keeps it.
-    EXPECT_TRUE(floor_landings(rule_context(scene, {-3., 1.}, {-3., 3.}, {RuleMode::on, RuleMode::off, .5, {}})).empty());
-    EXPECT_EQ(sideways.size(),
-              floor_landings(rule_context(scene, {-3., 1.}, {-3., 3.}, {RuleMode::on, RuleMode::off, 1., {}})).size());
-    EXPECT_EQ(sideways.size(),
-              floor_landings(rule_context(scene, {-3., 1.}, {-3., 3.}, {RuleMode::off, RuleMode::on, {}, 0.})).size());
+    // closer on makes it a backward variant above its margin only (its one region: the move has no other choice);
+    // arrives away on keeps it forward.
+    const auto verdicts = [&](std::array<double, 2> d, std::array<double, 2> t, BackwardRules rules) {
+        std::vector<std::optional<BackwardReason>> out;
+        for (const MovementChoice& m : floor_landings(rule_context(scene, d, t, rules))) {
+            out.push_back(m.backward_verdict ? std::optional(m.backward_verdict->reason) : std::nullopt);
+            if (m.backward_verdict)  // its need is the rule's measure
+                EXPECT_EQ(m.backward_verdict->reason == BackwardReason::closer ? m.backward.at(0).closer
+                                                                               : m.backward.at(0).arrives_away,
+                          m.backward_verdict->need);
+        }
+        return out;
+    };
+    const std::size_t n = sideways.size();
+    EXPECT_EQ(std::vector<std::optional<BackwardReason>>(n, BackwardReason::closer),
+              verdicts({-3., 1.}, {-3., 3.}, {RuleMode::on, RuleMode::off, .5, {}}));
+    EXPECT_EQ(std::vector<std::optional<BackwardReason>>(n), verdicts({-3., 1.}, {-3., 3.}, {RuleMode::on, RuleMode::off, 1., {}}));
+    EXPECT_EQ(std::vector<std::optional<BackwardReason>>(n), verdicts({-3., 1.}, {-3., 3.}, {RuleMode::off, RuleMode::on, {}, 0.}));
 
     // From (1, -3) toward (1, -1) the floor lies past the target: its nearest point (1, z0) is z0 + 1 past its line.
     const std::vector<MovementChoice> past = floor_landings(rule_context(scene, {1., -3.}, {1., -1.}, count));
@@ -356,9 +383,10 @@ TEST(ExposedTopTests, LandingRulesMeasureAgainstTheTargetAndDropOnlyWhenOn) {
         EXPECT_EQ(std::hypot(0., -1. - r[1]) - 2., m.backward.at(0).closer);
         EXPECT_EQ(((1. - 1.) * 0. + (r[1] - -1.) * 2.) / 2., m.backward.at(0).arrives_away);
     }
-    EXPECT_TRUE(floor_landings(rule_context(scene, {1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .5})).empty());
-    EXPECT_EQ(past.size(),
-              floor_landings(rule_context(scene, {1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .8})).size());
+    EXPECT_EQ(std::vector<std::optional<BackwardReason>>(past.size(), BackwardReason::arrives_away),
+              verdicts({1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .5}));
+    EXPECT_EQ(std::vector<std::optional<BackwardReason>>(past.size()),
+              verdicts({1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .8}));
 
     // A landing on the target fires neither rule, even at margin 0.
     const BackwardRules strict{RuleMode::on, RuleMode::on, 0., 0.};

@@ -200,8 +200,9 @@ Scene scene_of(const Value& solids) {
     return scene;
 }
 
-// The sides each choice of `kind` enters by (no gate).
-std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optional<Forward>& forward = std::nullopt) {
+// The sides each choice of `kind` enters by (no gate): its forward choices, or its backward variants (O10).
+std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optional<Forward>& forward = std::nullopt,
+                        bool backward = false) {
     const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
@@ -214,6 +215,7 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
     std::vector<Side> found;
     const SceneGeometry& geometry = scene_geometry(scene);
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+        if (choice.backward_verdict.has_value() != backward) continue;
         const Value profile = to_value(choice.profile);
         const Array& events = items(key(profile, "caseEvents"));
         if (events.size() != 1) throw std::invalid_argument("expected one case event");
@@ -761,7 +763,7 @@ TEST(ExposureTests, ASideFlushAgainstANeighbourOffersNoStep) {
     EXPECT_EQ(sorted(expected), sorted(flush));
 }
 
-TEST(ExposureTests, AnOrdinaryDecisionStepsAndCornersInOnlyByAllowedMoves) {
+TEST(ExposureTests, AnOrdinaryDecisionHoldsStepsAndCornersEnteredByDisallowedMovesAsBackward) {
     const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]");
     const Value solids = array({start, target});
     const Forward plus_x = forward_of(0., 1., 1., 0.);
@@ -770,17 +772,20 @@ TEST(ExposureTests, AnOrdinaryDecisionStepsAndCornersInOnlyByAllowedMoves) {
     for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
         const std::vector<Side> steps = sides(solids, kind);
         EXPECT_EQ(4u, steps.size()) << codec::enum_name(kind);
-        // +X: entering across the X+ side moves -X; the Z sides are sideways. +X+Z also drops the Z+ side.
+        // +X: entering across the X+ side moves -X; the Z sides are sideways. +X+Z also makes the Z+ side backward.
         std::vector<Side> no_x, no_xz;
         for (const Side& s : steps) {
             if (s != x_plus) no_x.push_back(s);
             if (s != x_plus && s != z_plus) no_xz.push_back(s);
         }
         EXPECT_EQ(sorted(no_x), sorted(sides(solids, kind, plus_x))) << codec::enum_name(kind);
+        EXPECT_EQ(std::vector<Side>{x_plus}, sides(solids, kind, plus_x, true)) << codec::enum_name(kind);
         EXPECT_EQ(sorted(no_xz), sorted(sides(solids, kind, diagonal))) << codec::enum_name(kind);
-        // The target's top ends at x 3.3, 1.7 behind a decision point at x 5.
-        EXPECT_TRUE(sides(solids, kind, Forward{{5., 1.}, plus_x.allowed, plus_x.margin}).empty())
-            << codec::enum_name(kind);
+        EXPECT_EQ(sorted({x_plus, z_plus}), sorted(sides(solids, kind, diagonal, true))) << codec::enum_name(kind);
+        // The target's top ends at x 3.3, 1.7 behind a decision point at x 5: every side is backward.
+        const Forward past{{5., 1.}, plus_x.allowed, plus_x.margin};
+        EXPECT_TRUE(sides(solids, kind, past).empty()) << codec::enum_name(kind);
+        EXPECT_EQ(sorted(steps), sorted(sides(solids, kind, past, true))) << codec::enum_name(kind);
     }
     const std::vector<Side> corners = sides(solids, MovementCase::corner_jump_cancel, plus_x);
     EXPECT_EQ(2u, corners.size());
@@ -954,11 +959,15 @@ TEST(SideVariantTests, EveryFixtureTagsItsForwardAndHeldSides) {
             std::map<std::string, std::set<std::optional<bool>>> found;
             for (const MovementChoice& choice : choices) {
                 if (last_case(choice) != kind) continue;
+                if (choice.backward_verdict) {  // a backward variant (O10) is held as such, never as a side
+                    EXPECT_FALSE(choice.side_variant.has_value()) << name << " " << kind_name;
+                    continue;
+                }
                 std::optional<bool> tag;
                 if (choice.side_variant) tag = choice.side_variant->forward;
                 found[side_of(choice)].insert(tag);
             }
-            // forward-behind's forward side is dropped by O10, so it has no forward choice.
+            // forward-behind's forward side is backward (O10), so it has no forward choice.
             std::set<std::string> forward;
             for (const std::string& s : strings(&at(expected, "forward")))
                 if (found.count(s)) forward.insert(s);
@@ -992,7 +1001,7 @@ TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
     // forward-ceiling: each of the three ceiling-clearance sets is its own move with a Z- forward.
     std::vector<std::pair<std::string, std::map<std::string, bool>>> moves;
     for (const MovementChoice& choice : side_choices("forward-ceiling").second) {
-        if (last_case(choice) != MovementCase::slab_boost) continue;
+        if (last_case(choice) != MovementCase::slab_boost || choice.backward_verdict) continue;
         const SideVariant& tag = choice.side_variant.value();
         auto found = std::find_if(moves.begin(), moves.end(), [&](const auto& m) { return m.first == tag.key; });
         if (found == moves.end()) found = moves.insert(moves.end(), {tag.key, {}});
@@ -1006,7 +1015,7 @@ TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
     using Tagged = std::tuple<std::string, double, bool>;
     std::vector<std::pair<std::string, std::set<Tagged>>> rows;
     for (const MovementChoice& choice : side_choices("offset-members").second) {
-        if (last_case(choice) != MovementCase::normal_step) continue;
+        if (last_case(choice) != MovementCase::normal_step || choice.backward_verdict) continue;
         const SideVariant& tag = choice.side_variant.value();
         auto found = std::find_if(rows.begin(), rows.end(), [&](const auto& m) { return m.first == tag.key; });
         if (found == rows.end()) found = rows.insert(rows.end(), {tag.key, {}});

@@ -236,7 +236,8 @@ Value offered(const std::optional<Forward>& forward = std::nullopt) {
         std::vector<std::string> entry;
         for (const ConstraintRow& r : choice.profile.position_constraints)
             if (r.name == std::string("grind:outside")) entry.push_back(std::string(codec::enum_name(r.mode)) + (r.cmp == Comparison::greater_equal ? "+" : "-"));
-        kinds.push_back(entry.empty() ? "ceiling" : "grind " + entry[0]);
+        // A backward variant (O10) is offered for holding, named as such.
+        kinds.push_back((choice.backward_verdict ? "backward " : "") + (entry.empty() ? "ceiling" : "grind " + entry[0]));
     }
     std::sort(kinds.begin(), kinds.end());
     Array out;
@@ -246,22 +247,29 @@ Value offered(const std::optional<Forward>& forward = std::nullopt) {
 
 Forward forward(double x, double z, const std::set<Move>& allowed) { return Forward{{x, z}, allowed, .3}; }
 
-TEST(OpenCeilingTests, AnOrdinaryDecisionOffersNothingBehindItAndNoGrindEnteredAgainstItsLeg) {
-    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z+", "grind Z-"])"), offered()));
+TEST(OpenCeilingTests, AnOrdinaryDecisionHoldsWhatLiesBehindItAndGrindsEnteredAgainstItsLeg) {
+    const Value all = json(R"(["ceiling", "grind X+", "grind X-", "grind Z+", "grind Z-"])");
+    const Value all_backward = json(
+        R"(["backward ceiling", "backward grind X+", "backward grind X-", "backward grind Z+", "backward grind Z-"])");
+    EXPECT_TRUE(json_eq(all, offered()));
     // The leg runs +Z: a grind entered from Z+ moves backwards; X entries move sideways.
     const Forward ahead = forward(.5, .5, leg(90));
-    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z-"])"), offered(ahead)));
-    // The ceiling's player-centre region ends at z 1.3, 0.7 behind a decision point at z 2.
-    EXPECT_TRUE(json_eq(json("[]"), offered(forward(.5, 2., ahead.allowed))));
-    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z-"])"), offered(forward(.5, 1.5, ahead.allowed))));
+    const Value z_back = json(R"(["backward grind Z+", "ceiling", "grind X+", "grind X-", "grind Z-"])");
+    EXPECT_TRUE(json_eq(z_back, offered(ahead)));
+    // The ceiling's player-centre region ends at z 1.3, 0.7 behind a decision point at z 2: everything is backward.
+    EXPECT_TRUE(json_eq(all_backward, offered(forward(.5, 2., ahead.allowed))));
+    EXPECT_TRUE(json_eq(z_back, offered(forward(.5, 1.5, ahead.allowed))));
     // 10 degrees off +Z is still the +Z class.
-    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X+", "grind X-", "grind Z-"])"), offered(forward(.5, .5, leg(80)))));
+    EXPECT_TRUE(json_eq(z_back, offered(forward(.5, .5, leg(80)))));
     // 20 degrees off +X: only -X is back, so a ceiling 1.7 blocks -Z of the decision point is sideways and stays.
-    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X-", "grind Z+", "grind Z-"])"), offered(forward(.5, 3., leg(20)))));
-    // A +X+Z diagonal allows only +X and +Z: both facing entries go, and 0.5 back on Z is behind, 0.2 is not.
+    EXPECT_TRUE(json_eq(json(R"(["backward grind X+", "ceiling", "grind X-", "grind Z+", "grind Z-"])"),
+                        offered(forward(.5, 3., leg(20)))));
+    // A +X+Z diagonal allows only +X and +Z: both facing entries are backward, and 0.5 back on Z is behind, 0.2 is
+    // not.
     const Forward diagonal = forward(.5, 1.5, leg(45));
-    EXPECT_TRUE(json_eq(json(R"(["ceiling", "grind X-", "grind Z-"])"), offered(diagonal)));
-    EXPECT_TRUE(json_eq(json("[]"), offered(forward(.5, 1.8, diagonal.allowed))));
+    EXPECT_TRUE(json_eq(json(R"(["backward grind X+", "backward grind Z+", "ceiling", "grind X-", "grind Z-"])"),
+                        offered(diagonal)));
+    EXPECT_TRUE(json_eq(all_backward, offered(forward(.5, 1.8, diagonal.allowed))));
 }
 
 TEST(OpenCeilingTests, TouchingCoplanarCeilingsAreOneChoiceWithBothMembers) {
