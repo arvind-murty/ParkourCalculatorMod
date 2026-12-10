@@ -992,12 +992,12 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsWhereItLastVisited) {
     }
 }
 
-TEST(AnchorPolicyTests, EachSteppingCaseReachesAGoalOnItsFaceWhenItLandsThere) {
+TEST(AnchorPolicyTests, EachSteppingCaseReachesAGoalOnItsFaceWhenItEndsGroundedOnIt) {
     // A program reaches a goal on the case's face (a landing prefix, and the frame solve's final check) when the case
-    // ends grounded at that top's height: a normal step or a blip.
+    // ends grounded on that top: a normal step or a blip at its height, a blip-up above it.
     const std::map<std::string, bool> reaches{
         {"normal_step", true},     {"slab_boost", false},     {"blip", true},
-        {"blip_up", false},        {"corner_blip", false},    {"corner_blip_up", false},
+        {"blip_up", true},         {"corner_blip", false},    {"corner_blip_up", false},
         {"corner_jump_cancel", false}, {"grind", false}};
     for (const auto& [name, reached] : reaches) {
         SCOPED_TRACE(name);
@@ -1008,7 +1008,7 @@ TEST(AnchorPolicyTests, EachSteppingCaseReachesAGoalOnItsFaceWhenItLandsThere) {
         VerticalCheck replay;  // the program's own vertical replay
         replay.on_ground = program.profile.grounded;
         replay.y = program.profile.position;
-        EXPECT_EQ(reached, landing_satisfied(goal.plane, replay));
+        EXPECT_EQ(reached, landing_satisfied(goal, program, replay));
         const std::vector<LandingPrefix> prefixes = landing_prefixes(program, goal, false);
         if (!reached) {
             EXPECT_TRUE(prefixes.empty());

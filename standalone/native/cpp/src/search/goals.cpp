@@ -1,6 +1,7 @@
 // Goal specs and keys, landing checks and landing prefixes.
 #include "pkc/search/goals.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <set>
 
@@ -30,18 +31,30 @@ std::string goal_key(const Scene& scene, const FaceGoal& goal, const EventCorrid
                           {"initial", to_value(scene.initial)}}));
 }
 
-bool landing_satisfied(double plane, const VerticalCheck& vertical) {
-    return vertical.on_ground.back() && std::fabs(vertical.y.back() - plane) <= 1e-7;
+namespace {
+
+// Whether a blip-up onto the goal face ends at state `tick`: grounded there above the goal's top.
+bool blip_up_onto(const Profile& p, const Face& goal, std::int64_t tick) {
+    return std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) {
+        return e.movement_case == MovementCase::blip_up && e.face == goal.name && e.input + 1 == tick;
+    });
+}
+
+}  // namespace
+
+bool landing_satisfied(const Face& goal, const Program& program, const VerticalCheck& vertical) {
+    return vertical.on_ground.back() && (std::fabs(vertical.y.back() - goal.plane) <= 1e-7 ||
+                                         blip_up_onto(program.profile, goal, program.profile.duration));
 }
 
 std::vector<LandingPrefix> landing_prefixes(const Program& program, const Face& goal, bool reuse_full) {
     const double top = goal.plane;
     const Profile& p = program.profile;
     const bool supported = program.terminal_support && *program.terminal_support == goal.name;
-    // Ticks where a downward contact or a step or blip onto the goal face ends.
+    // Ticks where a downward contact or a step, blip or blip-up onto the goal face ends.
     auto onto = [&](const CaseEvent& e) {
-        return e.face == goal.name &&
-               (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::blip);
+        return e.face == goal.name && (e.movement_case == MovementCase::normal_step ||
+                                       e.movement_case == MovementCase::blip || e.movement_case == MovementCase::blip_up);
     };
     std::set<std::int64_t> times;
     for (const auto& e : p.contact_events)
@@ -51,7 +64,8 @@ std::vector<LandingPrefix> landing_prefixes(const Program& program, const Face& 
     if (supported) times.insert(p.duration);
     std::vector<LandingPrefix> out;
     for (auto tick : times) {
-        if (!(0 < tick && tick <= p.duration) || !p.grounded[tick] || std::fabs(p.position[tick] - top) > 1e-7)
+        if (!(0 < tick && tick <= p.duration) || !p.grounded[tick] ||
+            (std::fabs(p.position[tick] - top) > 1e-7 && !blip_up_onto(p, goal, tick)))
             continue;
         const bool reused = reuse_full && tick == p.duration && supported;
         LandingPrefix candidate{reused ? program : truncate_program(program, tick), reused};

@@ -48,7 +48,7 @@ struct EvaluateHooks {
 
 struct EvaluateOptions {
     double seconds = 3, candidate_seconds = 1;
-    std::optional<double> required_landing;  // the plane a frame's solve must end grounded on
+    std::optional<std::string> required_landing;  // the face a frame's solve must end on (landing_satisfied)
     std::optional<Route> final_route;        // the witness's route a frame-end re-solve repairs
     SolvePolicy policy;      // the validated policy (policy_spec)
     std::optional<EventCorridor> adapter_identity;  // the adapter's corridor

@@ -759,7 +759,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     EvaluateOptions eo;
     eo.seconds = args.seconds;
     eo.candidate_seconds = args.candidate_seconds.value_or(options_.candidate_seconds);
-    eo.required_landing = gate_->geometry().face(args.landing).plane;
+    eo.required_landing = args.landing;
     eo.final_route = args.final_route;
     eo.policy = args.policy;
     eo.adapter_identity = solve.adapter_identity;

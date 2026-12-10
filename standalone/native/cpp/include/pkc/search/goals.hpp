@@ -34,8 +34,9 @@ FaceGoal goal_spec(const Scene& scene, const Value& spec);
 // The goal's key on the stage's corridor.
 std::string goal_key(const Scene& scene, const FaceGoal& goal, const EventCorridor& corridor);
 
-// Whether the vertical schedule ends on the ground at a landing face's plane.
-bool landing_satisfied(double plane, const VerticalCheck& vertical);
+// Whether the program's vertical schedule ends on the goal face: on the ground at its plane, or after a blip-up onto it,
+// grounded above its top (a completion: real maps' goals are loose).
+bool landing_satisfied(const Face& goal, const Program& program, const VerticalCheck& vertical);
 
 // Each prefix ending on the goal face.
 std::vector<LandingPrefix> landing_prefixes(const Program& program, const Face& goal, bool reuse_full);
