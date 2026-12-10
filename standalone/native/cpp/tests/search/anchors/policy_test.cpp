@@ -891,6 +891,24 @@ TEST(AnchorPolicyTests, EachSteppingCaseTouchesItsFacesAfterItsInput) {
     }
 }
 
+TEST(AnchorPolicyTests, EachSteppingCaseButAGrindIsSteppingDuringATransfer) {
+    // A hard transfer from the start onto the case's face counts every case whose feet meet a face as stepping; a
+    // grind only meets an underside with the head.
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const CaseEvent& event = program.profile.case_events.back();
+        const AnchorScene a(scene);
+        const std::string start = a.visits(program).front().second;
+        const TransferStructure t = a.transfer_structure(program, 0, start, event.face.value(), false, false);
+        const std::vector<std::int64_t> expected =
+            name == "grind" ? std::vector<std::int64_t>{} : std::vector<std::int64_t>(1, event.input);
+        EXPECT_EQ(expected, t.transfer_stepping_inputs);
+    }
+}
+
 TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItIsGroundedOn) {
     // After the start: a flight case's lower face after its landing input, then the case's top when the program is
     // grounded at its height after the input, once as the case and once as the terminal support. A slab boost is still
