@@ -39,6 +39,7 @@
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
+#include "pkc/spatial/cells.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/application.hpp"

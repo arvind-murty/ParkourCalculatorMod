@@ -40,15 +40,17 @@ struct GateMetrics {
     OrderedMap<std::int64_t> counts;
 };
 
-// A guide-leg proof on a side: the option enters against the decision's guide leg (entry_against_guide), or needs
-// more travel than the margin behind the decision point (behind_decision_point, the travel it needs).
-enum class GuideReason { behind_decision_point, entry_against_guide };
+// A guide-leg proof: the option enters against the decision's guide leg (entry_against_guide), needs more travel than
+// the margin behind the decision point (behind_decision_point, the travel it needs), or is a landing a backward rule
+// drops (closer, arrives_away; `need` its measure).
+enum class GuideReason { behind_decision_point, entry_against_guide, closer, arrives_away };
 enum class GateExclusionReason { joint_prerequisites_unreachable };
 
 struct GuideProof {
     GuideReason reason = GuideReason::entry_against_guide;
-    AxisSide side = AxisSide::x_plus;  // a guide check ties on the side
+    std::optional<AxisSide> side;  // the leg checks' side
     std::optional<double> need, margin;
+    std::optional<BackwardMeasures> measures;  // a landing's backward rules that are not off
 };
 
 // An option the gate excluded while generating movement: who asked and in what role, the frame, the excluded
@@ -153,9 +155,17 @@ std::vector<bool> bounds_allowed_many(const GenerationContext& context, const st
 bool interaction_allowed(const GenerationContext& context, const Face& face, std::int64_t tick, const GateLabel& label,
                          bool jumping);
 // Whether reaching the reachable part of this player-centre region
-// needs more than the margin of travel in a move the decision's guide leg disallows (O10).
+// needs more than the margin of travel in a move the decision's guide leg disallows (O10). A landing's backward
+// rule measures, when given, go into the exclusion's proof.
 bool behind_decision(const GenerationContext& context, const Region& region, std::int64_t tick, bool jumping,
-                     const GateLabel& label);
+                     const GateLabel& label, const std::optional<BackwardMeasures>& measures);
+// The backward rules that are not off, measured on the reachable part of a landing region; none at a turnaround or
+// with every rule off. A region out of reach has no measures.
+std::optional<BackwardMeasures> backward_measures(const GenerationContext& context, const Region& region,
+                                                  std::int64_t tick, bool jumping);
+// Whether a backward rule that is on drops the landing region with these measures; logs the exclusion.
+bool backward_dropped(const GenerationContext& context, const Region& region, std::int64_t tick,
+                      const BackwardMeasures& measures, const GateLabel& label);
 bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t sign, const Region& region,
                     const GateLabel& label);
 bool walk_off_allowed(const GenerationContext& context, const std::vector<Region>& landing_regions,

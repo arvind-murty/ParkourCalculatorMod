@@ -449,6 +449,7 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id,
     n.guide_plan = options_.guide_plan;
     n.motion = options_.motion;
     n.turnaround_margin = options_.anchor_policy.turnaround.spatial_margin;
+    n.backward_rules = options_.anchor_policy.backward_rules.value_or(BackwardRules{});
     n.anchors = anchor_names_;
     n.task_face = options_.task_face;
     n.caps = options_.caps;

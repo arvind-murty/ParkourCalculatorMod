@@ -14,6 +14,7 @@
 #include "guide_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/search/comparison.hpp"
+#include "pkc/spatial/cells.hpp"
 
 namespace pkc {
 namespace {
@@ -416,116 +417,6 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
 }  // namespace pkc
 
 namespace pkc {
-namespace {
-
-double dist(const GuidePoint& p, const GuidePoint& point) {  // Euclidean distance
-    return std::hypot(p[0] - point[0], p[1] - point[1], p[2] - point[2]);
-}
-
-bool point_less(const GuidePoint& a, const GuidePoint& b) {  // lexicographic by value
-    for (std::size_t i = 0; i < 3; ++i)
-        if (a[i] != b[i]) return a[i] < b[i];
-    return false;
-}
-
-}  // namespace
-
-GuidePoint nearest(const std::vector<NumBox>& cover, const GuidePoint& point) {
-    if (cover.empty()) fail("Anchor has no exposed landing region");
-    GuidePoint best{};
-    double best_distance = 0.;
-    bool found = false;
-    for (const NumBox& b : cover) {
-        GuidePoint p{};
-        for (std::size_t a = 0; a < 3; ++a) p[a] = std::min(std::max(point[a], b[a]), b[a + 3]);
-        const double distance = dist(p, point);
-        // min by (distance, p): a tie keeps the smaller point, then the first.
-        if (!found || distance < best_distance || (distance == best_distance && point_less(p, best))) {
-            best = p;
-            best_distance = distance;
-            found = true;
-        }
-    }
-    return best;
-}
-
-namespace {
-
-NumBox point_box(const GuidePoint& p) { return {p[0], p[1], p[2], p[0], p[1], p[2]}; }
-
-bool inside(const NumBox& a, const NumBox& b) {  // a within b
-    for (std::size_t k = 0; k < 3; ++k)
-        if (a[k] < b[k] || b[k + 3] < a[k + 3]) return false;
-    return true;
-}
-
-// Boxes that touch and share their extent on two axes, joined into one; else none.
-std::optional<NumBox> joined(const NumBox& a, const NumBox& b) {
-    int shared = 0;
-    for (std::size_t k = 0; k < 3; ++k) {
-        if (a[k] > b[k + 3] || b[k] > a[k + 3]) return std::nullopt;
-        shared += a[k] == b[k] && a[k + 3] == b[k + 3];
-    }
-    if (shared < 2) return std::nullopt;
-    NumBox out{};
-    for (std::size_t k = 0; k < 3; ++k) {
-        out[k] = std::min(a[k], b[k]);
-        out[k + 3] = std::max(a[k + 3], b[k + 3]);
-    }
-    return out;
-}
-
-// The union of `pieces` without a piece inside another, and with pieces that continue one another along one axis
-// joined.
-std::vector<NumBox> merged(std::vector<NumBox> pieces) {
-    for (bool changed = true; changed;) {
-        changed = false;
-        for (std::size_t a = 0; a < pieces.size() && !changed; ++a)
-            for (std::size_t b = 0; b < pieces.size() && !changed; ++b) {
-                if (a == b) continue;
-                if (inside(pieces[b], pieces[a])) {
-                    pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(b));
-                    changed = true;
-                } else if (const std::optional<NumBox> j = joined(pieces[a], pieces[b])) {
-                    pieces[a] = *j;
-                    pieces.erase(pieces.begin() + static_cast<std::ptrdiff_t>(b));
-                    changed = true;
-                }
-            }
-    }
-    return pieces;
-}
-
-}  // namespace
-
-std::vector<NumBox> nearest_set(const std::vector<NumBox>& region, const std::vector<NumBox>& target) {
-    if (region.empty()) fail("Anchor has no exposed landing region");
-    std::vector<NumBox> pieces;
-    double best = 0.;
-    for (const NumBox& r : region)
-        for (const NumBox& t : target) {
-            NumBox piece{};
-            std::array<double, 3> gap{};
-            for (std::size_t k = 0; k < 3; ++k) {
-                const double lo = std::max(r[k], t[k]), hi = std::min(r[k + 3], t[k + 3]);
-                if (lo <= hi) {  // overlap
-                    piece[k] = lo;
-                    piece[k + 3] = hi;
-                } else {  // r's end nearest t
-                    piece[k] = piece[k + 3] = r[k + 3] < t[k] ? r[k + 3] : r[k];
-                    gap[k] = lo - hi;
-                }
-            }
-            const double distance = std::hypot(gap[0], gap[1], gap[2]);
-            if (pieces.empty() || distance < best) {
-                pieces = {piece};
-                best = distance;
-            } else if (distance == best) {
-                pieces.push_back(piece);
-            }
-        }
-    return merged(std::move(pieces));
-}
 
 std::vector<NumBox> contact_set(const ContactEvent& event, const std::vector<NumBox>& next, const Envelopes* reach) {
     constexpr double inf = std::numeric_limits<double>::infinity();
@@ -664,8 +555,30 @@ AnchorPolicy anchor_settings(const Value& value, const Scene& scene) {
                   {"observability", boolean(true)}};
     if (!is_object(value)) fail("Unsupported anchorSearch fields");
     for (const auto& [k, v] : fields(value))
-        if (!get(result, k)) fail("Unsupported anchorSearch fields");
+        if (!get(result, k) && k != "backwardRules") fail("Unsupported anchorSearch fields");
     for (const auto& [k, v] : fields(value)) put(result, k, v);
+    if (const Value* rules = get(result, "backwardRules")) {
+        if (!is_object(*rules)) fail("Unsupported backwardRules settings");
+        for (const auto& [k, v] : fields(*rules))
+            if (k != "closer" && k != "closerMargin" && k != "arrivesAway" && k != "awayMargin")
+                fail("Unsupported backwardRules settings");
+        Object merged{{"closer", text("off")}, {"arrivesAway", text("off")}};
+        for (const auto& [k, v] : fields(*rules)) put(merged, k, v);
+        for (const auto& [rule, margin] : {std::pair{"closer", "closerMargin"}, std::pair{"arrivesAway", "awayMargin"}}) {
+            const auto* mode = std::get_if<std::string>(&at(merged, rule).data);
+            if (!mode || (*mode != "off" && *mode != "count" && *mode != "on"))
+                fail("Backward rule modes must be 'off', 'count' or 'on'");
+            const Value* given = get(merged, margin);
+            if (!given) {
+                if (*mode != "off") fail("A backward rule that is not off needs its margin");
+                continue;
+            }
+            const bool finite = std::holds_alternative<std::int64_t>(given->data) ||
+                                (std::holds_alternative<double>(given->data) && std::isfinite(std::get<double>(given->data)));
+            if (!finite || num(*given) < 0) fail("Backward rule margins must be finite and non-negative");
+        }
+        put(result, "backwardRules", object(std::move(merged)));
+    }
     std::set<std::string> names;
     for (const Support& b : scene.blocks) names.insert(b.id);
     const Value& anchors_value = at(result, "anchors");

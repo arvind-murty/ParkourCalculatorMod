@@ -193,14 +193,19 @@ std::vector<RegionChoice> region_choices(const GenerationContext& context, const
 }
 
 std::optional<Face> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
-                                     bool jumping, const GateLabel& label) {
+                                     bool jumping, const GateLabel& label, std::vector<BackwardMeasures>* measures) {
     Face kept = option;
     kept.regions.clear();
-    for (const Region& r : option.regions) {  // each region's reachability, then its O10 check
-        if (bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, tick, label, jumping,
-                                {MovementPhase::y})[0] &&
-            !behind_decision(context, r, tick, jumping, label))
-            kept.regions.push_back(r);
+    for (const Region& r : option.regions) {  // each region's reachability, its O10 check, then the backward rules
+        if (!bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, tick, label, jumping,
+                                 {MovementPhase::y})[0])
+            continue;
+        const std::optional<BackwardMeasures> measured =
+            measures ? backward_measures(context, r, tick, jumping) : std::nullopt;
+        if (behind_decision(context, r, tick, jumping, label, measured)) continue;
+        if (measured && backward_dropped(context, r, tick, *measured, label)) continue;
+        kept.regions.push_back(r);
+        if (measured) measures->push_back(*measured);
     }
     if (kept.regions.empty()) return std::nullopt;
     return kept;

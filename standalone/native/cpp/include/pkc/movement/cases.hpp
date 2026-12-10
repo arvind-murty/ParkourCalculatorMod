@@ -43,7 +43,10 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Corner
 ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction, std::int64_t offset, ContactRole role,
                            std::optional<std::string> block_id = std::nullopt);
 std::vector<RegionChoice> region_choices(const GenerationContext& context, const ContactEvent& event);
+// The option with only its regions reachable at `tick` and not behind the decision (O10). A landing passes
+// `measures`: the backward rules then also drop regions, and it receives each kept region's measures.
 std::optional<Face> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
-                                     bool jumping, const GateLabel& label);
+                                     bool jumping, const GateLabel& label,
+                                     std::vector<BackwardMeasures>* measures = nullptr);
 
 }  // namespace pkc

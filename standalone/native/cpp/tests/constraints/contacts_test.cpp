@@ -315,6 +315,69 @@ TEST(ExposedTopTests, AnOrdinaryDecisionKeepsOnlyTheRectanglesItReachesWithoutGo
     EXPECT_TRUE(floor_landings(far).empty());
 }
 
+// A landing context whose decision at `d` heads to the target point `t` under `rules` (no gate: no reach clip).
+GenerationContext rule_context(const Scene& scene, std::array<double, 2> d, std::array<double, 2> t,
+                               BackwardRules rules) {
+    GenerationContext c = landing_context(scene);
+    c.forward = Forward{d, leg_class(t[0] - d[0], t[1] - d[1]).allowed, .3, {{t[0], 1., t[1], t[0], 1., t[1]}}, rules};
+    return c;
+}
+
+Region floor_region(const MovementChoice& choice) { return choice.profile.contact_events.at(0).regions->at(0); }
+
+TEST(ExposedTopTests, LandingRulesMeasureAgainstTheTargetAndDropOnlyWhenOn) {
+    const Scene scene = box_scene(json("[[0, 0, 0, 2, 1, 2]]"), {{"floor", integer_value(1)}});
+    const BackwardRules count{RuleMode::count, RuleMode::count, 0., 0.};
+    // From (-3, 1) toward (-3, 3) the floor lies to the +X side; its corner nearest the target is (x0, z1), farther from
+    // the target than the decision point and before the target's line.
+    const std::vector<MovementChoice> sideways = floor_landings(rule_context(scene, {-3., 1.}, {-3., 3.}, count));
+    ASSERT_FALSE(sideways.empty());
+    for (const MovementChoice& m : sideways) {
+        const Region r = floor_region(m);
+        ASSERT_EQ(1u, m.backward.size());
+        EXPECT_EQ(std::hypot(-3. - r[0], 3. - r[3]) - 2., m.backward[0].closer);
+        EXPECT_EQ(((r[0] - -3.) * 0. + (r[3] - 3.) * 2.) / 2., m.backward[0].arrives_away);
+        EXPECT_GT(*m.backward[0].closer, .5);
+        EXPECT_LT(*m.backward[0].arrives_away, 0.);
+    }
+    // closer on drops it above its margin only; arrives away on keeps it.
+    EXPECT_TRUE(floor_landings(rule_context(scene, {-3., 1.}, {-3., 3.}, {RuleMode::on, RuleMode::off, .5, {}})).empty());
+    EXPECT_EQ(sideways.size(),
+              floor_landings(rule_context(scene, {-3., 1.}, {-3., 3.}, {RuleMode::on, RuleMode::off, 1., {}})).size());
+    EXPECT_EQ(sideways.size(),
+              floor_landings(rule_context(scene, {-3., 1.}, {-3., 3.}, {RuleMode::off, RuleMode::on, {}, 0.})).size());
+
+    // From (1, -3) toward (1, -1) the floor lies past the target: its nearest point (1, z0) is z0 + 1 past its line.
+    const std::vector<MovementChoice> past = floor_landings(rule_context(scene, {1., -3.}, {1., -1.}, count));
+    ASSERT_FALSE(past.empty());
+    for (const MovementChoice& m : past) {
+        const Region r = floor_region(m);
+        EXPECT_EQ(std::hypot(0., -1. - r[1]) - 2., m.backward.at(0).closer);
+        EXPECT_EQ(((1. - 1.) * 0. + (r[1] - -1.) * 2.) / 2., m.backward.at(0).arrives_away);
+    }
+    EXPECT_TRUE(floor_landings(rule_context(scene, {1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .5})).empty());
+    EXPECT_EQ(past.size(),
+              floor_landings(rule_context(scene, {1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .8})).size());
+
+    // A landing on the target fires neither rule, even at margin 0.
+    const BackwardRules strict{RuleMode::on, RuleMode::on, 0., 0.};
+    const std::vector<MovementChoice> on_target = floor_landings(rule_context(scene, {1., -3.}, {1., 1.}, strict));
+    ASSERT_FALSE(on_target.empty());
+    for (const MovementChoice& m : on_target) {
+        EXPECT_LT(*m.backward.at(0).closer, 0.);
+        EXPECT_EQ(0., m.backward.at(0).arrives_away);
+    }
+
+    // A landing back on the launch face, or with every rule off, gets no measures and is never dropped.
+    GenerationContext launch = rule_context(scene, {1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .5});
+    launch.launch_face = "floor";
+    const std::vector<MovementChoice> hops = floor_landings(launch);
+    EXPECT_EQ(past.size(), hops.size());
+    for (const MovementChoice& m : hops) EXPECT_TRUE(m.backward.empty());
+    for (const MovementChoice& m : floor_landings(rule_context(scene, {1., -3.}, {1., -1.}, {})))
+        EXPECT_TRUE(m.backward.empty());
+}
+
 TEST(ExposedTopTests, ADepartedBlockGetsNoLanding) {
     const Scene scene = l_scene();
     EXPECT_FALSE(landings(scene).empty());

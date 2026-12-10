@@ -24,9 +24,11 @@ struct EnumNames<ViabilityReason> {
 
 template <>
 struct EnumNames<GuideReason> {
-    inline static constexpr std::array<std::pair<GuideReason, std::string_view>, 2> values{{
+    inline static constexpr std::array<std::pair<GuideReason, std::string_view>, 4> values{{
         {GuideReason::behind_decision_point, "behind_decision_point"},
-        {GuideReason::entry_against_guide, "entry_against_guide"}}};
+        {GuideReason::entry_against_guide, "entry_against_guide"},
+        {GuideReason::closer, "closer"},
+        {GuideReason::arrives_away, "arrives_away"}}};
 };
 
 template <>
@@ -49,9 +51,10 @@ void describe(R& m, V& v, GateMetrics*) {
 template <class R, class V>
 void describe(R& p, V& v, GuideProof*) {
     v.req("reason", p.reason);
-    v.req("side", p.side);
+    v.opt("side", p.side);
     v.opt("need", p.need);
     v.opt("margin", p.margin);
+    v.opt("measures", p.measures);
 }
 
 template <class R, class V>

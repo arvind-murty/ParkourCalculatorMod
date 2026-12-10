@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "pkc/movement/contact_combinations.hpp"
+#include "pkc/movement/generation.hpp"
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
@@ -76,6 +77,7 @@ struct AnchorPolicy {
     std::int64_t version = 1;
     std::vector<std::string> anchors;
     TurnaroundSettings turnaround;
+    std::optional<BackwardRules> backward_rules;  // absent: every rule off
     std::int64_t solve_every_decision_levels = 1;
     std::string feasibility_policy = "numerical_oracle";
     bool observability = true;

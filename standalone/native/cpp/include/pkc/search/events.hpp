@@ -74,6 +74,8 @@ struct CandidateEvent {
     std::optional<std::string> reserve, full_move_key;
     std::optional<std::optional<SameFaceFit>> fit;
     std::optional<ComparisonLabel> label;  // the checked program's priority label (DfsSearch::priority)
+    // The backward rules' measures on each landing region the move keeps; none with every rule off.
+    std::optional<std::vector<BackwardMeasures>> backward_rules;
 };
 
 struct FrameParent {  // a frame's or discovery's parent
