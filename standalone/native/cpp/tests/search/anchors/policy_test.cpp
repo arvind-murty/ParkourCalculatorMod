@@ -895,8 +895,8 @@ TEST(AnchorPolicyTests, EachSteppingCaseButAGrindIsSteppingDuringATransfer) {
     // A hard transfer from the start onto the case's face counts every case whose feet meet a face as stepping; a
     // grind only meets an underside with the head. The transfer arrives when the case visits its face.
     const std::map<std::string, bool> arrives{
-        {"normal_step", true},     {"slab_boost", false},     {"blip", true},
-        {"blip_up", false},        {"corner_blip", false},    {"corner_blip_up", false},
+        {"normal_step", true},     {"slab_boost", true},      {"blip", true},
+        {"blip_up", true},         {"corner_blip", false},    {"corner_blip_up", false},
         {"corner_jump_cancel", false}, {"grind", false}};
     for (const auto& [name, arrival] : arrives) {
         SCOPED_TRACE(name);
@@ -913,14 +913,14 @@ TEST(AnchorPolicyTests, EachSteppingCaseButAGrindIsSteppingDuringATransfer) {
     }
 }
 
-TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItIsGroundedOn) {
-    // After the start: a flight case's lower face after its landing input, then the case's top when the program is
-    // grounded at its height after the input, once as the case and once as the terminal support. A slab boost is still
-    // airborne then, a blip-up keeps its landing height over the top, a corner case ends past the corner and a grind
-    // under a ceiling, so none of them visits its face.
+TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItEndsOver) {
+    // After the start: a flight case's lower face after its landing input, then the case's top after its input when
+    // it ends on or over it, once as the case and, when the program ends grounded on it, once as the terminal support
+    // (a slab boost is still airborne, a blip-up keeps its landing height over the top). A corner case ends past the
+    // corner and a grind under a ceiling, so neither visits its face.
     const std::map<std::string, std::pair<bool, std::size_t>> visited{  // its lower face, its top's visits
-        {"normal_step", {false, 2}},         {"slab_boost", {false, 0}},  {"blip", {true, 2}},
-        {"blip_up", {true, 0}},              {"corner_blip", {true, 0}},  {"corner_blip_up", {true, 0}},
+        {"normal_step", {false, 2}},         {"slab_boost", {false, 1}},  {"blip", {true, 2}},
+        {"blip_up", {true, 1}},              {"corner_blip", {true, 0}},  {"corner_blip_up", {true, 0}},
         {"corner_jump_cancel", {false, 0}}, {"grind", {false, 0}}};
     for (const auto& [name, faces] : visited) {
         SCOPED_TRACE(name);
@@ -940,8 +940,8 @@ TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItIsGroundedO
 // The face a stepping program last visited after its case: its top, its lower face, or still the start.
 enum class LastVisit { top, lower, start };
 const std::map<std::string, LastVisit> kLastVisit{
-    {"normal_step", LastVisit::top},         {"slab_boost", LastVisit::start},  {"blip", LastVisit::top},
-    {"blip_up", LastVisit::lower},           {"corner_blip", LastVisit::lower}, {"corner_blip_up", LastVisit::lower},
+    {"normal_step", LastVisit::top},         {"slab_boost", LastVisit::top},    {"blip", LastVisit::top},
+    {"blip_up", LastVisit::top},             {"corner_blip", LastVisit::lower}, {"corner_blip_up", LastVisit::lower},
     {"corner_jump_cancel", LastVisit::start}, {"grind", LastVisit::start}};
 
 TEST(AnchorPolicyTests, EachSteppingCaseLaunchesFromAndReachesItsLastVisit) {

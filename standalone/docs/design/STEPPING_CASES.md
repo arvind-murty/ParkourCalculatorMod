@@ -113,7 +113,8 @@ is never called a landing. `stepping` (`heuristics/stepping`) gives both per cas
 | grind | none | under the underside (`case:finite`) |
 
 Each reader picks what it needs: the repair tree's standings ([avoidance passages](AVOIDANCE_PASSAGES.md)), the
-anchor policy's visits and feet touches ([anchor policy](ANCHOR_POLICY_DECISIONS.md)) and a run-off's first landing
+anchor policy's visits (the landing, then the higher top when the position after is on or over it) and feet touches
+([anchor policy](ANCHOR_POLICY_DECISIONS.md)) and a run-off's first landing
 ([obstacle relevance](OBSTACLE_RELEVANCE.md)).
 
 ## Implementation
