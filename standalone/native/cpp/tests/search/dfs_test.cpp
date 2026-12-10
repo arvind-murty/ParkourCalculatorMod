@@ -2035,7 +2035,7 @@ TEST(AnchorDFSTests, ALegsQueuedAlternativesRunAfterItsFinishFails) {
 // ---- side outcomes in node solves
 
 // A faked program source (SolveCaseOptions::frame_source), handed the frame's real node evaluator.
-TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksAndTightAfterFive) {
+TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksAndTightAfterSix) {
     REQUIRE_WORKER();
     // corridor-diagonal's measured state: on the start block's X- edge, moving -X+Z, before the target's Z- side.
     const Value raw = test::fixture("movement/side-variants/corridor-diagonal.json");
@@ -2100,7 +2100,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
     options.frame_source = [&](const Scene&, const std::vector<Program>& parents, Generation& generation,
                                const DfsHooks::NodeEvaluator& evaluate_node) {
         if (found.empty())
-            for (int k : {3, 5}) {
+            for (int k : {3, 6}) {
                 Program program = program_from_value(forward(to_value(parents.at(0)), k));
                 OrderedMap<NodeEntry> nodes;
                 const NodeEvaluation result = evaluate_node(program, nodes);
@@ -2110,10 +2110,11 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         return cursor_source(generation, {});
     };
     solve_case(object({{"request", to_value(s)}, {"anchorSearch", json(R"({"anchors": []})")}}), options);
-    // Measured in the production search: the row is 0.3309 clear after 3 run ticks and binds after 5.
+    // The row is clear after 3 run ticks and binds after 6 (after 5 it is 0.033 clear: the node objective aims from
+    // the slab boost's higher top, which it visits, toward the goal).
     ASSERT_EQ(2u, found.size());
     EXPECT_TRUE(json_eq(json(R"(["feasible", "slack"])"), found.at(3)));
-    EXPECT_TRUE(json_eq(json(R"(["feasible", "tight"])"), found.at(5)));
+    EXPECT_TRUE(json_eq(json(R"(["feasible", "tight"])"), found.at(6)));
 }
 
 

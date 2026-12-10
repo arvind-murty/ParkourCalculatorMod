@@ -59,14 +59,11 @@ std::vector<std::pair<Visit, std::optional<std::size_t>>> AnchorScene::sourced_v
             events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face, i);
     }
     for (const auto& e : profile.case_events) {
-        const std::int64_t t = e.input + 1;
-        if (const auto landing = stepping(e).landing)
-            events.emplace_back(landing->input, 1, landing->face, landing->face, std::nullopt);
-        if (!e.face || !profile.grounded.at(t)) continue;
-        // A case visits its face when the feet end on it: a top at the feet' height (never a grind's underside).
-        const Face& f = geometry_.face(*e.face);
-        if (f.axis == 1 && f.sign > 0 && std::fabs(profile.position.at(t) - f.plane) <= 1e-7)
-            events.emplace_back(e.input, 2, digest(to_value(e)), *e.face, std::nullopt);
+        const Stepping s = stepping(e);
+        if (s.landing) events.emplace_back(s.landing->input, 1, s.landing->face, s.landing->face, std::nullopt);
+        // A case visits its higher top when its position after is on or over it, airborne (a slab boost) or above it
+        // (a blip-up) included; a corner case ends beside its face and a grind under one.
+        if (s.after == After::top && s.face) events.emplace_back(e.input, 2, digest(to_value(e)), *s.face, std::nullopt);
     }
     std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) {
         return std::tie(std::get<0>(a), std::get<1>(a), std::get<2>(a)) <
