@@ -10,7 +10,7 @@ import subprocess
 from tools.paths import STANDALONE_ROOT
 
 # The solver's values, for the labels: native/cpp/src/constraints/encounters.cpp kPhases,
-# include/pkc/search/node.hpp kSameFaceFitFactor, src/search/repair.cpp kKept - 1 and kQueuedGap.
+# include/pkc/heuristics/takeoff.hpp kSameFaceFitFactor, src/search/repair.cpp kKept - 1 and kQueuedGap.
 PHASES = ('Y', 'X', 'Z')
 SAME_FACE_FIT_FACTOR = .7
 QUEUED_LIMIT = 2

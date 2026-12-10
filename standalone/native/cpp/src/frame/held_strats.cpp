@@ -9,6 +9,7 @@
 #include <optional>
 #include <set>
 
+#include "pkc/heuristics/backward.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/search/anchors/policy.hpp"
 

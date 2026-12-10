@@ -9,6 +9,7 @@
 #include <tuple>
 
 #include "../schema.hpp"
+#include "pkc/heuristics/backward.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/vertical.hpp"
 
@@ -200,10 +201,16 @@ std::optional<Face> reachable_option(const GenerationContext& context, const Fac
         if (!bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, tick, label, jumping,
                                  {MovementPhase::y})[0])
             continue;
-        const std::optional<BackwardMeasures> measured =
-            measures ? backward_measures(context, r, tick, jumping) : std::nullopt;
-        if (behind_decision(context, r, tick, jumping, label, measured)) continue;
-        if (measured && backward_dropped(context, r, tick, *measured, label)) continue;
+        std::optional<BackwardMeasures> measured;
+        if (context.forward) {
+            const std::optional<Region> part = reachable_part(context, r, tick, jumping);
+            if (measures) measured = backward_measures(*context.forward, part);
+            if (part)
+                if (const std::optional<BackwardVerdict> verdict = judge_region(*context.forward, *part, measured)) {
+                    exclude_backward(context, r, tick, label, *verdict);
+                    continue;
+                }
+        }
         kept.regions.push_back(r);
         if (measured) measures->push_back(*measured);
     }

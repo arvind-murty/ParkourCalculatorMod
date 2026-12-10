@@ -395,11 +395,23 @@ struct SideVariant {
     AxisSide side = AxisSide::x_plus;
 };
 
-// The backward filter's landing rules measured on one landing region, in blocks (reachability/service.hpp
-// backward_measures); a rule that is off has none.
+// The landing rules measured on one landing region, in blocks (heuristics/backward.hpp backward_measures); a rule
+// that is off has none.
 struct BackwardMeasures {
     std::optional<double> closer;        // the landing's distance to the target less the decision point's
     std::optional<double> arrives_away;  // how far the landing lies past the target's line
+};
+
+// Why heuristics/backward.hpp calls an option backward: it enters against the decision's guide leg
+// (entry_against_guide), needs more travel than the margin behind the decision point (behind_decision_point, `need`
+// the travel), or is a landing a rule fires on (closer, arrives_away; `need` its measure).
+enum class BackwardReason { behind_decision_point, entry_against_guide, closer, arrives_away };
+
+struct BackwardVerdict {
+    BackwardReason reason = BackwardReason::entry_against_guide;
+    std::optional<AxisSide> side;  // the leg checks' side
+    std::optional<double> need, margin;
+    std::optional<BackwardMeasures> measures;  // a landing's rules that are not off
 };
 
 // The search's bookkeeping on a program (search/node.cpp, search/dfs*.cpp): the decision node it belongs to and what

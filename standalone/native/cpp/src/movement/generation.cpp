@@ -9,6 +9,8 @@
 #include "../schema.hpp"
 #include "../program_records.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/heuristics/backward.hpp"
+#include "pkc/heuristics/sides.hpp"
 #include "pkc/movement/cases.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/normal.hpp"
@@ -21,6 +23,16 @@ namespace {
 GateLabel label(const std::string& owner, const std::string& role) { return {owner, role}; }
 GateLabel label(const std::string& owner, MovementCase role) {
     return {owner, std::string(codec::enum_name(role))};
+}
+
+// Whether entering the side facing `sign` along `axis` is backward at an ordinary decision (O10's entry judge);
+// logs the exclusion on `region`.
+bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t sign, const Region& region,
+                    const GateLabel& asker) {
+    if (!context.forward) return false;
+    const std::optional<BackwardVerdict> verdict = judge_entry(*context.forward, axis, sign);
+    if (verdict) exclude_backward(context, region, 0, asker, *verdict);
+    return verdict.has_value();
 }
 
 // The named choice of a case event in the context's state.
@@ -215,14 +227,8 @@ struct Found {
     std::optional<ConstraintRow> row;
 };
 
-bool satisfies(const ConstraintRow& row, const std::vector<double>& point) {
-    const double value = point.at(row.mode == ConstraintMode::x ? 0 : 1);
-    return row.cmp == Comparison::less_equal ? value <= row.rhs : value >= row.rhs;
-}
-
-// side_variants: tag each side of a normal step or slab boost move entered from several sides. A side whose row
-// the decision point already satisfies is the forward one; the others only gain distance, so the frontier holds them
-// until a forward is tight or fails. A move without a forward side is not tagged.
+// side_variants: tag each side of a normal step or slab boost move entered from several sides by forward_side (O12);
+// the frontier holds the others until a forward is tight or fails. A move without a forward side is not tagged.
 void side_variants(const GenerationContext& context, std::vector<Found>& found, const std::string& face,
                    std::vector<MovementChoice>& out) {
     std::map<std::pair<MovementCase, Rows>, std::vector<const ConstraintRow*>> moves;
@@ -233,13 +239,13 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
             const std::vector<double>& point = *context.decision_point;
             const auto& rows = moves.at({*f.move_case, *f.shared});
             const bool forward_exists =
-                std::any_of(rows.begin(), rows.end(), [&](const ConstraintRow* r) { return satisfies(*r, point); });
+                std::any_of(rows.begin(), rows.end(), [&](const ConstraintRow* r) { return forward_side(*r, point); });
             if (rows.size() > 1 && forward_exists) {
                 const ConstraintRow& row = *f.row;
                 const std::string move = digest(array({codec::encode(*f.move_case), to_value(*f.shared)}));
                 const AxisSide side = axis_side(row.mode == ConstraintMode::x ? Axis::x : Axis::z,
                                                 row.cmp == Comparison::less_equal ? -1 : 1);
-                f.choice.side_variant = SideVariant{move.substr(0, 16), satisfies(row, point), row,
+                f.choice.side_variant = SideVariant{move.substr(0, 16), forward_side(row, point), row,
                                                     *f.move_case, face, side};
             }
         }

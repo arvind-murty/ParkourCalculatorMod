@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "pkc/heuristics/backward.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
@@ -24,26 +25,6 @@ class InteractionGate;
 // Who asks the gate a generation query, and in what role (landing, top, ceiling, a case name, ...).
 struct GateLabel {
     std::string owner, role;
-};
-
-// A backward-filter rule's mode: off, measured and recorded only (count), or dropping what it fires on (on).
-enum class RuleMode { off, count, on };
-
-// The backward filter's landing rules beside O10 (anchorSearch.backwardRules), each off by default: closer drops a
-// landing farther from the target than the decision point, arrives away one past the target's line, each by more
-// than its margin.
-struct BackwardRules {
-    RuleMode closer = RuleMode::off, arrives_away = RuleMode::off;
-    std::optional<double> closer_margin, away_margin;  // each set when its rule is not off
-};
-
-struct Forward {  // an ordinary decision's point and the moves its guide leg allows (leg_class)
-    std::array<double, 2> point;
-    std::set<Move> allowed;
-    double margin{};
-    std::vector<NumBox> target{};  // the guide set the heading aims at
-    std::string target_face{};     // the face it is on
-    BackwardRules rules{};
 };
 
 // The context's scene and what the generators derive from it, built as the gate builds its own; a context without a

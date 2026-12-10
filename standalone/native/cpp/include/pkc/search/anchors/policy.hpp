@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "pkc/heuristics/backward.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/ordered_map.hpp"
@@ -210,16 +211,6 @@ Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Obj
 std::vector<NumBox> contact_set(const ContactEvent& event, const std::vector<NumBox>& next, const Envelopes* reach);
 // The contact set's point nearest `next`, toward a point.
 GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next, const Envelopes* reach);
-
-// A unit horizontal guide leg's heading and the moves ('X'|'Z', +1|-1)
-// its direction class allows. Within kAxisLegDegrees of an axis: that axis, forward and both sideways; otherwise its
-// quadrant's diagonal and its two forward axes.
-inline constexpr double kAxisLegDegrees = 22.5;
-struct LegClass {
-    std::array<double, 2> heading;
-    std::set<Move> allowed;
-};
-LegClass leg_class(double dx, double dz);
 
 // The guide plan over the start face, the anchors and the task's goal face.
 GuidePlan build_guides(const Scene& scene, const FaceGoal& task, const AnchorPolicy& policy);
