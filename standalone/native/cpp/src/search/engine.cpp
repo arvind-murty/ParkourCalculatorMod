@@ -123,6 +123,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     inputs.walk_offs = walk_offs;
     inputs.reference = {reference_check.positions};
     inputs.turned = program.turned.value_or(std::vector<TurnedSide>{});
+    inputs.start_face = scene_geometry(scene).start_face(scene).name;
     inputs.check = hooks.check_generation;
     inputs.debug = hooks.debug;
     // The repair tree's root: no hit face; each face a solve hits gets a repair node of its own.

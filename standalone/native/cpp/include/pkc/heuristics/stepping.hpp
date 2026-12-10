@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <vector>
 
 #include "pkc/program.hpp"
 
@@ -32,5 +33,13 @@ struct Stepping {
 };
 
 Stepping stepping(const CaseEvent& event);
+
+// The case's rows among `rows` (a program's position rows) that bound its position after, at state input + 1:
+// `case:region` on a top, `case:finite` under an underside, a corner's `case:cross_x` and Z edge `case:outside` (never
+// its tangent `case:finite` rows: the corner region is open on its far sides, user). Rows carry no owning move, so a
+// following move's rows of those names at that state are picked too; they hold there, so they only narrow the region.
+std::vector<ConstraintRow> after_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows);
+// The region [x0, z0, x1, z1] that horizontal rows bound, infinite on a side none bounds.
+Region after_region(const std::vector<ConstraintRow>& rows);
 
 }  // namespace pkc

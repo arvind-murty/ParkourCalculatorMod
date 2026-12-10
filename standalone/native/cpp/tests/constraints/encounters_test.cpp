@@ -548,6 +548,7 @@ Source stepping_source(const SteppingProfile& s, const Scene& scene, std::int64_
     inputs.through = through;
     inputs.envelopes = envelopes(model, reals(y));
     inputs.reference = std::move(reference);
+    inputs.start_face = scene_geometry(scene).start_face(scene).name;
     Source out;
     out.envelopes = inputs.envelopes;
     const Obstacle hit = obstacle_key(s.profile, through, face, tick, hit_point(scene_geometry(scene).face(face)));
@@ -581,11 +582,11 @@ SideWindows side_windows(const SteppingProfile& s, const Scene& scene, std::int6
     return out;
 }
 
-TEST(EncounterTests, EachSteppingCasePicksItsSwitchWindowAsToday) {
+TEST(EncounterTests, EachSteppingCasePicksItsSwitchWindow) {
     // A hit on each side of the case face, the tick before the case's input L (the first tick of a ground case's
-    // stretch). Today only what stands at the stretch's end counts, against the face's plane: a normal step, slab
-    // boost, blip or blip-up stands on its higher top, which lies behind each of its own sides (this jump); a corner
-    // case or grind stands on nothing at L + 1 (this jump).
+    // stretch). The case is judged by where it starts (a lower face, or the launch face) and its position after: both
+    // behind the face, this jump; both in front, the next jump; else both. With no jump after the program's end, this
+    // jump and both are the same ticks.
     const Window first{0, 0, 0, false};
     const std::map<std::string, SideWindows> at_end{
         {"normal_step", {first, first, first, first}},
@@ -598,18 +599,18 @@ TEST(EncounterTests, EachSteppingCasePicksItsSwitchWindowAsToday) {
         {"grind", {first, first, first, first}}};
     // The flight cases with three ticks after L + 1: their stretch ends at L + 1 inside the program.
     const std::map<std::string, SideWindows> inside{
-        {"blip", {Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}}},
-        {"blip_up", {Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}}},
-        {"corner_blip", {Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}}},
-        {"corner_blip_up", {Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}}}};
+        {"blip", {Window{0, 14, 10}, Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}}},
+        {"blip_up", {Window{0, 17, 13}, Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}}},
+        {"corner_blip", {Window{0, 13, 12}, Window{0, 16, 12}, Window{0, 16, 12}, Window{0, 13, 12}}},
+        {"corner_blip_up", {Window{0, 13, 12}, Window{0, 16, 12}, Window{0, 16, 12}, Window{0, 13, 12}}}};
     // The ground cases after a landing on the start face (after_a_landing: stretches [0, 3) and [3, 5)): a hit at
-    // tick 3, in the case's stretch, and at tick 2, in the jump before it, judged by that landing's region.
-    const Window own{3, 4, 3, false}, next{3, 4, 3, true}, before{0, 2, 2, false}, both{0, 4, 2, false};
+    // tick 3, in the case's stretch, and at tick 2, in the jump before it, judged at the case.
+    const Window own{0, 4, 3, false}, before{0, 4, 2, false};
     const std::map<std::string, std::pair<SideWindows, SideWindows>> after_landing{
-        {"normal_step", {{own, own, own, own}, {next, before, before, before}}},
-        {"slab_boost", {{own, own, own, own}, {next, before, before, before}}},
-        {"corner_jump_cancel", {{own, own, own, own}, {next, before, before, before}}},
-        {"grind", {{own, own, own, own}, {both, before, both, before}}}};
+        {"normal_step", {{own, own, own, own}, {before, before, before, before}}},
+        {"slab_boost", {{own, own, own, own}, {before, before, before, before}}},
+        {"corner_jump_cancel", {{own, own, own, own}, {before, before, before, before}}},
+        {"grind", {{own, own, own, own}, {before, before, before, before}}}};
     for (const std::string& name : kSteppingCases) {
         SCOPED_TRACE(name);
         Scene scene;
@@ -623,6 +624,35 @@ TEST(EncounterTests, EachSteppingCasePicksItsSwitchWindowAsToday) {
             EXPECT_EQ(after_landing.at(name).first, side_windows(landed, scene, 5, 3));
             EXPECT_EQ(after_landing.at(name).second, side_windows(landed, scene, 5, 2));
         }
+    }
+}
+
+TEST(EncounterTests, TheSwitchWindowJudgesAStepByWhereItStartsAndEnds) {
+    // Walls facing X (plane only) against a blip that rises onto its top at state 12, the program going on to 15, and
+    // a slab boost after a landing (stretches [0, 3) and [3, 5), its input at 4): both regions in front of the wall,
+    // the next jump forward only (a blip's from its input, 11, which holds no corner; a ground case's from its run on
+    // the launch face, 3); both behind it, this jump; the lower face in front and the top behind, both.
+    struct Case {
+        const char* name;
+        std::int64_t sign;
+        double plane;
+        Window expected;
+    };
+    for (const Case& c : std::vector<Case>{{"blip", -1, 6., {11, 14, 11, true}},
+                                           {"blip", 1, 6., {0, 11, 10, false}},
+                                           {"blip", -1, 2.7, {0, 14, 10, false}},
+                                           {"slab_boost", -1, 10., {3, 4, 3, true}},
+                                           {"slab_boost", 1, 10., {0, 4, 3, false}}}) {
+        SCOPED_TRACE(std::string(c.name) + " " + std::to_string(c.sign) + " " + std::to_string(c.plane));
+        Scene scene;
+        const Program program = stepping_program(c.name, scene);
+        const bool ground = std::string(c.name) == "slab_boost";
+        const SteppingProfile s = ground ? after_a_landing(program, scene) : stepping_profile(program);
+        const std::int64_t through = ground ? 5 : program.profile.duration + 3, tick = s.event.input - 1;
+        const SwitchWindow w = switch_window(side_face(0, c.sign, c.plane), s.profile, scene_geometry(scene), Envelopes{},
+                                             stepping_reference(s, scene, through), through, tick, {c.plane, 1., 0.},
+                                             scene_geometry(scene).start_face(scene).name);
+        EXPECT_EQ(c.expected, (Window{w.lo, w.hi, w.start, w.forward}));
     }
 }
 
