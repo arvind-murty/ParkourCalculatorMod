@@ -10,6 +10,7 @@
 
 #include "../schema.hpp"
 #include "pkc/heuristics/backward.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/vertical.hpp"
 
@@ -94,7 +95,10 @@ std::vector<ConstraintRow> corner_rows(const Corner& corner, std::int64_t first,
 std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
                                    const std::string& name, bool jumping) {
     std::vector<TopChoice> out;
-    const std::string role = name == "case:lower_landing" ? "lower landing" : name == "case:finite" ? "grind" : "top";
+    // The gate role: a flight case's lower landing, a grind's underside, else a top.
+    const std::string role = name == kLandingRows                    ? "lower landing"
+                             : name == region_rows(After::underside) ? "grind"
+                                                                     : "top";
     for (ReachedOption& part : reachable_option(context, face, state, jumping, {face.name, role})) {
         const std::vector<Region>& regions = part.face.regions;
         TopChoice top{named_rows(finite_rows(1, bounding_region(regions), state), name), {}, std::move(part.backward)};
@@ -106,6 +110,12 @@ std::vector<TopChoice> top_choices(const GenerationContext& context, const Face&
         out.push_back(std::move(top));
     }
     return out;
+}
+
+std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping) {
+    const Stepping s = stepping(event);
+    if (s.after == After::corner) return {TopChoice{}};
+    return top_choices(context, context_geometry(context).face(*s.face), s.state, region_rows(s.after), jumping);
 }
 
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,

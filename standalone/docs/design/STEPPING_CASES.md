@@ -114,7 +114,10 @@ is never called a landing. `stepping` (`heuristics/stepping`) gives both per cas
 
 The position after's rows are `after_rows` (a corner's only its X edge and Z edge rows, open on both far sides), a
 flight case's rows over its lower face at L are `landing_rows` (`case:lower_landing`), and `rows_region` is the
-region either bounds. Each reader picks what it needs: the repair tree's standings and switch window (where the
+region either bounds. `region_rows` and `kLandingRows` name those rows for the generators that write them and the
+readers that pick them. Each reader picks what it needs: move generation's reach checks (a top's or underside's
+reachable rectangles at the position after's state, `after_choices` in `movement/cases`; the lower face at L, the
+landing tick generation itself sets), the repair tree's standings and switch window (where the
 case starts and its position after, [avoidance passages](AVOIDANCE_PASSAGES.md#stay-back-or-go-past)), the
 anchor policy's visits (the landing, then the higher top when the position after is on or over it), feet touches and
 the objective's end set (the face's rectangles those rows bound: the higher top, a corner case's lower face, a grind's

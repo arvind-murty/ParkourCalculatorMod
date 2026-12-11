@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <limits>
 
+#include "../value_ops.hpp"
+
 namespace pkc {
 namespace {
 
@@ -43,22 +45,27 @@ Stepping stepping(const CaseEvent& event) {
     return out;
 }
 
+const char* region_rows(After after) {
+    switch (after) {
+        case After::top: return "case:region";
+        case After::underside: return "case:finite";
+        case After::corner: break;
+    }
+    fail("A corner's position after has no region rows");
+}
+
 std::vector<ConstraintRow> after_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows) {
     const Stepping s = stepping(event);
     return rows_at(rows, s.state, [&](const std::string& name) {
-        switch (s.after) {
-            case After::top: return name == "case:region";
-            case After::corner: return name == "case:cross_x" || name == "case:outside";
-            case After::underside: return name == "case:finite";
-        }
-        return false;
+        return s.after == After::corner ? name == "case:cross_x" || name == "case:outside"
+                                        : name == region_rows(s.after);
     });
 }
 
 std::vector<ConstraintRow> landing_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows) {
     const Stepping s = stepping(event);
     if (!s.landing) return {};
-    return rows_at(rows, s.landing->input, [](const std::string& name) { return name == "case:lower_landing"; });
+    return rows_at(rows, s.landing->input, [](const std::string& name) { return name == kLandingRows; });
 }
 
 Region rows_region(const std::vector<ConstraintRow>& rows) {
