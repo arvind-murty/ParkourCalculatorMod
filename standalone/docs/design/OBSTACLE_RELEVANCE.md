@@ -34,7 +34,7 @@ of independent queries against the same unchanged bounds. It returns the full
 scalar proofs in input order and performs no numerical refinement. Encounter
 preparation batches the active members of each phase, then that phase's candidate
 face rows. Contact-region generation queries each region through `bounds_allowed`
-(a one-box `InteractionGate::query_many`), then that region's O10 check; per-query
+(a one-box `InteractionGate::query_many`), then that region's O10 landing rules; per-query
 approach/fallback accounting and exclusion order remain the same as scalar queries. A later batch must observe any intervening
 bound mutation; no handle is serialized with those bounds.
 

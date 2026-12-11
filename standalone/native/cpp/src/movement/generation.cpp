@@ -26,12 +26,6 @@ GateLabel label(const std::string& owner, MovementCase role) {
     return {owner, std::string(codec::enum_name(role))};
 }
 
-// A move's verdict from its parts': the first backward one, in the order lower landing, position after, side.
-std::optional<BackwardVerdict> either(const std::optional<BackwardVerdict>& first,
-                                      const std::optional<BackwardVerdict>& then) {
-    return first ? first : then;
-}
-
 // The named choice of a case event in the context's state.
 std::optional<MovementChoice> named(const GenerationContext& context, MovementType kind, CaseEvent event,
                                     bool jumping, const std::vector<ConstraintRow>& rows,
@@ -135,7 +129,7 @@ struct Found {
 // variant (O10, held until its decision is exhausted). A move with more than one side and a forward one among them has
 // its forward sides tagged forward and the others held: the frontier holds those until a forward is tight or fails. A
 // move without a generated forward side is not tagged, so its held sides go out at once. A choice already backward (its
-// lower landing or position after) is held as such, never as a side. A side hit the decision's witness deferred
+// position after) is held as such, never as a side. A side hit the decision's witness deferred
 // (context.deferred_side) on one of `edged`'s edges is the sole faced side.
 void side_variants(const GenerationContext& context, std::vector<Found>& found, const Face& edged,
                    std::vector<MovementChoice>& out) {
@@ -178,8 +172,7 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
 
 void flight_cases(const GenerationContext& context, bool jumping, const std::vector<const Face*>& faces,
                   const Face& lower, const std::vector<ConstraintRow>& lower_rows,
-                  const std::vector<RegionChoice>& lower_regions, const std::optional<BackwardVerdict>& lower_backward,
-                  std::int64_t landing, double y, std::vector<MovementChoice>& out) {
+                  const std::vector<RegionChoice>& lower_regions, std::int64_t landing, double y, std::vector<MovementChoice>& out) {
     for (const Face* listed : faces) {
         const Face& higher = *listed;  // named references, not structured bindings: the lambdas below capture them
         const std::string& name = higher.name;
@@ -234,7 +227,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                                             jumping, concat(concat(lower_rows, rows), top), name,
                                             concat(lower_regions, regions))) {
                         choice->backward = top_measures;
-                        choice->backward_verdict = either(lower_backward, top_backward);
+                        choice->backward_verdict = top_backward;
                         found.push_back({std::move(*choice), concat(lower_rows, top), MovementCase::blip, rows[0]});
                     }
                 }
@@ -291,7 +284,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                 if (auto choice = named(context, MovementType::stepping, event_of(c, y), jumping,
                                         concat(lower_rows, constraint), std::nullopt, concat(lower_regions, regions))) {
                     choice->backward = measures;
-                    choice->backward_verdict = either(lower_backward, backward);
+                    choice->backward_verdict = backward;
                     // A blip-up's sides share its top; a corner case's corners are the sides of one move.
                     const Rows shared_rows = c == MovementCase::blip_up
                                                  ? concat(lower_rows, Rows(constraint.begin() + 1, constraint.end()))
@@ -405,10 +398,10 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                 !walk_off_allowed(context, lower.regions, label(lower.name, "lower landing")))
                 continue;
             const double y = trace.position[*landing];
-            for (const auto& [lower_rows, lower_regions, lower_backward, lower_measures] :
-                 top_choices(context, lower, *landing, kLandingRows, jumping))
-                flight_cases(context, jumping, step_candidates(context, lower), lower, lower_rows, lower_regions,
-                             lower_backward, *landing, y, out);
+            // The lower landing is not judged: the landing rules read where a flight case ends, its position after.
+            for (const TopChoice& part : top_choices(context, lower, *landing, kLandingRows, jumping))
+                flight_cases(context, jumping, step_candidates(context, lower), lower, part.rows, part.regions,
+                             *landing, y, out);
         }
     }
     return out;

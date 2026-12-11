@@ -76,7 +76,6 @@ NodeSearch FrontierRun::node_search() {
     f.guide_plan.anchors = {gate.geometry().start_face(scene).name, f.goal_face};
     f.guide_plan.points = guide_points;
     for (const GuidePoint& p : guide_points) f.guide_plan.sets.push_back({{p[0], p[1], p[2], p[0], p[1], p[2]}});
-    f.turnaround_margin = .3;
     f.motion = MotionBound{};
     f.caps = caps;
     const MovementDomain domain = movement_settings(scene).domain;

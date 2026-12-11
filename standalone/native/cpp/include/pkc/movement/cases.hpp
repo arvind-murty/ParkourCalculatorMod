@@ -62,7 +62,7 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Corner
 ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction, std::int64_t offset, ContactRole role,
                            std::optional<std::string> block_id = std::nullopt);
 std::vector<RegionChoice> region_choices(const GenerationContext& context, const ContactEvent& event);
-// One part of an option's reachable regions: those the backward judges pass, or those they call backward at an
+// One part of an option's reachable regions: those the landing rules pass, or those they call backward at an
 // ordinary decision, with the verdict of the one that needs least (heuristics/backward.hpp).
 struct ReachedOption {
     Face face;
@@ -70,8 +70,8 @@ struct ReachedOption {
     std::optional<BackwardVerdict> backward;
 };
 // The option's regions reachable at `tick`, in at most two parts: the passed ones first, then the backward ones (O10).
-// With `rules`, R1 and R3 also judge its regions (a landing, a ceiling hit, a stepping case's position after). A
-// launch-face region O10 calls backward is dropped: those hops belong to the take-off search.
+// Only with `rules` do R1 and R3 judge its regions (a landing, a ceiling hit, a stepping case's position after, never
+// on the launch face or the anchor's face); without, every reachable region passes.
 std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
                                             bool jumping, const GateLabel& label, bool rules = false);
 // Whether the approach reach leaves room for a move's `rows`: at each state they constrain, the region of the

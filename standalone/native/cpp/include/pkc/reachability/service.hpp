@@ -52,7 +52,7 @@ struct GateExclusion {
     std::optional<std::int64_t> frame;
     std::optional<Region> horizontal;
     std::int64_t input = 0;
-    std::variant<ReachVerdict, BackwardVerdict, ProgramProof> proof;
+    std::variant<ReachVerdict, ProgramProof> proof;
     std::optional<std::vector<CaseEvent>> cases;
 };
 
@@ -144,12 +144,9 @@ std::vector<bool> bounds_allowed_many(const GenerationContext& context, const st
 // The decision's approach reach at state `tick` (after the program's end); none without a gate or a known reach.
 std::optional<SpaceBox> approach_state(const GenerationContext& context, std::int64_t tick, bool jumping);
 // The part of a player-centre region within the decision's approach reach at `tick`; the whole region without a
-// known reach, none when it is out of reach. heuristics/backward.hpp judges this part.
+// known reach, none when it is out of reach. heuristics/backward.hpp measures this part.
 std::optional<Region> reachable_part(const GenerationContext& context, const Region& region, std::int64_t tick,
                                      bool jumping);
-// Logs a backward verdict on the option `region` at `tick` (as the gate's other exclusions are logged).
-void exclude_backward(const GenerationContext& context, const Region& region, std::int64_t tick,
-                      const GateLabel& label, const BackwardVerdict& verdict);
 bool walk_off_allowed(const GenerationContext& context, const std::vector<Region>& landing_regions,
                       const GateLabel& label);
 

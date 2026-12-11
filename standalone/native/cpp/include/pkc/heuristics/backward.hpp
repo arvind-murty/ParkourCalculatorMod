@@ -1,4 +1,5 @@
-// O10 and the landing rules: which moves go backward against an ordinary decision's guide leg.
+// O10's landing rules, which call a move's end region backward, and the guide leg's direction class they share with
+// O11 and O12.
 // Pure judges; the generators decide what happens to what they call backward.
 // Index: docs/design/ANCHOR_POLICY_DECISIONS.md#heuristics-index.
 #pragma once
@@ -28,7 +29,7 @@ LegClass leg_class(double dx, double dz);
 // A landing rule's mode: off, measured and recorded only (count), or applied to what it fires on (on).
 enum class RuleMode { off, count, on };
 
-// The landing rules beside O10 (anchorSearch.backwardRules): closer fires on a region a move ends in (a landing, a
+// The landing rules of O10 (anchorSearch.backwardRules): closer fires on a region a move ends in (a landing, a
 // ceiling hit, a stepping case's position after) farther from the target than the decision point, arrives away on one
 // past the target's line, each by more than its margin.
 struct BackwardRules {
@@ -39,7 +40,6 @@ struct BackwardRules {
 struct Forward {  // an ordinary decision's point and the moves its guide leg allows (leg_class)
     std::array<double, 2> point;
     std::set<Move> allowed;
-    double margin{};
     std::vector<NumBox> target{};  // the guide set the heading aims at
     std::string target_face{};     // the face it is on
     BackwardRules rules{};
@@ -49,10 +49,8 @@ struct Forward {  // an ordinary decision's point and the moves its guide leg al
 // off.
 // A region out of reach (no part) has empty measures.
 std::optional<BackwardMeasures> backward_measures(const Forward& forward, const std::optional<Region>& reachable_part);
-// Whether reaching this reachable part of a player-centre region needs more than the margin of travel in a move the
-// leg disallows (O10, behind_decision_point), else whether a landing rule that is on fires on `measures` (closer,
-// then arrives_away). The verdict carries `measures`.
-std::optional<BackwardVerdict> judge_region(const Forward& forward, const Region& reachable_part,
-                                            const std::optional<BackwardMeasures>& measures);
+// The first landing rule that is on and fires on a region's `measures` (closer, then arrives_away), the verdict
+// carrying them.
+std::optional<BackwardVerdict> judge_region(const Forward& forward, const BackwardMeasures& measures);
 
 }  // namespace pkc

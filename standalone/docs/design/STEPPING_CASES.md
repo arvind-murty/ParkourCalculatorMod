@@ -148,8 +148,8 @@ face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases'
 Owners: `movement/cases` builds named case constraints on `movement/vertical_profiles`,
 and the take-off ceiling rows (`ceiling_clearances`);
 `movement/generation` proposes support and corner cases; `movement/generation`
-proposes ceiling and grind cases (at an ordinary decision, those whose lower landing or position after is behind
-it, whose position after the landing rules flag, or entered across a backward side are held as backward
+proposes ceiling and grind cases (at an ordinary decision, those whose position after the landing rules flag, or
+entered across a backward side, are held as backward
 variants: [O10](ANCHOR_POLICY_DECISIONS.md#o10--backward-moves-at-ordinary-decisions-are-held-in-reserve));
 `movement/contact_profiles` holds shared underside and
 sequence helpers. `maxSteppingProfiles` defaults to 128 (`scene/normalize`).

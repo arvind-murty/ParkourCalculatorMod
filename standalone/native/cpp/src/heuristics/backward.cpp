@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
-#include <utility>
 
 #include "../angles.hpp"
 
@@ -62,28 +61,12 @@ std::optional<BackwardMeasures> backward_measures(const Forward& forward, const 
     return out;
 }
 
-std::optional<BackwardVerdict> judge_region(const Forward& forward, const Region& part,
-                                            const std::optional<BackwardMeasures>& measures) {
-    const double x0 = part[0], z0 = part[1], x1 = part[2], z1 = part[3];
-    // Order disallowed moves by larger need, then larger side name.
-    std::optional<std::pair<double, AxisSide>> worst;
-    for (Axis axis : {Axis::x, Axis::z})
-        for (std::int64_t sign : {-1, 1}) {
-            if (forward.allowed.count({axis, sign})) continue;
-            const double point = forward.point[axis == Axis::x ? 0 : 1];
-            const double need = sign < 0 ? point - (axis == Axis::x ? x1 : z1) : (axis == Axis::x ? x0 : z0) - point;
-            std::pair<double, AxisSide> candidate{need, axis_side(axis, sign)};
-            if (!worst || candidate > *worst) worst = std::move(candidate);
-        }
-    if (worst->first > forward.margin)
-        return BackwardVerdict{BackwardReason::behind_decision_point, worst->second, worst->first, forward.margin,
-                               measures};
-    if (!measures) return std::nullopt;
+std::optional<BackwardVerdict> judge_region(const Forward& forward, const BackwardMeasures& measures) {
     const BackwardRules& rules = forward.rules;
-    if (rules.closer == RuleMode::on && measures->closer && *measures->closer > *rules.closer_margin)
-        return BackwardVerdict{BackwardReason::closer, std::nullopt, measures->closer, rules.closer_margin, measures};
-    if (rules.arrives_away == RuleMode::on && measures->arrives_away && *measures->arrives_away > *rules.away_margin)
-        return BackwardVerdict{BackwardReason::arrives_away, std::nullopt, measures->arrives_away, rules.away_margin,
+    if (rules.closer == RuleMode::on && measures.closer && *measures.closer > *rules.closer_margin)
+        return BackwardVerdict{BackwardReason::closer, std::nullopt, measures.closer, rules.closer_margin, measures};
+    if (rules.arrives_away == RuleMode::on && measures.arrives_away && *measures.arrives_away > *rules.away_margin)
+        return BackwardVerdict{BackwardReason::arrives_away, std::nullopt, measures.arrives_away, rules.away_margin,
                                measures};
     return std::nullopt;
 }
