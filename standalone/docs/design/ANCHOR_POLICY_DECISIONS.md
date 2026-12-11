@@ -372,8 +372,9 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
   is kept.
 - **Candidates** come from `faster_takeoff_entries` (`search/node`)
   without building anything: the launch tables (`face_table`, measured from P's face) give the top faces and
-  undersides (candidate keys name them: a ceiling or grind by its underside, `lid under`), vertical replays give each
-  move's airtime A (A = 2 for slab boosts;
+  undersides (candidate keys name them: a ceiling or grind by its underside, `lid under`), and the gate's airtime
+  table (`movement/airtimes`, built once per launch face from vertical replays) gives each move's airtime A onto each
+  face, of which a candidate takes the fastest (A = 2 for slab boosts;
   a corner jump cancel's is its fastest landing on a ledge past one of the face's
   convex corners; a ceiling or grind A is the earliest descent through any
   landing top of the launch table, a lower bound since it ignores where the player
