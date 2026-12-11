@@ -370,7 +370,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
 // The adapter's view context sets feetAllowed (feet_allowed_fn over the adapter's scene, the policy's anchors, the
 // cursor's group end and the task block) and the gate's context sets interactionGate; open_stepping_choices is
 // generate_choices('stepping'), compiling with compile_coefficients.
-TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndCornerFanout) {
+TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeNamingWallAndCornerChoices) {
     const Value data = current_events(test::fixture("regression/anchor-contexts.json.gz"));
     const Value saved = key(key(data, "contexts"), "b3->b4");
     const Program p = program_from_value(key(saved, "parent"));
@@ -400,11 +400,10 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeWallAndC
     ungated.scene = std::make_shared<const GenerationScene>(scene);
     generate_choices(MovementType::stepping, ungated);
     ASSERT_GT(corner_calls, 0);
-    corner_calls = 0;
     InteractionGate gate(scene);
     context.gate = &gate;
+    // Each side's and corner's rows are checked before the shared rows' joint check; no side or corner is named.
     const std::vector<MovementChoice> choices = generate_choices(MovementType::stepping, context);
-    EXPECT_EQ(0, corner_calls);  // no late corner fan-out
     EXPECT_TRUE(choices.empty());
     EXPECT_GE(metric(gate.metrics().counts, "sequenceExclusions"), 2);
 }

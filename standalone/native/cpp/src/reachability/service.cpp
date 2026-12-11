@@ -433,15 +433,6 @@ std::vector<bool> bounds_allowed_many(const GenerationContext& context, const st
     return out;
 }
 
-bool interaction_allowed(const GenerationContext& context, const Face& face, std::int64_t tick, const GateLabel& label,
-                         bool jumping) {
-    std::vector<Box> bounds;
-    for (std::size_t k = 0; k < face.cover.size(); ++k) bounds.push_back(contact_region(face, k));
-    const std::vector<bool> allowed = bounds_allowed_many(context, bounds, tick, label, jumping,
-                                                          {MovementPhase::y, MovementPhase::x, MovementPhase::z});
-    return std::find(allowed.begin(), allowed.end(), true) != allowed.end();
-}
-
 std::optional<SpaceBox> approach_state(const GenerationContext& context, std::int64_t tick, bool jumping) {
     InteractionGate* gate = context.gate;
     const std::int64_t at_tick = context.program->profile.duration + tick;

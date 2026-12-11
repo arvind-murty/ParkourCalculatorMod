@@ -913,17 +913,17 @@ TEST(GenerationReachTests, EachSteppingCaseChecksItsFacesAtItsTicks) {
         Rows rows;
         std::set<std::string> roles, lower_roles;
     };
-    const Expected blip{{{"case:lower_landing", 0}, {"case:region", 1}}, {"flight case", "top"}, {"lower landing"}};
+    // A case's own role labels the check of its option's rows (and a corner's crossing).
+    const Rows blip{{"case:lower_landing", 0}, {"case:region", 1}};
     // A corner's `case:finite` rows are its edges' tangent rows, at input and input + 1.
-    const Expected corner{{{"case:lower_landing", 0}, {"case:finite", 0}, {"case:finite", 1}}, {"flight case"},
-                          {"lower landing"}};
+    const Rows corner{{"case:lower_landing", 0}, {"case:finite", 0}, {"case:finite", 1}};
     const std::map<std::string, Expected> cases{
         {"normal_step", {{{"case:region", 1}}, {"normal_step", "top"}, {}}},
         {"slab_boost", {{{"case:region", 1}}, {"slab_boost", "top"}, {}}},
-        {"blip", blip},
-        {"blip_up", blip},
-        {"corner_blip", corner},
-        {"corner_blip_up", corner},
+        {"blip", {blip, {"blip", "top"}, {"lower landing"}}},
+        {"blip_up", {blip, {"blip_up", "top"}, {"lower landing"}}},
+        {"corner_blip", {corner, {"corner_blip"}, {"lower landing"}}},
+        {"corner_blip_up", {corner, {"corner_blip_up"}, {"lower landing"}}},
         {"corner_jump_cancel", {{{"case:finite", 0}, {"case:finite", 1}}, {"corner_jump_cancel"}, {}}},
         {"grind", {{{"case:finite", 1}}, {"grind"}, {}}}};
     for (const auto& entry : cases) {
@@ -1026,9 +1026,18 @@ TEST(GenerationReachTests, AGrindUnderASplitUndersideOffersEachRectangle) {
 
 TEST(GenerationReachTests, LandingsAndCeilingsCheckEachRectangle) {
     // A landing and a ceiling hit query their face under their own role; ruling that role out drops them.
-    for (const auto& [name, type, role, contact] :
-         {std::tuple{"blip", MovementType::normal, "landing", ContactRole::landing},
-          std::tuple{"grind", MovementType::ceiling, "ceiling", ContactRole::ceiling}}) {
+    struct Generator {
+        const char* fixture;
+        MovementType type;
+        const char* role;
+        ContactRole contact;
+    };
+    for (const Generator& g : {Generator{"blip", MovementType::normal, "landing", ContactRole::landing},
+                               Generator{"grind", MovementType::ceiling, "ceiling", ContactRole::ceiling}}) {
+        const char* name = g.fixture;
+        const char* role = g.role;
+        const MovementType type = g.type;
+        const ContactRole contact = g.contact;
         SCOPED_TRACE(name);
         const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));
         const Program program = empty_program(to_value(scene.initial));
@@ -1059,8 +1068,10 @@ TEST(GenerationReachTests, LandingsAndCeilingsCheckEachRectangle) {
 
 TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
     // From each fixture's start, a real gate offers a subset of the options offered with no gate, and the screen's
-    // reachability step rejects every option it drops. Today the drops are flight cases whose lower landing is out of
-    // reach at its tick, or whose shared rows the sequence check rejects.
+    // reachability step rejects every option it drops. A drop is a flight case whose lower landing is out of reach at
+    // its tick or whose shared rows the sequence check rejects, or an option whose own rows (or corner crossing) miss
+    // the reach: the sides and corners the player starts on the far side of.
+    std::set<std::string> own_drops;
     for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
                                    "corner_jump_cancel", "grind"}) {
         SCOPED_TRACE(name);
@@ -1094,19 +1105,63 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
             std::optional<Program> child = append_choice(program, choice);
             ASSERT_TRUE(child.has_value());
             EXPECT_TRUE(gate.required(std::make_shared<const Program>(std::move(*child))).has_value());
-            bool explained = false;
+            bool explained = false, own_drop = false;
             for (const GateExclusion& x : gate.exclusions) {
-                const bool lower = x.owner == e.lower_face && x.role == std::string("lower landing") && x.input == e.input;
+                // The lower face out of reach at the landing, or the walk-off check under the same label (at the
+                // program's end) finding no way off the support.
+                const bool lower = x.owner == e.lower_face && x.role == std::string("lower landing") &&
+                                   (x.input == e.input || x.input == program.profile.duration);
                 bool sequence = false;
                 if (x.reason == GateExclusionReason::joint_prerequisites_unreachable && x.cases)
                     for (const CaseEvent& shared : *x.cases)
                         sequence = sequence || (shared.movement_case == kind && shared.input == e.input &&
                                                 shared.face == e.face && shared.lower_face == e.lower_face);
-                explained = explained || lower || sequence;
+                const bool own = x.owner == e.face && x.role == codec::enum_name(kind) &&
+                                 (x.input == e.input || x.input == e.input + 1);
+                explained = explained || lower || sequence || own;
+                own_drop = own_drop || own;
             }
             EXPECT_TRUE(explained);
+            if (own_drop) own_drops.insert(name);
         }
     }
+    EXPECT_EQ((std::set<std::string>{"blip", "corner_jump_cancel", "grind", "normal_step", "slab_boost"}), own_drops);
+}
+
+TEST(GenerationReachTests, ACornerWhoseCrossingIsOutOfReachIsDropped) {
+    // The corner_jump_cancel fixture started at x -3.5, z -3.25: a corner blip onto `obstacle` landing at 11 that
+    // enters across its -x edge and leaves past its -z edge. Each tick's rows reach (straight +z at 11, straight +x at
+    // 12), but the crossing between them is the face's corner, beyond the travel distance by then.
+    Scene scene = prepare_scene(key(test::stepping_fixture("corner_jump_cancel"), "request"));
+    scene.initial.position[0] -= 4.;
+    scene.initial.position[2] -= 3.75;
+    const Program program = empty_program(to_value(scene.initial));
+    InteractionGate gate(scene);
+    GenerationContext gated = context(program, gate);
+    gated.cases = std::set<MovementCase>{MovementCase::corner_blip};
+    GenerationContext ungated = gated;
+    ungated.gate = nullptr;
+    ungated.scene = std::make_shared<const GenerationScene>(scene);
+    auto crosses = [](const MovementChoice& choice) {
+        const CaseEvent& e = choice.profile.case_events.back();
+        bool enters = false, leaves = false;
+        for (const ConstraintRow& r : choice.profile.position_constraints) {
+            enters = enters || (r.name == std::string("case:cross_x") && r.cmp == Comparison::greater_equal);
+            leaves = leaves || (r.name == std::string("case:outside") && r.mode == ConstraintMode::z &&
+                                r.cmp == Comparison::less_equal && r.t1 == e.input + 1);
+        }
+        return e.face == std::string("obstacle") && e.input == 11 && enters && leaves;
+    };
+    std::size_t found = 0;  // such options whose rows reach: only the crossing check drops them
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, ungated)) {
+        const bool jumping = !choice.profile.jump.empty() && choice.profile.jump.front();
+        const GateLabel label{"obstacle", "corner_blip"};
+        if (!crosses(choice) || !rows_reachable(gated, choice.profile.position_constraints, jumping, label)) continue;
+        ++found;
+        EXPECT_FALSE(corner_crossing_reachable(gated, choice.profile.position_constraints, 11, jumping, label));
+    }
+    EXPECT_GT(found, 0u);
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, gated)) EXPECT_FALSE(crosses(choice));
 }
 
 TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
