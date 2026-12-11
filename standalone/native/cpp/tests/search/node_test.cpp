@@ -32,6 +32,7 @@
 #include "search/comparison_records.hpp"
 #include "search/exclusion_records.hpp"
 #include "search/result_records.hpp"
+#include "support/movement.hpp"
 #include "support/process.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -995,6 +996,61 @@ TEST(FasterTakeoffTests, DeadlineInsideTheFasterTakeoffStepRedoesItOnResume) {
         return array(out);
     };
     EXPECT_TRUE(json_eq(root(whole.state), root(rest.state)));
+}
+
+// The moves the frame start's expansion builds, queued or held behind a forward side, each as
+// "cases|jump|support@duration" (support "air" while airborne), sorted.
+Value built(const Continuation& state) {
+    std::vector<Program> programs = state.pending;
+    programs.insert(programs.end(), state.ready.begin(), state.ready.end());
+    for (const SideReserve& reserve : state.side_reserves.value_or(std::vector<SideReserve>{}))
+        programs.insert(programs.end(), reserve.programs.begin(), reserve.programs.end());
+    std::vector<std::string> out;
+    for (const Program& p : programs) {
+        std::string cases;
+        for (const CaseEvent& e : p.profile.case_events) cases += (cases.empty() ? "" : "+") + as_text(codec::encode(e.movement_case));
+        out.push_back(cases + "|" + (any_jump(p) ? "jump" : "run") + "|" + (grounded_end(p) ? support(p) : "air") + "@" +
+                      std::to_string(duration(p)));
+    }
+    std::sort(out.begin(), out.end());
+    Array values;
+    for (const std::string& s : out) values.push_back(text(s));
+    return array(values);
+}
+
+TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
+    // Ordinary moves and faster take-offs from each stepping fixture's start, as they are built today.
+    const std::map<std::string, std::string> expected{
+        {"blip", R"(["corner_blip|jump|@12", "corner_blip|jump|@12", "slab_boost|jump|air@7", "|jump|start@12"])"},
+        {"blip_up", R"(["blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
+                        "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15",
+                        "corner_blip_up|jump|@15", "|jump|higher@15", "|jump|start@12", "|run|higher@10"])"},
+        {"corner_blip", R"(["blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
+                            "corner_blip|jump|@14", "corner_blip|jump|@14", "corner_blip|jump|@14",
+                            "corner_blip|jump|@14", "|jump|higher@13", "|jump|start@12"])"},
+        {"corner_blip_up", R"(["blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
+                               "corner_blip_up|jump|@14", "corner_blip_up|jump|@14", "corner_blip_up|jump|@14",
+                               "corner_blip_up|jump|@14", "|jump|higher@14", "|jump|start@12"])"},
+        {"corner_jump_cancel", R"(["blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
+                                   "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
+                                   "blip|jump|obstacle@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
+                                   "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
+                                   "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
+                                   "corner_blip|jump|@12", "corner_jump_cancel|jump|air@1", "normal_step|run|obstacle@1",
+                                   "slab_boost|jump|air@1", "|jump|obstacle@10", "|jump|start@12"])"},
+        {"grind", R"(["grind|jump|air@1", "|jump|start@12"])"},
+        {"normal_step", R"(["corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
+                            "corner_blip|jump|@12", "slab_boost|jump|air@1", "|jump|start@12"])"},
+        {"slab_boost", R"(["corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
+                           "corner_blip|jump|@12", "slab_boost|jump|air@1", "|jump|start@12"])"}};
+    for (const auto& [name, moves] : expected) {
+        SCOPED_TRACE(name);
+        const Value raw = key(test::stepping_fixture(name), "request");
+        const Scene scene = prepare_scene(
+            object(with(fields(raw), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})"))));
+        const Value found = built(frontier(scene).state);
+        EXPECT_TRUE(json_eq(json(moves), found)) << dumps(found, false, true);
+    }
 }
 
 }  // namespace
