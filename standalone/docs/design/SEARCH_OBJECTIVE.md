@@ -7,12 +7,16 @@
   the stage's onward objective (`onward_objective`) scored on each arrival's own witness path, since each arrival
   solves its own direction (`DfsSearch::witness_rank`); nothing is re-solved for it. Run count is accounting, not a
   ranking key.
-- Every node solve maximizes **position** along one horizontal direction at the program's last tick. The objective is
-  `{axis: "X", sense: "MAX", customYaw}` (`direction_objective`), its tick set to the program's ticks
-  (`search/engine.cpp`, `numerics/disk.cpp`), its type `POSITION` by default (`numerics/model.cpp`; the types are
-  in the [numerical solver reference](../reference/NUMERICAL_SOLVER.md)). It does not
-  optimize speed: the witness's velocity is the kept witness's, not the program's fastest speed or its position/velocity
-  trade-off
+- Every node solve maximizes **position** along one horizontal direction one free tick past the program's last tick.
+  That tick moves by the last tick's stored velocity plus a push its free facing makes constant, so the objective is
+  the last tick's coast point, position plus velocity: `{axis: "X", sense: "MAX", customYaw, coast: 1}`
+  (`direction_objective`, `coasting` in `search/anchors/policy.cpp`), its tick set to the program's ticks
+  (`search/engine.cpp`, `numerics/disk.cpp`), type `COAST` (the types are in the
+  [numerical solver reference](../reference/NUMERICAL_SOLVER.md)). Where a landing caps the last tick's position, the
+  free tick still ranks the speed the program lands with. Nothing else sees the free tick: programs, rows and witnesses
+  end at the last tick, and every reader of the witness reads it there. A program on the goal (every anchor reached,
+  standing on the goal face) keeps position at its last tick, which a route ranks on. The witness's velocity is the
+  kept witness's, not the program's fastest speed or its position/velocity trade-off
   ([time-progress frontier](TIME_PROGRESS_FRONTIER.md#contract)).
 - The direction depends on the node. A decision check, and an anchor arrival, aim from the program's end toward the
   next required anchor's guide set, an edge or a point (`AnchorScene::program_objective`). The end set is the guide set
@@ -49,7 +53,8 @@ prefix bounded at the incumbent's ticks stays eligible for objective improvement
 
 ## Speed is not optimized
 
-No node solve optimizes velocity; the one search decision that reads the witness's velocity is the launch-face fit
+A node solve scores velocity only through its free tick past the end, along its aim; the one search decision that
+reads the witness's velocity is the launch-face fit
 ([O11](ANCHOR_POLICY_DECISIONS.md#o11--jumps-back-onto-the-launch-face-must-fit-it)). A second solve maximizing route-directed velocity while
 bounding the position loss would expose a program's own position/velocity trade-off; it is not implemented, and
 position/velocity retention is deferred (S14 in the [deferred-work register](../DEFERRED_WORK.md)).

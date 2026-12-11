@@ -431,10 +431,16 @@ TEST(AnchorPolicyTests, BackwardRulesDefaultToCloserOnAndNeedAMarginWhenNotOff) 
         EXPECT_THROW(settings(json(bad), s), std::invalid_argument) << bad;
 }
 
-// The objective of moving from `point` toward `target` in the XZ plane.
+// `objective` scoring one free tick past the end, as a decision's objective does away from the goal.
+Value coasting(Objective objective) {
+    objective.coast = 1.;
+    return to_value(objective);
+}
+
+// A decision's objective of moving from `point` toward `target` in the XZ plane.
 Value aim(const Value& point, const Value& target) {
     const Array &p = items(point), &t = items(target);
-    return to_value(direction_objective(num(t[0]) - num(p[0]), num(t[2]) - num(p[2])));
+    return coasting(direction_objective(num(t[0]) - num(p[0]), num(t[2]) - num(p[2])));
 }
 
 TEST(AnchorPolicyTests, BackwardGuidesFiniteTerminalAndOnwardObjective) {
@@ -490,7 +496,7 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheEndContactTowardTheNextRequi
     // anchor's own point when the landing region is the anchor's whole cover.
     const Program landed = history(s, {"start", "mid"});
     EXPECT_TRUE(
-        json_eq(to_value(onward_objective(adapter.guide_plan, 0, s.objective)), adapter.program_objective(landed)));
+        json_eq(coasting(onward_objective(adapter.guide_plan, 0, s.objective)), adapter.program_objective(landed)));
     // Ending airborne with no ceiling contact aims from the block it took off from.
     Program airborne = history(s, {"start", "mid"});
     airborne.terminal_support.reset();
@@ -507,6 +513,11 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheEndContactTowardTheNextRequi
     EXPECT_TRUE(json_eq(aim(toward_goal, goal_end), adapter.program_objective(history(s, {"start", "optional"}))));
     // The finish keeps the scene objective.
     EXPECT_TRUE(json_eq(to_value(s.objective), adapter.program_objective(history(s, {"start", "mid", "goal"}))));
+    // Short of the goal's far edge it aims at the edge, still without the free tick past the end.
+    const Program finish = history(s, {"start", "mid", "goal"});
+    Route short_of_edge = contact_route(s, finish);
+    short_of_edge.contact_events[2].regions = std::vector<Region>{{.2, 2., .8, 2.5}};
+    EXPECT_TRUE(json_eq(to_value(direction_objective(0., 1.)), adapter.program_objective(finish, short_of_edge)));
     // A face that is not an anchor aims from its landing region's point nearest the target.
     adapter = guide_view(task, s, {"optional"});
     points = items(codec::encode(adapter.guide_plan.points));
@@ -632,7 +643,18 @@ TEST(AnchorPolicyTests, AnEndPointOnItsTargetAimsOnwardFromIt) {
     const Program p = history(s, {"start"});
     Route route = contact_route(s, p);
     route.contact_events[0].regions = std::vector<Region>{{mid[0] - .1, mid[2] - .1, mid[0] + .1, mid[2] + .1}};
-    EXPECT_TRUE(json_eq(to_value(onward_objective(view.guide_plan, 0, s.objective)), view.program_objective(p, route)));
+    EXPECT_TRUE(json_eq(coasting(onward_objective(view.guide_plan, 0, s.objective)), view.program_objective(p, route)));
+}
+
+TEST(AnchorPolicyTests, AnEndPointOnTheGoalsEdgeOffTheGoalKeepsTheSceneDirectionAndCoasts) {
+    const Scene s = scene();
+    const GuideView view = guide_view(landing_task(s), s, {"mid"});
+    const GuidePoint& far = view.guide_plan.points.back();
+    // Landed on mid, whose region (moved for the test) reaches the goal's far edge: nothing is left to aim at.
+    const Program p = history(s, {"start", "mid"});
+    Route route = contact_route(s, p);
+    route.contact_events[1].regions = std::vector<Region>{{far[0] - .1, far[2] - .1, far[0] + .1, far[2]}};
+    EXPECT_TRUE(json_eq(coasting(direction_objective(0., 1.)), view.program_objective(p, route)));  // MAX Z
 }
 
 // Faces lined up along +Z: every guide is an edge, the heading and the objective go straight.
@@ -671,7 +693,8 @@ TEST(AnchorPolicyTests, LinedUpFacesKeepEdgeGuidesUntilOneCollapses) {
 TEST(AnchorPolicyTests, AcrossLinedUpEdgesTheObjectiveAimsAlongTheirNormal) {
     const Scene s = lined_up_scene();
     GuideView view = guide_view(landing_task(s), s, {"a"});
-    const Value straight = to_value(direction_objective(0., 1.));
+    const Objective ahead = direction_objective(0., 1.);
+    const Value straight = coasting(ahead);
     // Back on the start face, wherever the decision point is along the edge.
     for (const double x : {-.2, .5, 1.2}) {
         Program p = history(s, {"start"});
@@ -679,7 +702,7 @@ TEST(AnchorPolicyTests, AcrossLinedUpEdgesTheObjectiveAimsAlongTheirNormal) {
         EXPECT_TRUE(json_eq(straight, view.program_objective(p))) << x;
     }
     // Onward from a's edge to the goal's.
-    EXPECT_TRUE(json_eq(straight, to_value(onward_objective(view.guide_plan, 0, s.objective))));
+    EXPECT_TRUE(json_eq(to_value(ahead), to_value(onward_objective(view.guide_plan, 0, s.objective))));
     // A turn at a whose boundary (x >= 0.5) crosses the start face's end edge: the edge's point nearest the decision
     // point decides, and past the turn the aim goes to the next guide.
     GuideTurn turn;
