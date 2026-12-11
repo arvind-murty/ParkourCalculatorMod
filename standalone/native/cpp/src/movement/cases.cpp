@@ -132,8 +132,9 @@ TopChoice corner_after(const GenerationContext& context, const CaseEvent& event,
         reachable_part(context, rows_region(after_rows(event, rows), *reach), s.state, jumping);
     if (!part) return out;
     const std::optional<BackwardMeasures> measured = backward_measures(*context.forward, part);
-    if (measured) out.measures.push_back(*measured);
-    out.backward = judge_region(*context.forward, *part, measured);
+    if (!measured) return out;
+    out.measures.push_back(*measured);
+    out.backward = judge_region(*context.forward, *measured);
     return out;
 }
 
@@ -228,18 +229,13 @@ std::vector<ReachedOption> reachable_option(const GenerationContext& context, co
     ReachedOption passed{option, {}, std::nullopt}, backward{option, {}, std::nullopt};
     passed.face.regions.clear();
     backward.face.regions.clear();
-    for (const Region& r : option.regions) {  // each region's reachability, then O10 and the landing rules
+    for (const Region& r : option.regions) {  // each region's reachability, then the landing rules
         if (!rows_reachable(context, finite_rows(1, r, tick), jumping, label)) continue;
         std::optional<BackwardMeasures> measured;
         std::optional<BackwardVerdict> verdict;
-        if (context.forward) {
-            const std::optional<Region> part = reachable_part(context, r, tick, jumping);
-            if (rules) measured = backward_measures(*context.forward, part);
-            if (part) verdict = judge_region(*context.forward, *part, measured);
-        }
-        if (verdict && context.launch_face == option.name) {
-            exclude_backward(context, r, tick, label, *verdict);
-            continue;
+        if (context.forward && rules) {
+            measured = backward_measures(*context.forward, reachable_part(context, r, tick, jumping));
+            if (measured) verdict = judge_region(*context.forward, *measured);
         }
         ReachedOption& into = verdict ? backward : passed;
         into.face.regions.push_back(r);

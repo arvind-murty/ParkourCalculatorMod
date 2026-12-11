@@ -430,19 +430,20 @@ Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
 ## O10 — Backward moves at ordinary decisions are held in reserve
 
 An ordinary
-decision (not a turnaround) holds every move that makes backward progress along its
-heading in reserve, trying it only once the decision's other moves and reserves died;
+decision (not a turnaround) holds in reserve every move that ends farther from its target
+or enters a stepping face from behind, trying it only once the decision's other moves and
+reserves died;
 turnarounds are where backward moves belong (O5, O7). The heading runs from
 the decision's validated point toward the anchor guide its objective aims at
 (`decision_target`: the next unreached one, past a turn the point is inside; on an edge
 guide, the edge's point nearest the decision point; horizontal),
 so it follows the player as the decision moves past the guides (`heading`,
 `search/node`). The DFS gives the generator context that point, the moves its heading
-allows, and the turnaround margin (0.3 blocks). No guide point left, or a point on it,
-gives no filter.
+allows and the guide set it aims at. No guide point left, or a point on it, gives no
+filter.
 
 The allowed moves come from the heading's direction class (`leg_class`,
-`heuristics/backward`, shared with O11; its one knob is `kAxisLegDegrees`, 22.5°).
+`heuristics/backward`, shared with O11 and O12; its one knob is `kAxisLegDegrees`, 22.5°).
 Within 22.5° of an axis the heading is that axis and allows moving forward and both ways
 sideways, so only straight back is disallowed; otherwise it is its quadrant's diagonal
 and allows only its two forward axis directions. This is a heuristic for when the
@@ -451,23 +452,22 @@ beyond-on-both-axes test (`walk_off_faces`, `constraints/contacts`).
 
 A move is backward for:
 
-- **a region behind the decision**: a rectangle the move must reach (a landing, lower
-  landing, step or flight-case top, ceiling underside or grind underside), clipped to the
-  reachable envelope at its input, that lies more than the margin beyond the decision
-  point in a disallowed direction (`judge_region`, `heuristics/backward`, on the part
-  `reachable_part` clips, `reachability/service`). The
-  check runs in `reachable_option` (`movement/cases`), which every region-carrying
-  generator calls: it splits an option's reachable rectangles into the ones it passes and
-  the ones behind, and the generator builds the move once from each set (the second is the
-  move's backward variant, with its own region choices). A flight case is backward when its
-  lower landing or its position after is. A corner case's position after is the region
-  its corner edges bound one tick after the step, the far sides closed by the reachable
-  envelope there (`corner_after`, `movement/cases`; not judged without a known envelope);
+- **an end region a landing rule fires on** (below): a landing's regions, a ceiling hit's
+  underside regions or a stepping case's position after, judged in `reachable_option`
+  (`movement/cases`), which every region-carrying generator calls: it splits an option's
+  reachable rectangles into the ones the rules pass and the ones they fire on, and the
+  generator builds the move once from each set (the second is the move's backward
+  variant, with its own region choices). A corner case's position after is the region its
+  corner edges bound one tick after the step, the far sides closed by the reachable
+  envelope there (`corner_after`, `movement/cases`; not judged without a known envelope). A
+  flight case's lower landing is not judged: the rules read where the move ends;
 - **a backward side**: a stepping move entered across a side opposite a side the
   decision point faces, or, when it faces none, against the heading (O12's side rule).
 
-The choice carries the verdict of the first part that is backward (lower landing, position
-after, entry; of several rectangles, the one needing least), and O12 never tags it as a side.
+Where a move's end region lies relative to the decision point, in a direction its heading
+disallows, does not make it backward: only the landing rules judge position. The choice
+carries the verdict of the first part that is backward (position after, then entry; of
+several rectangles, the one needing least), and O12 never tags it as a side.
 The expansion holds it without the creation screen, a relaxed solve (only the entry and
 duplicate checks run): it sets no N, has no landings or targets, beats no faster take-off
 and makes nothing ready. The frontier keeps it as its own alternative watching the
@@ -476,23 +476,20 @@ after the decision's other reserves (restore order under O11). The take screens 
 anything else uses it; a failed screen is its death, so the decision's next reserve comes
 back at the next take. The peeked children of `landings_of` and the faster take-off bases
 and moves skip backward variants. Run ticks are not generated moves and are not judged.
-
-The one exception is a backward landing back on the launch face: it is dropped, logged with
-reason `behind_decision_point`, since hops on the launch face belong to the take-off
-search.
+A landing back on the launch face is never judged; O11's fit decides whether it is held.
 
 ### Landing rules (`anchorSearch.backwardRules`)
 
-Two further rules judge the region a move ends in against the decision's target, the guide
+Two rules judge the region a move ends in against the decision's target, the guide
 set its heading aims at (T): a landing's regions, a ceiling hit's underside regions and a
 stepping case's position after (a top's or underside's rectangles, a corner's region as
 above; never a flight case's lower landing). They are settings, each `off`, `count` or `on`,
-with its own margin in blocks, required when the rule is not `off` and unrelated to the
-turnaround margin:
+with its own margin in blocks, required when the rule is not `off`:
 `{"closer": MODE, "closerMargin": M, "arrivesAway": MODE, "awayMargin": M}`. The default is
 closer `on` at 0.01 and arrives away `off` ([decisions](../DECISIONS_AND_PLANS.md)).
 
-Each region is clipped to the reachable envelope as above (out of reach: no measure). Its
+Each region is clipped to the reachable envelope at its input (`reachable_part`,
+`reachability/service`; out of reach: no measure). Its
 part nearest T (`nearest_set`) is the landing set S. Distances are horizontal.
 
 - **closer**: the landing's distance to T less the decision point d's. A landing that
@@ -502,8 +499,8 @@ part nearest T (`nearest_set`) is the landing set S. Distances are horizontal.
   through q normal to d→q, so a landing level with the target but to its side is not
   past. A landing past by more than the margin goes.
 
-A rule fires only where it fires at every point of S. The rules run after the
-behind-the-decision check (`reachable_option`'s `rules`, `corner_after`), and skip a landing
+A rule fires only where it fires at every point of S. The rules run in `reachable_option`
+(with its `rules`) and `corner_after` (`judge_region`, `heuristics/backward`), and skip a landing
 or stepping top back on the launch face (O11) and one on the target's face: that move reaches
 the anchor even where its reachable part lies past a guide edge that faces the approach (a
 goal whose objective points back, or a turn). Undersides and corner regions are never either. They need a heading,
@@ -643,8 +640,7 @@ the search keeps what needs the guide plan or the frontier.
 | Heading | the target and unit vector every row below reads | `heading` (`search/node`), `decision_target` (`search/anchors/policy`) | `expansion_context` (`search/node`) puts it in the generator context's `Forward`; `expand_type` reads it for O11 |
 | Direction class | the moves the heading allows | `leg_class` (`heuristics/backward`) | `expansion_context`, `same_face_fit`; the research-only held strats (`frame/held_strats`) |
 | O9 faster take-offs | reserves the next run count | `faster_takeoffs` (`search/node`) | held by `Frontier::hold_takeoffs` |
-| O10 region behind the decision | moves the region into the move's backward variant, held by `Frontier::hold_backward` (a launch-face landing is dropped) | `judge_region` (`heuristics/backward`) on `reachable_part` (`reachability/service`) | `reachable_option` (`movement/cases`): normal landings, ceiling hits and grind undersides (`movement/generation`); step, slab boost, blip and blip-up tops and flight-case lower landings through `top_choices`; corner cases' regions through `corner_after` |
-| Landing rules: closer, arrives away | moves the region into the backward variant when `on`, measures it when not `off` | `backward_measures`, `judge_region` (`heuristics/backward`) | `reachable_option` with `rules` for normal landings and ceiling hits, and for stepping cases' tops and undersides through `after_choices`; `corner_after` for corner cases |
+| O10 landing rules: closer, arrives away | moves the region into the move's backward variant, held by `Frontier::hold_backward`, when `on`; measures it when not `off` | `backward_measures` on `reachable_part` (`reachability/service`), `judge_region` (`heuristics/backward`) | `reachable_option` (`movement/cases`) with `rules` for normal landings and ceiling hits (`movement/generation`), and for stepping cases' tops and undersides through `after_choices`; `corner_after` for corner cases |
 | O11 launch-face fit | holds a jump back onto the launch face that does not fit | `same_face_fit` (`heuristics/takeoff`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
 

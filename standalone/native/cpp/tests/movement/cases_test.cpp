@@ -244,7 +244,7 @@ std::vector<Side> sorted(std::vector<Side> v) {
 }
 
 Forward forward_of(double x, double z, double dx, double dz) {
-    return Forward{{x, z}, leg_class(dx, dz).allowed, .3};
+    return Forward{{x, z}, leg_class(dx, dz).allowed};
 }
 
 // The step-height rule is vertical_step's normal_step height check, asserted here directly.
@@ -773,8 +773,8 @@ TEST(ExposureTests, AnOrdinaryDecisionHoldsSidesOppositeTheSidesItFacesAsBackwar
     const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]");
     const Value solids = array({start, target});
     const Forward plus_x = forward_of(0., 1., 1., 0.);
-    const Forward diagonal{plus_x.point, leg_class(.6, .8).allowed, plus_x.margin};
-    const Forward corner{{0., -2.}, plus_x.allowed, plus_x.margin};
+    const Forward diagonal{plus_x.point, leg_class(.6, .8).allowed};
+    const Forward corner{{0., -2.}, plus_x.allowed};
     const Side x_plus{{"X", "GE", 3.3001}}, z_plus{{"Z", "GE", 2.3001}};
     for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
         const std::vector<Side> steps = sides(solids, kind);
@@ -796,10 +796,15 @@ TEST(ExposureTests, AnOrdinaryDecisionHoldsSidesOppositeTheSidesItFacesAsBackwar
         // A turnaround calls no side backward.
         EXPECT_EQ(sorted(steps), sorted(sides(solids, kind, std::nullopt, false, std::array<double, 2>{0., -2.})))
             << codec::enum_name(kind);
-        // The target's top ends at x 3.3, 1.7 behind a decision point at x 5: every side is backward.
-        const Forward past{{5., 1.}, plus_x.allowed, plus_x.margin};
-        EXPECT_TRUE(sides(solids, kind, past).empty()) << codec::enum_name(kind);
-        EXPECT_EQ(sorted(steps), sorted(sides(solids, kind, past, true))) << codec::enum_name(kind);
+        // The target's top ends at x 3.3, 1.7 behind a decision point at x 5: no longer held for that (no landing
+        // rules here); the point faces the X+ side, so only X- is backward.
+        const Side x_minus{{"X", "LE", 1.6999}};
+        std::vector<Side> no_x_minus;
+        for (const Side& s : steps)
+            if (s != x_minus) no_x_minus.push_back(s);
+        const Forward past{{5., 1.}, plus_x.allowed};
+        EXPECT_EQ(sorted(no_x_minus), sorted(sides(solids, kind, past))) << codec::enum_name(kind);
+        EXPECT_EQ(std::vector<Side>{x_minus}, sides(solids, kind, past, true)) << codec::enum_name(kind);
     }
     const std::vector<Side> corners = sides(solids, MovementCase::corner_jump_cancel, plus_x);
     EXPECT_EQ(2u, corners.size());
@@ -1225,10 +1230,11 @@ TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
 }
 
 // An ordinary decision at (at, at) whose guide allows only +x and +z moves, R1 on, aiming at a target at (target,
-// target): far past every face (+x, +z) every region the judges read is behind it; far before them none is, and only
-// entries across +x and +z sides are backward, unless the target is even farther back (R1 then fires).
+// target): far past every face (+x, +z), beside the target, R1 fires on every region a move ends in; far before them
+// it does not, and only entries across +x and +z sides are backward, unless the target is even farther back (R1 then
+// fires).
 Forward judging_forward(double at, double target = 1000.) {
-    Forward f{{at, at}, leg_class(1., 1.).allowed, .3};
+    Forward f{{at, at}, leg_class(1., 1.).allowed};
     f.target = {NumBox{target, 0., target, target + 1., 1., target + 1.}};
     f.rules = BackwardRules{RuleMode::on, RuleMode::off, .01, std::nullopt};
     return f;
@@ -1249,8 +1255,8 @@ std::vector<MovementChoice> judged_choices(const Scene& scene, MovementType type
 }
 
 TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedOnItsPositionAfter) {
-    // The behind test (O10) reads a flight case's lower landing and every case's position after, a corner's included;
-    // R1 also judges the position after; the side rule (O12) reads every case's entered side (a corner's X side).
+    // R1 (O10) judges every case's position after, a corner's included; the side rule (O12) reads every case's entered
+    // side (a corner's X side).
     const std::set<std::string> tops{"normal_step", "slab_boost", "blip", "blip_up", "grind"};
     for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
                                    "corner_jump_cancel", "grind"}) {
@@ -1264,11 +1270,11 @@ TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedOnItsPositionAfter) {
         ASSERT_FALSE(past.empty());
         ASSERT_FALSE(before.empty());
         ASSERT_FALSE(away.empty());
-        // Far past: every case is behind on its lower landing or its position after, and carries R1's measures.
+        // Far past, beside the target: R1 fires on every case's position after.
         for (const MovementChoice& choice : past) {
             EXPECT_FALSE(choice.backward.empty());
             ASSERT_TRUE(choice.backward_verdict.has_value());
-            EXPECT_EQ(BackwardReason::behind_decision_point, choice.backward_verdict->reason);
+            EXPECT_EQ(BackwardReason::closer, choice.backward_verdict->reason);
         }
         // Far before, with the target farther back still: R1 fires on every position after, before any entry.
         for (const MovementChoice& choice : away) {
@@ -1294,11 +1300,11 @@ TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedOnItsPositionAfter) {
                 const bool jumping = name == "corner_jump_cancel" || past.front().profile.jump.at(0);
                 const TopChoice corner = corner_after(c, event, past.front().profile.position_constraints, jumping);
                 ASSERT_TRUE(corner.backward.has_value());
-                EXPECT_EQ(BackwardReason::behind_decision_point, corner.backward->reason);
+                EXPECT_EQ(BackwardReason::closer, corner.backward->reason);
                 EXPECT_EQ(1u, corner.measures.size());
             }
         }
-        // Far before: no region is behind and R1 does not fire. The decision point faces every face's -x and -z sides,
+        // Far before: R1 does not fire. The decision point faces every face's -x and -z sides,
         // so an entry across a +x or +z side (its outside row GE) is backward for every case, and the other sides are
         // forward: tagged so when their move has several, never held.
         for (const MovementChoice& choice : before) {
@@ -1321,8 +1327,8 @@ TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedOnItsPositionAfter) {
 }
 
 TEST(BackwardJudgeTests, LandingsAndCeilingHitsCarryR1) {
-    // Landings and ceiling hits are both behind far past their faces, carry R1's measures, and R1 fires on them with
-    // the target farther back than the decision point.
+    // Landings and ceiling hits carry R1's measures, and R1 fires on them with the target farther back than the
+    // decision point, or beside it far past their faces.
     const Scene landing = prepare_scene(key(test::stepping_fixture("blip"), "request"));
     // A ceiling 0.8 above the feet over the floor (no gate): a jump hits it.
     const Scene ceiling = scene_of(json("[[-4, 0, -4, 4, 1, 4], [-1, 3.6, -1, 1, 4.6, 1]]"));
@@ -1353,9 +1359,10 @@ TEST(BackwardJudgeTests, LandingsAndCeilingHitsCarryR1) {
     }
     std::vector<MovementChoice> past = judged_choices(landing, MovementType::normal, std::nullopt, 1000.);
     for (MovementChoice& choice : hits(1000.)) past.push_back(std::move(choice));
+    ASSERT_FALSE(past.empty());
     for (const MovementChoice& choice : past) {
         ASSERT_TRUE(choice.backward_verdict.has_value());
-        EXPECT_EQ(BackwardReason::behind_decision_point, choice.backward_verdict->reason);
+        EXPECT_EQ(BackwardReason::closer, choice.backward_verdict->reason);
     }
 }
 
@@ -1407,7 +1414,7 @@ std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& na
     c.decision_point = nums(point);
     const Array& leg = items(key(meta, "leg"));
     c.forward = Forward{{num(items(point).at(0)), num(items(point).at(1))},
-                        leg_class(num(leg.at(0)), num(leg.at(1))).allowed, .3};
+                        leg_class(num(leg.at(0)), num(leg.at(1))).allowed};
     return {meta, generate_choices(MovementType::stepping, c)};
 }
 
@@ -1550,7 +1557,7 @@ std::string entry_side(const MovementChoice& choice) {
 }
 
 // A stepping fixture's case at an ordinary decision `inside` the face it steps onto, past one of the sides it enters
-// by, at the middle of that side's edge, guided across that side into the face (no behind test, no landing rules).
+// by, at the middle of that side's edge, guided across that side into the face (no landing rules).
 struct SideProbe {
     std::string side, opposite;
     std::string deferred;  // a side face on the side's edge
@@ -1588,7 +1595,7 @@ SideProbe side_probe(const std::string& name, double inside, bool deferred = fal
     const std::array<double, 2> point = axis == 0 ? std::array<double, 2>{across, along}
                                                   : std::array<double, 2>{along, across};
     const double heading = -static_cast<double>(sign);
-    c.forward = Forward{point, (axis == 0 ? leg_class(heading, 0.) : leg_class(0., heading)).allowed, 1000.};
+    c.forward = Forward{point, (axis == 0 ? leg_class(heading, 0.) : leg_class(0., heading)).allowed};
     c.decision_point = std::vector<double>{point[0], point[1]};
     if (deferred) c.deferred_side = out.deferred;
     for (const MovementChoice& choice : generate_choices(type, c)) {
@@ -1688,7 +1695,7 @@ BehindProbe behind_probe(const std::string& name) {
     heading[across] = -sign * 1000.;
     heading[along] = 500.;
     const std::array<double, 2> target{point[0] + heading[0], point[1] + heading[1]};
-    c.forward = Forward{point, leg_class(heading[0], heading[1]).allowed, .3,
+    c.forward = Forward{point, leg_class(heading[0], heading[1]).allowed,
                         {NumBox{target[0], 0., target[1], target[0] + 1., 1., target[1] + 1.}}, "",
                         BackwardRules{RuleMode::on, RuleMode::off, .01, std::nullopt}};
     c.decision_point = std::vector<double>{point[0], point[1]};
@@ -1704,22 +1711,29 @@ BehindProbe behind_probe(const std::string& name) {
     return out;
 }
 
-TEST(BackwardJudgeTests, EachSteppingCaseBehindTheDecisionPointIsHeldEvenNearerTheTarget) {
-    // The behind test (O10) holds every choice whose position after lies more than 0.3 behind the decision point
-    // against the heading, even one that gets nearer the target (R1 silent) entered by a side the decision point faces.
+TEST(BackwardJudgeTests, EachSteppingCaseBehindTheDecisionPointButNearerTheTargetIsNotHeld) {
+    // A position after behind the decision point against the heading is not held for it (O10 judges only how a move
+    // ends against the target, and R1 is silent here): a choice entered by a side the decision point faces is queued;
+    // only the side rule (O12) holds the others.
     for (const std::string name : kSteppingCaseNames) {
         SCOPED_TRACE(name);
         const BehindProbe probe = behind_probe(name);
         ASSERT_TRUE(probe.outcomes.count(probe.side));
+        for (const std::string& outcome : probe.outcomes.at(probe.side))
+            EXPECT_TRUE(outcome == "forward" || outcome == "untagged") << outcome;
         for (const auto& [side, outcomes] : probe.outcomes)
-            EXPECT_EQ(std::set<std::string>{"behind_decision_point"}, outcomes) << side;
+            for (const std::string& outcome : outcomes)
+                EXPECT_TRUE(outcome == "forward" || outcome == "untagged" || outcome == "held" ||
+                            outcome == "side_behind")
+                    << side << " " << outcome;
         ASSERT_FALSE(probe.closer.empty());
         for (const double m : probe.closer) EXPECT_LT(m, .01);
     }
 }
 
-TEST(BackwardJudgeTests, AFlightCasesLowerLandingBehindTheDecisionPointIsHeld) {
-    // A decision 1 past the lower face's +x and +z edges, heading +x+z: its lower landing needs 1 of -x travel.
+TEST(BackwardJudgeTests, AFlightCasesLowerLandingIsNotJudged) {
+    // A decision 1 past the lower face's +x and +z edges, heading +x+z: its lower landing, 1 behind on x, is one
+    // unjudged choice (the landing rules read the position after).
     for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up"}) {
         SCOPED_TRACE(name);
         const Value data = test::stepping_fixture(name);
@@ -1743,13 +1757,11 @@ TEST(BackwardJudgeTests, AFlightCasesLowerLandingBehindTheDecisionPointIsHeld) {
             x = std::max(x, r[2]);
             z = std::max(z, r[3]);
         }
-        c.forward = Forward{{x + 1., z + 1.}, leg_class(1., 1.).allowed, .3};
+        c.forward = Forward{{x + 1., z + 1.}, leg_class(1., 1.).allowed};
         const std::vector<TopChoice> tops = top_choices(c, lower, *landing, kLandingRows, first->profile.jump.at(0));
-        ASSERT_FALSE(tops.empty());
-        for (const TopChoice& top : tops) {
-            ASSERT_TRUE(top.backward.has_value());
-            EXPECT_EQ(BackwardReason::behind_decision_point, top.backward->reason);
-        }
+        ASSERT_EQ(1u, tops.size());
+        EXPECT_FALSE(tops.front().backward.has_value());
+        EXPECT_TRUE(tops.front().measures.empty());
     }
 }
 

@@ -303,57 +303,33 @@ TEST(ExposedTopTests, LandingNextToATallerNeighbourIsTheClippedL) {
     EXPECT_TRUE(none);
 }
 
-TEST(ExposedTopTests, AnOrdinaryDecisionSplitsOffTheRectanglesBehindItAsABackwardVariant) {
+TEST(ExposedTopTests, ALandingBehindAnOrdinaryDecisionIsNotHeldForItsPosition) {
+    // The leg runs +Z; the L's short rectangle ends at z 0.7, 0.8 behind a decision point at z 1.5, and at z 3 the
+    // whole face is behind. With the landing rules off nothing is backward: each landing keeps both rectangles, a hop
+    // back onto the launch face included (O11's fit, not O10, governs those).
     const Scene scene = l_scene();
-    Array regions;
-    for (const MovementChoice& c : landings(scene)) {
-        const Value profile = to_value(c.profile);
-        regions.push_back(key(items(key(profile, "contactEvents")).at(0), "regions"));
-    }
-    bool pairs = !regions.empty();
-    for (const Value& r : regions) pairs = pairs && items(r).size() == 2;
-    EXPECT_TRUE(pairs);
-    // The leg runs +Z; the L's short rectangle ends at z 0.7, 0.8 behind a decision point at z 1.5.
-    const Forward forward{{1., 1.5}, leg_class(0., 1.).allowed, .3};
-    GenerationContext c = landing_context(scene);
-    c.forward = forward;
-    c.region_items = true;
-    // Each landing is built once from the rectangle ahead and once, as its backward variant, from the one behind.
-    Array walked, behind, firsts, seconds;
-    bool no_items = true;
-    for (const MovementChoice& w : floor_landings(c)) {
-        const Value profile = to_value(w.profile);
-        (w.backward_verdict ? behind : walked).push_back(key(items(key(profile, "contactEvents")).at(0), "regions"));
-        no_items = no_items && !w.profile.region_choices.has_value();
-        if (!w.backward_verdict) continue;
-        EXPECT_EQ(BackwardReason::behind_decision_point, w.backward_verdict->reason);
-        EXPECT_EQ(AxisSide::z_minus, w.backward_verdict->side);
-        // From the decision point at z 1.5 back to the rectangle's far edge.
-        EXPECT_EQ(1.5 - w.profile.contact_events.at(0).regions->at(0)[3], w.backward_verdict->need);
-    }
-    for (const Value& r : regions) {
-        firsts.push_back(array({items(r).at(0)}));
-        seconds.push_back(array({items(r).at(1)}));
-    }
-    EXPECT_TRUE(json_eq(array(firsts), array(walked)));
-    EXPECT_TRUE(json_eq(array(seconds), array(behind)));
-    EXPECT_TRUE(no_items);
-    // At z 3 the whole face is more than 0.3 behind: each landing has only its backward variant.
-    GenerationContext far = landing_context(scene);
-    far.forward = Forward{{1., 3.}, forward.allowed, forward.margin};
-    const std::vector<MovementChoice> back = floor_landings(far);
-    EXPECT_EQ(regions.size(), back.size());
-    for (const MovementChoice& m : back) EXPECT_TRUE(m.backward_verdict.has_value());
-    // A backward landing back on the launch face is not generated (the take-off search owns those hops).
-    far.launch_face = "floor";
-    EXPECT_TRUE(floor_landings(far).empty());
+    const std::vector<MovementChoice> plain = landings(scene);
+    ASSERT_FALSE(plain.empty());
+    for (const std::array<double, 2> point : {std::array<double, 2>{1., 1.5}, std::array<double, 2>{1., 3.}})
+        for (const bool launch : {false, true}) {
+            GenerationContext c = landing_context(scene);
+            c.forward = Forward{point, leg_class(0., 1.).allowed};
+            if (launch) c.launch_face = "floor";
+            const std::vector<MovementChoice> found = floor_landings(c);
+            ASSERT_EQ(plain.size(), found.size());
+            for (std::size_t i = 0; i < found.size(); ++i) {
+                EXPECT_FALSE(found[i].backward_verdict.has_value());
+                EXPECT_EQ(2u, found[i].profile.contact_events.at(0).regions->size());
+                EXPECT_TRUE(json_eq(to_value(plain[i].profile), to_value(found[i].profile)));
+            }
+        }
 }
 
 // A landing context whose decision at `d` heads to the target point `t` under `rules` (no gate: no reach clip).
 GenerationContext rule_context(const Scene& scene, std::array<double, 2> d, std::array<double, 2> t,
                                BackwardRules rules) {
     GenerationContext c = landing_context(scene);
-    c.forward = Forward{d, leg_class(t[0] - d[0], t[1] - d[1]).allowed, .3, {{t[0], 1., t[1], t[0], 1., t[1]}}, "goal",
+    c.forward = Forward{d, leg_class(t[0] - d[0], t[1] - d[1]).allowed, {{t[0], 1., t[1], t[0], 1., t[1]}}, "goal",
                         rules};
     return c;
 }

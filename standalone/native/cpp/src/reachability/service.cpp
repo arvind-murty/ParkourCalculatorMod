@@ -451,13 +451,6 @@ std::optional<Region> reachable_part(const GenerationContext& context, const Reg
     return part;
 }
 
-void exclude_backward(const GenerationContext& context, const Region& region, std::int64_t tick,
-                      const GateLabel& label, const BackwardVerdict& verdict) {
-    if (InteractionGate* gate = context.gate)
-        gate->exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id}, region,
-                                    context.program->profile.duration + tick, verdict, std::nullopt});
-}
-
 bool walk_off_allowed(const GenerationContext& context, const std::vector<Region>& landing_regions,
                       const GateLabel& label) {
     InteractionGate* gate = context.gate;

@@ -348,7 +348,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
         if (const auto toward = heading(search, decision)) {
             const std::vector<double>& point = decision.notes.decision_point.value();
             context.forward = Forward{{point.at(0), point.at(1)}, leg_class(toward->unit[0], toward->unit[1]).allowed,
-                                      f.turnaround_margin, toward->target, toward->face, f.backward_rules};
+                                      toward->target, toward->face, f.backward_rules};
         }
     return context;
 }

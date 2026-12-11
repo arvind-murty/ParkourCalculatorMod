@@ -408,7 +408,6 @@ CHECKS = dict(
     elapsed_inputs_exceed_incumbent_finish='time bound (already past the best route\'s finish)',
     global_single_jump_latch='hard-anchor latch',
     higher_ticks_without_structural_advantage='slower than a peer at the anchor (no structural advantage)',
-    behind_decision_point='reached by a move the decision\'s guide leg disallows',
     entry_against_guide='entered by a move the decision\'s guide leg disallows',
     side_behind='entered across the side opposite a side the decision point faces',
     closer='ending farther from the target than the decision point',
@@ -582,8 +581,6 @@ def proof_text(entry):
                 f'reachable [{entry["reachable"][0]:.3f}, {entry["reachable"][1]:.3f}]')
     if reason == 'disk_control_relaxation_infeasible':
         return 'no input sequence satisfies the dynamics and these rows, even with acceleration relaxed to a disk'
-    if reason == 'behind_decision_point':
-        return f'needs {number(entry["need"])} blocks {entry["side"]}, margin {number(entry["margin"])}'
     if reason in ('entry_against_guide', 'side_behind'):
         return f'enters from its {entry["side"]} side'
     if reason == 'closer':
