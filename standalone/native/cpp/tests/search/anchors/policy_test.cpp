@@ -965,7 +965,7 @@ TEST(AnchorPolicyTests, EachSteppingCaseLaunchesFromAndReachesItsLastVisit) {
 
 TEST(AnchorPolicyTests, EachSteppingCaseEndsWhereItLastVisited) {
     // The objective's end set: the last visited top's cover, or the start's guide set when nothing since the start was
-    // visited.
+    // visited. The route and reach are the gate's, as the node objective reads them.
     for (const auto& [name, last] : kLastVisit) {
         SCOPED_TRACE(name);
         Scene scene;
@@ -973,8 +973,11 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsWhereItLastVisited) {
         const CaseEvent& event = program.profile.case_events.back();
         const GuideView view = guide_view(goal_spec(scene, kNull), scene, {});
         const std::vector<NumBox>& target = view.guide_plan.sets.back();
+        InteractionGate gate(scene);
+        const auto [prepared, analysis] = gate.analyzed(std::make_shared<const Program>(program));
+        ASSERT_TRUE(prepared && analysis);
         const std::vector<NumBox> set =
-            view.scene->end_set(program, view.guide_plan, contact_route(scene, program), nullptr, target);
+            view.scene->end_set(program, view.guide_plan, prepared->result.route, &analysis->envelopes, target);
         if (last == LastVisit::start) {
             EXPECT_EQ(view.guide_plan.sets.at(0), set);
             continue;
