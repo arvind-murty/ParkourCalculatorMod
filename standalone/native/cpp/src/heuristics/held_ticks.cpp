@@ -1,9 +1,11 @@
 #include "pkc/heuristics/held_ticks.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 #include "../envelopes_internal.hpp"
 #include "pkc/heuristics/takeoff.hpp"
+#include "pkc/vertical.hpp"
 
 namespace pkc {
 
@@ -24,6 +26,57 @@ NaturalFit natural_fit(const std::vector<double>& point, const std::vector<doubl
     const double speed = length > 0. ? (velocity[0] * dx + velocity[1] * dz) / length : 0.;
     out.travel = travel_radii(speed, magnitudes, frictions, 0.).back();
     out.fits = out.room > kSameFaceFitFactor * out.travel;
+    return out;
+}
+
+HeldSet held_set(const SceneGeometry& geometry, const std::string& take_off, const AirtimeTable& airtimes,
+                 const std::vector<MovementType>& types) {
+    auto enabled = [&](MovementType type) { return std::find(types.begin(), types.end(), type) != types.end(); };
+    auto searched = [&](JumpKind kind) {
+        switch (kind) {
+        case JumpKind::jump: return enabled(MovementType::normal);
+        case JumpKind::ceiling:
+        case JumpKind::grind: return enabled(MovementType::ceiling);
+        case JumpKind::slab_boost:
+        case JumpKind::corner_jump_cancel: return enabled(MovementType::stepping);
+        }
+        return false;
+    };
+    // The searched jumps from `from` that reach the face they land on.
+    auto jumps_from = [&](const Face& from) {
+        std::vector<HeldJump> out;
+        for (const LaunchJump& jump : airtimes(from))
+            if (searched(jump.kind) && flight_reaches(from, geometry.face(jump.face), jump.airtime))
+                out.push_back({from.name, jump.kind, jump.via, jump.face, jump.airtime});
+        return out;
+    };
+    // A step rises at most a step's height onto a step neighbour, as the faster take-off search's step-ups do.
+    auto steps_up = [&](const Face& from, const Face& onto) {
+        const double rise = onto.plane - from.plane;
+        return enabled(MovementType::stepping) && 0 < rise && rise <= kStepHeight &&
+               std::find(from.step_neighbours.begin(), from.step_neighbours.end(), &onto) != from.step_neighbours.end();
+    };
+    auto joins = [&](const Face& from, const Face& onto) {
+        if (steps_up(from, onto)) return true;
+        for (const HeldJump& jump : jumps_from(from))
+            if (jump.to == onto.name && jump.airtime <= kJoinAirtime) return true;
+        return false;
+    };
+    // A face one flight or step from the other, so only those tables are read.
+    auto near = [&](const Face& from, const Face& onto) {
+        return geometry.reachable(from.name).landing.count(onto.name) > 0 ||
+               std::find(from.step_neighbours.begin(), from.step_neighbours.end(), &onto) != from.step_neighbours.end();
+    };
+    const Face& own = geometry.face(take_off);
+    HeldSet out;
+    out.faces.push_back(take_off);
+    for (const Face* face : geometry.contact_faces(1, 1))
+        if (face != &own && ((near(own, *face) && joins(own, *face)) || (near(*face, own) && joins(*face, own))))
+            out.faces.push_back(face->name);
+    for (const std::string& name : out.faces)
+        for (HeldJump& jump : jumps_from(geometry.face(name)))
+            if (std::find(out.faces.begin(), out.faces.end(), jump.to) != out.faces.end())
+                out.jumps.push_back(std::move(jump));
     return out;
 }
 
