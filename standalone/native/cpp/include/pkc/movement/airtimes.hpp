@@ -1,6 +1,6 @@
-// The airtime table: every jump's fastest airtime from a launch top onto each face it can land on, the counterpart of
-// the face reachability table (SceneGeometry::reachable). The faster take-off search and minimum held ticks read it
-// through InteractionGate::airtimes, which keeps one table per launch.
+// The airtime table: every jump's fastest airtime from a launch top onto each face it can land on.
+// It is the counterpart of the face reachability table (SceneGeometry::reachable). The faster take-off search and
+// minimum held ticks read it through InteractionGate::airtimes, which keeps one table per launch.
 #pragma once
 
 #include <cstdint>

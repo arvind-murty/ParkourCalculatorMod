@@ -646,6 +646,7 @@ the search keeps what needs the guide plan or the frontier.
 | O9 faster take-offs | reserves the next run count | `faster_takeoffs` (`search/node`) | held by `Frontier::hold_takeoffs` |
 | O10 landing rules: closer, arrives away | moves the region into the move's backward variant, held by `Frontier::hold_backward`, when `on`; measures it when not `off` | `backward_measures` on `reachable_part` (`reachability/service`), `judge_region` (`heuristics/backward`) | `reachable_option` (`movement/cases`) with `rules` for normal landings and ceiling hits (`movement/generation`), and for stepping cases' tops and undersides through `after_choices`; `corner_after` for corner cases |
 | O11 launch-face fit | holds a jump back onto the launch face that does not fit | `same_face_fit` (`heuristics/takeoff`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
+| Minimum held ticks | the natural-fit test of a strat, the held set of a take-off face and the strats a ladder solves, in order | `natural_fit`, `held_set`, `strat_list` (`heuristics/held_ticks`) | none yet (the search does not run the ladder) |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
 
 ## Future work

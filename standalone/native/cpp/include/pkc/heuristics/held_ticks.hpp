@@ -1,5 +1,5 @@
-// Minimum held ticks: whether a strat (run ticks, then jumps on the held faces, before the jump onto the anchor) fits
-// naturally.
+// Minimum held ticks: the natural-fit test, the held set and the strat list a ladder solves.
+// A strat is run ticks, then jumps on the held faces, before the jump onto the anchor.
 // Index: docs/design/ANCHOR_POLICY_DECISIONS.md#heuristics-index.
 #pragma once
 
