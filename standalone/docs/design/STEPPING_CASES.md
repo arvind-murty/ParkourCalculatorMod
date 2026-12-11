@@ -178,7 +178,8 @@ Exposure never rejects a step trigger, and uncertain probes keep the `Interactio
 Every stepping case's sides of one move (same face and shared rows; a corner case's corners)
 are judged by the side rule: a side whose entry row the decision point already satisfies
 (within 0.001) is forward, the sides adjacent to it wait for it in the frontier, and the side opposite it is a
-backward variant; with no side faced (a grind under its ceiling), the heading decides
+backward variant; a side the decision's witness hit and deferred is the one faced; with no
+side faced (a grind under its ceiling), the heading decides
 ([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)).
 
 On L a blip's higher block is an ordinary finite obstacle: one outside-face alternative per

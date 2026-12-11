@@ -540,6 +540,26 @@ TEST(FasterTakeoffTests, TheBackwardMoveRuleHeadsFromTheDecisionPointToItsGuideP
     EXPECT_FALSE(forward.has_value());
 }
 
+TEST(FasterTakeoffTests, AnExpansionAndItsChildrenKeepTheDecisionsDeferredSide) {
+    const Scene s = step35();
+    Object root = fields(to_value(empty_program(s.initial, 0.)));
+    put(root, "terminalSupport", text(s.start_block));
+    Program decision = program_from_value(object(root));
+    decision.notes.deferred_side = "goal X-";
+    Options o;
+    o.initial = std::vector<Program>{decision};
+    std::vector<std::optional<std::string>> seen;
+    o.choices = [&](MovementType kind, const GenerationContext& context) {
+        seen.push_back(context.deferred_side);
+        return generate_choices(kind, context);
+    };
+    const Outcome out = frontier(s, o);
+    ASSERT_FALSE(seen.empty());
+    for (const std::optional<std::string>& side : seen) EXPECT_EQ(std::optional<std::string>("goal X-"), side);
+    ASSERT_FALSE(out.emitted.empty());
+    for (const Program& p : out.emitted) EXPECT_EQ(std::optional<std::string>("goal X-"), p.notes.deferred_side);
+}
+
 TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBranchOfItsDecision) {
     const Scene s = step35();
     // A guide leg toward the goal gives the real fit.

@@ -47,6 +47,7 @@ struct GenerationContext {
     std::optional<Forward> forward;
     // The decision's X and Z, absent without a decision or its point.
     std::optional<std::vector<double>> decision_point;
+    std::optional<std::string> deferred_side;  // SearchNotes::deferred_side of the decision
     std::optional<std::int64_t> frame_id;  // the expanding frame's
     bool region_items = false;
     InteractionGate* gate = nullptr;  // null: no reachability gate

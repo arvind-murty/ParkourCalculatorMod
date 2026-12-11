@@ -135,16 +135,26 @@ struct Found {
 // variant (O10, held until its decision is exhausted). A move with more than one side and a forward one among them has
 // its forward sides tagged forward and the others held: the frontier holds those until a forward is tight or fails. A
 // move without a generated forward side is not tagged, so its held sides go out at once. A choice already backward (its
-// lower landing or position after) is held as such, never as a side.
-void side_variants(const GenerationContext& context, std::vector<Found>& found, const std::string& face,
-                   const Rows& edges, std::vector<MovementChoice>& out) {
+// lower landing or position after) is held as such, never as a side. A side hit the decision's witness deferred
+// (context.deferred_side) on one of `edged`'s edges is the sole faced side.
+void side_variants(const GenerationContext& context, std::vector<Found>& found, const Face& edged,
+                   std::vector<MovementChoice>& out) {
     if (context.decision_point) {
+        const std::string& face = edged.name;
         const std::vector<double>& point = *context.decision_point;
         const std::set<Move>* allowed = context.forward ? &context.forward->allowed : nullptr;
+        const Rows edges = edge_rows(edged);
+        Rows hit;
+        if (context.deferred_side)
+            for (const Edge& e : edged.edges)
+                if (e.axis != 1 && std::any_of(e.sides.begin(), e.sides.end(), [&](const Face* side) {
+                        return side->name == *context.deferred_side;
+                    }))
+                    hit.push_back(outside_row(e, 0));
         std::map<std::pair<MovementCase, Rows>, std::vector<std::pair<Found*, bool>>> moves;  // each side, forward?
         for (Found& f : found) {
             if (f.choice.backward_verdict) continue;
-            const SideRole role = side_role(f.row, edges, point, allowed);
+            const SideRole role = side_role(f.row, edges, point, allowed, hit);
             if (role == SideRole::behind || role == SideRole::against_guide) {
                 f.choice.backward_verdict =
                     BackwardVerdict{role == SideRole::behind ? BackwardReason::side_behind
@@ -290,7 +300,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                 }
             }
         }
-        side_variants(context, found, name, edge_rows(higher), out);
+        side_variants(context, found, higher, out);
     }
 }
 
@@ -379,7 +389,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                             }
                     }
             }
-            side_variants(context, found, name, edge_rows(face), out);
+            side_variants(context, found, face, out);
         }
     }
     // Air steps land on a lower face of the launch face's table and rise onto one of its step neighbours.
@@ -473,8 +483,9 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
                         }
                     }
         }
-        // A player already under the ceiling faces none of its sides: the guide leg's exception (heuristics/sides).
-        side_variants(context, found, owner, edge_rows(underside), out);
+        // A player already under the ceiling faces none of its sides (the guide leg's exception, heuristics/sides),
+        // unless the decision hit one and deferred it.
+        side_variants(context, found, underside, out);
     }
     return out;
 }

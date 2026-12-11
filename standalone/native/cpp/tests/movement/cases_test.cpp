@@ -1516,6 +1516,19 @@ TEST(SideVariantTests, ASideRoleFollowsTheSidesTheDecisionPointFaces) {
     // Within 0.001 inside the X- side still faces it; farther inside faces no side.
     EXPECT_EQ((std::vector<R>{R::forward, R::behind, R::held, R::held}), roles(edges, {.001, 1.}, &axis));
     EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::held}), roles(edges, {.0011, 1.}, &axis));
+    // A hit X- side the decision deferred is the one faced, wherever the point is; a turnaround holds X+ instead.
+    auto hit_roles = [&](const std::vector<ConstraintRow>& face, std::vector<double> point,
+                         const std::set<Move>* allowed, const std::vector<ConstraintRow>& hit) {
+        std::vector<SideRole> out;
+        for (const ConstraintRow& side : face) out.push_back(side_role(side, face, point, allowed, hit));
+        return out;
+    };
+    for (const std::vector<double>& point : {std::vector<double>{.5, 1.}, {3., 3.}})
+        EXPECT_EQ((std::vector<R>{R::forward, R::behind, R::held, R::held}), hit_roles(edges, point, &axis, {x_minus}));
+    EXPECT_EQ((std::vector<R>{R::forward, R::held, R::held, R::held}), hit_roles(edges, {.5, 1.}, nullptr, {x_minus}));
+    // A hit notch edge: the outer X- edge, facing the same way, is held.
+    EXPECT_EQ((std::vector<R>{R::held, R::behind, R::held, R::held, R::forward}),
+              hit_roles(notched, {1.5, 1.}, &axis, {notch}));
 }
 
 // The side a stepping choice enters by ("X-", ...): its case's own entry row, a corner's X one.
@@ -1544,7 +1557,7 @@ struct SideProbe {
     std::size_t queued = 0;                                  // choices not held as backward
 };
 
-SideProbe side_probe(const std::string& name, double inside) {
+SideProbe side_probe(const std::string& name, double inside, bool deferred = false) {
     const Value data = test::stepping_fixture(name);
     const Scene scene = prepare_scene(key(data, "request"));
     const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
@@ -1576,6 +1589,7 @@ SideProbe side_probe(const std::string& name, double inside) {
     const double heading = -static_cast<double>(sign);
     c.forward = Forward{point, (axis == 0 ? leg_class(heading, 0.) : leg_class(0., heading)).allowed, 1000.};
     c.decision_point = std::vector<double>{point[0], point[1]};
+    if (deferred) c.deferred_side = out.deferred;
     for (const MovementChoice& choice : generate_choices(type, c)) {
         if (!has_case(choice.profile, kind) || choice.profile.case_events.back().face != face_name) continue;
         std::string outcome = "untagged";
@@ -1615,6 +1629,16 @@ TEST(SideVariantTests, EachSteppingCaseFacesASideItIsJustInside) {
         SCOPED_TRACE(name);
         expect_faced(side_probe(name, .0005));
         expect_none_faced(side_probe(name, .008));
+    }
+}
+
+TEST(SideVariantTests, EachSteppingCaseFacesTheSideItsDecisionHitAndDeferred) {
+    // The decision's witness hit the side and deferred the clip (a grind's: the ceiling block's side), so its unclipped
+    // decision point is 0.008 inside the face, or anywhere: that side is the one faced.
+    for (const std::string name : kSteppingCaseNames) {
+        SCOPED_TRACE(name);
+        expect_faced(side_probe(name, .008, true));
+        expect_faced(side_probe(name, .5, true));
     }
 }
 

@@ -237,6 +237,11 @@ A program's `decisionPoint` and `decisionVelocity` are the position and stored v
 | `validated_node` | a decision check that keeps its best point (`search/dfs.cpp`) | that node solve's witness, its last tick |
 | `validated_anchor` | a scored arrival (`DfsSearch::score`), a leg's queued alternative (`variant_record`) or a frame-end answer (`frame_end`), all in `search/dfs_search.cpp` | that solve's witness, at the arrival tick |
 
+The witness's scene check can defer a side-face clip to the next movement
+([deferred clips](AVOIDANCE_PASSAGES.md#deferred-clips)); the replay stopped there but the decision point is the
+unclipped end state, which can stand past the side. `commit_arrival` (`search/dfs.cpp`), which every validated source above calls,
+records that side face as `deferredSide` (none for a deferred top or underside clip), and O12 reads it.
+
 Children inherit their decision's annotations (`search/node.cpp`). The turnaround classifier (O5), the backward-move
 filter (O10) and the launch-face fit (O11) read them. The velocity is the kept witness's, from a
 position-maximizing solve, not an optimized speed ([search objective](SEARCH_OBJECTIVE.md#contract)).
@@ -575,6 +580,12 @@ backward (O10).
   makes the opposite side backward and both adjacent sides held; two faced sides (the
   decision point past a corner) make the other two backward. A corner on a held side is
   held like the side. A turnaround calls no side backward: those are held.
+- **Deferred hit** (user, 2026-12-11): when the decision's witness hit a side face and
+  deferred the clip (`deferredSide`, [decision point](#decision-point-and-velocity)), the
+  edges of the face holding that side face replace the sides the decision point faces: those
+  edges are forward, wherever the unclipped point stands, and the rule above runs with that
+  one faced direction (adjacent held, opposite backward). It applies to every case, a
+  grind's underside included; moves onto other faces keep the decision point.
 - **No faced side** (the decision point within the face's span: a grind under its ceiling,
   or a flight case launched from a face over the higher face): the heading's direction
   class (O10) decides; an entry the class disallows is backward (`entry_against_guide`),

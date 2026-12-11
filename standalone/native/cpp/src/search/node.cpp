@@ -340,6 +340,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.check_budget = budget;
     context.frame_id = f.frame_id;
     context.decision_point = decision.notes.decision_point;
+    context.deferred_side = decision.notes.deferred_side;
     context.region_items = true;
     if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;
     context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_face, *program);
@@ -372,6 +373,7 @@ Composed compose(const NodeSearch& search, const Program& parent, const Movement
     if (from.decision_velocity) notes.decision_velocity = from.decision_velocity;
     if (from.decision_point_source) notes.decision_point_source = from.decision_point_source;
     if (from.decision_point_tick) notes.decision_point_tick = from.decision_point_tick;
+    if (from.deferred_side) notes.deferred_side = from.deferred_side;
     if (from.decision_turnaround) notes.decision_turnaround = from.decision_turnaround;
     if (from.restored_run) notes.restored_run = from.restored_run;
     notes.priority_turnaround = from.decision_turnaround.value_or(false);

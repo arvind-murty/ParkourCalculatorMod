@@ -333,7 +333,10 @@ movement can move. A solve with no generator (a test seam) defers nothing. A def
 check is feasible and keeps the clip with `deferred` naming the last face the program
 stands on at or before the end of the hit's jump (`SwitchWindow::after`); the replay
 stopped at the clip, so the next frame, which re-solves the program from t0, checks the
-rest and repairs the clip knowing where the route goes on. The report shows it under its
+rest and repairs the clip knowing where the route goes on. A kept witness's deferred
+side-face clip becomes its decision's `deferredSide` (`commit_arrival`): stepping onto that
+side's top faces that side ([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)),
+since the unclipped decision point can stand past it. The report shows it under its
 route ("Deferred to the next movement: ... (its switch window runs past the program's
 end, after <face>)").
 

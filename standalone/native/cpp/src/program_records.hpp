@@ -520,6 +520,7 @@ void describe(R& p, V& v, Program*) {
     v.opt("decisionVelocity", n.decision_velocity);
     v.opt("decisionPointSource", n.decision_point_source);
     v.opt("decisionPointTick", n.decision_point_tick);
+    v.opt("deferredSide", n.deferred_side);
     v.opt("decisionTurnaround", n.decision_turnaround);
     v.opt("priorityTurnaround", n.priority_turnaround);
     v.opt("ownedEndpoint", n.owned_endpoint);
