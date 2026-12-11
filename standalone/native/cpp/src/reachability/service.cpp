@@ -179,6 +179,15 @@ std::optional<ProgramProof> InteractionGate::required(const std::shared_ptr<cons
     return required_proof(*analysis, *program, geometry_);
 }
 
+const std::vector<LaunchJump>& InteractionGate::airtimes(const std::optional<std::string>& launch, double top) {
+    static const std::vector<LaunchJump> kNone;
+    if (!launch) return kNone;
+    const std::pair<std::string, double> key{*launch, top};
+    auto found = airtimes_.find(key);
+    if (found == airtimes_.end()) found = airtimes_.emplace(key, launch_jumps(*this, launch, top)).first;
+    return found->second;
+}
+
 template <class T>
 const T& InteractionGate::remember(const std::string& key, const std::function<T()>& build) {
     auto found = approach_index_.find(key);

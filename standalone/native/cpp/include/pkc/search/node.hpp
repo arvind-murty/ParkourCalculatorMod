@@ -161,11 +161,12 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                          std::int64_t settings_max_inputs, const std::set<std::string>& seen,
                          const std::function<void()>& budget);
 
-// The faster take-off entries from `launch` toward `next_owner`, sorted by key. A null launch is a program on no face.
+// The faster take-off entries from `launch` toward `next_owner`, sorted by key: the jumps from the gate's airtime table,
+// plus run-offs and step-ups. A null launch is a program on no face.
 std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const std::optional<std::string>& launch,
                                                        double top,
                                                        const std::string& next_owner,
-                                                       const std::vector<MovementType>& types, double threshold);
+                                                       const std::vector<MovementType>& types);
 
 // One proposal's outcome, in ordinal order.
 struct ProposalRecord {

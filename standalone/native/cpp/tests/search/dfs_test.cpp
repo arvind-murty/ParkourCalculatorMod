@@ -1101,7 +1101,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     const std::vector<MovementType> types = s.movement_search.value().types.value();
     std::vector<EntryKey> candidate_keys;
     for (const TakeoffEntry& e :
-         faster_takeoff_entries(gate, face, rp.profile.position.back(), next, types, 0.))
+         faster_takeoff_entries(gate, face, rp.profile.position.back(), next, types))
         candidate_keys.push_back(e.key);
     EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), mid));
 

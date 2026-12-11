@@ -179,8 +179,8 @@ std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationConte
     return product;
 }
 
-std::vector<double> corner_ledges(const GenerationContext& context, const Corner& corner, std::int64_t x_direction,
-                                  double feet) {
+std::vector<const Face*> corner_ledge_faces(const GenerationContext& context, const Corner& corner,
+                                            std::int64_t x_direction, double feet) {
     double lo = -INFINITY, hi = INFINITY;
     std::optional<double> z;
     for (const ConstraintRow& r : corner_rows(corner, 0, 1, x_direction)) {
@@ -189,11 +189,19 @@ std::vector<double> corner_ledges(const GenerationContext& context, const Corner
         if (r.mode == ConstraintMode::x && r.cmp == Comparison::less_equal) hi = std::min(hi, r.rhs);
         if (r.mode == ConstraintMode::z && !z) z = r.rhs;
     }
-    std::set<double> planes;
+    std::vector<const Face*> out;
     for (const Face* option : context_top_faces(context))
-        if (option->plane <= feet)
-            for (const Region& r : option->regions)
-                if (r[0] <= hi && r[2] >= lo && r[1] <= *z && *z <= r[3]) planes.insert(option->plane);
+        if (option->plane <= feet &&
+            std::any_of(option->regions.begin(), option->regions.end(),
+                        [&](const Region& r) { return r[0] <= hi && r[2] >= lo && r[1] <= *z && *z <= r[3]; }))
+            out.push_back(option);
+    return out;
+}
+
+std::vector<double> corner_ledges(const GenerationContext& context, const Corner& corner, std::int64_t x_direction,
+                                  double feet) {
+    std::set<double> planes;
+    for (const Face* ledge : corner_ledge_faces(context, corner, x_direction, feet)) planes.insert(ledge->plane);
     return {planes.begin(), planes.end()};
 }
 
