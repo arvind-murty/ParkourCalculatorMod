@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "pkc/envelopes.hpp"
 #include "pkc/program.hpp"
 
 namespace pkc {
@@ -50,5 +51,7 @@ std::vector<ConstraintRow> after_rows(const CaseEvent& event, const std::vector<
 std::vector<ConstraintRow> landing_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows);
 // The region [x0, z0, x1, z1] that horizontal rows bound, infinite on a side none bounds.
 Region rows_region(const std::vector<ConstraintRow>& rows);
+// The same region with each side no row bounds taken from `reach` (its x and z), so it is finite.
+Region rows_region(const std::vector<ConstraintRow>& rows, const SpaceBox& reach);
 
 }  // namespace pkc

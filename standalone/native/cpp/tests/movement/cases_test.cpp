@@ -1109,6 +1109,52 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
     }
 }
 
+TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
+    const Scene scene = prepare_scene(key(test::stepping_fixture("normal_step"), "request"));
+    const Program program = empty_program(to_value(scene.initial));
+    auto row = [](ConstraintMode mode, double rhs, std::int64_t t1) {
+        return ConstraintRow{Comparison::greater_equal, mode, "test", rhs, t1};
+    };
+    const GateLabel label{"face", "role"};
+    {  // One query per state the horizontal single-state rows constrain; a ruled-out label fails; no gate passes.
+        InteractionGate gate(scene);
+        std::int64_t calls = 0;
+        bool reject = false;
+        gate.answer_query = [&](const GateLabel&, bool) -> std::optional<ReachVerdict> {
+            ++calls;
+            ReachVerdict out;
+            out.ruled_out = reject;
+            return out;
+        };
+        const GenerationContext c = context(program, gate);
+        EXPECT_TRUE(rows_reachable(c, {row(ConstraintMode::x, 0., 0), row(ConstraintMode::z, 0., 1)}, false, label));
+        EXPECT_EQ(2, calls);
+        calls = 0;
+        EXPECT_TRUE(rows_reachable(c, {row(ConstraintMode::x, 0., 1), row(ConstraintMode::z, 0., 1)}, false, label));
+        EXPECT_EQ(1, calls);
+        calls = 0;
+        ConstraintRow span = row(ConstraintMode::x, 0., 1);
+        span.t2 = 2;
+        EXPECT_TRUE(rows_reachable(c, {row(ConstraintMode::y, 0., 1), span}, false, label));
+        EXPECT_EQ(0, calls);
+        reject = true;
+        EXPECT_FALSE(rows_reachable(c, {row(ConstraintMode::x, 0., 1)}, false, label));
+        GenerationContext ungated = c;
+        ungated.gate = nullptr;
+        EXPECT_TRUE(rows_reachable(ungated, {row(ConstraintMode::x, 0., 1)}, false, label));
+    }
+    {  // Rows far past the start at state 1, open on three sides: ruled out, the recorded box closed by the reach there.
+        InteractionGate gate(scene);
+        const GenerationContext c = context(program, gate);
+        const double x0 = num(items(key(to_value(scene.initial), "position")).at(0)) + 100.;
+        EXPECT_FALSE(rows_reachable(c, {row(ConstraintMode::x, x0, 1)}, false, label));
+        const std::optional<SpaceBox> reach = approach_state(c, 1, false);
+        ASSERT_TRUE(reach.has_value());
+        ASSERT_FALSE(gate.exclusions.empty());
+        EXPECT_EQ((Region{x0, reach->z[0], reach->x[1], reach->z[1]}), gate.exclusions.back().horizontal.value());
+    }
+}
+
 // The stepping choices of a side-variants fixture (no gate).
 std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& name) {
     const Value raw = test::fixture("movement/side-variants/" + name + ".json");

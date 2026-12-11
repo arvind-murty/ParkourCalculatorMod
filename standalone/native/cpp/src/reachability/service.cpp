@@ -442,15 +442,20 @@ bool interaction_allowed(const GenerationContext& context, const Face& face, std
     return std::find(allowed.begin(), allowed.end(), true) != allowed.end();
 }
 
-std::optional<Region> reachable_part(const GenerationContext& context, const Region& region, std::int64_t tick,
-                                     bool jumping) {
+std::optional<SpaceBox> approach_state(const GenerationContext& context, std::int64_t tick, bool jumping) {
     InteractionGate* gate = context.gate;
     const std::int64_t at_tick = context.program->profile.duration + tick;
     const std::shared_ptr<const Envelopes> envelope = gate ? gate->approach(context, tick, jumping) : nullptr;
-    if (!envelope || at_tick >= static_cast<std::int64_t>(envelope->states.size())) return region;
-    const SpaceBox& reach = envelope->states[at_tick];
-    const Region part{std::max(region[0], reach.x[0]), std::max(region[1], reach.z[0]),
-                      std::min(region[2], reach.x[1]), std::min(region[3], reach.z[1])};
+    if (!envelope || at_tick >= static_cast<std::int64_t>(envelope->states.size())) return std::nullopt;
+    return envelope->states[at_tick];
+}
+
+std::optional<Region> reachable_part(const GenerationContext& context, const Region& region, std::int64_t tick,
+                                     bool jumping) {
+    const std::optional<SpaceBox> reach = approach_state(context, tick, jumping);
+    if (!reach) return region;
+    const Region part{std::max(region[0], reach->x[0]), std::max(region[1], reach->z[0]),
+                      std::min(region[2], reach->x[1]), std::min(region[3], reach->z[1])};
     if (part[0] > part[2] || part[1] > part[3]) return std::nullopt;
     return part;
 }

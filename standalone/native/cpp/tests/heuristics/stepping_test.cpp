@@ -111,5 +111,17 @@ TEST(SteppingTests, RegionRowsNameEachFacesPositionAfter) {
     EXPECT_EQ(std::string("case:lower_landing"), kLandingRows);
 }
 
+TEST(SteppingTests, RowsRegionClosesOnlyOpenSides) {
+    // x >= 1 and z <= 2 bound two sides; the reach's x and z give the other two.
+    const std::vector<ConstraintRow> rows{ConstraintRow{Comparison::greater_equal, ConstraintMode::x, "a", 1., 3},
+                                          ConstraintRow{Comparison::less_equal, ConstraintMode::z, "b", 2., 3}};
+    SpaceBox reach;
+    reach.x = {-5., 7.};
+    reach.y = {0., 1.};
+    reach.z = {-6., 8.};
+    EXPECT_EQ((Region{1., -6., 7., 2.}), rows_region(rows, reach));
+    EXPECT_EQ((Region{1., -INFINITY, INFINITY, 2.}), rows_region(rows));
+}
+
 }  // namespace
 }  // namespace pkc
