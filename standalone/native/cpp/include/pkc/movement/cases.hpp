@@ -38,6 +38,9 @@ struct TopChoice {
 // `name`: the passed regions first, then the backward ones.
 std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
                                    const std::string& name, bool jumping);
+// The reachable parts of a stepping case's position after (heuristics/stepping): its top's or underside's rectangles at
+// the case's state. A corner's position after is bounded by its own rows, built per corner: one empty choice.
+std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping);
 // Row sets keeping a step's, slab boost's or corner jump cancel's take-off from `feet` out from under every low
 // ceiling below `top` (one outside row per exposed edge per ceiling).
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,

@@ -34,6 +34,11 @@ struct Stepping {
 
 Stepping stepping(const CaseEvent& event);
 
+// The name of a flight case's rows over its lower face at its landing.
+inline constexpr const char* kLandingRows = "case:lower_landing";
+// The name of the rows bounding a top's or an underside's position after; a corner's rows are its edges' own.
+const char* region_rows(After after);
+
 // The case's rows among `rows` (a program's position rows) that bound its position after, at state input + 1:
 // `case:region` on a top, `case:finite` under an underside, a corner's `case:cross_x` and Z edge `case:outside` (never
 // its tangent `case:finite` rows: the corner region is open on its far sides, user). Rows carry no owning move, so a

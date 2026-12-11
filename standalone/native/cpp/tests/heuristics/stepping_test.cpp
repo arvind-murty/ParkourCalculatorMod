@@ -104,5 +104,12 @@ TEST(SteppingTests, EachFlightCasesLandingRowsHoldItOverItsLowerFace) {
     }
 }
 
+TEST(SteppingTests, RegionRowsNameEachFacesPositionAfter) {
+    // The names generation writes and the readers pick: a top's and an underside's position after, a lower landing.
+    EXPECT_EQ(std::string("case:region"), region_rows(After::top));
+    EXPECT_EQ(std::string("case:finite"), region_rows(After::underside));
+    EXPECT_EQ(std::string("case:lower_landing"), kLandingRows);
+}
+
 }  // namespace
 }  // namespace pkc
