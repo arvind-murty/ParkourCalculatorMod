@@ -40,7 +40,7 @@ struct StratTicks {
 };
 StratTicks strat_ticks(std::int64_t run_ticks, const std::vector<std::int64_t>& airtimes);
 
-// The longest airtime that joins a face to the take-off face.
+// The longest airtime that joins a face to the take-off face (interim, with held_set's joining rule).
 inline constexpr std::int64_t kJoinAirtime = 3;
 
 // A jump between held faces, as the airtime table gives it from `from`.
@@ -62,8 +62,9 @@ struct HeldSet {
 using AirtimeTable = std::function<const std::vector<LaunchJump>&(const Face& launch)>;
 
 // The held set of `take_off`: the faces a step up onto a step neighbour, a slab boost or another jump of at most
-// kJoinAirtime joins to it, in either direction, not grown further; walk-offs never join. A jump counts only where a flight of its airtime
-// reaches the face (flight_reaches), and only for the movement `types` searched.
+// kJoinAirtime joins to it, in either direction, not grown further; walk-offs never join. A jump counts only where a
+// flight of its airtime reaches the face (flight_reaches), and only for the movement `types` searched.
+// Interim: joining by steps and short jumps is an ad hoc rule until a more robust one replaces it (deferred S12).
 HeldSet held_set(const SceneGeometry& geometry, const std::string& take_off, const AirtimeTable& airtimes,
                  const std::vector<MovementType>& types);
 
