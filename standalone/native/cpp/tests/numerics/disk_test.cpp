@@ -310,6 +310,20 @@ TEST(IpoptOracleTests, MinimizedAndCustomYawObjectives) {
                                             "type": "COAST", "coast": 4.5})")}}));
 }
 
+TEST(DiskObjectiveTests, ACoastFactorOfOneScoresOneFreeTickPastTheEnd) {
+    // The end position is capped, as a landing caps it; the free tick after it adds its full push, 0.2, along +X.
+    const Value cap = json(R"([{"mode": "X", "t1": 3, "cmp": "LE", "rhs": 0.3}])");
+    const Value coasted = relaxed(request(3, .2, {{"walls", cap},
+                                                  {"objective", json(R"({"axis": "X", "sense": "MAX", "tick": 3,
+                                                       "customYaw": -90.0, "type": "COAST", "coast": 1.0})")}}))
+                              .first;
+    const Value extended = relaxed(request(4, .2, {{"walls", cap},
+                                                   {"objective", json(R"({"axis": "X", "sense": "MAX", "tick": 4,
+                                                        "customYaw": -90.0, "type": "POSITION"})")}}))
+                               .first;
+    EXPECT_NEAR(number(key(extended, "objective")) - .2, number(key(coasted, "objective")), 1e-6);
+}
+
 // ---- StartAndStatusTests
 
 TEST(StartAndStatusTests, TranslatedStartHasTheSameRelativeAnswer) {

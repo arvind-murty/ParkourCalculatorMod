@@ -406,6 +406,18 @@ Objective toward(double dx, double dz, const Objective& fallback) {
     return direction_objective(dx / length, dz / length);
 }
 
+// Also scores one free tick past the program's end, so a landing that caps the end position still ranks its speed:
+// that tick's position is the end position plus the stored velocity plus a push its free facing makes constant, the
+// coast point with factor 1. An axis objective becomes its direction first (a coast objective needs a custom yaw).
+Objective coasting(Objective objective) {
+    if (!objective.custom_yaw) {
+        const double sign = objective.sense == ObjectiveSense::maximize ? 1. : -1.;
+        objective = objective.axis == Axis::x ? direction_objective(sign, 0.) : direction_objective(0., sign);
+    }
+    objective.coast = 1.;
+    return objective;
+}
+
 }  // namespace
 
 std::optional<std::int64_t> decision_index(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point) {
@@ -448,6 +460,10 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
     const Objective& fallback = scene_.objective;
     const std::int64_t reached = audit(program, anchors).reached, first = reached + 1;
     if (first >= static_cast<std::int64_t>(guides.points.size())) return fallback;
+    // A program on the goal keeps its aim as is: a route ranks on its position at its own final tick.
+    const bool on_goal = first + 1 == static_cast<std::int64_t>(guides.points.size()) &&
+                         program.terminal_support == guides.anchors.back();
+    const auto coast = [&](const Objective& objective) { return on_goal ? objective : coasting(objective); };
     // An end edge's tie is broken at the solved position the program carries (its parent's, until its own solve).
     const std::vector<double>& decision = program.notes.decision_point.value();
     const GuidePoint from{decision.at(0), 0., decision.at(1)};
@@ -456,13 +472,13 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
     };
     GuidePoint point = place(first);
     const std::optional<std::int64_t> i = decision_index(guides, reached, point);
-    if (!i) return fallback;
+    if (!i) return coast(fallback);
     if (*i != first) point = place(*i);  // inside first's turn: aim past it
     // Every point of the end set is nearest the target set, so this is a nearest pair whichever point was placed.
     const GuidePoint target = nearest(guides.sets[static_cast<std::size_t>(*i)], point);
     const double dx = target[0] - point[0], dz = target[2] - point[2];
-    if (std::hypot(dx, dz) <= 1e-12) return onward_objective(guides, *i - 1, fallback);
-    return toward(dx, dz, fallback);
+    if (std::hypot(dx, dz) <= 1e-12) return coast(onward_objective(guides, *i - 1, fallback));
+    return coast(toward(dx, dz, fallback));
 }
 
 }  // namespace pkc

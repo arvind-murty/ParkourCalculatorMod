@@ -179,7 +179,8 @@ public:
     // The objective toward the next required anchor, from the program's end set: placed toward that anchor's guide
     // set, then toward the one after it when the end set's point nearest the program's decision point is inside the
     // anchor's turn. It aims along a nearest pair of the two sets (across lined-up edges, along their normal). A
-    // zero-length aim aims onward from the target (onward_objective); none left keeps the scene objective.
+    // zero-length aim aims onward from the target (onward_objective); none left keeps the scene objective. Away from
+    // the goal (every anchor reached, standing on the goal face) it also scores one free tick past the end (coast 1).
     Objective program_objective(const Program& program, const GuidePlan& guides, const std::vector<std::string>& anchors,
                                 const Route& route, const Envelopes* reach) const;
     // The faster take-offs' targets `child` reaches past `base`; a slab boost or corner cancel on no face has no name.

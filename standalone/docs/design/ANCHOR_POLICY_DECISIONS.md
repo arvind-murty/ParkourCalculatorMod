@@ -135,9 +135,11 @@ so its launch face's set stays; before any landing the end set is the start's gu
 point nearest it is the end point. When the end point is inside the target anchor's turnaround boundary, the end set is
 placed again toward the anchor after it, and the objective aims there. The aim runs from the end point to the target
 set's point nearest it: a nearest pair of the two sets, so across lined-up edges it is their normal wherever the end
-point lies along them. When the end point is on the target the objective aims onward from it (`onward_objective`), and
-landing on the task keeps the scene objective. Landing on a group's last anchor across its whole cover therefore aims
-like that group's end.
+point lies along them. When the end point is on the target the objective aims onward from it (`onward_objective`);
+with no guide past the target that is the scene objective. Landing on a group's last anchor across its whole cover
+therefore aims like that group's end. Every objective but a program's on the goal (every anchor reached, standing on
+the goal face) also scores one free tick past the program's end, coast factor 1
+([search objective](SEARCH_OBJECTIVE.md#contract)).
 
 Node and leg solves optimize their objective (`stopOnFeasible` false); they keep scene/anchor acceptance, repair,
 feasible-yaw seeds and original-state re-solves. The final landing optimizes the task objective (MAXZ).
@@ -244,7 +246,8 @@ records that side face as `deferredSide` (none for a deferred top or underside c
 
 Children inherit their decision's annotations (`search/node.cpp`). The turnaround classifier (O5), the backward-move
 filter (O10) and the launch-face fit (O11) read them. The velocity is the kept witness's, from a
-position-maximizing solve, not an optimized speed ([search objective](SEARCH_OBJECTIVE.md#contract)).
+solve that scores speed only through its free tick past the end, not an optimized speed
+([search objective](SEARCH_OBJECTIVE.md#contract)).
 
 The decision objective (`AnchorScene::program_objective`) reads `decisionPoint` only to break an end edge's tie: before
 a node's own solve that is its parent's point, so the creation screen and the node solve build the same objective.
