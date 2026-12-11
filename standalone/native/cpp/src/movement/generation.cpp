@@ -409,24 +409,11 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
         const std::string& owner = underside.name;
         if (!(0 <= clearance && clearance < f32(.42))) continue;
         if (!interaction_allowed(context, underside, 0, label(owner, "grind"), true)) continue;
-        for (const ReachedOption& part : reachable_option(context, underside, 1, true, label(owner, "grind"))) {
-            const Face& option = part.face;
-            std::vector<ConstraintRow> under = finite_rows(1, bounding_region(option.regions), 1);
-            for (auto& r : under) r.name = "case:finite";
-            std::vector<RegionChoice> regions;
-            if (option.regions.size() > 1 && context.region_items) {
-                RegionChoice choice{1, owner, {}};
-                for (const auto& region : option.regions) {
-                    std::vector<ConstraintRow> rows = finite_rows(1, region, 1);
-                    for (auto& r : rows) r.name = "case:finite";
-                    choice.options.push_back(std::move(rows));
-                }
-                regions.push_back(std::move(choice));
-            }
+        for (const TopChoice& part : top_choices(context, underside, 1, "case:finite", true)) {
             std::set<std::tuple<int, std::int64_t, double>> sides;
             for (Axis axis : {Axis::x, Axis::z})
                 for (std::int64_t sign : {-1, 1}) {
-                    const std::vector<Edge> entered = exposed_edges(option, axis, sign, option.plane);
+                    const std::vector<Edge> entered = exposed_edges(underside, axis, sign, underside.plane);
                     const std::optional<BackwardVerdict> entry = entry_verdict(context, axis, sign);
                     for (const Edge& edge : entered) {
                         const ConstraintRow row = outside_row(edge, 0, "grind:outside");
@@ -435,7 +422,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
                             case_event(MovementCase::grind, 0, feet, owner, {{"beforeJump", 0}, {"jump", 1}});
                         event.clearance = clearance;
                         if (auto choice = named(context, MovementType::ceiling, std::move(event), true,
-                                                concat({row}, under), std::nullopt, regions)) {
+                                                concat({row}, part.rows), std::nullopt, part.regions)) {
                             choice->backward_verdict = either(part.backward, entry);
                             out.push_back(std::move(*choice));
                         }

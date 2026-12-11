@@ -252,7 +252,7 @@ A finite contact on a face of several rectangles (a merged ceiling, a top split 
 taller neighbour) is one generator choice with a `regionChoices` entry in its
 profile. Inside the DFS the generator first drops every rectangle the shared
 `InteractionGate` approach envelope cannot reach at the contact tick
-(`reachable_option`, `movement/generation`); a choice left with one rectangle has no
+(`reachable_option`, `movement/cases`); a choice left with one rectangle has no
 entry, and one left with none is not generated. The root generator adds one `contact_region` item per entry up to
 the generator's horizon (`through`, the program's ticks) and walks it first.
 Each rectangle is its own family, so the switch climb never mixes them, and a
