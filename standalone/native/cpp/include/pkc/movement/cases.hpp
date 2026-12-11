@@ -34,7 +34,8 @@ struct TopChoice {
     std::vector<RegionChoice> regions;
     std::optional<BackwardVerdict> backward;
 };
-// A TopChoice per part of the reachable regions of `face` at `state`: the passed regions first, then the backward ones.
+// A TopChoice per part of the reachable regions of `face` (a top, or a grind's underside) at `state`, its rows named
+// `name`: the passed regions first, then the backward ones.
 std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
                                    const std::string& name, bool jumping);
 // Row sets keeping a step's, slab boost's or corner jump cancel's take-off from `feet` out from under every low

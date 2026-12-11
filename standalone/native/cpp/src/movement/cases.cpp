@@ -94,8 +94,8 @@ std::vector<ConstraintRow> corner_rows(const Corner& corner, std::int64_t first,
 std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
                                    const std::string& name, bool jumping) {
     std::vector<TopChoice> out;
-    for (ReachedOption& part : reachable_option(context, face, state, jumping,
-                                                {face.name, name == "case:lower_landing" ? "lower landing" : "top"})) {
+    const std::string role = name == "case:lower_landing" ? "lower landing" : name == "case:finite" ? "grind" : "top";
+    for (ReachedOption& part : reachable_option(context, face, state, jumping, {face.name, role})) {
         const std::vector<Region>& regions = part.face.regions;
         TopChoice top{named_rows(finite_rows(1, bounding_region(regions), state), name), {}, std::move(part.backward)};
         if (regions.size() > 1 && context.region_items) {
