@@ -67,4 +67,22 @@ using AirtimeTable = std::function<const std::vector<LaunchJump>&(const Face& la
 HeldSet held_set(const SceneGeometry& geometry, const std::string& take_off, const AirtimeTable& airtimes,
                  const std::vector<MovementType>& types);
 
+// A strat: run ticks, then a chain of jumps between held faces (the first leaving the root's face), before the jump
+// onto the anchor. Its length is its held ticks.
+struct Strat {
+    std::int64_t run_ticks = 0;
+    std::vector<HeldJump> jumps;
+    std::int64_t length = 0;  // run ticks + airtimes
+    bool fits = false;
+    bool end = false;  // the one strat built without fitting: the shortest with one jump more than any fitting strat
+};
+
+// The strats a ladder from `root_face` builds, in the order it solves them: shortest first, then fewer run ticks, then
+// the jumps' airtimes in order, their kinds and faces. A strat with k jumps takes run ticks only while it stays shorter
+// than the shortest chain of k + 1 jumps; every strat must pass `fits`, and a chain is extended only while it fits.
+// Then the end strat: with n the most jumps of a fitting strat, the shortest chain of n + 1 jumps, marked `end` when
+// it does not fit. No strat is longer than `horizon`.
+std::vector<Strat> strat_list(const std::string& root_face, const HeldSet& held,
+                              const std::function<bool(const Strat&)>& fits, std::int64_t horizon);
+
 }  // namespace pkc
