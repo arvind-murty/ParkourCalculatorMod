@@ -141,9 +141,6 @@ bool candidate_option(const GenerationContext& context, const Face& option, Face
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                       std::int64_t tick, const GateLabel& label, bool jumping,
                                       const std::vector<MovementPhase>& phases);
-// Whether the player can reach a top or underside face (any cover rectangle) at `tick`, in any move phase.
-bool interaction_allowed(const GenerationContext& context, const Face& face, std::int64_t tick, const GateLabel& label,
-                         bool jumping);
 // The decision's approach reach at state `tick` (after the program's end); none without a gate or a known reach.
 std::optional<SpaceBox> approach_state(const GenerationContext& context, std::int64_t tick, bool jumping);
 // The part of a player-centre region within the decision's approach reach at `tick`; the whole region without a

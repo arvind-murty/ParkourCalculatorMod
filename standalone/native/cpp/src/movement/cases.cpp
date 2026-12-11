@@ -252,4 +252,19 @@ bool rows_reachable(const GenerationContext& context, const std::vector<Constrai
     return true;
 }
 
+bool corner_crossing_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows,
+                               std::int64_t first, bool jumping, const GateLabel& label) {
+    if (!context.gate) return true;
+    auto held = [&](std::int64_t state, ConstraintMode mode) {
+        std::vector<ConstraintRow> out;
+        for (const ConstraintRow& r : rows)
+            if (r.mode == mode && r.t1 == state && !r.t2) out.push_back(r);
+        return rows_region(out);
+    };
+    // The corner's tangent rows bound both sides of x at first + 1 and of z at first, so the box is finite.
+    const Region x = held(first + 1, ConstraintMode::x), z = held(first, ConstraintMode::z);
+    return bounds_allowed_many(context, {Box{x[0], 0., z[1], x[2], 0., z[3]}}, first, label, jumping,
+                               {MovementPhase::x})[0];
+}
+
 }  // namespace pkc

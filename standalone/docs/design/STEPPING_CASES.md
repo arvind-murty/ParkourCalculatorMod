@@ -166,9 +166,13 @@ edges (a neighbour's cut shortens them). An event names its face (`face`; a flig
 lower landing's `lowerFace`), which the scene check replays against
 ([collision on faces](SCENE_SURFACES.md#collision-on-faces)); a choice that repeats another's
 rows is dropped. Grind uses each low merged
-underside, with outside rows on its exposed edges, each side plane once. A case is checked
-against the face it lands on, steps onto or passes (`interaction_allowed`); exposure never
-rejects a step trigger, and uncertain probes keep the `InteractionGate` unknown path.
+underside, with outside rows on its exposed edges, each side plane once. Generation checks
+each option's rows against the approach reach, state by state, under the case's own role
+(`rows_reachable`, `movement/cases`; a face's region rectangles go through the same check). A
+corner case also checks its crossing (`corner_crossing_reachable`): in its first tick's X phase
+the player is at the next state's x and still at the first state's z, over the face. Its rows put
+it off the face at both states, so only that check meets the crossing and its travel distance.
+Exposure never rejects a step trigger, and uncertain probes keep the `InteractionGate` unknown path.
 
 A normal step's or slab boost's sides of one move (same face, top and ceiling-clearance
 rows) are tagged `sideVariant` when the decision point already satisfies one of their

@@ -70,5 +70,11 @@ std::vector<ReachedOption> reachable_option(const GenerationContext& context, co
 // check is this on its region's rows. True without a gate.
 bool rows_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows, bool jumping,
                     const GateLabel& label);
+// A corner move's own extra check: in the X phase of its `first` tick the player is at the next state's x and still at
+// state `first`'s z, which `rows` (the move's, with corner_rows over first and first + 1) put over the face. Both
+// per-state regions lie off the face, so rows_reachable never meets that point or its travel distance. Whether the
+// approach reach meets it. True without a gate.
+bool corner_crossing_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows,
+                               std::int64_t first, bool jumping, const GateLabel& label);
 
 }  // namespace pkc
