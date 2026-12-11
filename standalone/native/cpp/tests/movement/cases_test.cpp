@@ -21,6 +21,7 @@
 #include "program_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
+#include "pkc/heuristics/sides.hpp"
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/units.hpp"
@@ -200,9 +201,10 @@ Scene scene_of(const Value& solids) {
     return scene;
 }
 
-// The sides each choice of `kind` enters by (no gate): its forward choices, or its backward variants (O10).
+// The sides each choice of `kind` enters by (no gate): its other choices, or its backward variants (O10, O12). The
+// decision point is the forward's, or `turnaround` (a decision with no forward).
 std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optional<Forward>& forward = std::nullopt,
-                        bool backward = false) {
+                        bool backward = false, std::optional<std::array<double, 2>> turnaround = std::nullopt) {
     const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
@@ -211,6 +213,8 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
     c.threshold = 0.;
     c.cases = std::set<MovementCase>{kind};
     c.forward = forward;
+    if (forward) turnaround = forward->point;
+    if (turnaround) c.decision_point = std::vector<double>{(*turnaround)[0], (*turnaround)[1]};
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
     const SceneGeometry& geometry = scene_geometry(scene);
@@ -763,25 +767,34 @@ TEST(ExposureTests, ASideFlushAgainstANeighbourOffersNoStep) {
     EXPECT_EQ(sorted(expected), sorted(flush));
 }
 
-TEST(ExposureTests, AnOrdinaryDecisionHoldsStepsAndCornersEnteredByDisallowedMovesAsBackward) {
+TEST(ExposureTests, AnOrdinaryDecisionHoldsSidesOppositeTheSidesItFacesAsBackward) {
+    // The target's top spans x [1.7, 3.3], z [-0.3, 2.3] in player space.
     const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]");
     const Value solids = array({start, target});
     const Forward plus_x = forward_of(0., 1., 1., 0.);
     const Forward diagonal{plus_x.point, leg_class(.6, .8).allowed, plus_x.margin};
+    const Forward corner{{0., -2.}, plus_x.allowed, plus_x.margin};
     const Side x_plus{{"X", "GE", 3.3001}}, z_plus{{"Z", "GE", 2.3001}};
     for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
         const std::vector<Side> steps = sides(solids, kind);
         EXPECT_EQ(4u, steps.size()) << codec::enum_name(kind);
-        // +X: entering across the X+ side moves -X; the Z sides are sideways. +X+Z also makes the Z+ side backward.
+        // At (0, 1) the decision point faces the X- side only: X+ is backward and the Z sides are held, whatever the
+        // guide leg's class.
         std::vector<Side> no_x, no_xz;
         for (const Side& s : steps) {
             if (s != x_plus) no_x.push_back(s);
             if (s != x_plus && s != z_plus) no_xz.push_back(s);
         }
-        EXPECT_EQ(sorted(no_x), sorted(sides(solids, kind, plus_x))) << codec::enum_name(kind);
-        EXPECT_EQ(std::vector<Side>{x_plus}, sides(solids, kind, plus_x, true)) << codec::enum_name(kind);
-        EXPECT_EQ(sorted(no_xz), sorted(sides(solids, kind, diagonal))) << codec::enum_name(kind);
-        EXPECT_EQ(sorted({x_plus, z_plus}), sorted(sides(solids, kind, diagonal, true))) << codec::enum_name(kind);
+        for (const Forward& f : {plus_x, diagonal}) {
+            EXPECT_EQ(sorted(no_x), sorted(sides(solids, kind, f))) << codec::enum_name(kind);
+            EXPECT_EQ(std::vector<Side>{x_plus}, sides(solids, kind, f, true)) << codec::enum_name(kind);
+        }
+        // At (0, -2) it faces the X- and Z- sides: X+ and Z+ are backward.
+        EXPECT_EQ(sorted(no_xz), sorted(sides(solids, kind, corner))) << codec::enum_name(kind);
+        EXPECT_EQ(sorted({x_plus, z_plus}), sorted(sides(solids, kind, corner, true))) << codec::enum_name(kind);
+        // A turnaround calls no side backward.
+        EXPECT_EQ(sorted(steps), sorted(sides(solids, kind, std::nullopt, false, std::array<double, 2>{0., -2.})))
+            << codec::enum_name(kind);
         // The target's top ends at x 3.3, 1.7 behind a decision point at x 5: every side is backward.
         const Forward past{{5., 1.}, plus_x.allowed, plus_x.margin};
         EXPECT_TRUE(sides(solids, kind, past).empty()) << codec::enum_name(kind);
@@ -1236,8 +1249,7 @@ std::vector<MovementChoice> judged_choices(const Scene& scene, MovementType type
 
 TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedOnItsPositionAfter) {
     // The behind test (O10) reads a flight case's lower landing and every case's position after, a corner's included;
-    // R1 also judges the position after; the entry test reads every case's entered side but a blip's (a corner's X
-    // side); only normal steps and slab boosts are tagged as sides (O12).
+    // R1 also judges the position after; the side rule (O12) reads every case's entered side (a corner's X side).
     const std::set<std::string> tops{"normal_step", "slab_boost", "blip", "blip_up", "grind"};
     for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
                                    "corner_jump_cancel", "grind"}) {
@@ -1285,8 +1297,9 @@ TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedOnItsPositionAfter) {
                 EXPECT_EQ(1u, corner.measures.size());
             }
         }
-        // Far before: no region is behind and R1 does not fire; an entry across a +x or +z side (its outside row GE)
-        // is backward, but a blip's; no move other than a normal step or slab boost is tagged as a side.
+        // Far before: no region is behind and R1 does not fire. The decision point faces every face's -x and -z sides,
+        // so an entry across a +x or +z side (its outside row GE) is backward for every case, and the other sides are
+        // forward: tagged so when their move has several, never held.
         for (const MovementChoice& choice : before) {
             EXPECT_FALSE(choice.backward.empty());
             const CaseEvent& e = choice.profile.case_events.back();
@@ -1296,10 +1309,12 @@ TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedOnItsPositionAfter) {
                     (*r.name == "case:outside" || *r.name == "blip_up:outside" || *r.name == "grind:outside" ||
                      *r.name == "blip:wall_avoid"))
                     plus = plus || r.cmp == Comparison::greater_equal;
-            EXPECT_EQ(plus && name != "blip", choice.backward_verdict.has_value());
-            if (choice.backward_verdict)
-                EXPECT_EQ(BackwardReason::entry_against_guide, choice.backward_verdict->reason);
-            if (name != "normal_step" && name != "slab_boost") EXPECT_FALSE(choice.side_variant.has_value());
+            EXPECT_EQ(plus, choice.backward_verdict.has_value());
+            if (choice.backward_verdict) {
+                EXPECT_EQ(BackwardReason::side_behind, choice.backward_verdict->reason);
+                EXPECT_FALSE(choice.side_variant.has_value());
+            }
+            if (choice.side_variant) EXPECT_TRUE(choice.side_variant->forward);
         }
     }
 }
@@ -1440,7 +1455,7 @@ TEST(SideVariantTests, EveryFixtureTagsItsForwardAndHeldSides) {
                 if (choice.side_variant) tag = choice.side_variant->forward;
                 found[side_of(choice)].insert(tag);
             }
-            // forward-behind's forward side is backward (O10), so it has no forward choice.
+            // A forward side whose move is backward on its position after (O10) has no forward choice.
             std::set<std::string> forward;
             for (const std::string& s : strings(&at(expected, "forward")))
                 if (found.count(s)) forward.insert(s);
@@ -1462,12 +1477,42 @@ TEST(SideVariantTests, EveryFixtureTagsItsForwardAndHeldSides) {
             for (const std::string& s : untagged) wanted[s] = {std::nullopt};
             EXPECT_EQ(wanted, found) << name << " " << kind_name;
         }
-        for (const MovementChoice& choice : choices) {
-            const MovementCase kind = last_case(choice);
-            if (kind != MovementCase::normal_step && kind != MovementCase::slab_boost)
-                EXPECT_FALSE(choice.side_variant.has_value()) << name;
-        }
     }
+}
+
+TEST(SideVariantTests, ASideRoleFollowsTheSidesTheDecisionPointFaces) {
+    // A face spanning x [0, 2], z [0, 2]: each side's outside row, plus a second X- edge at x 1 (a notch).
+    auto row = [](ConstraintMode mode, Comparison cmp, double rhs) {
+        return ConstraintRow{cmp, mode, std::string("case:outside"), rhs, 0};
+    };
+    const ConstraintRow x_minus = row(ConstraintMode::x, Comparison::less_equal, 0.),
+                        x_plus = row(ConstraintMode::x, Comparison::greater_equal, 2.),
+                        z_minus = row(ConstraintMode::z, Comparison::less_equal, 0.),
+                        z_plus = row(ConstraintMode::z, Comparison::greater_equal, 2.),
+                        notch = row(ConstraintMode::x, Comparison::less_equal, 1.);
+    const std::vector<ConstraintRow> edges{x_minus, x_plus, z_minus, z_plus};
+    const std::set<Move> axis = leg_class(1., 0.).allowed, diagonal = leg_class(1., 1.).allowed;
+    auto roles = [&](const std::vector<ConstraintRow>& face, std::vector<double> point, const std::set<Move>* allowed) {
+        std::vector<SideRole> out;
+        for (const ConstraintRow& side : face) out.push_back(side_role(side, face, point, allowed));
+        return out;
+    };
+    using R = SideRole;
+    // Facing X- only: X+ opposite is backward, the Z sides are held; a turnaround holds X+ instead.
+    EXPECT_EQ((std::vector<R>{R::forward, R::behind, R::held, R::held}), roles(edges, {-1., 1.}, &axis));
+    EXPECT_EQ((std::vector<R>{R::forward, R::behind, R::held, R::held}), roles(edges, {-1., 1.}, &diagonal));
+    EXPECT_EQ((std::vector<R>{R::forward, R::held, R::held, R::held}), roles(edges, {-1., 1.}, nullptr));
+    // Facing X- and Z-: X+ and Z+ are backward.
+    EXPECT_EQ((std::vector<R>{R::forward, R::behind, R::forward, R::behind}), roles(edges, {-1., -1.}, &axis));
+    // Facing only the notch's X- edge: the outer X- edge, facing the same way, is held.
+    std::vector<ConstraintRow> notched = edges;
+    notched.push_back(notch);
+    EXPECT_EQ((std::vector<R>{R::held, R::behind, R::held, R::held, R::forward}), roles(notched, {.5, 1.}, &axis));
+    // Inside the face's span (a grind under its ceiling): the guide leg decides. Along +x the X+ entry (moving -x)
+    // is backward; on the +x+z diagonal the X+ and Z+ entries are; a turnaround holds every side.
+    EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::held}), roles(edges, {1., 1.}, &axis));
+    EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::against_guide}), roles(edges, {1., 1.}, &diagonal));
+    EXPECT_EQ((std::vector<R>{R::held, R::held, R::held, R::held}), roles(edges, {1., 1.}, nullptr));
 }
 
 TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {

@@ -8,10 +8,8 @@
    "X-",
    "Z-"
   ],
-  "reserved": [
-   "X+"
-  ],
-  "note": "q outside X- and Z-: two forwards; X+ is promoted only when both are tight or failed"
+  "reserved": [],
+  "note": "q outside X- and Z-: two forwards; X+ is backward (O12), restored only once the decision is exhausted"
  },
  "request": {
   "version": 1,

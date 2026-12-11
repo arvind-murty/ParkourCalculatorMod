@@ -410,8 +410,9 @@ CHECKS = dict(
     higher_ticks_without_structural_advantage='slower than a peer at the anchor (no structural advantage)',
     behind_decision_point='reached by a move the decision\'s guide leg disallows',
     entry_against_guide='entered by a move the decision\'s guide leg disallows',
-    closer='a landing farther from the target than the decision point',
-    arrives_away='a landing past the target')
+    side_behind='entered across the side opposite a side the decision point faces',
+    closer='ending farther from the target than the decision point',
+    arrives_away='ending past the target')
 OUTCOMES = dict(
     feasible='feasible',
     exhausted='no alternative survived (backtracks)',
@@ -583,7 +584,7 @@ def proof_text(entry):
         return 'no input sequence satisfies the dynamics and these rows, even with acceleration relaxed to a disk'
     if reason == 'behind_decision_point':
         return f'needs {number(entry["need"])} blocks {entry["side"]}, margin {number(entry["margin"])}'
-    if reason == 'entry_against_guide':
+    if reason in ('entry_against_guide', 'side_behind'):
         return f'enters from its {entry["side"]} side'
     if reason == 'closer':
         return f'{number(entry["need"])} blocks farther from the target, margin {number(entry["margin"])}'

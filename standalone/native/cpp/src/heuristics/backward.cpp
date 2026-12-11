@@ -88,10 +88,4 @@ std::optional<BackwardVerdict> judge_region(const Forward& forward, const Region
     return std::nullopt;
 }
 
-std::optional<BackwardVerdict> judge_entry(const Forward& forward, Axis axis, std::int64_t sign) {
-    if (forward.allowed.count({axis, -sign})) return std::nullopt;
-    return BackwardVerdict{BackwardReason::entry_against_guide, axis_side(axis, sign), std::nullopt, std::nullopt,
-                           std::nullopt};
-}
-
 }  // namespace pkc

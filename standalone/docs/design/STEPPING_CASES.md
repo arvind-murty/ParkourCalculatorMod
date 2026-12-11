@@ -149,7 +149,7 @@ Owners: `movement/cases` builds named case constraints on `movement/vertical_pro
 and the take-off ceiling rows (`ceiling_clearances`);
 `movement/generation` proposes support and corner cases; `movement/generation`
 proposes ceiling and grind cases (at an ordinary decision, those whose lower landing or position after is behind
-it, whose position after the landing rules flag, or entered by a move its guide leg disallows are held as backward
+it, whose position after the landing rules flag, or entered across a backward side are held as backward
 variants: [O10](ANCHOR_POLICY_DECISIONS.md#o10--backward-moves-at-ordinary-decisions-are-held-in-reserve));
 `movement/contact_profiles` holds shared underside and
 sequence helpers. `maxSteppingProfiles` defaults to 128 (`scene/normalize`).
@@ -175,10 +175,11 @@ the player is at the next state's x and still at the first state's z, over the f
 it off the face at both states, so only that check meets the crossing and its travel distance.
 Exposure never rejects a step trigger, and uncertain probes keep the `InteractionGate` unknown path.
 
-A normal step's or slab boost's sides of one move (same face, top and ceiling-clearance
-rows) are tagged `sideVariant` when the decision point already satisfies one of their
-`case:outside` rows: that side is forward and the others wait for it in the frontier
-([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-step-or-slab-boost-wait-for-the-forward-side)).
+Every stepping case's sides of one move (same face and shared rows; a corner case's corners)
+are judged by the side rule: a side whose entry row the decision point already satisfies is
+forward, the sides adjacent to it wait for it in the frontier, and the side opposite it is a
+backward variant; with no side faced (a grind under its ceiling), the heading decides
+([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)).
 
 On L a blip's higher block is an ordinary finite obstacle: one outside-face alternative per
 exposed side (`blip:wall_avoid`). Blip-up also
