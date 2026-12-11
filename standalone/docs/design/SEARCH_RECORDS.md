@@ -90,7 +90,7 @@ What the search already keeps in the report is not repeated in the records; join
 
 | Quantity | Where |
 | --- | --- |
-| A solved node's decision point, velocity, point tick and source (the kept witness's last tick) | report `result.searchState.dfs.frames[]` by `id` (`frame`), then `generation.continuation.nodes[node].program`: `decisionPoint`, `decisionVelocity`, `decisionPointTick`, `decisionPointSource`; `node` from `node_solved` |
+| A solved node's decision point, velocity, point tick and source (the kept witness's last tick) | report `result.searchState.dfs.frames[]` by `id` (`frame`), then `generation.continuation.nodes[node].program`: `decisionPoint`, `decisionVelocity`, `decisionPointTick`, `decisionPointSource`, and `deferredSide` (the side face whose hit the witness deferred); `node` from `node_solved` |
 | A node solve's objective and kept value | `node_solved` `solvedObjective` and `objective` |
 | A candidate's comparison counts | `candidate` `label` |
 | A frame's anchor span | report `result.searchState.dfs.frames[]` by `id` (`frame`): `semanticCursor` `{anchorIndex, groupEnd, spanStart}` |

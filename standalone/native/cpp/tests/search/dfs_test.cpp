@@ -893,6 +893,37 @@ using test::worker;
 #define REQUIRE_WORKER() \
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the relaxed automatic search"
 
+TEST(CommitArrivalTests, AWitnessThatDeferredASideHitNamesItsSideFace) {
+    // A deferred top or underside clip (a vertical move's), a check deferring nothing and no check name none, clearing
+    // the side the program inherited from its decision.
+    Program program =
+        empty_program(prepare_scene(key(test::fixture("movement/side-variants/corridor-diagonal.json"), "request")).initial,
+                      0.);
+    program.notes.deferred_side = "inherited";
+    RouteBest best;
+    best.route = Route{};
+    const auto committed = [&](std::optional<SceneCheck> check) {
+        best.geometry_check = std::move(check);
+        return commit_arrival(program, best, nullptr, false);
+    };
+    SceneCheck side;
+    side.feasible = true;
+    side.face = "b2 Z-";
+    side.axis = 2;
+    side.deferred = "b1";
+    const Program kept = committed(side);
+    EXPECT_EQ(std::optional<std::string>("b2 Z-"), kept.notes.deferred_side);
+    EXPECT_EQ(kept.notes.deferred_side, program_from_value(to_value(kept)).notes.deferred_side);
+    SceneCheck top = side;
+    top.face = "b2";
+    top.axis = 1;
+    EXPECT_FALSE(committed(top).notes.deferred_side.has_value());
+    SceneCheck clear;
+    clear.feasible = true;
+    EXPECT_FALSE(committed(clear).notes.deferred_side.has_value());
+    EXPECT_FALSE(committed(std::nullopt).notes.deferred_side.has_value());
+}
+
 Value solve(const Value& fixture, std::optional<double> seconds = std::nullopt, const Value& resume_state = kNull) {
     SolveCaseOptions options;
     options.worker = worker();

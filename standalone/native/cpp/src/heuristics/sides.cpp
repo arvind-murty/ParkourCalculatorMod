@@ -17,11 +17,18 @@ Move facing(const ConstraintRow& row) {
 }  // namespace
 
 SideRole side_role(const ConstraintRow& entered, const std::vector<ConstraintRow>& edges,
-                   const std::vector<double>& point, const std::set<Move>* allowed) {
-    if (forward_side(entered, point)) return SideRole::forward;
+                   const std::vector<double>& point, const std::set<Move>* allowed,
+                   const std::vector<ConstraintRow>& hit) {
     std::set<Move> faced;  // the directions of the sides the decision point faces: one, or two adjacent
-    for (const ConstraintRow& e : edges)
-        if (forward_side(e, point)) faced.insert(facing(e));
+    if (!hit.empty()) {
+        for (const ConstraintRow& h : hit)
+            if (h.mode == entered.mode && h.cmp == entered.cmp && h.rhs == entered.rhs) return SideRole::forward;
+        faced.insert(facing(hit.front()));
+    } else {
+        if (forward_side(entered, point)) return SideRole::forward;
+        for (const ConstraintRow& e : edges)
+            if (forward_side(e, point)) faced.insert(facing(e));
+    }
     const auto [axis, sign] = facing(entered);
     if (faced.empty())  // inside the face's span (a grind under its ceiling): entering moves -sign along the axis
         return !allowed || allowed->count({axis, -sign}) ? SideRole::held : SideRole::against_guide;

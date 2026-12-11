@@ -86,6 +86,11 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
             if (std::find(turned.begin(), turned.end(), side) == turned.end()) turned.push_back(side);
         result.turned = std::move(turned);
     }
+    // A side-face clip the witness's scene check deferred (axis 1 is a top or underside's): the replay stopped there and
+    // the next movement re-solves it, so its stepping sides read the hit, not the unclipped end state.
+    const std::optional<SceneCheck>& check = best.geometry_check;
+    result.notes.deferred_side.reset();
+    if (check && check->feasible && check->deferred && check->axis != 1) result.notes.deferred_side = check->face;
     std::vector<double>& yaw = *result.guide_seed_yaw;
     yaw.resize(std::min<std::size_t>(n, yaw.size()));
     if (!keep_region_choices) {

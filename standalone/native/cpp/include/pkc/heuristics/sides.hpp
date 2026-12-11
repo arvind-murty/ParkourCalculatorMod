@@ -24,8 +24,11 @@ enum class SideRole { forward, held, behind, against_guide };
 
 // The role of the side entered by `entered` (its outside row) among `edges` (the outside rows of every horizontal edge
 // of the face, exposed or not, so a forward side the case cannot use still counts) at the decision `point`. `allowed`
-// is the moves an ordinary decision's guide leg allows; a turnaround has none and calls no side backward.
+// is the moves an ordinary decision's guide leg allows; a turnaround has none and calls no side backward. `hit`, the
+// outside rows of the edges whose side the decision's witness hit and deferred (all facing one way), replaces the
+// sides the point faces: those edges are forward, wherever the point stands.
 SideRole side_role(const ConstraintRow& entered, const std::vector<ConstraintRow>& edges,
-                   const std::vector<double>& point, const std::set<Move>* allowed);
+                   const std::vector<double>& point, const std::set<Move>* allowed,
+                   const std::vector<ConstraintRow>& hit = {});
 
 }  // namespace pkc
