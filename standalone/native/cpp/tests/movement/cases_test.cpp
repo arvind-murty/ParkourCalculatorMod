@@ -22,6 +22,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/heuristics/sides.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/units.hpp"
@@ -1639,6 +1640,116 @@ TEST(SideVariantTests, EachSteppingCaseFacesTheSideItsDecisionHitAndDeferred) {
         SCOPED_TRACE(name);
         expect_faced(side_probe(name, .008, true));
         expect_faced(side_probe(name, .5, true));
+    }
+}
+
+// A stepping fixture's case (gated) at an ordinary decision 3 outside the side its first choice enters by and 0.5 past
+// the face's far edge on the other axis, heading diagonally into the face and on along that axis, R1 on: the position
+// after lies behind the decision point on the other axis yet nearer the target.
+struct BehindProbe {
+    std::string side;                                        // the side the first choice enters by
+    std::map<std::string, std::set<std::string>> outcomes;  // by entered side: forward, held, untagged or the reason
+    std::vector<double> closer;                              // every R1 measure
+};
+
+BehindProbe behind_probe(const std::string& name) {
+    const Value data = test::stepping_fixture(name);
+    const Scene scene = prepare_scene(key(data, "request"));
+    const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+    const MovementType type = name == "grind" ? MovementType::ceiling : MovementType::stepping;
+    InteractionGate gate(scene);
+    GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
+    c.cases = std::set<MovementCase>{kind};
+    const std::vector<MovementChoice> all = generate_choices(type, c);
+    const auto first = std::find_if(all.begin(), all.end(), [&](const MovementChoice& m) {
+        return has_case(m.profile, kind);
+    });
+    if (first == all.end()) throw std::invalid_argument("no choice");
+    BehindProbe out;
+    out.side = entry_side(*first);
+    const std::string face_name = first->profile.case_events.back().face.value();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    // The [x, z] extent of the face, and of the lower face a corner blip's position after lies on.
+    std::array<double, 2> lo{inf, inf}, hi{-inf, -inf};
+    std::vector<std::string> faces{face_name};
+    if (name == "corner_blip" || name == "corner_blip_up")
+        faces.push_back(first->profile.case_events.back().lower_face.value());
+    for (const std::string& f : faces)
+        for (const Region& r : context_geometry(c).face(f).regions)
+            for (const int i : {0, 1}) {
+                lo[i] = std::min(lo[i], r[i]);
+                hi[i] = std::max(hi[i], r[i + 2]);
+            }
+    const int across = out.side[0] == 'X' ? 0 : 1, along = 1 - across;
+    const double sign = out.side[1] == '-' ? -1. : 1.;
+    std::array<double, 2> point{}, heading{};
+    point[across] = sign < 0 ? lo[across] - 3. : hi[across] + 3.;
+    point[along] = hi[along] + .5;
+    heading[across] = -sign * 1000.;
+    heading[along] = 500.;
+    const std::array<double, 2> target{point[0] + heading[0], point[1] + heading[1]};
+    c.forward = Forward{point, leg_class(heading[0], heading[1]).allowed, .3,
+                        {NumBox{target[0], 0., target[1], target[0] + 1., 1., target[1] + 1.}}, "",
+                        BackwardRules{RuleMode::on, RuleMode::off, .01, std::nullopt}};
+    c.decision_point = std::vector<double>{point[0], point[1]};
+    for (const MovementChoice& choice : generate_choices(type, c)) {
+        if (!has_case(choice.profile, kind) || choice.profile.case_events.back().face != face_name) continue;
+        std::string outcome = "untagged";
+        if (choice.backward_verdict) outcome = std::string(codec::enum_name(choice.backward_verdict->reason));
+        else if (choice.side_variant) outcome = choice.side_variant->forward ? "forward" : "held";
+        out.outcomes[entry_side(choice)].insert(outcome);
+        for (const BackwardMeasures& m : choice.backward)
+            if (m.closer) out.closer.push_back(*m.closer);
+    }
+    return out;
+}
+
+TEST(BackwardJudgeTests, EachSteppingCaseBehindTheDecisionPointIsHeldEvenNearerTheTarget) {
+    // The behind test (O10) holds every choice whose position after lies more than 0.3 behind the decision point
+    // against the heading, even one that gets nearer the target (R1 silent) entered by a side the decision point faces.
+    for (const std::string name : kSteppingCaseNames) {
+        SCOPED_TRACE(name);
+        const BehindProbe probe = behind_probe(name);
+        ASSERT_TRUE(probe.outcomes.count(probe.side));
+        for (const auto& [side, outcomes] : probe.outcomes)
+            EXPECT_EQ(std::set<std::string>{"behind_decision_point"}, outcomes) << side;
+        ASSERT_FALSE(probe.closer.empty());
+        for (const double m : probe.closer) EXPECT_LT(m, .01);
+    }
+}
+
+TEST(BackwardJudgeTests, AFlightCasesLowerLandingBehindTheDecisionPointIsHeld) {
+    // A decision 1 past the lower face's +x and +z edges, heading +x+z: its lower landing needs 1 of -x travel.
+    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up"}) {
+        SCOPED_TRACE(name);
+        const Value data = test::stepping_fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+        InteractionGate gate(scene);
+        GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
+        c.cases = std::set<MovementCase>{kind};
+        const std::vector<MovementChoice> all = generate_choices(MovementType::stepping, c);
+        const auto first = std::find_if(all.begin(), all.end(), [&](const MovementChoice& m) {
+            return has_case(m.profile, kind);
+        });
+        ASSERT_NE(all.end(), first);
+        const Face& lower = context_geometry(c).face(first->profile.case_events.back().lower_face.value());
+        std::optional<std::int64_t> landing;
+        for (const ConstraintRow& r : first->profile.position_constraints)
+            if (r.name == std::string(kLandingRows)) landing = r.t1;
+        ASSERT_TRUE(landing.has_value());
+        double x = -std::numeric_limits<double>::infinity(), z = x;
+        for (const Region& r : lower.regions) {
+            x = std::max(x, r[2]);
+            z = std::max(z, r[3]);
+        }
+        c.forward = Forward{{x + 1., z + 1.}, leg_class(1., 1.).allowed, .3};
+        const std::vector<TopChoice> tops = top_choices(c, lower, *landing, kLandingRows, first->profile.jump.at(0));
+        ASSERT_FALSE(tops.empty());
+        for (const TopChoice& top : tops) {
+            ASSERT_TRUE(top.backward.has_value());
+            EXPECT_EQ(BackwardReason::behind_decision_point, top.backward->reason);
+        }
     }
 }
 
