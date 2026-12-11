@@ -126,9 +126,12 @@ own objective (`AnchorScene::program_objective`). It aims from the program's end
 anchor's guide set. The end set (`AnchorScene::end_set`) is the guide set of the contact the program ends on, placed
 toward that target by the rule the anchor guides use (`contact_set`): the part of the contact's region nearest the
 target, over the region's rectangles, each first clipped to the program's reach at the contact's tick. That contact is
-the ceiling contact when the program ends airborne after one, else its last landing contact. A final landing that is a
-stepping case with no contact event uses the end face's cover part nearest the target; before any landing the end set
-is the start's guide. An end edge's tie is broken at the decision point the program carries (below): the end set's
+the ceiling contact when the program ends airborne after one, else its last landing contact. A stepping case is placed
+by the same rule on the face it puts the player on, over the reachable rectangles its own rows bound (`case_set`): a
+case visiting its higher top uses that top at the state after its input, a corner blip or corner blip-up its lower
+face at its landing input (an anchor is a face, never the corner's open region), and a program ending airborne after a
+grind uses the underside at the state after its input, like a ceiling contact. A corner jump cancel stands on no face,
+so its launch face's set stays; before any landing the end set is the start's guide. An end edge's tie is broken at the decision point the program carries (below): the end set's
 point nearest it is the end point. When the end point is inside the target anchor's turnaround boundary, the end set is
 placed again toward the anchor after it, and the objective aims there. The aim runs from the end point to the target
 set's point nearest it: a nearest pair of the two sets, so across lined-up edges it is their normal wherever the end

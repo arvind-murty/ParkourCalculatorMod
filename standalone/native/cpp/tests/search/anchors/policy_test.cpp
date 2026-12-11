@@ -564,9 +564,9 @@ TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
     const GuideView view = guide_view(landing_task(s), s, {"mid"});
     const GuidePoint target{0.5, 3., 3.3};
     // Toward a point the end set is one point.
-    const auto end = [&](const Program& p, const Route& route) {
+    const auto end = [&](const Program& p, const Route& route, const Envelopes* reach = nullptr) {
         const std::vector<NumBox> set = view.scene->end_set(
-            p, view.guide_plan, route, nullptr, {{target[0], target[1], target[2], target[0], target[1], target[2]}});
+            p, view.guide_plan, route, reach, {{target[0], target[1], target[2], target[0], target[1], target[2]}});
         EXPECT_EQ(1u, set.size());
         return nearest(set, target);
     };
@@ -576,14 +576,40 @@ TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
     route.contact_events[1].regions = std::vector<Region>{{3.7, -.3, 4., 0.}};
     route.contact_events[2].regions = std::vector<Region>{{5., 1., 5.3, 1.3}};
     EXPECT_EQ((GuidePoint{5., 3., 1.3}), end(hop, route));
-    // A final landing that is a case, with no landing contact: the end face's cover point nearest the target.
+    // A final landing that is a case, with no landing contact: its own rows on the end face at its state, by a
+    // landing's rule. Each rectangle of a region choice there is a piece; a committed rectangle's kept rows narrow them.
+    const auto rect = [](const char* name, std::int64_t state, double x0, double z0, double x1, double z1) {
+        std::vector<ConstraintRow> rows = finite_rows(1, Region{x0, z0, x1, z1}, state);
+        for (ConstraintRow& r : rows) r.name = name;
+        return rows;
+    };
+    const std::vector<ConstraintRow> near = rect("case:region", 1, 4., 0., 4.5, .4),
+                                     far = rect("case:region", 1, 4.6, .6, 5., 1.);
     Program stepped = history(s, {"start"});
     stepped.profile.case_events.push_back(
         case_event(0, MovementType::stepping, MovementCase::normal_step, top_face(s, "mid")));
     stepped.profile.position.back() = scene_geometry(s).face(top_face(s, "mid")).plane;
     stepped.terminal_support = top_face(s, "mid");
-    EXPECT_TRUE(json_eq(cover_point(s, "mid", codec::encode(target)),
-                        codec::encode(end(stepped, contact_route(s, stepped)))));
+    stepped.profile.position_constraints = rect("case:region", 1, 4., 0., 5., 1.);
+    route = contact_route(s, stepped);
+    EXPECT_EQ((GuidePoint{4., 3., 1.}), end(stepped, route));
+    stepped.profile.region_choices = std::vector<RegionChoice>{{1, top_face(s, "mid"), {near, far}}};
+    EXPECT_EQ((GuidePoint{4., 3., .4}), end(stepped, route));  // the nearer rectangle
+    Envelopes reach;
+    reach.states.assign(2, SpaceBox{{-10., 10.}, {-10., 10.}, {-10., 10.}});
+    reach.states[1].x = {4.55, 10.};  // misses the nearer rectangle
+    EXPECT_EQ((GuidePoint{4.6, 3., 1.}), end(stepped, route, &reach));
+    reach.states[1].x = {10., 11.};  // misses both: unclipped
+    EXPECT_EQ((GuidePoint{4., 3., .4}), end(stepped, route, &reach));
+    stepped.profile.region_choices.reset();  // the far rectangle committed
+    stepped.profile.position_constraints.insert(stepped.profile.position_constraints.end(), far.begin(), far.end());
+    EXPECT_EQ((GuidePoint{4.6, 3., 1.}), end(stepped, route));
+    // Ending airborne after a grind: the underside's rows at its state.
+    Program grind = history(s, {"start"});
+    grind.profile.grounded.back() = false;
+    grind.profile.case_events.push_back(case_event(0, MovementType::ceiling, MovementCase::grind, top_face(s, "mid")));
+    grind.profile.position_constraints = rect("case:finite", 1, 4., .2, 4.5, .4);
+    EXPECT_EQ((GuidePoint{4., 3., .4}), end(grind, contact_route(s, grind)));
     // Ending airborne after a ceiling contact: the ceiling's point.
     Program bonk = history(s, {"start"});
     bonk.terminal_support.reset();
@@ -963,10 +989,23 @@ TEST(AnchorPolicyTests, EachSteppingCaseLaunchesFromAndReachesItsLastVisit) {
     }
 }
 
-TEST(AnchorPolicyTests, EachSteppingCaseEndsWhereItLastVisited) {
-    // The objective's end set: the last visited top's cover, or the start's guide set when nothing since the start was
-    // visited. The route and reach are the gate's, as the node objective reads them.
-    for (const auto& [name, last] : kLastVisit) {
+TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
+    // The objective's end set is on the face the case's own rows hold it over, by a landing's rule: their box clipped
+    // to the reach at their state (unclipped when the clip misses or the reach stops before it), then its part nearest
+    // the target. The higher top at input + 1, a corner blip's lower face at its landing input, a grind's underside at
+    // input + 1; a corner jump cancel stands on no face, so the start's guide set stays. The route and reach are the
+    // gate's, as the node objective reads them.
+    struct EndRows {
+        const char* name;
+        std::int64_t after;  // the rows' state past the case's input
+        bool lower;          // on the lower face
+    };
+    const EndRows top{"case:region", 1, false}, lower{"case:lower_landing", 0, true};
+    const std::map<std::string, std::optional<EndRows>> ends{
+        {"normal_step", top},          {"slab_boost", top},       {"blip", top},
+        {"blip_up", top},              {"corner_blip", lower},    {"corner_blip_up", lower},
+        {"corner_jump_cancel", std::nullopt}, {"grind", EndRows{"case:finite", 1, false}}};
+    for (const auto& [name, rows] : ends) {
         SCOPED_TRACE(name);
         Scene scene;
         const Program program = test::stepping_program(name, scene);
@@ -976,22 +1015,34 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsWhereItLastVisited) {
         InteractionGate gate(scene);
         const auto [prepared, analysis] = gate.analyzed(std::make_shared<const Program>(program));
         ASSERT_TRUE(prepared && analysis);
-        const std::vector<NumBox> set =
-            view.scene->end_set(program, view.guide_plan, prepared->result.route, &analysis->envelopes, target);
-        if (last == LastVisit::start) {
+        const Envelopes& reach = analysis->envelopes;
+        const std::vector<NumBox> set = view.scene->end_set(program, view.guide_plan, prepared->result.route, &reach, target);
+        if (!rows) {
             EXPECT_EQ(view.guide_plan.sets.at(0), set);
             continue;
         }
-        const Face& face =
-            scene_geometry(scene).face(last == LastVisit::top ? event.face.value() : event.lower_face.value());
-        ASSERT_FALSE(set.empty());
-        for (const NumBox& b : set) {
-            EXPECT_EQ(face.plane, b[1]);
-            EXPECT_EQ(face.plane, b[4]);
-            EXPECT_TRUE(std::any_of(face.cover.begin(), face.cover.end(), [&](const Rect& c) {
-                return c[0] <= b[0] && b[3] <= c[2] && c[1] <= b[2] && b[5] <= c[3];
-            }));
+        const std::int64_t state = event.input + rows->after;
+        NumBox box{-INFINITY, -INFINITY, -INFINITY, INFINITY, INFINITY, INFINITY};
+        for (const ConstraintRow& r : program.profile.position_constraints) {
+            if (r.name != rows->name || r.t1 != state) continue;
+            const std::size_t a = r.mode == ConstraintMode::x ? 0 : 2;
+            if (r.cmp == Comparison::greater_equal) box[a] = std::max(box[a], r.rhs);
+            else box[a + 3] = std::min(box[a + 3], r.rhs);
         }
+        const Region bounds =
+            bounding_region(scene_geometry(scene).face(rows->lower ? *event.lower_face : *event.face).regions);
+        EXPECT_TRUE(bounds[0] <= box[0] && box[3] <= bounds[2] && bounds[1] <= box[2] && box[5] <= bounds[3]);
+        NumBox clipped = box;
+        if (state < static_cast<std::int64_t>(reach.states.size())) {
+            const SpaceBox& at = reach.states[static_cast<std::size_t>(state)];
+            clipped[0] = std::max(box[0], at.x[0]);
+            clipped[3] = std::min(box[3], at.x[1]);
+            clipped[2] = std::max(box[2], at.z[0]);
+            clipped[5] = std::min(box[5], at.z[1]);
+        }
+        const bool kept = clipped[0] <= clipped[3] && clipped[2] <= clipped[5];
+        const std::vector<NumBox> region{kept ? clipped : box};
+        EXPECT_EQ(nearest_set(region, target), set);
     }
 }
 

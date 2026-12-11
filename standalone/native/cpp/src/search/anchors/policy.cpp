@@ -61,6 +61,19 @@ std::vector<NumBox> reachable_set(const std::vector<Region>& regions, std::int64
     return nearest_set(clipped.empty() ? boxes : clipped, next);
 }
 
+// A stepping case's set on `face`: its `rows` at `state` bound the face's reachable rectangles; an open region choice
+// there gives one region per rectangle. A committed rectangle's rows are kept under the same name, so they narrow
+// `rows` to it.
+std::vector<NumBox> case_set(const Profile& profile, const std::vector<ConstraintRow>& rows, std::int64_t state,
+                             const std::string& face, const std::vector<NumBox>& next, const Envelopes* reach) {
+    std::vector<Region> regions;
+    for (const RegionChoice& choice : profile.region_choices.value_or(std::vector<RegionChoice>{}))
+        if (choice.offset == state && choice.face == face)
+            for (const auto& option : choice.options) regions.push_back(rows_region(option));
+    if (regions.empty()) regions.push_back(rows_region(rows));
+    return reachable_set(regions, state, next, reach);
+}
+
 }  // namespace
 
 AnchorScene::AnchorScene(Scene scene) : scene_(std::move(scene)), geometry_(scene_geometry(scene_)) {}
@@ -71,28 +84,31 @@ std::vector<Visit> AnchorScene::visits(const Program& program) const {
     return result;
 }
 
-std::vector<std::pair<Visit, std::optional<std::size_t>>> AnchorScene::sourced_visits(const Program& program) const {
+std::vector<std::pair<Visit, AnchorScene::VisitSource>> AnchorScene::sourced_visits(const Program& program) const {
     const Profile& profile = program.profile;
-    // (tick, kind, tie-break, face, contact event index)
-    std::vector<std::tuple<std::int64_t, int, std::string, std::string, std::optional<std::size_t>>> events;
+    // (tick, kind, tie-break, face, source)
+    std::vector<std::tuple<std::int64_t, int, std::string, std::string, VisitSource>> events;
     for (std::size_t i = 0; i < profile.contact_events.size(); ++i) {
         const ContactEvent& e = profile.contact_events[i];
         if (e.axis == Axis::y && e.direction == -1 && e.face)
-            events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face, i);
+            events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face, VisitSource{i, {}, false});
     }
-    for (const auto& e : profile.case_events) {
+    for (std::size_t i = 0; i < profile.case_events.size(); ++i) {
+        const CaseEvent& e = profile.case_events[i];
         const Stepping s = stepping(e);
-        if (s.landing) events.emplace_back(s.landing->input, 1, s.landing->face, s.landing->face, std::nullopt);
+        if (s.landing)
+            events.emplace_back(s.landing->input, 1, s.landing->face, s.landing->face, VisitSource{{}, i, true});
         // A case visits its higher top when its position after is on or over it, airborne (a slab boost) or above it
         // (a blip-up) included; a corner case ends beside its face and a grind under one.
-        if (s.after == After::top && s.face) events.emplace_back(e.input, 2, digest(to_value(e)), *s.face, std::nullopt);
+        if (s.after == After::top && s.face)
+            events.emplace_back(e.input, 2, digest(to_value(e)), *s.face, VisitSource{{}, i, false});
     }
     std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) {
         return std::tie(std::get<0>(a), std::get<1>(a), std::get<2>(a)) <
                std::tie(std::get<0>(b), std::get<1>(b), std::get<2>(b));
     });
-    std::vector<std::pair<Visit, std::optional<std::size_t>>> result{{{0, geometry_.start_face(scene_).name}, {}}};
-    for (const auto& [tick, _, __, name, contact] : events) result.push_back({{tick + 1, name}, contact});
+    std::vector<std::pair<Visit, VisitSource>> result{{{0, geometry_.start_face(scene_).name}, {}}};
+    for (const auto& [tick, _, __, name, source] : events) result.push_back({{tick + 1, name}, source});
     if (program.terminal_support) result.push_back({{profile.duration, *program.terminal_support}, {}});
     return result;
 }
@@ -307,26 +323,52 @@ bool within_caps(const SearchCaps& caps, const Program& program) { return !caps_
 std::vector<NumBox> AnchorScene::end_set(const Program& program, const GuidePlan& guides, const Route& route,
                                          const Envelopes* reach, const std::vector<NumBox>& target) const {
     const Profile& profile = program.profile;
-    std::vector<std::pair<Visit, std::optional<std::size_t>>> visited = sourced_visits(program);
+    std::vector<std::pair<Visit, VisitSource>> visited = sourced_visits(program);
     // The terminal support repeats the final landing's face; the landing's own event comes before it.
     if (program.terminal_support) visited.pop_back();
-    auto [last, contact] = visited.back();
+    auto [last, source] = visited.back();
     if (program.terminal_support && last.second != *program.terminal_support) {
         last = {profile.duration, *program.terminal_support};
-        contact.reset();
+        source = {};
     }
     if (!profile.grounded.back()) {
-        std::optional<std::size_t> ceiling;  // the latest ceiling contact since the last visit
+        // The latest ceiling contact or grind since the last visit: the program ends under it.
+        std::optional<std::size_t> ceiling, grind;
+        std::int64_t latest = last.first;
         for (std::size_t i = 0; i < profile.contact_events.size(); ++i) {
             const ContactEvent& e = profile.contact_events[i];
-            if (e.axis == Axis::y && e.direction == 1 && e.offset + 1 >= last.first &&
-                (!ceiling || e.offset >= profile.contact_events[*ceiling].offset))
+            if (e.axis == Axis::y && e.direction == 1 && e.offset + 1 >= latest) {
                 ceiling = i;
+                latest = e.offset + 1;
+            }
+        }
+        for (std::size_t i = 0; i < profile.case_events.size(); ++i) {
+            const CaseEvent& e = profile.case_events[i];
+            if (e.movement_case == MovementCase::grind && stepping(e).state >= latest) {
+                grind = i;
+                ceiling.reset();
+                latest = stepping(e).state;
+            }
         }
         if (ceiling) return contact_set(route.contact_events.at(*ceiling), target, reach);
+        if (grind) {
+            const CaseEvent& e = profile.case_events[*grind];
+            const Stepping s = stepping(e);
+            return case_set(profile, after_rows(e, profile.position_constraints), s.state, s.face.value(), target,
+                            reach);
+        }
     }
-    if (contact) return contact_set(route.contact_events.at(*contact), target, reach);
+    if (source.contact) return contact_set(route.contact_events.at(*source.contact), target, reach);
+    if (source.step) {
+        const CaseEvent& e = profile.case_events[*source.step];
+        const Stepping s = stepping(e);
+        if (source.landing)
+            return case_set(profile, landing_rows(e, profile.position_constraints), s.landing->input, s.landing->face,
+                            target, reach);
+        return case_set(profile, after_rows(e, profile.position_constraints), s.state, s.face.value(), target, reach);
+    }
     if (visited.size() == 1 && last.second == visited.front().first.second) return guides.sets.at(0);
+    // A terminal support on another face than the last visit's.
     return nearest_set(cover_boxes(geometry_.face(last.second)), target);
 }
 
