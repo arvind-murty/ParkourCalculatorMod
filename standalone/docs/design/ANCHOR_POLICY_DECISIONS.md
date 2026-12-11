@@ -569,7 +569,8 @@ backward (O10).
 
 - **Side rule** (`side_role`, `heuristics/sides`): a side is **forward** when the decision
   point already satisfies its entry row, a straight line from it reaching the side
-  (`forward_side`). The faced directions come from every horizontal edge of the face,
+  (`forward_side`), or is at most 0.001 inside it (`kFacedTolerance`: a solved point within
+  float noise of the edge). The faced directions come from every horizontal edge of the face,
   exposed or not, so a forward side the case cannot use still counts. One faced side
   makes the opposite side backward and both adjacent sides held; two faced sides (the
   decision point past a corner) make the other two backward. A corner on a held side is

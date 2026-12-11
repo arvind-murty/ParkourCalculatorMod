@@ -1513,10 +1513,9 @@ TEST(SideVariantTests, ASideRoleFollowsTheSidesTheDecisionPointFaces) {
     EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::held}), roles(edges, {1., 1.}, &axis));
     EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::against_guide}), roles(edges, {1., 1.}, &diagonal));
     EXPECT_EQ((std::vector<R>{R::held, R::held, R::held, R::held}), roles(edges, {1., 1.}, nullptr));
-    // Just inside the X- side faces no side.
-    for (const double inside : {.0005, .002})
-        EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::held}), roles(edges, {inside, 1.}, &axis))
-            << inside;
+    // Within 0.001 inside the X- side still faces it; farther inside faces no side.
+    EXPECT_EQ((std::vector<R>{R::forward, R::behind, R::held, R::held}), roles(edges, {.001, 1.}, &axis));
+    EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::held}), roles(edges, {.0011, 1.}, &axis));
 }
 
 // The side a stepping choice enters by ("X-", ...): its case's own entry row, a corner's X one.
@@ -1542,6 +1541,7 @@ struct SideProbe {
     std::string side, opposite;
     std::string deferred;  // a side face on the side's edge
     std::map<std::string, std::set<std::string>> outcomes;  // by entered side: forward, held, untagged or the reason
+    std::size_t queued = 0;                                  // choices not held as backward
 };
 
 SideProbe side_probe(const std::string& name, double inside) {
@@ -1582,22 +1582,40 @@ SideProbe side_probe(const std::string& name, double inside) {
         if (choice.backward_verdict) outcome = std::string(codec::enum_name(choice.backward_verdict->reason));
         else if (choice.side_variant) outcome = choice.side_variant->forward ? "forward" : "held";
         out.outcomes[entry_side(choice)].insert(outcome);
+        if (!choice.backward_verdict) ++out.queued;
     }
     return out;
 }
 
-TEST(SideVariantTests, EachSteppingCaseInsideASideFacesNoSide) {
-    // Just inside a side's edge, the decision point faces no side of the face: the guide leg decides (heuristics/sides).
-    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
-                                   "corner_jump_cancel", "grind"})
-        for (const double inside : {.0005, .008}) {
-            SCOPED_TRACE(name + " " + std::to_string(inside));
-            const SideProbe probe = side_probe(name, inside);
-            ASSERT_TRUE(probe.outcomes.count(probe.side));
-            for (const auto& [side, outcomes] : probe.outcomes)
-                EXPECT_EQ(std::set<std::string>{side == probe.opposite ? "entry_against_guide" : "untagged"}, outcomes)
-                    << side;
-        }
+// The probe's side is the one faced: forward (tagged when its move has another choice queued, a corner case's other
+// corner on that side included), the adjacent sides held and the opposite side backward.
+void expect_faced(const SideProbe& probe) {
+    ASSERT_TRUE(probe.outcomes.count(probe.side));
+    for (const auto& [side, outcomes] : probe.outcomes) {
+        const std::string wanted = side == probe.side ? (probe.queued > 1 ? "forward" : "untagged")
+                                   : side == probe.opposite ? "side_behind"
+                                                            : "held";
+        EXPECT_EQ(std::set<std::string>{wanted}, outcomes) << side;
+    }
+}
+
+// No side is faced: the guide leg, across the probe's side into the face, decides (heuristics/sides).
+void expect_none_faced(const SideProbe& probe) {
+    ASSERT_TRUE(probe.outcomes.count(probe.side));
+    for (const auto& [side, outcomes] : probe.outcomes)
+        EXPECT_EQ(std::set<std::string>{side == probe.opposite ? "entry_against_guide" : "untagged"}, outcomes) << side;
+}
+
+const char* const kSteppingCaseNames[] = {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip",
+                                          "corner_blip_up", "corner_jump_cancel", "grind"};
+
+TEST(SideVariantTests, EachSteppingCaseFacesASideItIsJustInside) {
+    // 0.0005 inside a side's edge still faces it (kFacedTolerance); 0.008 inside faces no side.
+    for (const std::string name : kSteppingCaseNames) {
+        SCOPED_TRACE(name);
+        expect_faced(side_probe(name, .0005));
+        expect_none_faced(side_probe(name, .008));
+    }
 }
 
 TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {

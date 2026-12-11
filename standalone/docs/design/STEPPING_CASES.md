@@ -176,8 +176,8 @@ it off the face at both states, so only that check meets the crossing and its tr
 Exposure never rejects a step trigger, and uncertain probes keep the `InteractionGate` unknown path.
 
 Every stepping case's sides of one move (same face and shared rows; a corner case's corners)
-are judged by the side rule: a side whose entry row the decision point already satisfies is
-forward, the sides adjacent to it wait for it in the frontier, and the side opposite it is a
+are judged by the side rule: a side whose entry row the decision point already satisfies
+(within 0.001) is forward, the sides adjacent to it wait for it in the frontier, and the side opposite it is a
 backward variant; with no side faced (a grind under its ceiling), the heading decides
 ([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)).
 
