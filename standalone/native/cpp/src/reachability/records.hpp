@@ -22,12 +22,6 @@ struct EnumNames<ViabilityReason> {
         {ViabilityReason::unsupported_first_event_scope, "unsupported_first_event_scope"}}};
 };
 
-template <>
-struct EnumNames<GateExclusionReason> {
-    inline static constexpr std::array<std::pair<GateExclusionReason, std::string_view>, 1> values{{
-        {GateExclusionReason::joint_prerequisites_unreachable, "joint_prerequisites_unreachable"}}};
-};
-
 PKC_RECORD(GateMetrics);
 PKC_RECORD(GateExclusion);
 PKC_RECORD(FloorExclusion);
@@ -40,14 +34,12 @@ void describe(R& m, V& v, GateMetrics*) {
 
 template <class R, class V>
 void describe(R& e, V& v, GateExclusion*) {
-    v.opt("owner", e.owner);
-    v.opt("role", e.role);
-    v.opt("reason", e.reason);
+    v.req("owner", e.owner);
+    v.req("role", e.role);
     v.req("frame", e.frame);
-    v.opt("horizontal", e.horizontal);
+    v.req("horizontal", e.horizontal);
     v.req("input", e.input);
     v.req("proof", e.proof);
-    v.opt("cases", e.cases);
 }
 
 template <class R, class V>

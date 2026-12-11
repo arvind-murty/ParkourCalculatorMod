@@ -13,7 +13,6 @@
 #include <set>
 #include <string>
 #include <unordered_map>
-#include <variant>
 #include <vector>
 
 #include "pkc/envelopes.hpp"
@@ -41,19 +40,14 @@ struct GateMetrics {
     OrderedMap<std::int64_t> counts;
 };
 
-enum class GateExclusionReason { joint_prerequisites_unreachable };
-
 // An option the gate excluded while generating movement: who asked and in what role, the frame, the excluded
-// rectangle at an input and the proof. A sequence exclusion (joint_prerequisites_unreachable) instead carries the
-// composed program's proof and the choice's cases.
+// rectangle at an input and the proof.
 struct GateExclusion {
-    std::optional<std::string> owner, role;
-    std::optional<GateExclusionReason> reason;
+    std::string owner, role;
     std::optional<std::int64_t> frame;
-    std::optional<Region> horizontal;
+    Region horizontal{};
     std::int64_t input = 0;
-    std::variant<ReachVerdict, ProgramProof> proof;
-    std::optional<std::vector<CaseEvent>> cases;
+    ReachVerdict proof;
 };
 
 class InteractionGate {
@@ -82,8 +76,6 @@ public:
                                          std::int64_t tick, const GateLabel& label, bool jumping,
                                          const std::vector<MovementPhase>& phases);
 
-    // A rejection proof of the choice's shared named outcome, if any.
-    std::optional<ProgramProof> sequence(const GenerationContext& context, const MovementChoice& choice);
     // The program's rejection proof, if any, and its run-off's launch-support face selection, if it has one; callers
     // append the selection to the program's walkOffs. A null objective is the scene's.
     std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> check_program(

@@ -274,8 +274,8 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
             if (prepared[i].envelope) {
                 ++this->checked;
                 if (proof.ruled_out)
-                    exclusions.push_back({label.owner, label.role, std::nullopt, {context.frame_id},
-                                          prepared[i].horizontal, prepared[i].at, proof, std::nullopt});
+                    exclusions.push_back({label.owner, label.role, {context.frame_id}, prepared[i].horizontal,
+                                          prepared[i].at, proof});
             }
             proofs.push_back(proof);
         }
@@ -299,31 +299,8 @@ bool InteractionGate::walk_off(const GenerationContext& context, const std::vect
     proof.reason = ProofReason::launch_support_not_left;
     proof.tick = cut;
     proof.face = faces->face;
-    exclusions.push_back(
-        {label.owner, label.role, std::nullopt, {context.frame_id}, faces->region, cut, proof, std::nullopt});
+    exclusions.push_back({label.owner, label.role, {context.frame_id}, faces->region, cut, proof});
     return false;
-}
-
-std::optional<ProgramProof> InteractionGate::sequence(const GenerationContext& context,
-                                                      const MovementChoice& choice) {
-    context.budget();
-    auto program = append_choice(*context.program, choice);
-    count("sequenceChecks");
-    std::optional<ProgramProof> proof;
-    if (program) {
-        proof = required(std::make_shared<const Program>(std::move(*program)));
-    } else {
-        ProgramProof rejected;
-        rejected.reason = ProofReason::composition_rejected;
-        proof = std::move(rejected);
-    }
-    if (proof) {
-        count("sequenceExclusions");
-        exclusions.push_back({std::nullopt, std::nullopt, GateExclusionReason::joint_prerequisites_unreachable,
-                              {context.frame_id},
-                              std::nullopt, context.program->profile.duration, *proof, choice.profile.case_events});
-    }
-    return proof;
 }
 
 std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<const Program>& program,

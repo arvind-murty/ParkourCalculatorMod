@@ -179,21 +179,19 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
         if (higher.plane <= lower.plane || !context.feet_allowed(name)) continue;
         std::set<std::pair<MovementCase, Rows>> made;
         std::vector<Found> found;
-        std::map<std::pair<MovementCase, Rows>, bool> sequenced;
-        auto sequence_allowed = [&](const CaseEvent& event, const std::vector<ConstraintRow>& rows,
-                                    std::optional<std::string> support) {
+        std::map<std::pair<MovementCase, Rows>, bool> shared_validity;
+        // Whether the case's shared rows name a choice. Reachability is left to each child's screen: its full program
+        // has more rows, so it rejects whatever the shared rows would.
+        auto shared_choice_valid = [&](const CaseEvent& event, const std::vector<ConstraintRow>& rows,
+                                       std::optional<std::string> support) {
             const std::pair<MovementCase, Rows> key{event.movement_case, rows};
-            auto found = sequenced.find(key);
-            if (found == sequenced.end()) {
-                // the stepping sequence check: no gate, no screen.
-                bool allowed = true;
-                if (context.gate) {
-                    auto common = named(context, MovementType::stepping, event, jumping, rows, support, {});
-                    allowed = common && !context.gate->sequence(context, *common);
-                }
-                found = sequenced.emplace(key, allowed).first;
+            auto cached = shared_validity.find(key);
+            if (cached == shared_validity.end()) {
+                const bool valid =  // no gate: no check
+                    !context.gate || named(context, MovementType::stepping, event, jumping, rows, support, {});
+                cached = shared_validity.emplace(key, valid).first;
             }
-            return found->second;
+            return cached->second;
         };
         auto event_of = [&](MovementCase c, double plane) {
             CaseEvent event = case_event(c, landing, plane, name, {{"landing", landing}, {"hit", landing + 1}});
@@ -207,8 +205,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             for (const auto& [top, regions, top_backward, top_measures] :
                  after_choices(context, event_of(MovementCase::blip, higher.plane), jumping)) {
                 // On the lower landing the player keeps clear of each exposed side of the higher face; a hit on it
-                // before the blip is a wall hit followed by a blip. The sides whose rows reach go on to the shared
-                // rows' sequence check.
+                // before the blip is a wall hit followed by a blip. The sides whose rows reach are named.
                 std::vector<Rows> options;
                 for (Axis axis : {Axis::x, Axis::z})
                     for (std::int64_t sign : {-1, 1})
@@ -219,7 +216,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                                 options.push_back(std::move(rows));
                         }
                 if (options.empty() ||
-                    !sequence_allowed(event_of(MovementCase::blip, higher.plane), concat(lower_rows, top), name))
+                    !shared_choice_valid(event_of(MovementCase::blip, higher.plane), concat(lower_rows, top), name))
                     continue;
                 for (const auto& rows : options) {
                     if (!made.insert({MovementCase::blip, concat(rows, top)}).second) continue;
@@ -260,8 +257,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                                                std::move(after.measures)});
                         }
             }
-            // Each option's rows must reach, and a corner's crossing (its own check), before the shared rows' sequence
-            // check runs.
+            // Each option's rows must reach, and a corner's crossing (its own check).
             options.erase(std::remove_if(options.begin(), options.end(),
                                          [&](const TopChoice& option) {
                                              const Rows rows = concat(lower_rows, option.rows);
@@ -274,7 +270,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             if (options.empty()) continue;
             bool any = false;
             for (const TopChoice& top : tops)
-                if (sequence_allowed(shared, concat(lower_rows, top.rows), std::nullopt)) {
+                if (shared_choice_valid(shared, concat(lower_rows, top.rows), std::nullopt)) {
                     any = true;
                     break;
                 }

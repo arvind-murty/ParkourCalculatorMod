@@ -63,8 +63,9 @@ Value prepared_value(const GatePrepared& prepared) {
     return object(std::move(out));
 }
 
-// The gate screens as the fixture records: each choice's sequence proof, and per prefix its required proof, analysis
-// and program check (a run-off's face selection lands on the program); its metrics count the same work.
+// The gate screens as the fixture records: each choice's child's required proof (the fixture's `sequences`), and per
+// prefix its required proof, analysis and program check (a run-off's face selection lands on the program); its metrics
+// count the same work.
 TEST(InteractionGateTests, ScreensAsRecorded) {
     const Value g = expected("gate");
     int checked = 0;
@@ -73,14 +74,14 @@ TEST(InteractionGateTests, ScreensAsRecorded) {
         InteractionGate gate(scene_from_value(key(entry, "scene")));
         for (const Value& node : items(key(entry, "nodes"))) {
             const auto program = std::make_shared<const Program>(program_from_value(key(node, "program")));
-            GenerationContext context;
-            context.program = program;
-            context.state = boundary_state(*program);
             const Array& sequences = items(key(node, "sequences"));
             std::size_t i = 0;
             for (const Value& choice : items(key(node, "choices"))) {
                 ASSERT_LT(i, sequences.size());
-                EXPECT_TRUE(identical(sequences[i++], proof_value(gate.sequence(context, choice_from_value(choice)))));
+                std::optional<Program> child = append_choice(*program, choice_from_value(choice));
+                ASSERT_TRUE(child.has_value());
+                EXPECT_TRUE(identical(sequences[i++],
+                                      proof_value(gate.required(std::make_shared<const Program>(std::move(*child))))));
             }
             EXPECT_EQ(sequences.size(), i);
             if (!get(fields(node), "required")) continue;
@@ -370,7 +371,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
 // The adapter's view context sets feetAllowed (feet_allowed_fn over the adapter's scene, the policy's anchors, the
 // cursor's group end and the task block) and the gate's context sets interactionGate; open_stepping_choices is
 // generate_choices('stepping'), compiling with compile_coefficients.
-TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeNamingWallAndCornerChoices) {
+TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsAtTheChildScreen) {
     const Value data = current_events(test::fixture("regression/anchor-contexts.json.gz"));
     const Value saved = key(key(data, "contexts"), "b3->b4");
     const Program p = program_from_value(key(saved, "parent"));
@@ -396,16 +397,23 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsBeforeNamingWa
                                               task.face, p);
     std::int64_t corner_calls = 0;
     context.observe_corner_rows = [&corner_calls] { ++corner_calls; };
-    GenerationContext ungated = context;  // precondition: without the gate's sequence screen the corner fanout runs
-    ungated.scene = std::make_shared<const GenerationScene>(scene);
-    generate_choices(MovementType::stepping, ungated);
-    ASSERT_GT(corner_calls, 0);
     InteractionGate gate(scene);
     context.gate = &gate;
-    // Each side's and corner's rows are checked before the shared rows' joint check; no side or corner is named.
+    // The sides and corners whose own rows reach are named; each child's screen rejects the lower landing and higher
+    // face together, before any numerical solve.
     const std::vector<MovementChoice> choices = generate_choices(MovementType::stepping, context);
-    EXPECT_TRUE(choices.empty());
-    EXPECT_GE(metric(gate.metrics().counts, "sequenceExclusions"), 2);
+    ASSERT_FALSE(choices.empty());
+    EXPECT_GT(corner_calls, 0);
+    std::int64_t composed = 0;
+    for (const MovementChoice& choice : choices) {
+        std::optional<Program> child = append_choice(p, choice);
+        if (!child) continue;  // not a child, so nothing to screen
+        ++composed;
+        const auto [proof, selection] = gate.check_program(std::make_shared<const Program>(std::move(*child)), std::nullopt);
+        ASSERT_TRUE(proof.has_value());
+        EXPECT_EQ(ProofReason::required_interaction_unreachable, proof->reason);
+    }
+    EXPECT_GT(composed, 0);
 }
 
 TEST(InteractionGateTests, ARunOffFirstLandsOnAStepsLowerFace) {

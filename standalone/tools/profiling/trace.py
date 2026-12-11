@@ -400,7 +400,6 @@ CHECKS = dict(
     interaction_region_unreachable='region reachability',
     interaction_distance_unreachable='distance reachability',
     required_interaction_unreachable='required contact reachability',
-    composition_rejected='composition',
     contact_reach_contradiction='contact reachability',
     launch_support_not_left='leaving the launch support',
     search_policy='search policy (time, hard-anchor latch or minimum-run bound)',
@@ -424,15 +423,9 @@ def generator_exclusions(result):
     """The movement generators' reachability rejections per DFS frame, one row per choice and check."""
     grouped = {}
     for entry in (result.get('interactionGate') or {}).get('exclusions', []):
-        proof = entry['proof']
-        if 'cases' in entry:
-            owner = ' + '.join(sorted({face_text(case['face']) for case in entry['cases'] if 'face' in case})) or 'no face'
-            role = ' + '.join(case['case'] for case in entry['cases'])+' (joint prerequisites)'
-            ticks, area, example = [proof.get('input', entry['input'])], None, innermost(proof)
-        else:
-            owner, role, ticks = face_text(entry['owner']), entry['role'], [entry['input']]
-            proof = example = innermost(proof)
-            area = 'X [{:.3f}, {:.3f}] × Z [{:.3f}, {:.3f}]'.format(*(entry['horizontal'][i] for i in (0, 2, 1, 3)))
+        owner, role, ticks = face_text(entry['owner']), entry['role'], [entry['input']]
+        proof = example = innermost(entry['proof'])
+        area = 'X [{:.3f}, {:.3f}] × Z [{:.3f}, {:.3f}]'.format(*(entry['horizontal'][i] for i in (0, 2, 1, 3)))
         row = grouped.setdefault((entry.get('frame'), owner, role, area, proof.get('reason')),
                                  dict(owner=owner, role=role, area=area, check=proof.get('reason'), ticks=set(), count=0,
                                       example=example))
@@ -464,9 +457,9 @@ def exclusion_lines(rows):
              '(a choice is checked again for every prefix the frame extends, for a jump and a no-jump start, and by every '
              'generator that offers it, so one choice can be ruled out several times).','']+
             table(['Choice','Player-centre area','Ticks','Check','Times','Example'],
-                  [[f'{r["owner"]} {r["role"]}',r['area'] or '-',ticks_text(r['ticks']),CHECKS.get(r['check'],r['check']),
+                  [[f'{r["owner"]} {r["role"]}',r['area'],ticks_text(r['ticks']),CHECKS.get(r['check'],r['check']),
                     r['count'],proof_text(r['example'])]
-                   for r in sorted(rows, key=lambda r: (r['owner'], r['role'], r['area'] or '', r['ticks']))]))
+                   for r in sorted(rows, key=lambda r: (r['owner'], r['role'], r['area'], r['ticks']))]))
 
 
 def ticks_text(ticks):

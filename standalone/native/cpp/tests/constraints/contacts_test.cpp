@@ -687,8 +687,7 @@ Value check_program(InteractionGate& gate, Program& program) {
 std::vector<std::int64_t> excluded_inputs(const InteractionGate& gate, const std::optional<std::string>& owner = std::nullopt) {
     std::vector<std::int64_t> out;
     for (const GateExclusion& e : gate.exclusions) {
-        const auto* proof = std::get_if<ReachVerdict>(&e.proof);
-        if (proof && proof->reason == ProofReason::launch_support_not_left && (!owner || e.owner == *owner))
+        if (e.proof.reason == ProofReason::launch_support_not_left && (!owner || e.owner == *owner))
             out.push_back(e.input);
     }
     return out;
@@ -944,7 +943,8 @@ Value described(const std::vector<std::vector<MovementChoice>>& kinds) {  // [[(
     return array(out);
 }
 
-// Every choice generated without a launch face is also generated with its table; returns the faces outside the tables.
+// The choices generated with a launch face's table are those generated without it, in order, less some whose child
+// the screen's required-contact check rejects; returns the faces outside the tables.
 std::int64_t assert_table_keeps_every_choice(const Scene& scene, const std::vector<Program>& roots) {
     std::int64_t removed = 0;
     InteractionGate gate(scene);
@@ -953,9 +953,24 @@ std::int64_t assert_table_keeps_every_choice(const Scene& scene, const std::vect
         const std::optional<Visit> launched = anchors.launch(node);
         if (!launched) throw std::invalid_argument("no launch");
         const std::string& owner = launched->second;
-        const Value plain = described(generated(node, gate, std::nullopt));
-        const Value tabled = described(generated(node, gate, owner));
-        EXPECT_TRUE(json_eq(plain, tabled)) << owner << " " << node.profile.duration;
+        const std::vector<std::vector<MovementChoice>> plain = generated(node, gate, std::nullopt);
+        const std::vector<std::vector<MovementChoice>> tabled = generated(node, gate, owner);
+        for (std::size_t kind = 0; kind < plain.size(); ++kind) {
+            std::size_t kept = 0;
+            for (const MovementChoice& choice : plain[kind]) {
+                if (kept < tabled[kind].size() &&
+                    json_eq(described({{choice}}), described({{tabled[kind][kept]}}))) {
+                    ++kept;
+                    continue;
+                }
+                std::optional<Program> child = append_choice(node, choice);
+                EXPECT_TRUE(child.has_value()) << owner << " " << node.profile.duration;
+                if (child)
+                    EXPECT_TRUE(gate.required(std::make_shared<const Program>(std::move(*child))).has_value())
+                        << owner << " " << node.profile.duration;
+            }
+            EXPECT_EQ(tabled[kind].size(), kept) << owner << " " << node.profile.duration;
+        }
         std::int64_t faces = 0;
         for (int axis = 0; axis < 3; ++axis)
             for (std::int64_t sign : {-1, 1}) faces += static_cast<std::int64_t>(gate.geometry().faces(axis, sign).size());
