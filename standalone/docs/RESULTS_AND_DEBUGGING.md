@@ -141,7 +141,10 @@ disk-relaxation and bound proofs, and the search policy's rejections), and its
 faster take-off candidates (each kept one with its run ticks, built landing, bound and
 children; the others grouped as beaten by a kept candidate or not reached below the
 bound, and jumps back onto the launch face held because they do not fit it, with their
-room and natural jump), and its held side variants of steps and slab boosts (each reserved
+room and natural jump), the moves built from it as an arrival (its
+[ledger](design/ANCHOR_POLICY_DECISIONS.md#o9--faster-take-offs): each jump or step up with its run ticks, case and
+face, ticks to its landing, whether a faster take-off built it, and its node's outcome or "not solved yet"),
+and its held side variants of steps and slab boosts (each reserved
 behind a forward node whose side row was slack, and restored once that node's branch died,
 or promoted because every forward was tight or failed; one whose forward is not solved yet
 is left out). The frame start's own expansion comes first.

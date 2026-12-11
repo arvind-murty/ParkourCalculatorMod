@@ -352,6 +352,9 @@ def node_trace(state, scene=None):
                 program = alternative['programs'][0]
                 held_backward.setdefault(solved(alternative['watch'][0]),[]).append(dict(
                     held_move(program),verdict=program['heldBackward'],restored=alternative.get('next',0) > 0))
+        built = {}
+        for arrival, moves in source.get('ledger',{}).items():
+            built.setdefault(solved(None if arrival == 'frameStart' else arrival),[]).extend(moves)
         for program in source.get('pending',[]):
             queued[solved(program.get('decisionParent') if program.get('needsNodeSolve') else program.get('decisionNode'))] += 1
         ends = {key:node['program']['movementUnits'][-1]['end'] for key,node in source['nodes'].items()}
@@ -371,13 +374,15 @@ def node_trace(state, scene=None):
                               end=ends[key],steps=steps(program['profile'],start,names,sides),
                               repair=repair_trace(repair) if repair else None,
                               pruned=dict(pruned.get(key,{})),takeoffs=runs.get(key,[]),queued=queued[key],
-                              sideVariants=held_sides.get(key,[]),heldBackward=held_backward.get(key,[])))
+                              sideVariants=held_sides.get(key,[]),heldBackward=held_backward.get(key,[]),
+                              built=built.get(key,[])))
         generation = frame['generation']
         trees[frame['id']] = dict(goal=frame['goal']['face'],nodes=nodes,
             rootPruned=dict(sum((pruned.get(r,Counter()) for r in roots),Counter())),
             rootTakeoffs=[c for r in roots for c in runs.get(r,[])],rootQueued=sum(queued[r] for r in roots),
             rootSideVariants=[s for r in roots for s in held_sides.get(r,[])],
             rootHeldBackward=[h for r in roots for h in held_backward.get(r,[])],
+            rootBuilt=[m for r in dict.fromkeys([None,*roots]) for m in built.get(r,[])],
             generated=generation.get('generated'),screened=generation.get('screenedPrefixes'),
             policyRejections=generation.get('policyRejections'),expanded=generation.get('totalExpandedPrefixes'),
             generatedPolicyRejections=sum(r.get('search_policy',0) for r in pruned.values()),
@@ -727,6 +732,22 @@ def takeoff_text(candidates, numbers):
     return '; '.join(kept+[f'{RUN_OUTCOMES.get(outcome,outcome)}: '+', '.join(labels) for outcome,labels in others.items()])
 
 
+def ledger_text(moves, numbers, statuses):
+    """An arrival's ledger: each move built from it, with its run ticks, landing, source and node."""
+    def text(m):
+        runs = f'{plural(m["runTicks"],"run tick")} + ' if m['runTicks'] or not m['jump'] else ''
+        if m['jump']:
+            via = f' via {face_text(m["via"])}' if m.get('via') else ''
+            move = (m.get('case') or 'jump').replace('_',' ')+via
+        else:
+            move = 'step'
+        n = m['node']
+        node = f'node {numbers[n]} {statuses[n].replace("_"," ")}' if n in numbers and n in statuses else 'not solved yet'
+        source = ', faster take-off' if m['source'] == 'faster_takeoff' else ''
+        return f'{runs}{move} onto {face_text(m["face"])} ({m["ticks"]} ticks{source}, {node})'
+    return '; '.join(text(m) for m in moves)
+
+
 def side_variant_lines(records, numbers):
     """A decision's held side variants of a step or slab boost: the forward sides they waited for and how each
     decided. A side whose forward is not solved yet is left out."""
@@ -790,25 +811,27 @@ def tree_lines(tree, request_index, numbers):
             outline(n['node'],depth+1)
     outline(None,0)
     lines.append('')
-    def expansion(solved, pruned, runs, queued, sides, held):
+    statuses = {n['node']:n['status'] for n in nodes}
+    def expansion(solved, pruned, runs, queued, sides, held, built):
         return [f'Solved children: '+(', '.join(f'node {numbers[c["node"]]}' for c in solved) or 'none')+'.',
                 f'Children queued but not yet solved: {queued}.',
                 'Children pruned when generated: '+(', '.join(f'{n} {CHECKS.get(k,k)}' for k,n in
                                                               Counter(pruned).most_common()) or 'none')+'.',
-                *([f'Faster take-offs: {takeoff_text(runs,numbers)}.'] if runs else []),'',
+                *([f'Faster take-offs: {takeoff_text(runs,numbers)}.'] if runs else []),
+                *([f'Built from this arrival: {ledger_text(built,numbers,statuses)}.'] if built else []),'',
                 *side_variant_lines(sides,numbers),*held_backward_lines(held)]
     lines += ['The frame start\'s expansion:','']+expansion(children.get(None,[]),tree['rootPruned'],tree['rootTakeoffs'],
                                                                  tree['rootQueued'],tree['rootSideVariants'],
-                                                                 tree['rootHeldBackward'])
+                                                                 tree['rootHeldBackward'],tree['rootBuilt'])
     for n in nodes:
         lines += [f'##### Node {numbers[n["node"]]}: {n["steps"]}','',
                   f'From {origin(n["parent"])}. Outcome: {OUTCOMES.get(n["status"],n["status"])}. '
                   f'Inputs t{n["start"]}-{n["end"]-1}, decision depth {n["depth"]}.','']
         if n['repair']:
             lines += repair_lines(n['repair'],goal,request_index)
-        if n['status'] == 'feasible' or n['pruned'] or n['takeoffs'] or n['queued'] or n['heldBackward']:
+        if n['status'] == 'feasible' or n['pruned'] or n['takeoffs'] or n['queued'] or n['heldBackward'] or n['built']:
             lines += expansion(children.get(n['node'],[]),n['pruned'],n['takeoffs'],n['queued'],n['sideVariants'],
-                               n['heldBackward'])
+                               n['heldBackward'],n['built'])
     return lines
 
 
