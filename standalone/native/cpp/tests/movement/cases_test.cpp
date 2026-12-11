@@ -1024,6 +1024,91 @@ TEST(GenerationReachTests, AGrindUnderASplitUndersideOffersEachRectangle) {
     EXPECT_GT(grinds, 0u);
 }
 
+TEST(GenerationReachTests, LandingsAndCeilingsCheckEachRectangle) {
+    // A landing and a ceiling hit query their face under their own role; ruling that role out drops them.
+    for (const auto& [name, type, role, contact] :
+         {std::tuple{"blip", MovementType::normal, "landing", ContactRole::landing},
+          std::tuple{"grind", MovementType::ceiling, "ceiling", ContactRole::ceiling}}) {
+        SCOPED_TRACE(name);
+        const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));
+        const Program program = empty_program(to_value(scene.initial));
+        // The faces this generator's choices contact in `contact`'s role, with `rejected` ruled out, and the labels.
+        auto run = [&](const std::optional<std::pair<std::string, std::string>>& rejected) {
+            InteractionGate gate(scene);
+            std::set<std::pair<std::string, std::string>> queried;
+            gate.answer_query = [&](const GateLabel& label, bool) -> std::optional<ReachVerdict> {
+                queried.emplace(label.owner, label.role);
+                ReachVerdict out;
+                out.ruled_out = rejected && rejected->first == label.owner && rejected->second == label.role;
+                return out;
+            };
+            std::set<std::string> faces;
+            for (const MovementChoice& choice : generate_choices(type, context(program, gate)))
+                for (const ContactEvent& e : choice.profile.contact_events)
+                    if (e.role == contact && e.face) faces.insert(*e.face);
+            return std::make_pair(faces, queried);
+        };
+        const auto [faces, queried] = run(std::nullopt);
+        ASSERT_FALSE(faces.empty());
+        for (const std::string& face : faces) {
+            EXPECT_TRUE(queried.count({face, role})) << face;
+            EXPECT_FALSE(run(std::pair<std::string, std::string>{face, role}).first.count(face)) << face;
+        }
+    }
+}
+
+TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
+    // From each fixture's start, a real gate offers a subset of the options offered with no gate, and the screen's
+    // reachability step rejects every option it drops. Today the drops are flight cases whose lower landing is out of
+    // reach at its tick, or whose shared rows the sequence check rejects.
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        const Value data = test::stepping_fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+        const Program program = empty_program(to_value(scene.initial));
+        const MovementType type = name == "grind" ? MovementType::ceiling : MovementType::stepping;
+        // Each option of the case, by its rows.
+        auto options = [&](const GenerationContext& c) {
+            std::map<std::string, MovementChoice> out;
+            for (MovementChoice& choice : generate_choices(type, c))
+                if (has_case(choice.profile, kind))
+                    out.emplace(canonical_json(to_value(choice.profile.position_constraints)), std::move(choice));
+            return out;
+        };
+        InteractionGate gate(scene);
+        GenerationContext gated = context(program, gate);
+        gated.cases = std::set<MovementCase>{kind};
+        GenerationContext ungated = gated;
+        ungated.gate = nullptr;
+        ungated.scene = std::make_shared<const GenerationScene>(scene);
+        const auto all = options(ungated);
+        const auto kept = options(gated);
+        ASSERT_FALSE(kept.empty());
+        for (const auto& entry : kept) EXPECT_TRUE(all.count(entry.first));
+        for (const auto& [rows, choice] : all) {
+            if (kept.count(rows)) continue;
+            const CaseEvent& e = choice.profile.case_events.back();
+            SCOPED_TRACE("dropped at input " + std::to_string(e.input));
+            std::optional<Program> child = append_choice(program, choice);
+            ASSERT_TRUE(child.has_value());
+            EXPECT_TRUE(gate.required(std::make_shared<const Program>(std::move(*child))).has_value());
+            bool explained = false;
+            for (const GateExclusion& x : gate.exclusions) {
+                const bool lower = x.owner == e.lower_face && x.role == std::string("lower landing") && x.input == e.input;
+                bool sequence = false;
+                if (x.reason == GateExclusionReason::joint_prerequisites_unreachable && x.cases)
+                    for (const CaseEvent& shared : *x.cases)
+                        sequence = sequence || (shared.movement_case == kind && shared.input == e.input &&
+                                                shared.face == e.face && shared.lower_face == e.lower_face);
+                explained = explained || lower || sequence;
+            }
+            EXPECT_TRUE(explained);
+        }
+    }
+}
+
 // The stepping choices of a side-variants fixture (no gate).
 std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& name) {
     const Value raw = test::fixture("movement/side-variants/" + name + ".json");
