@@ -9,7 +9,12 @@
 
 namespace pkc {
 
-// Whether the decision point already satisfies the side's entry row: there is a straight line from it to that side.
+// How far inside a side's entry row a decision point still faces that side (user, 2026-12-11): a solved point within
+// float noise of the face's edge stands outside it.
+inline constexpr double kFacedTolerance = 1e-3;
+
+// Whether the decision point already satisfies the side's entry row, within kFacedTolerance: there is a straight line
+// from it to that side.
 bool forward_side(const ConstraintRow& row, const std::vector<double>& point);
 
 // A side's role: forward (tried first), held (waits for the forward sides: released once they are tight, fail or are
