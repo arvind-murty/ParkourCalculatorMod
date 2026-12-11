@@ -16,6 +16,7 @@
 #include <variant>
 #include <vector>
 
+#include "pkc/envelopes.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/result.hpp"
 #include "pkc/movement/contact_combinations.hpp"
@@ -143,6 +144,8 @@ std::vector<bool> bounds_allowed_many(const GenerationContext& context, const st
 // Whether the player can reach a top or underside face (any cover rectangle) at `tick`, in any move phase.
 bool interaction_allowed(const GenerationContext& context, const Face& face, std::int64_t tick, const GateLabel& label,
                          bool jumping);
+// The decision's approach reach at state `tick` (after the program's end); none without a gate or a known reach.
+std::optional<SpaceBox> approach_state(const GenerationContext& context, std::int64_t tick, bool jumping);
 // The part of a player-centre region within the decision's approach reach at `tick`; the whole region without a
 // known reach, none when it is out of reach. heuristics/backward.hpp judges this part.
 std::optional<Region> reachable_part(const GenerationContext& context, const Region& region, std::int64_t tick,

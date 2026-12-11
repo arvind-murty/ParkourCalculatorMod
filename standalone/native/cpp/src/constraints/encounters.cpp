@@ -518,13 +518,8 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
     if (s.after == After::top) {
         after = holding(geometry.face(*s.face).regions, positions.at(static_cast<std::size_t>(L + 1)));
     } else {
-        after = rows_region(after_rows(*step, profile.position_constraints));
-        const SpaceBox& reach = envelopes.states.at(static_cast<std::size_t>(L + 1));
-        for (std::size_t i = 0; i < 2; ++i) {
-            const Interval& range = i == 0 ? reach.x : reach.z;
-            if (std::isinf(after[i])) after[i] = range[0];
-            if (std::isinf(after[i + 2])) after[i + 2] = range[1];
-        }
+        after = rows_region(after_rows(*step, profile.position_constraints),
+                            envelopes.states.at(static_cast<std::size_t>(L + 1)));
     }
     const Placement a = placement(face, from, span), b = placement(face, after, span);
     const std::int64_t this_lo = ground && own > 0 ? stretches[own - 1].first : c;

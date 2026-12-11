@@ -1,6 +1,7 @@
 #include "pkc/heuristics/stepping.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <limits>
 
 #include "../value_ops.hpp"
@@ -75,6 +76,16 @@ Region rows_region(const std::vector<ConstraintRow>& rows) {
         const std::size_t axis = r.mode == ConstraintMode::x ? 0 : 1;
         if (r.cmp == Comparison::greater_equal) out[axis] = std::max(out[axis], r.rhs);
         else out[axis + 2] = std::min(out[axis + 2], r.rhs);
+    }
+    return out;
+}
+
+Region rows_region(const std::vector<ConstraintRow>& rows, const SpaceBox& reach) {
+    Region out = rows_region(rows);
+    for (std::size_t i = 0; i < 2; ++i) {
+        const Interval& range = i == 0 ? reach.x : reach.z;
+        if (std::isinf(out[i])) out[i] = range[0];
+        if (std::isinf(out[i + 2])) out[i + 2] = range[1];
     }
     return out;
 }

@@ -129,8 +129,7 @@ std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationConte
         const GateLabel label{option.name, "take-off ceiling"};
         bool reachable = false;  // the first reachable region stops the queries
         for (const Region& r : option.regions) {
-            if (bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, 0, label, jumping,
-                                    {MovementPhase::y})[0]) {
+            if (rows_reachable(context, finite_rows(1, r, 0), jumping, label)) {
                 reachable = true;
                 break;
             }
@@ -211,9 +210,7 @@ std::vector<ReachedOption> reachable_option(const GenerationContext& context, co
     passed.face.regions.clear();
     backward.face.regions.clear();
     for (const Region& r : option.regions) {  // each region's reachability, then O10 and the landing rules
-        if (!bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, tick, label, jumping,
-                                 {MovementPhase::y})[0])
-            continue;
+        if (!rows_reachable(context, finite_rows(1, r, tick), jumping, label)) continue;
         std::optional<BackwardMeasures> measured;
         std::optional<BackwardVerdict> verdict;
         if (context.forward) {
@@ -234,6 +231,25 @@ std::vector<ReachedOption> reachable_option(const GenerationContext& context, co
     for (ReachedOption* part : {&passed, &backward})
         if (!part->face.regions.empty()) out.push_back(std::move(*part));
     return out;
+}
+
+bool rows_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows, bool jumping,
+                    const GateLabel& label) {
+    if (!context.gate) return true;
+    std::map<std::int64_t, std::vector<ConstraintRow>> held;  // the rows the envelope applies, by state
+    for (const ConstraintRow& r : rows)
+        if ((r.mode == ConstraintMode::x || r.mode == ConstraintMode::z) && r.t1 && !r.t2) held[*r.t1].push_back(r);
+    for (const auto& [state, at] : held) {
+        // Open sides closed by the reach, so the gate records a finite box; with no reach the query records none.
+        Region r = rows_region(at);
+        if (std::any_of(r.begin(), r.end(), [](double v) { return std::isinf(v); }))
+            if (const std::optional<SpaceBox> reach = approach_state(context, state, jumping))
+                r = rows_region(at, *reach);
+        if (!bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, state, label, jumping,
+                                 {MovementPhase::y})[0])
+            return false;
+    }
+    return true;
 }
 
 }  // namespace pkc

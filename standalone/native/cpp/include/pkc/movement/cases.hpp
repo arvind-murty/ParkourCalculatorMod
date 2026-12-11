@@ -65,5 +65,10 @@ struct ReachedOption {
 // dropped: those hops belong to the take-off search.
 std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
                                             bool jumping, const GateLabel& label, bool landing_rules = false);
+// Whether the approach reach leaves room for a move's `rows`: at each state they constrain, the region of the
+// horizontal rows held there alone, open sides closed by the reach at that state, meets the reach. A face rectangle's
+// check is this on its region's rows. True without a gate.
+bool rows_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows, bool jumping,
+                    const GateLabel& label);
 
 }  // namespace pkc
