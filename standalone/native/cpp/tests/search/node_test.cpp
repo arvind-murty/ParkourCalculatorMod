@@ -998,10 +998,12 @@ TEST(FasterTakeoffTests, DeadlineInsideTheFasterTakeoffStepRedoesItOnResume) {
     EXPECT_TRUE(json_eq(root(whole.state), root(rest.state)));
 }
 
-// The moves the frame start's expansion builds, queued or held behind a forward side, each as
+// The moves the frame start's expansion builds, emitted, queued or held behind a forward side, each as
 // "cases|jump|support@duration" (support "air" while airborne), sorted.
-Value built(const Continuation& state) {
-    std::vector<Program> programs = state.pending;
+Value built(const Outcome& outcome) {
+    const Continuation& state = outcome.state;
+    std::vector<Program> programs = outcome.emitted;
+    programs.insert(programs.end(), state.pending.begin(), state.pending.end());
     programs.insert(programs.end(), state.ready.begin(), state.ready.end());
     for (const SideReserve& reserve : state.side_reserves.value_or(std::vector<SideReserve>{}))
         programs.insert(programs.end(), reserve.programs.begin(), reserve.programs.end());
@@ -1021,34 +1023,41 @@ Value built(const Continuation& state) {
 TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
     // Ordinary moves and faster take-offs from each stepping fixture's start, as they are built today.
     const std::map<std::string, std::string> expected{
-        {"blip", R"(["corner_blip|jump|@12", "corner_blip|jump|@12", "slab_boost|jump|air@7", "|jump|start@12"])"},
+        {"blip", R"(["blip|jump|goal@12", "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
+                     "slab_boost|jump|air@7", "|jump|goal@10", "|jump|start@12"])"},
         {"blip_up", R"(["blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
                         "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15",
-                        "corner_blip_up|jump|@15", "|jump|higher@15", "|jump|start@12", "|run|higher@10"])"},
+                        "corner_blip_up|jump|@15", "|jump|goal@15", "|jump|higher@15", "|jump|start@12",
+                        "|run|goal@10", "|run|higher@10"])"},
         {"corner_blip", R"(["blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
                             "corner_blip|jump|@14", "corner_blip|jump|@14", "corner_blip|jump|@14",
-                            "corner_blip|jump|@14", "|jump|higher@13", "|jump|start@12"])"},
+                            "corner_blip|jump|@14", "|jump|goal@14", "|jump|higher@13", "|jump|start@12",
+                            "|run|goal@8"])"},
         {"corner_blip_up", R"(["blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
                                "corner_blip_up|jump|@14", "corner_blip_up|jump|@14", "corner_blip_up|jump|@14",
-                               "corner_blip_up|jump|@14", "|jump|higher@14", "|jump|start@12"])"},
+                               "corner_blip_up|jump|@14", "|jump|goal@14", "|jump|higher@14", "|jump|start@12",
+                               "|run|goal@8"])"},
         {"corner_jump_cancel", R"(["blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12", "corner_jump_cancel|jump|air@1", "normal_step|run|obstacle@1",
-                                   "slab_boost|jump|air@1", "|jump|obstacle@10", "|jump|start@12"])"},
-        {"grind", R"(["grind|jump|air@1", "|jump|start@12"])"},
-        {"normal_step", R"(["corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
-                            "corner_blip|jump|@12", "slab_boost|jump|air@1", "|jump|start@12"])"},
-        {"slab_boost", R"(["corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
-                           "corner_blip|jump|@12", "slab_boost|jump|air@1", "|jump|start@12"])"}};
+                                   "slab_boost|jump|air@1", "|jump|goal@12", "|jump|obstacle@10",
+                                   "|jump|start@12"])"},
+        {"grind", R"(["grind|jump|air@1", "|jump|goal@12", "|jump|start@12"])"},
+        {"normal_step", R"(["blip|jump|goal@12", "blip|jump|goal@12", "blip|jump|goal@12", "corner_blip|jump|@12",
+                            "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
+                            "normal_step|run|goal@1", "slab_boost|jump|air@1", "|jump|goal@10", "|jump|start@12"])"},
+        {"slab_boost", R"(["blip|jump|goal@12", "blip|jump|goal@12", "blip|jump|goal@12", "corner_blip|jump|@12",
+                           "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
+                           "normal_step|run|goal@1", "slab_boost|jump|air@1", "|jump|goal@10", "|jump|start@12"])"}};
     for (const auto& [name, moves] : expected) {
         SCOPED_TRACE(name);
         const Value raw = key(test::stepping_fixture(name), "request");
         const Scene scene = prepare_scene(
             object(with(fields(raw), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})"))));
-        const Value found = built(frontier(scene).state);
+        const Value found = built(frontier(scene));
         EXPECT_TRUE(json_eq(json(moves), found)) << dumps(found, false, true);
     }
 }
