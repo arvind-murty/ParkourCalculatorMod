@@ -77,8 +77,7 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
 // Why a program cannot go on: a contact it requires is unreachable (required_interaction_unreachable at an input, with
 // its face, or its boxes for ladder geometry, and the reach verdict or interaction proof), its run-off cannot leave the
 // launch face (launch_support_not_left at an input, with the face), its vertical schedule fails (vertical_schedule),
-// its choice does not compose (composition_rejected), or the disk relaxation is infeasible
-// (disk_control_relaxation_infeasible, with the relaxation and the solve status).
+// or the disk relaxation is infeasible (disk_control_relaxation_infeasible, with the relaxation and the solve status).
 struct ProgramProof {
     ProofReason reason = ProofReason::required_interaction_unreachable;
     std::optional<std::int64_t> input;

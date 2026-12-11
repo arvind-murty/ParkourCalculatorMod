@@ -982,11 +982,18 @@ TEST(GenerationReachTests, EachSteppingCaseChecksItsFacesAtItsTicks) {
                     rows.insert({*r.name, *r.t1 - e.input});
             EXPECT_EQ(expected.rows, rows);
         }
-        // Other generators' queries on the same faces (a higher top is also a landing) must not gate the case.
+        // Other generators' queries on the same faces (a higher top is also a landing) must not gate the case. Only the
+        // case's own face pair counts: choices onto other faces are the child screen's to reject.
+        auto on_event_faces = [&](const std::vector<MovementChoice>& choices) {
+            return std::any_of(choices.begin(), choices.end(), [&](const MovementChoice& choice) {
+                const CaseEvent& e = choice.profile.case_events.back();
+                return e.face == event.face && e.lower_face == event.lower_face;
+            });
+        };
         std::set<std::string> gating, lower_gating;
         for (const auto& label : std::set<std::pair<std::string, std::string>>(queried.begin(), queried.end())) {
             const bool own = label.first == event.face, lower = label.first == event.lower_face;
-            if ((own || lower) && run(label).first.empty()) (own ? gating : lower_gating).insert(label.second);
+            if ((own || lower) && !on_event_faces(run(label).first)) (own ? gating : lower_gating).insert(label.second);
         }
         EXPECT_EQ(expected.roles, gating);
         EXPECT_EQ(expected.lower_roles, lower_gating);
@@ -1088,8 +1095,8 @@ TEST(GenerationReachTests, LandingsAndCeilingsCheckEachRectangle) {
 TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
     // From each fixture's start, a real gate offers a subset of the options offered with no gate, and the screen's
     // reachability step rejects every option it drops. A drop is a flight case whose lower landing is out of reach at
-    // its tick or whose shared rows the sequence check rejects, or an option whose own rows (or corner crossing) miss
-    // the reach: the sides and corners the player starts on the far side of.
+    // its tick, or an option whose own rows (or corner crossing) miss the reach: the sides and corners the player starts
+    // on the far side of.
     std::set<std::string> own_drops;
     for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
                                    "corner_jump_cancel", "grind"}) {
@@ -1130,14 +1137,9 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
                 // program's end) finding no way off the support.
                 const bool lower = x.owner == e.lower_face && x.role == std::string("lower landing") &&
                                    (x.input == e.input || x.input == program.profile.duration);
-                bool sequence = false;
-                if (x.reason == GateExclusionReason::joint_prerequisites_unreachable && x.cases)
-                    for (const CaseEvent& shared : *x.cases)
-                        sequence = sequence || (shared.movement_case == kind && shared.input == e.input &&
-                                                shared.face == e.face && shared.lower_face == e.lower_face);
                 const bool own = x.owner == e.face && x.role == codec::enum_name(kind) &&
                                  (x.input == e.input || x.input == e.input + 1);
-                explained = explained || lower || sequence || own;
+                explained = explained || lower || own;
                 own_drop = own_drop || own;
             }
             EXPECT_TRUE(explained);
@@ -1225,7 +1227,7 @@ TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
         const std::optional<SpaceBox> reach = approach_state(c, 1, false);
         ASSERT_TRUE(reach.has_value());
         ASSERT_FALSE(gate.exclusions.empty());
-        EXPECT_EQ((Region{x0, reach->z[0], reach->x[1], reach->z[1]}), gate.exclusions.back().horizontal.value());
+        EXPECT_EQ((Region{x0, reach->z[0], reach->x[1], reach->z[1]}), gate.exclusions.back().horizontal);
     }
 }
 

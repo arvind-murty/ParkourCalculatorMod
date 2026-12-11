@@ -32,7 +32,6 @@ struct PhaseBoxes {
 // disk relaxation's proof and the program proof, which copy one another's reasons.
 enum class ProofReason {
     all_interaction_alternatives_excluded,
-    composition_rejected,
     contact_reach_contradiction,
     disk_control_relaxation_infeasible,
     entry_impossible,
