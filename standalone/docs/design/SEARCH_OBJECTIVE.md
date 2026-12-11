@@ -16,8 +16,10 @@
   ([time-progress frontier](TIME_PROGRESS_FRONTIER.md#contract)).
 - The direction depends on the node. A decision check, and an anchor arrival, aim from the program's end toward the
   next required anchor's guide set, an edge or a point (`AnchorScene::program_objective`). The end set is the guide set
-  of the contact the program ends on (`AnchorScene::end_set`): the part of that contact's region nearest the target,
-  each region rectangle clipped to the program's reach at that tick (`contact_set`). Its point nearest the program's
+  of the contact or face the program ends on (`AnchorScene::end_set`): the part of that contact's region nearest the
+  target, each region rectangle clipped to the program's reach at that tick (`contact_set`). A stepping case ends on a
+  face by the same rule, over the rectangles its own rows hold it over: the higher top, a corner blip's lower face, a
+  grind's underside; an anchor is never placed in a corner's open region. Its point nearest the program's
   decision point is the end point. When that point is inside the anchor's turnaround the end set is placed again
   toward the anchor after it, and aims there. The aim runs from the end point to the target's point nearest it, a
   nearest pair of the two sets: across lined-up edges, their normal. When the end point is on the target the

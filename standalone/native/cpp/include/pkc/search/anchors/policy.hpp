@@ -169,10 +169,11 @@ public:
     // The transfer structure of `program` from `start` between the `source` and `target` anchors.
     TransferStructure transfer_structure(const Program& program, std::int64_t start, const std::string& source,
                                          const std::string& target, bool complete, bool until_arrival) const;
-    // Where the program ends, as a guide set toward `target`: its ceiling contact's set when it ends airborne after
-    // one, else its last landing contact's set, else the end face's cover part nearest `target` (a case), or the
-    // start's guide set. `route` is the gate's preparation of the program (its validated contact events) and `reach`
-    // its envelopes, or null.
+    // Where the program ends, as a guide set toward `target`: when it ends airborne after a ceiling contact or a grind,
+    // the later one's set; else its last visit's: a landing contact's set, or a stepping case's face set (the higher
+    // top, or a corner case's lower face), or the start's guide set; a terminal support on another face gives that
+    // face's cover part nearest `target`. A case's face set is a landing's rule on its own rows. `route` is the gate's
+    // preparation of the program (its validated contact events) and `reach` its envelopes, or null.
     std::vector<NumBox> end_set(const Program& program, const GuidePlan& guides, const Route& route,
                                 const Envelopes* reach, const std::vector<NumBox>& target) const;
     // The objective toward the next required anchor, from the program's end set: placed toward that anchor's guide
@@ -186,9 +187,15 @@ public:
         const Program& base, const Program& child, const std::string& next_owner) const;
 
 private:
-    // visits() with each visit's landing contact event: its index in the profile's contact events, none for the start,
-    // a case or the terminal support.
-    std::vector<std::pair<Visit, std::optional<std::size_t>>> sourced_visits(const Program& program) const;
+    // Where a visit came from: a landing contact event (its index in the profile's contact events), or a case event
+    // (its index in the profile's case events) and whether the visit is its landing on the lower face rather than its
+    // higher top. Neither for the start and the terminal support.
+    struct VisitSource {
+        std::optional<std::size_t> contact, step;
+        bool landing = false;
+    };
+    // visits() with each visit's source.
+    std::vector<std::pair<Visit, VisitSource>> sourced_visits(const Program& program) const;
 
     Scene scene_;
     const SceneGeometry& geometry_;  // the scene's face table, owned by scene_
