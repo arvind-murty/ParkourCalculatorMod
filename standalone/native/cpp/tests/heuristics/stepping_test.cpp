@@ -7,6 +7,7 @@
 #include <map>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -61,13 +62,15 @@ TEST(SteppingTests, EachCasesRowsBoundItsPositionAfter) {
         {"normal_step", top}, {"slab_boost", top}, {"blip", top}, {"blip_up", top}, {"corner_blip", corner},
         {"corner_blip_up", corner}, {"corner_jump_cancel", corner},
         {"grind", {"case:finite", "case:finite", "case:finite", "case:finite"}}};
-    for (const auto& [name, names] : bounds) {
+    for (const auto& entry : bounds) {
+        const std::string& name = entry.first;
+        const Names& names = entry.second;  // a structured binding can't be captured below before C++20
         SCOPED_TRACE(name);
         Scene scene;
         const Program program = test::stepping_program(name, scene);
         const std::int64_t state = program.profile.duration;
         const auto& rows = program.profile.position_constraints;
-        const Region r = after_region(after_rows(program.profile.case_events.back(), rows));
+        const Region r = rows_region(after_rows(program.profile.case_events.back(), rows));
         for (std::size_t i = 0; i < 4; ++i) {
             SCOPED_TRACE(i);
             const ConstraintMode mode = i % 2 == 0 ? ConstraintMode::x : ConstraintMode::z;
@@ -79,6 +82,25 @@ TEST(SteppingTests, EachCasesRowsBoundItsPositionAfter) {
             else if (row == rows.end()) ADD_FAILURE() << "no " << names[i] << " row";
             else EXPECT_EQ(row->rhs, r[i]);
         }
+    }
+}
+
+TEST(SteppingTests, EachFlightCasesLandingRowsHoldItOverItsLowerFace) {
+    // A flight case's `case:lower_landing` rows at its landing input; a ground case has none.
+    const std::map<std::string, bool> lands{{"normal_step", false},        {"slab_boost", false},
+                                            {"blip", true},                {"blip_up", true},
+                                            {"corner_blip", true},         {"corner_blip_up", true},
+                                            {"corner_jump_cancel", false}, {"grind", false}};
+    for (const auto& [name, on_lower] : lands) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const CaseEvent& event = program.profile.case_events.back();
+        std::vector<ConstraintRow> expected;
+        for (const ConstraintRow& r : program.profile.position_constraints)
+            if (r.name == "case:lower_landing" && r.t1 == event.input) expected.push_back(r);
+        EXPECT_EQ(on_lower, !expected.empty());
+        EXPECT_EQ(expected, landing_rows(event, program.profile.position_constraints));
     }
 }
 

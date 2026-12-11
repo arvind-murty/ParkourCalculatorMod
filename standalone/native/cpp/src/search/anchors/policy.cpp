@@ -39,6 +39,28 @@ NumBox cover_bounds(const Face& top) {
     return out;
 }
 
+// The part of `regions` ([x0, z0, x1, z1], height unbounded) nearest `next`, each region first clipped to `reach` at
+// `tick`; the unclipped regions when the clip leaves none. A landing's, a ceiling's and a stepping case's face set.
+std::vector<NumBox> reachable_set(const std::vector<Region>& regions, std::int64_t tick,
+                                  const std::vector<NumBox>& next, const Envelopes* reach) {
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    const SpaceBox* clip = reach && tick < static_cast<std::int64_t>(reach->states.size())
+                               ? &reach->states[static_cast<std::size_t>(tick)]
+                               : nullptr;
+    std::vector<NumBox> boxes, clipped;
+    for (const Region& r : regions) {
+        NumBox box{r[0], -inf, r[1], r[2], inf, r[3]};
+        boxes.push_back(box);
+        if (!clip) continue;
+        box[0] = std::max(box[0], clip->x[0]);
+        box[3] = std::min(box[3], clip->x[1]);
+        box[2] = std::max(box[2], clip->z[0]);
+        box[5] = std::min(box[5], clip->z[1]);
+        if (box[0] <= box[3] && box[2] <= box[5]) clipped.push_back(box);
+    }
+    return nearest_set(clipped.empty() ? boxes : clipped, next);
+}
+
 }  // namespace
 
 AnchorScene::AnchorScene(Scene scene) : scene_(std::move(scene)), geometry_(scene_geometry(scene_)) {}
@@ -406,29 +428,11 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
 namespace pkc {
 
 std::vector<NumBox> contact_set(const ContactEvent& event, const std::vector<NumBox>& next, const Envelopes* reach) {
-    constexpr double inf = std::numeric_limits<double>::infinity();
     const std::int64_t tick = contact_region_offset(event);
-    const SpaceBox* clip = reach && tick < static_cast<std::int64_t>(reach->states.size())
-                               ? &reach->states[static_cast<std::size_t>(tick)]
-                               : nullptr;
     const int axis = event.axis == Axis::x ? 0 : event.axis == Axis::y ? 1 : 2;
-    std::vector<NumBox> boxes, clipped;
-    for (const Region& region : event.regions.value()) {
-        NumBox box{-inf, -inf, -inf, inf, inf, inf};  // [x0, y0, z0, x1, y1, z1]; only the region rows bound it
-        for (const ConstraintRow& row : finite_rows(axis, region, tick)) {
-            const std::size_t a = row.mode == ConstraintMode::x ? 0 : 2;
-            if (row.cmp == Comparison::greater_equal) box[a] = row.rhs;
-            else box[a + 3] = row.rhs;
-        }
-        boxes.push_back(box);
-        if (!clip) continue;
-        box[0] = std::max(box[0], clip->x[0]);
-        box[3] = std::min(box[3], clip->x[1]);
-        box[2] = std::max(box[2], clip->z[0]);
-        box[5] = std::min(box[5], clip->z[1]);
-        if (box[0] <= box[3] && box[2] <= box[5]) clipped.push_back(box);
-    }
-    return nearest_set(clipped.empty() ? boxes : clipped, next);
+    std::vector<Region> regions;  // only the region rows bound each, horizontally
+    for (const Region& region : event.regions.value()) regions.push_back(rows_region(finite_rows(axis, region, tick)));
+    return reachable_set(regions, tick, next, reach);
 }
 
 GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next, const Envelopes* reach) {

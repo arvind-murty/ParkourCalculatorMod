@@ -21,6 +21,16 @@ After after_of(MovementCase movement_case) {
     return After::top;  // unreachable: every case is listed
 }
 
+// The horizontal rows among `rows` held at `state` alone whose name `named` accepts.
+template <class Named>
+std::vector<ConstraintRow> rows_at(const std::vector<ConstraintRow>& rows, std::int64_t state, Named named) {
+    std::vector<ConstraintRow> out;
+    for (const ConstraintRow& r : rows)
+        if (r.t1 == state && (!r.t2 || *r.t2 == state) && r.mode != ConstraintMode::y && r.name && named(*r.name))
+            out.push_back(r);
+    return out;
+}
+
 }  // namespace
 
 Stepping stepping(const CaseEvent& event) {
@@ -35,23 +45,23 @@ Stepping stepping(const CaseEvent& event) {
 
 std::vector<ConstraintRow> after_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows) {
     const Stepping s = stepping(event);
-    const auto named = [&](const std::string& name) {
+    return rows_at(rows, s.state, [&](const std::string& name) {
         switch (s.after) {
             case After::top: return name == "case:region";
             case After::corner: return name == "case:cross_x" || name == "case:outside";
             case After::underside: return name == "case:finite";
         }
         return false;
-    };
-    std::vector<ConstraintRow> out;
-    for (const ConstraintRow& r : rows)
-        if (r.t1 == s.state && (!r.t2 || *r.t2 == s.state) && r.mode != ConstraintMode::y && r.name &&
-            named(*r.name))
-            out.push_back(r);
-    return out;
+    });
 }
 
-Region after_region(const std::vector<ConstraintRow>& rows) {
+std::vector<ConstraintRow> landing_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows) {
+    const Stepping s = stepping(event);
+    if (!s.landing) return {};
+    return rows_at(rows, s.landing->input, [](const std::string& name) { return name == "case:lower_landing"; });
+}
+
+Region rows_region(const std::vector<ConstraintRow>& rows) {
     constexpr double inf = std::numeric_limits<double>::infinity();
     Region out{-inf, -inf, inf, inf};
     for (const ConstraintRow& r : rows) {

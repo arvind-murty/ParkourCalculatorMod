@@ -151,7 +151,7 @@ stretch when the hit is in the stretch before it, the case is judged by two regi
 where it starts (a flight case's lower face at L; a ground case's launch face, the last
 face stood on by L, else the scene's start face, `VariantInputs::start_face`) and its
 position after at L + 1 (the higher top; the corner or underside its rows bound,
-`after_region`, a side no row bounds closed by the reach at L + 1). Both beyond the
+`rows_region`, a side no row bounds closed by the reach at L + 1). Both beyond the
 face: this jump, the jump before and the stepping move (a flight case's own stretch; a
 ground case's stretch and the one before it, the jump that landed on its launch face),
 from the hit both ways. Both before it: the next jump, the stepping move and the jump
