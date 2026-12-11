@@ -1416,6 +1416,52 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     EXPECT_EQ((std::set<EntryKind>{EntryKind::anchor, EntryKind::landing}), kinds);
 }
 
+TEST(AnchorPolicyTests, EachSteppingFixturesTakeoffEntriesAreKept) {
+    // Each stepping fixture's faster take-off entries from its start face toward its goal, as the entries are today.
+    const std::vector<MovementType> types{MovementType::normal, MovementType::ceiling, MovementType::stepping};
+    const std::map<std::string, std::string> expected{
+        {"blip", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
+                     {"key": "[\"corner_jump_cancel\", \"goal\"]", "A": 2, "via": null},
+                     {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
+                     {"key": "[\"step\", \"goal\"]", "A": 0, "via": "goal"}])"},
+        {"blip_up", R"([{"key": "[\"anchor\", \"goal\"]", "A": 15, "via": null},
+                        {"key": "[\"landing\", \"goal\"]", "A": 6, "via": "goal", "limit": 15},
+                        {"key": "[\"landing\", \"higher\"]", "A": 6, "via": "higher", "limit": 15}])"},
+        {"corner_blip", R"([{"key": "[\"anchor\", \"goal\"]", "A": 14, "via": null},
+                            {"key": "[\"landing\", \"goal\"]", "A": 4, "via": "goal", "limit": 14},
+                            {"key": "[\"landing\", \"higher\"]", "A": 3, "via": "higher", "limit": 13}])"},
+        {"corner_blip_up", R"([{"key": "[\"anchor\", \"goal\"]", "A": 14, "via": null},
+                               {"key": "[\"landing\", \"goal\"]", "A": 4, "via": "goal", "limit": 14},
+                               {"key": "[\"landing\", \"higher\"]", "A": 4, "via": "higher", "limit": 14}])"},
+        {"corner_jump_cancel", R"([{"key": "[\"anchor\", \"goal\"]", "A": 12, "via": null},
+                                   {"key": "[\"corner_jump_cancel\", \"obstacle\"]", "A": 2, "via": null},
+                                   {"key": "[\"landing\", \"goal\"]", "A": 0, "via": "goal", "limit": 12},
+                                   {"key": "[\"slab_boost\", \"obstacle\"]", "A": 2, "via": null},
+                                   {"key": "[\"step\", \"obstacle\"]", "A": 0, "via": "obstacle"}])"},
+        {"grind", R"([{"key": "[\"anchor\", \"goal\"]", "A": 12, "via": null},
+                      {"key": "[\"ceiling\", \"ceiling under\"]", "A": 3, "via": null},
+                      {"key": "[\"grind\", \"ceiling under\"]", "A": 2, "via": null},
+                      {"key": "[\"landing\", \"goal\"]", "A": 0, "via": "goal", "limit": 12}])"},
+        {"normal_step", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
+                            {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
+                            {"key": "[\"step\", \"goal\"]", "A": 0, "via": "goal"}])"},
+        {"slab_boost", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
+                           {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
+                           {"key": "[\"step\", \"goal\"]", "A": 0, "via": "goal"}])"}};
+    for (const auto& [name, entries] : expected) {
+        SCOPED_TRACE(name);
+        const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));
+        InteractionGate gate(scene);
+        const std::string start = gate.geometry().block_top(scene.start_block).name;
+        const std::string goal = gate.geometry().block_top(scene.goal_block).name;
+        const double top = empty_program(scene.initial, 0.).profile.position.back();
+        Array found;
+        for (const TakeoffEntry& e : faster_takeoff_entries(gate, start, top, goal, types, 0.))
+            found.push_back(codec::encode(e));
+        EXPECT_TRUE(json_eq(json(entries), array(found))) << dumps(array(found), false, true);
+    }
+}
+
 TEST(AnchorPolicyTests, HardStructureExcludesSetupHopRunoffAndZeroJumpFinish) {
     const Scene s = scene();
     Program p = history(s, {"mid"});

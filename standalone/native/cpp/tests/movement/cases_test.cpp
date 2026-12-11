@@ -863,6 +863,53 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
     EXPECT_EQ(std::set<MovementCase>{MovementCase::grind}, grinds);
 }
 
+TEST(ExposureTests, FeetKeptToAFaceSetKeepEveryChoiceOnTheSet) {
+    // Feet allowed only on the faces a case uses: generation keeps, in order, exactly the free generation's choices
+    // whose feet touch only those faces (landings, steps, the case's lower face; a grind's face is its underside).
+    auto feet_faces = [](const MovementChoice& choice) {
+        std::set<std::string> out;
+        for (const ContactEvent& e : choice.profile.contact_events)
+            if (e.face && (e.role == ContactRole::landing || e.role == ContactRole::step)) out.insert(*e.face);
+        for (const CaseEvent& e : choice.profile.case_events) {
+            if (e.lower_face) out.insert(*e.lower_face);
+            if (e.face && e.movement_case != MovementCase::grind) out.insert(*e.face);
+        }
+        if (choice.terminal_support) out.insert(*choice.terminal_support);
+        return out;
+    };
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        const Value data = fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+        const MovementType type = kind == MovementCase::grind ? MovementType::ceiling : MovementType::stepping;
+        const Program program = empty_program(to_value(scene.initial));
+        InteractionGate gate(scene);
+        const std::vector<MovementChoice> free = generate_choices(type, context(program, gate));
+        std::set<std::string> allowed{gate.geometry().block_top(scene.start_block).name};
+        for (const MovementChoice& c : free)
+            if (has_case(c.profile, kind)) {
+                const std::set<std::string> used = feet_faces(c);
+                allowed.insert(used.begin(), used.end());
+                break;
+            }
+        // A grind ends in the air under its underside: it puts the feet on no face, so only the start is allowed.
+        GenerationContext kept = context(program, gate);
+        kept.feet_allowed_fn = [&allowed](const std::string& n) { return allowed.count(n) > 0; };
+        Array expected, found;
+        for (const MovementChoice& c : free) {
+            const std::set<std::string> used = feet_faces(c);
+            if (std::includes(allowed.begin(), allowed.end(), used.begin(), used.end()))
+                expected.push_back(codec::encode(c.profile));
+        }
+        for (const MovementChoice& c : generate_choices(type, kept)) found.push_back(codec::encode(c.profile));
+        EXPECT_FALSE(expected.empty());
+        EXPECT_EQ(expected.size(), found.size());
+        EXPECT_TRUE(json_eq(array(expected), array(found)));
+    }
+}
+
 TEST(ExposureTests, AFlushSeamIsNotACorner) {
     // wall is flush with target's Z+ side: the merged face's corners are its outline's, none at the seam.
     const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]"), wall = json("[2, 0, 2, 3, 1.5, 3]");
