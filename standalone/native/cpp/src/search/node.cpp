@@ -15,6 +15,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/heuristics/backward.hpp"
 #include "pkc/heuristics/takeoff.hpp"
+#include "pkc/movement/airtimes.hpp"
 #include "pkc/movement/cases.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/reachability/viability.hpp"
@@ -749,125 +750,10 @@ HeldScreen screen_held(const NodeSearch& search, Program& program) {
 std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
                                                        const std::optional<std::string>& launch, double top,
                                                        const std::string& next_owner,
-                                                       const std::vector<MovementType>& types, double threshold) {
-    const Scene& scene = gate.scene();
+                                                       const std::vector<MovementType>& types) {
     auto enabled = [&](MovementType type) { return std::find(types.begin(), types.end(), type) != types.end(); };
     std::map<std::string, double> tops;  // every top face's plane
     for (const Face& face : gate.geometry().faces(1, 1)) tops.emplace(face.name, face.plane);
-    const std::vector<const Face*> undersides = enabled(MovementType::ceiling) && scene.ceiling_hits.value_or(true)
-                                                    ? gate.geometry().contact_faces(1, -1)
-                                                    : std::vector<const Face*>{};
-    auto rest = [](double y) { return ScalarState{true, y, false, -kGravity * kYDrag}; };
-    auto landing = [](const Trace& trace, const std::vector<double>& heights) {
-        std::optional<std::int64_t> best;
-        for (double u : heights)
-            if (auto t = first_descent(trace, u); t && (!best || *t + 1 < *best)) best = *t + 1;
-        return best;
-    };
-    auto heights_of = [&](const std::set<std::string>& names, const std::function<bool(const std::string&)>& keep) {
-        std::vector<double> out;
-        for (const auto& n : names)
-            if (keep(n)) out.push_back(tops.at(n));
-        return out;
-    };
-    // Jump key -> airtime A, in first-added order.
-    std::vector<std::pair<EntryKey, std::int64_t>> found;
-    auto add_jump = [&](EntryKind kind, std::string name, std::optional<std::int64_t> airtime) {
-        if (!airtime) return;
-        const EntryKey key{kind, std::move(name)};
-        for (auto& [seen, a] : found)
-            if (seen == key) {
-                if (*airtime < a) a = *airtime;
-                return;
-            }
-        found.push_back({key, *airtime});
-    };
-    const FaceTable& kinds = gate.geometry().reachable(launch);
-    const std::vector<double> landing_tops = heights_of(kinds.landing, [](const std::string&) { return true; });
-    const Trace trace = replay(rest(top), 200, true, {}, {}, threshold);
-    // Ticks a jump with `contact` at input 0 takes to land on height u.
-    auto case_airtime = [&](VerticalContact contact, double u) -> std::optional<std::int64_t> {
-        contact.state = 1;
-        contact.direction = -1;
-        contact.plane = top;
-        std::vector<std::optional<double>> jump(200);
-        jump[0] = kJumpVelocity;
-        TraceOptions options;
-        options.target_top = u;
-        options.min_landing_state = 2;
-        options.stop_on_landing = true;
-        const Trace t = trace_ladder_schedule(rest(top), std::vector<bool>(201, false), std::vector<bool>(200, false),
-                                              std::vector<bool>(200, false), jump, {contact}, threshold, options);
-        if (t.status == TraceStatus::invalid || !t.on_ground.back() ||
-            std::fabs(t.position.back() - u) > 1e-8)
-            return std::nullopt;
-        return t.ticks;
-    };
-    if (enabled(MovementType::normal))
-        add_jump(EntryKind::anchor, next_owner,
-                 landing(trace, heights_of(kinds.landing, [&](const std::string& b) { return b == next_owner; })));
-    for (const Face* listed : undersides) {
-        const Face& option = *listed;
-        if (!kinds.ceiling.count(option.name)) continue;
-        const std::string& names = option.name;
-        const double plane = option.plane;
-        std::optional<std::int64_t> hit;
-        for (std::size_t h = 0; h < trace.movement.size(); ++h)
-            if (trace.movement[h] > 0 && trace.position[h] <= plane && plane < trace.position[h + 1]) {
-                hit = static_cast<std::int64_t>(h);
-                break;
-            }
-        if (hit) {
-            VerticalContact contact;
-            contact.state = *hit + 1;
-            contact.plane = option.plane;
-            contact.direction = 1;
-            add_jump(EntryKind::ceiling, names,
-                     landing(replay(rest(top), 200, true, {contact}, {}, threshold), landing_tops));
-        }
-        const double clearance = option.plane - top;
-        if (0 <= clearance && clearance < f32(.42)) {
-            // Duration of a grind landing on each top at input 0.
-            std::optional<std::int64_t> best;
-            for (const auto& [name, u] : tops) {
-                if (!kinds.landing.count(name)) continue;
-                VerticalContact grind;
-                grind.movement_case = MovementCase::grind;
-                grind.clearance = clearance;
-                const std::optional<std::int64_t> duration = case_airtime(grind, u);
-                if (duration && (!best || *duration < *best)) best = duration;
-            }
-            add_jump(EntryKind::grind, names, best);
-        }
-    }
-    // Fastest corner jump cancel past a convex corner of top face `name` onto a ledge at or below the feet.
-    auto corner_airtime = [&](const std::string& name) {
-        GenerationContext context;
-        context.gate = &gate;
-        std::optional<std::int64_t> best;
-        const Face& face = gate.geometry().face(name);
-        for (std::int64_t xdir : {-1, 1})
-            for (std::int64_t zdir : {-1, 1})
-                for (const Corner& corner : convex_corners(face, xdir, zdir, top))
-                    for (double u : corner_ledges(context, corner, xdir, top)) {
-                        VerticalContact cancel;
-                        cancel.movement_case = MovementCase::corner_jump_cancel;
-                        cancel.higher_height = face.plane;
-                        const std::optional<std::int64_t> duration = case_airtime(cancel, u);
-                        if (duration && (!best || *duration < *best)) best = duration;
-                    }
-        return best;
-    };
-    // Ground steps rise from the launch face onto its step neighbours.
-    std::set<std::string> steps;
-    if (launch)
-        for (const Face* f : gate.geometry().face(*launch).step_neighbours) steps.insert(f->name);
-    if (enabled(MovementType::stepping))
-        for (const auto& b : steps)
-            if (f32(.42) < tops.at(b) - top && tops.at(b) - top <= f32(.6)) {
-                add_jump(EntryKind::slab_boost, b, 2);
-                add_jump(EntryKind::corner_jump_cancel, b, corner_airtime(b));
-            }
     std::map<EntryKey, TakeoffEntry> entries;  // sorted by key
     auto add = [&](const EntryKey& key, std::int64_t airtime, std::optional<std::string> via,
                    std::optional<std::int64_t> limit) {
@@ -875,8 +761,37 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
         if (it != entries.end() && airtime >= it->second.airtime) return;
         entries[key] = TakeoffEntry{key, airtime, std::move(via), limit};
     };
-    for (const auto& [key, airtime] : found) add(key, airtime, {}, std::nullopt);
-    const Trace fall = replay(rest(top), 200, false, {}, {}, threshold);
+    // The jumps, from the airtime table: a normal jump onto the next owner, and per underside or step neighbour its
+    // fastest ceiling jump, grind, slab boost or corner jump cancel onto any face.
+    std::map<std::string, std::int64_t> jumps_onto;  // a normal jump's airtime onto each face
+    for (const LaunchJump& jump : gate.airtimes(launch, top)) {
+        switch (jump.kind) {
+        case JumpKind::jump:
+            jumps_onto.emplace(jump.face, jump.airtime);
+            if (enabled(MovementType::normal) && jump.face == next_owner)
+                add(EntryKey{EntryKind::anchor, next_owner}, jump.airtime, std::nullopt, std::nullopt);
+            break;
+        case JumpKind::ceiling:
+            if (enabled(MovementType::ceiling)) add(EntryKey{EntryKind::ceiling, jump.via}, jump.airtime, {}, {});
+            break;
+        case JumpKind::grind:
+            if (enabled(MovementType::ceiling)) add(EntryKey{EntryKind::grind, jump.via}, jump.airtime, {}, {});
+            break;
+        case JumpKind::slab_boost:
+            if (enabled(MovementType::stepping)) add(EntryKey{EntryKind::slab_boost, jump.via}, jump.airtime, {}, {});
+            break;
+        case JumpKind::corner_jump_cancel:
+            if (enabled(MovementType::stepping))
+                add(EntryKey{EntryKind::corner_jump_cancel, jump.via}, jump.airtime, {}, {});
+            break;
+        }
+    }
+    // Run-offs walk off onto lower landings; ground steps rise from the launch face onto its step neighbours.
+    const FaceTable& kinds = gate.geometry().reachable(launch);
+    std::set<std::string> steps;
+    if (launch)
+        for (const Face* f : gate.geometry().face(*launch).step_neighbours) steps.insert(f->name);
+    const Trace fall = replay(ScalarState{true, top, false, -kGravity * kYDrag}, 200, false, {}, {}, 0.);
     std::set<std::string> candidates(kinds.landing.begin(), kinds.landing.end());
     candidates.insert(steps.begin(), steps.end());
     for (const auto& name : candidates) {
@@ -884,10 +799,11 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
         if (launch && name == *launch) continue;
         if (enabled(MovementType::normal) && kinds.landing.count(name) &&
             (u < top || (u == top && name == next_owner))) {
+            // A run-off competes with the jump-now landing on the same face.
             const auto t = first_descent(fall, u);
-            const auto limit = landing(trace, heights_of(kinds.landing, [&](const std::string& c) { return c == name; }));
-            if (!t || !limit) continue;
-            add(EntryKey{EntryKind::landing, name}, *t, {name}, *limit);
+            const auto limit = jumps_onto.find(name);
+            if (!t || limit == jumps_onto.end()) continue;
+            add(EntryKey{EntryKind::landing, name}, *t, {name}, limit->second);
         } else if (enabled(MovementType::stepping) && steps.count(name) &&
                    0 < u - top && u - top <= f32(.6)) {
             add(EntryKey{EntryKind::step, name}, 0, {name}, std::nullopt);
@@ -1112,7 +1028,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     };
     auto candidates = [&] {
         return faster_takeoff_entries(*search.gate, program.terminal_support, program.profile.position.back(),
-                                       upcoming, f.types, 0.);
+                                       upcoming, f.types);
     };
     // A held search's next run count of `entry`, or its first count from `start`.
     auto next_search = [](const TakeoffEntry& entry, std::int64_t start, std::int64_t N, std::int64_t number) {

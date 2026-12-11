@@ -1210,7 +1210,7 @@ TEST(AnchorPolicyTests, AMergedPairGivesOneTakeoffEntryAndOneTargetKey) {
     Array keys;
     for (const TakeoffEntry& e :
          faster_takeoff_entries(gate, std::string("start"), 1., "goal",
-                                  {MovementType::normal, MovementType::stepping}, 0.)) {
+                                  {MovementType::normal, MovementType::stepping})) {
         if (e.key.name != "A+B" && e.key.name != "goal") keys.push_back(json(as_text(codec::encode(e.key))));
     }
     EXPECT_TRUE(json_eq(json(R"([["corner_jump_cancel", "P+Q"], ["landing", "C+D"], ["slab_boost", "P+Q"], ["step", "P+Q"]])"),
@@ -1354,7 +1354,7 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
         InteractionGate gate(s);
         std::map<EntryKey, Value> out;
         for (const TakeoffEntry& e :
-             faster_takeoff_entries(gate, std::string("start"), 2., "goal", kinds, 0.))
+             faster_takeoff_entries(gate, std::string("start"), 2., "goal", kinds))
             out[e.key] = codec::encode(e);  // the last entry of a key wins
         return out;
     };
@@ -1456,7 +1456,7 @@ TEST(AnchorPolicyTests, EachSteppingFixturesTakeoffEntriesAreKept) {
         const std::string goal = gate.geometry().block_top(scene.goal_block).name;
         const double top = empty_program(scene.initial, 0.).profile.position.back();
         Array found;
-        for (const TakeoffEntry& e : faster_takeoff_entries(gate, start, top, goal, types, 0.))
+        for (const TakeoffEntry& e : faster_takeoff_entries(gate, start, top, goal, types))
             found.push_back(codec::encode(e));
         EXPECT_TRUE(json_eq(json(entries), array(found))) << dumps(array(found), false, true);
     }
