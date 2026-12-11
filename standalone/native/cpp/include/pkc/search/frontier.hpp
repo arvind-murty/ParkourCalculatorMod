@@ -127,6 +127,7 @@ struct Continuation {  // persistent_programs' state
     std::optional<OrderedMap<HeldAlternative>> alternatives;
     std::optional<std::vector<std::string>> succeeded_nodes;
     std::optional<std::vector<TakeoffLog>> takeoff_candidates;
+    std::optional<OrderedMap<std::vector<LedgerMove>>> ledger;  // by arrival node (kFrameStart for the frame start)
     std::optional<Program> node_in_flight;
     std::optional<std::vector<SideReserve>> side_reserves;
     std::optional<std::vector<SideVariantRecord>> side_variants;
@@ -211,6 +212,7 @@ private:
     void hold_takeoffs(ExpansionState& e, const std::optional<std::string>& node,
                            const std::vector<TakeoffLog>& log, const std::vector<HeldTakeoff>& reserves);
     void hold_same_face(ExpansionState& e);
+    void add_to_ledger(const std::optional<std::string>& node, const std::vector<LedgerMove>& moves);
     void hold_backward(ExpansionState& e, const Program& child);
     void queue_child(ExpansionState& e, const Program& parent, const std::optional<SideVariant>& tag, Program child);
     void hold_sides(ExpansionState& e);

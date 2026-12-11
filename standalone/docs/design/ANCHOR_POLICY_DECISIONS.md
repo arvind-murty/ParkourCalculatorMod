@@ -431,6 +431,13 @@ Every resolution is logged in the frontier's `takeoffCandidates`. This mirrors
 minimum run ticks for hard jumps (`run_bound`, O7).
 Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
 
+Each arrival, an ordinary decision standing on a face, keeps a ledger of the moves built from it (the frontier's
+`ledger`, keyed by decision node, `frameStart` for the frame start): one `LedgerMove` per face a queued jump or step
+up lands on, from its expansion or its faster take-offs, with its run ticks, its ticks to that landing (both from the
+arrival's end), and its first case and that case's face. Walk-offs and moves that land on no named face (a blip-up or
+corner blip ends at its case's contact) have none. A row's outcome is its node's. Minimum held ticks reads it to
+reuse the strats already built (S23); nothing reads it yet.
+
 ## O10 — Backward moves at ordinary decisions are held in reserve
 
 An ordinary

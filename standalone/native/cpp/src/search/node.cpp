@@ -14,6 +14,7 @@
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/heuristics/backward.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/heuristics/takeoff.hpp"
 #include "pkc/movement/airtimes.hpp"
 #include "pkc/movement/cases.hpp"
@@ -605,6 +606,42 @@ void link(const NodeSearch& search, const Program& parent, bool meaningful, Prog
     if (meaningful && !complete) notes.needs_node_solve = true;
 }
 
+// The ledger moves of a linked `child` of the arrival `arrival`, one per named face in `landed` (face, ticks after the
+// arrival's end): a jump or a step up; none for a walk-off or an arrival on no face.
+std::vector<LedgerMove> ledger_moves(const Program& arrival, const Program& child, LedgerSource source,
+                                     const std::vector<std::pair<std::optional<std::string>, std::int64_t>>& landed) {
+    std::vector<LedgerMove> out;
+    if (!arrival.terminal_support) return out;
+    const std::int64_t start = arrival.profile.duration;
+    const std::vector<bool>& jumps = child.profile.jump;
+    const auto first_jump = std::find(jumps.begin() + start, jumps.end(), true);
+    const CaseEvent* first_case = nullptr;
+    for (const CaseEvent& event : child.profile.case_events)
+        if (event.input >= start) {
+            first_case = &event;
+            break;
+        }
+    const bool jump = first_jump != jumps.end();
+    if (!jump && !(first_case && first_case->movement_case == MovementCase::normal_step)) return out;
+    for (const auto& [face, ticks] : landed) {
+        if (!face) continue;
+        LedgerMove move;
+        move.node = present(child.notes.decision_node);
+        move.source = source;
+        move.from = *arrival.terminal_support;
+        move.face = *face;
+        move.run_ticks = jump ? first_jump - (jumps.begin() + start) : ticks;
+        move.ticks = ticks;
+        move.jump = jump;
+        if (first_case) {
+            move.movement_case = first_case->movement_case;
+            move.via = stepping(*first_case).face;
+        }
+        out.push_back(std::move(move));
+    }
+    return out;
+}
+
 }  // namespace
 
 Expansion expand_type(const NodeSearch& search, const Program& parent_program, MovementType kind, std::int64_t cursor,
@@ -714,6 +751,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                             found.landings.push_back({ticks, *owner, std::nullopt});
                 for (const auto& l : landed)
                     if (!found.landed || l.second < *found.landed) found.landed = l.second;
+                found.ledger = ledger_moves(*parent, child, LedgerSource::ordinary, landed);
                 record.ordinary = std::move(found);
             }
             record.child = std::move(child);
@@ -956,16 +994,20 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         const Program& child = *item.proposal.owned;
         const std::string key = program_search_key(child);
         const bool accepted = item.outcome == CheckedOutcome::accepted;
-        if (accepted && !queued_ids.count(key)) {
-            out.queued.push_back({child, meaningful_choice(item.choice), key, item.base, item.choice.side_variant});
+        const bool queued = accepted && !queued_ids.count(key);
+        if (queued) {
+            out.queued.push_back({child, meaningful_choice(item.choice), key, item.base, item.choice.side_variant, {}});
             queued_ids.insert(key);
             settle(item, held_side(item.choice) ? SearchEventKind::held_side : SearchEventKind::queued);
         } else if (accepted) {
             settle(item, SearchEventKind::duplicate);
         }
-        if (child.profile.grounded.back() || lands_later(*item.base, child))
-            for (const auto& [owner, _] : landing(child))
+        if (child.profile.grounded.back() || lands_later(*item.base, child)) {
+            const auto& landings = landing(child);
+            for (const auto& [owner, _] : landings)
                 if (owner) landed->push_back({*owner, decision_node(item)});
+            if (queued) out.queued.back().ledger = ledger_moves(program, child, LedgerSource::faster_takeoff, landings);
+        }
     };
     auto realize = [&](const TakeoffEntry& entry, std::int64_t k) {
         std::vector<Found> found;

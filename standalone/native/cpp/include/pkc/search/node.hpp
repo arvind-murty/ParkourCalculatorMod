@@ -126,6 +126,23 @@ struct TakeoffLog {
     std::optional<double> room, jump;
 };
 
+// Where a ledger move was built: an ordinary decision's expansion or its faster take-offs.
+enum class LedgerSource { ordinary, faster_takeoff };
+
+// A move built from an arrival (an ordinary decision standing on a face), once per named face it lands on: the
+// arrival's ledger, from which a minimum-held-ticks ladder reuses the strats already built (heuristics/held_ticks.hpp).
+// A jump, or a step up whose ticks count as run ticks; walk-offs are not recorded. Ticks count from the arrival's end.
+struct LedgerMove {
+    std::optional<std::string> node;  // the child's decision node
+    LedgerSource source = LedgerSource::ordinary;
+    std::string from, face;     // the arrival's face and the face the move lands on
+    std::int64_t run_ticks = 0;  // before the jump, or a step up's ticks before it lands
+    std::int64_t ticks = 0;     // to the landing on `face`
+    bool jump = false;
+    std::optional<MovementCase> movement_case;  // its first case's, key "case"
+    std::optional<std::string> via;             // that case's face (stepping helper)
+};
+
 // A take-off search held as an alternative of its decision until the watched nodes' branches die.
 struct HeldTakeoff {
     TakeoffSearch search;
@@ -148,6 +165,7 @@ struct FasterTakeoffs {
         std::string identity;
         std::shared_ptr<const Program> parent;  // the program the child was appended to
         std::optional<SideVariant> side_variant;  // its choice's side-variant tag
+        std::vector<LedgerMove> ledger;           // the child's ledger moves
     };
     std::vector<Queued> queued;
     std::vector<TakeoffLog> log;
@@ -179,12 +197,14 @@ struct ProposalRecord {
     NodeEffects effects;
     std::optional<SideVariant> side_variant;  // the queued child's choice's side-variant tag
     // An ordinary decision's accepted child: the advantageous keys it reaches, its earliest landing's ticks after the
-    // decision (null without one), its landings on other faces, and its same-face fit (null without one).
+    // decision (null without one), its landings on other faces, its same-face fit (null without one) and its ledger
+    // moves.
     struct Ordinary {
         std::vector<EntryKey> targets;
         std::optional<std::int64_t> landed;
         std::vector<ExpansionLanding> landings;
         std::optional<SameFaceFit> fit;
+        std::vector<LedgerMove> ledger;
     };
     std::optional<Ordinary> ordinary;
     std::optional<CandidateEvent> candidate;  // with records: the proposal's candidate event

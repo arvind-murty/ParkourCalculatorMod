@@ -1062,5 +1062,104 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
     }
 }
 
+// The frame start's ledger, each move as "source from>face run/ticks jump|step case via", sorted.
+Value ledger(const Continuation& state) {
+    std::vector<std::string> out;
+    if (state.ledger)
+        for (const auto& [arrival, moves] : state.ledger->items) {
+            EXPECT_EQ(std::string(kFrameStart), arrival);
+            for (const LedgerMove& m : moves) {
+                const Value row = codec::encode(m);
+                out.push_back(as_text(key(row, "source")) + " " + m.from + ">" + m.face + " " +
+                              std::to_string(m.run_ticks) + "/" + std::to_string(m.ticks) + " " +
+                              (m.jump ? "jump" : "step") + " " + (m.movement_case ? as_text(key(row, "case")) : "-") +
+                              " " + m.via.value_or("-"));
+                EXPECT_TRUE(m.node.has_value());
+            }
+        }
+    std::sort(out.begin(), out.end());
+    Array values;
+    for (const std::string& s : out) values.push_back(text(s));
+    return array(values);
+}
+
+// A stepping fixture's scene with the movement types the frontier runs.
+Scene stepping_scene(const std::string& name) {
+    const Value raw = key(test::stepping_fixture(name), "request");
+    return prepare_scene(
+        object(with(fields(raw), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})"))));
+}
+
+TEST(LedgerTests, EachSteppingFixturesFrameStartRecordsItsJumpsAndStepsUp) {
+    // Against EachSteppingFixturesFrameStartBuildsTheseMoves: each side of a move is its own row, a move landing on
+    // several faces has a row per face (corner jump cancel, slab boost, grind), and walk-offs and the moves ending at
+    // their case's contact on no face (blip-ups, corner blips) have none.
+    const std::map<std::string, std::string> expected{
+        {"blip", R"(["faster_takeoff start>goal 6/8 jump slab_boost goal", "ordinary start>goal 0/10 jump - -",
+                     "ordinary start>goal 0/12 jump blip goal", "ordinary start>goal 0/12 jump blip goal",
+                     "ordinary start>start 0/12 jump - -"])"},
+        {"blip_up", R"(["ordinary start>goal 0/15 jump - -", "ordinary start>higher 0/15 jump - -",
+                        "ordinary start>start 0/12 jump - -"])"},
+        {"corner_blip", R"(["ordinary start>goal 0/14 jump - -", "ordinary start>higher 0/13 jump - -",
+                            "ordinary start>higher 0/14 jump blip higher", "ordinary start>higher 0/14 jump blip higher",
+                            "ordinary start>higher 0/14 jump blip higher", "ordinary start>higher 0/14 jump blip higher",
+                            "ordinary start>start 0/12 jump - -"])"},
+        {"corner_blip_up", R"(["ordinary start>goal 0/14 jump - -", "ordinary start>higher 0/14 jump - -",
+                               "ordinary start>start 0/12 jump - -"])"},
+        {"corner_jump_cancel", R"(["faster_takeoff start>obstacle 1/1 step normal_step obstacle",
+                                   "ordinary start>goal 0/12 jump - -",
+                                   "ordinary start>goal 0/2 jump corner_jump_cancel obstacle",
+                                   "ordinary start>goal 0/5 jump slab_boost obstacle",
+                                   "ordinary start>obstacle 0/10 jump - -",
+                                   "ordinary start>obstacle 0/12 jump blip obstacle",
+                                   "ordinary start>obstacle 0/12 jump blip obstacle",
+                                   "ordinary start>obstacle 0/12 jump blip obstacle",
+                                   "ordinary start>obstacle 0/12 jump blip obstacle",
+                                   "ordinary start>obstacle 0/12 jump blip obstacle",
+                                   "ordinary start>obstacle 0/12 jump blip obstacle",
+                                   "ordinary start>obstacle 0/12 jump blip obstacle",
+                                   "ordinary start>obstacle 0/12 jump blip obstacle",
+                                   "ordinary start>obstacle 0/2 jump corner_jump_cancel obstacle",
+                                   "ordinary start>obstacle 0/2 jump slab_boost obstacle",
+                                   "ordinary start>start 0/12 jump - -",
+                                   "ordinary start>start 0/2 jump corner_jump_cancel obstacle"])"},
+        {"grind", R"(["ordinary start>goal 0/12 jump - -", "ordinary start>goal 0/2 jump grind ceiling under",
+                      "ordinary start>start 0/12 jump - -", "ordinary start>start 0/2 jump grind ceiling under"])"},
+        {"normal_step", R"(["faster_takeoff start>goal 1/1 step normal_step goal", "ordinary start>goal 0/10 jump - -",
+                            "ordinary start>goal 0/12 jump blip goal", "ordinary start>goal 0/12 jump blip goal",
+                            "ordinary start>goal 0/12 jump blip goal", "ordinary start>goal 0/2 jump slab_boost goal",
+                            "ordinary start>start 0/12 jump - -"])"},
+        {"slab_boost", R"(["faster_takeoff start>goal 1/1 step normal_step goal", "ordinary start>goal 0/10 jump - -",
+                           "ordinary start>goal 0/12 jump blip goal", "ordinary start>goal 0/12 jump blip goal",
+                           "ordinary start>goal 0/12 jump blip goal", "ordinary start>goal 0/2 jump slab_boost goal",
+                           "ordinary start>start 0/12 jump - -"])"}};
+    for (const auto& [name, moves] : expected) {
+        SCOPED_TRACE(name);
+        const Value found = ledger(frontier(stepping_scene(name)).state);
+        EXPECT_TRUE(json_eq(json(moves), found)) << dumps(found, false, true);
+    }
+}
+
+TEST(LedgerTests, EachMoveNamesABuiltChildAndTheLedgerIsSavedWithTheState) {
+    const Outcome out = frontier(stepping_scene("corner_jump_cancel"));
+    std::vector<Program> built = out.emitted;
+    built.insert(built.end(), out.state.pending.begin(), out.state.pending.end());
+    for (const SideReserve& reserve : out.state.side_reserves.value_or(std::vector<SideReserve>{}))
+        built.insert(built.end(), reserve.programs.begin(), reserve.programs.end());
+    std::set<std::string> nodes;
+    for (const Program& p : built)
+        if (is_truthy(node_value(p))) nodes.insert(as_text(node_value(p)));
+    for (const LedgerMove& m : out.state.ledger.value().items.at(0).second) EXPECT_EQ(1u, nodes.count(m.node.value()));
+    const Continuation resumed = test::saved_and_resumed(out.state);
+    EXPECT_TRUE(json_eq(codec::encode(out.state.ledger.value()), codec::encode(resumed.ledger.value())));
+}
+
+TEST(LedgerTests, AScreenedLandingIsNotRecorded) {
+    // With every landing on the goal ruled out, the jumps onto it and the slab boost's landing on it are never built.
+    Options o = screened([](const Program& p) { return support(p) == "goal" ? json(R"({"reason": "no_program"})") : kNull; });
+    const Value found = ledger(frontier(stepping_scene("normal_step"), o).state);
+    EXPECT_TRUE(json_eq(json(R"(["ordinary start>start 0/12 jump - -"])"), found)) << dumps(found, false, true);
+}
+
 }  // namespace
 }  // namespace pkc

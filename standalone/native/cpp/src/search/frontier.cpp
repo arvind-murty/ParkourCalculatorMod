@@ -231,6 +231,14 @@ void Frontier::hold_takeoffs(ExpansionState& e, const std::optional<std::string>
     }
 }
 
+void Frontier::add_to_ledger(const std::optional<std::string>& node, const std::vector<LedgerMove>& moves) {
+    // A queued child's moves go to its arrival's ledger, the frame start's under kFrameStart.
+    if (moves.empty()) return;
+    if (!state_->ledger) state_->ledger.emplace();
+    std::vector<LedgerMove>& ledger = (*state_->ledger)[node && !node->empty() ? *node : std::string(kFrameStart)];
+    ledger.insert(ledger.end(), moves.begin(), moves.end());
+}
+
 void Frontier::faster_takeoffs(ExpansionState& e) {
     // The expansion's faster take-offs through the node search (search/node.hpp), applied in order.
     const std::optional<std::string> node =
@@ -250,6 +258,7 @@ void Frontier::faster_takeoffs(ExpansionState& e) {
         seen_.insert(queued.identity);
         state_->seen.push_back(queued.identity);
         queue_child(e, *queued.parent, queued.side_variant, child);
+        add_to_ledger(node, queued.ledger);
     }
     hold_takeoffs(e, node, result.log, result.reserves);
 }
@@ -449,6 +458,7 @@ void Frontier::expand(ExpansionState& e) {
             queue_child(e, e.program, record.side_variant, child);
             if (e.reached) {
                 const ProposalRecord::Ordinary& found = record.ordinary.value();
+                add_to_ledger(node, found.ledger);
                 for (const EntryKey& target : found.targets)
                     (*e.reached)[target].push_back({node_id(child), found.landed});
                 for (ExpansionLanding landing : found.landings) {
