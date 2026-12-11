@@ -44,11 +44,12 @@ PKC_RECORD(BackwardVerdict);
 
 template <>
 struct EnumNames<BackwardReason> {
-    inline static constexpr std::array<std::pair<BackwardReason, std::string_view>, 4> values{{
+    inline static constexpr std::array<std::pair<BackwardReason, std::string_view>, 5> values{{
         {BackwardReason::behind_decision_point, "behind_decision_point"},
         {BackwardReason::entry_against_guide, "entry_against_guide"},
         {BackwardReason::closer, "closer"},
-        {BackwardReason::arrives_away, "arrives_away"}}};
+        {BackwardReason::arrives_away, "arrives_away"},
+        {BackwardReason::side_behind, "side_behind"}}};
 };
 
 template <>

@@ -54,8 +54,5 @@ std::optional<BackwardMeasures> backward_measures(const Forward& forward, const 
 // then arrives_away). The verdict carries `measures`.
 std::optional<BackwardVerdict> judge_region(const Forward& forward, const Region& reachable_part,
                                             const std::optional<BackwardMeasures>& measures);
-// Whether entering the side facing `sign` along `axis` (moving -sign) is a move the leg disallows
-// (entry_against_guide).
-std::optional<BackwardVerdict> judge_entry(const Forward& forward, Axis axis, std::int64_t sign);
 
 }  // namespace pkc

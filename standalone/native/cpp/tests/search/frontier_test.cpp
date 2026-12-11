@@ -815,11 +815,12 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
         ASSERT_FALSE(r.log.empty());
         EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                           array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
-        // The live forward keeps the decision alive, so its backward Z+ side (O10) stays held.
+        // The live forward keeps the decision alive, so its backward Z+ side (O12) stays held, as does the blip that
+        // enters across it.
         std::size_t held_backward = 0;
         for (const auto& [_, h] : r.state.alternatives.value().items)
             held_backward += h.backward.value_or(false) && h.next == 0;
-        EXPECT_EQ(1u, held_backward);
+        EXPECT_EQ(2u, held_backward);
         std::set<SideOutcome> outcomes;
         for (const SideVariantRecord& v : r.state.side_variants.value())
             for (const auto& [node, o2] : v.outcomes.value().items) outcomes.insert(o2);
@@ -848,8 +849,9 @@ TEST(SideVariantFrontierTests, AHeldSideWaitsForTheForwardNodeAlternatives) {
 }
 
 TEST(SideVariantFrontierTests, ABackwardSideIsScreenedOnlyWhenTakenAndDiesIfItFails) {
-    // corridor-long: the Z+ slab boost is backward (O10). It is held unscreened, comes back once the decision's other
-    // moves died, and is screened once, when taken; failing that screen, it never reaches a node solve.
+    // corridor-long: the Z+ slab boost is backward (O12, opposite the faced Z- side). It is held unscreened, comes back
+    // once the decision's other moves died, and is screened once, when taken; failing that screen, it never reaches a
+    // node solve. The blip entering across Z+ is held and restored the same way.
     SideOptions o = corridor_long();
     int screens = 0;
     o.screen = [&screens](const Program& p) -> Value {
@@ -864,20 +866,22 @@ TEST(SideVariantFrontierTests, ABackwardSideIsScreenedOnlyWhenTakenAndDiesIfItFa
     std::size_t restored = 0;
     for (const auto& [_, h] : r.state.alternatives.value().items)
         restored += h.backward.value_or(false) && h.next == 1;
-    EXPECT_EQ(1u, restored);
+    EXPECT_EQ(2u, restored);
 }
 
-TEST(SideVariantFrontierTests, TwoForwardsHoldTheirSideWhileEitherIsSlack) {
-    // two-forward-plus-side: the decision point is outside the target's X- and Z- sides.
+TEST(SideVariantFrontierTests, TwoForwardsMakeTheOtherSidesBackward) {
+    // two-forward-plus-side: the decision point is outside the target's X- and Z- sides, so X+ and Z+ are backward
+    // (O12): no forward outcome releases them; they come back only once the decision is exhausted.
     SideOptions o;
     o.name = "two-forward-plus-side";
     o.outcomes = {{"Z-", "tight"}};
     o.live = Live::forwards;
     SideRun r = side_frontier(o);
-    EXPECT_TRUE(json_eq(json(R"([["X-", "Z-"], ["X+"]])"), array({sorted_texts(r.log), held_sides(r.state)})));
+    EXPECT_TRUE(json_eq(json(R"([["X-", "Z-"], []])"), array({sorted_texts(r.log), held_sides(r.state)})));
     o.outcomes = {{"X-", "tight"}, {"Z-", "exhausted"}};
+    o.live = Live::none;
     r = side_frontier(o);
-    EXPECT_TRUE(json_eq(json(R"(["X+", "X-", "Z-"])"), sorted_texts(r.log)));
+    EXPECT_TRUE(json_eq(json(R"(["X-", "Z-", "backward X+", "backward Z+"])"), sorted_texts(r.log)));
 }
 
 TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuccess) {

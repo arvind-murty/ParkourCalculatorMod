@@ -7,4 +7,27 @@ bool forward_side(const ConstraintRow& row, const std::vector<double>& point) {
     return row.cmp == Comparison::less_equal ? value <= row.rhs : value >= row.rhs;
 }
 
+namespace {
+
+// The direction a side faces: its outside row's axis and sign.
+Move facing(const ConstraintRow& row) {
+    return {row.mode == ConstraintMode::x ? Axis::x : Axis::z, row.cmp == Comparison::less_equal ? -1 : 1};
+}
+
+}  // namespace
+
+SideRole side_role(const ConstraintRow& entered, const std::vector<ConstraintRow>& edges,
+                   const std::vector<double>& point, const std::set<Move>* allowed) {
+    if (forward_side(entered, point)) return SideRole::forward;
+    std::set<Move> faced;  // the directions of the sides the decision point faces: one, or two adjacent
+    for (const ConstraintRow& e : edges)
+        if (forward_side(e, point)) faced.insert(facing(e));
+    const auto [axis, sign] = facing(entered);
+    if (faced.empty())  // inside the face's span (a grind under its ceiling): entering moves -sign along the axis
+        return !allowed || allowed->count({axis, -sign}) ? SideRole::held : SideRole::against_guide;
+    if (faced.count({axis, sign})) return SideRole::held;  // another edge facing the same way is
+    if (faced.count({axis, -sign})) return allowed ? SideRole::behind : SideRole::held;
+    return SideRole::held;  // adjacent to a faced side
+}
+
 }  // namespace pkc

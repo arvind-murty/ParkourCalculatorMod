@@ -7,12 +7,11 @@
   "forward": [
    "Z+"
   ],
-  "reserved": [],
-  "normal": [
+  "reserved": [
    "X-",
-   "Z-"
+   "X+"
   ],
-  "note": "target just behind (its region within the 0.3 margin): the forward Z+ side is a -Z entry O10 drops; the X- side is queued normally"
+  "note": "target just behind (its region within the 0.3 margin): the decision point faces Z+, so Z- is backward (O12) and the X sides are held behind the forward Z+"
  },
  "request": {
   "version": 1,

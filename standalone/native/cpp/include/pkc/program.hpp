@@ -402,10 +402,11 @@ struct BackwardMeasures {
     std::optional<double> arrives_away;  // how far the landing lies past the target's line
 };
 
-// Why heuristics/backward.hpp calls an option backward: it enters against the decision's guide leg
-// (entry_against_guide), needs more travel than the margin behind the decision point (behind_decision_point, `need`
-// the travel), or is a landing a rule fires on (closer, arrives_away; `need` its measure).
-enum class BackwardReason { behind_decision_point, entry_against_guide, closer, arrives_away };
+// Why heuristics/backward.hpp and heuristics/sides.hpp call an option backward: it needs more travel than the margin
+// behind the decision point (behind_decision_point, `need` the travel), ends in a region a rule fires on (closer,
+// arrives_away; `need` its measure), enters across the side opposite a side the decision point faces (side_behind),
+// or, with no side facing the decision point, enters against its guide leg (entry_against_guide).
+enum class BackwardReason { behind_decision_point, entry_against_guide, closer, arrives_away, side_behind };
 
 struct BackwardVerdict {
     BackwardReason reason = BackwardReason::entry_against_guide;

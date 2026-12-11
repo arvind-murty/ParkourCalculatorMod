@@ -1,15 +1,26 @@
-// O12: which side of a step or slab boost entered from several sides is the forward one.
+// O12: which sides of a stepping move entered from several sides are forward, wait for them, or are backward.
 // Index: docs/design/ANCHOR_POLICY_DECISIONS.md#heuristics-index.
 #pragma once
 
+#include <set>
 #include <vector>
 
 #include "pkc/program.hpp"
 
 namespace pkc {
 
-// Whether the decision point already satisfies the side's entry row: that side is forward, the others only gain
-// distance (movement/generation.cpp side_variants).
+// Whether the decision point already satisfies the side's entry row: there is a straight line from it to that side.
 bool forward_side(const ConstraintRow& row, const std::vector<double>& point);
+
+// A side's role: forward (tried first), held (waits for the forward sides: released once they are tight, fail or are
+// not generated), or backward, held until its decision is exhausted (behind: opposite a side the decision point
+// faces; against_guide: no side faces it and the guide leg disallows the entry).
+enum class SideRole { forward, held, behind, against_guide };
+
+// The role of the side entered by `entered` (its outside row) among `edges` (the outside rows of every horizontal edge
+// of the face, exposed or not, so a forward side the case cannot use still counts) at the decision `point`. `allowed`
+// is the moves an ordinary decision's guide leg allows; a turnaround has none and calls no side backward.
+SideRole side_role(const ConstraintRow& entered, const std::vector<ConstraintRow>& edges,
+                   const std::vector<double>& point, const std::set<Move>* allowed);
 
 }  // namespace pkc

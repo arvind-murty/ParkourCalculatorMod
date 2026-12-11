@@ -458,12 +458,8 @@ A move is backward for:
   lower landing or its position after is. A corner case's position after is the region
   its corner edges bound one tick after the step, the far sides closed by the reachable
   envelope there (`corner_after`, `movement/cases`; not judged without a known envelope);
-- **an entry by a disallowed move**: a move that crosses a block's side, or contacts
-  a side wall, from outside it moves against that side's outward axis
-  (`judge_entry`, `heuristics/backward`). It covers grinds (`movement/generation`), normal steps,
-  slab boosts, blip-ups, corner jump cancels, corner blips and corner blip-ups (`movement/generation`;
-  corner rows cross the X side and only pass the Z side). A blip's wall avoidance rows are
-  not entries.
+- **a backward side**: a stepping move entered across a side opposite a side the
+  decision point faces, or, when it faces none, against the heading (O12's side rule).
 
 The choice carries the verdict of the first part that is backward (lower landing, position
 after, entry; of several rectangles, the one needing least), and O12 never tags it as a side.
@@ -562,21 +558,37 @@ and its jump. Restoring it
 earlier, once the run ticks spent below P reach its airtime, is deferred
 ([S9](../DEFERRED_WORK.md)).
 
-## O12 — Other sides of a step or slab boost wait for the forward side
+## O12 — Other sides of a stepping move wait for the forward side
 
-A normal step or slab boost onto a block is generated once
-per exposed side its decision allows (O10). The side the decision faces moves forward over
-the block; entering another side gains only distance, and needs moving one way then back.
-So the forward side is queued as usual and the others are held until it is limited.
-A stair boost is a slab boost ([stepping cases](STEPPING_CASES.md#slab-boost--stair-boost)), so its sides are held too.
-Grinds, blips, blip-ups and corner cases are not held: an edge grind is a real option.
+Every stepping case is generated once per exposed side (a corner case once per corner, entered
+across its X side). The sides the decision point faces move forward over the face; an adjacent
+side needs going slightly out of the way, which pays when the forward side is limited; the
+side opposite a faced one needs moving past the face and back. So the forward sides are queued
+as usual, the adjacent ones are held until the forward is limited, and the opposite ones are
+backward (O10).
 
+- **Side rule** (`side_role`, `heuristics/sides`): a side is **forward** when the decision
+  point already satisfies its entry row, a straight line from it reaching the side
+  (`forward_side`). The faced directions come from every horizontal edge of the face,
+  exposed or not, so a forward side the case cannot use still counts. One faced side
+  makes the opposite side backward and both adjacent sides held; two faced sides (the
+  decision point past a corner) make the other two backward. A corner on a held side is
+  held like the side. A turnaround calls no side backward: those are held.
+- **No faced side** (the decision point within the face's span: a grind under its ceiling,
+  or a flight case launched from a face over the higher face): the heading's direction
+  class (O10) decides; an entry the class disallows is backward (`entry_against_guide`),
+  the others are held. Along an axis that tries the back edge and both side edges, on a
+  diagonal the two back edges behind the decision point; never the edges in front.
 - **Move and sides** (`side_variants`, `movement/generation`): one move is a case onto one
-  merged face with one set of top and ceiling-clearance rows; its sides differ only in
-  their `case:outside` row. A side is **forward** when the decision point already
-  satisfies that row (`forward_side`, `heuristics/sides`). A move with a forward side and at least one other side tags each
+  merged face with one set of shared rows (a top's or underside's region and ceiling
+  clearances, a flight case's lower landing; a corner case's corners share only those); its
+  sides differ only in their entry row (`case:outside`, `blip:wall_avoid`,
+  `blip_up:outside`, `grind:outside`, a corner's X edge row). A backward side becomes a
+  backward variant (reason `side_behind`, or `entry_against_guide` with no faced side). A
+  move with a generated forward side and at least one other side tags each remaining
   choice `sideVariant` (`forward`, the row, the case, face and side). A move without a
-  forward side (it is covered, or O10 dropped it) or with one side is not tagged.
+  generated forward side, or with one side, is not tagged, so its held sides are queued at
+  once.
 - **Hold** (`queue_child`, `search/frontier`): at the end of the expansion
   (`hold_sides`) a move's other sides are reserved behind its queued forward nodes
   (`sideReserves`, one per parent program and move). They are queued at once
@@ -620,10 +632,9 @@ the search keeps what needs the guide plan or the frontier.
 | Direction class | the moves the heading allows | `leg_class` (`heuristics/backward`) | `expansion_context`, `same_face_fit`; the research-only held strats (`frame/held_strats`) |
 | O9 faster take-offs | reserves the next run count | `faster_takeoffs` (`search/node`) | held by `Frontier::hold_takeoffs` |
 | O10 region behind the decision | moves the region into the move's backward variant, held by `Frontier::hold_backward` (a launch-face landing is dropped) | `judge_region` (`heuristics/backward`) on `reachable_part` (`reachability/service`) | `reachable_option` (`movement/cases`): normal landings, ceiling hits and grind undersides (`movement/generation`); step, slab boost, blip and blip-up tops and flight-case lower landings through `top_choices`; corner cases' regions through `corner_after` |
-| O10 entry by a disallowed move | makes the side a backward variant, held by `Frontier::hold_backward` | `judge_entry` (`heuristics/backward`) | `entry_verdict` (`movement/generation`): normal steps, slab boosts, blip-ups, corner blips and blip-ups, corner jump cancels, grinds |
 | Landing rules: closer, arrives away | moves the region into the backward variant when `on`, measures it when not `off` | `backward_measures`, `judge_region` (`heuristics/backward`) | `reachable_option` with `rules` for normal landings and ceiling hits, and for stepping cases' tops and undersides through `after_choices`; `corner_after` for corner cases |
 | O11 launch-face fit | holds a jump back onto the launch face that does not fit | `same_face_fit` (`heuristics/takeoff`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
-| O12 forward side | holds a step's or slab boost's other sides behind its forward one | `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`); held by `Frontier::hold_sides` |
+| O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
 
 ## Future work
 
