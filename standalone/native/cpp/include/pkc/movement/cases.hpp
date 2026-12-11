@@ -28,19 +28,28 @@ std::vector<Corner> convex_corners(const Face& face, std::int64_t x_direction, s
 std::vector<ConstraintRow> corner_rows(const Corner& corner, std::int64_t first, std::int64_t second,
                                        std::int64_t x_direction);
 
-// The rows and region choices holding the player on one part of reachable_option (`backward` its verdict).
+// The rows and region choices holding the player on one part of reachable_option (`backward` its verdict, `measures`
+// its regions' R1 and R3 measures when asked for).
 struct TopChoice {
     std::vector<ConstraintRow> rows;
     std::vector<RegionChoice> regions;
     std::optional<BackwardVerdict> backward;
+    std::vector<BackwardMeasures> measures;
 };
 // A TopChoice per part of the reachable regions of `face` (a top, or a grind's underside) at `state`, its rows named
-// `name`: the passed regions first, then the backward ones.
+// `name`: the passed regions first, then the backward ones. `rules` as reachable_option's.
 std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
-                                   const std::string& name, bool jumping);
+                                   const std::string& name, bool jumping, bool rules = false);
 // The reachable parts of a stepping case's position after (heuristics/stepping): its top's or underside's rectangles at
-// the case's state. A corner's position after is bounded by its own rows, built per corner: one empty choice.
+// the case's state, judged with R1 and R3 unless on the launch face (its hops are the take-off search's) or the
+// decision's anchor. A corner's position after is bounded by its own rows, built per corner: one empty choice, judged
+// by corner_after.
 std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping);
+// A corner case's position after, judged at an ordinary decision: the region its `rows`' corner edges bound at the
+// case's state, its far sides closed by the approach reach there. Only the verdict and measures are set; nothing is
+// judged without a known reach (the region is unbounded).
+TopChoice corner_after(const GenerationContext& context, const CaseEvent& event, const std::vector<ConstraintRow>& rows,
+                       bool jumping);
 // Row sets keeping a step's, slab boost's or corner jump cancel's take-off from `feet` out from under every low
 // ceiling below `top` (one outside row per exposed edge per ceiling).
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
@@ -57,14 +66,14 @@ std::vector<RegionChoice> region_choices(const GenerationContext& context, const
 // ordinary decision, with the verdict of the one that needs least (heuristics/backward.hpp).
 struct ReachedOption {
     Face face;
-    std::vector<BackwardMeasures> measures;  // each region's landing-rule measures, when asked for and not all off
+    std::vector<BackwardMeasures> measures;  // each region's R1 and R3 measures, when asked for and not all off
     std::optional<BackwardVerdict> backward;
 };
 // The option's regions reachable at `tick`, in at most two parts: the passed ones first, then the backward ones (O10).
-// A landing passes `landing_rules`: the rules then also judge its regions. A launch-face region O10 calls backward is
-// dropped: those hops belong to the take-off search.
+// With `rules`, R1 and R3 also judge its regions (a landing, a ceiling hit, a stepping case's position after). A
+// launch-face region O10 calls backward is dropped: those hops belong to the take-off search.
 std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
-                                            bool jumping, const GateLabel& label, bool landing_rules = false);
+                                            bool jumping, const GateLabel& label, bool rules = false);
 // Whether the approach reach leaves room for a move's `rows`: at each state they constrain, the region of the
 // horizontal rows held there alone, open sides closed by the reach at that state, meets the reach. A face rectangle's
 // check is this on its region's rows. True without a gate.

@@ -93,15 +93,16 @@ std::vector<ConstraintRow> corner_rows(const Corner& corner, std::int64_t first,
 }
 
 std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
-                                   const std::string& name, bool jumping) {
+                                   const std::string& name, bool jumping, bool rules) {
     std::vector<TopChoice> out;
     // The gate role: a flight case's lower landing, a grind's underside, else a top.
     const std::string role = name == kLandingRows                    ? "lower landing"
                              : name == region_rows(After::underside) ? "grind"
                                                                      : "top";
-    for (ReachedOption& part : reachable_option(context, face, state, jumping, {face.name, role})) {
+    for (ReachedOption& part : reachable_option(context, face, state, jumping, {face.name, role}, rules)) {
         const std::vector<Region>& regions = part.face.regions;
-        TopChoice top{named_rows(finite_rows(1, bounding_region(regions), state), name), {}, std::move(part.backward)};
+        TopChoice top{named_rows(finite_rows(1, bounding_region(regions), state), name), {}, std::move(part.backward),
+                      std::move(part.measures)};
         if (regions.size() > 1 && context.region_items) {
             RegionChoice choice{state, face.name, {}};
             for (const auto& region : regions) choice.options.push_back(named_rows(finite_rows(1, region, state), name));
@@ -115,7 +116,25 @@ std::vector<TopChoice> top_choices(const GenerationContext& context, const Face&
 std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping) {
     const Stepping s = stepping(event);
     if (s.after == After::corner) return {TopChoice{}};
-    return top_choices(context, context_geometry(context).face(*s.face), s.state, region_rows(s.after), jumping);
+    const std::string& face = *s.face;
+    const bool rules = context.launch_face != face && !(context.forward && context.forward->target_face == face);
+    return top_choices(context, context_geometry(context).face(face), s.state, region_rows(s.after), jumping, rules);
+}
+
+TopChoice corner_after(const GenerationContext& context, const CaseEvent& event, const std::vector<ConstraintRow>& rows,
+                       bool jumping) {
+    TopChoice out;
+    if (!context.forward) return out;
+    const Stepping s = stepping(event);
+    const std::optional<SpaceBox> reach = approach_state(context, s.state, jumping);
+    if (!reach) return out;
+    const std::optional<Region> part =
+        reachable_part(context, rows_region(after_rows(event, rows), *reach), s.state, jumping);
+    if (!part) return out;
+    const std::optional<BackwardMeasures> measured = backward_measures(*context.forward, part);
+    if (measured) out.measures.push_back(*measured);
+    out.backward = judge_region(*context.forward, *part, measured);
+    return out;
 }
 
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
@@ -205,7 +224,7 @@ std::vector<RegionChoice> region_choices(const GenerationContext& context, const
 }
 
 std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
-                                            bool jumping, const GateLabel& label, bool landing_rules) {
+                                            bool jumping, const GateLabel& label, bool rules) {
     ReachedOption passed{option, {}, std::nullopt}, backward{option, {}, std::nullopt};
     passed.face.regions.clear();
     backward.face.regions.clear();
@@ -215,7 +234,7 @@ std::vector<ReachedOption> reachable_option(const GenerationContext& context, co
         std::optional<BackwardVerdict> verdict;
         if (context.forward) {
             const std::optional<Region> part = reachable_part(context, r, tick, jumping);
-            if (landing_rules) measured = backward_measures(*context.forward, part);
+            if (rules) measured = backward_measures(*context.forward, part);
             if (part) verdict = judge_region(*context.forward, *part, measured);
         }
         if (verdict && context.launch_face == option.name) {
