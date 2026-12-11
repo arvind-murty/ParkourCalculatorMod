@@ -103,8 +103,8 @@ GenerationContext ungated_context(const Program& program, const Scene& scene) {
     return c;
 }
 
-bool has_case(const Program& p, MovementCase kind) {
-    for (const CaseEvent& e : p.profile.case_events)
+bool has_case(const Profile& profile, MovementCase kind) {
+    for (const CaseEvent& e : profile.case_events)
         if (e.movement_case == kind) return true;
     return false;
 }
@@ -132,7 +132,7 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, Movem
     for (const MovementChoice& choice :
          generate_choices(kind == MovementCase::grind ? MovementType::ceiling : MovementType::stepping, first)) {
         std::optional<Program> c = append_choice(root, choice, 60);
-        if (!c || !has_case(*c, kind)) continue;
+        if (!c || !has_case(c->profile, kind)) continue;
         if (landed(*c)) {
             result.emplace_back(*c, *c);
             continue;
@@ -903,6 +903,125 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     }
     std::sort(rows.begin(), rows.end());
     EXPECT_EQ((std::vector<Row>{{"X", "GE", 4.3001}, {"X", "LE", -0.3001}, {"Z", "GE", 2.3001}, {"Z", "LE", -2.3001}}), rows);
+}
+
+TEST(GenerationReachTests, EachSteppingCaseChecksItsFacesAtItsTicks) {
+    // Where each case's generation checks reach (the face rows it writes, by state after the case's input), and which
+    // gate roles queried on its face and lower face drop the case when ruled out.
+    using Rows = std::set<std::pair<std::string, std::int64_t>>;
+    struct Expected {
+        Rows rows;
+        std::set<std::string> roles, lower_roles;
+    };
+    const Expected blip{{{"case:lower_landing", 0}, {"case:region", 1}}, {"flight case", "top"}, {"lower landing"}};
+    // A corner's `case:finite` rows are its edges' tangent rows, at input and input + 1.
+    const Expected corner{{{"case:lower_landing", 0}, {"case:finite", 0}, {"case:finite", 1}}, {"flight case"},
+                          {"lower landing"}};
+    const std::map<std::string, Expected> cases{
+        {"normal_step", {{{"case:region", 1}}, {"normal_step", "top"}, {}}},
+        {"slab_boost", {{{"case:region", 1}}, {"slab_boost", "top"}, {}}},
+        {"blip", blip},
+        {"blip_up", blip},
+        {"corner_blip", corner},
+        {"corner_blip_up", corner},
+        {"corner_jump_cancel", {{{"case:finite", 0}, {"case:finite", 1}}, {"corner_jump_cancel"}, {}}},
+        {"grind", {{{"case:finite", 1}}, {"grind"}, {}}}};
+    for (const auto& entry : cases) {
+        const std::string& name = entry.first;
+        const Expected& expected = entry.second;
+        SCOPED_TRACE(name);
+        const Value data = test::stepping_fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+        const Program program = empty_program(to_value(scene.initial));
+        // The case's choices with every query allowed except `rejected` (owner, role), and the queried labels.
+        auto run = [&](const std::optional<std::pair<std::string, std::string>>& rejected) {
+            InteractionGate gate(scene);
+            std::vector<std::pair<std::string, std::string>> queried;
+            gate.answer_query = [&](const GateLabel& label, bool) -> std::optional<ReachVerdict> {
+                queried.emplace_back(label.owner, label.role);
+                ReachVerdict out;
+                out.ruled_out = rejected && rejected->first == label.owner && rejected->second == label.role;
+                return out;
+            };
+            GenerationContext c = context(program, gate);
+            c.cases = std::set<MovementCase>{kind};
+            std::vector<MovementChoice> found;
+            for (MovementChoice& choice :
+                 generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, c))
+                if (has_case(choice.profile, kind)) found.push_back(std::move(choice));
+            return std::make_pair(found, queried);
+        };
+        const auto [found, queried] = run(std::nullopt);
+        ASSERT_FALSE(found.empty());
+        const CaseEvent& event = found.front().profile.case_events.back();
+        for (const MovementChoice& choice : found) {
+            const CaseEvent& e = choice.profile.case_events.back();
+            Rows rows;
+            for (const ConstraintRow& r : choice.profile.position_constraints)
+                if (r.name && (*r.name == "case:region" || *r.name == "case:lower_landing" || *r.name == "case:finite"))
+                    rows.insert({*r.name, *r.t1 - e.input});
+            EXPECT_EQ(expected.rows, rows);
+        }
+        // Other generators' queries on the same faces (a higher top is also a landing) must not gate the case.
+        std::set<std::string> gating, lower_gating;
+        for (const auto& label : std::set<std::pair<std::string, std::string>>(queried.begin(), queried.end())) {
+            const bool own = label.first == event.face, lower = label.first == event.lower_face;
+            if ((own || lower) && run(label).first.empty()) (own ? gating : lower_gating).insert(label.second);
+        }
+        EXPECT_EQ(expected.roles, gating);
+        EXPECT_EQ(expected.lower_roles, lower_gating);
+    }
+}
+
+TEST(GenerationReachTests, AGrindUnderASplitUndersideOffersEachRectangle) {
+    // Two ceiling boxes make an L-shaped underside of two rectangles: each grind holds the player under their bounding
+    // box at the grind's state, and its region choice there has one option per rectangle.
+    const Value solids = json("[[-3, 0, -3, 6, 1, 3], [0, 2.9, -2, 2, 4, 2], [2, 2.9, -2, 4, 4, 0]]");
+    const Scene scene = scene_of(solids);
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(scalar_program(rest_state()));
+    c.state = ScalarState{true, 1., false, kRestCarry};
+    c.scene = std::make_shared<const GenerationScene>(scene);
+    c.region_items = true;
+    std::vector<const Face*> undersides;  // the ceiling's, not the floor's
+    for (const Face* face : scene_geometry(scene).contact_faces(1, -1))
+        if (face->plane > 1.) undersides.push_back(face);
+    ASSERT_EQ(1u, undersides.size());
+    const Face& underside = *undersides.front();
+    ASSERT_EQ(2u, underside.regions.size());
+    // A region's rows as (mode, cmp, rhs): x >= x0, x <= x1, z >= z0, z <= z1.
+    auto bounds = [](double x0, double z0, double x1, double z1) {
+        return std::set<Row>{{"X", "GE", x0}, {"X", "LE", x1}, {"Z", "GE", z0}, {"Z", "LE", z1}};
+    };
+    auto rows_of = [](const std::vector<ConstraintRow>& rows, std::int64_t state) {
+        std::set<Row> out;
+        for (const ConstraintRow& r : rows)
+            if (r.name == std::string("case:finite") && r.t1 == state)
+                out.insert({as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), r.rhs});
+        return out;
+    };
+    double x0 = INFINITY, z0 = INFINITY, x1 = -INFINITY, z1 = -INFINITY;
+    std::set<std::set<Row>> each;
+    for (const Region& r : underside.regions) {
+        x0 = std::min(x0, r[0]), z0 = std::min(z0, r[1]), x1 = std::max(x1, r[2]), z1 = std::max(z1, r[3]);
+        each.insert(bounds(r[0], r[1], r[2], r[3]));
+    }
+    std::size_t grinds = 0;
+    for (const MovementChoice& choice : generate_choices(MovementType::ceiling, c)) {
+        if (!has_case(choice.profile, MovementCase::grind)) continue;
+        ++grinds;
+        EXPECT_EQ(bounds(x0, z0, x1, z1), rows_of(choice.profile.position_constraints, 1));
+        ASSERT_TRUE(choice.profile.region_choices.has_value());
+        ASSERT_EQ(1u, choice.profile.region_choices->size());
+        const RegionChoice& region = choice.profile.region_choices->front();
+        EXPECT_EQ(1, region.offset);
+        EXPECT_EQ(underside.name, region.face);
+        std::set<std::set<Row>> options;
+        for (const auto& option : region.options) options.insert(rows_of(option, 1));
+        EXPECT_EQ(each, options);
+    }
+    EXPECT_GT(grinds, 0u);
 }
 
 // The stepping choices of a side-variants fixture (no gate).
