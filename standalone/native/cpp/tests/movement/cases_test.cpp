@@ -1210,22 +1210,23 @@ TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
     }
 }
 
-// An ordinary decision at (at, at) whose guide allows only +x and +z moves, R1 on: far past every face (+x, +z) every
-// region the judges read is behind it; far before them none is, and only entries across +x and +z sides are backward.
-Forward judging_forward(double at) {
+// An ordinary decision at (at, at) whose guide allows only +x and +z moves, R1 on, aiming at a target at (target,
+// target): far past every face (+x, +z) every region the judges read is behind it; far before them none is, and only
+// entries across +x and +z sides are backward, unless the target is even farther back (R1 then fires).
+Forward judging_forward(double at, double target = 1000.) {
     Forward f{{at, at}, leg_class(1., 1.).allowed, .3};
-    f.target = {NumBox{at, 0., at, at + 1., 1., at + 1.}};
+    f.target = {NumBox{target, 0., target, target + 1., 1., target + 1.}};
     f.rules = BackwardRules{RuleMode::on, RuleMode::off, .01, std::nullopt};
     return f;
 }
 
 // The case's choices from a stepping fixture's start at an ordinary decision at (at, at).
 std::vector<MovementChoice> judged_choices(const Scene& scene, MovementType type, std::optional<MovementCase> kind,
-                                           double at) {
+                                           double at, double target = 1000.) {
     InteractionGate gate(scene);
     GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
     if (kind) c.cases = std::set<MovementCase>{*kind};
-    c.forward = judging_forward(at);
+    c.forward = judging_forward(at, target);
     c.decision_point = std::vector<double>{at, at};
     std::vector<MovementChoice> out;
     for (MovementChoice& choice : generate_choices(type, c))
@@ -1233,11 +1234,11 @@ std::vector<MovementChoice> judged_choices(const Scene& scene, MovementType type
     return out;
 }
 
-TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedWhereItIsToday) {
-    // The behind test (O10) reads a flight case's lower landing and a top's or underside's position after, never a
-    // corner's; the entry test reads every case's entered side but a blip's (a corner's X side); R1 measures no
-    // stepping move; only normal steps and slab boosts are tagged as sides (O12).
-    const std::set<std::string> judged_after{"normal_step", "slab_boost", "blip", "blip_up", "grind"};
+TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedOnItsPositionAfter) {
+    // The behind test (O10) reads a flight case's lower landing and every case's position after, a corner's included;
+    // R1 also judges the position after; the entry test reads every case's entered side but a blip's (a corner's X
+    // side); only normal steps and slab boosts are tagged as sides (O12).
+    const std::set<std::string> tops{"normal_step", "slab_boost", "blip", "blip_up", "grind"};
     for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
                                    "corner_jump_cancel", "grind"}) {
         SCOPED_TRACE(name);
@@ -1246,20 +1247,23 @@ TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedWhereItIsToday) {
         const MovementType type = name == "grind" ? MovementType::ceiling : MovementType::stepping;
         const std::vector<MovementChoice> past = judged_choices(scene, type, kind, 1000.);
         const std::vector<MovementChoice> before = judged_choices(scene, type, kind, -1000.);
+        const std::vector<MovementChoice> away = judged_choices(scene, type, kind, -1000., -2000.);
         ASSERT_FALSE(past.empty());
         ASSERT_FALSE(before.empty());
-        // Far past: every case with a judged region is behind on it; a corner jump cancel has none to judge.
+        ASSERT_FALSE(away.empty());
+        // Far past: every case is behind on its lower landing or its position after, and carries R1's measures.
         for (const MovementChoice& choice : past) {
-            EXPECT_TRUE(choice.backward.empty());
-            if (name == "corner_jump_cancel") {
-                if (choice.backward_verdict)
-                    EXPECT_EQ(BackwardReason::entry_against_guide, choice.backward_verdict->reason);
-            } else {
-                ASSERT_TRUE(choice.backward_verdict.has_value());
-                EXPECT_EQ(BackwardReason::behind_decision_point, choice.backward_verdict->reason);
-            }
+            EXPECT_FALSE(choice.backward.empty());
+            ASSERT_TRUE(choice.backward_verdict.has_value());
+            EXPECT_EQ(BackwardReason::behind_decision_point, choice.backward_verdict->reason);
         }
-        {  // The position after alone: a top's or underside's is judged; a corner's is one empty, unjudged choice.
+        // Far before, with the target farther back still: R1 fires on every position after, before any entry.
+        for (const MovementChoice& choice : away) {
+            ASSERT_TRUE(choice.backward_verdict.has_value());
+            EXPECT_EQ(BackwardReason::closer, choice.backward_verdict->reason);
+        }
+        {  // The position after alone: a top's or underside's is judged; a corner's is one empty choice, judged with
+           // its own rows by corner_after.
             InteractionGate gate(scene);
             GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
             c.forward = judging_forward(1000.);
@@ -1268,15 +1272,23 @@ TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedWhereItIsToday) {
             for (const bool jumping : {false, true})
                 for (const TopChoice& top : after_choices(c, event, jumping)) {
                     ++n;
-                    EXPECT_EQ(judged_after.count(name) > 0, top.backward.has_value());
-                    if (!judged_after.count(name)) EXPECT_TRUE(top.rows.empty());
+                    EXPECT_EQ(tops.count(name) > 0, top.backward.has_value());
+                    EXPECT_EQ(tops.count(name) > 0, !top.measures.empty());
+                    if (!tops.count(name)) EXPECT_TRUE(top.rows.empty());
                 }
             EXPECT_GT(n, 0u);
+            if (!tops.count(name)) {
+                const bool jumping = name == "corner_jump_cancel" || past.front().profile.jump.at(0);
+                const TopChoice corner = corner_after(c, event, past.front().profile.position_constraints, jumping);
+                ASSERT_TRUE(corner.backward.has_value());
+                EXPECT_EQ(BackwardReason::behind_decision_point, corner.backward->reason);
+                EXPECT_EQ(1u, corner.measures.size());
+            }
         }
-        // Far before: no region is behind; an entry across a +x or +z side (its outside row GE) is backward, but a
-        // blip's; no move other than a normal step or slab boost is tagged as a side.
+        // Far before: no region is behind and R1 does not fire; an entry across a +x or +z side (its outside row GE)
+        // is backward, but a blip's; no move other than a normal step or slab boost is tagged as a side.
         for (const MovementChoice& choice : before) {
-            EXPECT_TRUE(choice.backward.empty());
+            EXPECT_FALSE(choice.backward.empty());
             const CaseEvent& e = choice.profile.case_events.back();
             bool plus = false;
             for (const ConstraintRow& r : choice.profile.position_constraints)
@@ -1292,19 +1304,20 @@ TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedWhereItIsToday) {
     }
 }
 
-TEST(BackwardJudgeTests, OnlyLandingsCarryTheLandingRules) {
-    // Landings and ceiling hits are both behind far past their faces, but only landings carry R1's measures.
+TEST(BackwardJudgeTests, LandingsAndCeilingHitsCarryR1) {
+    // Landings and ceiling hits are both behind far past their faces, carry R1's measures, and R1 fires on them with
+    // the target farther back than the decision point.
     const Scene landing = prepare_scene(key(test::stepping_fixture("blip"), "request"));
     // A ceiling 0.8 above the feet over the floor (no gate): a jump hits it.
     const Scene ceiling = scene_of(json("[[-4, 0, -4, 4, 1, 4], [-1, 3.6, -1, 1, 4.6, 1]]"));
-    auto hits = [&](double at) {
+    auto hits = [&](double at, double target = 1000.) {
         GenerationContext c;
         c.program = std::make_shared<const Program>(scalar_program(rest_state()));
         c.state = ScalarState{true, 1., false, kRestCarry};
         c.max_inputs = 10;
         c.threshold = 0.;
         c.scene = std::make_shared<const GenerationScene>(ceiling);
-        c.forward = judging_forward(at);
+        c.forward = judging_forward(at, target);
         std::vector<MovementChoice> out;
         for (MovementChoice& choice : generate_choices(MovementType::ceiling, c))
             if (!has_case(choice.profile, MovementCase::grind)) out.push_back(std::move(choice));
@@ -1314,13 +1327,55 @@ TEST(BackwardJudgeTests, OnlyLandingsCarryTheLandingRules) {
     ASSERT_FALSE(landings.empty());
     ASSERT_FALSE(hits(-1000.).empty());
     for (const MovementChoice& choice : landings) EXPECT_FALSE(choice.backward.empty());
-    for (const MovementChoice& choice : hits(-1000.)) EXPECT_TRUE(choice.backward.empty());
+    for (const MovementChoice& choice : hits(-1000.)) {
+        EXPECT_FALSE(choice.backward.empty());
+        EXPECT_FALSE(choice.backward_verdict.has_value());
+    }
+    for (const MovementChoice& choice : hits(-1000., -2000.)) {
+        ASSERT_TRUE(choice.backward_verdict.has_value());
+        EXPECT_EQ(BackwardReason::closer, choice.backward_verdict->reason);
+    }
     std::vector<MovementChoice> past = judged_choices(landing, MovementType::normal, std::nullopt, 1000.);
     for (MovementChoice& choice : hits(1000.)) past.push_back(std::move(choice));
     for (const MovementChoice& choice : past) {
         ASSERT_TRUE(choice.backward_verdict.has_value());
         EXPECT_EQ(BackwardReason::behind_decision_point, choice.backward_verdict->reason);
     }
+}
+
+TEST(BackwardJudgeTests, R1SkipsTheAnchorAndTheLaunchFaceAndAnUnboundedCorner) {
+    // A stepping top that is the decision's anchor or the launch face carries no R1 measures and no R1 verdict; a
+    // corner's position after is not judged without a known reach (no gate).
+    const Scene scene = prepare_scene(key(test::stepping_fixture("normal_step"), "request"));
+    const std::vector<MovementChoice> choices =
+        judged_choices(scene, MovementType::stepping, MovementCase::normal_step, -1000., -2000.);
+    ASSERT_FALSE(choices.empty());
+    const CaseEvent& event = choices.front().profile.case_events.back();
+    for (const bool anchor : {true, false}) {
+        SCOPED_TRACE(anchor ? "anchor" : "launch face");
+        InteractionGate gate(scene);
+        GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
+        c.forward = judging_forward(-1000., -2000.);
+        if (anchor) c.forward->target_face = event.face.value();
+        else c.launch_face = event.face;
+        const std::vector<TopChoice> tops = after_choices(c, event, false);
+        ASSERT_FALSE(tops.empty());
+        for (const TopChoice& top : tops) {
+            EXPECT_TRUE(top.measures.empty());
+            EXPECT_FALSE(top.backward.has_value());
+        }
+    }
+    const Value data = test::stepping_fixture("corner_jump_cancel");
+    const Scene corner_scene = prepare_scene(key(data, "request"));
+    const std::vector<MovementChoice> corners =
+        judged_choices(corner_scene, MovementType::stepping, MovementCase::corner_jump_cancel, 1000.);
+    ASSERT_FALSE(corners.empty());
+    GenerationContext ungated = ungated_context(empty_program(to_value(corner_scene.initial)), corner_scene);
+    ungated.forward = judging_forward(1000.);
+    const TopChoice unbounded = corner_after(ungated, corners.front().profile.case_events.back(),
+                                             corners.front().profile.position_constraints, true);
+    EXPECT_FALSE(unbounded.backward.has_value());
+    EXPECT_TRUE(unbounded.measures.empty());
 }
 
 // The stepping choices of a side-variants fixture (no gate).
