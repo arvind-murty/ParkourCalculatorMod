@@ -1513,6 +1513,91 @@ TEST(SideVariantTests, ASideRoleFollowsTheSidesTheDecisionPointFaces) {
     EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::held}), roles(edges, {1., 1.}, &axis));
     EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::against_guide}), roles(edges, {1., 1.}, &diagonal));
     EXPECT_EQ((std::vector<R>{R::held, R::held, R::held, R::held}), roles(edges, {1., 1.}, nullptr));
+    // Just inside the X- side faces no side.
+    for (const double inside : {.0005, .002})
+        EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::held}), roles(edges, {inside, 1.}, &axis))
+            << inside;
+}
+
+// The side a stepping choice enters by ("X-", ...): its case's own entry row, a corner's X one.
+std::string entry_side(const MovementChoice& choice) {
+    const ConstraintRow *entry = nullptr, *outside = nullptr;
+    std::size_t outsides = 0;
+    for (const ConstraintRow& r : choice.profile.position_constraints) {
+        const std::string name = r.name.value_or("");
+        if (name == "blip:wall_avoid" || name == "blip_up:outside" || name == "grind:outside") entry = &r;
+        if (name == "case:outside") {
+            ++outsides;
+            if (!outside || r.mode == ConstraintMode::x) outside = &r;
+        }
+    }
+    if (!entry) entry = outside;  // one case:outside row, or a corner's X and Z rows
+    if (!entry || (entry == outside && outsides > 2)) throw std::invalid_argument("no entry row");
+    return std::string(codec::enum_name(entry->mode)) + (entry->cmp == Comparison::less_equal ? "-" : "+");
+}
+
+// A stepping fixture's case at an ordinary decision `inside` the face it steps onto, past one of the sides it enters
+// by, at the middle of that side's edge, guided across that side into the face (no behind test, no landing rules).
+struct SideProbe {
+    std::string side, opposite;
+    std::string deferred;  // a side face on the side's edge
+    std::map<std::string, std::set<std::string>> outcomes;  // by entered side: forward, held, untagged or the reason
+};
+
+SideProbe side_probe(const std::string& name, double inside) {
+    const Value data = test::stepping_fixture(name);
+    const Scene scene = prepare_scene(key(data, "request"));
+    const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+    const MovementType type = name == "grind" ? MovementType::ceiling : MovementType::stepping;
+    GenerationContext c = ungated_context(empty_program(to_value(scene.initial)), scene);
+    c.cases = std::set<MovementCase>{kind};
+    std::vector<MovementChoice> all = generate_choices(type, c);
+    const auto first = std::find_if(all.begin(), all.end(), [&](const MovementChoice& m) {
+        return has_case(m.profile, kind);
+    });
+    if (first == all.end()) throw std::invalid_argument("no choice");
+    SideProbe out;
+    out.side = entry_side(*first);
+    const std::string face_name = first->profile.case_events.back().face.value();
+    const Face& face = context_geometry(c).face(face_name);
+    const int axis = out.side[0] == 'X' ? 0 : 2;
+    const std::int64_t sign = out.side[1] == '-' ? -1 : 1;
+    out.opposite = std::string(1, out.side[0]) + (sign < 0 ? "+" : "-");
+    const Edge* edge = nullptr;
+    for (const Edge& e : face.edges)
+        if (e.axis == axis && e.sign == sign && !e.sides.empty() &&
+            (!edge || sign * e.coordinate > sign * edge->coordinate))
+            edge = &e;
+    if (!edge) throw std::invalid_argument("no edge with a side face");
+    out.deferred = edge->sides.front()->name;
+    const double across = edge->coordinate - static_cast<double>(sign) * inside, along = (edge->lo + edge->hi) / 2;
+    const std::array<double, 2> point = axis == 0 ? std::array<double, 2>{across, along}
+                                                  : std::array<double, 2>{along, across};
+    const double heading = -static_cast<double>(sign);
+    c.forward = Forward{point, (axis == 0 ? leg_class(heading, 0.) : leg_class(0., heading)).allowed, 1000.};
+    c.decision_point = std::vector<double>{point[0], point[1]};
+    for (const MovementChoice& choice : generate_choices(type, c)) {
+        if (!has_case(choice.profile, kind) || choice.profile.case_events.back().face != face_name) continue;
+        std::string outcome = "untagged";
+        if (choice.backward_verdict) outcome = std::string(codec::enum_name(choice.backward_verdict->reason));
+        else if (choice.side_variant) outcome = choice.side_variant->forward ? "forward" : "held";
+        out.outcomes[entry_side(choice)].insert(outcome);
+    }
+    return out;
+}
+
+TEST(SideVariantTests, EachSteppingCaseInsideASideFacesNoSide) {
+    // Just inside a side's edge, the decision point faces no side of the face: the guide leg decides (heuristics/sides).
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"})
+        for (const double inside : {.0005, .008}) {
+            SCOPED_TRACE(name + " " + std::to_string(inside));
+            const SideProbe probe = side_probe(name, inside);
+            ASSERT_TRUE(probe.outcomes.count(probe.side));
+            for (const auto& [side, outcomes] : probe.outcomes)
+                EXPECT_EQ(std::set<std::string>{side == probe.opposite ? "entry_against_guide" : "untagged"}, outcomes)
+                    << side;
+        }
 }
 
 TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
