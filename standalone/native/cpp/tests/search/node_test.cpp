@@ -133,10 +133,13 @@ struct Options {  // FasterTakeoffTests.frontier's keyword arguments
     std::function<std::vector<MovementChoice>(MovementType, const GenerationContext&)> choices;  // unset: generated
     std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
     std::function<void(const Value& event)> record;  // the search records' sink
+    std::int64_t max_prefixes = 1;
+    std::function<NodeStatus(const Program&)> evaluate;  // each node solve's status (unset: feasible)
 };
 
 struct Outcome {
     std::vector<Program> emitted;
+    std::vector<Program> taken;  // the programs node-solved or emitted, in order
     Continuation state;
     Termination termination = Termination::running;
 };
@@ -159,9 +162,11 @@ Program annotated(Program program, const Scene& scene, bool turnaround) {
 // feasible, no program filter; the run policy's ordinary decision is a program on the ground.
 Outcome frontier(const Scene& scene, const Options& o = {}) {
     FrontierRun run(scene);
+    Outcome out;
     if (o.screen) run.screen = [&o](Program& p) { return o.screen(p); };
-    run.evaluate = [](Program& p, OrderedMap<NodeEntry>&) {
-        return NodeEvaluation{NodeStatus::feasible, p, std::nullopt, true, std::nullopt};
+    run.evaluate = [&o, &out](Program& p, OrderedMap<NodeEntry>&) {
+        out.taken.push_back(p);
+        return NodeEvaluation{o.evaluate ? o.evaluate(p) : NodeStatus::feasible, p, std::nullopt, true, std::nullopt};
     };
     run.policy_context = DecisionPolicy{};
     run.seconds = 20;
@@ -175,7 +180,6 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
         run.ordinary = [](const Program& p) {
             return boundary_state(p).on_ground && !p.notes.decision_turnaround.value_or(false);
         };
-    Outcome out;
     run.live = [&o, &out] {
         std::vector<Program> live = o.live;
         if (o.keep_emitted) live.insert(live.end(), out.emitted.begin(), out.emitted.end());
@@ -191,11 +195,14 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     }
     for (Program& p : initial) p = annotated(p, scene, o.policy == Policy::turnaround);
     MovementSettings cfg = movement_settings(scene);
-    cfg.max_prefixes = 1;
+    cfg.max_prefixes = o.max_prefixes;
     Generation generation;
     if (o.continuation) generation.report.emplace().continuation = *o.continuation;
     Frontier source = run.frontier(generation, cfg, initial);
-    while (std::optional<Program> p = source.next()) out.emitted.push_back(*p);
+    while (std::optional<Program> p = source.next()) {
+        out.emitted.push_back(*p);
+        out.taken.push_back(*p);
+    }
     source.close();
     out.state = generation.report.value().continuation;
     out.termination = generation.report.value().termination;
@@ -998,8 +1005,15 @@ TEST(FasterTakeoffTests, DeadlineInsideTheFasterTakeoffStepRedoesItOnResume) {
     EXPECT_TRUE(json_eq(root(whole.state), root(rest.state)));
 }
 
-// The moves the frame start's expansion builds, emitted, queued or held behind a forward side, each as
-// "cases|jump|support@duration" (support "air" while airborne), sorted.
+// A built move as "cases|jump|support@duration" (support "air" while airborne).
+std::string move_text(const Program& p) {
+    std::string cases;
+    for (const CaseEvent& e : p.profile.case_events) cases += (cases.empty() ? "" : "+") + as_text(codec::encode(e.movement_case));
+    return cases + "|" + (any_jump(p) ? "jump" : "run") + "|" + (grounded_end(p) ? support(p) : "air") + "@" +
+           std::to_string(duration(p));
+}
+
+// The moves the frame start's expansion builds, emitted, queued or held behind a forward side (move_text), sorted.
 Value built(const Outcome& outcome) {
     const Continuation& state = outcome.state;
     std::vector<Program> programs = outcome.emitted;
@@ -1008,12 +1022,7 @@ Value built(const Outcome& outcome) {
     for (const SideReserve& reserve : state.side_reserves.value_or(std::vector<SideReserve>{}))
         programs.insert(programs.end(), reserve.programs.begin(), reserve.programs.end());
     std::vector<std::string> out;
-    for (const Program& p : programs) {
-        std::string cases;
-        for (const CaseEvent& e : p.profile.case_events) cases += (cases.empty() ? "" : "+") + as_text(codec::encode(e.movement_case));
-        out.push_back(cases + "|" + (any_jump(p) ? "jump" : "run") + "|" + (grounded_end(p) ? support(p) : "air") + "@" +
-                      std::to_string(duration(p)));
-    }
+    for (const Program& p : programs) out.push_back(move_text(p));
     std::sort(out.begin(), out.end());
     Array values;
     for (const std::string& s : out) values.push_back(text(s));
@@ -1159,6 +1168,69 @@ TEST(LedgerTests, AScreenedLandingIsNotRecorded) {
     Options o = screened([](const Program& p) { return support(p) == "goal" ? json(R"({"reason": "no_program"})") : kNull; });
     const Value found = ledger(frontier(stepping_scene("normal_step"), o).state);
     EXPECT_TRUE(json_eq(json(R"(["ordinary start>start 0/12 jump - -"])"), found)) << dumps(found, false, true);
+}
+
+// Guide points from the start position to the middle of the goal face, so each decision has a natural fit.
+std::vector<GuidePoint> start_to_goal(const Scene& scene) {
+    InteractionGate gate(scene);
+    double x0 = INFINITY, z0 = INFINITY, x1 = -INFINITY, z1 = -INFINITY;
+    for (const Region& r : gate.geometry().goal_face(scene).regions) {
+        x0 = std::min(x0, r[0]);
+        z0 = std::min(z0, r[1]);
+        x1 = std::max(x1, r[2]);
+        z1 = std::max(z1, r[3]);
+    }
+    const auto& at = scene.initial.position;
+    return {GuidePoint{at[0], at[1], at[2]}, GuidePoint{(x0 + x1) / 2, at[1], (z0 + z1) / 2}};
+}
+
+TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
+    // Every node solve fails and no arrival is kept: the frame start's own moves (decision depth 1), node-solved or
+    // emitted (move_text), in the order the search takes them, until the search is exhausted.
+    const std::map<std::string, std::string> expected{
+        {"blip", R"(["|jump|goal@10", "blip|jump|goal@12", "blip|jump|goal@12", "slab_boost|jump|air@7",
+                     "slab_boost|jump|air@8", "|jump|start@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
+        {"blip_up", R"(["|jump|goal@15", "|run|goal@10", "|run|higher@10", "|jump|higher@15", "blip_up|jump|@15",
+                        "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
+                        "|jump|start@12", "blip_up|jump|@15", "corner_blip_up|jump|@15",
+                        "corner_blip_up|jump|@15"])"},
+        {"corner_blip", R"(["|jump|goal@14", "|run|goal@8", "|jump|higher@13", "blip|jump|higher@14",
+                            "corner_blip|jump|@14", "corner_blip|jump|@14", "blip|jump|higher@14",
+                            "blip|jump|higher@14", "|jump|start@12", "blip|jump|higher@14", "corner_blip|jump|@14",
+                            "corner_blip|jump|@14"])"},
+        {"corner_blip_up", R"(["|jump|goal@14", "|run|goal@8", "|jump|higher@14", "blip_up|jump|@14",
+                               "corner_blip_up|jump|@14", "corner_blip_up|jump|@14", "blip_up|jump|@14",
+                               "blip_up|jump|@14", "|jump|start@12", "blip_up|jump|@14", "corner_blip_up|jump|@14",
+                               "corner_blip_up|jump|@14"])"},
+        {"corner_jump_cancel", R"(["|jump|goal@12", "slab_boost|jump|air@1", "corner_jump_cancel|jump|air@1",
+                                   "normal_step|run|obstacle@1", "|jump|obstacle@10", "blip|jump|obstacle@12",
+                                   "corner_blip|jump|@12", "corner_blip|jump|@12", "blip|jump|obstacle@12",
+                                   "corner_blip|jump|@12", "corner_blip|jump|@12", "blip|jump|obstacle@12",
+                                   "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
+                                   "|jump|start@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
+                                   "corner_blip|jump|@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
+                                   "corner_blip|jump|@12"])"},
+        {"grind", R"(["|jump|goal@12", "grind|jump|air@1", "|jump|start@12"])"},
+        {"normal_step", R"(["|jump|goal@10", "blip|jump|goal@12", "normal_step|run|goal@1", "blip|jump|goal@12",
+                            "slab_boost|jump|air@1", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
+                            "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
+        {"slab_boost", R"(["|jump|goal@10", "blip|jump|goal@12", "normal_step|run|goal@1", "blip|jump|goal@12",
+                           "slab_boost|jump|air@1", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
+                           "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"}};
+    for (const auto& [name, moves] : expected) {
+        SCOPED_TRACE(name);
+        const Scene scene = stepping_scene(name);
+        Options o;
+        o.guide = start_to_goal(scene);
+        o.max_prefixes = 500;
+        o.evaluate = [](const Program&) { return NodeStatus::oracle_rejected; };
+        const Outcome out = frontier(scene, o);
+        EXPECT_EQ(Termination::exhausted, out.termination);
+        Array found;
+        for (const Program& p : out.taken)
+            if (p.notes.decision_depth.value_or(0) == 1) found.push_back(text(move_text(p)));
+        EXPECT_TRUE(json_eq(json(moves), array(found))) << dumps(array(found), false, true);
+    }
 }
 
 }  // namespace
