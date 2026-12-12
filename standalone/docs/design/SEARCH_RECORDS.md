@@ -51,10 +51,10 @@ final fate is its last event.
 | `label` | The checked program's queue-priority counts (`comparison_label` from the frame's span start, as `DfsSearch::priority`): `{T, start, J, R, A, tickCost, mode}`, `T` the program's ticks and `J`/`R`/`A` its jump, run and air ticks from `start`. Absent without a program. |
 | `backwardRules` | With a landing rule not `off` ([O10's landing rules](ANCHOR_POLICY_DECISIONS.md#landing-rules-anchorsearchbackwardrules)): one `{closer, arrivesAway}` per region the move ends in (a landing's or ceiling hit's regions, a stepping case's position after; of its backward variant, for one), each the rule's measure in blocks (absent for a rule that is off or a region out of reach). Absent otherwise. |
 | `backward` | A backward variant's verdict ([O10](ANCHOR_POLICY_DECISIONS.md#o10--backward-moves-at-ordinary-decisions-are-held-in-reserve)): `{reason, side, need, margin, measures}`, `reason` one of `closer`, `arrives_away` (`need` and `margin` the rule's), `side_behind` ([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)), `entry_against_guide` (O12 with no side faced). Absent otherwise. |
-| `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved (the projected arrival may differ from the candidate), `unusedExtensionProof` the full choice's screen proof when only its projection passed, `fit` a held same-face hop's fit. |
+| `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved (the projected arrival may differ from the candidate), `unusedExtensionProof` the full choice's screen proof when only its projection passed, `fit` a held same-face hop's natural fit (`q`, `g`, `room`, `travel`, `fits`). |
 
 Fates at generation: `invalid` (`proof.reason` `no_program` or `entry_impossible`), `duplicate` (already queued),
-`screened`, `policy_rejected`, `queued`, `held_same_face` (a jump back onto its launch face that does not fit, O11),
+`screened`, `policy_rejected`, `queued`, `held_same_face` (a jump back onto its launch face that does not naturally fit, O11),
 `held_backward` (a backward variant, O10: held unscreened; when it comes back it is `released`, and the take
 screens it, a failure recorded as `screened`), `held_side` (a non-forward side variant) and `run_base`.
 

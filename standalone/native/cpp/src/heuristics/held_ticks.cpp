@@ -6,7 +6,6 @@
 #include <tuple>
 
 #include "../envelopes_internal.hpp"
-#include "pkc/heuristics/takeoff.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
@@ -27,7 +26,7 @@ NaturalFit natural_fit(const std::vector<double>& point, const std::vector<doubl
     const double dx = g[0] - point[0], dz = g[2] - point[1], length = std::hypot(dx, dz);
     const double speed = length > 0. ? (velocity[0] * dx + velocity[1] * dz) / length : 0.;
     out.travel = travel_radii(speed, magnitudes, frictions, 0.).back();
-    out.fits = out.room > kSameFaceFitFactor * out.travel;
+    out.fits = out.room > kNaturalFitFactor * out.travel;
     return out;
 }
 

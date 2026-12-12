@@ -15,7 +15,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/heuristics/backward.hpp"
 #include "pkc/heuristics/stepping.hpp"
-#include "pkc/heuristics/takeoff.hpp"
+#include "pkc/heuristics/held_ticks.hpp"
 #include "pkc/movement/airtimes.hpp"
 #include "pkc/movement/cases.hpp"
 #include "pkc/movement/generation.hpp"
@@ -321,6 +321,14 @@ std::optional<Heading> heading(const NodeSearch& search, const Program& decision
     if (length <= 1e-12) return std::nullopt;
     const auto i = static_cast<std::size_t>(decision_index(f.guide_plan, reached, from).value());
     return Heading{{dx / length, dz / length}, f.guide_plan.sets[i], f.guide_plan.anchors[i]};
+}
+
+// The guide set of the decision's next anchor (heading's index before its turn rule); none with no anchor left.
+std::optional<std::vector<NumBox>> anchor_guide_set(const NodeSearch& search, const Program& decision) {
+    const NodeFrame& f = search.frame;
+    const std::int64_t reached = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
+    if (reached + 1 >= static_cast<std::int64_t>(f.guide_plan.points.size())) return std::nullopt;
+    return f.guide_plan.sets[static_cast<std::size_t>(reached + 1)];
 }
 
 std::vector<MovementChoice> choices_of(const NodeSearch& search, MovementType kind, const GenerationContext& context) {
@@ -689,9 +697,9 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             record.child = std::move(child);
         } else if (checked.outcome == CheckedOutcome::accepted) {
             Program child = std::move(*proposal.owned);
-            // Found before any frontier state changes (landings_of and the same-face fit).
+            // Found before any frontier state changes (landings_of and a hop's natural fit).
             std::vector<std::pair<std::optional<std::string>, std::int64_t>> landed;  // face, ticks after the decision
-            std::optional<SameFaceFit> fit;
+            std::optional<HopFit> fit;
             const bool grounded = child.profile.grounded.back();
             std::vector<EntryKey> targets;
             bool lands = false;
@@ -718,21 +726,20 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                     for (std::size_t i = 1; i < landings.size(); ++i)
                         if (landings[i].second.profile.duration < landings[first].second.profile.duration) first = i;
                     const Program& landing = landings[first].second;
-                    // the same-face fit: null without a heading or a physics model.
-                    const std::optional<Heading> leg = heading(search, *parent);
+                    // The fit with the launch face alone held: null without the next anchor's guide set or a physics
+                    // model.
+                    const std::optional<std::vector<NumBox>> anchor_set = anchor_guide_set(search, *parent);
                     auto analysis = search.gate->analysis(std::make_shared<const Program>(landing));
-                    if (leg && analysis) {
+                    if (anchor_set && analysis) {
                         const std::vector<double> &magnitude = analysis->model.magnitude,
                                                &friction = analysis->model.friction;
                         const std::size_t begin = std::min<std::size_t>(start, magnitude.size());
                         const std::size_t end = std::max(begin, std::min<std::size_t>(landing.profile.duration, magnitude.size()));
-                        SameFaceFit fitted = same_face_fit(
-                            parent->notes.decision_point.value(), parent->notes.decision_velocity.value(), leg->unit,
-                            launch->regions, std::vector<double>(magnitude.begin() + begin, magnitude.begin() + end),
-                            std::vector<double>(friction.begin() + begin, friction.begin() + end));
-                        fitted.face = launch->name;
-                        fitted.total = landings[first].second.profile.duration - start;
-                        fit = std::move(fitted);
+                        fit = HopFit{natural_fit(parent->notes.decision_point.value(),
+                                                 parent->notes.decision_velocity.value(), launch->regions, *anchor_set,
+                                                 std::vector<double>(magnitude.begin() + begin, magnitude.begin() + end),
+                                                 std::vector<double>(friction.begin() + begin, friction.begin() + end)),
+                                     launch->name, landing.profile.duration - start};
                     }
                 }
             }
@@ -740,7 +747,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             record.side_variant = choices[ordinal].side_variant;
             link(search, *parent, record.meaningful, child, complete(child));
             seen.insert(program_search_key(child));
-            const bool held = fit && !fit->fits;
+            const bool held = fit && !fit->fit.fits;
             record.outcome = proposal_outcome(checked.outcome, held);
             if (!held) ready = ready || complete(child);
             if (ordinary) {
@@ -766,8 +773,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             record.candidate =
                 candidate_event(search, *parent, choices[ordinal], proposal, program, checked,
                                 ExpansionRule{kind, record.ordinal}, fate);
-            if (record.outcome == ProposalOutcome::held)
-                record.candidate->fit = record.ordinary->fit;
+            if (record.outcome == ProposalOutcome::held) record.candidate->fit = record.ordinary->fit->fit;
             record.candidate->backward = backward;
         }
         records.push_back(std::move(record));

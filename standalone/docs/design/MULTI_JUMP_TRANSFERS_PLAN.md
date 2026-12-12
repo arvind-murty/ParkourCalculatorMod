@@ -46,7 +46,7 @@ the whole subtree from the chain start is exhausted with no validated arrival be
 
 Code: `Frontier::hold_same_face` (`native/cpp/src/search/frontier.cpp`) sets the watch; `restore_alternatives`
 (same file) releases. The chain start walks the decision parents while each node landed on the same launch face (the
-test the same-face fit uses, `native/cpp/src/search/node.cpp`). Also check that every move landing back on the face
+launch-face test O11 uses, `native/cpp/src/search/node.cpp`). Also check that every move landing back on the face
 is tested, including a jump after run ticks.
 
 ## Part A (second): judge count-protected arrivals by their arrival state

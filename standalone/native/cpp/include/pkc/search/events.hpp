@@ -7,7 +7,7 @@
 #include <variant>
 #include <vector>
 
-#include "pkc/heuristics/takeoff.hpp"
+#include "pkc/heuristics/held_ticks.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/viability.hpp"
 #include "pkc/scene/scene.hpp"
@@ -64,7 +64,7 @@ struct CandidateEvent {
     std::optional<std::string> move_key;
     std::optional<ScreenProof> proof, unused_extension_proof;
     std::optional<std::string> reserve, full_move_key;
-    std::optional<std::optional<SameFaceFit>> fit;
+    std::optional<std::optional<NaturalFit>> fit;  // a reserved hop's (held_same_face)
     std::optional<ComparisonLabel> label;  // the checked program's priority label (DfsSearch::priority)
     // The landing rules' measures on each landing region the move keeps; none with every rule off.
     std::optional<std::vector<BackwardMeasures>> backward_rules;

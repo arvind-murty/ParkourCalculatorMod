@@ -48,9 +48,9 @@ struct SideMove {  // one step's or slab boost's sides queued by this expansion 
     bool complete = false;        // a forward side is a complete program, which no node solve settles
 };
 
-// A jump back onto its launch face that does not fit there, held with its program.
+// A jump back onto its launch face that does not naturally fit there, held with its program.
 struct HeldSameFace {
-    SameFaceFit fit;
+    HopFit fit;
     Program program;
 };
 

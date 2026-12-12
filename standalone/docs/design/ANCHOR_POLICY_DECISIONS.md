@@ -542,21 +542,21 @@ A child of P lands back on it when it jumps on its first input and every landing
 corner jump cancel's earliest landings) stands on exactly that face. A support whose
 top solids cut into several faces is never counted, since an unsolved landing's piece
 is unknown.
-Faster take-off candidates (O9) keep their own reserves and are not tested. The test
-(`same_face_fit`, `heuristics/takeoff`):
+Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
+the natural-fit test of minimum held ticks (`natural_fit`, `heuristics/held_ticks`) for the
+strat of one jump with the launch face alone held:
 
-- **Direction:** the heading of the direction class of P's heading d (O10's: P's
-  validated point toward the anchor guide its objective aims at, `leg_class`):
-  within 22.5° of an axis it is that axis; otherwise it is the diagonal of its quadrant.
-  No heading gives no test.
-- **Room R:** from P's validated position to the face's farthest corner along that
-  direction. In Real11, B12's face is only 0.4 deep (z −1091.7 to −1091.3) because the
-  higher B11 and B13A wall it in.
-- **Natural jump D:** full acceleration along d from P's validated velocity, through
+- **Q and G:** Q is the face's point nearest the next anchor's guide set (the set the decision's
+  objective aims at before its turn rule); G is the set's point nearest Q. With no anchor left there
+  is no test.
+- **Room R:** from P's validated position to Q. In Real11, B12's face is only 0.4 deep
+  (z −1091.7 to −1091.3) because the higher B11 and B13A wall it in.
+- **Travel D:** full acceleration aimed at G from P's validated velocity, through
   the landing's movement magnitudes and frictions (`travel_radii`).
-- **Fits** when R > 0.7·D (`kSameFaceFitFactor`).
+- **Fits** when R > 0.7·D (`kNaturalFitFactor`).
 
-A held jump is not queued, sets no N and beats no faster take-off. It is reserved
+A hop that does not fit is the one-more-jump strat: the move onto the anchor is not given up
+until it was tried. A held jump is not queued, sets no N and beats no faster take-off. It is reserved
 (the frontier's `alternatives`, watching P's node, or `frameStart` at the frame's initial
 program) and restored once P is exhausted: nothing below P pending, the search's
 unreleased reserves included, never after a validated
@@ -567,7 +567,7 @@ order, so a faster take-off reserve (a copy of P) goes before a hop, and a two-t
 back onto the face before a full hop. They come back one at a time: the first restored
 keeps its decision live, so the next waits until it dies. Each held jump is logged in
 `takeoffCandidates` (key `["same_face", <face name>]`) with outcome `held`, its room
-and its jump. Restoring it
+and its travel. Restoring it
 earlier, once the run ticks spent below P reach its airtime, is deferred
 ([S9](../DEFERRED_WORK.md)).
 
@@ -648,12 +648,12 @@ the search keeps what needs the guide plan or the frontier.
 | Heuristic | Does | Judge | Call sites |
 | --- | --- | --- | --- |
 | O5 turnaround or ordinary | an ordinary decision gets a heading, a turnaround none, so none of the rows below apply | `classify` (`search/anchors/policy`) | `search/dfs`, `search/dfs_search` |
-| Heading | the target and unit vector every row below reads | `heading` (`search/node`), `decision_target` (`search/anchors/policy`) | `expansion_context` (`search/node`) puts it in the generator context's `Forward`; `expand_type` reads it for O11 |
-| Direction class | the moves the heading allows | `leg_class` (`heuristics/backward`) | `expansion_context`, `same_face_fit`; the research-only held strats (`frame/held_strats`) |
+| Heading | the target and unit vector every row below reads | `heading` (`search/node`), `decision_target` (`search/anchors/policy`) | `expansion_context` (`search/node`) puts it in the generator context's `Forward` |
+| Direction class | the moves the heading allows | `leg_class` (`heuristics/backward`) | `expansion_context`; the research-only held strats (`frame/held_strats`) |
 | O9 faster take-offs | reserves the next run count | `faster_takeoffs` (`search/node`) | held by `Frontier::hold_takeoffs` |
 | O10 landing rules: closer, arrives away | moves the region into the move's backward variant, held by `Frontier::hold_backward`, when `on`; measures it when not `off` | `backward_measures` on `reachable_part` (`reachability/service`), `judge_region` (`heuristics/backward`) | `reachable_option` (`movement/cases`) with `rules` for normal landings and ceiling hits (`movement/generation`), and for stepping cases' tops and undersides through `after_choices`; `corner_after` for corner cases |
-| O11 launch-face fit | holds a jump back onto the launch face that does not fit | `same_face_fit` (`heuristics/takeoff`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
-| Minimum held ticks | the natural-fit test of a strat, the held set of a take-off face and the strats a ladder solves, in order | `natural_fit`, `held_set`, `strat_list` (`heuristics/held_ticks`) | none yet (the search does not run the ladder) |
+| O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit, the one-more-jump strat | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
+| Minimum held ticks | the natural-fit test of a strat, the held set of a take-off face and the strats a ladder solves, in order | `natural_fit`, `held_set`, `strat_list` (`heuristics/held_ticks`) | `natural_fit` by O11; the rest none yet (the search does not run the ladder) |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
 
 ## Future work
