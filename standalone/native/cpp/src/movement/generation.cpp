@@ -326,13 +326,15 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                                    {{jumping ? "beforeJump" : "beforeStep", 0},
                                                     {jumping ? "jump" : "hit", 1}});
                 // A slab boost's jump tick ends at the top's height with its rise spent (vertical.cpp), so the one air
-                // tick after it lands on the top: one move ending grounded there, a landing per reachable part. A
-                // normal step ends grounded on its own tick.
-                std::vector<std::optional<ReachedOption>> landings{std::nullopt};
+                // tick after it lands on the top: one move ending grounded there. Its landing tick is the jump tick,
+                // where the case's own rows already hold it over the top, so the landing adds no reach check or
+                // rectangle choice. A normal step ends grounded on its own tick.
+                std::optional<VerticalContact> lands;
                 if (jumping) {
-                    landings.clear();
-                    for (ReachedOption& option : reachable_option(context, face, 1, true, label(name, "landing"), false))
-                        landings.emplace_back(std::move(option));
+                    lands.emplace();
+                    lands->state = 2;
+                    lands->direction = -1;
+                    lands->plane = face.plane;
                 }
                 for (Axis axis : {Axis::x, Axis::z})
                     for (std::int64_t direction : {-1, 1})
@@ -344,27 +346,13 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                     if (!made.insert({c, rows}).second ||
                                         !rows_reachable(context, rows, jumping, label(name, c)))
                                         continue;
-                                    for (const std::optional<ReachedOption>& landing : landings) {
-                                        std::vector<RegionChoice> parts = regions;
-                                        std::vector<ContactEvent> finite;
-                                        std::optional<VerticalContact> lands;
-                                        if (landing) {
-                                            ContactEvent touch =
-                                                contact_event(landing->face, Axis::y, -1, 1, ContactRole::landing);
-                                            for (RegionChoice& r : region_choices(context, touch))
-                                                parts.push_back(std::move(r));
-                                            finite.push_back(std::move(touch));
-                                            lands.emplace();
-                                            lands->state = 2;
-                                            lands->direction = -1;
-                                            lands->plane = face.plane;
-                                        }
-                                        if (auto choice = named(context, MovementType::stepping, event, jumping, rows,
-                                                                name, parts, std::move(finite), lands)) {
-                                            choice->backward = top_measures;
-                                            choice->backward_verdict = top_backward;
-                                            found.push_back({std::move(*choice), concat(clear, top), c, rows[0]});
-                                        }
+                                    std::vector<ContactEvent> finite;
+                                    if (lands) finite.push_back(contact_event(face, Axis::y, -1, 1, ContactRole::landing));
+                                    if (auto choice = named(context, MovementType::stepping, event, jumping, rows, name,
+                                                            regions, std::move(finite), lands)) {
+                                        choice->backward = top_measures;
+                                        choice->backward_verdict = top_backward;
+                                        found.push_back({std::move(*choice), concat(clear, top), c, rows[0]});
                                     }
                                 }
             }

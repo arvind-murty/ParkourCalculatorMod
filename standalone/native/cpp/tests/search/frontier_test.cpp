@@ -689,13 +689,10 @@ SideRun side_frontier(const SideOptions& o) {
     std::vector<Program> forwards, alternatives;
     FrontierRun run(s);
     // The fixtures' held sides lie out of the take-off's reach (one tick from the start), which generation's row check
-    // drops; these tests are about how the frontier holds and promotes sides, so the step's own reach queries (labelled
-    // by its case, and a slab boost's landing on its top, off the start) are allowed and every other query is the real
-    // gate's.
-    run.gate.answer_query = [&o, &start_block](const GateLabel& label, bool) -> std::optional<ReachVerdict> {
+    // drops; these tests are about how the frontier holds and promotes sides, so the step's own reach query (labelled
+    // by its case) is allowed and every other query is the real gate's.
+    run.gate.answer_query = [&o](const GateLabel& label, bool) -> std::optional<ReachVerdict> {
         if (label.role == codec::enum_name(o.movement_case)) return ReachVerdict{};
-        if (o.movement_case == MovementCase::slab_boost && label.role == "landing" && label.owner != start_block)
-            return ReachVerdict{};
         return std::nullopt;
     };
     run.screen = [&o, &keep](Program& p) -> Value {
