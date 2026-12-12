@@ -108,25 +108,41 @@ bool solved_before(const Strat& a, const Strat& b) {
                                         [&](const HeldJump& x, const HeldJump& y) { return key(x) < key(y); });
 }
 
-}  // namespace
+// The shortest chains and step paths of a held set from its root's face, within a horizon.
+class Chains {
+public:
+    Chains(const std::string& root_face, const HeldSet& held, std::int64_t horizon)
+        : root_(root_face), held_(held), horizon_(horizon) {
+        // The step paths from the root's face, the empty one first: each step goes up onto a held face, so none
+        // repeats.
+        for (std::size_t i = 0; i < paths_.size(); ++i) {
+            const std::string last = end_face(paths_[i]);
+            for (const auto& [from, onto] : held.steps)
+                if (from == last) {
+                    std::vector<std::string> longer = paths_[i];
+                    longer.push_back(onto);
+                    paths_.push_back(std::move(longer));
+                }
+        }
+    }
 
-std::vector<Strat> strat_list(const std::string& root_face, const HeldSet& held,
-                              const std::function<bool(const Strat&)>& fits, std::int64_t horizon) {
+    const std::vector<std::vector<std::string>>& paths() const { return paths_; }
+    std::string end_face(const std::vector<std::string>& path) const { return path.empty() ? root_ : path.back(); }
+
     // The first chain in solve order among the shortest of exactly k jumps from `from`, fitting or not.
-    std::map<std::pair<std::string, std::size_t>, std::optional<Strat>> shortest_cache;
-    auto shortest = [&](const std::string& from, std::size_t k) -> const std::optional<Strat>& {
-        const auto cached = shortest_cache.find({from, k});
-        if (cached != shortest_cache.end()) return cached->second;
+    const std::optional<Strat>& shortest(const std::string& from, std::size_t k) {
+        const auto cached = shortest_.find({from, k});
+        if (cached != shortest_.end()) return cached->second;
         std::map<std::string, Strat> best{{from, strat(0, {})}};  // per landing face, its first shortest chain
         for (std::size_t i = 0; i < k && !best.empty(); ++i) {
             std::map<std::string, Strat> next;
             for (const auto& [face, chain] : best)
-                for (const HeldJump& jump : held.jumps) {
+                for (const HeldJump& jump : held_.jumps) {
                     if (jump.from != face) continue;
                     std::vector<HeldJump> longer = chain.jumps;
                     longer.push_back(jump);
                     Strat candidate = strat(0, std::move(longer));
-                    if (candidate.length > horizon) continue;
+                    if (candidate.length > horizon_) continue;
                     const auto [it, inserted] = next.emplace(jump.to, candidate);
                     if (!inserted && solved_before(candidate, it->second)) it->second = std::move(candidate);
                 }
@@ -135,30 +151,90 @@ std::vector<Strat> strat_list(const std::string& root_face, const HeldSet& held,
         std::optional<Strat> first;
         for (auto& [_, chain] : best)
             if (!first || solved_before(chain, *first)) first = chain;
-        return shortest_cache.emplace(std::make_pair(from, k), std::move(first)).first->second;
-    };
-    // The step paths from the root's face, the empty one first: each step goes up onto a held face, so none repeats.
-    std::vector<std::vector<std::string>> paths{{}};
-    for (std::size_t i = 0; i < paths.size(); ++i) {
-        const std::string last = paths[i].empty() ? root_face : paths[i].back();
-        for (const auto& [from, onto] : held.steps)
-            if (from == last) {
-                std::vector<std::string> longer = paths[i];
-                longer.push_back(onto);
-                paths.push_back(std::move(longer));
-            }
+        return shortest_.emplace(std::make_pair(from, k), std::move(first)).first->second;
     }
-    auto end_face = [&](const std::vector<std::string>& path) { return path.empty() ? root_face : path.back(); };
-    // The length of the shortest strat of k jumps on any path: its steps' run ticks, then the shortest chain from there.
-    auto shortest_strat = [&](std::size_t k) {
+
+    // The run-tick cap of a strat with k - 1 jumps: the length of the shortest strat of k jumps on any path (its
+    // steps' run ticks, then the shortest chain from there).
+    std::optional<std::int64_t> shortest_strat(std::size_t k) {
         std::optional<std::int64_t> out;
-        for (const std::vector<std::string>& path : paths)
+        for (const std::vector<std::string>& path : paths_)
             if (const std::optional<Strat>& chain = shortest(end_face(path), k)) {
                 const std::int64_t length = static_cast<std::int64_t>(path.size()) + chain->length;
                 if (!out || length < *out) out = length;
             }
         return out;
+    }
+
+private:
+    std::string root_;
+    const HeldSet& held_;
+    std::int64_t horizon_;
+    std::vector<std::vector<std::string>> paths_{{}};
+    std::map<std::pair<std::string, std::size_t>, std::optional<Strat>> shortest_;
+};
+
+}  // namespace
+
+StratExtensions strat_extensions(const HeldSet& held, const Strat& prefix, const std::string& face,
+                                 const MoveFits& fits, std::int64_t horizon) {
+    StratExtensions out;
+    if (!prefix.jumps.empty()) {
+        // A later move: one jump, no run ticks.
+        for (const HeldJump& jump : held.jumps) {
+            if (jump.from != face) continue;
+            std::vector<HeldJump> jumps = prefix.jumps;
+            jumps.push_back(jump);
+            Strat found = strat(prefix.run_ticks, std::move(jumps), prefix.steps);
+            if (found.length > horizon) continue;
+            found.fits = fits(0, jump);
+            if (found.fits) {
+                out.fitting.push_back(std::move(found));
+            } else if (prefix.run_ticks == 0) {
+                out.unfit.push_back(std::move(found));
+            }
+        }
+    } else {
+        // The first move from the root: run ticks along each step path (at least the steps' own), then no jump or
+        // one jump. A jump that does not fit with the fewest run ticks takes no more; run ticks stay below the cap.
+        Chains chains(face, held, horizon);
+        for (const std::vector<std::string>& path : chains.paths()) {
+            const auto steps = static_cast<std::int64_t>(path.size());
+            auto grow = [&](const std::optional<HeldJump>& jump) {
+                const std::int64_t airtime = jump ? jump->airtime : 0;
+                const std::optional<std::int64_t> cap = chains.shortest_strat(jump ? 2 : 1);
+                const std::int64_t first = jump || steps > 0 ? steps : 1;
+                for (std::int64_t run = first; airtime + run <= horizon; ++run) {
+                    if (run > 0 && cap && airtime + run >= *cap) break;
+                    Strat found = strat(run, jump ? std::vector<HeldJump>{*jump} : std::vector<HeldJump>{}, path);
+                    found.fits = fits(run, jump);
+                    if (found.fits) {
+                        out.fitting.push_back(std::move(found));
+                    } else if (jump && run == first) {
+                        if (run == 0) out.unfit.push_back(std::move(found));
+                        break;
+                    }
+                }
+            };
+            grow(std::nullopt);
+            for (const HeldJump& jump : held.jumps)
+                if (jump.from == chains.end_face(path)) grow(jump);
+        }
+    }
+    std::stable_sort(out.fitting.begin(), out.fitting.end(), solved_before);
+    std::stable_sort(out.unfit.begin(), out.unfit.end(), solved_before);
+    return out;
+}
+
+std::vector<Strat> strat_list(const std::string& root_face, const HeldSet& held,
+                              const std::function<bool(const Strat&)>& fits, std::int64_t horizon) {
+    Chains chains(root_face, held, horizon);
+    auto shortest = [&](const std::string& from, std::size_t k) -> const std::optional<Strat>& {
+        return chains.shortest(from, k);
     };
+    const std::vector<std::vector<std::string>>& paths = chains.paths();
+    auto end_face = [&](const std::vector<std::string>& path) { return chains.end_face(path); };
+    auto shortest_strat = [&](std::size_t k) { return chains.shortest_strat(k); };
     std::vector<Strat> out;
     for (const std::vector<std::string>& path : paths) {
         const auto steps = static_cast<std::int64_t>(path.size());
