@@ -468,7 +468,7 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsAtTheChildScre
 
 TEST(InteractionGateTests, ARunOffFirstLandsOnAStepsLowerFace) {
     // The first landing at or after the cut: a flight case's lower face; a ground case records no landing, and these
-    // programs have no landing contact.
+    // programs have no landing contact, except a slab boost's on its top, the air tick after the case.
     const std::map<std::string, bool> lands{{"normal_step", false},        {"slab_boost", false},
                                             {"blip", true},                {"blip_up", true},
                                             {"corner_blip", true},         {"corner_blip_up", true},
@@ -479,8 +479,9 @@ TEST(InteractionGateTests, ARunOffFirstLandsOnAStepsLowerFace) {
         const Program program = test::stepping_program(name, scene);
         const SceneGeometry& geometry = scene_geometry(scene);
         const CaseEvent& event = program.profile.case_events.back();
-        const std::vector<Region> expected =
-            on_lower ? geometry.face(event.lower_face.value()).regions : std::vector<Region>{};
+        const std::vector<Region> expected = on_lower              ? geometry.face(event.lower_face.value()).regions
+                                             : name == "slab_boost" ? geometry.face(event.face.value()).regions
+                                                                    : std::vector<Region>{};
         EXPECT_EQ(expected, landing_regions(geometry, program, 0));
     }
 }

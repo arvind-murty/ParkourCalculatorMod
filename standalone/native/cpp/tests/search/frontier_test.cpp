@@ -642,7 +642,7 @@ Value moved_request(const std::string& name, const Value& request) {
 }
 
 // The root decision is the null-gate one-tick non-jump child on the start block with the start as its decision point,
-// and only its one-tick step or slab boost children are kept. expansion_context's forward comes from a guide leg along
+// and only its step (one tick) or slab boost (two ticks, landing on its top) children are kept. expansion_context's forward comes from a guide leg along
 // the fixture's leg (its moves, margin .3); `keep` is the NodeSearch screen when a child is proposed and `eligible` when
 // taken.
 SideRun side_frontier(const SideOptions& o) {
@@ -676,8 +676,9 @@ SideRun side_frontier(const SideOptions& o) {
     const auto keep = [&o, &taken](const Program& p) {
         std::vector<MovementCase> cases;
         for (const CaseEvent& e : p.profile.case_events) cases.push_back(e.movement_case);
+        const std::int64_t ticks = o.movement_case == MovementCase::slab_boost ? 2 : 1;
         const bool ok = (p.profile.duration == 1 && cases.empty()) ||
-                        (p.profile.duration == 2 && cases == std::vector<MovementCase>{o.movement_case});
+                        (p.profile.duration == 1 + ticks && cases == std::vector<MovementCase>{o.movement_case});
         if (ok && o.drop && side(p) == o.drop) {
             // Accepted when generated, dropped when taken from the queue.
             return ++taken[*o.drop] == 1;
@@ -688,10 +689,13 @@ SideRun side_frontier(const SideOptions& o) {
     std::vector<Program> forwards, alternatives;
     FrontierRun run(s);
     // The fixtures' held sides lie out of the take-off's reach (one tick from the start), which generation's row check
-    // drops; these tests are about how the frontier holds and promotes sides, so the step's own reach query (labelled
-    // by its case) is allowed and every other query is the real gate's.
-    run.gate.answer_query = [&o](const GateLabel& label, bool) -> std::optional<ReachVerdict> {
+    // drops; these tests are about how the frontier holds and promotes sides, so the step's own reach queries (labelled
+    // by its case, and a slab boost's landing on its top, off the start) are allowed and every other query is the real
+    // gate's.
+    run.gate.answer_query = [&o, &start_block](const GateLabel& label, bool) -> std::optional<ReachVerdict> {
         if (label.role == codec::enum_name(o.movement_case)) return ReachVerdict{};
+        if (o.movement_case == MovementCase::slab_boost && label.role == "landing" && label.owner != start_block)
+            return ReachVerdict{};
         return std::nullopt;
     };
     run.screen = [&o, &keep](Program& p) -> Value {
@@ -855,7 +859,7 @@ TEST(SideVariantFrontierTests, ABackwardSideIsScreenedOnlyWhenTakenAndDiesIfItFa
     SideOptions o = corridor_long();
     int screens = 0;
     o.screen = [&screens](const Program& p) -> Value {
-        if (side(p) != std::optional<std::string>("Z+") || p.profile.duration != 2) return Value{nullptr};
+        if (side(p) != std::optional<std::string>("Z+") || p.profile.duration != 3) return Value{nullptr};
         ++screens;
         return json(R"({"reason": "no_program"})");
     };

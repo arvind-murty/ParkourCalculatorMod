@@ -561,11 +561,12 @@ TEST(EncounterTests, EachSteppingCasePicksItsSwitchWindow) {
     // A hit on each side of the case face, the tick before the case's input L (the first tick of a ground case's
     // stretch). The case is judged by where it starts (a lower face, or the launch face) and its position after: both
     // behind the face, this jump; both in front, the next jump; else both. With no jump after the program's end, this
-    // jump and both are the same ticks.
-    const Window first{0, 0, 0, false};
+    // jump and both are the same ticks. A slab boost's stretch ends at its landing on the top, a tick after the case,
+    // so its window is that landing's.
+    const Window first{0, 0, 0, false}, boost{0, 1, 0, false};
     const std::map<std::string, SideWindows> at_end{
         {"normal_step", {first, first, first, first}},
-        {"slab_boost", {first, first, first, first}},
+        {"slab_boost", {boost, boost, boost, boost}},
         {"blip", {Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}}},
         {"blip_up", {Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}}},
         {"corner_blip", {Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}, Window{0, 13, 12}}},
@@ -656,9 +657,11 @@ Deferred deferred_clips(const SteppingProfile& s, const Scene& scene, std::int64
 TEST(EncounterTests, EachSteppingCaseDefersItsLastJumpClips) {
     // A clip the tick before the case's input (the first tick of a ground case's stretch) on each side of the case
     // face and on the face itself, the case ending the program. A side clip waits unless both the case's regions lie
-    // behind the face (this jump): the next jump is past the end. The case face's own clip is in the last jump.
+    // behind the face (this jump): the next jump is past the end. The case face's own clip is in the last jump. A slab
+    // boost's stretch ends at its landing on the top, judged as a landing: the program has its landing, so no side
+    // clip waits.
     const std::map<std::string, Deferred> at_end{
-        {"normal_step", {true, false, false, false, true}},    {"slab_boost", {true, false, false, false, true}},
+        {"normal_step", {true, false, false, false, true}},    {"slab_boost", {false, false, false, false, true}},
         {"blip", {true, false, false, false, true}},           {"blip_up", {true, false, false, false, true}},
         {"corner_blip", {false, true, true, false, true}},     {"corner_blip_up", {false, true, true, false, true}},
         {"corner_jump_cancel", {true, false, true, false, true}}, {"grind", {true, false, true, false, true}}};

@@ -29,9 +29,11 @@ GateLabel label(const std::string& owner, MovementCase role) {
 // The named choice of a case event in the context's state.
 std::optional<MovementChoice> named(const GenerationContext& context, MovementType kind, CaseEvent event,
                                     bool jumping, const std::vector<ConstraintRow>& rows,
-                                    std::optional<std::string> support, const std::vector<RegionChoice>& regions) {
-    return named_choice(context, kind, context.state, std::move(event), jumping, rows, {}, std::move(support),
-                        regions);
+                                    std::optional<std::string> support, const std::vector<RegionChoice>& regions,
+                                    std::vector<ContactEvent> finite = {},
+                                    std::optional<VerticalContact> landing = std::nullopt) {
+    return named_choice(context, kind, context.state, std::move(event), jumping, rows, std::move(finite),
+                        std::move(support), regions, std::move(landing));
 }
 
 // A case event at `input` on `plane` against `face`, with its anchors.
@@ -323,6 +325,15 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                 const CaseEvent event = case_event(c, 0, face.plane, name,
                                                    {{jumping ? "beforeJump" : "beforeStep", 0},
                                                     {jumping ? "jump" : "hit", 1}});
+                // A slab boost's jump tick ends at the top's height with its rise spent (vertical.cpp), so the one air
+                // tick after it lands on the top: one move ending grounded there, a landing per reachable part. A
+                // normal step ends grounded on its own tick.
+                std::vector<std::optional<ReachedOption>> landings{std::nullopt};
+                if (jumping) {
+                    landings.clear();
+                    for (ReachedOption& option : reachable_option(context, face, 1, true, label(name, "landing"), false))
+                        landings.emplace_back(std::move(option));
+                }
                 for (Axis axis : {Axis::x, Axis::z})
                     for (std::int64_t direction : {-1, 1})
                         for (const Edge& edge : exposed_edges(face, axis, -direction, y0))
@@ -333,13 +344,27 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                     if (!made.insert({c, rows}).second ||
                                         !rows_reachable(context, rows, jumping, label(name, c)))
                                         continue;
-                                    if (auto choice = named(context, MovementType::stepping, event,
-                                                            jumping, rows,
-                                                            jumping ? std::nullopt : std::optional<std::string>(name),
-                                                            regions)) {
-                                        choice->backward = top_measures;
-                                        choice->backward_verdict = top_backward;
-                                        found.push_back({std::move(*choice), concat(clear, top), c, rows[0]});
+                                    for (const std::optional<ReachedOption>& landing : landings) {
+                                        std::vector<RegionChoice> parts = regions;
+                                        std::vector<ContactEvent> finite;
+                                        std::optional<VerticalContact> lands;
+                                        if (landing) {
+                                            ContactEvent touch =
+                                                contact_event(landing->face, Axis::y, -1, 1, ContactRole::landing);
+                                            for (RegionChoice& r : region_choices(context, touch))
+                                                parts.push_back(std::move(r));
+                                            finite.push_back(std::move(touch));
+                                            lands.emplace();
+                                            lands->state = 2;
+                                            lands->direction = -1;
+                                            lands->plane = face.plane;
+                                        }
+                                        if (auto choice = named(context, MovementType::stepping, event, jumping, rows,
+                                                                name, parts, std::move(finite), lands)) {
+                                            choice->backward = top_measures;
+                                            choice->backward_verdict = top_backward;
+                                            found.push_back({std::move(*choice), concat(clear, top), c, rows[0]});
+                                        }
                                     }
                                 }
             }

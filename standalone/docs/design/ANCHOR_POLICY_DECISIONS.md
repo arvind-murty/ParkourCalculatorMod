@@ -359,9 +359,9 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
   input, so its airtime is its air inputs. (The comparison counts' A is different:
   air inputs only, with the jump input counted in J; a profile's `duration` counts
   all of its inputs, run ticks included.)
-- **Built landings.** A ceiling hit's built choice stops at the hit, and a grind's,
-  slab boost's or corner jump cancel's at its jump tick, so each lands in its own
-  child's choice. Its landing on each block is the earliest of those choices that
+- **Built landings.** A ceiling hit's built choice stops at the hit, and a grind's
+  or corner jump cancel's at its jump tick, so each lands in its own child's choice;
+  a slab boost's goes on one air tick and lands on its higher top. Its landing on each block is the earliest of those choices that
   passes the screens (`landings_of`; these screens are not recorded, and the
   child's own expansion repeats them). These count as jump-now landings below:
   a grind, slab boost or corner jump cancel is a 2-tick jump, whose input after the

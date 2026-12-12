@@ -233,7 +233,9 @@ using test::stepping_fixture;
 // The empty program at the scene's initial state with the default threshold.
 Program default_program(const Scene& scene) { return pkc::empty_program(scene.initial, .005); }
 
-TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForcedLandingTail) {
+TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnItsTop) {
+    // A case's choice ends at its event with no landing tail, except a slab boost: its one air tick always lands on
+    // its top, so it ends grounded there.
     for (const std::string name :
          {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind"}) {
         SCOPED_TRACE(name);
@@ -262,15 +264,19 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
         const Value profile = to_value(choice->profile);
         const Value events = key(profile, "caseEvents");
         const Value event = items(events).at(0);
-        EXPECT_EQ(as_int(key(event, "input")) + 1, choice->profile.duration);
+        EXPECT_EQ(as_int(key(event, "input")) + (name == "slab_boost" ? 2 : 1), choice->profile.duration);
         EXPECT_TRUE(append_choice(program, *choice).has_value());
         if (name == "blip_up" || name == "corner_blip" || name == "corner_blip_up") {
             EXPECT_TRUE(choice->profile.grounded.back());
             EXPECT_FALSE(choice->terminal_support.has_value());
         }
-        if (name == "slab_boost" || name == "grind" || name == "corner_jump_cancel") {
+        if (name == "grind" || name == "corner_jump_cancel") {
             EXPECT_EQ(1, choice->profile.duration);
             EXPECT_FALSE(choice->profile.grounded.back());
+        }
+        if (name == "slab_boost") {
+            EXPECT_TRUE(choice->profile.grounded.back());
+            EXPECT_EQ(as_text(key(event, "face")), choice->terminal_support.value_or(""));
         }
     }
 }

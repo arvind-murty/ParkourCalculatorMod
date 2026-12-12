@@ -25,7 +25,8 @@ bool has_row(const Program& program, const std::string& name, std::int64_t state
 
 TEST(SteppingTests, EachCaseHasItsLandingAndItsPositionAfter) {
     // The flight cases touch down on their lower face; the position after is where the case's own rows put the player
-    // at its contact, which ends the program its move builds.
+    // at its contact, which ends the program its move builds, except a slab boost's: its one air tick lands on the top
+    // after it.
     const std::map<std::string, std::pair<bool, After>> cases{  // a landing, the position after
         {"normal_step", {false, After::top}},           {"slab_boost", {false, After::top}},
         {"blip", {true, After::top}},                   {"blip_up", {true, After::top}},
@@ -41,7 +42,7 @@ TEST(SteppingTests, EachCaseHasItsLandingAndItsPositionAfter) {
         const Stepping s = stepping(event);
         EXPECT_EQ(expected.second, s.after);
         EXPECT_EQ(event.face, s.face);
-        EXPECT_EQ(program.profile.duration, s.state);
+        EXPECT_EQ(program.profile.duration - (name == "slab_boost" ? 1 : 0), s.state);
         EXPECT_TRUE(has_row(program, after_rows.at(s.after), s.state));
         ASSERT_EQ(expected.first, s.landing.has_value());
         if (!s.landing) continue;
@@ -68,7 +69,7 @@ TEST(SteppingTests, EachCasesRowsBoundItsPositionAfter) {
         SCOPED_TRACE(name);
         Scene scene;
         const Program program = test::stepping_program(name, scene);
-        const std::int64_t state = program.profile.duration;
+        const std::int64_t state = stepping(program.profile.case_events.back()).state;
         const auto& rows = program.profile.position_constraints;
         const Region r = rows_region(after_rows(program.profile.case_events.back(), rows));
         for (std::size_t i = 0; i < 4; ++i) {
