@@ -1,4 +1,4 @@
-// Minimum held ticks: the natural-fit test, the held set and the strat list a ladder solves.
+// Minimum held ticks: the natural-fit test, the held set and the strats a ladder builds, one move at a time.
 // A strat is run ticks, then jumps on the held faces, before the jump onto the anchor.
 // Index: docs/design/ANCHOR_POLICY_DECISIONS.md#heuristics-index.
 #pragma once
@@ -82,19 +82,13 @@ struct Strat {
     std::vector<std::string> steps;  // the faces stepped onto, in order
     std::vector<HeldJump> jumps;
     std::int64_t length = 0;  // run ticks + airtimes
-    bool fits = false;
-    bool end = false;  // the one strat built without fitting: the shortest with one jump more than any fitting strat
+    bool fits = false;  // its last move fits from its prefix (in a ladder: from some prefix)
+    bool end = false;   // the one strat built without fitting: one jump more than any fitting strat (O13)
 };
 
-// The strats a ladder from `root_face` builds, in the order it solves them: shortest first, then fewer run ticks, then
-// the faces stepped onto, then the jumps' airtimes in order, their kinds and faces. Steps follow a path of steps up
-// from the root's face (each step between two faces at most once, as steps only go up), each needing one run tick; the
-// chains start on the path's last face. A strat with k jumps takes run ticks (its steps' included) only while it stays
-// shorter than the shortest strat of k + 1 jumps on any path; every strat must pass `fits`, and a chain is extended
-// only while it fits. Then the end strat: with n the most jumps of a fitting strat, the shortest chain of n + 1 jumps
-// from the root's face, marked `end` when it does not fit. No strat is longer than `horizon`.
-std::vector<Strat> strat_list(const std::string& root_face, const HeldSet& held,
-                              const std::function<bool(const Strat&)>& fits, std::int64_t horizon);
+// The order a ladder solves strats in: shortest first, then fewer run ticks, then the faces stepped onto, then the
+// jumps' airtimes in order, their kinds and faces. Two strats neither before the other are the same strat.
+bool solved_before(const Strat& a, const Strat& b);
 
 // Whether a strat's next move fits naturally, judged on that move alone: its run ticks (steps included) and its jump.
 using MoveFits = std::function<bool(std::int64_t run_ticks, const std::optional<HeldJump>& jump)>;
@@ -107,10 +101,10 @@ struct StratExtensions {
 };
 
 // From the root, the first moves: run ticks, some of them steps up along a path of held faces (the steps' own run
-// ticks at least), then nothing (one run tick at least) or one jump from the face the steps end on. A strat with run
-// ticks stays shorter than the shortest strat of one more jump on any path (the run-tick cap), and a jump that does
-// not fit with its fewest run ticks takes no more. From a jump landing, each jump from `face`, with no run ticks. No
-// strat is longer than `horizon`.
+// ticks at least; each step between two faces at most once, as steps only go up), then nothing (one run tick at
+// least) or one jump from the face the steps end on. A strat with run ticks stays shorter than the shortest strat of
+// one more jump on any path (the run-tick cap), and a jump that does not fit with its fewest run ticks takes no more.
+// From a jump landing, each jump from `face`, with no run ticks. No strat is longer than `horizon`.
 StratExtensions strat_extensions(const HeldSet& held, const Strat& prefix, const std::string& face,
                                  const MoveFits& fits, std::int64_t horizon);
 

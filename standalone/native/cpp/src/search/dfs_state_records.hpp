@@ -69,6 +69,7 @@ PKC_RECORD(HeldSameFace);
 PKC_RECORD(HeldJump);
 PKC_RECORD(HeldSet);
 PKC_RECORD(Strat);
+PKC_RECORD(QueuedStrat);
 PKC_RECORD(Ladder);
 PKC_RECORD(ExpansionState);
 PKC_RECORD(HeldAlternative);
@@ -144,6 +145,12 @@ void describe(R& s, V& v, Strat*) {
 }
 
 template <class R, class V>
+void describe(R& e, V& v, QueuedStrat*) {
+    v.req("strat", e.strat);
+    v.req("node", e.node);
+}
+
+template <class R, class V>
 void describe(R& l, V& v, Ladder*) {
     v.req("state", l.state);
     v.req("node", l.node);
@@ -152,8 +159,10 @@ void describe(R& l, V& v, Ladder*) {
     v.req("watch", l.watch);
     v.opt("held", l.held);
     v.req("strats", l.strats);
+    v.req("queue", l.queue);
+    v.req("unfit", l.unfit);
+    v.req("prefixes", l.prefixes);
     v.req("current", l.current);
-    v.opt("next", l.next);
 }
 
 template <class R, class V>

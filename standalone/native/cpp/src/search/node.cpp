@@ -798,37 +798,38 @@ std::string next_anchor(const NodeSearch& search, const Program& decision) {
 
 namespace {
 
-// The held set of the decision's face and the strats its ladder builds, in solve order (O13): each fits naturally
-// from the decision's solved point and velocity toward the next anchor's guide set over the strat's ticks after the
-// decision (InteractionGate::coefficients_after); none without a guide set left.
-std::pair<HeldSet, std::vector<Strat>> ladder_strats(const NodeSearch& search, const Program& decision,
-                                                     std::int64_t settings_max_inputs) {
-    const SceneGeometry& geometry = search.gate->geometry();
-    const std::string face = decision.terminal_support.value();
+// The held set of the ladder's decision's face (O13).
+HeldSet ladder_held(const NodeSearch& search, const Program& decision) {
     const AirtimeTable airtimes = [&search](const Face& launch) -> const std::vector<LaunchJump>& {
         return search.gate->airtimes(launch.name, launch.plane);
     };
-    HeldSet held = held_set(geometry, face, next_anchor(search, decision), airtimes, search.frame.types);
-    const std::optional<std::vector<NumBox>> anchor_set = anchor_guide_set(search, decision);
-    if (!anchor_set) return {std::move(held), {}};
+    return held_set(search.gate->geometry(), decision.terminal_support.value(), next_anchor(search, decision), airtimes,
+                    search.frame.types);
+}
+
+// The strats one move longer than `strat`, whose prefix ends as `prefix` on `face` (O13): each move fits naturally
+// from the prefix's solved point and velocity toward the next anchor's guide set over the move's own ticks
+// (InteractionGate::coefficients_after); none without a guide set left.
+StratExtensions ladder_extensions(const NodeSearch& search, const Program& prefix, const HeldSet& held,
+                                  const Strat& strat, const std::string& face, std::int64_t horizon) {
+    const std::optional<std::vector<NumBox>> anchor_set = anchor_guide_set(search, prefix);
+    if (!anchor_set) return {};
     std::vector<Region> regions;
     for (const std::string& name : held.faces) {
-        const std::vector<Region>& r = geometry.face(name).regions;
+        const std::vector<Region>& r = search.gate->geometry().face(name).regions;
         regions.insert(regions.end(), r.begin(), r.end());
     }
-    const auto program = std::make_shared<const Program>(decision);
-    const std::vector<double>& point = decision.notes.decision_point.value();
-    const std::vector<double>& velocity = decision.notes.decision_velocity.value();
-    auto fits = [&](const Strat& strat) {
-        std::vector<std::int64_t> times;
-        for (const HeldJump& jump : strat.jumps) times.push_back(jump.airtime);
-        const StratTicks ticks = strat_ticks(strat.run_ticks, times);
+    const auto program = std::make_shared<const Program>(prefix);
+    const std::vector<double>& point = prefix.notes.decision_point.value();
+    const std::vector<double>& velocity = prefix.notes.decision_velocity.value();
+    const MoveFits fits = [&](std::int64_t run_ticks, const std::optional<HeldJump>& jump) {
+        const StratTicks ticks = strat_ticks(run_ticks, jump ? std::vector<std::int64_t>{jump->airtime}
+                                                             : std::vector<std::int64_t>{});
         const auto coefficients = search.gate->coefficients_after(program, ticks.grounded, ticks.jump);
         return coefficients && natural_fit(point, velocity, regions, *anchor_set, coefficients->first,
                                            coefficients->second).fits;
     };
-    std::vector<Strat> strats = strat_list(face, held, fits, settings_max_inputs - decision.profile.duration);
-    return {std::move(held), std::move(strats)};
+    return strat_extensions(held, strat, face, fits, horizon);
 }
 
 // The case keys a strat's jump of `kind` leaves in advantageous_targets: none for a plain jump.
@@ -1373,14 +1374,19 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     };
     // A ladder's strat (O13): only its next moves from this program, every placement of its next step or the move after
     // the run ticks left, from bases still on the program's face (no walk-off). An already built move is not queued
-    // again, but its node is the strat's all the same.
+    // again, but its node is the strat's all the same. The start builds nothing: it works out the held set and the
+    // first moves; a strat program its last jump landed as also works out the next jumps.
     auto ladder_moves = [&] {
-        const Strat* strat = build->strat;
-        if (!strat) {
-            out.ladder = ladder_strats(search, program, settings_max_inputs);
-            if (out.ladder->second.empty()) return;
-            strat = &out.ladder->second.front();
+        if (!build->strat) {
+            out.held = ladder_held(search, program);
+            out.extensions = ladder_extensions(search, program, *out.held, Strat{}, program.terminal_support.value(),
+                                               build->horizon);
+            return;
         }
+        const Strat* strat = build->strat;
+        if (build->extend)
+            out.extensions = ladder_extensions(search, program, *build->held, *strat, lands(program).value(),
+                                               build->horizon);
         const std::optional<std::string> face = lands(program);
         const auto on_face = [&](const Item& item) { return lands(*item.base) == face; };
         const auto lands_on = [&](const Item& item, const std::string& target) {

@@ -165,81 +165,6 @@ HeldJump jump(const std::string& from, const std::string& to, std::int64_t airti
     return HeldJump{from, JumpKind::jump, std::nullopt, to, airtime};
 }
 
-TEST(HeldTicksTests, WhereNoHopFitsTheFittingRunTicksComeFirstThenTheHop) {
-    // Seed3's face: only a 12-tick hop, which never fits. The run ticks stop below it (11) or where the fit does.
-    const HeldSet held{{"b2"}, {jump("b2", "b2", 12)}};
-    auto run_only_up_to = [](std::int64_t most) {
-        return [most](const Strat& s) { return s.jumps.empty() && s.run_ticks <= most; };
-    };
-    EXPECT_EQ((std::vector<std::string>{"1r", "2r", "3r", "4r", "5r", "6r", "7r", "8r", "9r", "10r", "11r", "12!"}),
-              named(strat_list("b2", held, run_only_up_to(40), 40)));
-    EXPECT_EQ((std::vector<std::string>{"1r", "2r", "3r", "4r", "5r", "12!"}),
-              named(strat_list("b2", held, run_only_up_to(5), 40)));
-}
-
-TEST(HeldTicksTests, RunTicksBeforeAJumpStopBelowTheShortestChainOfOneMoreJump) {
-    // One 2-tick jump from the root face onto x, 12-tick hops on both faces; only the 2-tick jump fits. The shortest
-    // two-jump chain is 14 ticks, so up to 11 run ticks go before the 2-tick jump; then that chain as the end strat.
-    const HeldSet held{{"r", "x"}, {jump("r", "x", 2), jump("r", "r", 12), jump("x", "x", 12)}};
-    auto two_tick_only = [](const Strat& s) {
-        return std::all_of(s.jumps.begin(), s.jumps.end(), [](const HeldJump& j) { return j.airtime == 2; });
-    };
-    std::vector<std::string> expected{"1r", "2"};
-    for (int run = 1; run <= 11; ++run) expected.push_back(std::to_string(run) + "r+2");
-    expected.push_back("2+12!");
-    EXPECT_EQ(expected, named(strat_list("r", held, two_tick_only, 40)));
-}
-
-TEST(HeldTicksTests, TheUsersSlabBoostAndThreeTickJumpOrder) {
-    // A slab boost from r onto j and 3-tick jumps on both faces, everything up to 5 ticks fitting (user, 2026-12-08):
-    // 1 run tick; slab boost; 3-tick jump; 1 run tick + slab boost; 1 run tick + 3-tick jump; 2 run ticks + slab
-    // boost; slab boost + 3-tick jump; then the 3-tick jump + slab boost, and the shortest three-jump chain as the end.
-    HeldJump slab{"r", JumpKind::slab_boost, std::string("j"), "j", 2};
-    const HeldSet held{{"r", "j"}, {slab, jump("r", "r", 3), jump("j", "j", 3)}};
-    const std::vector<Strat> strats = strat_list("r", held, [](const Strat& s) { return s.length <= 5; }, 40);
-    EXPECT_EQ((std::vector<std::string>{"1r", "2", "3", "1r+2", "1r+3", "2r+2", "2+3", "3+2", "2+3+3!"}), named(strats));
-    EXPECT_EQ(JumpKind::slab_boost, strats[1].jumps.at(0).kind);
-}
-
-TEST(HeldTicksTests, AOneMoreJumpStratThatFitsIsAnOrdinaryStrat) {
-    // h (3 ticks) fits and g (2 ticks) does not alone, so g is never extended; the shortest two-jump chain g+g fits
-    // after all and is an ordinary strat, with no end strat after it.
-    const HeldSet held{{"r"}, {jump("r", "r", 2), jump("r", "r", 3)}};
-    auto fits = [](const Strat& s) {
-        if (s.jumps.empty()) return s.run_ticks <= 1;
-        if (s.run_ticks) return false;
-        return s.jumps.size() == 1 ? s.jumps[0].airtime == 3 : s.jumps.size() == 2 && s.length == 4;
-    };
-    const std::vector<Strat> strats = strat_list("r", held, fits, 40);
-    EXPECT_EQ((std::vector<std::string>{"1r", "3", "2+2"}), named(strats));
-    EXPECT_TRUE(std::all_of(strats.begin(), strats.end(), [](const Strat& s) { return s.fits && !s.end; }));
-}
-
-TEST(HeldTicksTests, WithNoJumpToAddOnlyTheFitLimitsRunTicks) {
-    const HeldSet held{{"r"}, {}};
-    EXPECT_EQ((std::vector<std::string>{"1r", "2r", "3r"}),
-              named(strat_list("r", held, [](const Strat& s) { return s.run_ticks <= 3; }, 40)));
-}
-
-TEST(HeldTicksTests, AStepUpReplacesARunTickOnlyFromTheLowerFace) {
-    // l steps up onto h; only a 12-tick hop on l, which never fits. From l each run count also comes with the step
-    // (from 1 run tick, after the plain one); from h, nothing steps up, so no strat steps.
-    const HeldSet held{{"l", "h"}, {jump("l", "l", 12)}, {{"l", "h"}}};
-    auto runs_up_to_3 = [](const Strat& s) { return s.jumps.empty() && s.run_ticks <= 3; };
-    EXPECT_EQ((std::vector<std::string>{"1r", "1r(h)", "2r", "2r(h)", "3r", "3r(h)", "12!"}),
-              named(strat_list("l", held, runs_up_to_3, 40)));
-    EXPECT_EQ((std::vector<std::string>{"1r", "2r", "3r"}), named(strat_list("h", held, runs_up_to_3, 40)));
-}
-
-TEST(HeldTicksTests, AfterAStepTheHopsStartOnTheHigherFaceAndCapTheRunTicks) {
-    // A 2-tick hop on h, which fits up to 4 ticks: after the step it makes the shortest one-jump strat (3 ticks), so
-    // run ticks alone stop below 3, and the stepped hop takes run ticks below the shortest two-jump strat (1 + 2 + 2).
-    // The end strat is the shortest two-jump chain with no run ticks, so from l.
-    const HeldSet held{{"l", "h"}, {jump("l", "l", 12), jump("h", "h", 2)}, {{"l", "h"}}};
-    const std::vector<Strat> strats = strat_list("l", held, [](const Strat& s) { return s.length <= 4; }, 40);
-    EXPECT_EQ((std::vector<std::string>{"1r", "1r(h)", "2r", "2r(h)", "1r(h)+2", "2r(h)+2", "12+12!"}), named(strats));
-}
-
 // A move fits when its run ticks and airtime are at most `most` ticks.
 MoveFits up_to(std::int64_t most) {
     return [most](std::int64_t run, const std::optional<HeldJump>& j) { return run + (j ? j->airtime : 0) <= most; };
@@ -316,11 +241,25 @@ TEST(HeldTicksTests, AStepUpIsRunTicksOfTheFirstMoveAndItsHopsStartOnTheHigherFa
     EXPECT_EQ((std::vector<std::string>{"12"}), named(out.unfit));
 }
 
+TEST(HeldTicksTests, WithNoJumpToAddOnlyTheFitLimitsRunTicks) {
+    const HeldSet held{{"r"}, {}};
+    EXPECT_EQ((std::vector<std::string>{"1r", "2r", "3r"}), named(strat_extensions(held, Strat{}, "r", up_to(3), 40).fitting));
+}
+
+TEST(HeldTicksTests, AStepUpReplacesARunTickOnlyFromTheLowerFace) {
+    // l steps up onto h; only a 12-tick hop on l, which never fits. From l each run count also comes with the step
+    // (from 1 run tick, after the plain one); from h, nothing steps up, so no strat steps.
+    const HeldSet held{{"l", "h"}, {jump("l", "l", 12)}, {{"l", "h"}}};
+    EXPECT_EQ((std::vector<std::string>{"1r", "1r(h)", "2r", "2r(h)", "3r", "3r(h)"}),
+              named(strat_extensions(held, Strat{}, "l", up_to(3), 40).fitting));
+    EXPECT_EQ((std::vector<std::string>{"1r", "2r", "3r"}), named(strat_extensions(held, Strat{}, "h", up_to(3), 40).fitting));
+}
+
 TEST(HeldTicksTests, AStaircaseStepsUpEachFaceOnce) {
     // l, m and h each a step above the last: the steps follow l -> m -> h, each step between two faces at most once.
     const HeldSet held{{"l", "m", "h"}, {}, {{"l", "m"}, {"m", "h"}}};
     EXPECT_EQ((std::vector<std::string>{"1r", "1r(m)", "2r", "2r(m)", "2r(m,h)"}),
-              named(strat_list("l", held, [](const Strat& s) { return s.run_ticks <= 2; }, 40)));
+              named(strat_extensions(held, Strat{}, "l", up_to(2), 40).fitting));
 }
 
 }  // namespace
