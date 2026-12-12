@@ -335,10 +335,13 @@ std::vector<MovementChoice> choices_of(const NodeSearch& search, MovementType ki
     return search.choices_fn ? search.choices_fn(kind, context) : generate_choices(kind, context);
 }
 
-// The generator context of an expansion: `program` is the context's program, `decision` the decision expanding.
+// The generator context of an expansion: `program` is the context's program, `decision` the decision expanding. A
+// strat's flight in progress lands only on `strat_face` (O13); it is passed, not read from the program's strat note,
+// which a child composed in the ladder's builder still copies from its parent.
 GenerationContext expansion_context(const NodeSearch& search, const std::shared_ptr<const Program>& program,
                                     const Program& decision, std::int64_t settings_max_inputs, bool run_ticks,
-                                    const std::function<void()>& budget) {
+                                    const std::function<void()>& budget,
+                                    const std::optional<std::string>& strat_face = std::nullopt) {
     const NodeFrame& f = search.frame;
     GenerationContext context;
     context.program = program;
@@ -354,6 +357,10 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.region_items = true;
     if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;
     context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_face, *program);
+    if (strat_face)
+        context.feet_allowed_fn = [allowed = std::move(context.feet_allowed_fn), face = *strat_face](const std::string& name) {
+            return name == face && (!allowed || allowed(name));
+        };
     if (!decision.notes.decision_turnaround.value_or(false))
         if (const auto toward = heading(search, decision)) {
             const std::vector<double>& point = decision.notes.decision_point.value();
@@ -565,18 +572,20 @@ std::optional<Face> launch_face(const NodeSearch& search, const Program& decisio
 }
 
 // Earliest landing on each face, in order found: grounded uses the child, airborne screens its proposals into
-// `effects`.
+// `effects`; a strat's flight in progress only on `strat_face` (expansion_context).
 std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
     const NodeSearch& search, const Program& child, const Program& decision, const std::vector<std::string>& supports,
     std::int64_t settings_max_inputs, const std::array<double, 4>& initial_bounds, const std::set<std::string>& seen,
-    const std::set<std::string>* queued, NodeEffects& effects, const std::function<void()>& budget) {
+    const std::set<std::string>* queued, NodeEffects& effects, const std::function<void()>& budget,
+    const std::optional<std::string>& strat_face = std::nullopt) {
     std::vector<std::pair<std::optional<std::string>, Program>> landings;
     if (child.profile.grounded.back()) {
         landings.emplace_back(child.terminal_support, child);
         return landings;
     }
     auto shared = std::make_shared<const Program>(child);
-    const GenerationContext inner = expansion_context(search, shared, decision, settings_max_inputs, true, budget);
+    const GenerationContext inner =
+        expansion_context(search, shared, decision, settings_max_inputs, true, budget, strat_face);
     std::vector<Composed> proposed;
     for (const auto& type : search.frame.types)
         for (const auto& choice : choices_of(search, type, inner)) {
@@ -659,7 +668,12 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                       std::set<std::string> seen, const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
     auto parent = std::make_shared<const Program>(parent_program);
-    const GenerationContext context = expansion_context(search, parent, *parent, settings_max_inputs, !ordinary, budget);
+    // A strat's flight in progress (O13) lands only on its note's face (the anchor, or the strat's target face), with
+    // nothing backward; a grounded strat program's moves are the ladder's builder's.
+    std::optional<std::string> strat_face;
+    if (parent->notes.ladder && !parent->profile.grounded.back()) strat_face = parent->notes.ladder->face;
+    const GenerationContext context =
+        expansion_context(search, parent, *parent, settings_max_inputs, !ordinary, budget, strat_face);
     const std::vector<MovementChoice> choices = choices_of(search, kind, context);
     const std::vector<std::string> supports{f.goal_face};
     auto complete = [&](const Program& p) {
@@ -677,10 +691,18 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
     for (std::size_t ordinal = 0; ordinal < choices.size(); ++ordinal) {
         budget();
         if (static_cast<std::int64_t>(ordinal) < cursor) continue;
+        const std::optional<BackwardVerdict>& backward = choices[ordinal].backward_verdict;
+        if (strat_face && backward) continue;
         ProposalRecord record;
         record.ordinal = static_cast<std::int64_t>(ordinal);
         Composed proposal = compose(search, *parent, choices[ordinal], supports, settings_max_inputs);
-        const std::optional<BackwardVerdict>& backward = choices[ordinal].backward_verdict;
+        if (strat_face && proposal.owned && !proposal.owned->profile.grounded.back()) {
+            // A further mid-air contact stays only while its flight can still land on the strat's face.
+            const auto landings = landings_of(search, *proposal.owned, *parent, supports, settings_max_inputs,
+                                              initial_bounds, seen, nullptr, expansion.effects, budget, strat_face);
+            if (std::none_of(landings.begin(), landings.end(), [&](const auto& l) { return l.first == strat_face; }))
+                continue;
+        }
         const Checked checked = check(search, proposal, initial_bounds, seen, nullptr, record.effects, backward.has_value());
         record.exclusions = checked.exclusions;
         record.screened = checked.screened;

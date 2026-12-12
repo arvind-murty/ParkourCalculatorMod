@@ -681,10 +681,12 @@ frontier's `ladders` entry keyed by P's node (`frameStart` at the frame start):
   `advantageous_targets` gives them, its landings including the hop's face), a later hop with no run ticks, and
   finally every move onto the anchor. Its programs carry the `ladder` note (ladder, strat, run ticks, steps and hops
   made, the face to stand on next). A grounded strat program on that face builds only its strat's next moves, with
-  nothing backward and no faster take-offs or ladder of its own; one landing elsewhere builds nothing; one on the
-  anchor drops its note and the search goes on. A move already built (a step placement an earlier strat shares, or
-  an ordinary move) is built again under its strat, its node solve read back from the node table, unless it ends on
-  the goal (already emitted); a seen program further down a built move is not.
+  nothing backward and no faster take-offs or ladder of its own; one on the anchor drops its note and the search goes
+  on. A strat program still in the air (a ceiling hit, grind or corner jump cancel before its landing) lands only on
+  its note's face: the generator's face filter also requires it, a further mid-air contact stays only while its
+  flight can still land there, and its backward variants are dropped. A move already built (a step placement an
+  earlier strat shares, or an ordinary move) is built again under its strat, its node solve read back from the node
+  table, unless it ends on the goal (already emitted).
 
 Not yet: starting a ladder part-way (the root walked back over the held set, the ledger's strats reused), the strats
 in `takeoffCandidates` and the report, steps between hops (S27), and release by ticks against P's live work.

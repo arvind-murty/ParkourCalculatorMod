@@ -251,6 +251,7 @@ struct ProposalRecord {
 // `finished` says whether the type's proposals ran out instead.
 struct Expansion {
     std::vector<ProposalRecord> records;
+    NodeEffects effects;  // of the work no record keeps: a strat's dropped mid-air contacts' landing peeks
     bool finished = false;
 };
 Expansion expand_type(const NodeSearch& search, const Program& parent, MovementType kind, std::int64_t cursor,
