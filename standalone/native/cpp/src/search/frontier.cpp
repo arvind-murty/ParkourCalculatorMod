@@ -264,13 +264,14 @@ void Frontier::faster_takeoffs(ExpansionState& e) {
 }
 
 void Frontier::hold_same_face(ExpansionState& e) {
-    // Hold each jump back onto the launch face of an ordinary decision P that does not fit it (O11) until P is
-    // exhausted: nothing below P's node pending, the search's reserves included (restore_alternatives).
+    // Reserve each jump back onto the launch face of an ordinary decision P that does not naturally fit it (O11), the
+    // one-more-jump strat, until P is exhausted: nothing below P's node pending, the search's reserves included
+    // (restore_alternatives). The move onto the anchor is given up only after it was tried.
     const std::optional<std::string> node = node_id(e.program);
     const std::vector<HeldSameFace> held = e.held.value_or(std::vector<HeldSameFace>{});
     e.held.reset();
     for (const HeldSameFace& h : held) {
-        const SameFaceFit& fit = h.fit;
+        const HopFit& fit = h.fit;
         const Program& child = h.program;
         HeldAlternative alternative;
         alternative.programs.push_back(child);
@@ -280,9 +281,9 @@ void Frontier::hold_same_face(ExpansionState& e) {
         (*state_->alternatives)[digest(array({node_value(node), text("sameFace"), node_value(node_id(child))}))] =
             std::move(alternative);
         if (!state_->takeoff_candidates) state_->takeoff_candidates.emplace();
-        TakeoffLog log{node, EntryKey{EntryKind::same_face, fit.face.value()},
-                          {0}, {fit.total.value()}, {}, {}, 0, 0, TakeoffOutcome::held, {node_id(child)},
-                          fit.room, fit.jump};
+        TakeoffLog log{node, EntryKey{EntryKind::same_face, fit.face},
+                          {0}, {fit.total}, {}, {}, 0, 0, TakeoffOutcome::held, {node_id(child)},
+                          fit.fit.room, fit.fit.travel};
         state_->takeoff_candidates->push_back(std::move(log));
     }
 }

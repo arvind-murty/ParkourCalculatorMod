@@ -9,7 +9,6 @@
 
 #include <gtest/gtest.h>
 
-#include "pkc/heuristics/takeoff.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "support/values.hpp"
@@ -56,7 +55,7 @@ TEST(HeldTicksTests, TravelIsFullAccelerationTowardGFromTheSolvedVelocity) {
 
 TEST(HeldTicksTests, AStratFitsOnlyWhenTheRoomExceedsTheFactorOfItsTravel) {
     // Travel 2 from rest: room 1.4 is exactly the factor of it and does not fit; a little more room does.
-    ASSERT_EQ(1.4, kSameFaceFitFactor * 2.);
+    ASSERT_EQ(1.4, kNaturalFitFactor * 2.);
     const NaturalFit exact = natural_fit({2.6, .5}, {0., 0.}, kHeld, kAnchorSet, {2.}, {0.});
     EXPECT_EQ(1.4, exact.room);
     EXPECT_EQ(2., exact.travel);

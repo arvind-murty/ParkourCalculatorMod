@@ -10,9 +10,9 @@ import subprocess
 from tools.paths import STANDALONE_ROOT
 
 # The solver's values, for the labels: native/cpp/src/constraints/encounters.cpp kPhases,
-# include/pkc/heuristics/takeoff.hpp kSameFaceFitFactor, src/search/repair.cpp kKept - 1 and kQueuedGap.
+# include/pkc/heuristics/held_ticks.hpp kNaturalFitFactor, src/search/repair.cpp kKept - 1 and kQueuedGap.
 PHASES = ('Y', 'X', 'Z')
-SAME_FACE_FIT_FACTOR = .7
+NATURAL_FIT_FACTOR = .7
 QUEUED_LIMIT = 2
 QUEUED_GAP = 0.3
 REPORT_TOOL = STANDALONE_ROOT / 'build/native/cpp/pkc_report'
@@ -719,7 +719,7 @@ def takeoff_text(candidates, numbers):
         kind, *target = json.loads(c['key'])
         target = [dict(next='to the next anchor',block='to another block').get(t) or face_text(t) for t in target
                   if t is not None]
-        fit = [f'(room {c["room"]:.2f} ≤ {SAME_FACE_FIT_FACTOR:g} × jump {c["jump"]:.2f})'] if 'room' in c else []
+        fit = [f'(room {c["room"]:.2f} ≤ {NATURAL_FIT_FACTOR:g} × travel {c["travel"]:.2f})'] if 'room' in c else []
         return ' '.join([RUN_CANDIDATES.get(kind,kind)]+target+fit)
     kept = [f'{label(c)} after {plural(c["k"],"run tick")}, landing after {c["total"] if c["total"] is not None else "-"} '
             f'inputs (bound {c["N"] if c["N"] is not None else "-"}) → '+(', '.join(f'node {numbers[n]}' if n in numbers else 'unsolved'

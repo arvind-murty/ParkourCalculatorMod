@@ -290,7 +290,7 @@ builds the roots, context, resume checks and gate, and keeps the result. Each pu
 snapshot that names the paths of the repair it patches ([checkpoint storage](CHECKPOINT_STORAGE.md)). The frontier
 expands each decision one movement type at a time (`search/node.hpp`): generation, composition, owned-endpoint
 projection, the frame's screen and eligibility (incumbent, hard-latch and run bounds, viability, program screen, caps,
-anchor audit), acceptance and linking run in one call, with an ordinary decision's landings, same-face fit and
+anchor audit), acceptance and linking run in one call, with an ordinary decision's landings, launch-face hops' natural fit (O11) and
 advantageous targets, and the frontier applies its queued and held children, exclusions, take-off records and DFS
 state changes in proposal order. The take-off search after the types (and each held take-off search) commits its
 exclusions, queues its children and holds its reserved run counts as alternatives. A batch stops where a ready program

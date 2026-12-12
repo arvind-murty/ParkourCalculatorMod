@@ -48,7 +48,8 @@ struct EnumNames<TakeoffOutcome> {
 PKC_RECORD(ExclusionProof);
 PKC_RECORD(Recovery);
 PKC_RECORD(FrontierExclusion);
-PKC_RECORD(SameFaceFit);
+PKC_RECORD(NaturalFit);
+PKC_RECORD(HopFit);
 PKC_RECORD(TakeoffLog);
 PKC_RECORD(LedgerMove);
 PKC_RECORD(TimeBoundExclusion);
@@ -109,12 +110,19 @@ void describe(R& e, V& v, FrontierExclusion*) {
 }
 
 template <class R, class V>
-void describe(R& f, V& v, SameFaceFit*) {
+void describe(R& f, V& v, NaturalFit*) {
+    v.req("q", f.q);
+    v.req("g", f.g);
     v.req("room", f.room);
-    v.req("jump", f.jump);
+    v.req("travel", f.travel);
     v.req("fits", f.fits);
-    v.opt("face", f.face);
-    v.opt("total", f.total);
+}
+
+template <class R, class V>
+void describe(R& h, V& v, HopFit*) {
+    describe(h.fit, v, static_cast<NaturalFit*>(nullptr));
+    v.req("face", h.face);
+    v.req("total", h.total);
 }
 
 template <class R, class V>
@@ -130,7 +138,7 @@ void describe(R& l, V& v, TakeoffLog*) {
     v.req("outcome", l.outcome);
     v.req("nodes", l.nodes);
     v.opt("room", l.room);
-    v.opt("jump", l.jump);
+    v.opt("travel", l.travel);
 }
 
 template <class R, class V>

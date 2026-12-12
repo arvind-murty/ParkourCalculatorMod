@@ -114,8 +114,9 @@ struct NodeSearch {
 };
 
 // One take-off search step at a decision node: an entry's key with its run count k, total ticks, airtime A and
-// landing limit N, the round's lower bound and number, its outcome (kept, dominated, unreached, or held for a
-// same-face jump, which adds its room and jump) and the decision nodes it queued.
+// landing limit N, the round's lower bound and number, its outcome (kept, dominated, unreached, or held for a hop
+// back onto the launch face that does not naturally fit, which adds its room and travel) and the decision nodes it
+// queued.
 struct TakeoffLog {
     std::optional<std::string> node;
     EntryKey key;
@@ -123,7 +124,7 @@ struct TakeoffLog {
     std::int64_t lower = 0, round = 0;
     TakeoffOutcome outcome = TakeoffOutcome::kept;
     std::vector<std::optional<std::string>> nodes;
-    std::optional<double> room, jump;
+    std::optional<double> room, travel;
 };
 
 // Where a ledger move was built: an ordinary decision's expansion or its faster take-offs.
@@ -186,6 +187,14 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
                                                        const std::string& next_owner,
                                                        const std::vector<MovementType>& types);
 
+// A jump back onto its launch face measured by the natural-fit test with that face alone held (O11): the face and the
+// ticks to its first landing.
+struct HopFit {
+    NaturalFit fit;
+    std::string face;
+    std::int64_t total = 0;
+};
+
 // One proposal's outcome, in ordinal order.
 struct ProposalRecord {
     std::int64_t ordinal = 0;
@@ -197,13 +206,13 @@ struct ProposalRecord {
     NodeEffects effects;
     std::optional<SideVariant> side_variant;  // the queued child's choice's side-variant tag
     // An ordinary decision's accepted child: the advantageous keys it reaches, its earliest landing's ticks after the
-    // decision (null without one), its landings on other faces, its same-face fit (null without one) and its ledger
-    // moves.
+    // decision (null without one), its landings on other faces, a hop's fit (null for other moves or without the next
+    // anchor's guide set or a physics model) and its ledger moves.
     struct Ordinary {
         std::vector<EntryKey> targets;
         std::optional<std::int64_t> landed;
         std::vector<ExpansionLanding> landings;
-        std::optional<SameFaceFit> fit;
+        std::optional<HopFit> fit;
         std::vector<LedgerMove> ledger;
     };
     std::optional<Ordinary> ordinary;
@@ -211,7 +220,8 @@ struct ProposalRecord {
 };
 
 // The frontier's loop over the proposals of `kind` from `cursor` for an expansion of `parent`; an `ordinary` decision
-// also finds each accepted child's landings, same-face fit and advantageous targets for its faster take-offs. `seen` holds the queued search keys; `budget` is called per
+// also finds each accepted child's landings, a hop's natural fit (holding one that does not fit) and advantageous
+// targets for its faster take-offs. `seen` holds the queued search keys; `budget` is called per
 // proposal and may throw (nothing is returned then). It stops after a proposal that brings
 // the cursor to a multiple of `choices_per_type` while a complete program is ready, so the frontier can emit it;
 // `finished` says whether the type's proposals ran out instead.

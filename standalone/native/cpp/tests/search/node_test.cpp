@@ -589,7 +589,7 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
     EXPECT_TRUE(json_eq(json("[[0], []]"), array({runs(r.emitted), hops(r.state.pending)})));
     const Value entry = only(with_key(r.state, search_key));
     EXPECT_TRUE(json_eq(json(R"(["held", 0])"), array({key(entry, "outcome"), key(entry, "k")})));
-    EXPECT_LE(test::number(key(entry, "room")), kSameFaceFitFactor * test::number(key(entry, "jump")));
+    EXPECT_LE(test::number(key(entry, "room")), kNaturalFitFactor * test::number(key(entry, "travel")));
     // Once it died, the hop is restored.
     o.keep_emitted = false;
     r = frontier(s, o);
@@ -612,6 +612,16 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
     const Value entries = with_key(r.state, search_key);
     for (const Value& e : items(entries)) outcomes.push_back(key(e, "outcome"));
     EXPECT_TRUE(json_eq(json(R"(["held"])"), array(outcomes)));
+    // On a long start face the hop has room to spare toward a far goal: it naturally fits and is built at once.
+    const Scene far = prepare_scene(request("[-10, -5, -10, 30, 12, 10]", kRunning,
+                                            {block("start", box({-2, 0, -2, 12, 1, 2})),
+                                             block("goal", box({14, 1, -1, 15, 2, 1}))},
+                                            R"({"types": ["normal"], "maxInputs": 40})"));
+    Options fits;
+    fits.guide = {GuidePoint{.5, 1., .5}, GuidePoint{14.5, 2., 0.}};
+    const Outcome built_hop = frontier(far, fits);
+    EXPECT_FALSE(items(hops(built_hop.state.pending)).empty());
+    EXPECT_TRUE(items(with_key(built_hop.state, search_key)).empty());
 }
 
 TEST(FasterTakeoffTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextRestoredWhenItDies) {
@@ -1189,7 +1199,7 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
     // emitted (move_text), in the order the search takes them, until the search is exhausted.
     const std::map<std::string, std::string> expected{
         {"blip", R"(["|jump|goal@10", "blip|jump|goal@12", "blip|jump|goal@12", "slab_boost|jump|air@7",
-                     "slab_boost|jump|air@8", "|jump|start@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
+                     "slab_boost|jump|air@8", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
         {"blip_up", R"(["|jump|goal@15", "|run|goal@10", "|run|higher@10", "|jump|higher@15", "blip_up|jump|@15",
                         "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
                         "|jump|start@12", "blip_up|jump|@15", "corner_blip_up|jump|@15",

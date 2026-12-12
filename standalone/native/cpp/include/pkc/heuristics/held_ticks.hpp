@@ -17,9 +17,11 @@
 
 namespace pkc {
 
+inline constexpr double kNaturalFitFactor = .7;  // a strat fits when its room exceeds this share of its travel
+
 // The room from the decision point to q, the held set's point nearest the anchor's guide set, against the travel of
 // full acceleration toward g, the guide set's point nearest q: the strat fits when the room exceeds
-// kSameFaceFitFactor of the travel.
+// kNaturalFitFactor of the travel. A hop back onto its launch face is the strat of one jump with that face alone held.
 struct NaturalFit {
     std::array<double, 2> q{}, g{};  // x, z
     double room{}, travel{};

@@ -95,7 +95,7 @@ void describe(R& m, V& v, SideMove*) {
 // A held fit's fields with its program beside them.
 template <class R, class V>
 void describe(R& h, V& v, HeldSameFace*) {
-    describe(h.fit, v, static_cast<SameFaceFit*>(nullptr));
+    describe(h.fit, v, static_cast<HopFit*>(nullptr));
     v.req("program", h.program);
 }
 

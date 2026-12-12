@@ -31,7 +31,6 @@
 #include "pkc/movement/generation.hpp"
 #include "pkc/observability/turns.hpp"
 #include "pkc/search/dfs_state.hpp"
-#include "envelopes_internal.hpp"
 #include "support/movement.hpp"
 #include "search/anchors/policy_internal.hpp"
 #include "search/comparison_records.hpp"
@@ -1575,62 +1574,6 @@ TEST(AnchorPolicyTests, ALegWithin225DegreesOfAnAxisIsThatAxisAndOtherwiseItsDia
     c = at(-135);
     EXPECT_EQ((Heading{-std::sqrt(.5), -std::sqrt(.5)}), c.heading);
     EXPECT_EQ((Moves{{Axis::x, -1}, {Axis::z, -1}}), c.allowed);
-}
-
-TEST(AnchorPolicyTests, AJumpBackOntoItsFaceFitsWhenTheRoomAheadExceedsMostOfItsNaturalJump) {
-    const double deg = M_PI / 180.0;
-    std::vector<double> sprint_m{.3274}, sprint_f{.546};
-    for (int i = 0; i < 11; ++i) {
-        sprint_m.push_back(.026);
-        sprint_f.push_back(.91);
-    }
-    struct Schedule {
-        std::vector<double> magnitudes, frictions;
-    };
-    const Schedule sprint{sprint_m, sprint_f};
-    auto fit = [](const Value& point, const Value& velocity, std::array<double, 2> leg, const Value& regions,
-                  const Schedule& schedule) {
-        return codec::encode(same_face_fit(nums(point), nums(velocity), leg,
-                                           codec::from_value<std::vector<Region>>(regions, "regions"),
-                                           schedule.magnitudes, schedule.frictions));
-    };
-    auto radius = [](double speed, const Schedule& schedule) {
-        return travel_radii(speed, schedule.magnitudes, schedule.frictions, 0.).back();
-    };
-    // Faces are player-centre regions [x0, z0, x1, z1]: a 5x1 top widened by the half-width.
-    const Value long_face = json("[-0.3, -0.3, 5.3, 1.3]");
-    const double long_x1 = 5.3;
-    // An 11 degree leg is along +X: the room runs to the face's +X edge from the player's position.
-    std::array<double, 2> leg{std::cos(11 * deg), std::sin(11 * deg)};
-    const Value back = fit(json("[0.3, 0.5]"), json("[0, 0]"), leg, array({long_face}), sprint);
-    EXPECT_TRUE(json_eq(array({real(long_x1 - .3), real(radius(0, sprint))}), array({key(back, "room"), key(back, "jump")})));
-    EXPECT_TRUE(is_truthy(key(back, "fits")));
-    // The same face from near its forward edge: the natural jump overshoots it.
-    EXPECT_TRUE(json_eq(real(long_x1 - 4.), key(fit(json("[4.0, 0.5]"), json("[0, 0]"), leg, array({long_face}), sprint), "room")));
-    EXPECT_FALSE(is_truthy(key(fit(json("[4.0, 0.5]"), json("[0, 0]"), leg, array({long_face}), sprint), "fits")));
-    // A merged face of two rectangles: the room reaches the farther one.
-    const Value merged = json("[[-0.3, -0.3, 1.3, 1.3], [1.3, 0.2, 4.3, 0.8]]");
-    EXPECT_TRUE(json_eq(real(4.3 - .5), key(fit(json("[0.5, 0.5]"), json("[0, 0]"), {1, 0}, merged, sprint), "room")));
-    // A 40 degree leg is diagonal: the room is the projection onto the quadrant's diagonal.
-    leg = {std::cos(40 * deg), std::sin(40 * deg)};
-    const Value cube = json("[-0.3, -0.3, 1.3, 1.3]");
-    const double cube_x1 = 1.3;
-    const Value diagonal = fit(json("[0.5, 0.5]"), array({real(.25 * leg[0]), real(.25 * leg[1])}), leg, array({cube}), sprint);
-    EXPECT_TRUE(json_eq(real(2 * (cube_x1 - .5) * std::sqrt(.5)), key(diagonal, "room")));
-    EXPECT_TRUE(json_eq(real(radius(.25 * std::pow(leg[0], 2) + .25 * std::pow(leg[1], 2), sprint)), key(diagonal, "jump")));
-    EXPECT_FALSE(is_truthy(key(diagonal, "fits")));
-    // Fitting is strict: room equal to the factor times the jump is held.
-    const Schedule exact{nums(json("[0.5, 0.25]")), nums(json("[0.5, 0.5]"))};
-    const double edge = cube_x1 - kSameFaceFitFactor * radius(0, exact);
-    const Value at_edge = array({real(edge), real(.5)});
-    EXPECT_TRUE(json_eq(real(kSameFaceFitFactor * radius(0, exact)), key(fit(at_edge, json("[0, 0]"), {1, 0}, array({cube}), exact), "room")));
-    EXPECT_FALSE(is_truthy(key(fit(at_edge, json("[0, 0]"), {1, 0}, array({cube}), exact), "fits")));
-    EXPECT_TRUE(is_truthy(key(fit(array({real(edge - .01), real(.5)}), json("[0, 0]"), {1, 0}, array({cube}), exact), "fits")));
-    // A two-tick jump (a grind's jump tick and one air tick) fits a 2-block face.
-    const Schedule two{nums(json("[0.3274, 0.026]")), nums(json("[0.546, 0.91]"))};
-    const Value grind = fit(json("[0.5, 0.5]"), json("[0.28, 0]"), {1, 0}, json("[[-0.3, -0.3, 2.3, 1.3]]"), two);
-    EXPECT_TRUE(json_eq(real(radius(.28, two)), key(grind, "jump")));
-    EXPECT_TRUE(is_truthy(key(grind, "fits")));
 }
 
 TEST(AnchorPolicyTests, RepairExhaustionBacktracksWithoutOracleOrAncestorRejection) {
