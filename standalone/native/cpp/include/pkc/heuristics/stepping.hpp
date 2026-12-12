@@ -30,7 +30,7 @@ struct Stepping {
     std::optional<CaseLanding> landing;  // none for the ground cases
     After after = After::top;
     std::optional<std::string> face;  // the case's face: the higher top, the cornered face or the underside
-    std::int64_t state = 0;           // input + 1: the case's contact, where its move ends the program
+    std::int64_t state = 0;  // input + 1: the case's contact, where its move ends (a slab boost's lands one tick later)
 };
 
 Stepping stepping(const CaseEvent& event);

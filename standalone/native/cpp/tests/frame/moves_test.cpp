@@ -48,10 +48,10 @@ TEST(MoveNameTests, MovesAreNamedByCaseSidesAndLandingAndAProgramStandsOnItsFace
                 EXPECT_NEAR(-2 - half + 1e-4, (*face)[0], 1e-12);
                 EXPECT_NEAR(1 - half - 1e-4, (*face)[2], 1e-12);
             }
-            if (name == "slab_boost x- 1t onto air") {
+            if (name == "slab_boost x- 2t onto low") {  // its air tick lands on the slab-high top
                 boosted = true;
                 EXPECT_EQ("slab_boost", frame::move_of(choice));
-                EXPECT_FALSE(frame::face_region(context, *append_choice(start, choice)));
+                EXPECT_TRUE(frame::face_region(context, *append_choice(start, choice)));
             }
         }
     EXPECT_TRUE(ran);

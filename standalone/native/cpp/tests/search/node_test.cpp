@@ -850,8 +850,8 @@ TEST(FasterTakeoffTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksToN
 }
 
 TEST(FasterTakeoffTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
-    // The slab boost's choice stops at its jump tick; it lands on slab on the next input. goal is out of jump
-    // reach, so that landing is N.
+    // The slab boost's choice is its jump tick and the next input, which lands on slab. goal is out of jump reach, so
+    // that landing is N.
     const Scene s = stepup2(3);
     const Outcome r = frontier(s);
     std::optional<Program> boost;
@@ -860,13 +860,13 @@ TEST(FasterTakeoffTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
         bool slab_boost = false;
         for (const CaseEvent& e : typed.profile.case_events)
             slab_boost = slab_boost || e.movement_case == MovementCase::slab_boost;
-        if (!grounded_end(typed) && !local_counts(typed).R && slab_boost) {
+        if (grounded_end(typed) && support(typed) == "slab" && !local_counts(typed).R && slab_boost) {
             boost = p;
             break;
         }
     }
     ASSERT_TRUE(boost.has_value());
-    EXPECT_EQ(2, landings(s, *boost).at("slab"));
+    EXPECT_EQ(2, boost->profile.duration);
     Array widen;
     for (const auto& [name, h] : r.state.alternatives.value().items) {
         const Value search = search_of(h.programs.at(0));
@@ -1050,7 +1050,7 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
     // Ordinary moves and faster take-offs from each stepping fixture's start, as they are built today.
     const std::map<std::string, std::string> expected{
         {"blip", R"(["blip|jump|goal@12", "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
-                     "slab_boost|jump|air@7", "|jump|goal@10", "|jump|start@12"])"},
+                     "slab_boost|jump|goal@8", "|jump|goal@10", "|jump|start@12"])"},
         {"blip_up", R"(["blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
                         "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15",
                         "corner_blip_up|jump|@15", "|jump|goal@15", "|jump|higher@15", "|jump|start@12",
@@ -1069,15 +1069,15 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
                                    "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12", "corner_jump_cancel|jump|air@1", "normal_step|run|obstacle@1",
-                                   "slab_boost|jump|air@1", "|jump|goal@12", "|jump|obstacle@10",
+                                   "slab_boost|jump|obstacle@2", "|jump|goal@12", "|jump|obstacle@10",
                                    "|jump|start@12"])"},
         {"grind", R"(["grind|jump|air@1", "|jump|goal@12", "|jump|start@12"])"},
         {"normal_step", R"(["blip|jump|goal@12", "blip|jump|goal@12", "blip|jump|goal@12", "corner_blip|jump|@12",
                             "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
-                            "normal_step|run|goal@1", "slab_boost|jump|air@1", "|jump|goal@10", "|jump|start@12"])"},
+                            "normal_step|run|goal@1", "slab_boost|jump|goal@2", "|jump|goal@10", "|jump|start@12"])"},
         {"slab_boost", R"(["blip|jump|goal@12", "blip|jump|goal@12", "blip|jump|goal@12", "corner_blip|jump|@12",
                            "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
-                           "normal_step|run|goal@1", "slab_boost|jump|air@1", "|jump|goal@10", "|jump|start@12"])"}};
+                           "normal_step|run|goal@1", "slab_boost|jump|goal@2", "|jump|goal@10", "|jump|start@12"])"}};
     for (const auto& [name, moves] : expected) {
         SCOPED_TRACE(name);
         const Value raw = key(test::stepping_fixture(name), "request");
@@ -1135,7 +1135,6 @@ TEST(LedgerTests, EachSteppingFixturesFrameStartRecordsItsJumpsAndStepsUp) {
         {"corner_jump_cancel", R"(["faster_takeoff start>obstacle 1/1 step normal_step obstacle",
                                    "ordinary start>goal 0/12 jump - -",
                                    "ordinary start>goal 0/2 jump corner_jump_cancel obstacle",
-                                   "ordinary start>goal 0/5 jump slab_boost obstacle",
                                    "ordinary start>obstacle 0/10 jump - -",
                                    "ordinary start>obstacle 0/12 jump blip obstacle",
                                    "ordinary start>obstacle 0/12 jump blip obstacle",
@@ -1217,7 +1216,9 @@ const Ladder& frame_start_ladder(const Continuation& state) {
 }
 
 TEST(LadderTests, AFeasibleMoveOntoTheAnchorOrFasterTakeoffClosesIt) {
-    const Scene s = stepping_scene("normal_step");
+    // grind: the grind's mid-air node lands on the goal and solves feasible. (A move ending on the goal is emitted
+    // instead, and the DFS's validation closes the ladder: the next test.)
+    const Scene s = stepping_scene("grind");
     Options o;
     o.guide = start_to_goal(s);
     o.max_prefixes = 20;
@@ -1327,29 +1328,19 @@ TEST(LadderTests, EachSteppingFixturesStratMovesWhenHeldMovesSolveAndMovesOntoTh
                             "3 |jump|goal@18", "4 |jump|start@12", "4 |jump|goal@17", "4 |jump|goal@26"])"},
         {"corner_blip_up", R"(["0 |jump|goal@15", "1 |jump|goal@16", "2 |jump|goal@17", "3 |run|goal@9",
                                "3 |jump|goal@18", "4 |jump|start@12", "4 |jump|goal@17", "4 |jump|goal@26"])"},
-        {"corner_jump_cancel", R"(["0 |jump|goal@13", "0 slab_boost|jump|air@2", "0 slab_boost|jump|goal@6",
-                                   "0 corner_jump_cancel|jump|air@2", "0 corner_jump_cancel|jump|goal@3",
-                                   "1 normal_step|run|obstacle@1", "1 normal_step|jump|goal@14",
-                                   "2 slab_boost|jump|air@1", "2 slab_boost|jump|obstacle@2",
+        {"corner_jump_cancel", R"(["0 |jump|goal@13", "0 corner_jump_cancel|jump|air@2",
+                                   "0 corner_jump_cancel|jump|goal@3", "1 normal_step|run|obstacle@1",
+                                   "1 normal_step|jump|goal@14", "2 slab_boost|jump|obstacle@2",
                                    "2 slab_boost|jump|goal@6", "2 slab_boost|jump|goal@15",
                                    "3 corner_jump_cancel|jump|air@1", "3 corner_jump_cancel|jump|start@2",
-                                   "3 corner_jump_cancel|jump|goal@14", "3 corner_jump_cancel+slab_boost|jump|air@3",
-                                   "3 corner_jump_cancel+slab_boost|jump|goal@7",
+                                   "3 corner_jump_cancel|jump|goal@14",
                                    "3 corner_jump_cancel+corner_jump_cancel|jump|air@3",
                                    "3 corner_jump_cancel+corner_jump_cancel|jump|goal@4",
-                                   "3 corner_jump_cancel+slab_boost|jump|air@3",
-                                   "3 corner_jump_cancel+slab_boost|jump|goal@7", "4 slab_boost|jump|air@2",
                                    "4 slab_boost|jump|obstacle@3", "4 slab_boost|jump|goal@7",
                                    "4 slab_boost|jump|goal@16", "5 corner_jump_cancel|jump|air@2",
                                    "5 corner_jump_cancel|jump|start@3", "5 corner_jump_cancel|jump|goal@15",
-                                   "5 corner_jump_cancel+slab_boost|jump|air@4",
-                                   "5 corner_jump_cancel+slab_boost|jump|goal@8",
                                    "5 corner_jump_cancel+corner_jump_cancel|jump|air@4",
                                    "5 corner_jump_cancel+corner_jump_cancel|jump|goal@5",
-                                   "5 corner_jump_cancel+slab_boost|jump|air@4",
-                                   "5 corner_jump_cancel+slab_boost|jump|goal@8",
-                                   "10 corner_jump_cancel+slab_boost|jump|air@3",
-                                   "10 corner_jump_cancel+slab_boost|jump|air@3",
                                    "10 corner_jump_cancel+slab_boost|jump|obstacle@4",
                                    "10 corner_jump_cancel+slab_boost|jump|goal@8",
                                    "10 corner_jump_cancel+slab_boost|jump|goal@17",
@@ -1359,14 +1350,8 @@ TEST(LadderTests, EachSteppingFixturesStratMovesWhenHeldMovesSolveAndMovesOntoTh
                                    "11 corner_jump_cancel+corner_jump_cancel|jump|air@3",
                                    "11 corner_jump_cancel+corner_jump_cancel|jump|start@4",
                                    "11 corner_jump_cancel+corner_jump_cancel|jump|goal@16",
-                                   "11 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@5",
-                                   "11 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|goal@9",
                                    "11 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@5",
                                    "11 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|goal@6",
-                                   "11 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@5",
-                                   "11 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|goal@9",
-                                   "14 corner_jump_cancel+slab_boost|jump|air@4",
-                                   "14 corner_jump_cancel+slab_boost|jump|air@4",
                                    "14 corner_jump_cancel+slab_boost|jump|obstacle@5",
                                    "14 corner_jump_cancel+slab_boost|jump|goal@9",
                                    "14 corner_jump_cancel+slab_boost|jump|goal@18",
@@ -1376,38 +1361,31 @@ TEST(LadderTests, EachSteppingFixturesStratMovesWhenHeldMovesSolveAndMovesOntoTh
                                    "15 corner_jump_cancel+corner_jump_cancel|jump|air@4",
                                    "15 corner_jump_cancel+corner_jump_cancel|jump|start@5",
                                    "15 corner_jump_cancel+corner_jump_cancel|jump|goal@17",
-                                   "15 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@6",
-                                   "15 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|goal@10",
                                    "15 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@6",
                                    "15 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|goal@7",
-                                   "15 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@6",
-                                   "15 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|goal@10",
-                                   "18 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@5",
-                                   "18 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@5",
+                                   "18 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|obstacle@6",
+                                   "18 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|obstacle@6",
                                    "19 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@5",
-                                   "22 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@6",
-                                   "22 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@6",
+                                   "22 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|obstacle@7",
+                                   "22 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|obstacle@7",
                                    "23 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@6"])"},
         {"grind", R"(["0 grind|jump|air@1", "0 grind|jump|start@2", "0 grind|jump|goal@14", "0 grind|jump|air@3",
                       "0 grind|jump|goal@5", "0 grind+grind|jump|air@3", "0 grind+grind|jump|goal@4"])"},
-        {"normal_step", R"(["0 normal_step|run|goal@2", "0 |jump|goal@11", "0 blip|jump|goal@13",
-                            "0 blip|jump|goal@13", "0 blip|jump|goal@13", "0 slab_boost|jump|air@2",
-                            "0 slab_boost|jump|goal@3", "1 normal_step|run|goal@3", "1 |jump|goal@12",
-                            "1 blip|jump|goal@14", "1 blip|jump|goal@14", "1 blip|jump|goal@14",
-                            "1 slab_boost|jump|air@3", "1 slab_boost|jump|goal@4", "2 |jump|start@12",
+        {"normal_step", R"(["0 normal_step|run|goal@2", "0 slab_boost|jump|goal@3", "0 |jump|goal@11",
+                            "0 blip|jump|goal@13", "0 blip|jump|goal@13", "0 blip|jump|goal@13",
+                            "1 normal_step|run|goal@3", "1 slab_boost|jump|goal@4", "1 |jump|goal@12",
+                            "1 blip|jump|goal@14", "1 blip|jump|goal@14", "1 blip|jump|goal@14", "2 |jump|start@12",
                             "2 normal_step|jump|goal@13", "2 normal_step|jump|goal@13", "2 normal_step|jump|goal@13",
-                            "2 |jump|goal@22", "2 blip|jump|goal@24", "2 blip|jump|goal@24", "2 blip|jump|goal@24",
-                            "2 slab_boost|jump|air@13", "2 slab_boost|jump|goal@14", "2 slab_boost|jump|air@13",
-                            "2 slab_boost|jump|goal@14", "2 slab_boost|jump|air@13", "2 slab_boost|jump|goal@14"])"},
-        {"slab_boost", R"(["0 normal_step|run|goal@2", "0 |jump|goal@11", "0 blip|jump|goal@13",
-                           "0 blip|jump|goal@13", "0 blip|jump|goal@13", "0 slab_boost|jump|air@2",
-                           "0 slab_boost|jump|goal@3", "1 normal_step|run|goal@3", "1 |jump|goal@12",
-                           "1 blip|jump|goal@14", "1 blip|jump|goal@14", "1 blip|jump|goal@14",
-                           "1 slab_boost|jump|air@3", "1 slab_boost|jump|goal@4", "2 |jump|start@12",
+                            "2 slab_boost|jump|goal@14", "2 slab_boost|jump|goal@14", "2 slab_boost|jump|goal@14",
+                            "2 |jump|goal@22", "2 blip|jump|goal@24", "2 blip|jump|goal@24",
+                            "2 blip|jump|goal@24"])"},
+        {"slab_boost", R"(["0 normal_step|run|goal@2", "0 slab_boost|jump|goal@3", "0 |jump|goal@11",
+                           "0 blip|jump|goal@13", "0 blip|jump|goal@13", "0 blip|jump|goal@13",
+                           "1 normal_step|run|goal@3", "1 slab_boost|jump|goal@4", "1 |jump|goal@12",
+                           "1 blip|jump|goal@14", "1 blip|jump|goal@14", "1 blip|jump|goal@14", "2 |jump|start@12",
                            "2 normal_step|jump|goal@13", "2 normal_step|jump|goal@13", "2 normal_step|jump|goal@13",
-                           "2 |jump|goal@22", "2 blip|jump|goal@24", "2 blip|jump|goal@24", "2 blip|jump|goal@24",
-                           "2 slab_boost|jump|air@13", "2 slab_boost|jump|goal@14", "2 slab_boost|jump|air@13",
-                           "2 slab_boost|jump|goal@14", "2 slab_boost|jump|air@13", "2 slab_boost|jump|goal@14"])"}};
+                           "2 slab_boost|jump|goal@14", "2 slab_boost|jump|goal@14", "2 slab_boost|jump|goal@14",
+                           "2 |jump|goal@22", "2 blip|jump|goal@24", "2 blip|jump|goal@24", "2 blip|jump|goal@24"])"}};
     for (const auto& [name, moves] : expected) {
         SCOPED_TRACE(name);
         const Scene scene = stepping_scene(name);
@@ -1586,8 +1564,8 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
     // Every node solve fails and no arrival is kept: the frame start's own moves (decision depth 1), node-solved or
     // emitted (move_text), in the order the search takes them, until the search is exhausted.
     const std::map<std::string, std::string> expected{
-        {"blip", R"(["|jump|goal@10", "blip|jump|goal@12", "blip|jump|goal@12", "slab_boost|jump|air@7",
-                     "slab_boost|jump|air@8", "|jump|goal@11", "blip|jump|goal@13", "blip|jump|goal@13",
+        {"blip", R"(["|jump|goal@10", "blip|jump|goal@12", "slab_boost|jump|goal@8", "blip|jump|goal@12",
+                     "slab_boost|jump|goal@9", "|jump|goal@11", "blip|jump|goal@13", "blip|jump|goal@13",
                      "blip|jump|goal@13", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
         {"blip_up", R"(["|jump|goal@15", "|run|goal@10", "|run|higher@10", "|jump|goal@16", "|jump|goal@17",
                         "|jump|goal@18", "|run|goal@11", "|jump|goal@19", "|jump|start@12", "|jump|higher@15",
@@ -1604,31 +1582,30 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
                                "blip_up|jump|@14", "corner_blip_up|jump|@14", "corner_blip_up|jump|@14",
                                "blip_up|jump|@14", "blip_up|jump|@14", "|jump|start@12", "blip_up|jump|@14",
                                "corner_blip_up|jump|@14", "corner_blip_up|jump|@14"])"},
-        {"corner_jump_cancel", R"(["|jump|goal@12", "slab_boost|jump|air@1", "corner_jump_cancel|jump|air@1",
-                                   "normal_step|run|obstacle@1", "|jump|goal@13", "slab_boost|jump|air@2",
-                                   "corner_jump_cancel|jump|air@2", "normal_step|run|obstacle@1",
-                                   "slab_boost|jump|air@1", "corner_jump_cancel|jump|air@1", "slab_boost|jump|air@2",
-                                   "corner_jump_cancel|jump|air@2", "|jump|obstacle@10", "blip|jump|obstacle@12", "corner_blip|jump|@12",
+        {"corner_jump_cancel", R"(["|jump|goal@12", "corner_jump_cancel|jump|air@1", "normal_step|run|obstacle@1",
+                                   "|jump|goal@13", "slab_boost|jump|obstacle@2", "corner_jump_cancel|jump|air@2",
+                                   "normal_step|run|obstacle@1", "slab_boost|jump|obstacle@2",
+                                   "corner_jump_cancel|jump|air@1", "slab_boost|jump|obstacle@3",
+                                   "corner_jump_cancel|jump|air@2", "|jump|obstacle@10", "blip|jump|obstacle@12",
+                                   "corner_blip|jump|@12", "corner_blip|jump|@12", "blip|jump|obstacle@12",
+                                   "corner_blip|jump|@12", "corner_blip|jump|@12", "blip|jump|obstacle@12",
+                                   "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
+                                   "|jump|start@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
-                                   "corner_blip|jump|@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
-                                   "blip|jump|obstacle@12", "blip|jump|obstacle@12", "|jump|start@12",
-                                   "blip|jump|obstacle@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
-                                   "blip|jump|obstacle@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
+                                   "corner_blip|jump|@12"])"},
         {"grind", R"(["|jump|goal@12", "grind|jump|air@1", "grind|jump|air@1", "|jump|start@12"])"},
-        {"normal_step", R"(["|jump|goal@10", "blip|jump|goal@12", "normal_step|run|goal@1", "blip|jump|goal@12",
-                            "slab_boost|jump|air@1", "normal_step|run|goal@2", "|jump|goal@11", "blip|jump|goal@13",
-                            "blip|jump|goal@13", "blip|jump|goal@13", "slab_boost|jump|air@2",
-                            "normal_step|run|goal@3", "|jump|goal@12", "blip|jump|goal@14", "blip|jump|goal@14",
-                            "blip|jump|goal@14", "slab_boost|jump|air@3", "corner_blip|jump|@12",
-                            "corner_blip|jump|@12", "|jump|start@12", "|jump|start@12", "blip|jump|goal@12",
-                            "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
-        {"slab_boost", R"(["|jump|goal@10", "blip|jump|goal@12", "normal_step|run|goal@1", "blip|jump|goal@12",
-                           "slab_boost|jump|air@1", "normal_step|run|goal@2", "|jump|goal@11", "blip|jump|goal@13",
-                           "blip|jump|goal@13", "blip|jump|goal@13", "slab_boost|jump|air@2",
-                           "normal_step|run|goal@3", "|jump|goal@12", "blip|jump|goal@14", "blip|jump|goal@14",
-                           "blip|jump|goal@14", "slab_boost|jump|air@3", "corner_blip|jump|@12",
-                           "corner_blip|jump|@12", "|jump|start@12", "|jump|start@12", "blip|jump|goal@12",
-                           "corner_blip|jump|@12", "corner_blip|jump|@12"])"}};
+        {"normal_step", R"(["|jump|goal@10", "slab_boost|jump|goal@2", "blip|jump|goal@12", "normal_step|run|goal@1",
+                            "blip|jump|goal@12", "normal_step|run|goal@2", "slab_boost|jump|goal@3", "|jump|goal@11",
+                            "blip|jump|goal@13", "blip|jump|goal@13", "blip|jump|goal@13", "normal_step|run|goal@3",
+                            "slab_boost|jump|goal@4", "|jump|goal@12", "blip|jump|goal@14", "blip|jump|goal@14",
+                            "blip|jump|goal@14", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
+                            "|jump|start@12", "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
+        {"slab_boost", R"(["|jump|goal@10", "slab_boost|jump|goal@2", "blip|jump|goal@12", "normal_step|run|goal@1",
+                           "blip|jump|goal@12", "normal_step|run|goal@2", "slab_boost|jump|goal@3", "|jump|goal@11",
+                           "blip|jump|goal@13", "blip|jump|goal@13", "blip|jump|goal@13", "normal_step|run|goal@3",
+                           "slab_boost|jump|goal@4", "|jump|goal@12", "blip|jump|goal@14", "blip|jump|goal@14",
+                           "blip|jump|goal@14", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
+                           "|jump|start@12", "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"}};
     for (const auto& [name, moves] : expected) {
         SCOPED_TRACE(name);
         const Scene scene = stepping_scene(name);

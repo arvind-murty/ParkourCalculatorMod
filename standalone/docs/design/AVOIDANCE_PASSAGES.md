@@ -122,7 +122,7 @@ when its axis and comparison match and its rhs is within `kEdgeTolerance` of the
 **Landing blocks.** The program stands on a face at each landing or step contact (the
 state after its input, on the contact's regions) and at each stepping case that ends
 on a face (normal step, blip and blip-up on the higher top at the hit, slab boost at
-the jump, corner blip and corner blip-up on the lower landing; a corner jump cancel or
+the jump, its air tick then landing on that top, corner blip and corner blip-up on the lower landing; a corner jump cancel or
 grind stands on no face of its own) (`standings`, reading
 [where a case puts the player](STEPPING_CASES.md#where-a-case-puts-the-player)). A standing's rectangle is the region
 holding the reference path's position there, else the nearest (`targeted`). The reference
@@ -145,7 +145,9 @@ the hit's stretch alone.
 
 At a [stepping case](STEPPING_CASES.md#where-a-case-puts-the-player) with input L
 ending the hit's stretch `[c, L + 1)` (every case at a program's end; inside a program
-only the flight cases, blip, blip-up, corner blip and corner blip-up, end a stretch),
+only the flight cases, blip, blip-up, corner blip and corner blip-up, end a stretch; a
+slab boost's move goes on to its landing on the top, which ends its stretch, so its hit
+is judged as that landing's),
 or a ground case (normal step, slab boost, corner jump cancel, grind) ending the next
 stretch when the hit is in the stretch before it, the case is judged by two regions:
 where it starts (a flight case's lower face at L; a ground case's launch face, the last

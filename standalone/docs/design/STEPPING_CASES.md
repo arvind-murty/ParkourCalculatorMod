@@ -43,7 +43,7 @@ Grounded movement rises by at most 0.6. All inputs in this movement are run inpu
 A stair boost and a slab boost are the same move: one case, `slab_boost`, whatever the higher block is. Every rule that
 names a slab boost covers stair boosts.
 
-The position before the jump tick is on the lower level. The jump tick is on the higher level, with the specified rise approximately 0.42 through 0.6. The jump impulse and usual jump horizontal movement apply, while stepping changes the Y outcome. One air input follows the jump, producing the ordinary two-input airtime/cycle before subsequent movement.
+The position before the jump tick is on the lower level. The jump tick is on the higher level, with the specified rise approximately 0.42 through 0.6. The jump impulse and usual jump horizontal movement apply, while stepping changes the Y outcome: the feet end the jump tick at the higher top's height with no rise left. One air input follows the jump and lands on the higher top, the ordinary two-input airtime: the slab boost's move is both inputs, ending grounded on that top (its landing reachable at that tick, as any landing's is). A flight that would leave the top on that air input is not a slab boost.
 
 **Take-off ceilings (normal step, slab boost, corner jump cancel).** Minecraft's step rises from the take-off box, so a ceiling above it that leaves less than 1.8 of room over the higher top (expanded underside below b) stops the rise short. A slab boost or corner jump cancel is then a normal jump in front of a wall, with that ceiling handled as an ordinary ceiling hit. The take-off of these cases must be outside every such ceiling: one outside row per exposed side of each one it can reach (`ceiling_clear:<ceiling>`), as grind's outside rows. Grind already enters from outside its ceiling.
 
@@ -101,8 +101,9 @@ Repeated steps, axis directions, multiple boxes and compatible contact combinati
 ## Where a case puts the player
 
 A case has a landing, the lower face it touches down on during its input L, and a position after, at the state
-after its input, where its own rows hold the player and where the program its move builds ends. The position after
-is never called a landing. `stepping` (`heuristics/stepping`) gives both per case event:
+after its input, where its own rows hold the player and where the program its move builds ends; a slab boost's move
+goes on one air tick and lands on the top (an ordinary landing, not the case's). The position after is never called a
+landing. `stepping` (`heuristics/stepping`) gives both per case event:
 
 | Case | Landing | Position after |
 | --- | --- | --- |
@@ -136,7 +137,7 @@ face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases'
 | Type | Named case | Input producing the named state | Result |
 | --- | --- | --- | --- |
 | stepping | normal_step | Ground/run | One-input rise through 0.6, grounded |
-| stepping | slab_boost | Ground/jump | Rise above jump impulse through 0.6, not grounded; one air input follows |
+| stepping | slab_boost | Ground/jump | Rise above jump impulse through 0.6, not grounded; the one air input after it lands on the higher top, grounded |
 | stepping | blip | Air into H | H at higher top, grounded |
 | stepping | blip_up | Air into H | H retains yL, grounded without a fabricated support |
 | stepping | corner_jump_cancel | Ground/jump into J | X-facing approach, next-state Z escape, zero rise, airborne |

@@ -964,8 +964,9 @@ TEST(AnchorPolicyTests, EachSteppingCaseButAGrindIsSteppingDuringATransfer) {
 TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItEndsOver) {
     // After the start: a flight case's lower face after its landing input, then the case's top after its input when
     // it ends on or over it, once as the case and, when the program ends grounded on it, once as the terminal support
-    // (a slab boost is still airborne, a blip-up keeps its landing height over the top). A corner case ends past the
-    // corner and a grind under a ceiling, so neither visits its face.
+    // (a blip-up keeps its landing height over the top). A slab boost visits its top as the case, then a tick later as
+    // its landing and its terminal support. A corner case ends past the corner and a grind under a ceiling, so neither
+    // visits its face.
     const std::map<std::string, std::pair<bool, std::size_t>> visited{  // its lower face, its top's visits
         {"normal_step", {false, 2}},         {"slab_boost", {false, 1}},  {"blip", {true, 2}},
         {"blip_up", {true, 1}},              {"corner_blip", {true, 0}},  {"corner_blip_up", {true, 0}},
@@ -978,6 +979,7 @@ TEST(AnchorPolicyTests, EachSteppingCaseVisitsItsLowerFaceAndTheTopItEndsOver) {
         std::vector<Visit> expected;
         if (faces.first) expected.emplace_back(event.input + 1, event.lower_face.value());
         expected.insert(expected.end(), faces.second, Visit{event.input + 1, event.face.value()});
+        if (name == "slab_boost") expected.insert(expected.end(), 2, Visit{event.input + 2, event.face.value()});
         const std::vector<Visit> visits = AnchorScene(scene).visits(program);
         ASSERT_FALSE(visits.empty());
         EXPECT_EQ(0, visits.front().first);  // the start
@@ -1070,9 +1072,10 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
 
 TEST(AnchorPolicyTests, EachSteppingCaseReachesAGoalOnItsFaceWhenItEndsGroundedOnIt) {
     // A program reaches a goal on the case's face (a landing prefix, and the frame solve's final check) when the case
-    // ends grounded on that top: a normal step or a blip at its height, a blip-up above it.
+    // ends grounded on that top: a normal step or a blip at its height, a blip-up above it, a slab boost at its landing
+    // a tick after the case.
     const std::map<std::string, bool> reaches{
-        {"normal_step", true},     {"slab_boost", false},     {"blip", true},
+        {"normal_step", true},     {"slab_boost", true},      {"blip", true},
         {"blip_up", true},         {"corner_blip", false},    {"corner_blip_up", false},
         {"corner_jump_cancel", false}, {"grind", false}};
     for (const auto& [name, reached] : reaches) {
@@ -1091,8 +1094,10 @@ TEST(AnchorPolicyTests, EachSteppingCaseReachesAGoalOnItsFaceWhenItEndsGroundedO
             continue;
         }
         ASSERT_EQ(1u, prefixes.size());
-        EXPECT_EQ(event.input + 1, prefixes[0].program.profile.duration);
-        EXPECT_EQ(LandingPhase::post, prefixes[0].program.profile.landing_phase);
+        // A slab boost's is its landing on the top, an ordinary landing's phase.
+        const bool boost = name == "slab_boost";
+        EXPECT_EQ(event.input + (boost ? 2 : 1), prefixes[0].program.profile.duration);
+        EXPECT_EQ(boost ? LandingPhase::pre : LandingPhase::post, prefixes[0].program.profile.landing_phase);
         EXPECT_EQ(std::optional<std::string>(goal.name), prefixes[0].program.terminal_support);
     }
 }

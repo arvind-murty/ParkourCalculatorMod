@@ -980,10 +980,10 @@ TEST(GenerationReachTests, EachSteppingFixturesStartChoicesEndWhereTheyEnd) {
         {"corner_blip", R"(["blip|13|start x4", "blip|14|higher x4", "corner_blip|13|- x4", "corner_blip|14|- x4"])"},
         {"corner_blip_up", R"(["blip_up|14|- x4", "corner_blip_up|14|- x4"])"},
         {"corner_jump_cancel", R"(["blip|12|obstacle x8", "corner_blip|12|- x8", "corner_jump_cancel|1|air x1",
-                                   "normal_step|1|obstacle x1", "slab_boost|1|air x1"])"},
+                                   "normal_step|1|obstacle x1", "slab_boost|2|obstacle x1"])"},
         {"grind", R"(["grind|1|air x1"])"},
-        {"normal_step", R"(["blip|12|goal x3", "corner_blip|12|- x4", "normal_step|1|goal x1", "slab_boost|1|air x1"])"},
-        {"slab_boost", R"(["blip|12|goal x3", "corner_blip|12|- x4", "normal_step|1|goal x1", "slab_boost|1|air x1"])"}};
+        {"normal_step", R"(["blip|12|goal x3", "corner_blip|12|- x4", "normal_step|1|goal x1", "slab_boost|2|goal x1"])"},
+        {"slab_boost", R"(["blip|12|goal x3", "corner_blip|12|- x4", "normal_step|1|goal x1", "slab_boost|2|goal x1"])"}};
     for (const auto& [name, choices] : expected) {
         SCOPED_TRACE(name);
         const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));
@@ -1019,7 +1019,7 @@ TEST(GenerationReachTests, EachSteppingCaseChecksItsFacesAtItsTicks) {
     const Rows corner{{"case:lower_landing", 0}, {"case:finite", 0}, {"case:finite", 1}};
     const std::map<std::string, Expected> cases{
         {"normal_step", {{{"case:region", 1}}, {"normal_step", "top"}, {}}},
-        {"slab_boost", {{{"case:region", 1}}, {"slab_boost", "top"}, {}}},
+        {"slab_boost", {{{"case:region", 1}}, {"landing", "slab_boost", "top"}, {}}},  // and its landing on the top
         {"blip", {blip, {"blip", "top"}, {"lower landing"}}},
         {"blip_up", {blip, {"blip_up", "top"}, {"lower landing"}}},
         {"corner_blip", {corner, {"corner_blip"}, {"lower landing"}}},

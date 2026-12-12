@@ -81,7 +81,8 @@ std::optional<MovementChoice> named_choice(const GenerationContext& context, Mov
                                            const ScalarState& initial, CaseEvent event, bool jumping,
                                            std::vector<ConstraintRow> constraints,
                                            std::vector<ContactEvent> finite, std::optional<std::string> support,
-                                           std::vector<RegionChoice> region_choices) {
+                                           std::vector<RegionChoice> region_choices,
+                                           std::optional<VerticalContact> landing) {
     event.type = kind;
     VerticalContact contact;
     contact.movement_case = event.movement_case;
@@ -91,9 +92,13 @@ std::optional<MovementChoice> named_choice(const GenerationContext& context, Mov
     contact.clearance = event.clearance;
     contact.state = event.input + 1;
     contact.direction = -1;
-    const std::int64_t duration = event.input + 1;
+    const std::int64_t duration = landing ? landing->state : event.input + 1;
     ChoiceParts parts;
     parts.vertical = {contact};
+    if (landing) {
+        parts.vertical.push_back(*landing);
+        parts.landing_phase = LandingPhase::pre;
+    }
     parts.finite = std::move(finite);
     parts.cases = {std::move(event)};
     parts.constraints = std::move(constraints);
