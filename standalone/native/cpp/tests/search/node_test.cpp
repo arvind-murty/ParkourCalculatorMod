@@ -1308,9 +1308,17 @@ TEST(LadderTests, AStepUpIsBuiltInEveryPlacementOfItsRunTicks) {
     EXPECT_GT(stepped, 0u);
 }
 
+// Every ordinary node and every move onto the goal fails; a strat's move landing anywhere else solves while the strat
+// has made at most two jumps (the harness never moves a solved point, so every short hop would keep fitting up to the
+// horizon).
+NodeStatus held_moves_solve(const Program& p) {
+    return p.notes.ladder && support(p) != "goal" && p.notes.ladder->jumps <= 2 ? NodeStatus::feasible
+                                                                                : NodeStatus::oracle_rejected;
+}
+
 TEST(LadderTests, EachSteppingFixturesStratMovesWhenHeldMovesSolveAndMovesOntoTheGoalFail) {
-    // Every ordinary node and every move onto the goal fails; a strat's move landing anywhere else solves. The frame
-    // start's ladder moves as "strat move_text", in the order they are solved, until the search is exhausted.
+    // With held_moves_solve: the frame start's ladder moves as "strat move_text", in the order they are solved, until
+    // the search is exhausted.
     const std::map<std::string, std::string> expected{
         {"blip", R"(["0 |jump|goal@11", "0 blip|jump|goal@13", "0 blip|jump|goal@13", "0 blip|jump|goal@13"])"},
         {"blip_up", R"(["0 |jump|goal@16", "1 |jump|goal@17", "2 |jump|goal@18", "3 |run|goal@11", "3 |jump|goal@19",
@@ -1321,43 +1329,67 @@ TEST(LadderTests, EachSteppingFixturesStratMovesWhenHeldMovesSolveAndMovesOntoTh
                                "3 |jump|goal@18", "4 |jump|start@12", "4 |jump|goal@17", "4 |jump|goal@26"])"},
         {"corner_jump_cancel", R"(["0 |jump|goal@13", "0 slab_boost|jump|air@2", "0 slab_boost|jump|goal@6",
                                    "0 corner_jump_cancel|jump|air@2", "0 corner_jump_cancel|jump|goal@3",
-                                   "0 slab_boost|jump|obstacle@3", "0 corner_jump_cancel|jump|start@3",
-                                   "0 corner_jump_cancel+blip|jump|obstacle@3",
-                                   "0 corner_jump_cancel+blip|jump|obstacle@3", "0 slab_boost+blip|jump|obstacle@6",
-                                   "0 slab_boost+corner_blip|jump|@6", "0 slab_boost+corner_blip|jump|@6",
                                    "1 normal_step|run|obstacle@1", "1 normal_step|jump|goal@14",
-                                   "2 slab_boost|jump|air@1", "2 slab_boost|jump|goal@5",
-                                   "2 slab_boost|jump|obstacle@2", "2 slab_boost|jump|goal@6",
-                                   "2 slab_boost|jump|goal@15", "2 slab_boost+blip|jump|obstacle@5",
-                                   "2 slab_boost+corner_blip|jump|@5", "2 slab_boost+corner_blip|jump|@5",
-                                   "3 corner_jump_cancel|jump|air@1", "3 corner_jump_cancel|jump|goal@2",
-                                   "3 corner_jump_cancel|jump|start@2", "3 corner_jump_cancel|jump|goal@14",
-                                   "3 corner_jump_cancel+blip|jump|obstacle@2",
-                                   "3 corner_jump_cancel+blip|jump|obstacle@2",
-                                   "3 corner_jump_cancel+slab_boost|jump|air@3",
+                                   "2 slab_boost|jump|air@1", "2 slab_boost|jump|obstacle@2",
+                                   "2 slab_boost|jump|goal@6", "2 slab_boost|jump|goal@15",
+                                   "3 corner_jump_cancel|jump|air@1", "3 corner_jump_cancel|jump|start@2",
+                                   "3 corner_jump_cancel|jump|goal@14", "3 corner_jump_cancel+slab_boost|jump|air@3",
                                    "3 corner_jump_cancel+slab_boost|jump|goal@7",
                                    "3 corner_jump_cancel+corner_jump_cancel|jump|air@3",
                                    "3 corner_jump_cancel+corner_jump_cancel|jump|goal@4",
                                    "3 corner_jump_cancel+slab_boost|jump|air@3",
-                                   "3 corner_jump_cancel+slab_boost|jump|goal@7",
-                                   "3 corner_jump_cancel+slab_boost|jump|obstacle@4",
-                                   "3 corner_jump_cancel+corner_jump_cancel|jump|start@4",
-                                   "3 corner_jump_cancel+corner_jump_cancel+blip|jump|obstacle@4",
-                                   "3 corner_jump_cancel+corner_jump_cancel+blip|jump|obstacle@4",
-                                   "3 corner_jump_cancel+slab_boost|jump|obstacle@4",
-                                   "3 corner_jump_cancel+slab_boost+blip|jump|obstacle@7",
-                                   "3 corner_jump_cancel+slab_boost+blip|jump|obstacle@7",
-                                   "3 corner_jump_cancel+slab_boost+corner_blip|jump|@7",
-                                   "3 corner_jump_cancel+slab_boost+corner_blip|jump|@7",
-                                   "3 corner_jump_cancel+slab_boost+corner_blip|jump|@7",
-                                   "3 corner_jump_cancel+slab_boost+corner_blip|jump|@7", "4 slab_boost|jump|air@2",
-                                   "5 corner_jump_cancel|jump|air@2",
+                                   "3 corner_jump_cancel+slab_boost|jump|goal@7", "4 slab_boost|jump|air@2",
+                                   "4 slab_boost|jump|obstacle@3", "4 slab_boost|jump|goal@7",
+                                   "4 slab_boost|jump|goal@16", "5 corner_jump_cancel|jump|air@2",
+                                   "5 corner_jump_cancel|jump|start@3", "5 corner_jump_cancel|jump|goal@15",
+                                   "5 corner_jump_cancel+slab_boost|jump|air@4",
+                                   "5 corner_jump_cancel+slab_boost|jump|goal@8",
+                                   "5 corner_jump_cancel+corner_jump_cancel|jump|air@4",
+                                   "5 corner_jump_cancel+corner_jump_cancel|jump|goal@5",
+                                   "5 corner_jump_cancel+slab_boost|jump|air@4",
+                                   "5 corner_jump_cancel+slab_boost|jump|goal@8",
                                    "10 corner_jump_cancel+slab_boost|jump|air@3",
                                    "10 corner_jump_cancel+slab_boost|jump|air@3",
-                                   "11 corner_jump_cancel+corner_jump_cancel|jump|air@3"])"},
-        {"grind", R"(["0 grind|jump|air@1", "0 grind|jump|goal@2", "0 grind|jump|start@2", "0 grind|jump|goal@14",
-                      "0 grind|jump|air@3", "0 grind|jump|goal@5", "0 grind+grind|jump|air@3",
-                      "0 grind+grind|jump|goal@4", "0 grind+grind|jump|start@4", "0 grind|jump|start@5"])"},
+                                   "10 corner_jump_cancel+slab_boost|jump|obstacle@4",
+                                   "10 corner_jump_cancel+slab_boost|jump|goal@8",
+                                   "10 corner_jump_cancel+slab_boost|jump|goal@17",
+                                   "10 corner_jump_cancel+slab_boost|jump|obstacle@4",
+                                   "10 corner_jump_cancel+slab_boost|jump|goal@8",
+                                   "10 corner_jump_cancel+slab_boost|jump|goal@17",
+                                   "11 corner_jump_cancel+corner_jump_cancel|jump|air@3",
+                                   "11 corner_jump_cancel+corner_jump_cancel|jump|start@4",
+                                   "11 corner_jump_cancel+corner_jump_cancel|jump|goal@16",
+                                   "11 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@5",
+                                   "11 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|goal@9",
+                                   "11 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@5",
+                                   "11 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|goal@6",
+                                   "11 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@5",
+                                   "11 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|goal@9",
+                                   "14 corner_jump_cancel+slab_boost|jump|air@4",
+                                   "14 corner_jump_cancel+slab_boost|jump|air@4",
+                                   "14 corner_jump_cancel+slab_boost|jump|obstacle@5",
+                                   "14 corner_jump_cancel+slab_boost|jump|goal@9",
+                                   "14 corner_jump_cancel+slab_boost|jump|goal@18",
+                                   "14 corner_jump_cancel+slab_boost|jump|obstacle@5",
+                                   "14 corner_jump_cancel+slab_boost|jump|goal@9",
+                                   "14 corner_jump_cancel+slab_boost|jump|goal@18",
+                                   "15 corner_jump_cancel+corner_jump_cancel|jump|air@4",
+                                   "15 corner_jump_cancel+corner_jump_cancel|jump|start@5",
+                                   "15 corner_jump_cancel+corner_jump_cancel|jump|goal@17",
+                                   "15 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@6",
+                                   "15 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|goal@10",
+                                   "15 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@6",
+                                   "15 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|goal@7",
+                                   "15 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@6",
+                                   "15 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|goal@10",
+                                   "18 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@5",
+                                   "18 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@5",
+                                   "19 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@5",
+                                   "22 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@6",
+                                   "22 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|air@6",
+                                   "23 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@6"])"},
+        {"grind", R"(["0 grind|jump|air@1", "0 grind|jump|start@2", "0 grind|jump|goal@14", "0 grind|jump|air@3",
+                      "0 grind|jump|goal@5", "0 grind+grind|jump|air@3", "0 grind+grind|jump|goal@4"])"},
         {"normal_step", R"(["0 normal_step|run|goal@2", "0 |jump|goal@11", "0 blip|jump|goal@13",
                             "0 blip|jump|goal@13", "0 blip|jump|goal@13", "0 slab_boost|jump|air@2",
                             "0 slab_boost|jump|goal@3", "1 normal_step|run|goal@3", "1 |jump|goal@12",
@@ -1382,9 +1414,7 @@ TEST(LadderTests, EachSteppingFixturesStratMovesWhenHeldMovesSolveAndMovesOntoTh
         Options o;
         o.guide = start_to_goal(scene);
         o.max_prefixes = 500;
-        o.evaluate = [](const Program& p) {
-            return p.notes.ladder && support(p) != "goal" ? NodeStatus::feasible : NodeStatus::oracle_rejected;
-        };
+        o.evaluate = held_moves_solve;
         const Outcome out = frontier(scene, o);
         EXPECT_EQ(Termination::exhausted, out.termination);
         Array found;
@@ -1394,15 +1424,15 @@ TEST(LadderTests, EachSteppingFixturesStratMovesWhenHeldMovesSolveAndMovesOntoTh
     }
 }
 
-// corner_jump_cancel with every ordinary node and move onto the goal failing and a strat's other moves solving, except
-// that the corner jump cancel's landing back on start goes through `landing` (it may set its solved state).
+// corner_jump_cancel with held_moves_solve, except that the corner jump cancel's landing back on start goes through
+// `landing` (it may set its solved state).
 Outcome cancel_landing(const std::function<NodeStatus(Program&)>& landing) {
     const Scene scene = stepping_scene("corner_jump_cancel");
     Options o;
     o.guide = start_to_goal(scene);
     o.max_prefixes = 500;
     o.evaluate = [landing](Program& p) {
-        if (!p.notes.ladder || support(p) == "goal") return NodeStatus::oracle_rejected;
+        if (held_moves_solve(p) != NodeStatus::feasible) return NodeStatus::oracle_rejected;
         if (p.notes.ladder->jumps == 1 && support(p) == "start") return landing(p);
         return NodeStatus::feasible;
     };
@@ -1485,6 +1515,47 @@ TEST(LadderTests, AFailedLandingEndsEveryStratThroughIt) {
     EXPECT_GT(second, 0u);
 }
 
+TEST(LadderTests, AStratsFlightsLandOnlyOnItsTargetAndNothingBackwardIsHeld) {
+    // Each fixture with held moves solving: every strat move that lands stands on its note's face (a held jump's
+    // target face, or the goal for a move onto it), mid-air continuations included, and no backward move of a strat
+    // waits among the held alternatives.
+    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
+                                   "normal_step", "slab_boost"}) {
+        SCOPED_TRACE(name);
+        const Scene scene = stepping_scene(name);
+        Options o;
+        o.guide = start_to_goal(scene);
+        o.max_prefixes = 500;
+        o.evaluate = held_moves_solve;
+        const Outcome out = frontier(scene, o);
+        for (const Program& p : out.taken)
+            if (p.notes.ladder && grounded_end(p)) EXPECT_EQ(p.notes.ladder->face, support(p)) << move_text(p);
+        for (const auto& [_, held] : out.state.alternatives.value().items)
+            for (const Program& p : held.programs)
+                EXPECT_FALSE(p.notes.ladder && p.notes.held_backward) << move_text(p);
+    }
+}
+
+TEST(LadderTests, AStratsSlabBoostOffALandingReachesItsMoveOntoTheGoal) {
+    // corner_jump_cancel: the corner jump cancel back onto start, then the slab boost onto the obstacle face. The
+    // same slab boost is also one of the cancel's moves onto the goal; that move now lands only on the goal, so this
+    // strat builds its own landing on the obstacle face and its move onto the goal from there.
+    const Outcome out = cancel_landing([](Program&) { return NodeStatus::feasible; });
+    const Ladder& ladder = frame_start_ladder(out.state);
+    std::optional<std::int64_t> strat;
+    for (std::int64_t i : after_the_cancel(ladder))
+        if (ladder.strats[static_cast<std::size_t>(i)].jumps[1].kind == JumpKind::slab_boost) strat = i;
+    ASSERT_TRUE(strat.has_value());
+    bool landed = false, onto_goal = false;
+    for (const Program& p : out.taken) {
+        if (!p.notes.ladder || p.notes.ladder->strat != *strat || !grounded_end(p)) continue;
+        landed = landed || support(p) == "obstacle";
+        onto_goal = onto_goal || support(p) == "goal";
+    }
+    EXPECT_TRUE(landed);
+    EXPECT_TRUE(onto_goal);
+}
+
 TEST(LadderTests, EveryStratIsBuiltInSolveOrderAndOnlyOnce) {
     // Each fixture with held moves solving: the strats in the order their moves are first taken never go back in
     // solve order, and a strat's moves are taken together.
@@ -1495,9 +1566,7 @@ TEST(LadderTests, EveryStratIsBuiltInSolveOrderAndOnlyOnce) {
         Options o;
         o.guide = start_to_goal(scene);
         o.max_prefixes = 500;
-        o.evaluate = [](const Program& p) {
-            return p.notes.ladder && support(p) != "goal" ? NodeStatus::feasible : NodeStatus::oracle_rejected;
-        };
+        o.evaluate = held_moves_solve;
         const Outcome out = frontier(scene, o);
         const Ladder& ladder = frame_start_ladder(out.state);
         std::vector<std::int64_t> order;

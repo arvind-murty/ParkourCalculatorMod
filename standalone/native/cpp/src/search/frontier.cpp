@@ -657,6 +657,7 @@ void Frontier::expand(ExpansionState& e) {
     const Expansion batch =
         expand_type(search, e.program, types_.at(static_cast<std::size_t>(e.kind)), e.cursor, initial_bounds_,
                     max_inputs_, max_choices_per_type_, !state_->ready.empty(), e.reached.has_value(), seen_, hooks_.budget);
+    hooks_.apply(batch.effects, context_id);
     for (const ProposalRecord& record : batch.records) hooks_.apply(record.effects, context_id);
     const std::optional<std::string> node = node_id(e.program);
     for (const ProposalRecord& record : batch.records) {
