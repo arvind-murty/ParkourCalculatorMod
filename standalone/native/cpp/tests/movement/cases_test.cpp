@@ -971,6 +971,40 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     EXPECT_EQ((std::vector<Row>{{"X", "GE", 4.3001}, {"X", "LE", -0.3001}, {"Z", "GE", 2.3001}, {"Z", "LE", -2.3001}}), rows);
 }
 
+TEST(GenerationReachTests, EachSteppingFixturesStartChoicesEndWhereTheyEnd) {
+    // The stepping and ceiling choices from each stepping fixture's start, as "cases|inputs|support" (support "air"
+    // when the choice ends airborne) with their counts, sorted.
+    const std::map<std::string, std::string> expected{
+        {"blip", R"(["blip|12|goal x2", "corner_blip|12|- x2"])"},
+        {"blip_up", R"(["blip_up|15|- x4", "corner_blip_up|15|- x4"])"},
+        {"corner_blip", R"(["blip|13|start x4", "blip|14|higher x4", "corner_blip|13|- x4", "corner_blip|14|- x4"])"},
+        {"corner_blip_up", R"(["blip_up|14|- x4", "corner_blip_up|14|- x4"])"},
+        {"corner_jump_cancel", R"(["blip|12|obstacle x8", "corner_blip|12|- x8", "corner_jump_cancel|1|air x1",
+                                   "normal_step|1|obstacle x1", "slab_boost|1|air x1"])"},
+        {"grind", R"(["grind|1|air x1"])"},
+        {"normal_step", R"(["blip|12|goal x3", "corner_blip|12|- x4", "normal_step|1|goal x1", "slab_boost|1|air x1"])"},
+        {"slab_boost", R"(["blip|12|goal x3", "corner_blip|12|- x4", "normal_step|1|goal x1", "slab_boost|1|air x1"])"}};
+    for (const auto& [name, choices] : expected) {
+        SCOPED_TRACE(name);
+        const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));
+        InteractionGate gate(scene);
+        const Program program = empty_program(to_value(scene.initial));
+        std::map<std::string, int> counts;
+        for (const MovementType type : {MovementType::stepping, MovementType::ceiling})
+            for (const MovementChoice& choice : generate_choices(type, context(program, gate))) {
+                const Profile& p = choice.profile;
+                std::string cases;
+                for (const CaseEvent& e : p.case_events)
+                    cases += (cases.empty() ? "" : "+") + std::string(codec::enum_name(e.movement_case));
+                ++counts[cases + "|" + std::to_string(p.grounded.size() - 1) + "|" +
+                         (p.grounded.back() ? choice.terminal_support.value_or("-") : "air")];
+            }
+        Array found;
+        for (const auto& [move, count] : counts) found.push_back(text(move + " x" + std::to_string(count)));
+        EXPECT_TRUE(json_eq(json(choices), array(found))) << dumps(array(found), false, true);
+    }
+}
+
 TEST(GenerationReachTests, EachSteppingCaseChecksItsFacesAtItsTicks) {
     // Where each case's generation checks reach (the face rows it writes, by state after the case's input), and which
     // gate roles queried on its face and lower face drop the case when ruled out.
