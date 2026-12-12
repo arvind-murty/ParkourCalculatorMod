@@ -96,4 +96,22 @@ struct Strat {
 std::vector<Strat> strat_list(const std::string& root_face, const HeldSet& held,
                               const std::function<bool(const Strat&)>& fits, std::int64_t horizon);
 
+// Whether a strat's next move fits naturally, judged on that move alone: its run ticks (steps included) and its jump.
+using MoveFits = std::function<bool(std::int64_t run_ticks, const std::optional<HeldJump>& jump)>;
+
+// The strats one move longer than a prefix, each as a whole strat. Only jump landings are prefixes, so `prefix` is
+// either the root (no jumps; `face` the root's face) or a strat whose last jump landed on `face`.
+struct StratExtensions {
+    std::vector<Strat> fitting;  // in solve order
+    std::vector<Strat> unfit;    // the jumps with no run ticks before them that do not fit, in solve order
+};
+
+// From the root, the first moves: run ticks, some of them steps up along a path of held faces (the steps' own run
+// ticks at least), then nothing (one run tick at least) or one jump from the face the steps end on. A strat with run
+// ticks stays shorter than the shortest strat of one more jump on any path (the run-tick cap), and a jump that does
+// not fit with its fewest run ticks takes no more. From a jump landing, each jump from `face`, with no run ticks. No
+// strat is longer than `horizon`.
+StratExtensions strat_extensions(const HeldSet& held, const Strat& prefix, const std::string& face,
+                                 const MoveFits& fits, std::int64_t horizon);
+
 }  // namespace pkc
