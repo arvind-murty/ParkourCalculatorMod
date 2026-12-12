@@ -1019,7 +1019,7 @@ TEST(GenerationReachTests, EachSteppingCaseChecksItsFacesAtItsTicks) {
     const Rows corner{{"case:lower_landing", 0}, {"case:finite", 0}, {"case:finite", 1}};
     const std::map<std::string, Expected> cases{
         {"normal_step", {{{"case:region", 1}}, {"normal_step", "top"}, {}}},
-        {"slab_boost", {{{"case:region", 1}}, {"landing", "slab_boost", "top"}, {}}},  // and its landing on the top
+        {"slab_boost", {{{"case:region", 1}}, {"slab_boost", "top"}, {}}},
         {"blip", {blip, {"blip", "top"}, {"lower landing"}}},
         {"blip_up", {blip, {"blip_up", "top"}, {"lower landing"}}},
         {"corner_blip", {corner, {"corner_blip"}, {"lower landing"}}},
@@ -1129,6 +1129,39 @@ TEST(GenerationReachTests, AGrindUnderASplitUndersideOffersEachRectangle) {
         EXPECT_EQ(each, options);
     }
     EXPECT_GT(grinds, 0u);
+}
+
+TEST(GenerationReachTests, ASlabBoostOntoASplitTopOffersEachRectangleOnce) {
+    // Two slab-high boxes make an L-shaped top of two rectangles. A slab boost's landing tick is its jump tick, where
+    // the case's own rows hold it over the top, so the move has one region choice there, one option per rectangle,
+    // and still ends grounded on the top a tick later.
+    const Value solids = json("[[-3, 0, -3, 6, 1, 3], [0, 1, -2, 2, 1.5, 2], [2, 1, -2, 4, 1.5, 0]]");
+    const Scene scene = scene_of(solids);
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(scalar_program(rest_state()));
+    c.state = ScalarState{true, 1., false, kRestCarry};
+    c.scene = std::make_shared<const GenerationScene>(scene);
+    c.region_items = true;
+    const Face* top = nullptr;
+    for (const Face* face : scene_geometry(scene).contact_faces(1, 1))
+        if (face->plane == 1.5) top = face;
+    ASSERT_NE(nullptr, top);
+    ASSERT_EQ(2u, top->regions.size());
+    std::size_t boosts = 0;
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+        if (!has_case(choice.profile, MovementCase::slab_boost)) continue;
+        ++boosts;
+        EXPECT_EQ(2, choice.profile.duration);
+        EXPECT_TRUE(choice.profile.grounded.back());
+        EXPECT_EQ(top->name, choice.terminal_support.value_or(""));
+        ASSERT_TRUE(choice.profile.region_choices.has_value());
+        ASSERT_EQ(1u, choice.profile.region_choices->size());
+        const RegionChoice& region = choice.profile.region_choices->front();
+        EXPECT_EQ(1, region.offset);
+        EXPECT_EQ(top->name, region.face);
+        EXPECT_EQ(2u, region.options.size());
+    }
+    EXPECT_GT(boosts, 0u);
 }
 
 TEST(GenerationReachTests, LandingsAndCeilingsCheckEachRectangle) {
