@@ -21,6 +21,20 @@ Value encode(const Generation& generation);
 namespace codec {
 
 template <>
+struct EnumNames<JumpKind> {
+    inline static constexpr std::array<std::pair<JumpKind, std::string_view>, 5> values{{
+        {JumpKind::jump, "jump"}, {JumpKind::ceiling, "ceiling"}, {JumpKind::grind, "grind"},
+        {JumpKind::slab_boost, "slab_boost"}, {JumpKind::corner_jump_cancel, "corner_jump_cancel"}}};
+};
+
+template <>
+struct EnumNames<LadderState> {
+    inline static constexpr std::array<std::pair<LadderState, std::string_view>, 4> values{{
+        {LadderState::waiting, "waiting"}, {LadderState::closed, "closed"}, {LadderState::running, "running"},
+        {LadderState::over, "over"}}};
+};
+
+template <>
 struct EnumNames<SideOutcome> {
     inline static constexpr std::array<std::pair<SideOutcome, std::string_view>, 3> values{{
         {SideOutcome::failed, "failed"}, {SideOutcome::slack, "slack"}, {SideOutcome::tight, "tight"}}};
@@ -52,6 +66,10 @@ struct EnumNames<DfsStateKind> {
 
 PKC_RECORD(SideMove);
 PKC_RECORD(HeldSameFace);
+PKC_RECORD(HeldJump);
+PKC_RECORD(HeldSet);
+PKC_RECORD(Strat);
+PKC_RECORD(Ladder);
 PKC_RECORD(ExpansionState);
 PKC_RECORD(HeldAlternative);
 PKC_RECORD(SideReserve);
@@ -97,6 +115,45 @@ template <class R, class V>
 void describe(R& h, V& v, HeldSameFace*) {
     describe(h.fit, v, static_cast<HopFit*>(nullptr));
     v.req("program", h.program);
+}
+
+template <class R, class V>
+void describe(R& j, V& v, HeldJump*) {
+    v.req("from", j.from);
+    v.req("kind", j.kind);
+    v.opt("via", j.via);
+    v.req("to", j.to);
+    v.req("airtime", j.airtime);
+}
+
+template <class R, class V>
+void describe(R& h, V& v, HeldSet*) {
+    v.req("faces", h.faces);
+    v.req("jumps", h.jumps);
+    v.req("steps", h.steps);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, Strat*) {
+    v.req("runTicks", s.run_ticks);
+    v.req("steps", s.steps);
+    v.req("jumps", s.jumps);
+    v.req("length", s.length);
+    v.req("fits", s.fits);
+    v.req("end", s.end);
+}
+
+template <class R, class V>
+void describe(R& l, V& v, Ladder*) {
+    v.req("state", l.state);
+    v.req("node", l.node);
+    v.req("program", l.program);
+    v.req("anchor", l.anchor);
+    v.req("watch", l.watch);
+    v.opt("held", l.held);
+    v.req("strats", l.strats);
+    v.req("current", l.current);
+    v.opt("next", l.next);
 }
 
 template <class R, class V>
@@ -174,6 +231,7 @@ void describe(R& c, V& v, Continuation*) {
     v.opt("succeededNodes", c.succeeded_nodes);
     v.opt("takeoffCandidates", c.takeoff_candidates);
     v.opt("ledger", c.ledger);
+    v.opt("ladders", c.ladders);
     v.opt("nodeInFlight", c.node_in_flight);
     v.opt("sideReserves", c.side_reserves);
     v.opt("sideVariants", c.side_variants);

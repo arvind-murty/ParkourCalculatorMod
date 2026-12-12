@@ -386,6 +386,7 @@ Composed compose(const NodeSearch& search, const Program& parent, const Movement
     if (from.deferred_side) notes.deferred_side = from.deferred_side;
     if (from.decision_turnaround) notes.decision_turnaround = from.decision_turnaround;
     if (from.restored_run) notes.restored_run = from.restored_run;
+    if (from.ladder) notes.ladder = from.ladder;
     notes.priority_turnaround = from.decision_turnaround.value_or(false);
     std::optional<LandingPrefix> best;  // the owned projection: the arrival with the least (duration, terminalSupport)
     for (const auto& name : supports)
@@ -791,6 +792,59 @@ HeldScreen screen_held(const NodeSearch& search, Program& program) {
     return out;
 }
 
+std::string next_anchor(const NodeSearch& search, const Program& decision) {
+    return search.anchors->next_anchor(decision, search.frame.anchors, search.frame.task_face);
+}
+
+namespace {
+
+// The held set of the decision's face and the strats its ladder builds, in solve order (O13): each fits naturally
+// from the decision's solved point and velocity toward the next anchor's guide set over the strat's ticks after the
+// decision (InteractionGate::coefficients_after); none without a guide set left.
+std::pair<HeldSet, std::vector<Strat>> ladder_strats(const NodeSearch& search, const Program& decision,
+                                                     std::int64_t settings_max_inputs) {
+    const SceneGeometry& geometry = search.gate->geometry();
+    const std::string face = decision.terminal_support.value();
+    const AirtimeTable airtimes = [&search](const Face& launch) -> const std::vector<LaunchJump>& {
+        return search.gate->airtimes(launch.name, launch.plane);
+    };
+    HeldSet held = held_set(geometry, face, next_anchor(search, decision), airtimes, search.frame.types);
+    const std::optional<std::vector<NumBox>> anchor_set = anchor_guide_set(search, decision);
+    if (!anchor_set) return {std::move(held), {}};
+    std::vector<Region> regions;
+    for (const std::string& name : held.faces) {
+        const std::vector<Region>& r = geometry.face(name).regions;
+        regions.insert(regions.end(), r.begin(), r.end());
+    }
+    const auto program = std::make_shared<const Program>(decision);
+    const std::vector<double>& point = decision.notes.decision_point.value();
+    const std::vector<double>& velocity = decision.notes.decision_velocity.value();
+    auto fits = [&](const Strat& strat) {
+        std::vector<std::int64_t> times;
+        for (const HeldJump& jump : strat.jumps) times.push_back(jump.airtime);
+        const StratTicks ticks = strat_ticks(strat.run_ticks, times);
+        const auto coefficients = search.gate->coefficients_after(program, ticks.grounded, ticks.jump);
+        return coefficients && natural_fit(point, velocity, regions, *anchor_set, coefficients->first,
+                                           coefficients->second).fits;
+    };
+    std::vector<Strat> strats = strat_list(face, held, fits, settings_max_inputs - decision.profile.duration);
+    return {std::move(held), std::move(strats)};
+}
+
+// The case keys a strat's jump of `kind` leaves in advantageous_targets: none for a plain jump.
+std::optional<EntryKind> jump_entry_kind(JumpKind kind) {
+    switch (kind) {
+    case JumpKind::jump: return std::nullopt;
+    case JumpKind::ceiling: return EntryKind::ceiling;
+    case JumpKind::grind: return EntryKind::grind;
+    case JumpKind::slab_boost: return EntryKind::slab_boost;
+    case JumpKind::corner_jump_cancel: return EntryKind::corner_jump_cancel;
+    }
+    return std::nullopt;
+}
+
+}  // namespace
+
 std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
                                                        const std::optional<std::string>& launch, double top,
                                                        const std::string& next_owner,
@@ -862,7 +916,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                          const std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>>& reached_runs,
                          const std::optional<std::vector<ExpansionLanding>>& expansion_landings,
                          const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
-                         const std::set<std::string>& seen, const std::function<void()>& budget) {
+                         const std::set<std::string>& seen, const std::function<void()>& budget,
+                         const LadderBuild* build) {
     const NodeFrame& f = search.frame;
     const std::int64_t max_runs = max_takeoff_run_ticks();
     const std::vector<std::string> supports{f.goal_face};
@@ -999,7 +1054,10 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     auto enqueue = [&](Item& item, const Landed& landed) {
         const Program& child = *item.proposal.owned;
         const std::string key = program_search_key(child);
-        const bool accepted = item.outcome == CheckedOutcome::accepted;
+        // A strat's move already built (by an earlier strat sharing its start, or as an ordinary move) is built again
+        // under its own strat, its node solve read back from the node table; a complete one was already emitted.
+        const bool accepted = item.outcome == CheckedOutcome::accepted ||
+                              (build && item.outcome == CheckedOutcome::seen && !complete(child));
         const bool queued = accepted && !queued_ids.count(key);
         if (queued) {
             out.queued.push_back({child, meaningful_choice(item.choice), key, item.base, item.choice.side_variant, {}});
@@ -1012,7 +1070,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             const auto& landings = landing(child);
             for (const auto& [owner, _] : landings)
                 if (owner) landed->push_back({*owner, decision_node(item)});
-            if (queued) out.queued.back().ledger = ledger_moves(program, child, LedgerSource::faster_takeoff, landings);
+            if (queued && !build)
+                out.queued.back().ledger = ledger_moves(program, child, LedgerSource::faster_takeoff, landings);
         }
     };
     auto realize = [&](const TakeoffEntry& entry, std::int64_t k) {
@@ -1312,7 +1371,82 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         }
         round_(dead, lower, N, kept, number, landed, landings, false);
     };
-    if (held && held->kind == TakeoffSearchKind::next) {
+    // A ladder's strat (O13): only its next moves from this program, every placement of its next step or the move after
+    // the run ticks left, from bases still on the program's face (no walk-off). An already built move is not queued
+    // again, but its node is the strat's all the same.
+    auto ladder_moves = [&] {
+        const Strat* strat = build->strat;
+        if (!strat) {
+            out.ladder = ladder_strats(search, program, settings_max_inputs);
+            if (out.ladder->second.empty()) return;
+            strat = &out.ladder->second.front();
+        }
+        const std::optional<std::string> face = lands(program);
+        const auto on_face = [&](const Item& item) { return lands(*item.base) == face; };
+        const auto lands_on = [&](const Item& item, const std::string& target) {
+            for (const auto& [owner, _] : landing(*item.proposal.owned))
+                if (owner == target) return true;
+            return false;
+        };
+        struct Built {
+            Item* item;
+            LadderNote step;
+        };
+        std::vector<Built> found;
+        const auto add = [&](Item& item, std::size_t k, LadderNote step) {
+            if (check_item(item, TakeoffRole::move, k).has_child) found.push_back({&item, std::move(step)});
+        };
+        const auto steps = static_cast<std::int64_t>(strat->steps.size());
+        const auto jumps = static_cast<std::int64_t>(strat->jumps.size());
+        if (build->steps < steps) {
+            // Each placement of the next step: g run ticks, then the step up, its ticks counted as run ticks.
+            const std::string& onto = strat->steps[static_cast<std::size_t>(build->steps)];
+            const std::int64_t spare = strat->run_ticks - build->runs - (steps - build->steps);
+            for (std::int64_t g = 0; g <= spare; ++g)
+                for (Item& item : level(static_cast<std::size_t>(g))) {
+                    const Program& child = *item.proposal.owned;
+                    if (!on_face(item) || item.choice.profile.jump.at(0) || lands(child) != onto) continue;
+                    const bool step = std::any_of(child.profile.case_events.begin(), child.profile.case_events.end(),
+                                                  [&](const CaseEvent& e) {
+                                                      return e.input >= item.base->profile.duration &&
+                                                             e.movement_case == MovementCase::normal_step;
+                                                  });
+                    if (step)
+                        add(item, static_cast<std::size_t>(g),
+                            LadderNote{{}, 0, build->runs + child.profile.duration - program.profile.duration,
+                                       build->steps + 1, build->jumps, onto});
+                }
+        } else if (const std::int64_t g = build->jumps == 0 ? strat->run_ticks - build->runs : 0; g >= 0) {
+            // The run ticks left go before the first jump; none between jumps.
+            for (Item& item : level(static_cast<std::size_t>(g))) {
+                if (!on_face(item)) continue;
+                if (build->jumps < jumps) {
+                    const HeldJump& next = strat->jumps[static_cast<std::size_t>(build->jumps)];
+                    if (!item.choice.profile.jump.at(0)) continue;
+                    if (!item.keys) item.keys = target_keys(*item.base, *item.proposal.owned);
+                    const std::optional<EntryKind> kind = jump_entry_kind(next.kind);
+                    const bool matches = kind ? item.keys->count(EntryKey{*kind, next.via}) > 0
+                                              : std::all_of(item.keys->begin(), item.keys->end(),
+                                                            [](const EntryKey& k) { return k.kind == EntryKind::anchor; });
+                    if (matches && lands_on(item, next.to))
+                        add(item, static_cast<std::size_t>(g),
+                            LadderNote{{}, 0, build->runs + g, build->steps, build->jumps + 1, next.to});
+                } else if (meaningful_choice(item.choice) && lands_on(item, build->anchor)) {
+                    add(item, static_cast<std::size_t>(g),
+                        LadderNote{{}, 0, build->runs + g, build->steps, build->jumps, build->anchor});
+                }
+            }
+        }
+        for (const Built& b : found) {
+            const std::size_t before = out.queued.size();
+            enqueue(*b.item, std::make_shared<std::vector<LandedOwner>>());
+            if (out.queued.size() > before) out.queued.back().step = b.step;
+            out.strat_nodes.push_back(decision_node(*b.item));
+        }
+    };
+    if (build) {
+        ladder_moves();
+    } else if (held && held->kind == TakeoffSearchKind::next) {
         take_entry(held->entry.value(), held->start.value(), held->landing_limit.value(), held->round,
                    std::make_shared<std::vector<LandedOwner>>());
     } else if (held && held->kind == TakeoffSearchKind::dominated) {

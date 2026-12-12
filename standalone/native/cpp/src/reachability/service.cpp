@@ -150,6 +150,31 @@ std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysi
     })};
 }
 
+std::optional<std::pair<std::vector<double>, std::vector<double>>> InteractionGate::coefficients_after(
+    const std::shared_ptr<const Program>& program, const std::vector<bool>& grounded, const std::vector<bool>& jump) {
+    // A program with no ticks yet (the frame start) has no route: its request is the scene's inputs, as compile_program
+    // gives every route.
+    CoefficientRequest request{{}, {}, scene_.inputs, true, {}, std::nullopt, false};
+    if (program->profile.duration) {
+        auto prepared = this->prepared(program);
+        if (!prepared) return std::nullopt;
+        request = coefficient_request(prepared->result.route, prepared->result.plan);
+    }
+    const std::size_t start = request.grounded.size();
+    request.grounded.insert(request.grounded.end(), grounded.begin(), grounded.end());
+    request.jump.insert(request.jump.end(), jump.begin(), jump.end());
+    if (request.sneak) request.sneak->insert(request.sneak->end(), grounded.size(), false);
+    auto coefficients = cached<Coefficients>("coefficients:" + digest(codec::encode(request)), "coefficient",
+                                             [&]() -> std::shared_ptr<const Coefficients> {
+        return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
+    });
+    const auto slice = [&](const std::vector<double>& v) {
+        const std::size_t begin = std::min(start, v.size()), end = std::min(start + grounded.size(), v.size());
+        return std::vector<double>(v.begin() + static_cast<std::ptrdiff_t>(begin), v.begin() + static_cast<std::ptrdiff_t>(end));
+    };
+    return std::make_pair(slice(coefficients->magnitude), slice(coefficients->friction));
+}
+
 std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& route, const Plan& plan,
                                                                    const VerticalCheck& vertical) {
     const Preparation prepared{"", route, {}, plan, vertical};

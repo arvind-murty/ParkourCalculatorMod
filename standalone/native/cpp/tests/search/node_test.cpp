@@ -30,6 +30,7 @@
 #include "pkc/search/frontier.hpp"
 #include "search/application_internal.hpp"
 #include "search/comparison_records.hpp"
+#include "search/dfs_state_records.hpp"
 #include "search/exclusion_records.hpp"
 #include "search/result_records.hpp"
 #include "support/movement.hpp"
@@ -166,7 +167,10 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     if (o.screen) run.screen = [&o](Program& p) { return o.screen(p); };
     run.evaluate = [&o, &out](Program& p, OrderedMap<NodeEntry>&) {
         out.taken.push_back(p);
-        return NodeEvaluation{o.evaluate ? o.evaluate(p) : NodeStatus::feasible, p, std::nullopt, true, std::nullopt};
+        // A forward side solved is tight: its held sides are queued.
+        const std::optional<SideOutcome> side =
+            p.notes.side_variant ? std::optional<SideOutcome>(SideOutcome::tight) : std::nullopt;
+        return NodeEvaluation{o.evaluate ? o.evaluate(p) : NodeStatus::feasible, p, side, true, std::nullopt};
     };
     run.policy_context = DecisionPolicy{};
     run.seconds = 20;
@@ -590,10 +594,13 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
     const Value entry = only(with_key(r.state, search_key));
     EXPECT_TRUE(json_eq(json(R"(["held", 0])"), array({key(entry, "outcome"), key(entry, "k")})));
     EXPECT_LE(test::number(key(entry, "room")), kNaturalFitFactor * test::number(key(entry, "travel")));
-    // Once it died, the hop is restored.
+    // Once it died, the move onto the anchor failed: the ladder (O13) starts first, and the hop waits behind it.
     o.keep_emitted = false;
     r = frontier(s, o);
-    EXPECT_TRUE(json_eq(key(entry, "nodes"), hops(r.state.pending)));
+    EXPECT_TRUE(items(hops(r.state.pending)).empty());
+    Array started;
+    for (const Program& p : r.state.pending) started.push_back(key(search_of(p), "kind"));
+    EXPECT_TRUE(json_eq(json(R"(["ladder"])"), array(started)));
     // A faster take-off reserve restored in the same pass keeps it waiting.
     o.screen = late(3);
     r = frontier(s, o);
@@ -1194,39 +1201,161 @@ std::vector<GuidePoint> start_to_goal(const Scene& scene) {
     return {GuidePoint{at[0], at[1], at[2]}, GuidePoint{(x0 + x1) / 2, at[1], (z0 + z1) / 2}};
 }
 
+// A run of a stepping fixture from its start toward its goal with every node solve failing and no arrival kept.
+Outcome all_failing(const Scene& scene, std::int64_t max_prefixes = 500) {
+    Options o;
+    o.guide = start_to_goal(scene);
+    o.max_prefixes = max_prefixes;
+    o.evaluate = [](const Program&) { return NodeStatus::oracle_rejected; };
+    return frontier(scene, o);
+}
+
+const Ladder& frame_start_ladder(const Continuation& state) {
+    const Ladder* ladder = state.ladders.value().find(std::string(kFrameStart));
+    if (!ladder) throw std::out_of_range("no ladder at the frame start");
+    return *ladder;
+}
+
+TEST(LadderTests, AFeasibleMoveOntoTheAnchorOrFasterTakeoffClosesIt) {
+    const Scene s = stepping_scene("normal_step");
+    Options o;
+    o.guide = start_to_goal(s);
+    o.max_prefixes = 20;
+    const Outcome r = frontier(s, o);
+    EXPECT_EQ(LadderState::closed, frame_start_ladder(r.state).state);
+    for (const Program& p : r.taken) EXPECT_FALSE(p.notes.ladder.has_value());
+}
+
+TEST(LadderTests, ItWaitsWhileAnArrivalOntoTheAnchorIsAliveAndAValidatedOneClosesIt) {
+    const Scene s = stepping_scene("normal_step");
+    Options o;
+    o.guide = start_to_goal(s);
+    o.max_prefixes = 500;
+    o.keep_emitted = true;
+    o.evaluate = [](const Program&) { return NodeStatus::oracle_rejected; };
+    const Outcome alive = frontier(s, o);
+    const Ladder& waiting = frame_start_ladder(alive.state);
+    EXPECT_EQ(LadderState::waiting, waiting.state);
+    EXPECT_FALSE(waiting.watch.empty());
+    for (const Program& p : alive.taken) EXPECT_FALSE(p.notes.ladder.has_value());
+    // The DFS validated an arrival onto the goal: the ladder never starts.
+    Continuation saved = test::saved_and_resumed(alive.state);
+    ASSERT_FALSE(alive.emitted.empty());
+    ASSERT_TRUE(alive.emitted.front().notes.decision_node.has_value());
+    ASSERT_TRUE(alive.emitted.front().notes.decision_node->has_value());
+    if (!saved.succeeded_nodes) saved.succeeded_nodes.emplace();
+    saved.succeeded_nodes->push_back(**alive.emitted.front().notes.decision_node);
+    o.keep_emitted = false;
+    o.continuation = saved;
+    const Outcome after = frontier(s, o);
+    EXPECT_EQ(LadderState::closed, frame_start_ladder(after.state).state);
+    for (const Program& p : after.taken) EXPECT_FALSE(p.notes.ladder.has_value());
+}
+
+TEST(LadderTests, WhenEveryMoveFailsItsStratsComeOneAtATimeInOrder) {
+    const Outcome r = all_failing(stepping_scene("normal_step"));
+    const Ladder& ladder = frame_start_ladder(r.state);
+    EXPECT_EQ(LadderState::over, ladder.state);
+    ASSERT_FALSE(ladder.strats.empty());
+    // The anchor never joins the held set.
+    for (const std::string& face : ladder.held.value().faces) EXPECT_NE("goal", face);
+    std::int64_t last = 0;
+    std::size_t strat_moves = 0;
+    for (const Program& p : r.taken)
+        if (p.notes.ladder) {
+            EXPECT_GE(p.notes.ladder->strat, last);
+            EXPECT_LT(p.notes.ladder->strat, static_cast<std::int64_t>(ladder.strats.size()));
+            last = p.notes.ladder->strat;
+            ++strat_moves;
+        }
+    EXPECT_GT(strat_moves, 0u);
+    // The ladder and the strat notes are saved with the state.
+    const Outcome midway = all_failing(stepping_scene("normal_step"), 12);
+    const Continuation resumed = test::saved_and_resumed(midway.state);
+    EXPECT_TRUE(json_eq(codec::encode(midway.state.ladders.value()), codec::encode(resumed.ladders.value())));
+    EXPECT_TRUE(json_eq(codec::encode(midway.state.pending), codec::encode(resumed.pending)));
+}
+
+TEST(LadderTests, WithoutAMoveOntoTheAnchorThereIsNoLadder) {
+    Options o = screened([](const Program& p) { return support(p) == "goal" ? json(R"({"reason": "no_program"})") : kNull; });
+    const Scene s = stepping_scene("normal_step");
+    o.guide = start_to_goal(s);
+    o.max_prefixes = 500;
+    o.evaluate = [](const Program&) { return NodeStatus::oracle_rejected; };
+    const Outcome r = frontier(s, o);
+    EXPECT_FALSE(r.state.ladders.has_value());
+}
+
+TEST(LadderTests, AStepUpIsBuiltInEveryPlacementOfItsRunTicks) {
+    // corner_jump_cancel's start steps up onto obstacle: each strat of r run ticks with that step builds its r
+    // placements (the step on run tick 1 to r), each its own move.
+    const Outcome r = all_failing(stepping_scene("corner_jump_cancel"));
+    const Ladder& ladder = frame_start_ladder(r.state);
+    std::size_t stepped = 0;
+    for (std::size_t i = 0; i < ladder.strats.size(); ++i) {
+        const Strat& strat = ladder.strats[i];
+        if (strat.steps != std::vector<std::string>{"obstacle"}) continue;
+        ++stepped;
+        std::set<std::int64_t> placements;
+        for (const Program& p : r.taken)
+            if (p.notes.ladder && p.notes.ladder->strat == static_cast<std::int64_t>(i) && p.notes.ladder->steps == 1 &&
+                support(p) == "obstacle" && !any_jump(p))
+                placements.insert(duration(p));
+        std::set<std::int64_t> expected;
+        for (std::int64_t t = 1; t <= strat.run_ticks; ++t) expected.insert(t);
+        EXPECT_EQ(expected, placements) << i;
+    }
+    EXPECT_GT(stepped, 0u);
+}
+
 TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
     // Every node solve fails and no arrival is kept: the frame start's own moves (decision depth 1), node-solved or
     // emitted (move_text), in the order the search takes them, until the search is exhausted.
     const std::map<std::string, std::string> expected{
         {"blip", R"(["|jump|goal@10", "blip|jump|goal@12", "blip|jump|goal@12", "slab_boost|jump|air@7",
-                     "slab_boost|jump|air@8", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
-        {"blip_up", R"(["|jump|goal@15", "|run|goal@10", "|run|higher@10", "|jump|higher@15", "blip_up|jump|@15",
-                        "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
-                        "|jump|start@12", "blip_up|jump|@15", "corner_blip_up|jump|@15",
+                     "slab_boost|jump|air@8", "|jump|goal@11", "blip|jump|goal@13", "blip|jump|goal@13",
+                     "blip|jump|goal@13", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
+        {"blip_up", R"(["|jump|goal@15", "|run|goal@10", "|run|higher@10", "|jump|goal@16", "|jump|goal@17",
+                        "|jump|goal@18", "|run|goal@11", "|jump|goal@19", "|jump|start@12", "|jump|higher@15",
+                        "blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15",
+                        "blip_up|jump|@15", "|jump|start@12", "blip_up|jump|@15", "corner_blip_up|jump|@15",
                         "corner_blip_up|jump|@15"])"},
-        {"corner_blip", R"(["|jump|goal@14", "|run|goal@8", "|jump|higher@13", "blip|jump|higher@14",
-                            "corner_blip|jump|@14", "corner_blip|jump|@14", "blip|jump|higher@14",
-                            "blip|jump|higher@14", "|jump|start@12", "blip|jump|higher@14", "corner_blip|jump|@14",
-                            "corner_blip|jump|@14"])"},
-        {"corner_blip_up", R"(["|jump|goal@14", "|run|goal@8", "|jump|higher@14", "blip_up|jump|@14",
-                               "corner_blip_up|jump|@14", "corner_blip_up|jump|@14", "blip_up|jump|@14",
-                               "blip_up|jump|@14", "|jump|start@12", "blip_up|jump|@14", "corner_blip_up|jump|@14",
-                               "corner_blip_up|jump|@14"])"},
+        {"corner_blip", R"(["|jump|goal@14", "|run|goal@8", "|jump|goal@15", "|jump|goal@16", "|jump|goal@17",
+                            "|run|goal@9", "|jump|goal@18", "|jump|start@12", "|jump|higher@13",
+                            "blip|jump|higher@14", "corner_blip|jump|@14", "corner_blip|jump|@14",
+                            "blip|jump|higher@14", "blip|jump|higher@14", "|jump|start@12", "blip|jump|higher@14",
+                            "corner_blip|jump|@14", "corner_blip|jump|@14"])"},
+        {"corner_blip_up", R"(["|jump|goal@14", "|run|goal@8", "|jump|goal@15", "|jump|goal@16", "|jump|goal@17",
+                               "|run|goal@9", "|jump|goal@18", "|jump|start@12", "|jump|higher@14",
+                               "blip_up|jump|@14", "corner_blip_up|jump|@14", "corner_blip_up|jump|@14",
+                               "blip_up|jump|@14", "blip_up|jump|@14", "|jump|start@12", "blip_up|jump|@14",
+                               "corner_blip_up|jump|@14", "corner_blip_up|jump|@14"])"},
         {"corner_jump_cancel", R"(["|jump|goal@12", "slab_boost|jump|air@1", "corner_jump_cancel|jump|air@1",
-                                   "normal_step|run|obstacle@1", "|jump|obstacle@10", "blip|jump|obstacle@12",
-                                   "corner_blip|jump|@12", "corner_blip|jump|@12", "blip|jump|obstacle@12",
-                                   "corner_blip|jump|@12", "corner_blip|jump|@12", "blip|jump|obstacle@12",
-                                   "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
-                                   "|jump|start@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
+                                   "normal_step|run|obstacle@1", "|jump|goal@13", "slab_boost|jump|air@2",
+                                   "corner_jump_cancel|jump|air@2", "normal_step|run|obstacle@1",
+                                   "slab_boost|jump|air@1", "corner_jump_cancel|jump|air@1", "slab_boost|jump|air@2",
+                                   "corner_jump_cancel|jump|air@2", "corner_jump_cancel|jump|air@1",
+                                   "|jump|obstacle@10", "blip|jump|obstacle@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
-                                   "corner_blip|jump|@12"])"},
-        {"grind", R"(["|jump|goal@12", "grind|jump|air@1", "|jump|start@12"])"},
+                                   "corner_blip|jump|@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
+                                   "blip|jump|obstacle@12", "blip|jump|obstacle@12", "|jump|start@12",
+                                   "blip|jump|obstacle@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
+                                   "blip|jump|obstacle@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
+        {"grind", R"(["|jump|goal@12", "grind|jump|air@1", "grind|jump|air@1", "|jump|start@12"])"},
         {"normal_step", R"(["|jump|goal@10", "blip|jump|goal@12", "normal_step|run|goal@1", "blip|jump|goal@12",
-                            "slab_boost|jump|air@1", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
-                            "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
+                            "slab_boost|jump|air@1", "normal_step|run|goal@2", "|jump|goal@11", "blip|jump|goal@13",
+                            "blip|jump|goal@13", "blip|jump|goal@13", "slab_boost|jump|air@2",
+                            "normal_step|run|goal@3", "|jump|goal@12", "blip|jump|goal@14", "blip|jump|goal@14",
+                            "blip|jump|goal@14", "slab_boost|jump|air@3", "corner_blip|jump|@12",
+                            "corner_blip|jump|@12", "|jump|start@12", "|jump|start@12", "blip|jump|goal@12",
+                            "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
         {"slab_boost", R"(["|jump|goal@10", "blip|jump|goal@12", "normal_step|run|goal@1", "blip|jump|goal@12",
-                           "slab_boost|jump|air@1", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
-                           "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"}};
+                           "slab_boost|jump|air@1", "normal_step|run|goal@2", "|jump|goal@11", "blip|jump|goal@13",
+                           "blip|jump|goal@13", "blip|jump|goal@13", "slab_boost|jump|air@2",
+                           "normal_step|run|goal@3", "|jump|goal@12", "blip|jump|goal@14", "blip|jump|goal@14",
+                           "blip|jump|goal@14", "slab_boost|jump|air@3", "corner_blip|jump|@12",
+                           "corner_blip|jump|@12", "|jump|start@12", "|jump|start@12", "blip|jump|goal@12",
+                           "corner_blip|jump|@12", "corner_blip|jump|@12"])"}};
     for (const auto& [name, moves] : expected) {
         SCOPED_TRACE(name);
         const Scene scene = stepping_scene(name);

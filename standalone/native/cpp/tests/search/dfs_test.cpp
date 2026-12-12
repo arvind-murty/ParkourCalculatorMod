@@ -2046,7 +2046,10 @@ TEST(AnchorDFSTests, ALegsQueuedAlternativesRunAfterItsFinishFails) {
     Recovery rule;
     rule.fallbacks = true;
     rule.reject_all = true;
-    const auto [stopped, r] = with_injected(recovery_tree(rule), setup_arrival(prepare_scene(scene_f())));
+    // The frame's own search ends first: with every finish rejected, its root's ladder (O13) tries its run-tick strats.
+    Tree t = recovery_tree(rule);
+    t.calls = 60;
+    const auto [stopped, r] = with_injected(t, setup_arrival(prepare_scene(scene_f())));
     const auto [frame, chosen] = frame_zero_choices(r);
     ASSERT_FALSE(chosen.empty());
     EXPECT_TRUE(is_null(variant_of(frame, chosen[0])));

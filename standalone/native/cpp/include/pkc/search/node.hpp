@@ -153,10 +153,21 @@ struct HeldTakeoff {
 // A child that reached advantageous targets: the decision node and its landing's ticks (null without a landing).
 using ReachedBy = std::tuple<std::optional<std::string>, std::optional<std::int64_t>>;
 
+// The next moves of a minimum-held-ticks strat (O13) from the program being expanded, the decision itself or a
+// grounded program of the strat, which has made `runs` run ticks (steps included), `steps` steps and `jumps` jumps.
+// A null `strat` is the ladder's start: the strat list is worked out and strat 0 built.
+struct LadderBuild {
+    const Strat* strat = nullptr;
+    std::string anchor;
+    std::int64_t runs = 0, steps = 0, jumps = 0;
+};
+
 // The expansion's faster take-offs without the frontier state changes: the frontier commits `exclusions` (one entry per
 // screened proposal, in order) and queues `queued` (search keys and whether each choice was meaningful), appends
 // `log` to takeoffCandidates and holds each reserve; `effects` are the DFS state changes.
-// The expansion's `reached` and `landings` are absent for a held take-off search.
+// The expansion's `reached` and `landings` are absent for a held take-off search. With a LadderBuild it builds only
+// the strat's next moves: every queued child has the progress its strat note takes (`step`), `strat_nodes` are the
+// nodes of every move built (already built ones included), and the start adds its held set and strat list.
 struct FasterTakeoffs {
     std::vector<ScreenBatch> exclusions;
     NodeEffects effects;
@@ -167,18 +178,24 @@ struct FasterTakeoffs {
         std::shared_ptr<const Program> parent;  // the program the child was appended to
         std::optional<SideVariant> side_variant;  // its choice's side-variant tag
         std::vector<LedgerMove> ledger;           // the child's ledger moves
+        std::optional<LadderNote> step;           // a strat move's progress (its ladder and strat set by the frontier)
     };
     std::vector<Queued> queued;
     std::vector<TakeoffLog> log;
     std::vector<HeldTakeoff> reserves;
     std::vector<CandidateEvent> candidates;  // with records: one event per checked proposal, in check order
+    std::vector<std::optional<std::string>> strat_nodes;
+    std::optional<std::pair<HeldSet, std::vector<Strat>>> ladder;
 };
 FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                          const std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>>& reached,
                          const std::optional<std::vector<ExpansionLanding>>& landings,
                          const std::array<double, 4>& initial_bounds,
                          std::int64_t settings_max_inputs, const std::set<std::string>& seen,
-                         const std::function<void()>& budget);
+                         const std::function<void()>& budget, const LadderBuild* build = nullptr);
+
+// The next anchor of an ordinary decision (the frontier's ladder gate, O13).
+std::string next_anchor(const NodeSearch& search, const Program& decision);
 
 // The faster take-off entries from `launch` toward `next_owner`, sorted by key: the jumps from the gate's airtime table,
 // plus run-offs and step-ups. A null launch is a program on no face.
