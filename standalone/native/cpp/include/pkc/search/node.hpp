@@ -153,13 +153,18 @@ struct HeldTakeoff {
 // A child that reached advantageous targets: the decision node and its landing's ticks (null without a landing).
 using ReachedBy = std::tuple<std::optional<std::string>, std::optional<std::int64_t>>;
 
-// The next moves of a minimum-held-ticks strat (O13) from the program being expanded, the decision itself or a
-// grounded program of the strat, which has made `runs` run ticks (steps included), `steps` steps and `jumps` jumps.
-// A null `strat` is the ladder's start: the strat list is worked out and strat 0 built.
+// The next moves of a minimum-held-ticks strat (O13) from the program being expanded: a copy of the strat's prefix
+// (the decision, or the strat program its last jump but one landed as) or a grounded program of the strat, which has
+// made `runs` run ticks (steps included), `steps` steps and `jumps` jumps. A null `strat` is the ladder's start: its
+// held set and first moves are worked out, nothing is built. With `extend`, a strat program its last jump landed as
+// also works out the strats one jump longer, fitted from its own solved state.
 struct LadderBuild {
     const Strat* strat = nullptr;
     std::string anchor;
     std::int64_t runs = 0, steps = 0, jumps = 0;
+    const HeldSet* held = nullptr;  // the ladder's (null at its start)
+    std::int64_t horizon = 0;       // the most ticks a strat holds after the ladder's decision
+    bool extend = false;
 };
 
 // The expansion's faster take-offs without the frontier state changes: the frontier commits `exclusions` (one entry per
@@ -167,7 +172,8 @@ struct LadderBuild {
 // `log` to takeoffCandidates and holds each reserve; `effects` are the DFS state changes.
 // The expansion's `reached` and `landings` are absent for a held take-off search. With a LadderBuild it builds only
 // the strat's next moves: every queued child has the progress its strat note takes (`step`), `strat_nodes` are the
-// nodes of every move built (already built ones included), and the start adds its held set and strat list.
+// nodes of every move built (already built ones included), the start adds its held set, and the start and an
+// extending strat program add the strats one move longer.
 struct FasterTakeoffs {
     std::vector<ScreenBatch> exclusions;
     NodeEffects effects;
@@ -185,7 +191,8 @@ struct FasterTakeoffs {
     std::vector<HeldTakeoff> reserves;
     std::vector<CandidateEvent> candidates;  // with records: one event per checked proposal, in check order
     std::vector<std::optional<std::string>> strat_nodes;
-    std::optional<std::pair<HeldSet, std::vector<Strat>>> ladder;
+    std::optional<HeldSet> held;
+    std::optional<StratExtensions> extensions;
 };
 FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                          const std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>>& reached,

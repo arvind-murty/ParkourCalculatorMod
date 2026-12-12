@@ -1351,7 +1351,10 @@ TEST(LadderTests, EachSteppingFixturesStratMovesWhenHeldMovesSolveAndMovesOntoTh
                                    "3 corner_jump_cancel+slab_boost+corner_blip|jump|@7",
                                    "3 corner_jump_cancel+slab_boost+corner_blip|jump|@7",
                                    "3 corner_jump_cancel+slab_boost+corner_blip|jump|@7", "4 slab_boost|jump|air@2",
-                                   "5 corner_jump_cancel|jump|air@2", "6 corner_jump_cancel|jump|air@1"])"},
+                                   "5 corner_jump_cancel|jump|air@2",
+                                   "10 corner_jump_cancel+slab_boost|jump|air@3",
+                                   "10 corner_jump_cancel+slab_boost|jump|air@3",
+                                   "11 corner_jump_cancel+corner_jump_cancel|jump|air@3"])"},
         {"grind", R"(["0 grind|jump|air@1", "0 grind|jump|goal@2", "0 grind|jump|start@2", "0 grind|jump|goal@14",
                       "0 grind|jump|air@3", "0 grind|jump|goal@5", "0 grind+grind|jump|air@3",
                       "0 grind+grind|jump|goal@4", "0 grind+grind|jump|start@4", "0 grind|jump|start@5"])"},
@@ -1391,6 +1394,125 @@ TEST(LadderTests, EachSteppingFixturesStratMovesWhenHeldMovesSolveAndMovesOntoTh
     }
 }
 
+// corner_jump_cancel with every ordinary node and move onto the goal failing and a strat's other moves solving, except
+// that the corner jump cancel's landing back on start goes through `landing` (it may set its solved state).
+Outcome cancel_landing(const std::function<NodeStatus(Program&)>& landing) {
+    const Scene scene = stepping_scene("corner_jump_cancel");
+    Options o;
+    o.guide = start_to_goal(scene);
+    o.max_prefixes = 500;
+    o.evaluate = [landing](Program& p) {
+        if (!p.notes.ladder || support(p) == "goal") return NodeStatus::oracle_rejected;
+        if (p.notes.ladder->jumps == 1 && support(p) == "start") return landing(p);
+        return NodeStatus::feasible;
+    };
+    return frontier(scene, o);
+}
+
+// The ladder's strats whose first jump is the corner jump cancel landing on start and that have a second jump.
+std::vector<std::int64_t> after_the_cancel(const Ladder& ladder) {
+    std::vector<std::int64_t> out;
+    for (std::size_t i = 0; i < ladder.strats.size(); ++i) {
+        const Strat& s = ladder.strats[i];
+        if (s.jumps.size() == 2 && s.jumps[0].kind == JumpKind::corner_jump_cancel && s.jumps[0].to == "start")
+            out.push_back(static_cast<std::int64_t>(i));
+    }
+    return out;
+}
+
+bool built_strat(const Outcome& out, std::int64_t strat) {
+    return std::any_of(out.taken.begin(), out.taken.end(),
+                       [&](const Program& p) { return p.notes.ladder && p.notes.ladder->strat == strat; });
+}
+
+TEST(LadderTests, ALandingsNextJumpsAreFittedFromItsOwnSolvedState) {
+    // Far behind the guide, at rest, every next jump fits, the 12-tick hop included, and is built in solve order.
+    const Outcome far = cancel_landing([](Program& p) {
+        p.notes.decision_point = std::vector<double>{-1000., -1000.};
+        p.notes.decision_velocity = std::vector<double>{0., 0.};
+        return NodeStatus::feasible;
+    });
+    const Ladder& roomy = frame_start_ladder(far.state);
+    const std::vector<std::int64_t> extended = after_the_cancel(roomy);
+    ASSERT_FALSE(extended.empty());
+    bool hop = false;
+    for (std::int64_t i : extended) {
+        const Strat& s = roomy.strats[static_cast<std::size_t>(i)];
+        EXPECT_TRUE(s.fits);
+        EXPECT_FALSE(s.end);
+        EXPECT_TRUE(built_strat(far, i)) << i;
+        hop = hop || s.jumps[1].airtime == 12;
+    }
+    EXPECT_TRUE(hop);
+    // Moving fast toward the guide, none fits: the first of them in solve order is the end strat, the ladder's last.
+    const Outcome fast = cancel_landing([](Program& p) {
+        const std::vector<GuidePoint> guide = start_to_goal(stepping_scene("corner_jump_cancel"));
+        const double dx = guide[1][0] - guide[0][0], dz = guide[1][2] - guide[0][2], length = std::hypot(dx, dz);
+        p.notes.decision_velocity = std::vector<double>{100. * dx / length, 100. * dz / length};
+        return NodeStatus::feasible;
+    });
+    const Ladder& tight = frame_start_ladder(fast.state);
+    EXPECT_EQ(LadderState::over, tight.state);
+    std::vector<std::int64_t> ends;
+    for (std::int64_t i : after_the_cancel(tight)) {
+        const Strat& s = tight.strats[static_cast<std::size_t>(i)];
+        EXPECT_FALSE(s.fits);
+        if (s.end) ends.push_back(i);
+        else EXPECT_FALSE(built_strat(fast, i)) << i;
+    }
+    ASSERT_EQ(1u, ends.size());
+    const Strat& end = tight.strats[static_cast<std::size_t>(ends[0])];
+    EXPECT_EQ(JumpKind::slab_boost, end.jumps[1].kind);
+    std::optional<std::int64_t> last;
+    for (const Program& p : fast.taken)
+        if (p.notes.ladder) last = p.notes.ladder->strat;
+    EXPECT_EQ(ends[0], last);
+}
+
+TEST(LadderTests, AFailedLandingEndsEveryStratThroughIt) {
+    // The corner jump cancel's landing fails: no strat with a jump after it is queued, fitting or not, so neither a
+    // second jump nor the end strat goes through it; the slab boost's landing still adds its own.
+    const Outcome out = cancel_landing([](Program&) { return NodeStatus::oracle_rejected; });
+    const Ladder& ladder = frame_start_ladder(out.state);
+    EXPECT_EQ(LadderState::over, ladder.state);
+    EXPECT_TRUE(after_the_cancel(ladder).empty());
+    std::size_t second = 0;
+    for (const Strat& s : ladder.strats)
+        if (s.jumps.size() == 2) {
+            ++second;
+            EXPECT_EQ(JumpKind::slab_boost, s.jumps[0].kind);
+        }
+    EXPECT_GT(second, 0u);
+}
+
+TEST(LadderTests, EveryStratIsBuiltInSolveOrderAndOnlyOnce) {
+    // Each fixture with held moves solving: the strats in the order their moves are first taken never go back in
+    // solve order, and a strat's moves are taken together.
+    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
+                                   "normal_step", "slab_boost"}) {
+        SCOPED_TRACE(name);
+        const Scene scene = stepping_scene(name);
+        Options o;
+        o.guide = start_to_goal(scene);
+        o.max_prefixes = 500;
+        o.evaluate = [](const Program& p) {
+            return p.notes.ladder && support(p) != "goal" ? NodeStatus::feasible : NodeStatus::oracle_rejected;
+        };
+        const Outcome out = frontier(scene, o);
+        const Ladder& ladder = frame_start_ladder(out.state);
+        std::vector<std::int64_t> order;
+        for (const Program& p : out.taken)
+            if (p.notes.ladder && (order.empty() || order.back() != p.notes.ladder->strat))
+                order.push_back(p.notes.ladder->strat);
+        for (std::size_t i = 1; i < order.size(); ++i) {
+            const auto before = order.begin() + static_cast<std::ptrdiff_t>(i);
+            EXPECT_EQ(before, std::find(order.begin(), before, order[i])) << order[i];
+            EXPECT_FALSE(solved_before(ladder.strats.at(static_cast<std::size_t>(order[i])),
+                                       ladder.strats.at(static_cast<std::size_t>(order[i - 1]))));
+        }
+    }
+}
+
 TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
     // Every node solve fails and no arrival is kept: the frame start's own moves (decision depth 1), node-solved or
     // emitted (move_text), in the order the search takes them, until the search is exhausted.
@@ -1417,8 +1539,7 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
                                    "normal_step|run|obstacle@1", "|jump|goal@13", "slab_boost|jump|air@2",
                                    "corner_jump_cancel|jump|air@2", "normal_step|run|obstacle@1",
                                    "slab_boost|jump|air@1", "corner_jump_cancel|jump|air@1", "slab_boost|jump|air@2",
-                                   "corner_jump_cancel|jump|air@2", "corner_jump_cancel|jump|air@1",
-                                   "|jump|obstacle@10", "blip|jump|obstacle@12", "corner_blip|jump|@12",
+                                   "corner_jump_cancel|jump|air@2", "|jump|obstacle@10", "blip|jump|obstacle@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "|jump|start@12",

@@ -293,8 +293,9 @@ projection, the frame's screen and eligibility (incumbent, hard-latch and run bo
 anchor audit), acceptance and linking run in one call, with an ordinary decision's landings, launch-face hops' natural fit (O11) and
 advantageous targets, and the frontier applies its queued and held children, exclusions, take-off records and DFS
 state changes in proposal order. The take-off search after the types (and each held take-off search) commits its
-exclusions, queues its children and holds its reserved run counts as alternatives; a ladder's strats (O13) go the same
-way, and the restore pass starts waiting ladders before it restores held alternatives. A batch stops where a ready program
+exclusions, queues its children and holds its reserved run counts as alternatives; a ladder's strat moves (O13) go the
+same way and queue the ladder's next strats, and the restore pass starts waiting ladders before it restores held
+alternatives and releases a running ladder's next strat among them, after deeper decisions' reserves. A batch stops where a ready program
 would be emitted and commits nothing when the budget stops it, so a resumed expansion redoes it from the saved cursor.
 Each decision check (`evaluate_node`, `search/dfs.hpp`) runs once the gate has prepared the route (a route with wall
 hits or ladder events throws): its node solve (`search/engine.hpp`: floor checks, identity, constraint

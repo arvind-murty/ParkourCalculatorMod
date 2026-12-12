@@ -113,8 +113,15 @@ struct NodeEntry {
 
 // A decision's minimum-held-ticks ladder (O13). Waiting: its moves onto the anchor and its faster take-offs are
 // watched; a feasible one closes it, all failed (with no take-off work of the decision left) starts it. Running: its
-// strats are built one at a time; over once the last is built.
+// strats are built one at a time, each released once every node of the one before has died; over once none is left.
 enum class LadderState { waiting, closed, running, over };
+
+// A strat whose last move waits to be built from one of its prefixes: the ladder's decision for a first move, else a
+// strat program a jump landed as (its program in Ladder::prefixes).
+struct QueuedStrat {
+    std::int64_t strat = 0;  // in Ladder::strats
+    std::optional<std::string> node;
+};
 
 struct Ladder {
     LadderState state = LadderState::waiting;
@@ -122,10 +129,12 @@ struct Ladder {
     Program program;                  // the decision as expanded, with its solved point
     std::string anchor;
     std::vector<std::optional<std::string>> watch;  // waiting: the nodes of its moves onto the anchor and faster take-offs
-    std::optional<HeldSet> held;                    // running: the held set and the strats in solve order
-    std::vector<Strat> strats;
-    std::vector<std::optional<std::string>> current;  // the nodes of the last strat built (its first moves)
-    std::optional<std::string> next;  // the held alternative of the next strat, watching `current`
+    std::optional<HeldSet> held;                    // running: the held set
+    std::vector<Strat> strats;                      // every strat queued, in the order first queued
+    std::vector<QueuedStrat> queue;                 // the fitting strats not yet built
+    std::vector<QueuedStrat> unfit;                 // the end strat's candidates, until it is built
+    OrderedMap<Program> prefixes;  // the strat programs with entries, by node, as expanded with their solved points
+    std::vector<std::optional<std::string>> current;  // the last strat built: its prefix copies and their moves' nodes
 };
 
 struct Continuation {  // persistent_programs' state
@@ -230,8 +239,6 @@ private:
     void open_ladder(const ExpansionState& e, const std::vector<std::optional<std::string>>& takeoffs);
     void close_ladders(const std::optional<std::string>& node);
     void watch_siblings(const std::optional<std::string>& node, const std::vector<Program>& siblings);
-    void next_strat(ExpansionState& e, Ladder& ladder, std::int64_t index,
-                    const std::vector<std::optional<std::string>>& nodes);
     void hold_takeoffs(ExpansionState& e, const std::optional<std::string>& node,
                            const std::vector<TakeoffLog>& log, const std::vector<HeldTakeoff>& reserves);
     void hold_same_face(ExpansionState& e);

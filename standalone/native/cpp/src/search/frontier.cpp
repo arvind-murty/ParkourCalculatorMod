@@ -1,6 +1,7 @@
 #include "pkc/search/frontier.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -58,6 +59,67 @@ bool takeoff_work(const Continuation& state, const std::optional<std::string>& n
     return false;
 }
 
+// A pending copy of a ladder's decision or of a strat's prefix `node` that builds as a take-off search (O13): the
+// ladder's start without `strat`, else that strat's next move. Returns the copy's node.
+std::string push_ladder_copy(Continuation& state, const Program& program, const std::optional<std::string>& node,
+                             const std::optional<std::int64_t>& strat) {
+    TakeoffSearch search;
+    search.node = node;
+    search.kind = TakeoffSearchKind::ladder;
+    search.strat = strat;
+    Program copy = program;
+    copy.notes.needs_node_solve.reset();
+    copy.notes.takeoff_search = search;
+    const std::string key = digest(array({node_value(node), text("takeoffTicks"), codec::encode(search)}));
+    copy.notes.decision_node = std::optional<std::string>{key};
+    copy.notes.decision_parent = node;
+    (*state.decision_parents)[key] = node;
+    state.pending.push_back(std::move(copy));
+    return key;
+}
+
+// The entries of a running ladder's next strat once its last one died: the first fitting strat queued, in solve
+// order; with none left, the end strat, the first of the unfit jumps that make one jump more than any fitting strat;
+// then none.
+std::vector<QueuedStrat> next_strat(Ladder& ladder) {
+    const bool end = ladder.queue.empty();
+    std::vector<QueuedStrat>& from = end ? ladder.unfit : ladder.queue;
+    std::size_t most = 0;
+    for (const Strat& s : ladder.strats)
+        if (s.fits) most = std::max(most, s.jumps.size());
+    std::optional<std::int64_t> best;
+    for (const QueuedStrat& entry : from) {
+        const Strat& strat = ladder.strats.at(static_cast<std::size_t>(entry.strat));
+        if (end && strat.jumps.size() != most + 1) continue;
+        if (!best || solved_before(strat, ladder.strats.at(static_cast<std::size_t>(*best)))) best = entry.strat;
+    }
+    std::vector<QueuedStrat> out, rest;
+    for (QueuedStrat& entry : from) (best && entry.strat == *best ? out : rest).push_back(std::move(entry));
+    if (end) {
+        ladder.unfit.clear();
+        if (best) ladder.strats.at(static_cast<std::size_t>(*best)).end = true;
+    } else {
+        ladder.queue = std::move(rest);
+    }
+    return out;
+}
+
+// Queue the strats one move longer than the prefix `node` (O13), each under its index in the ladder's strats; a strat
+// fits when it fits from any prefix.
+void queue_strats(Ladder& ladder, const std::optional<std::string>& node, const StratExtensions& found) {
+    const auto index = [&](const Strat& strat) {
+        for (std::size_t i = 0; i < ladder.strats.size(); ++i)
+            if (!solved_before(strat, ladder.strats[i]) && !solved_before(ladder.strats[i], strat)) {
+                ladder.strats[i].fits = ladder.strats[i].fits || strat.fits;
+                return static_cast<std::int64_t>(i);
+            }
+        ladder.strats.push_back(strat);
+        return static_cast<std::int64_t>(ladder.strats.size() - 1);
+    };
+    for (const Strat& strat : found.fitting) ladder.queue.push_back({index(strat), node});
+    for (const Strat& strat : found.unfit) ladder.unfit.push_back({index(strat), node});
+}
+
 }  // namespace
 
 bool restore_alternatives(Continuation& state, const std::vector<Program>& extra_live,
@@ -70,8 +132,9 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
         const auto& [node, held] = state.alternatives->items[i];
         if (held.next < static_cast<std::int64_t>(held.programs.size()) && !succeeded.count(node)) waiting.push_back(i);
     }
-    const bool ladders = state.ladders && std::any_of(state.ladders->items.begin(), state.ladders->items.end(),
-                                                      [](const auto& l) { return l.second.state == LadderState::waiting; });
+    const bool ladders = state.ladders && std::any_of(state.ladders->items.begin(), state.ladders->items.end(), [](const auto& l) {
+        return l.second.state == LadderState::waiting || l.second.state == LadderState::running;
+    });
     if (waiting.empty() && !ladders) return false;
     {
         // Deepest decision first, so a decision's reserves come back before its ancestors' when both died; then
@@ -115,38 +178,48 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
     for (const auto& [_, held] : state.alternatives->items)
         if (held.side && held.next == 0) live(held.programs.at(0));
     bool restored = false;
+    const auto in = [&](const std::vector<std::optional<std::string>>& watched, const std::set<std::string>& nodes) {
+        return std::any_of(watched.begin(), watched.end(),
+                           [&](const std::optional<std::string>& n) { return n && nodes.count(*n); });
+    };
     // A waiting ladder (O13) closes once a watched move was validated, and starts once every watched move died with no
     // faster take-off work of its decision left. Its start is live at once, so the reserves waiting on the decision
     // (its held backward moves and hops) stay behind the ladder.
     if (ladders)
         for (auto& [_, ladder] : state.ladders->items) {
             if (ladder.state != LadderState::waiting) continue;
-            const auto in = [&](const std::set<std::string>& nodes) {
-                return std::any_of(ladder.watch.begin(), ladder.watch.end(),
-                                   [&](const std::optional<std::string>& n) { return n && nodes.count(*n); });
-            };
-            if (in(succeeded)) {
+            if (in(ladder.watch, succeeded)) {
                 ladder.state = LadderState::closed;
                 continue;
             }
-            if (in(alive) || takeoff_work(state, ladder.node)) continue;
+            if (in(ladder.watch, alive) || takeoff_work(state, ladder.node)) continue;
             ladder.state = LadderState::running;
-            TakeoffSearch search;
-            search.node = ladder.node;
-            search.kind = TakeoffSearchKind::ladder;
-            Program start = ladder.program;
-            start.notes.needs_node_solve.reset();
-            start.notes.takeoff_search = search;
-            const std::string key = digest(array({node_value(ladder.node), text("takeoffTicks"), codec::encode(search)}));
-            start.notes.decision_node = std::optional<std::string>{key};
-            start.notes.decision_parent = ladder.node;
-            (*state.decision_parents)[key] = ladder.node;
-            state.pending.push_back(start);
-            live(start);
+            ladder.current = {push_ladder_copy(state, ladder.program, ladder.node, std::nullopt)};
+            live(state.pending.back());
             restored = true;
         }
+    // A running ladder builds its next strat once every node of the last one died, unless its decision was validated,
+    // in the reserves' order: after the reserves of deeper decisions (the last strat's own come back first), before
+    // those of its decision and shallower ones, which stay behind it.
+    const auto run_ladders = [&](std::int64_t depth) {
+        if (!ladders) return;
+        for (auto& [_, ladder] : state.ladders->items) {
+            if (ladder.state != LadderState::running || ladder.program.notes.decision_depth.value_or(0) < depth ||
+                in(ladder.current, alive) || succeeded.count(ladder_key(ladder.node)))
+                continue;
+            ladder.current.clear();
+            for (const QueuedStrat& entry : next_strat(ladder)) {
+                const Program& prefix = entry.node == ladder.node ? ladder.program : *ladder.prefixes.find(*entry.node);
+                ladder.current.push_back(push_ladder_copy(state, prefix, entry.node, entry.strat));
+                live(state.pending.back());
+                restored = true;
+            }
+            if (ladder.current.empty()) ladder.state = LadderState::over;
+        }
+    };
     for (std::size_t i : waiting) {
         auto& [node, held] = state.alternatives->items[i];
+        run_ladders(held.depth.value_or(0));
         bool keep = false;
         if (held.watch) {
             for (const std::optional<std::string>& n : *held.watch)
@@ -166,6 +239,7 @@ bool restore_alternatives(Continuation& state, const std::vector<Program>& extra
         live(program);
         restored = true;
     }
+    run_ladders(std::numeric_limits<std::int64_t>::min());
     return restored;
 }
 
@@ -298,37 +372,49 @@ void Frontier::add_to_ledger(const std::optional<std::string>& node, const std::
 
 std::vector<std::optional<std::string>> Frontier::faster_takeoffs(ExpansionState& e) {
     // The expansion's faster take-offs through the node search (search/node.hpp), applied in order; or a ladder's strat
-    // moves (O13), from a copy of its decision or a grounded strat program. Returns the meaningful children's nodes.
+    // moves (O13), from a copy of its decision or of a strat's prefix, or from a grounded strat program. Returns the
+    // meaningful children's nodes.
     const Program& program = e.program;
     const std::optional<TakeoffSearch>& search = program.notes.takeoff_search;
     const std::optional<std::string> node = search ? search->node : node_id(program);
     const bool strat_copy = search && search->kind == TakeoffSearchKind::ladder;
+    const std::optional<LadderNote>& note = program.notes.ladder;
+    if (note && !strat_copy && program.terminal_support != note->face) return {};  // it landed off its strat
     Ladder* ladder = nullptr;
+    std::string ladder_name;
     std::int64_t index = 0;
     std::optional<LadderBuild> build;
-    if (strat_copy) {
-        ladder = &(*state_->ladders)[ladder_key(node)];
+    if (strat_copy || note) {
+        ladder_name = note ? note->ladder : ladder_key(node);
+        ladder = &(*state_->ladders)[ladder_name];
         build.emplace();
         build->anchor = ladder->anchor;
-        if (search->strat) {
-            index = *search->strat;
-            build->strat = &ladder->strats.at(static_cast<std::size_t>(index));
+        build->horizon = max_inputs_ - ladder->program.profile.duration;
+        if (ladder->held) build->held = &*ladder->held;
+        if (note) {
+            index = note->strat;
+            build->runs = note->runs;
+            build->steps = note->steps;
+            build->jumps = note->jumps;
         }
-    } else if (const std::optional<LadderNote>& note = program.notes.ladder) {
-        if (program.terminal_support != note->face) return {};  // it landed off its strat
-        ladder = &(*state_->ladders)[note->ladder];
-        index = note->strat;
-        build = LadderBuild{&ladder->strats.at(static_cast<std::size_t>(index)), ladder->anchor, note->runs,
-                            note->steps, note->jumps};
+        if (strat_copy && search->strat) index = *search->strat;
+        if (!strat_copy || search->strat) build->strat = &ladder->strats.at(static_cast<std::size_t>(index));
+        // A strat program its last jump landed as adds the strats one jump longer; the end strat's adds none.
+        build->extend = !strat_copy && note->jumps > 0 &&
+                        note->jumps == static_cast<std::int64_t>(build->strat->jumps.size()) && !build->strat->end;
     }
     std::string context_id;
     const NodeSearch native = hooks_.node_search(context_id);
     FasterTakeoffs result = pkc::faster_takeoffs(native, program, e.reached, e.landings, initial_bounds_, max_inputs_,
                                                  seen_, hooks_.budget, build ? &*build : nullptr);
     hooks_.apply(result.effects, context_id);
-    if (result.ladder) {
-        ladder->held = std::move(result.ladder->first);
-        ladder->strats = std::move(result.ladder->second);
+    if (result.held) ladder->held = std::move(*result.held);
+    if (result.extensions) {
+        // The start's prefix is the ladder's decision; a strat program is kept as the prefix of its extensions.
+        const std::optional<std::string> prefix = strat_copy ? ladder->node : node_id(program);
+        if (!strat_copy && (!result.extensions->fitting.empty() || !result.extensions->unfit.empty()))
+            ladder->prefixes[prefix.value()] = program;
+        queue_strats(*ladder, prefix, *result.extensions);
     }
     if (hooks_.record)
         for (const CandidateEvent& event : result.candidates) hooks_.record(event);
@@ -339,7 +425,7 @@ std::vector<std::optional<std::string>> Frontier::faster_takeoffs(ExpansionState
         Program child = queued.child;
         if (queued.step) {
             LadderNote step = *queued.step;
-            step.ladder = strat_copy ? ladder_key(node) : program.notes.ladder->ladder;
+            step.ladder = ladder_name;
             step.strat = index;
             child.notes.ladder = std::move(step);
         }
@@ -353,7 +439,8 @@ std::vector<std::optional<std::string>> Frontier::faster_takeoffs(ExpansionState
     }
     hold_takeoffs(e, node, result.log, result.reserves);
     if (strat_copy) {
-        next_strat(e, *ladder, index, result.strat_nodes);
+        // The copy's moves join its strat: the next one waits for them.
+        ladder->current.insert(ladder->current.end(), result.strat_nodes.begin(), result.strat_nodes.end());
     } else if (search && state_->ladders) {
         // A restored take-off search of a decision whose ladder waits: its moves are watched too.
         Ladder* waiting = state_->ladders->find(ladder_key(node));
@@ -393,36 +480,12 @@ void Frontier::close_ladders(const std::optional<std::string>& node) {
 }
 
 void Frontier::watch_siblings(const std::optional<std::string>& node, const std::vector<Program>& siblings) {
-    // A strat's node siblings sit beside its first moves, not below them: the next strat waits for them too.
+    // A strat's node siblings sit beside its moves, not below them: the next strat waits for them too.
     if (!state_->ladders || !node || siblings.empty()) return;
-    for (auto& [_, ladder] : state_->ladders->items) {
-        if (!ladder.next || std::find(ladder.current.begin(), ladder.current.end(), node) == ladder.current.end())
-            continue;
-        HeldAlternative* held = state_->alternatives->find(*ladder.next);
-        if (!held || held->next > 0) continue;
-        for (const Program& p : siblings) {
-            ladder.current.push_back(node_id(p));
-            held->watch->push_back(node_id(p));
-        }
-    }
-}
-
-void Frontier::next_strat(ExpansionState& e, Ladder& ladder, std::int64_t index,
-                          const std::vector<std::optional<std::string>>& nodes) {
-    // Hold the strat after `index` until every node of the strat just built has died (at once when it built nothing);
-    // past the last strat the ladder is over, and its decision's own reserves come back as usual.
-    ladder.current = nodes;
-    ladder.next.reset();
-    if (index + 1 >= static_cast<std::int64_t>(ladder.strats.size())) {
-        ladder.state = LadderState::over;
-        return;
-    }
-    TakeoffSearch search;
-    search.node = ladder.node;
-    search.kind = TakeoffSearchKind::ladder;
-    search.strat = index + 1;
-    ladder.next = digest(array({node_value(ladder.node), text("takeoffTicks"), codec::encode(search)}));
-    hold_takeoffs(e, ladder.node, {}, {HeldTakeoff{std::move(search), nodes}});
+    for (auto& [_, ladder] : state_->ladders->items)
+        if (ladder.state == LadderState::running &&
+            std::find(ladder.current.begin(), ladder.current.end(), node) != ladder.current.end())
+            for (const Program& p : siblings) ladder.current.push_back(node_id(p));
 }
 
 void Frontier::hold_same_face(ExpansionState& e) {
