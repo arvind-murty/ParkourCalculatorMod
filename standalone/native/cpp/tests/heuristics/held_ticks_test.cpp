@@ -85,12 +85,13 @@ Scene boxes(const std::string& blocks) {
 }
 
 HeldSet held_of(const Scene& scene, const std::vector<MovementType>& types = {MovementType::normal, MovementType::ceiling,
-                                                                               MovementType::stepping}) {
+                                                                               MovementType::stepping},
+                const std::string& anchor = "goal") {
     InteractionGate gate(scene);
     const AirtimeTable airtimes = [&gate](const Face& launch) -> const std::vector<LaunchJump>& {
         return gate.airtimes(launch.name, launch.plane);
     };
-    return held_set(gate.geometry(), gate.geometry().block_top("t").name, airtimes, types);
+    return held_set(gate.geometry(), gate.geometry().block_top("t").name, anchor, airtimes, types);
 }
 
 std::vector<std::string> sorted(std::vector<std::string> names) {
@@ -110,6 +111,11 @@ TEST(HeldTicksTests, StepsSlabBoostsAndShortJumpsJoinTheTakeoffFaceEitherWayButT
     ASSERT_FALSE(held.faces.empty());
     EXPECT_EQ("t", held.faces.front());
     EXPECT_EQ((std::vector<std::string>{"low", "slab", "t", "up"}), sorted(held.faces));
+    // The steps up between held faces: low onto t, t onto up and slab, and up onto slab, whose blocks share only a
+    // corner but whose player-space faces meet there.
+    std::vector<std::string> steps;
+    for (const auto& [from, onto] : held.steps) steps.push_back(from + ">" + onto);
+    EXPECT_EQ((std::vector<std::string>{"low>t", "t>slab", "t>up", "up>slab"}), sorted(steps));
     // Without stepping searched, only the slab boosts' faces would have joined, and they are stepping moves too.
     EXPECT_EQ((std::vector<std::string>{"t"}), held_of(scene, {MovementType::normal}).faces);
 }
@@ -122,6 +128,10 @@ TEST(HeldTicksTests, ACeilingJumpJoinsAFaceOnlyWithinItsThreeTickReach) {
                                  {"id": "distant", "boxes": [[6, 0, 0, 7, 1, 2]]})");
     const HeldSet held = held_of(scene);
     EXPECT_EQ((std::vector<std::string>{"near", "t"}), sorted(held.faces));
+    // The anchor never joins: a ladder toward near holds t alone.
+    const HeldSet toward_near = held_of(scene, {MovementType::normal, MovementType::ceiling}, "near");
+    EXPECT_EQ((std::vector<std::string>{"t"}), toward_near.faces);
+    for (const HeldJump& j : toward_near.jumps) EXPECT_EQ("t", j.to);
     // The airtime table alone (vertical only) has the 3-tick ceiling jump onto distant: the reach is what keeps it out.
     InteractionGate gate(scene);
     bool bounces_onto_distant = false;
@@ -138,11 +148,13 @@ TEST(HeldTicksTests, ACeilingJumpJoinsAFaceOnlyWithinItsThreeTickReach) {
     for (const HeldJump& j : held.jumps) EXPECT_NE("distant", j.to);
 }
 
-// A strat as text: its run ticks, then each jump's airtime ("2r+2+12"), "!" for the end strat.
+// A strat as text: its run ticks with the faces they step onto, then each jump's airtime ("2r(h)+2+12"), "!" for the
+// end strat.
 std::vector<std::string> named(const std::vector<Strat>& strats) {
     std::vector<std::string> out;
     for (const Strat& s : strats) {
         std::string text = s.run_ticks ? std::to_string(s.run_ticks) + "r" : "";
+        for (std::size_t i = 0; i < s.steps.size(); ++i) text += (i ? "," : "(") + s.steps[i] + (i + 1 == s.steps.size() ? ")" : "");
         for (const HeldJump& j : s.jumps) text += (text.empty() ? "" : "+") + std::to_string(j.airtime);
         out.push_back(text + (s.end ? "!" : ""));
     }
@@ -207,6 +219,32 @@ TEST(HeldTicksTests, WithNoJumpToAddOnlyTheFitLimitsRunTicks) {
     const HeldSet held{{"r"}, {}};
     EXPECT_EQ((std::vector<std::string>{"1r", "2r", "3r"}),
               named(strat_list("r", held, [](const Strat& s) { return s.run_ticks <= 3; }, 40)));
+}
+
+TEST(HeldTicksTests, AStepUpReplacesARunTickOnlyFromTheLowerFace) {
+    // l steps up onto h; only a 12-tick hop on l, which never fits. From l each run count also comes with the step
+    // (from 1 run tick, after the plain one); from h, nothing steps up, so no strat steps.
+    const HeldSet held{{"l", "h"}, {jump("l", "l", 12)}, {{"l", "h"}}};
+    auto runs_up_to_3 = [](const Strat& s) { return s.jumps.empty() && s.run_ticks <= 3; };
+    EXPECT_EQ((std::vector<std::string>{"1r", "1r(h)", "2r", "2r(h)", "3r", "3r(h)", "12!"}),
+              named(strat_list("l", held, runs_up_to_3, 40)));
+    EXPECT_EQ((std::vector<std::string>{"1r", "2r", "3r"}), named(strat_list("h", held, runs_up_to_3, 40)));
+}
+
+TEST(HeldTicksTests, AfterAStepTheHopsStartOnTheHigherFaceAndCapTheRunTicks) {
+    // A 2-tick hop on h, which fits up to 4 ticks: after the step it makes the shortest one-jump strat (3 ticks), so
+    // run ticks alone stop below 3, and the stepped hop takes run ticks below the shortest two-jump strat (1 + 2 + 2).
+    // The end strat is the shortest two-jump chain with no run ticks, so from l.
+    const HeldSet held{{"l", "h"}, {jump("l", "l", 12), jump("h", "h", 2)}, {{"l", "h"}}};
+    const std::vector<Strat> strats = strat_list("l", held, [](const Strat& s) { return s.length <= 4; }, 40);
+    EXPECT_EQ((std::vector<std::string>{"1r", "1r(h)", "2r", "2r(h)", "1r(h)+2", "2r(h)+2", "12+12!"}), named(strats));
+}
+
+TEST(HeldTicksTests, AStaircaseStepsUpEachFaceOnce) {
+    // l, m and h each a step above the last: the steps follow l -> m -> h, each step between two faces at most once.
+    const HeldSet held{{"l", "m", "h"}, {}, {{"l", "m"}, {"m", "h"}}};
+    EXPECT_EQ((std::vector<std::string>{"1r", "1r(m)", "2r", "2r(m)", "2r(m,h)"}),
+              named(strat_list("l", held, [](const Strat& s) { return s.run_ticks <= 2; }, 40)));
 }
 
 }  // namespace

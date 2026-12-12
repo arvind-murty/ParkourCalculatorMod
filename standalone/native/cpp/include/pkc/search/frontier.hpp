@@ -111,6 +111,23 @@ struct NodeEntry {
     std::optional<std::vector<Program>> siblings;
 };
 
+// A decision's minimum-held-ticks ladder (O13). Waiting: its moves onto the anchor and its faster take-offs are
+// watched; a feasible one closes it, all failed (with no take-off work of the decision left) starts it. Running: its
+// strats are built one at a time; over once the last is built.
+enum class LadderState { waiting, closed, running, over };
+
+struct Ladder {
+    LadderState state = LadderState::waiting;
+    std::optional<std::string> node;  // the decision's node (null at the frame start)
+    Program program;                  // the decision as expanded, with its solved point
+    std::string anchor;
+    std::vector<std::optional<std::string>> watch;  // waiting: the nodes of its moves onto the anchor and faster take-offs
+    std::optional<HeldSet> held;                    // running: the held set and the strats in solve order
+    std::vector<Strat> strats;
+    std::vector<std::optional<std::string>> current;  // the nodes of the last strat built (its first moves)
+    std::optional<std::string> next;  // the held alternative of the next strat, watching `current`
+};
+
 struct Continuation {  // persistent_programs' state
     std::int64_t version = 0;
     std::string context;
@@ -128,6 +145,7 @@ struct Continuation {  // persistent_programs' state
     std::optional<std::vector<std::string>> succeeded_nodes;
     std::optional<std::vector<TakeoffLog>> takeoff_candidates;
     std::optional<OrderedMap<std::vector<LedgerMove>>> ledger;  // by arrival node (kFrameStart for the frame start)
+    std::optional<OrderedMap<Ladder>> ladders;  // by decision node (kFrameStart for the frame start)
     std::optional<Program> node_in_flight;
     std::optional<std::vector<SideReserve>> side_reserves;
     std::optional<std::vector<SideVariantRecord>> side_variants;
@@ -208,7 +226,12 @@ private:
     bool restore();
     void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
                 const std::optional<std::string>& node);
-    void faster_takeoffs(ExpansionState& e);
+    std::vector<std::optional<std::string>> faster_takeoffs(ExpansionState& e);
+    void open_ladder(const ExpansionState& e, const std::vector<std::optional<std::string>>& takeoffs);
+    void close_ladders(const std::optional<std::string>& node);
+    void watch_siblings(const std::optional<std::string>& node, const std::vector<Program>& siblings);
+    void next_strat(ExpansionState& e, Ladder& ladder, std::int64_t index,
+                    const std::vector<std::optional<std::string>>& nodes);
     void hold_takeoffs(ExpansionState& e, const std::optional<std::string>& node,
                            const std::vector<TakeoffLog>& log, const std::vector<HeldTakeoff>& reserves);
     void hold_same_face(ExpansionState& e);

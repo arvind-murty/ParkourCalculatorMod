@@ -8,6 +8,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include "pkc/movement/airtimes.hpp"
@@ -54,10 +55,12 @@ struct HeldJump {
     std::int64_t airtime = 0;
 };
 
-// The take-off face and the faces joined to it, and the jumps between them (a strat's jumps).
+// The take-off face and the faces joined to it, the jumps between them (a strat's jumps) and the steps up between
+// them (a strat's run ticks may step up).
 struct HeldSet {
     std::vector<std::string> faces;  // the take-off face first, then the joined faces in table order
     std::vector<HeldJump> jumps;     // by held face, then as the airtime table orders them
+    std::vector<std::tuple<std::string, std::string>> steps;  // [from, onto], by held face, then in held face order
 };
 
 // A face's airtime table, its feet at the face's plane (InteractionGate::airtimes).
@@ -65,15 +68,18 @@ using AirtimeTable = std::function<const std::vector<LaunchJump>&(const Face& la
 
 // The held set of `take_off`: the faces a step up onto a step neighbour, a slab boost or another jump of at most
 // kJoinAirtime joins to it, in either direction, not grown further; walk-offs never join. A jump counts only where a
-// flight of its airtime reaches the face (flight_reaches), and only for the movement `types` searched.
+// flight of its airtime reaches the face (flight_reaches), and only for the movement `types` searched. The `anchor`
+// never joins: landing on it ends a strat. Its steps are every step up between two held faces.
 // Interim: joining by steps and short jumps is an ad hoc rule until a more robust one replaces it (deferred S12).
-HeldSet held_set(const SceneGeometry& geometry, const std::string& take_off, const AirtimeTable& airtimes,
-                 const std::vector<MovementType>& types);
+HeldSet held_set(const SceneGeometry& geometry, const std::string& take_off, const std::string& anchor,
+                 const AirtimeTable& airtimes, const std::vector<MovementType>& types);
 
-// A strat: run ticks, then a chain of jumps between held faces (the first leaving the root's face), before the jump
-// onto the anchor. Its length is its held ticks.
+// A strat: run ticks, some of them steps up along a path of held faces, then a chain of jumps between held faces (the
+// first leaving the face the steps end on, else the root's), before the jump onto the anchor. Its length is its held
+// ticks. Where the steps sit among the run ticks is not part of the strat: every placement is one of its variants.
 struct Strat {
-    std::int64_t run_ticks = 0;
+    std::int64_t run_ticks = 0;  // steps included
+    std::vector<std::string> steps;  // the faces stepped onto, in order
     std::vector<HeldJump> jumps;
     std::int64_t length = 0;  // run ticks + airtimes
     bool fits = false;
@@ -81,10 +87,12 @@ struct Strat {
 };
 
 // The strats a ladder from `root_face` builds, in the order it solves them: shortest first, then fewer run ticks, then
-// the jumps' airtimes in order, their kinds and faces. A strat with k jumps takes run ticks only while it stays shorter
-// than the shortest chain of k + 1 jumps; every strat must pass `fits`, and a chain is extended only while it fits.
-// Then the end strat: with n the most jumps of a fitting strat, the shortest chain of n + 1 jumps, marked `end` when
-// it does not fit. No strat is longer than `horizon`.
+// the faces stepped onto, then the jumps' airtimes in order, their kinds and faces. Steps follow a path of steps up
+// from the root's face (each step between two faces at most once, as steps only go up), each needing one run tick; the
+// chains start on the path's last face. A strat with k jumps takes run ticks (its steps' included) only while it stays
+// shorter than the shortest strat of k + 1 jumps on any path; every strat must pass `fits`, and a chain is extended
+// only while it fits. Then the end strat: with n the most jumps of a fitting strat, the shortest chain of n + 1 jumps
+// from the root's face, marked `end` when it does not fit. No strat is longer than `horizon`.
 std::vector<Strat> strat_list(const std::string& root_face, const HeldSet& held,
                               const std::function<bool(const Strat&)>& fits, std::int64_t horizon);
 

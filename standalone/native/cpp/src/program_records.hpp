@@ -180,8 +180,9 @@ struct EnumNames<LadderTerminal> {
 
 template <>
 struct EnumNames<TakeoffSearchKind> {
-    inline static constexpr std::array<std::pair<TakeoffSearchKind, std::string_view>, 4> values{{
-        {TakeoffSearchKind::dominated, "dominated"}, {TakeoffSearchKind::next, "next"},
+    inline static constexpr std::array<std::pair<TakeoffSearchKind, std::string_view>, 5> values{{
+        {TakeoffSearchKind::dominated, "dominated"}, {TakeoffSearchKind::ladder, "ladder"},
+        {TakeoffSearchKind::next, "next"},
         {TakeoffSearchKind::scan, "scan"}, {TakeoffSearchKind::widen, "widen"}}};
 };
 
@@ -222,6 +223,7 @@ PKC_RECORD(LandedOwner);
 PKC_RECORD(ExpansionLanding);
 PKC_RECORD(HeldEntry);
 PKC_RECORD(TakeoffSearch);
+PKC_RECORD(LadderNote);
 PKC_RECORD(Program);
 PKC_RECORD(MovementChoice);
 // The search's checkpoints encode the same programs again and again (search/dfs_state.cpp).
@@ -305,6 +307,17 @@ void describe(R& s, V& v, TakeoffSearch*) {
     v.opt("kept", s.kept);
     v.opt("landed", s.landed);
     v.req("round", s.round);
+    v.opt("strat", s.strat);
+}
+
+template <class R, class V>
+void describe(R& l, V& v, LadderNote*) {
+    v.req("ladder", l.ladder);
+    v.req("strat", l.strat);
+    v.req("runs", l.runs);
+    v.req("steps", l.steps);
+    v.req("jumps", l.jumps);
+    v.req("face", l.face);
 }
 
 template <class R, class V>
@@ -535,6 +548,7 @@ void describe(R& p, V& v, Program*) {
     v.opt("sideVariant", n.side_variant);
     v.opt("alternativeOf", n.alternative_of);
     v.opt("restoredRun", n.restored_run);
+    v.opt("ladder", n.ladder);
     v.opt("heldBackward", n.held_backward);
 }
 
