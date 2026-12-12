@@ -127,23 +127,6 @@ struct TakeoffLog {
     std::optional<double> room, travel;
 };
 
-// Where a ledger move was built: an ordinary decision's expansion or its faster take-offs.
-enum class LedgerSource { ordinary, faster_takeoff };
-
-// A move built from an arrival (an ordinary decision standing on a face), once per named face it lands on: the
-// arrival's ledger, from which a minimum-held-ticks ladder reuses the strats already built (heuristics/held_ticks.hpp).
-// A jump, or a step up whose ticks count as run ticks; walk-offs are not recorded. Ticks count from the arrival's end.
-struct LedgerMove {
-    std::optional<std::string> node;  // the child's decision node
-    LedgerSource source = LedgerSource::ordinary;
-    std::string from, face;     // the arrival's face and the face the move lands on
-    std::int64_t run_ticks = 0;  // before the jump, or a step up's ticks before it lands
-    std::int64_t ticks = 0;     // to the landing on `face`
-    bool jump = false;
-    std::optional<MovementCase> movement_case;  // its first case's, key "case"
-    std::optional<std::string> via;             // that case's face (stepping helper)
-};
-
 // A take-off search held as an alternative of its decision until the watched nodes' branches die.
 struct HeldTakeoff {
     TakeoffSearch search;
@@ -153,27 +136,10 @@ struct HeldTakeoff {
 // A child that reached advantageous targets: the decision node and its landing's ticks (null without a landing).
 using ReachedBy = std::tuple<std::optional<std::string>, std::optional<std::int64_t>>;
 
-// The next moves of a minimum-held-ticks strat (O13) from the program being expanded: a copy of the strat's prefix
-// (the decision, or the strat program its last jump but one landed as) or a grounded program of the strat, which has
-// made `runs` run ticks (steps included), `steps` steps and `jumps` jumps. A null `strat` is the ladder's start: its
-// held set and first moves are worked out, nothing is built. With `extend`, a strat program its last jump landed as
-// also works out the strats one jump longer, fitted from its own solved state.
-struct LadderBuild {
-    const Strat* strat = nullptr;
-    std::string anchor;
-    std::int64_t runs = 0, steps = 0, jumps = 0;
-    const HeldSet* held = nullptr;  // the ladder's (null at its start)
-    std::int64_t horizon = 0;       // the most ticks a strat holds after the ladder's decision
-    bool extend = false;
-};
-
 // The expansion's faster take-offs without the frontier state changes: the frontier commits `exclusions` (one entry per
 // screened proposal, in order) and queues `queued` (search keys and whether each choice was meaningful), appends
 // `log` to takeoffCandidates and holds each reserve; `effects` are the DFS state changes.
-// The expansion's `reached` and `landings` are absent for a held take-off search. With a LadderBuild it builds only
-// the strat's next moves: every queued child has the progress its strat note takes (`step`), `strat_nodes` are the
-// nodes of every move built (already built ones included), the start adds its held set, and the start and an
-// extending strat program add the strats one move longer.
+// The expansion's `reached` and `landings` are absent for a held take-off search.
 struct FasterTakeoffs {
     std::vector<ScreenBatch> exclusions;
     NodeEffects effects;
@@ -183,26 +149,18 @@ struct FasterTakeoffs {
         std::string identity;
         std::shared_ptr<const Program> parent;  // the program the child was appended to
         std::optional<SideVariant> side_variant;  // its choice's side-variant tag
-        std::vector<LedgerMove> ledger;           // the child's ledger moves
-        std::optional<LadderNote> step;           // a strat move's progress (its ladder and strat set by the frontier)
     };
     std::vector<Queued> queued;
     std::vector<TakeoffLog> log;
     std::vector<HeldTakeoff> reserves;
     std::vector<CandidateEvent> candidates;  // with records: one event per checked proposal, in check order
-    std::vector<std::optional<std::string>> strat_nodes;
-    std::optional<HeldSet> held;
-    std::optional<StratExtensions> extensions;
 };
 FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                          const std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>>& reached,
                          const std::optional<std::vector<ExpansionLanding>>& landings,
                          const std::array<double, 4>& initial_bounds,
                          std::int64_t settings_max_inputs, const std::set<std::string>& seen,
-                         const std::function<void()>& budget, const LadderBuild* build = nullptr);
-
-// The next anchor of an ordinary decision (the frontier's ladder gate, O13).
-std::string next_anchor(const NodeSearch& search, const Program& decision);
+                         const std::function<void()>& budget);
 
 // The faster take-off entries from `launch` toward `next_owner`, sorted by key: the jumps from the gate's airtime table,
 // plus run-offs and step-ups. A null launch is a program on no face.
@@ -230,14 +188,13 @@ struct ProposalRecord {
     NodeEffects effects;
     std::optional<SideVariant> side_variant;  // the queued child's choice's side-variant tag
     // An ordinary decision's accepted child: the advantageous keys it reaches, its earliest landing's ticks after the
-    // decision (null without one), its landings on other faces, a hop's fit (null for other moves or without the next
-    // anchor's guide set or a physics model) and its ledger moves.
+    // decision (null without one), its landings on other faces, and a hop's fit (null for other moves or without the
+    // next anchor's guide set or a physics model).
     struct Ordinary {
         std::vector<EntryKey> targets;
         std::optional<std::int64_t> landed;
         std::vector<ExpansionLanding> landings;
         std::optional<HopFit> fit;
-        std::vector<LedgerMove> ledger;
     };
     std::optional<Ordinary> ordinary;
     std::optional<CandidateEvent> candidate;  // with records: the proposal's candidate event
@@ -251,7 +208,6 @@ struct ProposalRecord {
 // `finished` says whether the type's proposals ran out instead.
 struct Expansion {
     std::vector<ProposalRecord> records;
-    NodeEffects effects;  // of the work no record keeps: a strat's dropped mid-air contacts' landing peeks
     bool finished = false;
 };
 Expansion expand_type(const NodeSearch& search, const Program& parent, MovementType kind, std::int64_t cursor,

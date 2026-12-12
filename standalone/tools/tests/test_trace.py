@@ -178,13 +178,7 @@ class TraceTests(unittest.TestCase):
                           dict(node='a', child='s2', case='normal_step', face='b2', side='X+', forwards=[['b', 'Z-'], ['x', 'X-']],
                                outcomes=dict(b='tight', x='failed')),
                           dict(node='a', child='s3', case='slab_boost', face='b2', side='X+', forwards=[['b', 'Z-']])],
-            alternatives=dict(held=dict(programs=[dict(decisionNode='s1')], restored=['s1'], next=1, watch=['b'], side=['b'])),
-            # The frame start's ledger (its key when the start has no decision node) and node a's.
-            ledger=dict(frameStart=[dict(node='a', source='faster_takeoff', **{'from': 'b1'}, face='b2', runTicks=3, ticks=14,
-                                         jump=True, case='slab_boost', via='b4')],
-                        a=[dict(node='b', source='ordinary', **{'from': 'b2'}, face='b2', runTicks=0, ticks=12, jump=True),
-                           dict(node='q', source='faster_takeoff', **{'from': 'b2'}, face='b4', runTicks=2, ticks=2,
-                                jump=False, case='normal_step', via='b4')]))
+            alternatives=dict(held=dict(programs=[dict(decisionNode='s1')], restored=['s1'], next=1, watch=['b'], side=['b'])))
         frame = dict(id=3, goal=dict(kind='landing', face='b2'), parents=[dict(decisionNode='root')], goalRequest=dict(afterTick=0), records=[],
                      generation=dict(generated=9, screenedPrefixes=1, policyRejections=2, totalExpandedPrefixes=2,
                                      continuation=continuation))
@@ -207,16 +201,13 @@ class TraceTests(unittest.TestCase):
                       'side\n    - node 3.3 (exhausted, t8-8): lands on B2 t8', markdown)
         self.assertIn('Solved children: node 3.1.\nChildren queued but not yet solved: 0.\nChildren pruned when generated: 1 disk '
                       'control relaxation.\nFaster take-offs: ceiling jump under B3 after 1 run tick, landing after 9 inputs '
-                      '(bound 12) → node 3.1.\nBuilt from this arrival: 3 run ticks + slab boost via B4 onto B2 (14 ticks, '
-                      'faster take-off, node 3.1 feasible).', markdown)
+                      '(bound 12) → node 3.1.', markdown)
         self.assertIn('Solved children: node 3.3.\nChildren queued but not yet solved: 1.', markdown)
         self.assertIn('| 1 | no avoidance rows | feasible | accepted | request 4 feasible, Clarabel Solved, 0.01 s |', markdown)
         self.assertIn('Solved children: node 3.2.\nChildren queued but not yet solved: 0.\nChildren pruned when generated: 1 '
                       'search policy (time, hard-anchor latch '
                       'or minimum-run bound).\nFaster take-offs: no run count below the bound passed the screens: step-up '
-                      'onto B2.\nBuilt from this arrival: jump onto B2 (12 ticks, node 3.2 feasible); 2 run ticks + step '
-                      'onto B4 (2 ticks, faster take-off, not solved yet).\n\nSide variants:\n\n- slab boost onto B2 from '
-                      'its X- side: reserved behind node 3.2 (its Z- '
+                      'onto B2.\n\nSide variants:\n\n- slab boost onto B2 from its X- side: reserved behind node 3.2 (its Z- '
                       "side row was slack); restored: node 3.2's branch died.\n- normal step onto B2 from its X+ side: promoted: "
                       "node 3.2's Z- side row was tight, an unsolved node failed.\n\n", markdown)
 

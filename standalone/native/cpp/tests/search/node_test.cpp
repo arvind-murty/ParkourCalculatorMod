@@ -30,7 +30,6 @@
 #include "pkc/search/frontier.hpp"
 #include "search/application_internal.hpp"
 #include "search/comparison_records.hpp"
-#include "search/dfs_state_records.hpp"
 #include "search/exclusion_records.hpp"
 #include "search/result_records.hpp"
 #include "support/movement.hpp"
@@ -135,7 +134,7 @@ struct Options {  // FasterTakeoffTests.frontier's keyword arguments
     std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
     std::function<void(const Value& event)> record;  // the search records' sink
     std::int64_t max_prefixes = 1;
-    std::function<NodeStatus(Program&)> evaluate;  // each node solve's status, may set its solved point (unset: feasible)
+    std::function<NodeStatus(const Program&)> evaluate;  // each node solve's status (unset: feasible)
 };
 
 struct Outcome {
@@ -167,10 +166,7 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     if (o.screen) run.screen = [&o](Program& p) { return o.screen(p); };
     run.evaluate = [&o, &out](Program& p, OrderedMap<NodeEntry>&) {
         out.taken.push_back(p);
-        // A forward side solved is tight: its held sides are queued.
-        const std::optional<SideOutcome> side =
-            p.notes.side_variant ? std::optional<SideOutcome>(SideOutcome::tight) : std::nullopt;
-        return NodeEvaluation{o.evaluate ? o.evaluate(p) : NodeStatus::feasible, p, side, true, std::nullopt};
+        return NodeEvaluation{o.evaluate ? o.evaluate(p) : NodeStatus::feasible, p, std::nullopt, true, std::nullopt};
     };
     run.policy_context = DecisionPolicy{};
     run.seconds = 20;
@@ -594,13 +590,10 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
     const Value entry = only(with_key(r.state, search_key));
     EXPECT_TRUE(json_eq(json(R"(["held", 0])"), array({key(entry, "outcome"), key(entry, "k")})));
     EXPECT_LE(test::number(key(entry, "room")), kNaturalFitFactor * test::number(key(entry, "travel")));
-    // Once it died, the move onto the anchor failed: the ladder (O13) starts first, and the hop waits behind it.
+    // Once it died, the hop is restored.
     o.keep_emitted = false;
     r = frontier(s, o);
-    EXPECT_TRUE(items(hops(r.state.pending)).empty());
-    Array started;
-    for (const Program& p : r.state.pending) started.push_back(key(search_of(p), "kind"));
-    EXPECT_TRUE(json_eq(json(R"(["ladder"])"), array(started)));
+    EXPECT_TRUE(json_eq(key(entry, "nodes"), hops(r.state.pending)));
     // A faster take-off reserve restored in the same pass keeps it waiting.
     o.screen = late(3);
     r = frontier(s, o);
@@ -1088,102 +1081,11 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
     }
 }
 
-// The frame start's ledger, each move as "source from>face run/ticks jump|step case via", sorted.
-Value ledger(const Continuation& state) {
-    std::vector<std::string> out;
-    if (state.ledger)
-        for (const auto& [arrival, moves] : state.ledger->items) {
-            EXPECT_EQ(std::string(kFrameStart), arrival);
-            for (const LedgerMove& m : moves) {
-                const Value row = codec::encode(m);
-                out.push_back(as_text(key(row, "source")) + " " + m.from + ">" + m.face + " " +
-                              std::to_string(m.run_ticks) + "/" + std::to_string(m.ticks) + " " +
-                              (m.jump ? "jump" : "step") + " " + (m.movement_case ? as_text(key(row, "case")) : "-") +
-                              " " + m.via.value_or("-"));
-                EXPECT_TRUE(m.node.has_value());
-            }
-        }
-    std::sort(out.begin(), out.end());
-    Array values;
-    for (const std::string& s : out) values.push_back(text(s));
-    return array(values);
-}
-
 // A stepping fixture's scene with the movement types the frontier runs.
 Scene stepping_scene(const std::string& name) {
     const Value raw = key(test::stepping_fixture(name), "request");
     return prepare_scene(
         object(with(fields(raw), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})"))));
-}
-
-TEST(LedgerTests, EachSteppingFixturesFrameStartRecordsItsJumpsAndStepsUp) {
-    // Against EachSteppingFixturesFrameStartBuildsTheseMoves: each side of a move is its own row, a move landing on
-    // several faces has a row per face (corner jump cancel, slab boost, grind), and walk-offs and the moves ending at
-    // their case's contact on no face (blip-ups, corner blips) have none.
-    const std::map<std::string, std::string> expected{
-        {"blip", R"(["faster_takeoff start>goal 6/8 jump slab_boost goal", "ordinary start>goal 0/10 jump - -",
-                     "ordinary start>goal 0/12 jump blip goal", "ordinary start>goal 0/12 jump blip goal",
-                     "ordinary start>start 0/12 jump - -"])"},
-        {"blip_up", R"(["ordinary start>goal 0/15 jump - -", "ordinary start>higher 0/15 jump - -",
-                        "ordinary start>start 0/12 jump - -"])"},
-        {"corner_blip", R"(["ordinary start>goal 0/14 jump - -", "ordinary start>higher 0/13 jump - -",
-                            "ordinary start>higher 0/14 jump blip higher", "ordinary start>higher 0/14 jump blip higher",
-                            "ordinary start>higher 0/14 jump blip higher", "ordinary start>higher 0/14 jump blip higher",
-                            "ordinary start>start 0/12 jump - -"])"},
-        {"corner_blip_up", R"(["ordinary start>goal 0/14 jump - -", "ordinary start>higher 0/14 jump - -",
-                               "ordinary start>start 0/12 jump - -"])"},
-        {"corner_jump_cancel", R"(["faster_takeoff start>obstacle 1/1 step normal_step obstacle",
-                                   "ordinary start>goal 0/12 jump - -",
-                                   "ordinary start>goal 0/2 jump corner_jump_cancel obstacle",
-                                   "ordinary start>obstacle 0/10 jump - -",
-                                   "ordinary start>obstacle 0/12 jump blip obstacle",
-                                   "ordinary start>obstacle 0/12 jump blip obstacle",
-                                   "ordinary start>obstacle 0/12 jump blip obstacle",
-                                   "ordinary start>obstacle 0/12 jump blip obstacle",
-                                   "ordinary start>obstacle 0/12 jump blip obstacle",
-                                   "ordinary start>obstacle 0/12 jump blip obstacle",
-                                   "ordinary start>obstacle 0/12 jump blip obstacle",
-                                   "ordinary start>obstacle 0/12 jump blip obstacle",
-                                   "ordinary start>obstacle 0/2 jump corner_jump_cancel obstacle",
-                                   "ordinary start>obstacle 0/2 jump slab_boost obstacle",
-                                   "ordinary start>start 0/12 jump - -",
-                                   "ordinary start>start 0/2 jump corner_jump_cancel obstacle"])"},
-        {"grind", R"(["ordinary start>goal 0/12 jump - -", "ordinary start>goal 0/2 jump grind ceiling under",
-                      "ordinary start>start 0/12 jump - -", "ordinary start>start 0/2 jump grind ceiling under"])"},
-        {"normal_step", R"(["faster_takeoff start>goal 1/1 step normal_step goal", "ordinary start>goal 0/10 jump - -",
-                            "ordinary start>goal 0/12 jump blip goal", "ordinary start>goal 0/12 jump blip goal",
-                            "ordinary start>goal 0/12 jump blip goal", "ordinary start>goal 0/2 jump slab_boost goal",
-                            "ordinary start>start 0/12 jump - -"])"},
-        {"slab_boost", R"(["faster_takeoff start>goal 1/1 step normal_step goal", "ordinary start>goal 0/10 jump - -",
-                           "ordinary start>goal 0/12 jump blip goal", "ordinary start>goal 0/12 jump blip goal",
-                           "ordinary start>goal 0/12 jump blip goal", "ordinary start>goal 0/2 jump slab_boost goal",
-                           "ordinary start>start 0/12 jump - -"])"}};
-    for (const auto& [name, moves] : expected) {
-        SCOPED_TRACE(name);
-        const Value found = ledger(frontier(stepping_scene(name)).state);
-        EXPECT_TRUE(json_eq(json(moves), found)) << dumps(found, false, true);
-    }
-}
-
-TEST(LedgerTests, EachMoveNamesABuiltChildAndTheLedgerIsSavedWithTheState) {
-    const Outcome out = frontier(stepping_scene("corner_jump_cancel"));
-    std::vector<Program> built = out.emitted;
-    built.insert(built.end(), out.state.pending.begin(), out.state.pending.end());
-    for (const SideReserve& reserve : out.state.side_reserves.value_or(std::vector<SideReserve>{}))
-        built.insert(built.end(), reserve.programs.begin(), reserve.programs.end());
-    std::set<std::string> nodes;
-    for (const Program& p : built)
-        if (is_truthy(node_value(p))) nodes.insert(as_text(node_value(p)));
-    for (const LedgerMove& m : out.state.ledger.value().items.at(0).second) EXPECT_EQ(1u, nodes.count(m.node.value()));
-    const Continuation resumed = test::saved_and_resumed(out.state);
-    EXPECT_TRUE(json_eq(codec::encode(out.state.ledger.value()), codec::encode(resumed.ledger.value())));
-}
-
-TEST(LedgerTests, AScreenedLandingIsNotRecorded) {
-    // With every landing on the goal ruled out, the jumps onto it and the slab boost's landing on it are never built.
-    Options o = screened([](const Program& p) { return support(p) == "goal" ? json(R"({"reason": "no_program"})") : kNull; });
-    const Value found = ledger(frontier(stepping_scene("normal_step"), o).state);
-    EXPECT_TRUE(json_eq(json(R"(["ordinary start>start 0/12 jump - -"])"), found)) << dumps(found, false, true);
 }
 
 // Guide points from the start position to the middle of the goal face, so each decision has a natural fit.
@@ -1200,412 +1102,39 @@ std::vector<GuidePoint> start_to_goal(const Scene& scene) {
     return {GuidePoint{at[0], at[1], at[2]}, GuidePoint{(x0 + x1) / 2, at[1], (z0 + z1) / 2}};
 }
 
-// A run of a stepping fixture from its start toward its goal with every node solve failing and no arrival kept.
-Outcome all_failing(const Scene& scene, std::int64_t max_prefixes = 500) {
-    Options o;
-    o.guide = start_to_goal(scene);
-    o.max_prefixes = max_prefixes;
-    o.evaluate = [](const Program&) { return NodeStatus::oracle_rejected; };
-    return frontier(scene, o);
-}
-
-const Ladder& frame_start_ladder(const Continuation& state) {
-    const Ladder* ladder = state.ladders.value().find(std::string(kFrameStart));
-    if (!ladder) throw std::out_of_range("no ladder at the frame start");
-    return *ladder;
-}
-
-TEST(LadderTests, AFeasibleMoveOntoTheAnchorOrFasterTakeoffClosesIt) {
-    // grind: the grind's mid-air node lands on the goal and solves feasible. (A move ending on the goal is emitted
-    // instead, and the DFS's validation closes the ladder: the next test.)
-    const Scene s = stepping_scene("grind");
-    Options o;
-    o.guide = start_to_goal(s);
-    o.max_prefixes = 20;
-    const Outcome r = frontier(s, o);
-    EXPECT_EQ(LadderState::closed, frame_start_ladder(r.state).state);
-    for (const Program& p : r.taken) EXPECT_FALSE(p.notes.ladder.has_value());
-}
-
-TEST(LadderTests, ItWaitsWhileAnArrivalOntoTheAnchorIsAliveAndAValidatedOneClosesIt) {
-    const Scene s = stepping_scene("normal_step");
-    Options o;
-    o.guide = start_to_goal(s);
-    o.max_prefixes = 500;
-    o.keep_emitted = true;
-    o.evaluate = [](const Program&) { return NodeStatus::oracle_rejected; };
-    const Outcome alive = frontier(s, o);
-    const Ladder& waiting = frame_start_ladder(alive.state);
-    EXPECT_EQ(LadderState::waiting, waiting.state);
-    EXPECT_FALSE(waiting.watch.empty());
-    for (const Program& p : alive.taken) EXPECT_FALSE(p.notes.ladder.has_value());
-    // The DFS validated an arrival onto the goal: the ladder never starts.
-    Continuation saved = test::saved_and_resumed(alive.state);
-    ASSERT_FALSE(alive.emitted.empty());
-    ASSERT_TRUE(alive.emitted.front().notes.decision_node.has_value());
-    ASSERT_TRUE(alive.emitted.front().notes.decision_node->has_value());
-    if (!saved.succeeded_nodes) saved.succeeded_nodes.emplace();
-    saved.succeeded_nodes->push_back(**alive.emitted.front().notes.decision_node);
-    o.keep_emitted = false;
-    o.continuation = saved;
-    const Outcome after = frontier(s, o);
-    EXPECT_EQ(LadderState::closed, frame_start_ladder(after.state).state);
-    for (const Program& p : after.taken) EXPECT_FALSE(p.notes.ladder.has_value());
-}
-
-TEST(LadderTests, WhenEveryMoveFailsItsStratsComeOneAtATimeInOrder) {
-    const Outcome r = all_failing(stepping_scene("normal_step"));
-    const Ladder& ladder = frame_start_ladder(r.state);
-    EXPECT_EQ(LadderState::over, ladder.state);
-    ASSERT_FALSE(ladder.strats.empty());
-    // The anchor never joins the held set.
-    for (const std::string& face : ladder.held.value().faces) EXPECT_NE("goal", face);
-    std::int64_t last = 0;
-    std::size_t strat_moves = 0;
-    for (const Program& p : r.taken)
-        if (p.notes.ladder) {
-            EXPECT_GE(p.notes.ladder->strat, last);
-            EXPECT_LT(p.notes.ladder->strat, static_cast<std::int64_t>(ladder.strats.size()));
-            last = p.notes.ladder->strat;
-            ++strat_moves;
-        }
-    EXPECT_GT(strat_moves, 0u);
-    // The ladder and the strat notes are saved with the state.
-    const Outcome midway = all_failing(stepping_scene("normal_step"), 12);
-    const Continuation resumed = test::saved_and_resumed(midway.state);
-    EXPECT_TRUE(json_eq(codec::encode(midway.state.ladders.value()), codec::encode(resumed.ladders.value())));
-    EXPECT_TRUE(json_eq(codec::encode(midway.state.pending), codec::encode(resumed.pending)));
-}
-
-TEST(LadderTests, WithoutAMoveOntoTheAnchorThereIsNoLadder) {
-    Options o = screened([](const Program& p) { return support(p) == "goal" ? json(R"({"reason": "no_program"})") : kNull; });
-    const Scene s = stepping_scene("normal_step");
-    o.guide = start_to_goal(s);
-    o.max_prefixes = 500;
-    o.evaluate = [](const Program&) { return NodeStatus::oracle_rejected; };
-    const Outcome r = frontier(s, o);
-    EXPECT_FALSE(r.state.ladders.has_value());
-}
-
-TEST(LadderTests, AStepUpIsBuiltInEveryPlacementOfItsRunTicks) {
-    // corner_jump_cancel's start steps up onto obstacle: each strat of r run ticks with that step builds its r
-    // placements (the step on run tick 1 to r), each its own move.
-    const Outcome r = all_failing(stepping_scene("corner_jump_cancel"));
-    const Ladder& ladder = frame_start_ladder(r.state);
-    std::size_t stepped = 0;
-    for (std::size_t i = 0; i < ladder.strats.size(); ++i) {
-        const Strat& strat = ladder.strats[i];
-        if (strat.steps != std::vector<std::string>{"obstacle"}) continue;
-        ++stepped;
-        std::set<std::int64_t> placements;
-        for (const Program& p : r.taken)
-            if (p.notes.ladder && p.notes.ladder->strat == static_cast<std::int64_t>(i) && p.notes.ladder->steps == 1 &&
-                support(p) == "obstacle" && !any_jump(p))
-                placements.insert(duration(p));
-        std::set<std::int64_t> expected;
-        for (std::int64_t t = 1; t <= strat.run_ticks; ++t) expected.insert(t);
-        EXPECT_EQ(expected, placements) << i;
-    }
-    EXPECT_GT(stepped, 0u);
-}
-
-// Every ordinary node and every move onto the goal fails; a strat's move landing anywhere else solves while the strat
-// has made at most two jumps (the harness never moves a solved point, so every short hop would keep fitting up to the
-// horizon).
-NodeStatus held_moves_solve(const Program& p) {
-    return p.notes.ladder && support(p) != "goal" && p.notes.ladder->jumps <= 2 ? NodeStatus::feasible
-                                                                                : NodeStatus::oracle_rejected;
-}
-
-TEST(LadderTests, EachSteppingFixturesStratMovesWhenHeldMovesSolveAndMovesOntoTheGoalFail) {
-    // With held_moves_solve: the frame start's ladder moves as "strat move_text", in the order they are solved, until
-    // the search is exhausted.
-    const std::map<std::string, std::string> expected{
-        {"blip", R"(["0 |jump|goal@11", "0 blip|jump|goal@13", "0 blip|jump|goal@13", "0 blip|jump|goal@13"])"},
-        {"blip_up", R"(["0 |jump|goal@16", "1 |jump|goal@17", "2 |jump|goal@18", "3 |run|goal@11", "3 |jump|goal@19",
-                        "4 |jump|start@12", "4 |jump|goal@19", "4 |jump|goal@27"])"},
-        {"corner_blip", R"(["0 |jump|goal@15", "1 |jump|goal@16", "2 |jump|goal@17", "3 |run|goal@9",
-                            "3 |jump|goal@18", "4 |jump|start@12", "4 |jump|goal@17", "4 |jump|goal@26"])"},
-        {"corner_blip_up", R"(["0 |jump|goal@15", "1 |jump|goal@16", "2 |jump|goal@17", "3 |run|goal@9",
-                               "3 |jump|goal@18", "4 |jump|start@12", "4 |jump|goal@17", "4 |jump|goal@26"])"},
-        {"corner_jump_cancel", R"(["0 |jump|goal@13", "0 corner_jump_cancel|jump|air@2",
-                                   "0 corner_jump_cancel|jump|goal@3", "1 normal_step|run|obstacle@1",
-                                   "1 normal_step|jump|goal@14", "2 slab_boost|jump|obstacle@2",
-                                   "2 slab_boost|jump|goal@6", "2 slab_boost|jump|goal@15",
-                                   "3 corner_jump_cancel|jump|air@1", "3 corner_jump_cancel|jump|start@2",
-                                   "3 corner_jump_cancel|jump|goal@14",
-                                   "3 corner_jump_cancel+corner_jump_cancel|jump|air@3",
-                                   "3 corner_jump_cancel+corner_jump_cancel|jump|goal@4",
-                                   "4 slab_boost|jump|obstacle@3", "4 slab_boost|jump|goal@7",
-                                   "4 slab_boost|jump|goal@16", "5 corner_jump_cancel|jump|air@2",
-                                   "5 corner_jump_cancel|jump|start@3", "5 corner_jump_cancel|jump|goal@15",
-                                   "5 corner_jump_cancel+corner_jump_cancel|jump|air@4",
-                                   "5 corner_jump_cancel+corner_jump_cancel|jump|goal@5",
-                                   "10 corner_jump_cancel+slab_boost|jump|obstacle@4",
-                                   "10 corner_jump_cancel+slab_boost|jump|goal@8",
-                                   "10 corner_jump_cancel+slab_boost|jump|goal@17",
-                                   "10 corner_jump_cancel+slab_boost|jump|obstacle@4",
-                                   "10 corner_jump_cancel+slab_boost|jump|goal@8",
-                                   "10 corner_jump_cancel+slab_boost|jump|goal@17",
-                                   "11 corner_jump_cancel+corner_jump_cancel|jump|air@3",
-                                   "11 corner_jump_cancel+corner_jump_cancel|jump|start@4",
-                                   "11 corner_jump_cancel+corner_jump_cancel|jump|goal@16",
-                                   "11 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@5",
-                                   "11 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|goal@6",
-                                   "14 corner_jump_cancel+slab_boost|jump|obstacle@5",
-                                   "14 corner_jump_cancel+slab_boost|jump|goal@9",
-                                   "14 corner_jump_cancel+slab_boost|jump|goal@18",
-                                   "14 corner_jump_cancel+slab_boost|jump|obstacle@5",
-                                   "14 corner_jump_cancel+slab_boost|jump|goal@9",
-                                   "14 corner_jump_cancel+slab_boost|jump|goal@18",
-                                   "15 corner_jump_cancel+corner_jump_cancel|jump|air@4",
-                                   "15 corner_jump_cancel+corner_jump_cancel|jump|start@5",
-                                   "15 corner_jump_cancel+corner_jump_cancel|jump|goal@17",
-                                   "15 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@6",
-                                   "15 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|goal@7",
-                                   "18 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|obstacle@6",
-                                   "18 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|obstacle@6",
-                                   "19 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@5",
-                                   "22 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|obstacle@7",
-                                   "22 corner_jump_cancel+corner_jump_cancel+slab_boost|jump|obstacle@7",
-                                   "23 corner_jump_cancel+corner_jump_cancel+corner_jump_cancel|jump|air@6"])"},
-        {"grind", R"(["0 grind|jump|air@1", "0 grind|jump|start@2", "0 grind|jump|goal@14", "0 grind|jump|air@3",
-                      "0 grind|jump|goal@5", "0 grind+grind|jump|air@3", "0 grind+grind|jump|goal@4"])"},
-        {"normal_step", R"(["0 normal_step|run|goal@2", "0 slab_boost|jump|goal@3", "0 |jump|goal@11",
-                            "0 blip|jump|goal@13", "0 blip|jump|goal@13", "0 blip|jump|goal@13",
-                            "1 normal_step|run|goal@3", "1 slab_boost|jump|goal@4", "1 |jump|goal@12",
-                            "1 blip|jump|goal@14", "1 blip|jump|goal@14", "1 blip|jump|goal@14", "2 |jump|start@12",
-                            "2 normal_step|jump|goal@13", "2 normal_step|jump|goal@13", "2 normal_step|jump|goal@13",
-                            "2 slab_boost|jump|goal@14", "2 slab_boost|jump|goal@14", "2 slab_boost|jump|goal@14",
-                            "2 |jump|goal@22", "2 blip|jump|goal@24", "2 blip|jump|goal@24",
-                            "2 blip|jump|goal@24"])"},
-        {"slab_boost", R"(["0 normal_step|run|goal@2", "0 slab_boost|jump|goal@3", "0 |jump|goal@11",
-                           "0 blip|jump|goal@13", "0 blip|jump|goal@13", "0 blip|jump|goal@13",
-                           "1 normal_step|run|goal@3", "1 slab_boost|jump|goal@4", "1 |jump|goal@12",
-                           "1 blip|jump|goal@14", "1 blip|jump|goal@14", "1 blip|jump|goal@14", "2 |jump|start@12",
-                           "2 normal_step|jump|goal@13", "2 normal_step|jump|goal@13", "2 normal_step|jump|goal@13",
-                           "2 slab_boost|jump|goal@14", "2 slab_boost|jump|goal@14", "2 slab_boost|jump|goal@14",
-                           "2 |jump|goal@22", "2 blip|jump|goal@24", "2 blip|jump|goal@24", "2 blip|jump|goal@24"])"}};
-    for (const auto& [name, moves] : expected) {
-        SCOPED_TRACE(name);
-        const Scene scene = stepping_scene(name);
-        Options o;
-        o.guide = start_to_goal(scene);
-        o.max_prefixes = 500;
-        o.evaluate = held_moves_solve;
-        const Outcome out = frontier(scene, o);
-        EXPECT_EQ(Termination::exhausted, out.termination);
-        Array found;
-        for (const Program& p : out.taken)
-            if (p.notes.ladder) found.push_back(text(std::to_string(p.notes.ladder->strat) + " " + move_text(p)));
-        EXPECT_TRUE(json_eq(json(moves), array(found))) << dumps(array(found), false, true);
-    }
-}
-
-// corner_jump_cancel with held_moves_solve, except that the corner jump cancel's landing back on start goes through
-// `landing` (it may set its solved state).
-Outcome cancel_landing(const std::function<NodeStatus(Program&)>& landing) {
-    const Scene scene = stepping_scene("corner_jump_cancel");
-    Options o;
-    o.guide = start_to_goal(scene);
-    o.max_prefixes = 500;
-    o.evaluate = [landing](Program& p) {
-        if (held_moves_solve(p) != NodeStatus::feasible) return NodeStatus::oracle_rejected;
-        if (p.notes.ladder->jumps == 1 && support(p) == "start") return landing(p);
-        return NodeStatus::feasible;
-    };
-    return frontier(scene, o);
-}
-
-// The ladder's strats whose first jump is the corner jump cancel landing on start and that have a second jump.
-std::vector<std::int64_t> after_the_cancel(const Ladder& ladder) {
-    std::vector<std::int64_t> out;
-    for (std::size_t i = 0; i < ladder.strats.size(); ++i) {
-        const Strat& s = ladder.strats[i];
-        if (s.jumps.size() == 2 && s.jumps[0].kind == JumpKind::corner_jump_cancel && s.jumps[0].to == "start")
-            out.push_back(static_cast<std::int64_t>(i));
-    }
-    return out;
-}
-
-bool built_strat(const Outcome& out, std::int64_t strat) {
-    return std::any_of(out.taken.begin(), out.taken.end(),
-                       [&](const Program& p) { return p.notes.ladder && p.notes.ladder->strat == strat; });
-}
-
-TEST(LadderTests, ALandingsNextJumpsAreFittedFromItsOwnSolvedState) {
-    // Far behind the guide, at rest, every next jump fits, the 12-tick hop included, and is built in solve order.
-    const Outcome far = cancel_landing([](Program& p) {
-        p.notes.decision_point = std::vector<double>{-1000., -1000.};
-        p.notes.decision_velocity = std::vector<double>{0., 0.};
-        return NodeStatus::feasible;
-    });
-    const Ladder& roomy = frame_start_ladder(far.state);
-    const std::vector<std::int64_t> extended = after_the_cancel(roomy);
-    ASSERT_FALSE(extended.empty());
-    bool hop = false;
-    for (std::int64_t i : extended) {
-        const Strat& s = roomy.strats[static_cast<std::size_t>(i)];
-        EXPECT_TRUE(s.fits);
-        EXPECT_FALSE(s.end);
-        EXPECT_TRUE(built_strat(far, i)) << i;
-        hop = hop || s.jumps[1].airtime == 12;
-    }
-    EXPECT_TRUE(hop);
-    // Moving fast toward the guide, none fits: the first of them in solve order is the end strat, the ladder's last.
-    const Outcome fast = cancel_landing([](Program& p) {
-        const std::vector<GuidePoint> guide = start_to_goal(stepping_scene("corner_jump_cancel"));
-        const double dx = guide[1][0] - guide[0][0], dz = guide[1][2] - guide[0][2], length = std::hypot(dx, dz);
-        p.notes.decision_velocity = std::vector<double>{100. * dx / length, 100. * dz / length};
-        return NodeStatus::feasible;
-    });
-    const Ladder& tight = frame_start_ladder(fast.state);
-    EXPECT_EQ(LadderState::over, tight.state);
-    std::vector<std::int64_t> ends;
-    for (std::int64_t i : after_the_cancel(tight)) {
-        const Strat& s = tight.strats[static_cast<std::size_t>(i)];
-        EXPECT_FALSE(s.fits);
-        if (s.end) ends.push_back(i);
-        else EXPECT_FALSE(built_strat(fast, i)) << i;
-    }
-    ASSERT_EQ(1u, ends.size());
-    const Strat& end = tight.strats[static_cast<std::size_t>(ends[0])];
-    EXPECT_EQ(JumpKind::slab_boost, end.jumps[1].kind);
-    std::optional<std::int64_t> last;
-    for (const Program& p : fast.taken)
-        if (p.notes.ladder) last = p.notes.ladder->strat;
-    EXPECT_EQ(ends[0], last);
-}
-
-TEST(LadderTests, AFailedLandingEndsEveryStratThroughIt) {
-    // The corner jump cancel's landing fails: no strat with a jump after it is queued, fitting or not, so neither a
-    // second jump nor the end strat goes through it; the slab boost's landing still adds its own.
-    const Outcome out = cancel_landing([](Program&) { return NodeStatus::oracle_rejected; });
-    const Ladder& ladder = frame_start_ladder(out.state);
-    EXPECT_EQ(LadderState::over, ladder.state);
-    EXPECT_TRUE(after_the_cancel(ladder).empty());
-    std::size_t second = 0;
-    for (const Strat& s : ladder.strats)
-        if (s.jumps.size() == 2) {
-            ++second;
-            EXPECT_EQ(JumpKind::slab_boost, s.jumps[0].kind);
-        }
-    EXPECT_GT(second, 0u);
-}
-
-TEST(LadderTests, AStratsFlightsLandOnlyOnItsTargetAndNothingBackwardIsHeld) {
-    // Each fixture with held moves solving: every strat move that lands stands on its note's face (a held jump's
-    // target face, or the goal for a move onto it), mid-air continuations included, and no backward move of a strat
-    // waits among the held alternatives.
-    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
-                                   "normal_step", "slab_boost"}) {
-        SCOPED_TRACE(name);
-        const Scene scene = stepping_scene(name);
-        Options o;
-        o.guide = start_to_goal(scene);
-        o.max_prefixes = 500;
-        o.evaluate = held_moves_solve;
-        const Outcome out = frontier(scene, o);
-        for (const Program& p : out.taken)
-            if (p.notes.ladder && grounded_end(p)) EXPECT_EQ(p.notes.ladder->face, support(p)) << move_text(p);
-        for (const auto& [_, held] : out.state.alternatives.value().items)
-            for (const Program& p : held.programs)
-                EXPECT_FALSE(p.notes.ladder && p.notes.held_backward) << move_text(p);
-    }
-}
-
-TEST(LadderTests, AStratsSlabBoostOffALandingReachesItsMoveOntoTheGoal) {
-    // corner_jump_cancel: the corner jump cancel back onto start, then the slab boost onto the obstacle face. The
-    // same slab boost is also one of the cancel's moves onto the goal; that move now lands only on the goal, so this
-    // strat builds its own landing on the obstacle face and its move onto the goal from there.
-    const Outcome out = cancel_landing([](Program&) { return NodeStatus::feasible; });
-    const Ladder& ladder = frame_start_ladder(out.state);
-    std::optional<std::int64_t> strat;
-    for (std::int64_t i : after_the_cancel(ladder))
-        if (ladder.strats[static_cast<std::size_t>(i)].jumps[1].kind == JumpKind::slab_boost) strat = i;
-    ASSERT_TRUE(strat.has_value());
-    bool landed = false, onto_goal = false;
-    for (const Program& p : out.taken) {
-        if (!p.notes.ladder || p.notes.ladder->strat != *strat || !grounded_end(p)) continue;
-        landed = landed || support(p) == "obstacle";
-        onto_goal = onto_goal || support(p) == "goal";
-    }
-    EXPECT_TRUE(landed);
-    EXPECT_TRUE(onto_goal);
-}
-
-TEST(LadderTests, EveryStratIsBuiltInSolveOrderAndOnlyOnce) {
-    // Each fixture with held moves solving: the strats in the order their moves are first taken never go back in
-    // solve order, and a strat's moves are taken together.
-    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
-                                   "normal_step", "slab_boost"}) {
-        SCOPED_TRACE(name);
-        const Scene scene = stepping_scene(name);
-        Options o;
-        o.guide = start_to_goal(scene);
-        o.max_prefixes = 500;
-        o.evaluate = held_moves_solve;
-        const Outcome out = frontier(scene, o);
-        const Ladder& ladder = frame_start_ladder(out.state);
-        std::vector<std::int64_t> order;
-        for (const Program& p : out.taken)
-            if (p.notes.ladder && (order.empty() || order.back() != p.notes.ladder->strat))
-                order.push_back(p.notes.ladder->strat);
-        for (std::size_t i = 1; i < order.size(); ++i) {
-            const auto before = order.begin() + static_cast<std::ptrdiff_t>(i);
-            EXPECT_EQ(before, std::find(order.begin(), before, order[i])) << order[i];
-            EXPECT_FALSE(solved_before(ladder.strats.at(static_cast<std::size_t>(order[i])),
-                                       ladder.strats.at(static_cast<std::size_t>(order[i - 1]))));
-        }
-    }
-}
-
 TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
     // Every node solve fails and no arrival is kept: the frame start's own moves (decision depth 1), node-solved or
     // emitted (move_text), in the order the search takes them, until the search is exhausted.
     const std::map<std::string, std::string> expected{
         {"blip", R"(["|jump|goal@10", "blip|jump|goal@12", "slab_boost|jump|goal@8", "blip|jump|goal@12",
-                     "slab_boost|jump|goal@9", "|jump|goal@11", "blip|jump|goal@13", "blip|jump|goal@13",
-                     "blip|jump|goal@13", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
-        {"blip_up", R"(["|jump|goal@15", "|run|goal@10", "|run|higher@10", "|jump|goal@16", "|jump|goal@17",
-                        "|jump|goal@18", "|run|goal@11", "|jump|goal@19", "|jump|start@12", "|jump|higher@15",
-                        "blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15",
-                        "blip_up|jump|@15", "|jump|start@12", "blip_up|jump|@15", "corner_blip_up|jump|@15",
+                     "slab_boost|jump|goal@9", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
+        {"blip_up", R"(["|jump|goal@15", "|run|goal@10", "|run|higher@10", "|jump|higher@15", "blip_up|jump|@15",
+                        "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
+                        "|jump|start@12", "blip_up|jump|@15", "corner_blip_up|jump|@15",
                         "corner_blip_up|jump|@15"])"},
-        {"corner_blip", R"(["|jump|goal@14", "|run|goal@8", "|jump|goal@15", "|jump|goal@16", "|jump|goal@17",
-                            "|run|goal@9", "|jump|goal@18", "|jump|start@12", "|jump|higher@13",
-                            "blip|jump|higher@14", "corner_blip|jump|@14", "corner_blip|jump|@14",
-                            "blip|jump|higher@14", "blip|jump|higher@14", "|jump|start@12", "blip|jump|higher@14",
-                            "corner_blip|jump|@14", "corner_blip|jump|@14"])"},
-        {"corner_blip_up", R"(["|jump|goal@14", "|run|goal@8", "|jump|goal@15", "|jump|goal@16", "|jump|goal@17",
-                               "|run|goal@9", "|jump|goal@18", "|jump|start@12", "|jump|higher@14",
-                               "blip_up|jump|@14", "corner_blip_up|jump|@14", "corner_blip_up|jump|@14",
-                               "blip_up|jump|@14", "blip_up|jump|@14", "|jump|start@12", "blip_up|jump|@14",
-                               "corner_blip_up|jump|@14", "corner_blip_up|jump|@14"])"},
+        {"corner_blip", R"(["|jump|goal@14", "|run|goal@8", "|jump|higher@13", "blip|jump|higher@14",
+                            "corner_blip|jump|@14", "corner_blip|jump|@14", "blip|jump|higher@14",
+                            "blip|jump|higher@14", "|jump|start@12", "blip|jump|higher@14", "corner_blip|jump|@14",
+                            "corner_blip|jump|@14"])"},
+        {"corner_blip_up", R"(["|jump|goal@14", "|run|goal@8", "|jump|higher@14", "blip_up|jump|@14",
+                               "corner_blip_up|jump|@14", "corner_blip_up|jump|@14", "blip_up|jump|@14",
+                               "blip_up|jump|@14", "|jump|start@12", "blip_up|jump|@14", "corner_blip_up|jump|@14",
+                               "corner_blip_up|jump|@14"])"},
         {"corner_jump_cancel", R"(["|jump|goal@12", "corner_jump_cancel|jump|air@1", "normal_step|run|obstacle@1",
-                                   "|jump|goal@13", "slab_boost|jump|obstacle@2", "corner_jump_cancel|jump|air@2",
-                                   "normal_step|run|obstacle@1", "slab_boost|jump|obstacle@2",
-                                   "corner_jump_cancel|jump|air@1", "slab_boost|jump|obstacle@3",
-                                   "corner_jump_cancel|jump|air@2", "|jump|obstacle@10", "blip|jump|obstacle@12",
+                                   "slab_boost|jump|obstacle@2", "|jump|obstacle@10", "blip|jump|obstacle@12",
                                    "corner_blip|jump|@12", "corner_blip|jump|@12", "blip|jump|obstacle@12",
                                    "corner_blip|jump|@12", "corner_blip|jump|@12", "blip|jump|obstacle@12",
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
                                    "|jump|start@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12"])"},
-        {"grind", R"(["|jump|goal@12", "grind|jump|air@1", "grind|jump|air@1", "|jump|start@12"])"},
+        {"grind", R"(["|jump|goal@12", "grind|jump|air@1", "|jump|start@12"])"},
         {"normal_step", R"(["|jump|goal@10", "slab_boost|jump|goal@2", "blip|jump|goal@12", "normal_step|run|goal@1",
-                            "blip|jump|goal@12", "normal_step|run|goal@2", "slab_boost|jump|goal@3", "|jump|goal@11",
-                            "blip|jump|goal@13", "blip|jump|goal@13", "blip|jump|goal@13", "normal_step|run|goal@3",
-                            "slab_boost|jump|goal@4", "|jump|goal@12", "blip|jump|goal@14", "blip|jump|goal@14",
-                            "blip|jump|goal@14", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
-                            "|jump|start@12", "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
+                            "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
+                            "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
         {"slab_boost", R"(["|jump|goal@10", "slab_boost|jump|goal@2", "blip|jump|goal@12", "normal_step|run|goal@1",
-                           "blip|jump|goal@12", "normal_step|run|goal@2", "slab_boost|jump|goal@3", "|jump|goal@11",
-                           "blip|jump|goal@13", "blip|jump|goal@13", "blip|jump|goal@13", "normal_step|run|goal@3",
-                           "slab_boost|jump|goal@4", "|jump|goal@12", "blip|jump|goal@14", "blip|jump|goal@14",
-                           "blip|jump|goal@14", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
-                           "|jump|start@12", "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"}};
+                           "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
+                           "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"}};
     for (const auto& [name, moves] : expected) {
         SCOPED_TRACE(name);
         const Scene scene = stepping_scene(name);

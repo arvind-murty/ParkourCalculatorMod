@@ -18,7 +18,7 @@ scene checks, ladder columns), `movement` (contact events, units, ladders, gener
 (the face table, reach tables, planar covers, box helpers, passages), `constraints` (encounters, avoidance alternatives, contacts),
 `reachability` (the interaction gate, screens, viability), `heuristics` (the search's pure
 heading judges: backward moves, the launch-face fit, the forward side; where a stepping case puts the player; and
-minimum held ticks' natural fit, held set and next strats), `numerics` (request checks, the disk relaxation over
+the natural-fit test), `numerics` (request checks, the disk relaxation over
 Clarabel, the continuation, the relaxed dispatch and the IPOPT driver), `search` (the anchor DFS, its frontier, node
 solves, repair loop, comparison, goals, bounds and anchor policy, and the solve entry `search/application.hpp`),
 `validation` (numerical and vertical replays), `io` (the checkpoint store, its object encoding and the search saver),

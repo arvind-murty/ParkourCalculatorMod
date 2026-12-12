@@ -45,7 +45,7 @@ enum class ClimbWallMode { fall_only };
 enum class LadderEntryFamily { front, side };
 enum class LadderExitKind { bottom, side, top };
 enum class LadderTerminal { airborne, landed };
-enum class TakeoffSearchKind { dominated, ladder, next, scan, widen };
+enum class TakeoffSearchKind { dominated, next, scan, widen };
 
 
 using Box = std::array<double, 6>;     // min x, y, z, max x, y, z
@@ -364,8 +364,8 @@ struct HeldEntry {
 };
 
 // A held take-off search at a decision node, and the state its kind resumes from: the next run count of an entry
-// (next), the dominated entries (dominated), a scan for a target past dead owners (scan), a widened round past
-// the blocking owner (widen), or a minimum-held-ticks ladder's strat (ladder, O13).
+// (next), the dominated entries (dominated), a scan for a target past dead owners (scan), or a widened round past
+// the blocking owner (widen).
 // What a scan looks for: the next owner, or any other block past the dead owners.
 enum class ScanTarget { block, next };
 
@@ -381,16 +381,6 @@ struct TakeoffSearch {
     std::optional<std::vector<KeptRun>> kept;
     std::optional<std::vector<LandedOwner>> landed;
     std::int64_t round = 0;
-    std::optional<std::int64_t> strat;  // ladder: the index of the strat to build; absent at the ladder's start
-};
-
-// A strat program's place in its minimum-held-ticks ladder (O13): the ladder's decision (its node, kFrameStart at the
-// frame start), the strat's index in the ladder's list, the run ticks (steps included), steps and jumps made so far,
-// and the face it must stand on before the strat's next move.
-struct LadderNote {
-    std::string ladder;
-    std::int64_t strat = 0, runs = 0, steps = 0, jumps = 0;
-    std::string face;
 };
 
 // A side of a normal step or slab boost move entered from several sides: the move's key (the first 16 hex digits of
@@ -446,7 +436,6 @@ struct SearchNotes {
     std::optional<TakeoffSearch> takeoff_search;
     std::optional<SideVariant> side_variant;
     std::optional<RestoredRun> restored_run;
-    std::optional<LadderNote> ladder;
     // A held backward variant's verdict until the take screens it (search/frontier.cpp).
     std::optional<BackwardVerdict> held_backward;
 };

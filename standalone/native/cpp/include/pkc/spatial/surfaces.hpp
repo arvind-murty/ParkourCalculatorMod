@@ -180,13 +180,6 @@ private:
     std::map<std::string, FaceTable> reach_;                       // by launch top
 };
 
-// The farthest a flight of `ticks` (its jump tick, then air ticks) carries the player horizontally, with the landing
-// tick before it, by the per-tick limits the reachable-faces table uses.
-double flight_reach(std::int64_t ticks);
-// Whether a flight of `ticks` from the top `launch` can reach `face` horizontally: the reachable-faces table's test at
-// that length.
-bool flight_reaches(const Face& launch, const Face& face, std::int64_t ticks);
-
 // The scene's geometry with its face table: collisionScene solids, each named by the block whose solidIndex it is.
 // Decoding a scene calls it once.
 std::shared_ptr<const SceneGeometry> build_scene_geometry(const Scene& scene);
