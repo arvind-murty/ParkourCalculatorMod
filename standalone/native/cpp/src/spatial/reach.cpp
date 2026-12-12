@@ -59,13 +59,6 @@ double bottom(const Face& f) {
 
 }  // namespace
 
-// One air tick for the landing tick that ended the prefix, one jump tick, then an air tick per tick after it.
-double flight_reach(std::int64_t ticks) { return kAirTick + kJumpTick + kAirTick * static_cast<double>(ticks - 1); }
-
-bool flight_reaches(const Face& launch, const Face& face, std::int64_t ticks) {
-    return gap(horizontal(launch, launch.regions), horizontal(face, face.cover)) <= flight_reach(ticks);
-}
-
 const std::set<std::string>& FaceTable::of(FaceTableKind kind) const {
     if (kind == FaceTableKind::reach) return reach;
     if (kind == FaceTableKind::landing) return landing;
@@ -117,7 +110,9 @@ void SceneGeometry::build_reach() {
             flight = flights.emplace(feet, descent ? *descent + 1 : 200).first;
         }
         table.flight = flight->second;
-        const double radius = flight_reach(table.flight);
+        // One air tick for the landing tick that ended the prefix, one jump tick, then an air tick per tick of the
+        // descent.
+        const double radius = kAirTick + kJumpTick + kAirTick * static_cast<double>(table.flight - 1);
         const std::vector<Region> from = horizontal(launch, launch.regions), from_box = bounding(from);
         for (const Projected& p : all) {
             const Face& f = *p.face;

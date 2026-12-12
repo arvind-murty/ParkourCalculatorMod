@@ -23,13 +23,6 @@ struct EnumNames<RecoveryReason> {
 };
 
 template <>
-struct EnumNames<LedgerSource> {
-    inline static constexpr std::array<std::pair<LedgerSource, std::string_view>, 2> values{{
-        {LedgerSource::ordinary, "ordinary"},
-        {LedgerSource::faster_takeoff, "faster_takeoff"}}};
-};
-
-template <>
 struct EnumNames<ExclusionScope> {
     inline static constexpr std::array<std::pair<ExclusionScope, std::string_view>, 2> values{{
         {ExclusionScope::owned_proposal, "owned_proposal"},
@@ -51,7 +44,6 @@ PKC_RECORD(FrontierExclusion);
 PKC_RECORD(NaturalFit);
 PKC_RECORD(HopFit);
 PKC_RECORD(TakeoffLog);
-PKC_RECORD(LedgerMove);
 PKC_RECORD(TimeBoundExclusion);
 PKC_RECORD(MinimumRunExclusion);
 
@@ -139,19 +131,6 @@ void describe(R& l, V& v, TakeoffLog*) {
     v.req("nodes", l.nodes);
     v.opt("room", l.room);
     v.opt("travel", l.travel);
-}
-
-template <class R, class V>
-void describe(R& m, V& v, LedgerMove*) {
-    v.req("node", m.node);
-    v.req("source", m.source);
-    v.req("from", m.from);
-    v.req("face", m.face);
-    v.req("runTicks", m.run_ticks);
-    v.req("ticks", m.ticks);
-    v.req("jump", m.jump);
-    v.opt("case", m.movement_case);
-    v.opt("via", m.via);
 }
 
 }  // namespace pkc::codec

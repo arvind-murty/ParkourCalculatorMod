@@ -431,16 +431,6 @@ Every resolution is logged in the frontier's `takeoffCandidates`. This mirrors
 minimum run ticks for hard jumps (`run_bound`, O7).
 Turnaround decisions generate run ticks and prefer them (`(T,-J,A)`).
 
-Each arrival, an ordinary decision standing on a face, keeps a ledger of the moves built from it (the frontier's
-`ledger`, keyed by decision node, `frameStart` for the frame start): one `LedgerMove` per face a queued jump or step
-up lands on, from its expansion or its faster take-offs, with its run ticks, its ticks to that landing (both from the
-arrival's end), and its first case and that case's face. Walk-offs and moves that land on no named face (a blip-up or
-corner blip ends at its case's contact) have none. A row's outcome is its node's. Minimum held ticks is to read it
-to reuse the strats already built when a ladder starts part-way (S23); nothing reads it yet.
-
-When every move of an ordinary decision onto its next anchor and every one of its faster take-offs has failed, the
-decision's minimum-held-ticks ladder starts (O13).
-
 ## O10 — Backward moves at ordinary decisions are held in reserve
 
 An ordinary
@@ -546,8 +536,7 @@ corner jump cancel's earliest landings) stands on exactly that face. A support w
 top solids cut into several faces is never counted, since an unsolved landing's piece
 is unknown.
 Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
-the natural-fit test of minimum held ticks (`natural_fit`, `heuristics/held_ticks`) for the
-strat of one jump with the launch face alone held:
+the natural-fit test (`natural_fit`, `heuristics/held_ticks`) over the hop's ticks with the launch face alone held:
 
 - **Q and G:** Q is the face's point nearest the next anchor's guide set (the set the decision's
   objective aims at before its turn rule); G is the set's point nearest Q. With no anchor left there
@@ -558,7 +547,7 @@ strat of one jump with the launch face alone held:
   the landing's movement magnitudes and frictions (`travel_radii`).
 - **Fits** when R > 0.7·D (`kNaturalFitFactor`).
 
-A hop that does not fit is the one-more-jump strat: the move onto the anchor is not given up
+A hop that does not fit is held, not dropped: the move onto the anchor is not given up
 until it was tried. A held jump is not queued, sets no N and beats no faster take-off. It is reserved
 (the frontier's `alternatives`, watching P's node, or `frameStart` at the frame's initial
 program) and restored once P is exhausted: nothing below P pending, the search's
@@ -643,54 +632,6 @@ Each held side is logged in `sideVariants` (its decision, case, face, side,
 forwards, their outcomes and its alternative entry); the solve report lists them under the
 decision's expansion.
 
-## O13 — Minimum held ticks: the ladder
-
-An ordinary decision P (grounded on a named face, not a turnaround) whose moves include one onto its next anchor
-with a node of its own (a jump, a step or a case; a plain walk onto it needs no held ticks) gets a ladder, the
-frontier's `ladders` entry keyed by P's node (`frameStart` at the frame start):
-
-- **Waiting.** It watches the nodes of those moves and of every move P's faster take-offs (O9) queue, the ones
-  their restored reserves queue later included. A watched node solved feasible, or an arrival the DFS validated
-  (`succeededNodes`), closes the ladder for good. It starts once every watched node has died (nothing at or below it
-  live) and P has no faster take-off work left (no take-off reserve of P unrestored, none queued or expanding). The
-  check runs where held alternatives are restored, before them, so P's held hops and backward moves stay behind the
-  ladder.
-- **Strats** (`heuristics/held_ticks`). The held set is P's face and the faces a step up, a slab boost or a jump of
-  3 ticks or less joins to it; the anchor never joins. A strat is run ticks (some of them steps up along a path of
-  held faces, each step between two faces at most once), then hops between held faces, then the move onto the
-  anchor. Its length is its run ticks and the hops' airtimes. Its first move is its run ticks with its first hop (or
-  with the move onto the anchor); each later move is one hop. Each move must pass the natural-fit test on its own
-  ticks, from the solved point and velocity of the node it leaves (P, or the node where the strat's last hop
-  landed), toward the next anchor's guide set (`InteractionGate::coefficients_after`). Strats with k hops take run
-  ticks only while shorter than the shortest strat of k + 1 hops.
-- **A list that grows** (`strat_extensions`). The start, a copy of P with a `ladder` take-off search, builds nothing:
-  it finds the held set and queues P's fitting first moves. A hop's landing, once solved, builds the move onto the
-  anchor (completing its strat) and queues its fitting next hops. A node that failed is never expanded, so no strat
-  through it is ever queued. Every queued strat is longer than the one whose landing queued it, so strats are still
-  built in solve order (length, then fewer run ticks). Each strat keeps one index in the ladder's `strats`; a queued
-  entry names it and the prefix it is built from (`prefixes` keeps each landing's program).
-- **One strat at a time.** Where held alternatives are restored, a running ladder whose current strat has died
-  (every copy and node it built, their node siblings included) takes the first queued strat and pushes a copy of each
-  of its prefixes (key `takeoffTicks` with its index). It runs after the reserves of deeper decisions (the current
-  strat's own come back first) and before P's own reserves, which stay behind it. With nothing queued comes the
-  one-more-jump strat: of the hops that failed the fit from a prefix with no run ticks, the first in solve order with
-  one hop more than any fitting strat, built without the fit; its landing queues nothing, and the move onto the
-  anchor is given up only after it was tried. Then the ladder is over.
-- **Building a strat** (`faster_takeoffs` with a `LadderBuild`): from bases still on the program's face, every
-  placement of its next step, then its first hop after the run ticks left (its kind and underside or step face as
-  `advantageous_targets` gives them, its landings including the hop's face), a later hop with no run ticks, and
-  finally every move onto the anchor. Its programs carry the `ladder` note (ladder, strat, run ticks, steps and hops
-  made, the face to stand on next). A grounded strat program on that face builds only its strat's next moves, with
-  nothing backward and no faster take-offs or ladder of its own; one on the anchor drops its note and the search goes
-  on. A strat program still in the air (a ceiling hit, grind or corner jump cancel before its landing) lands only on
-  its note's face: the generator's face filter also requires it, a further mid-air contact stays only while its
-  flight can still land there, and its backward variants are dropped. A move already built (a step placement an
-  earlier strat shares, or an ordinary move) is built again under its strat, its node solve read back from the node
-  table, unless it ends on the goal (already emitted).
-
-Not yet: starting a ladder part-way (the root walked back over the held set, the ledger's strats reused), the strats
-in `takeoffCandidates` and the report, steps between hops (S27), and release by ticks against P's live work.
-
 ## Heuristics index
 
 Every heading-based heuristic, what it does to a move and where it lives. The pure judges are in `heuristics/`;
@@ -703,8 +644,7 @@ the search keeps what needs the guide plan or the frontier.
 | Direction class | the moves the heading allows | `leg_class` (`heuristics/backward`) | `expansion_context`; the research-only held strats (`frame/held_strats`) |
 | O9 faster take-offs | reserves the next run count | `faster_takeoffs` (`search/node`) | held by `Frontier::hold_takeoffs` |
 | O10 landing rules: closer, arrives away | moves the region into the move's backward variant, held by `Frontier::hold_backward`, when `on`; measures it when not `off` | `backward_measures` on `reachable_part` (`reachability/service`), `judge_region` (`heuristics/backward`) | `reachable_option` (`movement/cases`) with `rules` for normal landings and ceiling hits (`movement/generation`), and for stepping cases' tops and undersides through `after_choices`; `corner_after` for corner cases |
-| O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit, the one-more-jump strat | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
-| Minimum held ticks | the natural-fit test of a move, the held set of a take-off face and the strats one move longer than a prefix, in solve order | `natural_fit`, `held_set`, `strat_extensions`, `solved_before` (`heuristics/held_ticks`) | O11's hop fit; the ladder (O13): `ladder_held`, `ladder_extensions` and the strat builder in `faster_takeoffs` (`search/node`), queued by `Frontier::faster_takeoffs`, started and released by `restore_alternatives` |
+| O11 launch-face fit | holds a jump back onto the launch face that does not naturally fit | `natural_fit` (`heuristics/held_ticks`) with the next anchor's guide set (`anchor_guide_set`, `search/node`) | `expand_type` (`search/node`); held by `Frontier::hold_same_face` |
 | O12 side rule | holds a stepping move's sides adjacent to a faced one behind its forward sides, and makes a side opposite a faced one (or, with none faced, one entered against the heading's class) a backward variant held by `Frontier::hold_backward` | `side_role`, `forward_side` (`heuristics/sides`) | `side_variants` (`movement/generation`): every stepping case; held by `Frontier::hold_sides` |
 
 ## Future work

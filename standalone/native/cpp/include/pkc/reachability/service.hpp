@@ -69,11 +69,6 @@ public:
     std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> analyzed(
         const std::shared_ptr<const Program>& program);
     std::optional<ProgramProof> required(const std::shared_ptr<const Program>& program);
-    // The magnitudes and frictions of ticks not built yet (their `grounded` and `jump` inputs) after `program`'s own,
-    // compiled with the program's coefficient request as its analysis is: a strat's ticks for the natural-fit test.
-    // None when the vertical schedule is infeasible.
-    std::optional<std::pair<std::vector<double>, std::vector<double>>> coefficients_after(
-        const std::shared_ptr<const Program>& program, const std::vector<bool>& grounded, const std::vector<bool>& jump);
     // The analysis of a node solve's own route, keyed by its model.
     std::shared_ptr<const GateAnalysis> analyze_model(const Route& route, const Plan& plan,
                                                       const VerticalCheck& vertical);

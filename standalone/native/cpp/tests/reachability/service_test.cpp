@@ -250,56 +250,6 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
               (std::pair<std::int64_t, std::int64_t>{calls_after - calls_before, solved_after - solved_before}));
 }
 
-// coefficients_after against the analysis of the program that builds those ticks: a run tick, then a hop or more run
-// ticks after it, compiled as a strat's ticks after the run must equal the built program's own model.
-TEST(InteractionGateTests, CoefficientsAfterAProgramAreTheBuiltContinuationsOwn) {
-    const Scene scene = test::flat_scene();
-    InteractionGate gate(scene);
-    const auto choices_from = [&](const Program& program) {
-        GenerationContext context;
-        context.program = std::make_shared<const Program>(program);
-        context.state = boundary_state(program);
-        context.max_inputs = 20;
-        context.threshold = 0.;
-        context.scene = std::make_shared<const GenerationScene>(scene);
-        return generate_choices(MovementType::normal, context);
-    };
-    const auto grounded_on_start = [&](const Program& p) {
-        return p.profile.grounded.back() && p.terminal_support == std::optional<std::string>(scene.start_block);
-    };
-    Program root = pkc::empty_program(scene.initial, 0.);
-    root.terminal_support = scene.start_block;
-    std::optional<Program> run;
-    for (const MovementChoice& c : choices_from(root))
-        if (auto child = append_choice(root, c); child && !child->profile.jump.at(0) && grounded_on_start(*child)) {
-            run = std::move(child);
-            break;
-        }
-    ASSERT_TRUE(run.has_value());
-    // From the run, and from the frame start, which has no ticks (and so no route) of its own.
-    for (const Program& base : {*run, root}) {
-        const std::size_t start = static_cast<std::size_t>(base.profile.duration);
-        std::size_t checked = 0;
-        for (const MovementChoice& c : choices_from(base)) {
-            const std::optional<Program> next = append_choice(base, c);
-            if (!next || !grounded_on_start(*next)) continue;
-            const std::size_t end = static_cast<std::size_t>(next->profile.duration);
-            const std::vector<bool> grounded(next->profile.grounded.begin() + start, next->profile.grounded.begin() + end),
-                jump(next->profile.jump.begin() + start, next->profile.jump.begin() + end);
-            const auto after = gate.coefficients_after(std::make_shared<const Program>(base), grounded, jump);
-            const auto built = gate.analysis(std::make_shared<const Program>(*next));
-            ASSERT_TRUE(after.has_value());
-            ASSERT_TRUE(built);
-            const std::vector<double>& m = built->model.magnitude;
-            const std::vector<double>& f = built->model.friction;
-            EXPECT_EQ(std::vector<double>(m.begin() + start, m.begin() + end), after->first) << start;
-            EXPECT_EQ(std::vector<double>(f.begin() + start, f.begin() + end), after->second) << start;
-            ++checked;
-        }
-        EXPECT_GE(checked, 2u) << start;
-    }
-}
-
 // expand_type from cursor 3: choices 0-2 consume a different boundary state, so composing any of them throws.
 TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     const Scene scene = test::flat_scene();
