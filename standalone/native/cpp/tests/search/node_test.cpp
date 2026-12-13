@@ -2907,6 +2907,56 @@ Scene finish_beyond(const std::string& name) {
     return prepare_scene(object(with(fields(raw), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})"))));
 }
 
+// Every move moves_after_runs generates from the frame start of the test scenes and of each stepping fixture (also with
+// its task moved beyond both stepping faces) has a reach analysis without a contradiction: generation passes no move
+// whose own rows cannot all hold. Open (owner decision): generation checks each state's rows against a box of the
+// approach reach, never the distance between two constrained states, so these walk-offs into a blip-up or corner
+// blip-up pass it while the analysis finds two of their states farther apart than the inputs between can travel.
+TEST(PreparedMoveTests, NoGeneratedMoveContradictsItsOwnReach) {
+    std::vector<std::pair<std::string, Scene>> scenes{{"step35", step35()},
+                                                      {"stepup2", stepup2()},
+                                                      {"ceil35", ceil35()},
+                                                      {"ceil35 lid", ceil35(4.3, 2.4)},
+                                                      {"step_request", prepare_scene(step_request())}};
+    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
+                                   "normal_step", "slab_boost"}) {
+        scenes.emplace_back(name, stepping_scene(name));
+        scenes.emplace_back(name + " finish", finish_beyond(name));
+    }
+    using Contradicted = std::tuple<std::string, std::int64_t, std::int64_t, std::string, std::int64_t>;
+    std::set<Contradicted> found;  // scene, runs, inputs, its case, the contradicted state
+    for (const auto& [name, scene] : scenes) {
+        SCOPED_TRACE(name);
+        FrontierRun run(scene);
+        run.guide_points = start_to_goal(run.scene);
+        const NodeSearch search = run.node_search();
+        const Program decision = start_on(run);
+        std::size_t moves = 0;
+        for (const PreparedMoves& g : moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget))
+            for (const CompletedMove& m : g.moves) {
+                ++moves;
+                const auto analysis = run.gate.analysis(std::make_shared<const Program>(m.program));
+                ASSERT_TRUE(analysis) << move_text(m.program);
+                const std::optional<ReachContradiction>& c = analysis->envelopes.contradiction;
+                if (!c) continue;
+                EXPECT_EQ(ProofReason::norm_reach_contradiction, c->reason) << move_text(m.program);
+                EXPECT_FALSE(jumps_first(m)) << move_text(m.program);
+                ASSERT_EQ(1u, m.program.profile.case_events.size()) << move_text(m.program);
+                found.emplace(name, duration(*g.base) - duration(decision), duration(m.program),
+                              std::string(codec::enum_name(m.program.profile.case_events[0].movement_case)), c->state);
+            }
+        EXPECT_GT(moves, 0u);
+    }
+    std::set<Contradicted> expected;
+    for (const std::string scene : {"blip_up", "blip_up finish"})
+        for (const auto& [runs, inputs, kind, state] :
+             std::vector<std::tuple<std::int64_t, std::int64_t, std::string, std::int64_t>>{
+                 {4, 11, "blip_up", 9}, {4, 11, "corner_blip_up", 11}, {7, 14, "blip_up", 10},
+                 {7, 14, "corner_blip_up", 12}, {8, 15, "blip_up", 14}, {8, 15, "corner_blip_up", 15}})
+            expected.emplace(scene, runs, inputs, kind, state);
+    EXPECT_EQ(expected, found);
+}
+
 // Every move of `groups` from `decision` measured as the contract says: none for a move that does not jump first or
 // whose visits after its base reach the next anchor.
 void expect_measured_moves(FrontierRun& run, const NodeSearch& search, const Program& decision,
