@@ -1378,6 +1378,33 @@ TEST(CompleteMoveTests, AOneInputCrossingOntoAnotherFaceIsAMoveNotARun) {
     }
 }
 
+TEST(CompleteMoveTests, TheSearchLinksAOneInputCrossingAsADecisionNodeAndARunTickAsNone) {
+    // Expanding the grind fixture's start after one run: the crossing onto goal is a walk-off, a decision node like any
+    // landing; the next run tick on start is prepended to a later move.
+    FrontierRun run(stepping_scene("grind"));
+    const NodeSearch search = run.node_search();
+    const Program root = start_on(run);
+    const std::int64_t limit = search.frame.max_inputs;
+    Program base = after_runs(run, search, root, root, limit, 1);
+    base.notes = root.notes;  // the decision's annotations
+    const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
+    const Expansion expansion =
+        expand_type(search, base, MovementType::normal, 0, {x, x, z, z}, limit, 1000, false, false, {}, kNoBudget);
+    const ProposalRecord *crossing = nullptr, *next_run = nullptr;
+    for (const ProposalRecord& r : expansion.records) {
+        if (!r.child || duration(*r.child) != 2 || any_jump(*r.child)) continue;
+        if (support(*r.child) == "goal") crossing = &r;
+        if (support(*r.child) == "start") next_run = &r;
+    }
+    ASSERT_TRUE(crossing);
+    ASSERT_TRUE(next_run);
+    EXPECT_TRUE(crossing->meaningful);
+    EXPECT_EQ(1, crossing->child->notes.decision_depth);
+    EXPECT_EQ(node_identity(*crossing->child, search.frame.policy_context), crossing->child->notes.decision_node);
+    EXPECT_FALSE(next_run->meaningful);
+    EXPECT_EQ(0, next_run->child->notes.decision_depth);
+}
+
 TEST(CompleteMoveTests, AFlightLandsEverywhereItsAirbornePrefixCan) {
     {
         SCOPED_TRACE("ceil35 lid 4.3 ledge 2.4");

@@ -73,11 +73,12 @@ of its own. Every grounded result is a move except a plain run tick: one input t
 stays on the base's named support and forms no decision node. A run tick is prepended
 to a later move and is never one itself; an unsupported base has none. The moves are a
 hop back onto the base's face, a jump, step, slab boost or blip onto another face, and
-a walk-off, including a one-input crossing onto another face. The search's node rule
-(`meaningful_choice`, which `link` uses) sees only the choice. Since that crossing
-stands on its new face at offset 0 like a run tick, the rule counts it as a run, and in
-the live search it forms no decision node. `complete_moves` compares the base's and
-the child's supports instead. A choice that ends airborne (a ceiling hit, grind or
+a walk-off, including a one-input crossing or step-up onto another face. The live
+search uses the same split (`forms_node`): every choice but a plain run forms a
+decision node in `link`, and only plain runs seed the take-off search's run-tick
+levels. `meaningful_choice` alone sees only the choice, and a one-input crossing
+stands on its new face at offset 0 like a run tick, so the rule also compares the
+base's and the child's supports. A choice that ends airborne (a ceiling hit, grind or
 corner jump cancel) is a shared prefix, never a move of its own. Its continuations
 always land, and each is a move, so one prefix can land on several faces, or on one
 face at one tick through different rows; every such landing holds the same `prefix`
