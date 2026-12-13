@@ -164,8 +164,11 @@ with no anchor left, gets its groups back unmeasured.
 
 Each measurement (`FitMeasure`) is taken at the state s that the move's own
 constructed rows bind, read from the event and its rows, over the model's inputs
-[duration(D), s). The model is that program's analysis (`InteractionGate::analyzed`).
-That state can coincide with the program's duration or the one before it, but it is
+[duration(D), s). Travel uses that whole program's compiled per-tick magnitude and
+friction (`InteractionGate::coefficients` on its preparation, the values its analysis
+model copies), shared by every position of the program, whichever choice owns the
+position. Measurement builds and reads no analysis or reach envelope: regions come from
+the move's own rows and the estimates generation kept. That state can coincide with the program's duration or the one before it, but it is
 never derived from the duration: elapsed costs and caps keep every input, and several
 checks in one move add nothing to its edge. A check at D itself has no travel and is
 neutral (left unmeasured). An unset fit elsewhere means its data are missing. It is
@@ -206,10 +209,15 @@ its rows with the case's after state on the same face and is counted once.
 `case_fits` gives a case's verdict: both positions fit, a neutral one counting as
 fitting, and none when either is missing. No crossing-phase (X) fit is taken.
 
-Measurement only reads: no screen, generation, solve, goal projection or ordering
-change. `budget` runs before each analysis and may throw, leaving no result. The live
-hop fit (O11) reads its region and state through the same `region_checks` and
-`check_fit`; it needs only its landing's rectangles, never a kept estimate.
+Measurement only reads: no screen, generation, approach, analysis, solve, goal
+projection or ordering change. Its gate work is a preparation (`prepared`) and a
+cached coefficient compile per program; a program without a preparation gets no fit.
+`budget` runs before each program's preparation and may throw, leaving no result. The
+generation estimate, each candidate's screen and later solves stay separate: a fit
+neither screens nor proves anything. The live hop fit (O11) reads its region and state
+through the same `region_checks` and `check_fit`, with the coefficients of the analysis
+its screen already built; it needs only its landing's rectangles, never a kept
+estimate.
 
 ## The dispatch pipeline: what “pruned” actually means
 

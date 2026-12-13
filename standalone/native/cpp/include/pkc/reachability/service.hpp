@@ -64,6 +64,9 @@ public:
     // The preparation and analysis for the default scene; nullptr when the vertical schedule is infeasible.
     std::shared_ptr<const GatePrepared> prepared(const std::shared_ptr<const Program>& program,
                                                  bool require_complete = false);
+    // A preparation's per-tick coefficients (coefficient_compiler, else compile_coefficients), cached by request: the
+    // ones its analysis models with, without building that analysis or its reach envelopes.
+    std::shared_ptr<const Coefficients> coefficients(const Route& route, const Plan& plan);
     std::shared_ptr<const GateAnalysis> analysis(const std::shared_ptr<const Program>& program);
     // The analysis with the preparation it models, both null when the vertical schedule is infeasible.
     std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> analyzed(
