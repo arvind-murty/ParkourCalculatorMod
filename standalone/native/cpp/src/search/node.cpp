@@ -766,9 +766,10 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
                                           std::int64_t settings_max_inputs, const std::function<void()>& budget) {
     std::vector<CompletedMove> out;
     std::set<std::string> keys;
+    // Every move ends grounded: a direct one is finished only then, and a flight's continuation always lands.
     const auto finish = [&](Program program, std::shared_ptr<const Program> prefix, const MovementChoice& first,
                             const MovementChoice* continuation) {
-        if (!program.profile.grounded.back() || !keys.insert(program_search_key(program)).second) return;
+        if (!keys.insert(program_search_key(program)).second) return;
         std::string visited = search.anchors->launch(program).value().second;
         out.push_back({std::move(visited), std::move(program), std::move(prefix), first,
                        continuation ? std::optional<MovementChoice>(*continuation) : std::nullopt});
