@@ -1339,11 +1339,12 @@ TEST(CompleteMoveTests, AFlightLandsEverywhereItsAirbornePrefixCan) {
         const NodeSearch search = run.node_search();
         const Program root = start_on(run);
         const std::int64_t limit = search.frame.max_inputs;
-        std::map<std::string, std::set<std::string>> landings;  // a ceiling prefix's key: its landings' supports
+        std::map<const Program*, std::set<std::string>> landings;  // a ceiling prefix: its landings' supports
         for (const CompletedMove& m : checked_moves(run, search, root, root, limit))
             if (hits_ceiling(m.first)) {
                 EXPECT_TRUE(m.continuation);
-                landings[prefix_key(root, m.first, limit)].insert(support(m.program));
+                ASSERT_TRUE(m.prefix);
+                landings[m.prefix.get()].insert(support(m.program));
             }
         EXPECT_TRUE(std::any_of(landings.begin(), landings.end(), [&](const auto& prefix) {
             return prefix.second.count(root.terminal_support.value()) && prefix.second.count("ledge");
@@ -1362,7 +1363,8 @@ TEST(CompleteMoveTests, AFlightLandsEverywhereItsAirbornePrefixCan) {
             if (has_case(m.first.profile, kind)) {
                 EXPECT_TRUE(m.continuation);
                 EXPECT_TRUE(grounded_end(m.program));
-                completed.insert(prefix_key(root, m.first, limit));
+                ASSERT_TRUE(m.prefix);
+                completed.insert(program_search_key(*m.prefix));
             }
         std::set<std::string> prefixes;  // the case's airborne prefixes, generated directly
         for (const auto& [choice, child] : appended(run, search, root, root, limit))
@@ -1405,7 +1407,7 @@ TEST(CompleteMoveTests, EachSteppingCaseEndsGroundedWithItsSupportAndLastVisit) 
         const bool unsupported = kind == MovementCase::blip_up || kind == MovementCase::corner_blip ||
                                  kind == MovementCase::corner_blip_up;
         const CompletedMove* handoff = nullptr;  // the first grounded end without a support
-        std::map<std::string, std::size_t> per_prefix;  // a flight's landings by its prefix
+        std::map<const Program*, std::size_t> per_prefix;  // a flight's landings by its shared prefix
         std::size_t examples = 0;
         for (const CompletedMove& m : moves) {
             EXPECT_TRUE(grounded_end(m.program));
@@ -1413,7 +1415,7 @@ TEST(CompleteMoveTests, EachSteppingCaseEndsGroundedWithItsSupportAndLastVisit) 
                 if (!has_case(m.first.profile, kind)) continue;
                 ++examples;
                 EXPECT_TRUE(m.continuation);
-                ++per_prefix[prefix_key(root, m.first, limit)];
+                ++per_prefix[m.prefix.get()];
                 if (m.program.terminal_support) EXPECT_EQ(*m.program.terminal_support, m.last_visited_face);
                 continue;
             }
@@ -1538,7 +1540,7 @@ TEST(CompleteMoveTests, AFlightsLandingNeedsItsWholeFlightWithinTheLimit) {
     check(duration(landing->program) - 1, false);
     // A limit at the contact leaves the prefix no landing.
     for (const CompletedMove& m : check(duration(prefix), false))
-        if (hits_ceiling(m.first)) EXPECT_NE(from, prefix_key(root, m.first, limit));
+        if (m.prefix) EXPECT_NE(from, program_search_key(*m.prefix));
 }
 
 TEST(CompleteMoveTests, EachMoveIsItsChoicesAppendedToTheBaseWithTheirMetadata) {
@@ -1551,9 +1553,18 @@ TEST(CompleteMoveTests, EachMoveIsItsChoicesAppendedToTheBaseWithTheirMetadata) 
         const std::vector<ReferenceMove> reference = reference_moves(run, search, root, root, limit);
         const std::vector<CompletedMove> moves = checked_moves(run, search, root, root, limit);
         ASSERT_FALSE(moves.empty());
+        std::map<std::string, std::set<const Program*>> flights;  // a prefix's key: the objects its landings hold
         for (const CompletedMove& m : moves) {
             std::optional<Program> rebuilt = append_choice(root, m.first, limit);
             ASSERT_TRUE(rebuilt);
+            // A flight's prefix is the first choice appended to the base; a direct move has none.
+            ASSERT_EQ(m.continuation.has_value(), m.prefix != nullptr);
+            if (m.prefix) {
+                EXPECT_EQ(program_search_key(*rebuilt), program_search_key(*m.prefix));
+                EXPECT_EQ(duration(*rebuilt), duration(*m.prefix));
+                EXPECT_EQ(rebuilt->terminal_support, m.prefix->terminal_support);
+                flights[program_search_key(*m.prefix)].insert(m.prefix.get());
+            }
             if (m.continuation) rebuilt = append_choice(*rebuilt, *m.continuation, limit);
             ASSERT_TRUE(rebuilt);
             const std::string k = program_search_key(m.program);
@@ -1575,6 +1586,7 @@ TEST(CompleteMoveTests, EachMoveIsItsChoicesAppendedToTheBaseWithTheirMetadata) 
             expect_same_side(same->continuation->side_variant, m.continuation->side_variant);
             EXPECT_TRUE(same->continuation->profile.position_constraints == m.continuation->profile.position_constraints);
         }
+        for (const auto& [_, objects] : flights) EXPECT_EQ(1u, objects.size()) << "a flight's landings share one prefix";
     }
 }
 

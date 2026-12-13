@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <memory>
 #include <optional>
 #include <set>
 #include <string>
@@ -116,10 +117,13 @@ struct NodeSearch {
 // One forward move from a grounded program to the next grounded state: the unprojected program, the choice appended
 // to the base and, after an airborne first choice (a ceiling hit, grind or corner jump cancel), the continuation that
 // lands. Its terminal_support alone names a destination face; a grounded end without one (a blip-up or corner blip)
-// is a move of its own. `last_visited_face` is visit history (AnchorScene::launch), never a floor.
+// is a move of its own. `last_visited_face` is visit history (AnchorScene::launch), never a floor. `prefix` is the
+// airborne program after `first` that the continuation lands from, one object shared by every landing of that flight;
+// null for a direct move.
 struct CompletedMove {
     std::string last_visited_face;
     Program program;
+    std::shared_ptr<const Program> prefix;
     MovementChoice first;
     std::optional<MovementChoice> continuation;
 };
