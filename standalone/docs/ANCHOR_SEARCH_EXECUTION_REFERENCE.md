@@ -97,8 +97,59 @@ These are raw physical proposals: nothing is screened, checked, linked, fitted o
 solved, and they may still fail search policy, feasibility or validation. The frontier
 does not call `complete_moves`. Its expansions and faster take-offs keep the screened
 earliest landing per support (`landings_of`). That lookahead, the take-off search's
-run-tick levels and `complete_moves` share one choice traversal
+run-tick levels, `complete_moves` and `moves_after_runs` share one choice traversal
 (`for_each_forward_choice`: the frame's types in order, backward variants skipped).
+
+### Complete moves after plain runs
+
+`moves_after_runs` (`search/node`) lists the completed moves after p consecutive plain
+runs on the decision's named face L, for every allowed p from 0. Each group holds
+one prepared base B, the grounded program after those runs, and its moves exactly as
+`complete_moves` gives them from B; B is shared by its moves. A flight's `prefix` is
+the airborne program after its first choice, built on its own B and never shared
+across bases. The decision is the base at p = 0, and every base and flight is
+generated with its point, heading and deferred side. Each base brings its own state,
+duration and remaining inputs. One traversal per base yields both its moves and the
+plain runs that seed the next level, so each distinct run history is expanded once.
+
+Durations are input counts from the decision D: p = duration(B) − duration(D), and a
+move's edge is duration(Q) − duration(D), every input through the landing once. A
+nonzero history before D uses up the absolute limit but adds nothing to p. Only plain
+runs on L count toward p. A walk-off, walking step or one-input crossing onto another
+face is a move; it ends the transfer and seeds no level. A blip-up or corner-blip end
+without a support is likewise a move. A hop back onto L ends the transfer too: no move
+is extended by more runs.
+
+Two preparation limits come from the shortest chains of one and two jumps on L
+alone, with H the shortest airtime in L's airtime table of an enabled jump back onto L
+(normal owns jumps, ceiling its hits and grinds, stepping its slab boosts and corner
+jump cancels):
+
+- p stays within `max_takeoff_run_ticks()` (11) and below H; without a return in the
+  table only the 11 applies, and without a named face p is 0.
+- A prepared jump back onto L (p > 0, a jumping first choice ending on L's support)
+  stays only when its edge is below 2H, the cost of two shortest hops in succession.
+  It is compared per landing, so a sibling landing elsewhere from the same flight
+  stays. Every other move, and every move at p = 0, has the run limit alone.
+
+| H | Plain runs before a departure | Before a return of duration A |
+| --- | --- | --- |
+| 12 | 0–11 | 0–11 for A = 12 |
+| 6 | 0–5 | 0–5 for A = 6, only 0 for A = 12 |
+| 2 | 0–1 | 0–1 for A = 2, only 0 for A = 3 or 12 |
+
+H is a face-level estimate: no guide, reach from the decision, solve or natural fit
+changes it. It can be too tight for a decision that cannot reach that return, for
+example a ceiling over only the far part of L. A run limit is not an infeasibility
+certificate. A walking step after 11 runs lands at relative tick 12, so the
+comparison's run count R (every grounded non-jump input, `search/comparison`) can be
+12. Groups come in p order and then in discovery order, and only bases with moves are
+listed. A move's `program_search_key` is kept at its first admission in the call.
+
+The live search does not call `moves_after_runs`. Its take-off search keeps its own
+policy: a target classification, a limiting landing N, a step after at most one run,
+and reserves ([take-off selection](design/ANCHOR_POLICY_DECISIONS.md)). The
+comparison keeps its counts.
 
 ## The dispatch pipeline: what “pruned” actually means
 

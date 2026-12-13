@@ -382,6 +382,18 @@ bool plain_run(const Program& base, const MovementChoice& choice, const Program&
            child.terminal_support == base.terminal_support;
 }
 
+// The movement type whose generator builds an airtime table jump.
+MovementType jump_generator(JumpKind kind) {
+    switch (kind) {
+    case JumpKind::jump: return MovementType::normal;
+    case JumpKind::ceiling:
+    case JumpKind::grind: return MovementType::ceiling;
+    case JumpKind::slab_boost:
+    case JumpKind::corner_jump_cancel: return MovementType::stepping;
+    }
+    return MovementType::normal;
+}
+
 FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::optional<ExclusionScope> scope) {
     return {digest(text(program_physics_key(program))), program.profile.duration, scope, std::move(proof), {}};
 }
@@ -770,26 +782,28 @@ HeldScreen screen_held(const NodeSearch& search, Program& program) {
     return out;
 }
 
-std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
-                                          std::int64_t settings_max_inputs, const std::function<void()>& budget) {
-    std::vector<CompletedMove> out;
-    std::set<std::string> keys;
+namespace {
+
+// The moves after one grounded base, in type, choice and continuation order, each passed to `move` (duplicates
+// included), and each plain run's program to `run` when it is set.
+void moves_from(const NodeSearch& search, const std::shared_ptr<const Program>& base, const Program& decision,
+                std::int64_t settings_max_inputs, const std::function<void()>& budget,
+                const std::function<void(Program&& run)>& run, const std::function<void(CompletedMove&& move)>& move) {
     // Every move ends grounded: a direct one is finished only then, and a flight's continuation always lands.
     const auto finish = [&](Program program, std::shared_ptr<const Program> prefix, const MovementChoice& first,
                             const MovementChoice* continuation) {
-        if (!keys.insert(program_search_key(program)).second) return;
         std::string visited = search.anchors->launch(program).value().second;
-        out.push_back({std::move(visited), std::move(program), std::move(prefix), first,
-                       continuation ? std::optional<MovementChoice>(*continuation) : std::nullopt});
+        move({std::move(visited), std::move(program), std::move(prefix), first,
+              continuation ? std::optional<MovementChoice>(*continuation) : std::nullopt});
     };
-    const auto shared_base = std::make_shared<const Program>(base);
-    for_each_forward_choice(search, shared_base, decision, settings_max_inputs, budget, [&](MovementChoice& first) {
+    for_each_forward_choice(search, base, decision, settings_max_inputs, budget, [&](MovementChoice& first) {
         budget();
-        std::optional<Program> child = append_choice(base, first, settings_max_inputs);
+        std::optional<Program> child = append_choice(*base, first, settings_max_inputs);
         if (!child) return;
         if (child->profile.grounded.back()) {
             // A plain run is prepended to a later move; every other grounded child is a move.
-            if (!plain_run(base, first, *child)) finish(std::move(*child), nullptr, first, nullptr);
+            if (!plain_run(*base, first, *child)) finish(std::move(*child), nullptr, first, nullptr);
+            else if (run) run(std::move(*child));
             return;
         }
         // The airborne prefix (a ceiling hit, grind or corner jump cancel) is shared by its landings, never a move.
@@ -800,6 +814,74 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
                 finish(std::move(*landed), prefix, first, &second);
         });
     });
+}
+
+// The two preparation limits on one launch face L, from the shortest chains of one and two jumps with L's own returns
+// as the only setup jumps. H is the shortest airtime in L's airtime table of an enabled jump landing back on L: a
+// face-level estimate that no guide, reach from the decision, solve or natural fit changes, so it can be too tight for
+// a decision that cannot reach that return. Plain runs stay below H and within the take-off cap, and a prepared return
+// to L has to finish before two such hops (2H). Without a return only the cap applies.
+struct PreparationLimits {
+    std::int64_t runs = 0;             // the most plain runs on L; none on no named face
+    std::optional<std::int64_t> pair;  // 2H, which a prepared return's runs and duration stay below
+};
+
+PreparationLimits preparation_limits(const NodeSearch& search, const Program& decision) {
+    if (!decision.terminal_support) return {};
+    const std::string& face = *decision.terminal_support;
+    const std::vector<MovementType>& types = search.frame.types;
+    std::optional<std::int64_t> hop;
+    for (const LaunchJump& jump : search.gate->airtimes(face, search.gate->geometry().face(face).plane))
+        if (jump.face == face && std::find(types.begin(), types.end(), jump_generator(jump.kind)) != types.end() &&
+            (!hop || jump.airtime < *hop))
+            hop = jump.airtime;
+    if (!hop) return {max_takeoff_run_ticks(), std::nullopt};
+    return {std::min(max_takeoff_run_ticks(), *hop - 1), 2 * *hop};
+}
+
+}  // namespace
+
+std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
+                                          std::int64_t settings_max_inputs, const std::function<void()>& budget) {
+    std::vector<CompletedMove> out;
+    std::set<std::string> keys;
+    moves_from(search, std::make_shared<const Program>(base), decision, settings_max_inputs, budget, nullptr,
+               [&](CompletedMove&& move) {
+                   if (keys.insert(program_search_key(move.program)).second) out.push_back(std::move(move));
+               });
+    return out;
+}
+
+std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Program& decision,
+                                            std::int64_t settings_max_inputs, const std::function<void()>& budget) {
+    const PreparationLimits limits = preparation_limits(search, decision);
+    std::vector<PreparedMoves> out;
+    std::set<std::string> keys;  // the call's moves
+    std::vector<std::shared_ptr<const Program>> level{std::make_shared<const Program>(decision)};
+    for (std::int64_t runs = 0; !level.empty(); ++runs) {
+        std::vector<std::shared_ptr<const Program>> next;  // the bases one plain run on, each history once
+        std::set<std::string> next_keys;
+        const auto grow = [&](Program&& child) {
+            if (runs < limits.runs && child.profile.duration < settings_max_inputs &&
+                next_keys.insert(program_search_key(child)).second)
+                next.push_back(std::make_shared<const Program>(std::move(child)));
+        };
+        for (const auto& base : level) {
+            PreparedMoves found{base, {}};
+            moves_from(search, base, decision, settings_max_inputs, budget, grow, [&](CompletedMove&& move) {
+                // A prepared jump back onto L is compared with two shortest hops; every other move takes the runs'
+                // limit alone.
+                const bool hop =
+                    move.first.profile.jump.at(0) && move.program.terminal_support == decision.terminal_support;
+                if (runs > 0 && hop && limits.pair &&
+                    move.program.profile.duration - decision.profile.duration >= *limits.pair)
+                    return;
+                if (keys.insert(program_search_key(move.program)).second) found.moves.push_back(std::move(move));
+            });
+            if (!found.moves.empty()) out.push_back(std::move(found));
+        }
+        level = std::move(next);
+    }
     return out;
 }
 
@@ -819,26 +901,20 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
     };
     // The jumps, from the airtime table: a normal jump onto the next owner, and per underside or step neighbour its
     // fastest ceiling jump, grind, slab boost or corner jump cancel onto any face.
-    std::map<std::string, std::int64_t> jumps_onto;  // a normal jump's airtime onto each face
+    std::map<std::string, std::int64_t> jumps_onto;  // a normal jump's airtime onto each face, enabled or not
     for (const LaunchJump& jump : gate.airtimes(launch, top)) {
+        if (jump.kind == JumpKind::jump) jumps_onto.emplace(jump.face, jump.airtime);
+        if (!enabled(jump_generator(jump.kind))) continue;
         switch (jump.kind) {
         case JumpKind::jump:
-            jumps_onto.emplace(jump.face, jump.airtime);
-            if (enabled(MovementType::normal) && jump.face == next_owner)
+            if (jump.face == next_owner)
                 add(EntryKey{EntryKind::anchor, next_owner}, jump.airtime, std::nullopt, std::nullopt);
             break;
-        case JumpKind::ceiling:
-            if (enabled(MovementType::ceiling)) add(EntryKey{EntryKind::ceiling, jump.via}, jump.airtime, {}, {});
-            break;
-        case JumpKind::grind:
-            if (enabled(MovementType::ceiling)) add(EntryKey{EntryKind::grind, jump.via}, jump.airtime, {}, {});
-            break;
-        case JumpKind::slab_boost:
-            if (enabled(MovementType::stepping)) add(EntryKey{EntryKind::slab_boost, jump.via}, jump.airtime, {}, {});
-            break;
+        case JumpKind::ceiling: add(EntryKey{EntryKind::ceiling, jump.via}, jump.airtime, {}, {}); break;
+        case JumpKind::grind: add(EntryKey{EntryKind::grind, jump.via}, jump.airtime, {}, {}); break;
+        case JumpKind::slab_boost: add(EntryKey{EntryKind::slab_boost, jump.via}, jump.airtime, {}, {}); break;
         case JumpKind::corner_jump_cancel:
-            if (enabled(MovementType::stepping))
-                add(EntryKey{EntryKind::corner_jump_cancel, jump.via}, jump.airtime, {}, {});
+            add(EntryKey{EntryKind::corner_jump_cancel, jump.via}, jump.airtime, {}, {});
             break;
         }
     }
