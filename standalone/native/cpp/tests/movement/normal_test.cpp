@@ -281,6 +281,31 @@ TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnIt
     }
 }
 
+TEST(GenericOpenGenerationTests, AProgramWithNoInputsLeftHasNoChoices) {
+    // At its input limit a program has no next move, on the ground or in the air after a grind.
+    const Scene scene = prepare_scene(key(stepping_fixture("grind"), "request"));
+    const Program grounded = default_program(scene);
+    GenerationContext context;  // no gate: the context's own scene
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    const auto at = [&](const Program& program, std::int64_t max_inputs) {
+        context.program = std::make_shared<const Program>(program);
+        context.state = boundary_state(program);
+        context.max_inputs = max_inputs;
+        return context;
+    };
+    std::optional<Program> airborne;
+    for (const MovementChoice& c : generate_choices(MovementType::ceiling, at(grounded, 40)))
+        if (!airborne && !c.profile.grounded.back()) airborne = append_choice(grounded, c);
+    ASSERT_TRUE(airborne.has_value());
+    for (const Program& program : {grounded, *airborne})
+        for (const std::int64_t left : {0, -1})
+            for (const MovementType kind : {MovementType::normal, MovementType::stepping, MovementType::ceiling}) {
+                SCOPED_TRACE(std::to_string(program.profile.duration) + " ticks, " + std::to_string(left) + " left, " +
+                             std::string(codec::enum_name(kind)));
+                EXPECT_TRUE(generate_choices(kind, at(program, left)).empty());
+            }
+}
+
 // movement_choice_value builds the choices; replay traces the ladder schedule with ladder flags [true, false].
 TEST(GenericOpenGenerationTests, BoundaryEntryHitRefreshesClimbingImmediatelyAndRefinesOwnership) {
     const Program empty = empty_program(scalar_value(initial()));

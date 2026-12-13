@@ -764,7 +764,6 @@ HeldScreen screen_held(const NodeSearch& search, Program& program) {
 std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
                                           std::int64_t settings_max_inputs, const std::function<void()>& budget) {
     std::vector<CompletedMove> out;
-    if (base.profile.duration >= settings_max_inputs) return out;
     std::set<std::string> keys;
     const auto finish = [&](Program program, const MovementChoice& first, const MovementChoice* continuation) {
         if (!program.profile.grounded.back() || !keys.insert(program_search_key(program)).second) return;
@@ -786,7 +785,6 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
             return;
         }
         // The airborne prefix (a ceiling hit, grind or corner jump cancel) is shared by its landings, never a move.
-        if (child->profile.duration >= settings_max_inputs) return;
         for_each_forward_choice(search, *child, decision, settings_max_inputs, budget, [&](MovementChoice& second) {
             budget();
             if (std::optional<Program> landed = append_choice(*child, second, settings_max_inputs))
