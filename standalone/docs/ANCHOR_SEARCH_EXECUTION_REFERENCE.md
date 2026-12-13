@@ -88,7 +88,8 @@ keep type, choice and continuation order.
 These are raw physical proposals: nothing is screened, checked, linked, fitted or
 solved, and they may still fail search policy, feasibility or validation. The frontier
 does not call `complete_moves`. Its expansions and faster take-offs keep the screened
-earliest landing per support (`landings_of`), which shares the same choice traversal
+earliest landing per support (`landings_of`). That lookahead, the take-off search's
+run-tick levels and `complete_moves` share one choice traversal
 (`for_each_forward_choice`: the frame's types in order, backward variants skipped).
 
 ## The dispatch pipeline: what “pruned” actually means
