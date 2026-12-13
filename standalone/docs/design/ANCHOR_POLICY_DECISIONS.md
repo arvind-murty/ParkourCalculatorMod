@@ -536,15 +536,19 @@ corner jump cancel's earliest landings) stands on exactly that face. A support w
 top solids cut into several faces is never counted, since an unsolved landing's piece
 is unknown.
 Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
-the natural-fit test (`natural_fit`, `heuristics/held_ticks`) over the hop's ticks with the launch face alone held:
+the natural-fit test (`natural_fit`, `heuristics/held_ticks`) with the launch face alone held, on the earliest
+landing's latest constructed region on that face: its landing contact's region rows, or a stepping case's lower
+landing or top rows there (`region_checks` in `search/node`):
 
-- **Q and G:** Q is the face's point nearest the next anchor's guide set (the set the decision's
+- **Q and G:** Q is the region's point nearest the next anchor's guide set (the set the decision's
   objective aims at before its turn rule); G is the set's point nearest Q. With no anchor left there
   is no test.
 - **Room R:** from P's validated position to Q. In Real11, B12's face is only 0.4 deep
   (z −1091.7 to −1091.3) because the higher B11 and B13A wall it in.
-- **Travel D:** full acceleration aimed at G from P's validated velocity, through
-  the landing's movement magnitudes and frictions (`travel_radii`).
+- **Travel D:** full acceleration aimed at G from P's validated velocity, through the movement magnitudes and
+  frictions (`travel_radii`) of the inputs from P to the state the region's rows bind. A landing is supported before
+  its input's horizontal motion, so a flat 12-input hop's landing rows bind state 11, and travel stops there; the
+  hop's elapsed total stays all of its inputs. Without that region or a physics model there is no test.
 - **Fits** when R > 0.7·D (`kNaturalFitFactor`).
 
 A hop that does not fit is held, not dropped: the move onto the anchor is not given up

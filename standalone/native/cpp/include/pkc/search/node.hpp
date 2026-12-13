@@ -217,8 +217,8 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
                                                        const std::string& next_owner,
                                                        const std::vector<MovementType>& types);
 
-// A jump back onto its launch face measured by the natural-fit test with that face alone held (O11): the face and the
-// ticks to its first landing.
+// A jump back onto its launch face measured by the natural-fit test with that face alone held, through the state its
+// landing's region rows bind (O11): the face and all the ticks to its first landing.
 struct HopFit {
     NaturalFit fit;
     std::string face;
