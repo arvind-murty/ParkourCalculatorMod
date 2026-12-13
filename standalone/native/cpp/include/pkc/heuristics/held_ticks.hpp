@@ -13,9 +13,10 @@ namespace pkc {
 
 inline constexpr double kNaturalFitFactor = .7;  // the ticks fit when their room exceeds this share of their travel
 
-// The room from the decision point to q, the held faces' point nearest the anchor's guide set, against the travel of
+// The room from the decision point to q, the held regions' point nearest the anchor's guide set, against the travel of
 // full acceleration toward g, the guide set's point nearest q: the ticks fit when the room exceeds kNaturalFitFactor
-// of the travel. A hop back onto its launch face is judged with that face alone held, over the hop's ticks.
+// of the travel. A hop back onto its launch face is judged on that face's region its landing's rows bind, over the
+// inputs to the state they bind (O11).
 struct NaturalFit {
     std::array<double, 2> q{}, g{};  // x, z
     double room{}, travel{};

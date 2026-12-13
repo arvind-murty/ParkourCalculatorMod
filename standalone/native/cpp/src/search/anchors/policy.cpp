@@ -61,20 +61,23 @@ std::vector<NumBox> reachable_set(const std::vector<Region>& regions, std::int64
     return nearest_set(clipped.empty() ? boxes : clipped, next);
 }
 
-// A stepping case's set on `face`: its `rows` at `state` bound the face's reachable rectangles; an open region choice
-// there gives one region per rectangle. A committed rectangle's rows are kept under the same name, so they narrow
-// `rows` to it.
+// A stepping case's set on `face`: case_regions, nearest `next`.
 std::vector<NumBox> case_set(const Profile& profile, const std::vector<ConstraintRow>& rows, std::int64_t state,
                              const std::string& face, const std::vector<NumBox>& next, const Envelopes* reach) {
+    return reachable_set(case_regions(profile, rows, state, face), state, next, reach);
+}
+
+}  // namespace
+
+std::vector<Region> case_regions(const Profile& profile, const std::vector<ConstraintRow>& rows, std::int64_t state,
+                                 const std::string& face) {
     std::vector<Region> regions;
     for (const RegionChoice& choice : profile.region_choices.value_or(std::vector<RegionChoice>{}))
         if (choice.offset == state && choice.face == face)
             for (const auto& option : choice.options) regions.push_back(rows_region(option));
     if (regions.empty()) regions.push_back(rows_region(rows));
-    return reachable_set(regions, state, next, reach);
+    return regions;
 }
-
-}  // namespace
 
 AnchorScene::AnchorScene(Scene scene) : scene_(std::move(scene)), geometry_(scene_geometry(scene_)) {}
 
@@ -485,12 +488,16 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
 
 namespace pkc {
 
-std::vector<NumBox> contact_set(const ContactEvent& event, const std::vector<NumBox>& next, const Envelopes* reach) {
+std::vector<Region> contact_regions(const ContactEvent& event) {
     const std::int64_t tick = contact_region_offset(event);
     const int axis = event.axis == Axis::x ? 0 : event.axis == Axis::y ? 1 : 2;
     std::vector<Region> regions;  // only the region rows bound each, horizontally
     for (const Region& region : event.regions.value()) regions.push_back(rows_region(finite_rows(axis, region, tick)));
-    return reachable_set(regions, tick, next, reach);
+    return regions;
+}
+
+std::vector<NumBox> contact_set(const ContactEvent& event, const std::vector<NumBox>& next, const Envelopes* reach) {
+    return reachable_set(contact_regions(event), contact_region_offset(event), next, reach);
 }
 
 GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next, const Envelopes* reach) {

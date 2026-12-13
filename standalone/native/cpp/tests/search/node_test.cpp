@@ -22,6 +22,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/io/search_records.hpp"
 #include "pkc/movement/airtimes.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/settings.hpp"
@@ -30,6 +31,7 @@
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/search/frontier.hpp"
+#include "pkc/search/goals.hpp"
 #include "pkc/work.hpp"
 #include "search/application_internal.hpp"
 #include "search/comparison_records.hpp"
@@ -84,6 +86,12 @@ Value with_block(const Value& raw, const char* id, const Value& b) {  // the req
 // step_scene() with the goal at x 3.5: with the real gate the jump-now from rest lands on the goal (at x 5 it needs
 // six run ticks).
 Scene step35() { return prepare_scene(with_block(step_request(), "goal", box({3.5, 1, -1, 4.5, 2, 1}))); }
+
+// step35 with the start position at x `x`.
+Scene step35_from(double x) {
+    return prepare_scene(test::replaced(with_block(step_request(), "goal", box({3.5, 1, -1, 4.5, 2, 1})),
+                                        {"initial", "position", "0"}, real(x)));
+}
 
 // From start (top 2) low is a run-off whose roof underside is 2 above it (a grind
 // from low); goal is a jump.
@@ -573,9 +581,11 @@ TEST(FasterTakeoffTests, AnExpansionAndItsChildrenKeepTheDecisionsDeferredSide) 
 }
 
 TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBranchOfItsDecision) {
-    const Scene s = step35();
+    // step35 started half a block further along start: the hop back onto start has that much less room before start's
+    // far edge, so it misses at the state its landing rows bind (MoveFitTests check the fit itself).
+    const Scene s = step35_from(1.);
     // A guide leg toward the goal gives the real fit.
-    const std::vector<GuidePoint> guide{GuidePoint{.5, 1., .5},
+    const std::vector<GuidePoint> guide{GuidePoint{1., 1., .5},
                                         GuidePoint{4., 2., 0.}};
     const char* search_key = R"(["same_face", "start"])";
     const auto hops = [](const std::vector<Program>& programs) {
@@ -585,6 +595,13 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
         return array(out);
     };
     EXPECT_FALSE(items(hops(frontier(s).state.pending)).empty());
+    // step35's own hop fits at the state its landing rows bind, so it is queued at once.
+    Options at35;
+    at35.guide = {GuidePoint{.5, 1., .5}, GuidePoint{4., 2., 0.}};
+    at35.keep_emitted = true;
+    const Outcome queued = frontier(step35(), at35);
+    EXPECT_FALSE(items(hops(queued.state.pending)).empty());
+    EXPECT_TRUE(items(with_key(queued.state, search_key)).empty());
     // While the arrival on goal is alive the hop back onto start is held, not queued.
     Options o;
     o.guide = guide;
@@ -2418,6 +2435,97 @@ TEST(PreparedMoveTests, RunsStayBelowTheShortestReturnAndAPreparedReturnBelowTwo
     };
     checked_prepared(run, search, root, search.frame.max_inputs);
     EXPECT_EQ(up_to(11), expanded);
+}
+
+// Natural fit against the compiled constraints: each expected state is where the prepared plan's own region rows bind,
+// and each expected fit is the public natural_fit on that region over the model's inputs from the decision to it.
+
+// The search's own guides: the production guide plan over start, the anchors and the task's goal.
+void production_guides(FrontierRun& run, NodeSearch& search) {
+    search.frame.guide_plan = build_guides(run.scene, goal_spec(run.scene, kNull), anchor_settings(json("{}"), run.scene));
+}
+
+void expect_same_fit(const NaturalFit& expected, const NaturalFit& actual) {
+    EXPECT_EQ(expected.q, actual.q);
+    EXPECT_EQ(expected.g, actual.g);
+    EXPECT_EQ(expected.room, actual.room);
+    EXPECT_EQ(expected.travel, actual.travel);
+    EXPECT_EQ(expected.fits, actual.fits);
+}
+
+// The states the prepared plan's `contact:region` rows over `regions` bind, from the plan's walls.
+std::set<std::int64_t> region_row_states(const GatePrepared& prepared, const std::vector<Region>& regions) {
+    const Region box = bounding_region(regions);
+    std::set<std::int64_t> out;
+    for (const ConstraintRow& row : prepared.result.plan.walls) {
+        if (row.name != "contact:region") continue;
+        const std::size_t axis = row.mode == ConstraintMode::x ? 0 : 1;
+        if (row.rhs == box[axis + 2 * (row.cmp == Comparison::less_equal)]) out.insert(row.t1.value());
+    }
+    return out;
+}
+
+// natural_fit from `decision`'s point and velocity on `regions` toward `target`, over `model`'s inputs [begin, end).
+NaturalFit sliced_fit(const Program& decision, const Model& model, const std::vector<Region>& regions,
+                      const std::vector<NumBox>& target, std::int64_t begin, std::int64_t end) {
+    const auto slice = [&](const std::vector<double>& v) {
+        return std::vector<double>(v.begin() + begin, v.begin() + end);
+    };
+    return natural_fit(*decision.notes.decision_point, *decision.notes.decision_velocity, regions, target,
+                       slice(model.magnitude), slice(model.friction));
+}
+
+// The live hop back onto start at `run`'s frame start (expand_type with `search`'s screen and guides), checked against
+// the plan: the 12-input jump lands at its last input, whose region rows bind the state before it, so its fit is
+// natural_fit on the landing contact's regions through state 11 and its total all 12 inputs. It fits there when
+// `fits`; through the vertical completion at 12 it would miss either way.
+void expect_live_hop(FrontierRun& run, const NodeSearch& search, bool fits) {
+    const Program root = start_on(run);
+    const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
+    const Expansion expansion = expand_type(search, root, MovementType::normal, 0, {x, x, z, z},
+                                            search.frame.max_inputs, 1000, false, true, {}, kNoBudget);
+    const ProposalRecord* hop = nullptr;
+    for (const ProposalRecord& r : expansion.records)
+        if (r.child && support(*r.child) == "start") {
+            ASSERT_EQ(nullptr, hop) << "two hops";
+            hop = &r;
+        }
+    ASSERT_TRUE(hop && hop->ordinary && hop->ordinary->fit);
+    const Program& landing = *hop->child;
+    ASSERT_EQ(12, duration(landing));
+    const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(landing));
+    ASSERT_TRUE(prepared && analysis);
+    const auto& events = prepared->result.route.contact_events;
+    ASSERT_EQ(1u, events.size());
+    ASSERT_EQ(Axis::y, events[0].axis);
+    ASSERT_EQ("start", events[0].face.value());
+    const std::vector<Region>& regions = events[0].regions.value();
+    EXPECT_EQ(std::set<std::int64_t>{11}, region_row_states(*prepared, regions));
+    const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
+    const HopFit& fit = *hop->ordinary->fit;
+    expect_same_fit(sliced_fit(root, analysis->model, regions, target, 0, 11), fit.fit);
+    EXPECT_EQ(fits, fit.fit.fits);
+    EXPECT_EQ("start", fit.face);
+    EXPECT_EQ(12, fit.total);
+    EXPECT_EQ(fits ? ProposalOutcome::queued : ProposalOutcome::held, hop->outcome);
+    EXPECT_FALSE(sliced_fit(root, analysis->model, regions, target, 0, 12).fits);
+}
+
+TEST(MoveFitTests, AHopBackOntoItsFaceIsMeasuredWhereItsLandingRowsBind) {
+    {
+        SCOPED_TRACE("step_request, the search's screen and guides");
+        FrontierRun run(prepare_scene(step_request()));
+        NodeSearch search = run.node_search();
+        search.screen_fn = {};
+        production_guides(run, search);
+        expect_live_hop(run, search, true);
+    }
+    for (const auto& [x, fits] : {std::pair{.5, true}, {1., false}}) {
+        SCOPED_TRACE("step35 from x " + std::to_string(x) + ", the hold test's guide");
+        FrontierRun run(step35_from(x));
+        run.guide_points = {GuidePoint{x, 1., .5}, GuidePoint{4., 2., 0.}};
+        expect_live_hop(run, run.node_search(), fits);
+    }
 }
 
 }  // namespace

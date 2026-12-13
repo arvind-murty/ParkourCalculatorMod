@@ -15,8 +15,10 @@
 #include "pkc/canonical.hpp"
 #include "pkc/heuristics/backward.hpp"
 #include "pkc/heuristics/held_ticks.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/airtimes.hpp"
 #include "pkc/movement/cases.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/reachability/viability.hpp"
 #include "pkc/search/bounds/remaining.hpp"
@@ -328,6 +330,83 @@ std::optional<std::vector<NumBox>> anchor_guide_set(const NodeSearch& search, co
     const std::int64_t reached = std::min(search.anchors->audit(decision, f.anchors).reached, f.group_end);
     if (reached + 1 >= static_cast<std::int64_t>(f.guide_plan.points.size())) return std::nullopt;
     return f.guide_plan.sets[static_cast<std::size_t>(reached + 1)];
+}
+
+// A region a move's constructed rows bind at the absolute `state`: a landing contact's, or a stepping case's position
+// before its input (`step` set, not `after`) or after it. `face` holds the region on its top, none for the area past a
+// corner; `regions` is none where the constructed data stop short (a ground case's base on no named face, a corner's
+// reach ending before its state).
+struct RegionCheck {
+    std::int64_t state = 0;
+    std::optional<std::string> face;
+    std::optional<std::vector<Region>> regions;
+    std::optional<std::size_t> step;  // the case event's index in the program's profile
+    bool after = false;
+};
+
+// The regions bound in `program`'s move from its input `begin`, in state order: each stepping case's position before its
+// input (a flight case's lower landing rows, a ground case's starting `support` face) and after it (its top's region
+// rows; past a corner its edges, the sides they leave open closed by `reach` at that state, as the encounters read it),
+// and each landing contact's region rows. An underside (a grind, a ceiling hit) binds none. A landing on a case's top at
+// that case's position after is that position, counted once (a slab boost's).
+std::vector<RegionCheck> region_checks(const SceneGeometry& geometry, const Program& program, std::int64_t begin,
+                                       const std::optional<std::string>& support, const Route& route,
+                                       const Envelopes& reach) {
+    const Profile& profile = program.profile;
+    const std::vector<ConstraintRow>& rows = profile.position_constraints;
+    std::vector<RegionCheck> out;
+    for (std::size_t i = 0; i < profile.case_events.size(); ++i) {
+        const CaseEvent& e = profile.case_events[i];
+        const Stepping s = stepping(e);
+        if (e.input < begin || s.after == After::underside) continue;
+        RegionCheck before{e.input, std::nullopt, std::nullopt, i, false};
+        if (s.landing) {
+            before.face = s.landing->face;
+            before.regions = case_regions(profile, landing_rows(e, rows), s.landing->input, s.landing->face);
+        } else if (support) {
+            before.face = *support;
+            before.regions = geometry.face(*support).regions;
+        }
+        out.push_back(std::move(before));
+        RegionCheck after{s.state, std::nullopt, std::nullopt, i, true};
+        if (s.after == After::top) {
+            after.face = s.face.value();
+            after.regions = case_regions(profile, after_rows(e, rows), s.state, *s.face);
+        } else if (s.state < static_cast<std::int64_t>(reach.states.size())) {
+            after.regions = std::vector<Region>{
+                rows_region(after_rows(e, rows), reach.states[static_cast<std::size_t>(s.state)])};
+        }
+        out.push_back(std::move(after));
+    }
+    for (const ContactEvent& e : route.contact_events) {
+        if (e.axis != Axis::y || e.direction != -1 || !e.face || e.offset < begin) continue;
+        const std::int64_t state = contact_region_offset(e);
+        const bool same = std::any_of(out.begin(), out.end(), [&](const RegionCheck& c) {
+            return c.after && c.state == state && c.face == e.face;
+        });
+        if (!same) out.push_back({state, e.face, contact_regions(e), std::nullopt, false});
+    }
+    std::stable_sort(out.begin(), out.end(), [](const RegionCheck& a, const RegionCheck& b) { return a.state < b.state; });
+    return out;
+}
+
+// The natural fit on `check`'s regions from `decision`'s point and velocity toward `target`, over the model's inputs
+// from the decision to the check's state; none without usable regions (missing, empty, open or inverted), with no input
+// between them, or past the model.
+std::optional<NaturalFit> check_fit(const Program& decision, const Model& model, const std::vector<NumBox>& target,
+                                    const RegionCheck& check) {
+    const std::int64_t begin = decision.profile.duration;
+    if (!check.regions || check.regions->empty() || check.state <= begin ||
+        check.state > static_cast<std::int64_t>(model.magnitude.size()))
+        return std::nullopt;
+    for (const Region& r : *check.regions)
+        if (!(r[0] <= r[2] && r[1] <= r[3]) || std::any_of(r.begin(), r.end(), [](double v) { return std::isinf(v); }))
+            return std::nullopt;
+    const auto slice = [&](const std::vector<double>& v) {
+        return std::vector<double>(v.begin() + begin, v.begin() + check.state);
+    };
+    return natural_fit(decision.notes.decision_point.value(), decision.notes.decision_velocity.value(), *check.regions,
+                       target, slice(model.magnitude), slice(model.friction));
 }
 
 std::vector<MovementChoice> choices_of(const NodeSearch& search, MovementType kind, const GenerationContext& context) {
@@ -724,20 +803,21 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                     for (std::size_t i = 1; i < landings.size(); ++i)
                         if (landings[i].second.profile.duration < landings[first].second.profile.duration) first = i;
                     const Program& landing = landings[first].second;
-                    // The fit with the launch face alone held: null without the next anchor's guide set or a physics
-                    // model.
+                    // The fit with the launch face alone held, on the hop's latest region on it, at the state its rows
+                    // bind; its total is every input to the landing. Null without the next anchor's guide set, a
+                    // physics model or that region.
                     const std::optional<std::vector<NumBox>> anchor_set = anchor_guide_set(search, *parent);
-                    auto analysis = search.gate->analysis(std::make_shared<const Program>(landing));
+                    const auto [prepared, analysis] = search.gate->analyzed(std::make_shared<const Program>(landing));
                     if (anchor_set && analysis) {
-                        const std::vector<double> &magnitude = analysis->model.magnitude,
-                                               &friction = analysis->model.friction;
-                        const std::size_t begin = std::min<std::size_t>(start, magnitude.size());
-                        const std::size_t end = std::max(begin, std::min<std::size_t>(landing.profile.duration, magnitude.size()));
-                        fit = HopFit{natural_fit(parent->notes.decision_point.value(),
-                                                 parent->notes.decision_velocity.value(), launch->regions, *anchor_set,
-                                                 std::vector<double>(magnitude.begin() + begin, magnitude.begin() + end),
-                                                 std::vector<double>(friction.begin() + begin, friction.begin() + end)),
-                                     launch->name, landing.profile.duration - start};
+                        const std::vector<RegionCheck> checks =
+                            region_checks(search.gate->geometry(), landing, start, parent->terminal_support,
+                                          prepared->result.route, analysis->envelopes);
+                        const std::string& face = launch->name;
+                        const auto on = std::find_if(checks.rbegin(), checks.rend(),
+                                                     [&](const RegionCheck& c) { return c.face == face; });
+                        if (on != checks.rend())
+                            if (std::optional<NaturalFit> measured = check_fit(*parent, analysis->model, *anchor_set, *on))
+                                fit = HopFit{*measured, face, landing.profile.duration - start};
                     }
                 }
             }

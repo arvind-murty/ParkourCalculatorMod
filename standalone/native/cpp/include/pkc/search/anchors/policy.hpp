@@ -213,6 +213,14 @@ std::optional<GuidePoint> decision_target(const GuidePlan& guides, std::int64_t 
 // The direction from guide span + 1's set to the next one's, along a nearest pair (from the set's point nearest its
 // guide point, so one direction per stage).
 Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback);
+// A route contact event's rectangles [x0, z0, x1, z1] as its region rows bind them at contact_region_offset, one per
+// rectangle (the rows themselves bound only their union's bounding box).
+std::vector<Region> contact_regions(const ContactEvent& event);
+// A stepping case's rectangles on `face` at `state`: an open region choice's there, one per rectangle, else the region
+// its `rows` (after_rows or landing_rows) bound. A committed rectangle's rows are kept under the same name, so they
+// narrow `rows` to it.
+std::vector<Region> case_regions(const Profile& profile, const std::vector<ConstraintRow>& rows, std::int64_t state,
+                                 const std::string& face);
 // A route contact event's guide set: the part of its region nearest `next`, each of its rectangles first clipped to
 // `reach` at the contact's region state (contact_region_offset); the unclipped region when the clip leaves none. Only X
 // and Z are bounded, so a wall's normal axis and the height follow `next`.
