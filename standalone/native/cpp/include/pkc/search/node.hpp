@@ -140,6 +140,27 @@ struct CompletedMove {
 std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
                                           std::int64_t settings_max_inputs, const std::function<void()>& budget);
 
+// The completed moves after one run-prepared base: `base` is the grounded program after p plain runs on the
+// decision's face (p is its duration less the decision's), shared by its moves.
+struct PreparedMoves {
+    std::shared_ptr<const Program> base;
+    std::vector<CompletedMove> moves;
+};
+
+// Every distinct completed move after p consecutive plain runs on the decision's named face L, p = 0 included, as
+// complete_moves gives them from each base: the moves of all destinations in one pass, nothing screened, linked, fitted
+// or solved. `decision` is the grounded base at p = 0 and gives every base the heading, point and deferred side; the
+// other preconditions are complete_moves'. A move ends the transfer (a hop back onto L, a step, jump or walk-off
+// elsewhere, a grounded end without a support), so no move is extended by runs. The run bases grow one level at a time
+// from the plain runs of the level before, each distinct history once, and never past a base with no input left. Two
+// preparation limits from L's airtime table cap them, with H its shortest enabled return to L: p
+// stays within max_takeoff_run_ticks() and below H, and a prepared jump back onto L (p > 0, a jump first choice ending
+// on L's support) is kept only when p and its duration stay below 2H. Without a return only the take-off cap applies;
+// without a named face there are no runs. Groups are in p and discovery order, only those with moves; a move's key is
+// kept at its first admission in the call. `budget` is called before each append and may throw, leaving no result.
+std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Program& decision,
+                                            std::int64_t settings_max_inputs, const std::function<void()>& budget);
+
 // One take-off search step at a decision node: an entry's key with its run count k, total ticks, airtime A and
 // landing limit N, the round's lower bound and number, its outcome (kept, dominated, unreached, or held for a hop
 // back onto the launch face that does not naturally fit, which adds its room and travel) and the decision nodes it
