@@ -374,12 +374,18 @@ void for_each_forward_choice(const NodeSearch& search, const std::shared_ptr<con
             if (!choice.backward_verdict) visit(choice);
 }
 
-// A plain run: one grounded input that forms no decision node and stays on the base's named support. The node rule
-// (meaningful_choice, link's) sees only the choice, so a one-input crossing onto another face, which stands on that
-// face at its first input, passes it too; only the supports tell them apart. An unsupported base has no plain run.
+// A plain run: one grounded input with no jump, case or other contact (meaningful_choice false) that stays on the base's
+// named support. meaningful_choice sees only the choice, so it cannot tell a run from a one-input crossing onto another
+// face, which stands on that face at its first input; only the supports do. An unsupported base has no plain run.
 bool plain_run(const Program& base, const MovementChoice& choice, const Program& child) {
     return choice.profile.duration == 1 && !meaningful_choice(choice) && base.terminal_support &&
            child.terminal_support == base.terminal_support;
+}
+
+// Whether `choice`, appended to `base` as `child`, forms a decision node: every choice but a plain run, so a walk-off
+// (a one-input crossing or step-up included) is one.
+bool forms_node(const Program& base, const MovementChoice& choice, const Program& child) {
+    return !plain_run(base, choice, child);
 }
 
 // The movement type whose generator builds an airtime table jump.
@@ -681,7 +687,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             // A backward variant is held unscreened, restored after the decision's other moves and reserves and
             // screened when taken (search/frontier.cpp): it has no landings, sets no N and makes nothing ready.
             Program child = std::move(*proposal.owned);
-            record.meaningful = meaningful_choice(choices[ordinal]);
+            record.meaningful = forms_node(*parent, choices[ordinal], *proposal.full);
             link(search, *parent, record.meaningful, child, complete(child));
             child.notes.held_backward = backward;
             seen.insert(program_search_key(child));
@@ -735,7 +741,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                     }
                 }
             }
-            record.meaningful = meaningful_choice(choices[ordinal]);
+            record.meaningful = forms_node(*parent, choices[ordinal], *proposal.full);
             record.side_variant = choices[ordinal].side_variant;
             link(search, *parent, record.meaningful, child, complete(child));
             seen.insert(program_search_key(child));
@@ -995,7 +1001,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             out.exclusions.push_back({c.exclusions, c.screened, c.policy_rejections});
             if (c.outcome == CheckedOutcome::accepted || c.outcome == CheckedOutcome::seen) {
                 item.has_child = true;
-                link(search, *item.base, meaningful_choice(item.choice), *item.proposal.owned, complete(*item.proposal.owned));
+                link(search, *item.base, forms_node(*item.base, item.choice, *item.proposal.full), *item.proposal.owned,
+                     complete(*item.proposal.owned));
             }
             item.outcome = c.outcome;
             item.checked = true;
@@ -1026,8 +1033,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                 std::vector<std::shared_ptr<const Program>> found;
                 for (auto& item : *levels.back()) {
                     const Program* child = item.proposal.owned ? &*item.proposal.owned : nullptr;
-                    if (item.choice.profile.jump.at(0) || meaningful_choice(item.choice) || (lands(*child) == upcoming))
-                        continue;
+                    if (forms_node(*item.base, item.choice, *item.proposal.full) || lands(*child) == upcoming) continue;
                     check_item(item, TakeoffRole::base, levels.size() - 1);
                     if (item.has_child) {
                         const std::string key = program_search_key(*item.proposal.owned);
@@ -1085,7 +1091,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         const std::string key = program_search_key(child);
         const bool accepted = item.outcome == CheckedOutcome::accepted;
         if (accepted && !queued_ids.count(key)) {
-            out.queued.push_back({child, meaningful_choice(item.choice), key, item.base, item.choice.side_variant});
+            out.queued.push_back({child, forms_node(*item.base, item.choice, *item.proposal.full), key, item.base,
+                                  item.choice.side_variant});
             queued_ids.insert(key);
             settle(item, held_side(item.choice) ? SearchEventKind::held_side : SearchEventKind::queued);
         } else if (accepted) {
@@ -1107,7 +1114,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
             } else {
                 const auto target = lands(child);
                 const std::string& via = *entry.via;
-                wanted = !jump && target == via && (via == upcoming || meaningful_choice(item.choice));
+                wanted = !jump && target == via &&
+                         (via == upcoming || forms_node(*item.base, item.choice, *item.proposal.full));
             }
             if (wanted && check_item(item, TakeoffRole::move, static_cast<std::size_t>(k), &entry).has_child)
                 found.push_back({&item});
@@ -1333,7 +1341,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                 }
                 const auto target = lands(child);
                 if (!target || !wanted(*target) ||
-                    (!jump && (k == max_runs || (*target != upcoming && !meaningful_choice(item.choice)))))
+                    (!jump && (k == max_runs ||
+                               (*target != upcoming && !forms_node(*item.base, item.choice, *item.proposal.full)))))
                     continue;
                 if (check_item(item, TakeoffRole::scan, static_cast<std::size_t>(k)).has_child)
                     found.push_back({&item, *target, item.proposal.owned->profile.duration - program.profile.duration});
