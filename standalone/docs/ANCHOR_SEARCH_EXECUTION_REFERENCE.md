@@ -152,6 +152,53 @@ policy: a target classification, a limiting landing N, a step after at most one 
 and reserves ([take-off selection](design/ANCHOR_POLICY_DECISIONS.md)). The
 comparison keeps its counts.
 
+### Natural fit of prepared moves
+
+`measure_moves` (`search/node`) takes `moves_after_runs`' groups from D and returns
+them in the same order, with the same bases, prefixes, programs and choices, adding
+natural fits (`natural_fit`, `heuristics/held_ticks`). The raw calls stay unmeasured;
+nothing calls `measure_moves` in the live search. Every estimate starts at D's
+annotated decision point and velocity and aims at the next anchor's guide set from D
+(`anchor_guide_set`, before the turn rule). A decision without those annotations, or
+with no anchor left, gets its groups back unmeasured.
+
+Each measurement (`FitMeasure`) is taken at the state s that the move's own
+constructed rows bind, over the model's inputs [duration(D), s). The model is that
+program's analysis (`InteractionGate::analyzed`). The state is never the program's
+duration or one less: elapsed costs and caps keep every input, and several checks in
+one move add nothing to its edge. A check at D itself has no travel and is neutral
+(left unmeasured). An unset fit elsewhere means its data are missing. It is never a
+miss, and a miss is not an infeasibility proof.
+
+| Situation | Region | State |
+| --- | --- | --- |
+| p > 0 runs (`run_fit` on the group) | the last plain run's support contact on L | its `contact_region_offset`; D itself (neutral) after one run |
+| Jump with an ordinary landing (a hop, a ceiling hit's or grind's descent included) | the landing contact's rectangles (`contact_regions`) | the landing's `contact_region_offset` |
+| Flight case (blip, blip-up, corner blip(-up)) | lower: its `case:lower_landing` rows; after: a top's `case:region` rows, a corner's crossing and outside rows with open sides closed by the reach | the landing input; input + 1 |
+| Ground case (slab boost, corner jump cancel) | before: the starting support face on B; after: as above | the case input; input + 1 |
+| Ceiling hit or grind contact | none: an underside is no floor | — |
+| Walk-off, crossing, walking step, any move not jumping first | no transfer fit | — |
+
+Rectangles come from the owners the anchor objective uses (`contact_regions`,
+`case_regions`), so disjoint options stay separate. A jump is decided by the first
+input of its first choice, even under a non-jumping continuation. A jump whose visits
+after B (`AnchorScene::visits`) reach D's next anchor (`next_anchor`, the task's face
+when it is next) has no transfer fit: it is the jump the preparation is for. That
+exemption decides nothing else. A move's `TransferFit` keeps each stepping case's
+positions in state order (`cases`, by absolute input, before or after). Its destination
+is either the final landing contact's measurement (`landing`) or, when the move ends at
+a case's position after, that entry (`destination_case`). A slab boost's landing binds
+its rows with the case's after state on the same face and is counted once.
+`case_fits` gives a case's verdict: both positions fit, a neutral one counting as
+fitting, and none when either is missing. A corner whose reach ends before its state
+leaves that position unmeasured and its case without a verdict. The lower position
+keeps its result. No crossing-phase (X) fit is taken.
+
+Measurement only reads: no screen, generation, solve, goal projection or ordering
+change. `budget` runs before each analysis and may throw, leaving no result. The live
+hop fit (O11) reads its region and state through the same `region_checks` and
+`check_fit`.
+
 ## The dispatch pipeline: what “pruned” actually means
 
 | Boundary | Decision and evidence | Fate of the work | IPOPT worker at this boundary? |

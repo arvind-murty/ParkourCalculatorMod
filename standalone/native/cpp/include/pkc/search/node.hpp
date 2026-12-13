@@ -120,12 +120,44 @@ struct NodeSearch {
 // is a move of its own. `last_visited_face` is visit history (AnchorScene::launch), never a floor. `prefix` is the
 // airborne program after `first` that the continuation lands from, one object shared by every landing of that flight;
 // null for a direct move.
+// A natural fit (heuristics/held_ticks) at the absolute `state` a move's constructed rows bind, from the decision's
+// point and velocity over the model's inputs from the decision to that state. At the decision itself there is no
+// travel yet, so it is `neutral` and unmeasured; otherwise an unset `fit` means its data are missing (no usable region,
+// reach or model there). A miss suggests braking and never proves the move infeasible.
+struct FitMeasure {
+    std::int64_t state = 0;
+    std::optional<NaturalFit> fit;
+    bool neutral = false;
+};
+
+// A stepping case position of a jump: its case's absolute input and whether it is the position after it, else the one
+// before (a flight case's lower landing, a ground case's starting face).
+struct CaseFit {
+    std::int64_t input = 0;
+    bool after = false;
+    FitMeasure measure;
+};
+
+// A jump's measurements, each once: its stepping case positions in state order, and its destination's, the final
+// landing contact's (`landing`) or, when that is a case's position after (an ending blip, blip-up or corner case, or a
+// slab boost's landing), the index of that entry in `cases`.
+struct TransferFit {
+    std::vector<CaseFit> cases;
+    std::optional<FitMeasure> landing;
+    std::optional<std::size_t> destination_case;
+};
+
+// The case at `input`'s verdict: both its positions fit (a neutral one counts as fitting); none when a position is
+// unmeasured for missing data, or there is no case at `input`.
+std::optional<bool> case_fits(const TransferFit& fit, std::int64_t input);
+
 struct CompletedMove {
     std::string last_visited_face;
     Program program;
     std::shared_ptr<const Program> prefix;
     MovementChoice first;
     std::optional<MovementChoice> continuation;
+    std::optional<TransferFit> fit;  // measure_moves' (a measured jump's), else none
 };
 
 // Every distinct completed move the frame's types generate from `base` in one pass: raw physical proposals, never
@@ -145,6 +177,7 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
 struct PreparedMoves {
     std::shared_ptr<const Program> base;
     std::vector<CompletedMove> moves;
+    std::optional<FitMeasure> run_fit;  // measure_moves' (p > 0), else none
 };
 
 // Every distinct completed move after p consecutive plain runs on the decision's named face L, p = 0 included, as
@@ -160,6 +193,17 @@ struct PreparedMoves {
 // kept at its first admission in the call. `budget` is called before each append and may throw, leaving no result.
 std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Program& decision,
                                             std::int64_t settings_max_inputs, const std::function<void()>& budget);
+
+// moves_after_runs' `groups` from `decision`, returned in the same order with the same bases, prefixes, programs and
+// choices, with natural fits measured toward the next anchor's guide set (both from the decision): each run-prepared
+// base's preparation on L, at the state its last plain run's support rows bind (neutral after one run), and each jump's
+// stepping positions and destination, at the states their own rows bind (docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md).
+// Every estimate starts at the decision's annotated point and velocity, so a decision without them, or with no anchor
+// left, returns the groups unmeasured. A move that does not jump first, or whose visits after its base reach the next
+// anchor, has no fit, nor has one whose program has no physics model. Nothing is removed, ordered, screened, generated
+// or solved; `budget` is called before each analysis and may throw, leaving no result.
+std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program& decision,
+                                         std::vector<PreparedMoves> groups, const std::function<void()>& budget);
 
 // One take-off search step at a decision node: an entry's key with its run count k, total ticks, airtime A and
 // landing limit N, the round's lower bound and number, its outcome (kept, dominated, unreached, or held for a hop

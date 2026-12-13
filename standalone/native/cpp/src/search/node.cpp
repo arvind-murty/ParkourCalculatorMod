@@ -880,7 +880,7 @@ void moves_from(const NodeSearch& search, const std::shared_ptr<const Program>& 
                             const MovementChoice* continuation) {
         std::string visited = search.anchors->launch(program).value().second;
         move({std::move(visited), std::move(program), std::move(prefix), first,
-              continuation ? std::optional<MovementChoice>(*continuation) : std::nullopt});
+              continuation ? std::optional<MovementChoice>(*continuation) : std::nullopt, std::nullopt});
     };
     for_each_forward_choice(search, base, decision, settings_max_inputs, budget, [&](MovementChoice& first) {
         budget();
@@ -953,7 +953,7 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
                 next.push_back(std::make_shared<const Program>(std::move(child)));
         };
         for (const auto& base : level) {
-            PreparedMoves found{base, {}};
+            PreparedMoves found{base, {}, std::nullopt};
             moves_from(search, base, decision, settings_max_inputs, budget, grow, [&](CompletedMove&& move) {
                 // A prepared jump back onto L is compared with two shortest hops; every other move takes the runs'
                 // limit alone.
@@ -969,6 +969,76 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
         level = std::move(next);
     }
     return out;
+}
+
+std::optional<bool> case_fits(const TransferFit& fit, std::int64_t input) {
+    bool found = false, fits = true;
+    for (const CaseFit& c : fit.cases) {
+        if (c.input != input) continue;
+        found = true;
+        if (c.measure.neutral) continue;
+        if (!c.measure.fit) return std::nullopt;
+        fits = fits && c.measure.fit->fits;
+    }
+    if (!found) return std::nullopt;
+    return fits;
+}
+
+std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program& decision,
+                                         std::vector<PreparedMoves> groups, const std::function<void()>& budget) {
+    const std::optional<std::vector<NumBox>> target = anchor_guide_set(search, decision);
+    if (!target || !decision.notes.decision_point || !decision.notes.decision_velocity) return groups;
+    const NodeFrame& f = search.frame;
+    const std::string next = search.anchors->next_anchor(decision, f.anchors, f.task_face);
+    const SceneGeometry& geometry = search.gate->geometry();
+    const auto measure = [&](const RegionCheck& check, const Model& model) {
+        FitMeasure out{check.state, std::nullopt, check.state == decision.profile.duration};
+        if (!out.neutral) out.fit = check_fit(decision, model, *target, check);
+        return out;
+    };
+    for (PreparedMoves& group : groups) {
+        const Program& base = *group.base;
+        const std::int64_t start = base.profile.duration;
+        if (start > decision.profile.duration) {
+            // The last plain run's support contact on L: the only region its input's rows bind.
+            budget();
+            const auto [prepared, analysis] = search.gate->analyzed(group.base);
+            if (analysis) {
+                const std::vector<RegionCheck> run = region_checks(geometry, base, start - 1, base.terminal_support,
+                                                                   prepared->result.route, analysis->envelopes);
+                if (!run.empty()) group.run_fit = measure(run.back(), analysis->model);
+            }
+        }
+        for (CompletedMove& move : group.moves) {
+            // A jump, unless it reaches the next anchor: that is the jump the preparation is for.
+            if (!move.first.profile.jump.at(0)) continue;
+            const std::vector<Visit> visits = search.anchors->visits(move.program);
+            if (std::any_of(visits.begin(), visits.end(),
+                            [&](const Visit& v) { return v.first > start && v.second == next; }))
+                continue;
+            budget();
+            const auto [prepared, analysis] = search.gate->analyzed(std::make_shared<const Program>(move.program));
+            if (!analysis) continue;
+            TransferFit fit;
+            const std::vector<RegionCheck> checks = region_checks(geometry, move.program, start, base.terminal_support,
+                                                                  prepared->result.route, analysis->envelopes);
+            // The destination is the move's last region: its landing's, or a case's position after. A move ends at its
+            // first landing, so no other landing region precedes it.
+            for (std::size_t i = 0; i < checks.size(); ++i) {
+                const RegionCheck& check = checks[i];
+                const bool last = i + 1 == checks.size();
+                if (check.step) {
+                    const CaseEvent& e = move.program.profile.case_events[*check.step];
+                    fit.cases.push_back({e.input, check.after, measure(check, analysis->model)});
+                    if (last) fit.destination_case = fit.cases.size() - 1;
+                } else if (last) {
+                    fit.landing = measure(check, analysis->model);
+                }
+            }
+            move.fit = std::move(fit);
+        }
+    }
+    return groups;
 }
 
 std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
