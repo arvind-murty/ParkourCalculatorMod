@@ -64,6 +64,33 @@ finds the descending support-height crossing, then choices compose that history.
 Different source preparations change the launch time/momentum; they do not shorten
 a no-stepping/no-shortening-ceiling flight between fixed heights.
 
+### Complete moves from one grounded program
+
+`complete_moves` (`search/node`) lists every distinct forward move the frame's enabled
+generators offer from one grounded program, up to the next grounded state: one
+transfer, built on the program as given (it may already hold runs) and never a run-up
+of its own. A choice that ends grounded is a move: a hop back onto the base's face, a
+jump, step, slab boost or blip onto another face, a run-off. Only a one-input plain run
+tick that stays on the base's named support is left out, as preparation. A choice that
+ends airborne (a ceiling hit, grind or corner jump cancel) is a shared prefix, never a
+move of its own: each of its grounded continuations is one, so one prefix can land on
+several faces, or on one face at one tick through different rows. A move keeps both
+choices and the actual inputs through its landing; one that does not end within the
+absolute input limit is not completed.
+
+A move's `terminal_support` alone names its destination face. A blip-up, corner blip
+or corner blip-up ends grounded without one; that end is a new decision of its own,
+which the next call expands from its boundary state. `last_visited_face` (the
+`AnchorScene::launch` visit) is history: a blip-up's upper face, a corner case's lower
+face. Moves are distinct by `program_search_key`, never by destination or tick, and
+keep type, choice and continuation order.
+
+These are raw physical proposals: nothing is screened, checked, linked, fitted or
+solved, and they may still fail search policy, feasibility or validation. The frontier
+does not call `complete_moves`. Its expansions and faster take-offs keep the screened
+earliest landing per support (`landings_of`), which shares the same choice traversal
+(`for_each_forward_choice`: the frame's types in order, backward variants skipped).
+
 ## The dispatch pipeline: what “pruned” actually means
 
 | Boundary | Decision and evidence | Fate of the work | IPOPT worker at this boundary? |

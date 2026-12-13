@@ -362,6 +362,18 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     return context;
 }
 
+// Visits the forward choices of the frame's types after `program` in an expansion of `decision`, in type and
+// generation order. Backward variants are skipped: the search holds them in reserve, they are not the program's moves.
+void for_each_forward_choice(const NodeSearch& search, const Program& program, const Program& decision,
+                             std::int64_t settings_max_inputs, const std::function<void()>& budget,
+                             const std::function<void(MovementChoice& choice)>& visit) {
+    auto shared = std::make_shared<const Program>(program);
+    const GenerationContext context = expansion_context(search, shared, decision, settings_max_inputs, true, budget);
+    for (const auto& type : search.frame.types)
+        for (auto& choice : choices_of(search, type, context))
+            if (!choice.backward_verdict) visit(choice);
+}
+
 FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::optional<ExclusionScope> scope) {
     return {digest(text(program_physics_key(program))), program.profile.duration, scope, std::move(proof), {}};
 }
@@ -573,15 +585,11 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
         landings.emplace_back(child.terminal_support, child);
         return landings;
     }
-    auto shared = std::make_shared<const Program>(child);
-    const GenerationContext inner = expansion_context(search, shared, decision, settings_max_inputs, true, budget);
     std::vector<Composed> proposed;
-    for (const auto& type : search.frame.types)
-        for (const auto& choice : choices_of(search, type, inner)) {
-            if (choice.backward_verdict) continue;  // held, not a landing of the child
-            Composed c = compose(search, child, choice, supports, settings_max_inputs);
-            if (c.owned && c.owned->profile.grounded.back()) proposed.push_back(std::move(c));
-        }
+    for_each_forward_choice(search, child, decision, settings_max_inputs, budget, [&](MovementChoice& choice) {
+        Composed c = compose(search, child, choice, supports, settings_max_inputs);
+        if (c.owned && c.owned->profile.grounded.back()) proposed.push_back(std::move(c));
+    });
     std::stable_sort(proposed.begin(), proposed.end(), [](const Composed& a, const Composed& b) {
         return a.owned->profile.duration < b.owned->profile.duration;
     });
@@ -750,6 +758,41 @@ HeldScreen screen_held(const NodeSearch& search, Program& program) {
     out.proof = search.screen(program, out.effects);
     if (out.proof) out.exclusions.push_back(exclusion(program, *out.proof, ExclusionScope::owned_proposal));
     program.notes.held_backward.reset();
+    return out;
+}
+
+std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
+                                          std::int64_t settings_max_inputs, const std::function<void()>& budget) {
+    std::vector<CompletedMove> out;
+    if (base.profile.duration >= settings_max_inputs) return out;
+    std::set<std::string> keys;
+    const auto finish = [&](Program program, const MovementChoice& first, const MovementChoice* continuation) {
+        if (!program.profile.grounded.back() || !keys.insert(program_search_key(program)).second) return;
+        std::string visited = search.anchors->launch(program).value().second;
+        out.push_back({std::move(visited), std::move(program), first,
+                       continuation ? std::optional<MovementChoice>(*continuation) : std::nullopt});
+    };
+    const std::optional<std::string>& source = base.terminal_support;
+    for_each_forward_choice(search, base, decision, settings_max_inputs, budget, [&](MovementChoice& first) {
+        budget();
+        std::optional<Program> child = append_choice(base, first, settings_max_inputs);
+        if (!child) return;
+        if (child->profile.grounded.back()) {
+            // A plain run tick that stays on its named support prepares a later departure; meaningful_choice is false
+            // for it (no jump, case or contact other than its ground). Without a named support nothing is preparation.
+            const bool preparation = source && child->terminal_support == source && first.profile.duration == 1 &&
+                                     !meaningful_choice(first);
+            if (!preparation) finish(std::move(*child), first, nullptr);
+            return;
+        }
+        // The airborne prefix (a ceiling hit, grind or corner jump cancel) is shared by its landings, never a move.
+        if (child->profile.duration >= settings_max_inputs) return;
+        for_each_forward_choice(search, *child, decision, settings_max_inputs, budget, [&](MovementChoice& second) {
+            budget();
+            if (std::optional<Program> landed = append_choice(*child, second, settings_max_inputs))
+                finish(std::move(*landed), first, &second);
+        });
+    });
     return out;
 }
 
