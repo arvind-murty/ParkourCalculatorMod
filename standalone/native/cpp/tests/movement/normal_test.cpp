@@ -304,6 +304,8 @@ TEST(GenericOpenGenerationTests, AProgramWithNoInputsLeftHasNoChoices) {
                              std::string(codec::enum_name(kind)));
                 EXPECT_TRUE(generate_choices(kind, at(program, left)).empty());
             }
+    // A type without an open generator is refused at any budget.
+    EXPECT_THROW(generate_choices(MovementType::ladder_climb, at(grounded, 0)), std::invalid_argument);
 }
 
 // movement_choice_value builds the choices; replay traces the ladder schedule with ladder flags [true, false].
