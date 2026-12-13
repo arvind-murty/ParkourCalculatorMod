@@ -1193,8 +1193,9 @@ struct ReferenceMove {
     Program program;
 };
 
-// The moves from `base`: each grounded child but a one-input plain run staying on the base's named support, and each
-// airborne child's grounded landings.
+// The moves from `base`: each grounded child but a run tick, and each airborne child's grounded landings. A run tick is
+// described physically, not by the search's node rule: one input on the base's named support, no jump or case, and no
+// contact but standing on that support.
 std::vector<ReferenceMove> reference_moves(FrontierRun& run, const NodeSearch& search, const Program& base,
                                            const Program& decision, std::int64_t limit) {
     std::vector<ReferenceMove> out;
@@ -1204,11 +1205,14 @@ std::vector<ReferenceMove> reference_moves(FrontierRun& run, const NodeSearch& s
                 if (grounded_end(landed)) out.push_back({first, second, landed});
             continue;
         }
-        const bool run_tick = first.profile.duration == 1 &&
-                              std::none_of(first.profile.jump.begin(), first.profile.jump.end(), [](bool j) { return j; }) &&
-                              !meaningful_choice(first);
-        if (!(run_tick && base.terminal_support && child.terminal_support == base.terminal_support))
-            out.push_back({first, std::nullopt, child});
+        const Profile& p = first.profile;
+        const auto standing = [&](const ContactEvent& e) {
+            return e.axis == Axis::y && e.direction == -1 && p.grounded.at(e.offset) && e.face == base.terminal_support;
+        };
+        const bool run_tick = p.duration == 1 && !p.jump.at(0) && p.case_events.empty() &&
+                              std::all_of(p.contact_events.begin(), p.contact_events.end(), standing) &&
+                              base.terminal_support && child.terminal_support == base.terminal_support;
+        if (!run_tick) out.push_back({first, std::nullopt, child});
     }
     return out;
 }
@@ -1457,7 +1461,13 @@ TEST(CompleteMoveTests, EachSteppingCaseEndsGroundedWithItsSupportAndLastVisit) 
         }
         EXPECT_TRUE(jumps);
         EXPECT_TRUE(runs);
-        checked_moves(run, search, next, root, limit);
+        // A walk-off from there is a move of its own: no jump, and it lands on a face.
+        const std::vector<CompletedMove> onward = checked_moves(run, search, next, root, limit);
+        EXPECT_TRUE(std::any_of(onward.begin(), onward.end(), [&](const CompletedMove& m) {
+            const auto& jump = m.program.profile.jump;
+            return std::none_of(jump.begin() + duration(next), jump.end(), [](bool j) { return j; }) &&
+                   m.program.terminal_support && m.program.profile.case_events.size() == next.profile.case_events.size();
+        })) << "no walk-off from the grounded end";
     }
 }
 

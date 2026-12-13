@@ -772,18 +772,15 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
         out.push_back({std::move(visited), std::move(program), first,
                        continuation ? std::optional<MovementChoice>(*continuation) : std::nullopt});
     };
-    const std::optional<std::string>& source = base.terminal_support;
     const auto shared_base = std::make_shared<const Program>(base);
     for_each_forward_choice(search, shared_base, decision, settings_max_inputs, budget, [&](MovementChoice& first) {
         budget();
         std::optional<Program> child = append_choice(base, first, settings_max_inputs);
         if (!child) return;
         if (child->profile.grounded.back()) {
-            // A plain run tick that stays on its named support prepares a later departure; meaningful_choice is false
-            // for it (no jump, case or contact other than its ground). Without a named support nothing is preparation.
-            const bool preparation = source && child->terminal_support == source && first.profile.duration == 1 &&
-                                     !meaningful_choice(first);
-            if (!preparation) finish(std::move(*child), first, nullptr);
+            // A move is a choice that forms a decision node (link's rule). A run tick forms none: it is prepended to a
+            // later move. A walk-off lands, so it is one.
+            if (meaningful_choice(first)) finish(std::move(*child), first, nullptr);
             return;
         }
         // The airborne prefix (a ceiling hit, grind or corner jump cancel) is shared by its landings, never a move.
