@@ -766,10 +766,11 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
                                           std::int64_t settings_max_inputs, const std::function<void()>& budget) {
     std::vector<CompletedMove> out;
     std::set<std::string> keys;
-    const auto finish = [&](Program program, const MovementChoice& first, const MovementChoice* continuation) {
+    const auto finish = [&](Program program, std::shared_ptr<const Program> prefix, const MovementChoice& first,
+                            const MovementChoice* continuation) {
         if (!program.profile.grounded.back() || !keys.insert(program_search_key(program)).second) return;
         std::string visited = search.anchors->launch(program).value().second;
-        out.push_back({std::move(visited), std::move(program), first,
+        out.push_back({std::move(visited), std::move(program), std::move(prefix), first,
                        continuation ? std::optional<MovementChoice>(*continuation) : std::nullopt});
     };
     const auto shared_base = std::make_shared<const Program>(base);
@@ -780,7 +781,7 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
         if (child->profile.grounded.back()) {
             // A move is a choice that forms a decision node (link's rule). A run tick forms none: it is prepended to a
             // later move. A walk-off lands, so it is one.
-            if (meaningful_choice(first)) finish(std::move(*child), first, nullptr);
+            if (meaningful_choice(first)) finish(std::move(*child), nullptr, first, nullptr);
             return;
         }
         // The airborne prefix (a ceiling hit, grind or corner jump cancel) is shared by its landings, never a move.
@@ -788,7 +789,7 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
         for_each_forward_choice(search, prefix, decision, settings_max_inputs, budget, [&](MovementChoice& second) {
             budget();
             if (std::optional<Program> landed = append_choice(*prefix, second, settings_max_inputs))
-                finish(std::move(*landed), first, &second);
+                finish(std::move(*landed), prefix, first, &second);
         });
     });
     return out;
