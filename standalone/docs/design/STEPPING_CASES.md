@@ -170,7 +170,9 @@ lower landing's `lowerFace`), which the scene check replays against
 rows is dropped. Grind uses each low merged
 underside, with outside rows on its exposed edges, each side plane once. Generation checks
 each option's rows against the approach reach, state by state, under the case's own role
-(`rows_reachable`, `movement/cases`; a face's region rectangles go through the same check). A
+(`rows_reachable`, `movement/cases`; a face's region rectangles go through the same check). Rows
+that bound no region at a state fail it outright: a blip or corner blip side whose entry rows lie
+off its lower landing's face at the landing state is no move. A
 corner case also checks its crossing (`corner_crossing_reachable`): in its first tick's X phase
 the player is at the next state's x and still at the first state's z, over the face. Its rows put
 it off the face at both states, so only that check meets the crossing and its travel distance.

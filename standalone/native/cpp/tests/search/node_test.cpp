@@ -1078,19 +1078,15 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
                                "corner_blip_up|jump|@14", "|jump|goal@14", "|jump|higher@14", "|jump|start@12",
                                "|run|goal@8"])"},
         {"corner_jump_cancel", R"(["blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
-                                   "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
                                    "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
-                                   "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
-                                   "corner_blip|jump|@12", "corner_jump_cancel|jump|air@1", "normal_step|run|obstacle@1",
+                                   "corner_jump_cancel|jump|air@1", "normal_step|run|obstacle@1",
                                    "slab_boost|jump|obstacle@2", "|jump|goal@12", "|jump|obstacle@10",
                                    "|jump|start@12"])"},
         {"grind", R"(["grind|jump|air@1", "|jump|goal@12", "|jump|start@12"])"},
-        {"normal_step", R"(["blip|jump|goal@12", "blip|jump|goal@12", "blip|jump|goal@12", "corner_blip|jump|@12",
-                            "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
+        {"normal_step", R"(["blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
                             "normal_step|run|goal@1", "slab_boost|jump|goal@2", "|jump|goal@10", "|jump|start@12"])"},
-        {"slab_boost", R"(["blip|jump|goal@12", "blip|jump|goal@12", "blip|jump|goal@12", "corner_blip|jump|@12",
-                           "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
+        {"slab_boost", R"(["blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
                            "normal_step|run|goal@1", "slab_boost|jump|goal@2", "|jump|goal@10", "|jump|start@12"])"}};
     for (const auto& [name, moves] : expected) {
         SCOPED_TRACE(name);
@@ -1144,18 +1140,13 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
         {"corner_jump_cancel", R"(["|jump|goal@12", "corner_jump_cancel|jump|air@1", "normal_step|run|obstacle@1",
                                    "slab_boost|jump|obstacle@2", "|jump|obstacle@10", "blip|jump|obstacle@12",
                                    "corner_blip|jump|@12", "corner_blip|jump|@12", "blip|jump|obstacle@12",
-                                   "corner_blip|jump|@12", "corner_blip|jump|@12", "blip|jump|obstacle@12",
-                                   "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
-                                   "|jump|start@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
-                                   "corner_blip|jump|@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
-                                   "corner_blip|jump|@12"])"},
+                                   "blip|jump|obstacle@12", "blip|jump|obstacle@12", "|jump|start@12",
+                                   "blip|jump|obstacle@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
         {"grind", R"(["|jump|goal@12", "grind|jump|air@1", "|jump|start@12"])"},
         {"normal_step", R"(["|jump|goal@10", "slab_boost|jump|goal@2", "blip|jump|goal@12", "normal_step|run|goal@1",
-                            "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
-                            "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
+                            "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
         {"slab_boost", R"(["|jump|goal@10", "slab_boost|jump|goal@2", "blip|jump|goal@12", "normal_step|run|goal@1",
-                           "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12",
-                           "blip|jump|goal@12", "corner_blip|jump|@12", "corner_blip|jump|@12"])"}};
+                           "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"}};
     for (const auto& [name, moves] : expected) {
         SCOPED_TRACE(name);
         const Scene scene = stepping_scene(name);
@@ -2936,7 +2927,9 @@ TEST(MoveFitTests, SteppingPositionsAreMeasuredOnTheirOwnRegions) {
         for (const PreparedMoves& g : groups)
             for (const CompletedMove& m : g.moves)
                 if (jumps_first(m) && !m.fit && !m.program.terminal_support) ++exempt;
-        if (name != "normal_step") EXPECT_GT(exempt, 0) << "no blip-up or corner end visiting goal";
+        // corner_jump_cancel's corner ends on goal were never possible (rows_reachable): it has none.
+        if (name != "normal_step" && name != "corner_jump_cancel")
+            EXPECT_GT(exempt, 0) << "no blip-up or corner end visiting goal";
     }
     {
         // A corner jump cancel, then a blip onto obstacle from a lower landing on start: four positions, two cases. Its
@@ -3022,36 +3015,50 @@ TEST(MoveFitTests, SteppingPositionsAreMeasuredOnTheirOwnRegions) {
         EXPECT_EQ((std::map<bool, bool>{{false, true}, {true, false}}), upper);
     }
     {
-        // corner_jump_cancel with the finish beyond: the corner blips landing on goal have an analysis whose reach
-        // ends before their corner's state, so only that position is unavailable and the pair has no verdict.
+        // corner_jump_cancel with the finish beyond: goal's top (x from 0.7) never reaches the strip before obstacle's
+        // x side (x to 0.55) where a corner blip lands, so no corner blip lands on goal; every corner blip generated has
+        // its reach through its corner's state, and both positions measured.
         SCOPED_TRACE("corner_jump_cancel, finish beyond");
         FrontierRun run(finish_beyond("corner_jump_cancel"));
         run.guide_points = start_to_goal(run.scene);
         const NodeSearch search = run.node_search();
         const Program decision = start_on(run);
-        const std::vector<PreparedMoves> raw = moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget);
-        const std::vector<PreparedMoves> groups = measure_moves(search, decision, raw, kNoBudget);
-        EXPECT_EQ(prepared_ids(decision, raw), prepared_ids(decision, groups));
+        const std::vector<PreparedMoves> groups = measured(search, decision);
         expect_measured_moves(run, search, decision, groups);
-        int unavailable = 0;
+        int corners = 0;
         for (const PreparedMoves& g : groups)
             for (const CompletedMove& m : g.moves) {
-                if (!m.fit || !has_case(m.program.profile, MovementCase::corner_blip)) continue;
+                if (!has_case(m.program.profile, MovementCase::corner_blip)) continue;
                 const CaseEvent& e = m.program.profile.case_events.back();
-                if (e.lower_face != "goal") continue;
+                EXPECT_NE("goal", e.lower_face.value());
                 const auto analysis = run.gate.analysis(std::make_shared<const Program>(m.program));
                 ASSERT_TRUE(analysis);
-                ASSERT_LE(analysis->envelopes.states.size(), static_cast<std::size_t>(e.input + 1));
-                const CaseFit& after = m.fit->cases.back();
-                EXPECT_TRUE(after.after && !after.measure.neutral && !after.measure.fit);
-                EXPECT_EQ(e.input + 1, after.measure.state);
-                ASSERT_GE(m.fit->cases.size(), 2u);
-                EXPECT_TRUE(m.fit->cases[m.fit->cases.size() - 2].measure.fit) << "the lower landing is kept";
-                EXPECT_EQ(std::nullopt, case_fits(*m.fit, e.input));
-                ++unavailable;
+                EXPECT_FALSE(analysis->envelopes.contradiction);
+                if (!m.fit) continue;
+                ++corners;
+                for (const CaseFit& c : m.fit->cases) EXPECT_TRUE(c.measure.fit) << c.input << (c.after ? " after" : "");
             }
-        EXPECT_EQ(4, unavailable);
+        EXPECT_GT(corners, 0);
     }
+}
+
+TEST(MoveFitTests, ACasesVerdictNeedsBothPositions) {
+    const auto measure = [](std::int64_t state, std::optional<bool> fits, bool neutral = false) {
+        FitMeasure m{state, std::nullopt, neutral};
+        if (fits) {
+            m.fit.emplace();
+            m.fit->fits = *fits;
+        }
+        return m;
+    };
+    const auto pair = [&](FitMeasure lower, FitMeasure after) {
+        return TransferFit{{{3, false, lower}, {3, true, after}}, std::nullopt, 1};
+    };
+    EXPECT_EQ(std::optional<bool>{true}, case_fits(pair(measure(3, true), measure(4, true)), 3));
+    EXPECT_EQ(std::optional<bool>{false}, case_fits(pair(measure(3, true), measure(4, false)), 3));
+    EXPECT_EQ(std::optional<bool>{true}, case_fits(pair(measure(3, std::nullopt, true), measure(4, true)), 3));
+    EXPECT_EQ(std::nullopt, case_fits(pair(measure(3, false), measure(4, std::nullopt)), 3));
+    EXPECT_EQ(std::nullopt, case_fits(pair(measure(3, true), measure(4, true)), 5)) << "no case there";
 }
 
 TEST(MoveFitTests, AGrindsLandingsAreMeasuredAtTheirOwnRowsAfterRuns) {
