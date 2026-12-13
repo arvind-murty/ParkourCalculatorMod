@@ -144,6 +144,15 @@ Value scene_f(const Value& finish_box = json("[8, 0, 0, 9, 1, 1]")) {
     return object(std::move(request));
 }
 
+// Scene F with the player half a block further along start: the frame start's hop back onto start misses its natural
+// fit at the state its landing rows bind (O11), so it waits behind the jump onto the anchor, as from x 0.5 it did before
+// that fit stopped at the landing rows.
+Value scene_f_held() {
+    Object request = fields(scene_f());
+    put(request, "initial", json(R"({"position": [1, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90})"));
+    return object(std::move(request));
+}
+
 // Scene F with the player at rest: frame 0 then scores three anchor arrivals (the direct jump, after one hop on start,
 // after two hops), and the later two are excluded by the time bound once the direct route's finish is the incumbent.
 // Step 0 of the scene search (CR-logs/scene-grid-*.log) found no small variant with equally timed anchor arrivals or
@@ -1408,12 +1417,14 @@ TEST(AnchorDFSTests, EqualOptimisticFinishIsKeptWithoutCheckingOtherQueuedRecord
 // The prepared arrival is setup_arrival (a real hop on start, then the jump to A) joined to frame 0's saved queue; its
 // transfer jump is the real hop's landing tick instead of 1.
 TEST(AnchorDFSTests, GlobalLatchAcceptsSetupAfterCertifierAndBacktracking) {
-    const Value setup = setup_arrival(prepare_scene(scene_f()));
+    const Value setup = setup_arrival(prepare_scene(scene_f_held()));
     std::int64_t transfer = -1;
     const Array &jump = items(key(key(setup, "profile"), "jump")), &grounded = items(key(key(setup, "profile"), "grounded"));
     for (std::size_t t = 0; t < jump.size(); ++t)
         if (is_truthy(jump[t]) && is_truthy(grounded.at(t))) transfer = static_cast<std::int64_t>(t);
-    const auto [stopped, result] = with_injected(Tree{}, setup);
+    Tree held;
+    held.request = scene_f_held();
+    const auto [stopped, result] = with_injected(held, setup);
     std::vector<Value> prepared;
     for (const Value& f : items(key(result.dfs(), "frames")))
         if (as_int(key(f, "index")) == 0)
@@ -1836,6 +1847,7 @@ TEST(AnchorDFSTests, AConfirmedFinalFinishRetiresAnEquallyTimedReserve) {
 // calls 3 (two arrivals and one finish) becomes the reference run's anchor dispatches plus one.
 TEST(AnchorDFSTests, TheBudgetEndConfirmsTheBestScoredFinish) {
     Tree t;
+    t.request = scene_f_held();
     t.relaxed = true;
     t.objective = first_finish_rule();
     t.final = [](const Value& p, const Value&, const Value& best) {
@@ -1858,6 +1870,7 @@ TEST(AnchorDFSTests, TheBudgetEndConfirmsTheBestScoredFinish) {
 // checked from the first frame end on, later kinds all confirmed.
 TEST(AnchorDFSTests, ARejectedFinishFallsBackToTheFramesNextOne) {
     Tree t;
+    t.request = scene_f_held();
     t.relaxed = true;
     t.objective = first_finish_rule();
     t.final = [](const Value& p, const Value&, const Value& best) {
@@ -2005,14 +2018,18 @@ TEST(AnchorDFSTests, AnAnchorLegQueuesItsOtherTopPointsAndTheFrameChoosesEach) {
     EXPECT_TRUE(is_null(variant_of(frame, chosen[0])));
     EXPECT_TRUE(json_eq(chosen[0], variant_of(frame, chosen[1])));
     EXPECT_TRUE(json_eq(chosen[0], variant_of(frame, chosen[2])));
+    // The alternatives queued beside the chosen original; the frame's other anchor arrivals (after hops on start, which
+    // fit) queue their own.
     Array queued;
-    for (const Value& tr : r.transitions("queued_alternative")) queued.push_back(key(tr, "candidate"));
+    for (const Value& tr : r.transitions("queued_alternative"))
+        if (json_equal(variant_of(frame, key(tr, "candidate")), chosen[0])) queued.push_back(key(tr, "candidate"));
     // The alternatives' witnesses are identical, so their order is their record ids' (digests): compare them as sets.
     const auto sorted = [](Array values) {
         std::sort(values.begin(), values.end(),
                   [](const Value& a, const Value& b) { return as_text(a) < as_text(b); });
         return array(std::move(values));
     };
+    EXPECT_EQ(2u, queued.size());
     EXPECT_TRUE(json_eq(sorted(Array(chosen.begin() + 1, chosen.end())), sorted(std::move(queued))));
     std::set<std::int64_t> finish_frames;
     for (const Leg& l : legs_to(r.legs, kFinish)) finish_frames.insert(l.frame);
