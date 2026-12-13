@@ -516,6 +516,7 @@ const std::vector<const Face*>& context_top_faces(const GenerationContext& conte
 }
 
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context) {
+    if (context.max_inputs < 1) return {};  // no input left: no move (the replays need one)
     if (kind == MovementType::normal) return normal_choices(context);
     if (kind == MovementType::stepping) return stepping_choices(context);
     if (kind == MovementType::ceiling) return ceiling_choices(context);

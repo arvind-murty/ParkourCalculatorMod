@@ -1200,9 +1200,8 @@ std::vector<ReferenceMove> reference_moves(FrontierRun& run, const NodeSearch& s
     std::vector<ReferenceMove> out;
     for (const auto& [first, child] : appended(run, search, base, decision, limit)) {
         if (!grounded_end(child)) {
-            if (duration(child) < limit)  // the generators replay at least one input
-                for (const auto& [second, landed] : appended(run, search, child, decision, limit))
-                    if (grounded_end(landed)) out.push_back({first, second, landed});
+            for (const auto& [second, landed] : appended(run, search, child, decision, limit))
+                if (grounded_end(landed)) out.push_back({first, second, landed});
             continue;
         }
         const bool run_tick = first.profile.duration == 1 &&

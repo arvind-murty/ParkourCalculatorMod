@@ -67,8 +67,8 @@ const Scene& context_scene(const GenerationContext& context);
 const SceneGeometry& context_geometry(const GenerationContext& context);
 const std::vector<const Face*>& context_top_faces(const GenerationContext& context);
 
-// Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context`, in generation order. A context
-// checkBudget that throws stops it.
+// Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context`, in generation order; none when
+// the context has no input left (max_inputs < 1). A context checkBudget that throws stops it.
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context);
 
 }  // namespace pkc
