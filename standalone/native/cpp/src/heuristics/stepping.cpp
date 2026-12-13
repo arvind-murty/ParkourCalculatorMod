@@ -100,13 +100,16 @@ Region rows_region(const std::vector<ConstraintRow>& rows) {
 }
 
 Region rows_region(const std::vector<ConstraintRow>& rows, const SpaceBox& reach) {
-    Region out = rows_region(rows);
+    return closed_region(rows_region(rows), reach);
+}
+
+Region closed_region(Region region, const SpaceBox& reach) {
     for (std::size_t i = 0; i < 2; ++i) {
         const Interval& range = i == 0 ? reach.x : reach.z;
-        if (std::isinf(out[i])) out[i] = range[0];
-        if (std::isinf(out[i + 2])) out[i + 2] = range[1];
+        if (std::isinf(region[i])) region[i] = range[0];
+        if (std::isinf(region[i + 2])) region[i + 2] = range[1];
     }
-    return out;
+    return region;
 }
 
 }  // namespace pkc

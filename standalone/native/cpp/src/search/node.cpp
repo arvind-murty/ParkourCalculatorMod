@@ -333,9 +333,9 @@ std::optional<std::vector<NumBox>> anchor_guide_set(const NodeSearch& search, co
 }
 
 // A region a move's constructed rows bind at the absolute `state`: a landing contact's, or a stepping case's position
-// before its input (`step` set, not `after`) or after it. `face` holds the region on its top, none for the area past a
-// corner; `regions` is none where the constructed data stop short (a ground case's base on no named face, a corner's
-// reach ending before its state).
+// before its input (`step` set, not `after`) or after it. `face` holds the region on its top (a ground case's band
+// carries its launch face as a label), none for the area past a corner; `regions` is none where the constructed data
+// stop short (an open position without its generation estimate).
 struct RegionCheck {
     std::int64_t state = 0;
     std::optional<std::string> face;
@@ -344,17 +344,75 @@ struct RegionCheck {
     bool after = false;
 };
 
+bool open(const Region& region) {
+    return std::any_of(region.begin(), region.end(), [](double v) { return std::isinf(v); });
+}
+
+// The region a stepping case's own rows (`rows`, its choice's) bind at a position where they can leave sides open: a
+// ground case's band before its input (before_region; the launch support is a state earlier, so it never cuts it) or
+// a corner case's area past the corner after it (its tangent rows excluded); none for every other position.
+std::optional<Region> owned_region(const CaseEvent& e, const std::vector<ConstraintRow>& rows, bool after) {
+    const Stepping s = stepping(e);
+    if (after) {
+        if (s.after != After::corner) return std::nullopt;
+        return rows_region(after_rows(e, rows));
+    }
+    if (s.landing || s.after == After::underside) return std::nullopt;
+    return before_region(before_rows(e, rows));
+}
+
+// The approach reach a generator context's rows_reachable read, by jump flag and local state.
+using Approaches = std::map<std::pair<bool, std::int64_t>, SpaceBox>;
+
+// Adds the estimates `choice`, appended at `offset`, needs for its open stepping positions from its context's
+// `approaches`, keyed by the choice's own jump flag and the position's local state. A position its generation never
+// closed gets none.
+void add_reaches(const MovementChoice& choice, std::int64_t offset, const Approaches& approaches,
+                 std::vector<CaseReach>& out) {
+    const bool jumping = choice.profile.jump.at(0);
+    for (const CaseEvent& e : choice.profile.case_events)
+        for (const bool after : {false, true}) {
+            const std::optional<Region> region = owned_region(e, choice.profile.position_constraints, after);
+            if (!region || !open(*region)) continue;
+            const auto found = approaches.find({jumping, after ? stepping(e).state : e.input});
+            if (found != approaches.end()) out.push_back({offset + e.input, after, found->second});
+        }
+}
+
 // The regions bound in `program`'s move from its input `begin`, in state order: each stepping case's position before its
-// input (a flight case's lower landing rows, a ground case's starting `support` face within a jump tick of its edge)
-// and after it (its top's region
-// rows; past a corner its edges, the sides they leave open closed by `reach` at that state, as the encounters read it),
-// and each landing contact's region rows. An underside (a grind, a ceiling hit) binds none. A landing on a case's top at
-// that case's position after is that position, counted once (a slab boost's).
-std::vector<RegionCheck> region_checks(const SceneGeometry& geometry, const Program& program, std::int64_t begin,
+// input (a flight case's lower landing rows, a ground case's band within a jump tick of its edge) and after it (its
+// top's region rows, or the area past a corner), and each landing contact's region rows. An underside (a grind, a
+// ceiling hit) binds none. A landing on a case's top at that case's position after is that position, counted once (a
+// slab boost's). A ground case's band and a corner's area are read from the rows of the choice that owns the case
+// (`move`'s first choice, appended at `begin`, or its continuation), each open side closed by that choice's estimate in
+// `move`; without `move` or an estimate a still open position has no regions. `support` labels a ground case's band.
+std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begin,
                                        const std::optional<std::string>& support, const Route& route,
-                                       const Envelopes& reach) {
+                                       const CompletedMove* move = nullptr) {
     const Profile& profile = program.profile;
     const std::vector<ConstraintRow>& rows = profile.position_constraints;
+    const auto owned = [&](const CaseEvent& e, bool after) -> std::optional<std::vector<Region>> {
+        if (!move) return std::nullopt;
+        const std::int64_t later = move->prefix ? move->prefix->profile.duration : 0;
+        for (const auto& [choice, offset] : {std::pair{&move->first, begin},
+                                             std::pair{move->continuation ? &*move->continuation : nullptr, later}}) {
+            if (!choice) continue;
+            for (const CaseEvent& local : choice->profile.case_events) {
+                if (offset + local.input != e.input || local.movement_case != e.movement_case) continue;
+                std::optional<Region> region = owned_region(local, choice->profile.position_constraints, after);
+                if (region && open(*region)) {
+                    const auto found = std::find_if(move->reaches.begin(), move->reaches.end(), [&](const CaseReach& r) {
+                        return r.input == e.input && r.after == after;
+                    });
+                    if (found == move->reaches.end()) return std::nullopt;
+                    region = closed_region(*region, found->reach);
+                }
+                if (!region) return std::nullopt;
+                return std::vector<Region>{*region};
+            }
+        }
+        return std::nullopt;
+    };
     std::vector<RegionCheck> out;
     for (std::size_t i = 0; i < profile.case_events.size(); ++i) {
         const CaseEvent& e = profile.case_events[i];
@@ -364,26 +422,17 @@ std::vector<RegionCheck> region_checks(const SceneGeometry& geometry, const Prog
         if (s.landing) {
             before.face = s.landing->face;
             before.regions = case_regions(profile, landing_rows(e, rows), s.landing->input, s.landing->face);
-        } else if (support) {
-            // The starting face's part within a jump tick of the edge the case's input crosses (before_region).
-            before.face = *support;
-            const Region band = before_region(before_rows(e, rows));
-            std::vector<Region> parts;
-            for (const Region& r : geometry.face(*support).regions) {
-                const Region part{std::max(r[0], band[0]), std::max(r[1], band[1]), std::min(r[2], band[2]),
-                                  std::min(r[3], band[3])};
-                if (part[0] <= part[2] && part[1] <= part[3]) parts.push_back(part);
-            }
-            before.regions = std::move(parts);
+        } else {
+            before.face = support;
+            before.regions = owned(e, false);
         }
         out.push_back(std::move(before));
         RegionCheck after{s.state, std::nullopt, std::nullopt, i, true};
         if (s.after == After::top) {
             after.face = s.face.value();
             after.regions = case_regions(profile, after_rows(e, rows), s.state, *s.face);
-        } else if (s.state < static_cast<std::int64_t>(reach.states.size())) {
-            after.regions = std::vector<Region>{
-                rows_region(after_rows(e, rows), reach.states[static_cast<std::size_t>(s.state)])};
+        } else {
+            after.regions = owned(e, true);
         }
         out.push_back(std::move(after));
     }
@@ -452,11 +501,17 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
 
 // Visits the forward choices of the frame's types after `program` in an expansion of `decision`, in type and
 // generation order. Backward variants are skipped: the search holds them in reserve, they are not the program's moves.
+// With `approaches` set, the context's rows_reachable approach reads are collected there for the traversal.
 void for_each_forward_choice(const NodeSearch& search, const std::shared_ptr<const Program>& program,
                              const Program& decision, std::int64_t settings_max_inputs,
                              const std::function<void()>& budget,
-                             const std::function<void(MovementChoice& choice)>& visit) {
-    const GenerationContext context = expansion_context(search, program, decision, settings_max_inputs, true, budget);
+                             const std::function<void(MovementChoice& choice)>& visit,
+                             Approaches* approaches = nullptr) {
+    GenerationContext context = expansion_context(search, program, decision, settings_max_inputs, true, budget);
+    if (approaches)
+        context.observe_approach = [approaches](std::int64_t tick, bool jumping, const SpaceBox& reach) {
+            approaches->emplace(std::pair{jumping, tick}, reach);
+        };
     for (const auto& type : search.frame.types)
         for (auto& choice : choices_of(search, type, context))
             if (!choice.backward_verdict) visit(choice);
@@ -819,8 +874,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                     const auto [prepared, analysis] = search.gate->analyzed(std::make_shared<const Program>(landing));
                     if (anchor_set && analysis) {
                         const std::vector<RegionCheck> checks =
-                            region_checks(search.gate->geometry(), landing, start, parent->terminal_support,
-                                          prepared->result.route, analysis->envelopes);
+                            region_checks(landing, start, parent->terminal_support, prepared->result.route);
                         const std::string& face = launch->name;
                         const auto on = std::find_if(checks.rbegin(), checks.rend(),
                                                      [&](const RegionCheck& c) { return c.face == face; });
@@ -880,35 +934,51 @@ HeldScreen screen_held(const NodeSearch& search, Program& program) {
 namespace {
 
 // The moves after one grounded base, in type, choice and continuation order, each passed to `move` (duplicates
-// included), and each plain run's program to `run` when it is set.
+// included), and each plain run's program to `run` when it is set. With `estimates`, each move keeps the approach
+// reach its choices' generation read for their open stepping positions (CompletedMove::reaches): the first choice's
+// from the base's context, a continuation's from its own prefix's.
 void moves_from(const NodeSearch& search, const std::shared_ptr<const Program>& base, const Program& decision,
-                std::int64_t settings_max_inputs, const std::function<void()>& budget,
+                std::int64_t settings_max_inputs, const std::function<void()>& budget, bool estimates,
                 const std::function<void(Program&& run)>& run, const std::function<void(CompletedMove&& move)>& move) {
     // Every move ends grounded: a direct one is finished only then, and a flight's continuation always lands.
     const auto finish = [&](Program program, std::shared_ptr<const Program> prefix, const MovementChoice& first,
-                            const MovementChoice* continuation) {
+                            const MovementChoice* continuation, std::vector<CaseReach> reaches) {
         std::string visited = search.anchors->launch(program).value().second;
         move({std::move(visited), std::move(program), std::move(prefix), first,
-              continuation ? std::optional<MovementChoice>(*continuation) : std::nullopt, std::nullopt});
+              continuation ? std::optional<MovementChoice>(*continuation) : std::nullopt, std::move(reaches),
+              std::nullopt});
     };
-    for_each_forward_choice(search, base, decision, settings_max_inputs, budget, [&](MovementChoice& first) {
-        budget();
-        std::optional<Program> child = append_choice(*base, first, settings_max_inputs);
-        if (!child) return;
-        if (child->profile.grounded.back()) {
-            // A plain run is prepended to a later move; every other grounded child is a move.
-            if (!plain_run(*base, first, *child)) finish(std::move(*child), nullptr, first, nullptr);
-            else if (run) run(std::move(*child));
-            return;
-        }
-        // The airborne prefix (a ceiling hit, grind or corner jump cancel) is shared by its landings, never a move.
-        const auto prefix = std::make_shared<const Program>(std::move(*child));
-        for_each_forward_choice(search, prefix, decision, settings_max_inputs, budget, [&](MovementChoice& second) {
+    Approaches outer;
+    for_each_forward_choice(
+        search, base, decision, settings_max_inputs, budget,
+        [&](MovementChoice& first) {
             budget();
-            if (std::optional<Program> landed = append_choice(*prefix, second, settings_max_inputs))
-                finish(std::move(*landed), prefix, first, &second);
-        });
-    });
+            std::optional<Program> child = append_choice(*base, first, settings_max_inputs);
+            if (!child) return;
+            std::vector<CaseReach> reaches;
+            if (estimates) add_reaches(first, base->profile.duration, outer, reaches);
+            if (child->profile.grounded.back()) {
+                // A plain run is prepended to a later move; every other grounded child is a move.
+                if (!plain_run(*base, first, *child)) finish(std::move(*child), nullptr, first, nullptr, reaches);
+                else if (run) run(std::move(*child));
+                return;
+            }
+            // The airborne prefix (a ceiling hit, grind or corner jump cancel) is shared by its landings, never a move.
+            const auto prefix = std::make_shared<const Program>(std::move(*child));
+            Approaches inner;
+            for_each_forward_choice(
+                search, prefix, decision, settings_max_inputs, budget,
+                [&](MovementChoice& second) {
+                    budget();
+                    if (std::optional<Program> landed = append_choice(*prefix, second, settings_max_inputs)) {
+                        std::vector<CaseReach> all = reaches;
+                        if (estimates) add_reaches(second, prefix->profile.duration, inner, all);
+                        finish(std::move(*landed), prefix, first, &second, std::move(all));
+                    }
+                },
+                estimates ? &inner : nullptr);
+        },
+        estimates ? &outer : nullptr);
 }
 
 // The two preparation limits on one launch face L, from the shortest chains of one and two jumps with L's own returns
@@ -940,7 +1010,7 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
                                           std::int64_t settings_max_inputs, const std::function<void()>& budget) {
     std::vector<CompletedMove> out;
     std::set<std::string> keys;
-    moves_from(search, std::make_shared<const Program>(base), decision, settings_max_inputs, budget, nullptr,
+    moves_from(search, std::make_shared<const Program>(base), decision, settings_max_inputs, budget, false, nullptr,
                [&](CompletedMove&& move) {
                    if (keys.insert(program_search_key(move.program)).second) out.push_back(std::move(move));
                });
@@ -963,7 +1033,7 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
         };
         for (const auto& base : level) {
             PreparedMoves found{base, {}, std::nullopt};
-            moves_from(search, base, decision, settings_max_inputs, budget, grow, [&](CompletedMove&& move) {
+            moves_from(search, base, decision, settings_max_inputs, budget, true, grow, [&](CompletedMove&& move) {
                 // A prepared jump back onto L is compared with two shortest hops; every other move takes the runs'
                 // limit alone.
                 const bool hop =
@@ -999,7 +1069,6 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
     if (!target || !decision.notes.decision_point || !decision.notes.decision_velocity) return groups;
     const NodeFrame& f = search.frame;
     const std::string next = search.anchors->next_anchor(decision, f.anchors, f.task_face);
-    const SceneGeometry& geometry = search.gate->geometry();
     const auto measure = [&](const RegionCheck& check, const Model& model) {
         FitMeasure out{check.state, std::nullopt, check.state == decision.profile.duration};
         if (!out.neutral) out.fit = check_fit(decision, model, *target, check);
@@ -1013,8 +1082,8 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
             budget();
             const auto [prepared, analysis] = search.gate->analyzed(group.base);
             if (analysis) {
-                const std::vector<RegionCheck> run = region_checks(geometry, base, start - 1, base.terminal_support,
-                                                                   prepared->result.route, analysis->envelopes);
+                const std::vector<RegionCheck> run =
+                    region_checks(base, start - 1, base.terminal_support, prepared->result.route);
                 if (!run.empty()) group.run_fit = measure(run.back(), analysis->model);
             }
         }
@@ -1029,8 +1098,8 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
             const auto [prepared, analysis] = search.gate->analyzed(std::make_shared<const Program>(move.program));
             if (!analysis) continue;
             TransferFit fit;
-            const std::vector<RegionCheck> checks = region_checks(geometry, move.program, start, base.terminal_support,
-                                                                  prepared->result.route, analysis->envelopes);
+            const std::vector<RegionCheck> checks =
+                region_checks(move.program, start, base.terminal_support, prepared->result.route, &move);
             // The destination is the move's last region: its landing's, or a case's position after. A move ends at its
             // first landing, so no other landing region precedes it.
             for (std::size_t i = 0; i < checks.size(); ++i) {

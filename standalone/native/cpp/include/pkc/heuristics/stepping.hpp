@@ -60,5 +60,7 @@ Region before_region(const std::vector<ConstraintRow>& rows);
 Region rows_region(const std::vector<ConstraintRow>& rows);
 // The same region with each side no row bounds taken from `reach` (its x and z), so it is finite.
 Region rows_region(const std::vector<ConstraintRow>& rows, const SpaceBox& reach);
+// `region` (rows_region's or before_region's) with each infinite side taken from `reach`; finite sides stay.
+Region closed_region(Region region, const SpaceBox& reach);
 
 }  // namespace pkc

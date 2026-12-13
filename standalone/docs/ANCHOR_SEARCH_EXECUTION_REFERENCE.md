@@ -163,21 +163,35 @@ annotated decision point and velocity and aims at the next anchor's guide set fr
 with no anchor left, gets its groups back unmeasured.
 
 Each measurement (`FitMeasure`) is taken at the state s that the move's own
-constructed rows bind, over the model's inputs [duration(D), s). The model is that
-program's analysis (`InteractionGate::analyzed`). The state is never the program's
-duration or one less: elapsed costs and caps keep every input, and several checks in
-one move add nothing to its edge. A check at D itself has no travel and is neutral
-(left unmeasured). An unset fit elsewhere means its data are missing. It is never a
-miss, and a miss is not an infeasibility proof.
+constructed rows bind, read from the event and its rows, over the model's inputs
+[duration(D), s). The model is that program's analysis (`InteractionGate::analyzed`).
+That state can coincide with the program's duration or the one before it, but it is
+never derived from the duration: elapsed costs and caps keep every input, and several
+checks in one move add nothing to its edge. A check at D itself has no travel and is
+neutral (left unmeasured). An unset fit elsewhere means its data are missing. It is
+never a miss, and a miss is not an infeasibility proof.
 
 | Situation | Region | State |
 | --- | --- | --- |
 | p > 0 runs (`run_fit` on the group) | the last plain run's support contact on L | its `contact_region_offset`; D itself (neutral) after one run |
 | Jump with an ordinary landing (a hop, a ceiling hit's or grind's descent included) | the landing contact's rectangles (`contact_regions`) | the landing's `contact_region_offset` |
-| Flight case (blip, blip-up, corner blip(-up)) | lower: its `case:lower_landing` rows; after: a top's `case:region` rows, a corner's crossing and outside rows with open sides closed by the reach | the landing input; input + 1 |
-| Ground case (slab boost, corner jump cancel) | before: the starting support face on B, cut to within one jump tick (0.7, `kJumpTick`) of the edge the input crosses and, for a corner, to its X side's span (`before_region`); after: as above | the case input; input + 1 |
+| Flight case (blip, blip-up, corner blip(-up)) | lower: its `case:lower_landing` rows; after: a top's `case:region` rows, or past a corner its own crossing and outside rows | the landing input; input + 1 |
+| Ground case (slab boost, corner jump cancel) | before: its own band within one jump tick (0.7, `kJumpTick`) of the edge the input crosses, and for a corner its X side's tangent rows (`before_region`); after: as above | the case input; input + 1 |
 | Ceiling hit or grind contact | none: an underside is no floor | — |
 | Walk-off, crossing, walking step, any move not jumping first | no transfer fit | — |
+
+A ground case's band and the area past a corner come from the rows of the choice that
+owns the case (the first choice or the continuation, matched to the composed case by
+its shifted input and type), so a later choice's rows of the same name at that state
+never narrow them. The launch support is checked a state earlier (the last run's
+contact, or D's), so its face never cuts the band: a supported player can start the
+jump input past its edge. Where those rows leave a side open (a slab boost's band
+along its edge, the far sides past a corner) it is closed by the free approach reach
+generation read there (`approach_state`, the box `rows_reachable` closes open rows
+with): the owning choice's context at the position's local state and the choice's own
+jump flag, kept on the move (`CompletedMove::reaches`) by `moves_after_runs` as it
+generates. Finite sides are never clipped to it, and nothing is filtered by it. A
+position with an open side and no such estimate is unmeasured.
 
 Rectangles come from the owners the anchor objective uses (`contact_regions`,
 `case_regions`), so disjoint options stay separate. A jump is decided by the first
@@ -190,14 +204,12 @@ is either the final landing contact's measurement (`landing`) or, when the move 
 a case's position after, that entry (`destination_case`). A slab boost's landing binds
 its rows with the case's after state on the same face and is counted once.
 `case_fits` gives a case's verdict: both positions fit, a neutral one counting as
-fitting, and none when either is missing. A corner whose reach ends before its state
-leaves that position unmeasured and its case without a verdict. The lower position
-keeps its result. No crossing-phase (X) fit is taken.
+fitting, and none when either is missing. No crossing-phase (X) fit is taken.
 
 Measurement only reads: no screen, generation, solve, goal projection or ordering
 change. `budget` runs before each analysis and may throw, leaving no result. The live
 hop fit (O11) reads its region and state through the same `region_checks` and
-`check_fit`.
+`check_fit`; it needs only its landing's rectangles, never a kept estimate.
 
 ## The dispatch pipeline: what “pruned” actually means
 
