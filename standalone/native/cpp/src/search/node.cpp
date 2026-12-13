@@ -374,6 +374,14 @@ void for_each_forward_choice(const NodeSearch& search, const std::shared_ptr<con
             if (!choice.backward_verdict) visit(choice);
 }
 
+// A plain run: one grounded input that forms no decision node and stays on the base's named support. The node rule
+// (meaningful_choice, link's) sees only the choice, so a one-input crossing onto another face, which stands on that
+// face at its first input, passes it too; only the supports tell them apart. An unsupported base has no plain run.
+bool plain_run(const Program& base, const MovementChoice& choice, const Program& child) {
+    return choice.profile.duration == 1 && !meaningful_choice(choice) && base.terminal_support &&
+           child.terminal_support == base.terminal_support;
+}
+
 FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::optional<ExclusionScope> scope) {
     return {digest(text(program_physics_key(program))), program.profile.duration, scope, std::move(proof), {}};
 }
@@ -780,9 +788,8 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
         std::optional<Program> child = append_choice(base, first, settings_max_inputs);
         if (!child) return;
         if (child->profile.grounded.back()) {
-            // A move is a choice that forms a decision node (link's rule). A run tick forms none: it is prepended to a
-            // later move. A walk-off lands, so it is one.
-            if (meaningful_choice(first)) finish(std::move(*child), nullptr, first, nullptr);
+            // A plain run is prepended to a later move; every other grounded child is a move.
+            if (!plain_run(base, first, *child)) finish(std::move(*child), nullptr, first, nullptr);
             return;
         }
         // The airborne prefix (a ceiling hit, grind or corner jump cancel) is shared by its landings, never a move.

@@ -1193,9 +1193,19 @@ struct ReferenceMove {
     Program program;
 };
 
-// The moves from `base`: each grounded child but a run tick, and each airborne child's grounded landings. A run tick is
-// described physically, not by the search's node rule: one input on the base's named support, no jump or case, and no
-// contact but standing on that support.
+// A plain run tick, described physically rather than by the search's rules: one grounded input on the base's named
+// support, no jump or case, and no contact but standing on that support.
+bool run_tick(const Program& base, const MovementChoice& choice, const Program& child) {
+    const Profile& p = choice.profile;
+    const auto standing = [&](const ContactEvent& e) {
+        return e.axis == Axis::y && e.direction == -1 && p.grounded.at(e.offset) && e.face == base.terminal_support;
+    };
+    return p.duration == 1 && !p.jump.at(0) && p.case_events.empty() &&
+           std::all_of(p.contact_events.begin(), p.contact_events.end(), standing) && base.terminal_support &&
+           child.terminal_support == base.terminal_support && grounded_end(child);
+}
+
+// The moves from `base`: each grounded child but a run tick, and each airborne child's grounded landings.
 std::vector<ReferenceMove> reference_moves(FrontierRun& run, const NodeSearch& search, const Program& base,
                                            const Program& decision, std::int64_t limit) {
     std::vector<ReferenceMove> out;
@@ -1205,16 +1215,23 @@ std::vector<ReferenceMove> reference_moves(FrontierRun& run, const NodeSearch& s
                 if (grounded_end(landed)) out.push_back({first, second, landed});
             continue;
         }
-        const Profile& p = first.profile;
-        const auto standing = [&](const ContactEvent& e) {
-            return e.axis == Axis::y && e.direction == -1 && p.grounded.at(e.offset) && e.face == base.terminal_support;
-        };
-        const bool run_tick = p.duration == 1 && !p.jump.at(0) && p.case_events.empty() &&
-                              std::all_of(p.contact_events.begin(), p.contact_events.end(), standing) &&
-                              base.terminal_support && child.terminal_support == base.terminal_support;
-        if (!run_tick) out.push_back({first, std::nullopt, child});
+        if (!run_tick(base, first, child)) out.push_back({first, std::nullopt, child});
     }
     return out;
+}
+
+// `base` after `runs` more plain run ticks, each the first in generation order.
+Program after_runs(FrontierRun& run, const NodeSearch& search, Program base, const Program& decision,
+                   std::int64_t limit, int runs) {
+    for (int i = 0; i < runs; ++i) {
+        std::optional<Program> next;
+        for (const auto& [choice, child] : appended(run, search, base, decision, limit))
+            if (!next && run_tick(base, choice, child)) next = child;
+        EXPECT_TRUE(next) << "no plain run after " << i;
+        if (!next) return base;
+        base = *next;
+    }
+    return base;
 }
 
 std::string side_text(const MovementChoice* choice) {  // a choice's side tag, "" without one
@@ -1330,6 +1347,33 @@ TEST(CompleteMoveTests, DirectMovesAreHopsJumpsStepsAndBoostsButNotARunTick) {
     const std::vector<CompletedMove> plain = checked_moves(run, normal, root, root, limit);
     EXPECT_TRUE(has_key(move_keys(plain), program_search_key(hop->program)));
     for (const CompletedMove& m : plain) EXPECT_TRUE(m.program.profile.case_events.empty());
+}
+
+TEST(CompleteMoveTests, AOneInputCrossingOntoAnotherFaceIsAMoveNotARun) {
+    // After plain runs on start, goal (at start's height) is one grounded input away: like a run tick, the crossing
+    // stands at offset 0 with no jump or case, but on goal, so it ends the transfer there.
+    for (const auto& [name, runs] : {std::make_pair("grind", 1), std::make_pair("corner_jump_cancel", 2)}) {
+        SCOPED_TRACE(name);
+        FrontierRun run(stepping_scene(name));
+        const NodeSearch search = run.node_search();
+        const Program root = start_on(run);
+        const std::int64_t limit = search.frame.max_inputs;
+        const Program base = after_runs(run, search, root, root, limit, runs);
+        ASSERT_EQ(runs, duration(base));
+        const std::vector<CompletedMove> moves = checked_moves(run, search, base, root, limit);
+        const auto crossing = std::find_if(moves.begin(), moves.end(), [&](const CompletedMove& m) {
+            return support(m.program) == "goal" && duration(m.program) == runs + 1 && !any_jump(m.program);
+        });
+        ASSERT_NE(moves.end(), crossing) << "no one-input crossing onto goal";
+        EXPECT_FALSE(crossing->continuation);
+        const auto& events = crossing->first.profile.contact_events;
+        ASSERT_EQ(1u, events.size());
+        EXPECT_EQ(0, events[0].offset);
+        EXPECT_EQ(std::optional<std::string>("goal"), events[0].face);
+        // Standing on start is the run, never a move.
+        const Program next = after_runs(run, search, base, root, limit, 1);
+        EXPECT_FALSE(has_key(move_keys(moves), program_search_key(next)));
+    }
 }
 
 TEST(CompleteMoveTests, AFlightLandsEverywhereItsAirbornePrefixCan) {
@@ -1478,16 +1522,7 @@ TEST(CompleteMoveTests, ARunOffAfterRunsCountsItsInputsWithinTheAbsoluteLimit) {
     const NodeSearch search = run.node_search();
     const Program root = start_on(run);
     const std::int64_t limit = search.frame.max_inputs;
-    Program base = root;  // four plain run ticks on start
-    for (int i = 0; i < 4; ++i) {
-        std::optional<Program> next;
-        for (const auto& [choice, child] : appended(run, search, base, root, limit))
-            if (!next && choice.profile.duration == 1 && !meaningful_choice(choice) &&
-                child.terminal_support == root.terminal_support)
-                next = child;
-        ASSERT_TRUE(next);
-        base = *next;
-    }
+    const Program base = after_runs(run, search, root, root, limit, 4);  // four plain run ticks on start
     ASSERT_EQ(4, duration(base));
     const std::vector<CompletedMove> moves = checked_moves(run, search, base, root, limit);
     const auto run_off = std::find_if(moves.begin(), moves.end(), [](const CompletedMove& m) {
