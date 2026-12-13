@@ -69,18 +69,21 @@ a no-stepping/no-shortening-ceiling flight between fixed heights.
 `complete_moves` (`search/node`) lists every distinct forward move the frame's enabled
 generators offer from one grounded program, up to the next grounded state: one
 transfer, built on the program as given (it may already hold runs) and never a run-up
-of its own. A choice that ends grounded is a move: a hop back onto the base's face, a
-jump, step, slab boost or blip onto another face, a run-off. Only a one-input plain run
-tick that stays on the base's named support is left out, as preparation. A choice that
-ends airborne (a ceiling hit, grind or corner jump cancel) is a shared prefix, never a
-move of its own: each of its grounded continuations is one, so one prefix can land on
-several faces, or on one face at one tick through different rows. A move keeps both
-choices and the actual inputs through its landing; one that does not end within the
-absolute input limit is not completed.
+of its own. A move is a choice that forms a decision node (`meaningful_choice`, the
+rule `link` uses): a hop back onto the base's face, a jump, step, slab boost or blip
+onto another face, a walk-off. A run tick forms no node; it is prepended to a later
+move and is never one itself. A choice that ends airborne (a ceiling hit, grind or
+corner jump cancel) is a shared prefix, never a move of its own. Its continuations
+always land, and each is a move, so one prefix can land on several faces, or on one
+face at one tick through different rows; every such landing holds the same `prefix`
+program. A move keeps both choices and the actual inputs through its landing; one
+that does not end within the absolute input limit is not completed (a program with no
+input left has no choices).
 
 A move's `terminal_support` alone names its destination face. A blip-up, corner blip
 or corner blip-up ends grounded without one; that end is a new decision of its own,
-which the next call expands from its boundary state. `last_visited_face` (the
+which the next call expands from its boundary state (a walk-off onto the face below
+is one of its moves). `last_visited_face` (the
 `AnchorScene::launch` visit) is history: a blip-up's upper face, a corner case's lower
 face. Moves are distinct by `program_search_key`, never by destination or tick, and
 keep type, choice and continuation order.
