@@ -133,7 +133,8 @@ struct CompletedMove {
 // with a known last visit (no ladder), `decision` its last solved decision (the base itself for an immediate
 // expansion) giving the heading, point and deferred side, `search` initialized as for expand_type, and
 // `settings_max_inputs` the absolute input limit: a move ending past it is not completed, nothing is truncated to fit.
-// A run tick forms no decision node (meaningful_choice), so it is never a move; a walk-off is. Results keep type,
+// A plain run (one input staying on the base's named support, forming no decision node) is never a move; every other
+// grounded child is, a walk-off or a one-input crossing onto another face included. Results keep type,
 // choice and continuation order and the first of equal program_search_key; `budget` is called before each append and
 // may throw, and no search state changes (the gate caches as generation does).
 std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,

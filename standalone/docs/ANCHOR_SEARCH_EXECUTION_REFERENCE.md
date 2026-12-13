@@ -69,10 +69,15 @@ a no-stepping/no-shortening-ceiling flight between fixed heights.
 `complete_moves` (`search/node`) lists every distinct forward move the frame's enabled
 generators offer from one grounded program, up to the next grounded state: one
 transfer, built on the program as given (it may already hold runs) and never a run-up
-of its own. A move is a choice that forms a decision node (`meaningful_choice`, the
-rule `link` uses): a hop back onto the base's face, a jump, step, slab boost or blip
-onto another face, a walk-off. A run tick forms no node; it is prepended to a later
-move and is never one itself. A choice that ends airborne (a ceiling hit, grind or
+of its own. Every grounded result is a move except a plain run tick: one input that
+stays on the base's named support and forms no decision node. A run tick is prepended
+to a later move and is never one itself; an unsupported base has none. The moves are a
+hop back onto the base's face, a jump, step, slab boost or blip onto another face, and
+a walk-off, including a one-input crossing onto another face. The search's node rule
+(`meaningful_choice`, which `link` uses) sees only the choice. Since that crossing
+stands on its new face at offset 0 like a run tick, the rule counts it as a run, and in
+the live search it forms no decision node. `complete_moves` compares the base's and
+the child's supports instead. A choice that ends airborne (a ceiling hit, grind or
 corner jump cancel) is a shared prefix, never a move of its own. Its continuations
 always land, and each is a move, so one prefix can land on several faces, or on one
 face at one tick through different rows; every such landing holds the same `prefix`
