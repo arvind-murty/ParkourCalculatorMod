@@ -131,7 +131,7 @@ struct FitMeasure {
 };
 
 // A stepping case position of a jump: its case's absolute input and whether it is the position after it, else the one
-// before (a flight case's lower landing, a ground case's starting face).
+// before (a flight case's lower landing, a ground case's starting face within a jump tick of the edge it crosses).
 struct CaseFit {
     std::int64_t input = 0;
     bool after = false;

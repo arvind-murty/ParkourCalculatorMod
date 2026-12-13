@@ -345,7 +345,8 @@ struct RegionCheck {
 };
 
 // The regions bound in `program`'s move from its input `begin`, in state order: each stepping case's position before its
-// input (a flight case's lower landing rows, a ground case's starting `support` face) and after it (its top's region
+// input (a flight case's lower landing rows, a ground case's starting `support` face within a jump tick of its edge)
+// and after it (its top's region
 // rows; past a corner its edges, the sides they leave open closed by `reach` at that state, as the encounters read it),
 // and each landing contact's region rows. An underside (a grind, a ceiling hit) binds none. A landing on a case's top at
 // that case's position after is that position, counted once (a slab boost's).
@@ -364,8 +365,16 @@ std::vector<RegionCheck> region_checks(const SceneGeometry& geometry, const Prog
             before.face = s.landing->face;
             before.regions = case_regions(profile, landing_rows(e, rows), s.landing->input, s.landing->face);
         } else if (support) {
+            // The starting face's part within a jump tick of the edge the case's input crosses (before_region).
             before.face = *support;
-            before.regions = geometry.face(*support).regions;
+            const Region band = before_region(before_rows(e, rows));
+            std::vector<Region> parts;
+            for (const Region& r : geometry.face(*support).regions) {
+                const Region part{std::max(r[0], band[0]), std::max(r[1], band[1]), std::min(r[2], band[2]),
+                                  std::min(r[3], band[3])};
+                if (part[0] <= part[2] && part[1] <= part[3]) parts.push_back(part);
+            }
+            before.regions = std::move(parts);
         }
         out.push_back(std::move(before));
         RegionCheck after{s.state, std::nullopt, std::nullopt, i, true};

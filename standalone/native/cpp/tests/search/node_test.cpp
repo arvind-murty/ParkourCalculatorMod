@@ -2703,6 +2703,30 @@ TEST(MoveFitTests, TheNewPathMeasuresAHopAsTheLiveSearchDoes) {
     EXPECT_EQ(1, hops);
 }
 
+// A ground case's position before its input, from the plan: `regions` cut to the rows named `case:finite` there and to
+// one jump tick (0.7, the user's speed limit) before the edge its `case:outside` row bounds.
+std::vector<Region> before_parts(const std::vector<Region>& regions, const GatePrepared& prepared, std::int64_t state) {
+    Region band = wall_region(prepared, "case:finite", state);
+    const Region edge = wall_region(prepared, "case:outside", state);
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        if (!std::isinf(edge[axis + 2])) {  // x <= edge: the player comes from below
+            band[axis + 2] = std::min(band[axis + 2], edge[axis + 2]);
+            band[axis] = std::max(band[axis], edge[axis + 2] - .7);
+        }
+        if (!std::isinf(edge[axis])) {
+            band[axis] = std::max(band[axis], edge[axis]);
+            band[axis + 2] = std::min(band[axis + 2], edge[axis] + .7);
+        }
+    }
+    std::vector<Region> out;
+    for (const Region& r : regions) {
+        const Region part{std::max(r[0], band[0]), std::max(r[1], band[1]), std::min(r[2], band[2]),
+                          std::min(r[3], band[3])};
+        if (part[0] <= part[2] && part[1] <= part[3]) out.push_back(part);
+    }
+    return out;
+}
+
 TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
     // stepup2 after three runs: the last run's support rows bind start at 2, the boost's outside row start at 3 and
     // its region rows slab at 4, where its landing's rows bind too (one measurement); the move completes at 5.
@@ -2769,7 +2793,9 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
                     EXPECT_TRUE(fit.cases[0].measure.neutral && !fit.cases[0].measure.fit);
                     EXPECT_EQ(0, fit.cases[0].measure.state);
                 } else {
-                    expect_measured(fit.cases[0].measure, runs, decision, *l.analysis, start, target);
+                    const std::vector<Region> band = before_parts(start, *l.prepared, runs);
+                    EXPECT_NE(start, band) << "the band cuts start";
+                    expect_measured(fit.cases[0].measure, runs, decision, *l.analysis, band, target);
                 }
                 expect_measured(fit.cases[1].measure, upper, decision, *l.analysis,
                                 {wall_region(*l.prepared, "case:region", upper)}, target);
@@ -2977,6 +3003,24 @@ TEST(MoveFitTests, SteppingPositionsAreMeasuredOnTheirOwnRegions) {
         }
         EXPECT_EQ(1, found);
         EXPECT_EQ((std::map<std::string, bool>{{"goal", false}, {"start", true}}), blips);
+        // After one run the cancel's position before its input is measured: start in front of obstacle's X side,
+        // within a jump tick of it.
+        const PreparedMoves* run1 = group_at(decision, groups, 1);
+        ASSERT_TRUE(run1);
+        const std::vector<Region>& start = run.gate.geometry().face("start").regions;
+        int cancels = 0;
+        for (const CompletedMove& m : run1->moves) {
+            if (!has_case(m.first.profile, MovementCase::corner_jump_cancel) || !m.fit) continue;
+            ++cancels;
+            const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(m.program));
+            ASSERT_TRUE(prepared && analysis);
+            const std::vector<Region> band = before_parts(start, *prepared, 1);
+            EXPECT_NE(start, band);
+            ASSERT_FALSE(m.fit->cases.empty());
+            EXPECT_FALSE(m.fit->cases[0].after);
+            expect_measured(m.fit->cases[0].measure, 1, decision, *analysis, band, target);
+        }
+        EXPECT_GT(cancels, 0);
     }
     {
         // With the task beyond both faces, blip_up's two 15-input corner blip-ups: lower landing on goal, upper past

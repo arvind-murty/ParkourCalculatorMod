@@ -175,7 +175,7 @@ miss, and a miss is not an infeasibility proof.
 | p > 0 runs (`run_fit` on the group) | the last plain run's support contact on L | its `contact_region_offset`; D itself (neutral) after one run |
 | Jump with an ordinary landing (a hop, a ceiling hit's or grind's descent included) | the landing contact's rectangles (`contact_regions`) | the landing's `contact_region_offset` |
 | Flight case (blip, blip-up, corner blip(-up)) | lower: its `case:lower_landing` rows; after: a top's `case:region` rows, a corner's crossing and outside rows with open sides closed by the reach | the landing input; input + 1 |
-| Ground case (slab boost, corner jump cancel) | before: the starting support face on B; after: as above | the case input; input + 1 |
+| Ground case (slab boost, corner jump cancel) | before: the starting support face on B, cut to within one jump tick (0.7, `kJumpTick`) of the edge the input crosses and, for a corner, to its X side's span (`before_region`); after: as above | the case input; input + 1 |
 | Ceiling hit or grind contact | none: an underside is no floor | — |
 | Walk-off, crossing, walking step, any move not jumping first | no transfer fit | — |
 
