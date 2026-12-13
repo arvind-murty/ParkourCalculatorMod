@@ -2453,15 +2453,20 @@ void expect_same_fit(const NaturalFit& expected, const NaturalFit& actual) {
     EXPECT_EQ(expected.fits, actual.fits);
 }
 
-// The states the prepared plan's `contact:region` rows over `regions` bind, from the plan's walls.
-std::set<std::int64_t> region_row_states(const GatePrepared& prepared, const std::vector<Region>& regions) {
+// The states from `from` on where the prepared plan's `contact:region` rows bound exactly `regions`' bounding box (each
+// side once), from the plan's walls.
+std::set<std::int64_t> region_row_states(const GatePrepared& prepared, const std::vector<Region>& regions,
+                                         std::int64_t from = 0) {
     const Region box = bounding_region(regions);
-    std::set<std::int64_t> out;
+    std::map<std::int64_t, std::multiset<std::size_t>> sides;  // by state, the box sides its rows bound
     for (const ConstraintRow& row : prepared.result.plan.walls) {
-        if (row.name != "contact:region") continue;
-        const std::size_t axis = row.mode == ConstraintMode::x ? 0 : 1;
-        if (row.rhs == box[axis + 2 * (row.cmp == Comparison::less_equal)]) out.insert(row.t1.value());
+        if (row.name != "contact:region" || row.t1.value() < from) continue;
+        const std::size_t side = (row.mode == ConstraintMode::x ? 0 : 1) + 2 * (row.cmp == Comparison::less_equal);
+        sides[*row.t1].insert(row.rhs == box[side] ? side : 4);
     }
+    std::set<std::int64_t> out;
+    for (const auto& [state, bound] : sides)
+        if (bound == std::multiset<std::size_t>{0, 1, 2, 3}) out.insert(state);
     return out;
 }
 
@@ -2525,6 +2530,567 @@ TEST(MoveFitTests, AHopBackOntoItsFaceIsMeasuredWhereItsLandingRowsBind) {
         FrontierRun run(step35_from(x));
         run.guide_points = {GuidePoint{x, 1., .5}, GuidePoint{4., 2., 0.}};
         expect_live_hop(run, run.node_search(), fits);
+    }
+}
+
+// measure_moves over moves_after_runs from `decision`.
+std::vector<PreparedMoves> measured(const NodeSearch& search, const Program& decision,
+                                    const std::function<void()>& budget = kNoBudget) {
+    return measure_moves(search, decision, moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget),
+                         budget);
+}
+
+// The group of `runs` plain runs, null without one.
+const PreparedMoves* group_at(const Program& decision, const std::vector<PreparedMoves>& groups, std::int64_t runs) {
+    for (const PreparedMoves& g : groups)
+        if (duration(*g.base) - duration(decision) == runs) return &g;
+    return nullptr;
+}
+
+// The region the prepared plan's rows named `name` bind at `state`, each side none bounds closed by `reach`.
+Region wall_region(const GatePrepared& prepared, const std::string& name, std::int64_t state,
+                   const SpaceBox* reach = nullptr) {
+    Region out{-INFINITY, -INFINITY, INFINITY, INFINITY};
+    for (const ConstraintRow& row : prepared.result.plan.walls) {
+        if (row.name != name || row.t1 != state || row.t2 || row.mode == ConstraintMode::y) continue;
+        const std::size_t axis = row.mode == ConstraintMode::x ? 0 : 1;
+        if (row.cmp == Comparison::greater_equal) out[axis] = std::max(out[axis], row.rhs);
+        else out[axis + 2] = std::min(out[axis + 2], row.rhs);
+    }
+    if (reach)
+        for (std::size_t axis = 0; axis < 2; ++axis) {
+            const Interval& range = axis == 0 ? reach->x : reach->z;
+            if (std::isinf(out[axis])) out[axis] = range[0];
+            if (std::isinf(out[axis + 2])) out[axis + 2] = range[1];
+        }
+    return out;
+}
+
+// The states the prepared plan's rows named `name` bind from `from` on.
+std::set<std::int64_t> wall_states(const GatePrepared& prepared, const std::string& name, std::int64_t from = 0) {
+    std::set<std::int64_t> out;
+    for (const ConstraintRow& row : prepared.result.plan.walls)
+        if (row.name == name && row.t1 && *row.t1 >= from) out.insert(*row.t1);
+    return out;
+}
+
+// A measurement of natural_fit on `regions` from `decision` through `state`.
+void expect_measured(const FitMeasure& m, std::int64_t state, const Program& decision, const GateAnalysis& analysis,
+                     const std::vector<Region>& regions, const std::vector<NumBox>& target) {
+    EXPECT_EQ(state, m.state);
+    EXPECT_FALSE(m.neutral);
+    ASSERT_TRUE(m.fit);
+    expect_same_fit(sliced_fit(decision, analysis.model, regions, target, duration(decision), state), *m.fit);
+}
+
+// A move's single landing contact in its prepared route from input `start`, and that plan's analysis.
+struct Landed {
+    std::shared_ptr<const GatePrepared> prepared;
+    std::shared_ptr<const GateAnalysis> analysis;
+    ContactEvent landing;
+};
+
+Landed landed(FrontierRun& run, const Program& program, std::int64_t start) {
+    const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(program));
+    Landed out{prepared, analysis, {}};
+    if (!prepared) return out;
+    int found = 0;
+    for (const ContactEvent& e : prepared->result.route.contact_events)
+        if (e.axis == Axis::y && e.direction == -1 && e.offset >= start) {
+            out.landing = e;
+            ++found;
+        }
+    EXPECT_EQ(1, found) << "landings from " << start;
+    return out;
+}
+
+TEST(MoveFitTests, MeasuringKeepsEveryMoveInItsOrderWithItsSharing) {
+    for (const std::string& name : {"lid", "corner_jump_cancel", "slab"}) {
+        SCOPED_TRACE(name);
+        FrontierRun run(name == "lid" ? ceil35(4.3, 2.4) : name == "slab" ? stepup2() : stepping_scene(name));
+        run.guide_points = start_to_goal(run.scene);
+        std::int64_t requests = 0, screens = 0;
+        run.choices = [&](MovementType kind, const GenerationContext& context) {
+            ++requests;
+            return generate_choices(kind, context);
+        };
+        run.screen = [&](Program&) {
+            ++screens;
+            return Value{nullptr};
+        };
+        const NodeSearch search = run.node_search();
+        const Program decision = start_on(run);
+        const std::vector<PreparedMoves> raw = moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget);
+        for (const PreparedMoves& g : raw) {
+            EXPECT_FALSE(g.run_fit);
+            for (const CompletedMove& m : g.moves) EXPECT_FALSE(m.fit);
+        }
+        std::int64_t calls = 0;
+        const std::int64_t generated = requests;
+        const std::vector<PreparedMoves> out =
+            measure_moves(search, decision, raw, [&] { ++calls; });
+        EXPECT_EQ(generated, requests) << "measuring requested choices";
+        EXPECT_EQ(0, screens);
+        EXPECT_EQ(prepared_ids(decision, raw), prepared_ids(decision, out));
+        ASSERT_EQ(raw.size(), out.size());
+        bool any = false;
+        for (std::size_t i = 0; i < raw.size(); ++i) {
+            EXPECT_EQ(raw[i].base.get(), out[i].base.get());
+            ASSERT_EQ(raw[i].moves.size(), out[i].moves.size());
+            for (std::size_t j = 0; j < raw[i].moves.size(); ++j) {
+                const CompletedMove &a = raw[i].moves[j], &b = out[i].moves[j];
+                EXPECT_EQ(a.prefix.get(), b.prefix.get());
+                EXPECT_TRUE(json_eq(to_value(a.program), to_value(b.program)));
+                EXPECT_TRUE(json_eq(to_value(a.first), to_value(b.first)));
+                EXPECT_EQ(a.continuation.has_value(), b.continuation.has_value());
+                if (a.continuation) EXPECT_TRUE(json_eq(to_value(*a.continuation), to_value(*b.continuation)));
+                any = any || b.fit;
+            }
+        }
+        EXPECT_TRUE(any) << "nothing measured";
+        // The same measurements again; a deadline part way leaves nothing, and a retry measures the same.
+        const auto measures = [](const std::vector<PreparedMoves>& groups) {
+            std::vector<std::tuple<std::int64_t, bool, double, double, bool>> out;
+            const auto add = [&](const FitMeasure& m) {
+                out.emplace_back(m.state, m.neutral, m.fit ? m.fit->room : -1., m.fit ? m.fit->travel : -1.,
+                                 m.fit && m.fit->fits);
+            };
+            for (const PreparedMoves& g : groups) {
+                if (g.run_fit) add(*g.run_fit);
+                for (const CompletedMove& m : g.moves) {
+                    if (!m.fit) continue;
+                    for (const CaseFit& c : m.fit->cases) add(c.measure);
+                    if (m.fit->landing) add(*m.fit->landing);
+                }
+            }
+            return out;
+        };
+        EXPECT_EQ(measures(out), measures(measure_moves(search, decision, raw, kNoBudget)));
+        ASSERT_GT(calls, 1);
+        std::int64_t left = calls / 2;
+        EXPECT_THROW(measure_moves(search, decision, raw,
+                                   [&] {
+                                       if (--left < 0) throw Timeout(Termination::deadline);
+                                   }),
+                     Timeout);
+        EXPECT_EQ(measures(out), measures(measure_moves(search, decision, raw, kNoBudget)));
+        // Without a guide every move stays, unmeasured.
+        FrontierRun bare(run.scene);
+        const NodeSearch unguided = bare.node_search();
+        const Program root = start_on(bare);
+        const std::vector<PreparedMoves> moves = moves_after_runs(unguided, root, unguided.frame.max_inputs, kNoBudget);
+        const std::vector<PreparedMoves> plain = measure_moves(unguided, root, moves, kNoBudget);
+        EXPECT_EQ(prepared_ids(root, moves), prepared_ids(root, plain));
+        EXPECT_TRUE(measures(plain).empty());
+    }
+}
+
+TEST(MoveFitTests, TheNewPathMeasuresAHopAsTheLiveSearchDoes) {
+    FrontierRun run(prepare_scene(step_request()));
+    NodeSearch search = run.node_search();
+    search.screen_fn = {};
+    production_guides(run, search);
+    const Program root = start_on(run);
+    const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
+    const Expansion expansion = expand_type(search, root, MovementType::normal, 0, {x, x, z, z},
+                                            search.frame.max_inputs, 1000, false, true, {}, kNoBudget);
+    std::optional<NaturalFit> live;
+    for (const ProposalRecord& r : expansion.records)
+        if (r.child && support(*r.child) == "start" && r.ordinary && r.ordinary->fit) live = r.ordinary->fit->fit;
+    ASSERT_TRUE(live);
+    const std::vector<PreparedMoves> groups = measured(search, root);
+    const PreparedMoves* now = group_at(root, groups, 0);
+    ASSERT_TRUE(now);
+    int hops = 0;
+    for (const CompletedMove& m : now->moves)
+        if (support(m.program) == "start" && jumps_first(m) && duration(m.program) == 12) {
+            ++hops;
+            ASSERT_TRUE(m.fit && m.fit->landing && m.fit->landing->fit && m.fit->cases.empty());
+            EXPECT_EQ(11, m.fit->landing->state);
+            expect_same_fit(*live, *m.fit->landing->fit);
+        }
+    EXPECT_EQ(1, hops);
+}
+
+TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
+    // stepup2 after three runs: the last run's support rows bind start at 2, the boost's outside row start at 3 and
+    // its region rows slab at 4, where its landing's rows bind too (one measurement); the move completes at 5.
+    for (const bool production : {false, true}) {
+        SCOPED_TRACE(production ? "production guides" : "a point guide");
+        FrontierRun run(stepup2());
+        run.guide_points = start_to_goal(run.scene);
+        NodeSearch search = run.node_search();
+        if (production) production_guides(run, search);
+        const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
+        const Program decision = start_on(run);
+        const std::vector<PreparedMoves> groups = measured(search, decision);
+        const std::vector<Region>& start = run.gate.geometry().face("start").regions;
+        // run fit, boost lower, boost upper at p = 3: a point guide passes, misses, passes; the search's own misses,
+        // misses, passes.
+        const std::vector<bool> verdicts = production ? std::vector<bool>{false, false, true}
+                                                      : std::vector<bool>{true, false, true};
+        for (const std::int64_t runs : {0, 1, 3}) {
+            SCOPED_TRACE(runs);
+            const PreparedMoves* g = group_at(decision, groups, runs);
+            ASSERT_TRUE(g);
+            if (runs == 0) {
+                EXPECT_FALSE(g->run_fit);
+            } else {
+                const auto [base_prepared, base_analysis] = run.gate.analyzed(g->base);
+                ASSERT_TRUE(base_prepared && base_analysis);
+                ASSERT_TRUE(g->run_fit);
+                const std::int64_t last = *wall_states(*base_prepared, "contact:region").rbegin();
+                EXPECT_EQ(runs - 1, last);
+                if (runs == 1) {
+                    EXPECT_TRUE(g->run_fit->neutral && !g->run_fit->fit);
+                    EXPECT_EQ(0, g->run_fit->state);
+                } else {
+                    expect_measured(*g->run_fit, last, decision, *base_analysis,
+                                    base_prepared->result.route.contact_events.back().regions.value(), target);
+                    EXPECT_EQ(verdicts[0], g->run_fit->fit->fits);
+                }
+            }
+            int boosts = 0, steps = 0;
+            for (const CompletedMove& m : g->moves) {
+                if (has_case(m.first.profile, MovementCase::normal_step)) {
+                    ++steps;
+                    EXPECT_FALSE(m.fit) << "a walking step";
+                }
+                if (!has_case(m.first.profile, MovementCase::slab_boost)) continue;
+                ++boosts;
+                EXPECT_EQ(runs + 2, duration(m.program));
+                const Landed l = landed(run, m.program, runs);
+                ASSERT_TRUE(l.analysis);
+                ASSERT_TRUE(m.fit);
+                const TransferFit& fit = *m.fit;
+                ASSERT_EQ(2u, fit.cases.size()) << "a third measurement";
+                EXPECT_FALSE(fit.landing);
+                EXPECT_EQ(std::optional<std::size_t>{1}, fit.destination_case);
+                EXPECT_EQ(runs, fit.cases[0].input);
+                EXPECT_EQ(runs, fit.cases[1].input);
+                EXPECT_FALSE(fit.cases[0].after);
+                EXPECT_TRUE(fit.cases[1].after);
+                EXPECT_EQ(runs, *wall_states(*l.prepared, "case:outside", runs).begin());
+                const std::int64_t upper = runs + 1;
+                EXPECT_EQ(std::set<std::int64_t>{upper}, wall_states(*l.prepared, "case:region"));
+                EXPECT_EQ(upper, contact_region_offset(l.landing)) << "the landing's rows bind with the case's";
+                if (runs == 0) {
+                    EXPECT_TRUE(fit.cases[0].measure.neutral && !fit.cases[0].measure.fit);
+                    EXPECT_EQ(0, fit.cases[0].measure.state);
+                } else {
+                    expect_measured(fit.cases[0].measure, runs, decision, *l.analysis, start, target);
+                }
+                expect_measured(fit.cases[1].measure, upper, decision, *l.analysis,
+                                {wall_region(*l.prepared, "case:region", upper)}, target);
+                if (runs == 3) {
+                    EXPECT_EQ(verdicts[1], fit.cases[0].measure.fit->fits);
+                    EXPECT_EQ(verdicts[2], fit.cases[1].measure.fit->fits);
+                    EXPECT_EQ(std::optional<bool>{verdicts[1] && verdicts[2]}, case_fits(fit, runs));
+                }
+            }
+            EXPECT_GT(boosts, 0);
+            if (runs == 3) EXPECT_GT(steps, 0);
+        }
+    }
+    // With slab the next anchor (goal still the task) the boost onto it is the jump being prepared for: no transfer fit,
+    // and the runs keep theirs.
+    FrontierRun run(stepup2());
+    run.guide_points = start_to_goal(run.scene);
+    NodeSearch search = run.node_search();
+    search.frame.anchors = {"slab"};
+    search.frame.group_end = 1;
+    GuidePlan& plan = search.frame.guide_plan;
+    plan.anchors.insert(plan.anchors.begin() + 1, "slab");
+    plan.points.insert(plan.points.begin() + 1, GuidePoint{1.5, 1.5, .5});
+    plan.sets.insert(plan.sets.begin() + 1, std::vector<NumBox>{{1.5, 1.5, .5, 1.5, 1.5, .5}});
+    const Program decision = start_on(run);
+    EXPECT_EQ("slab", run.anchors.next_anchor(decision, search.frame.anchors, search.frame.task_face));
+    const std::vector<PreparedMoves> groups = measured(search, decision);
+    const PreparedMoves* g = group_at(decision, groups, 3);
+    ASSERT_TRUE(g && g->run_fit && g->run_fit->fit);
+    EXPECT_EQ(2, g->run_fit->state);
+    int boosts = 0;
+    for (const CompletedMove& m : g->moves)
+        if (has_case(m.first.profile, MovementCase::slab_boost)) {
+            ++boosts;
+            EXPECT_FALSE(m.fit);
+        }
+    EXPECT_GT(boosts, 0);
+}
+
+TEST(MoveFitTests, EachLandingOfASharedFlightIsMeasuredAtItsOwnRows) {
+    FrontierRun run(ceil35(4.3, 2.4));
+    run.guide_points = start_to_goal(run.scene);
+    const NodeSearch search = run.node_search();
+    const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
+    const Program root = start_on(run);
+    // One run: the flight lands on low, roof, start and ledge, each measured where its own landing rows bind.
+    const std::map<std::string, std::pair<std::int64_t, bool>> expected{
+        {"low", {13, false}}, {"roof", {8, true}}, {"start", {6, false}}, {"ledge", {4, true}}};
+    // The flight's landing on `face` after `runs` runs from `decision`, at `state`; at the frame start one flight lands
+    // on all four.
+    const auto check = [&](const Program& decision, std::int64_t runs, const std::string& face, std::int64_t state,
+                           std::optional<bool> fits) {
+        const std::vector<PreparedMoves> groups = measured(search, decision);
+        const PreparedMoves* g = group_at(decision, groups, runs);
+        ASSERT_TRUE(g);
+        std::map<const Program*, std::set<std::string>> flights;
+        for (const CompletedMove& m : g->moves)
+            if (m.prefix) flights[m.prefix.get()].insert(support(m.program));
+        const Program* shared = nullptr;
+        for (const auto& [prefix, faces] : flights)
+            if (faces.count("low") && faces.count("roof") && faces.count("start") && faces.count("ledge"))
+                shared = prefix;
+        if (runs == 1 && &decision == &root) ASSERT_TRUE(shared) << "no flight landing on all four";
+        int found = 0;
+        for (const CompletedMove& m : g->moves) {
+            if (!m.prefix || (shared && m.prefix.get() != shared) || support(m.program) != face) continue;
+            ++found;
+            const std::int64_t start = duration(*g->base);
+            const Landed l = landed(run, m.program, start);
+            ASSERT_TRUE(l.analysis);
+            EXPECT_EQ(std::set<std::int64_t>{state}, region_row_states(*l.prepared, l.landing.regions.value(), start));
+            EXPECT_EQ(state + 1, duration(m.program));
+            ASSERT_TRUE(m.fit && m.fit->landing);
+            EXPECT_TRUE(m.fit->cases.empty());
+            expect_measured(*m.fit->landing, state, decision, *l.analysis, l.landing.regions.value(), target);
+            if (fits) EXPECT_EQ(*fits, m.fit->landing->fit->fits);
+            // Travel through the completion instead: the roof after four runs misses there.
+            if (runs == 4)
+                EXPECT_FALSE(sliced_fit(decision, l.analysis->model, l.landing.regions.value(), target,
+                                        duration(decision), state + 1).fits);
+        }
+        EXPECT_EQ(1, found) << face;
+    };
+    for (const auto& [face, at] : expected) {
+        SCOPED_TRACE(face);
+        check(root, 1, face, at.first, at.second);
+    }
+    check(root, 4, "roof", 11, true);
+    // From a decision six inputs in: one run and the shared flight's roof landing slice the model over [6, 14), not from
+    // the base.
+    const std::vector<CompletedMove> moves = complete_moves(search, root, root, search.frame.max_inputs, kNoBudget);
+    const auto six = std::find_if(moves.begin(), moves.end(), [](const CompletedMove& m) {
+        return duration(m.program) == 6 && support(m.program) == "start";
+    });
+    ASSERT_NE(moves.end(), six);
+    Program prior = six->program;  // test annotations, no solved witness
+    prior.notes.decision_point = std::vector<double>{1.2, .9};
+    prior.notes.decision_velocity = std::vector<double>{.05, .14};
+    check(prior, 1, "roof", 14, std::nullopt);
+}
+
+// stepping_scene(name) with its task moved to a new finish beyond both stepping faces.
+Scene finish_beyond(const std::string& name) {
+    Value raw = key(test::stepping_fixture(name), "request");
+    Array blocks = items(key(raw, "blocks"));
+    blocks.push_back(block("finish", box({8., 0., -1., 9., 1., 2.})));
+    raw = object(with(fields(raw), "blocks", array(blocks)));
+    raw = object(with(fields(raw), "goalBlock", text("finish")));
+    return prepare_scene(object(with(fields(raw), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})"))));
+}
+
+// Every move of `groups` from `decision` measured as the contract says: none for a move that does not jump first or
+// whose visits after its base reach the next anchor.
+void expect_measured_moves(FrontierRun& run, const NodeSearch& search, const Program& decision,
+                           const std::vector<PreparedMoves>& groups) {
+    const std::string next = run.anchors.next_anchor(decision, search.frame.anchors, search.frame.task_face);
+    for (const PreparedMoves& g : groups)
+        for (const CompletedMove& m : g.moves) {
+            bool reaches = false;
+            for (const Visit& v : run.anchors.visits(m.program))
+                reaches = reaches || (v.first > duration(*g.base) && v.second == next);
+            EXPECT_EQ(jumps_first(m) && !reaches, m.fit.has_value()) << move_text(m.program);
+        }
+}
+
+// A corner case's corner region in `l`'s plan at `state`: its crossing and outside rows, each open side closed by the
+// reach there.
+Region corner_region(const Landed& l, std::int64_t state) {
+    Region cross = wall_region(*l.prepared, "case:cross_x", state), out = wall_region(*l.prepared, "case:outside", state);
+    for (std::size_t i = 0; i < 2; ++i) {
+        cross[i] = std::max(cross[i], out[i]);
+        cross[i + 2] = std::min(cross[i + 2], out[i + 2]);
+    }
+    const SpaceBox& reach = l.analysis->envelopes.states.at(static_cast<std::size_t>(state));
+    for (std::size_t axis = 0; axis < 2; ++axis) {
+        const Interval& range = axis == 0 ? reach.x : reach.z;
+        if (std::isinf(cross[axis])) cross[axis] = range[0];
+        if (std::isinf(cross[axis + 2])) cross[axis + 2] = range[1];
+    }
+    return cross;
+}
+
+TEST(MoveFitTests, SteppingPositionsAreMeasuredOnTheirOwnRegions) {
+    // In the original fixtures the jump whose lower landing is on goal visits the next anchor: it has no transfer fit.
+    // No walk-off, crossing, walking step or walk into a blip-up has one.
+    for (const std::string name : {"blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "normal_step"}) {
+        SCOPED_TRACE(name);
+        FrontierRun run(stepping_scene(name));
+        run.guide_points = start_to_goal(run.scene);
+        const NodeSearch search = run.node_search();
+        const Program decision = start_on(run);
+        const std::vector<PreparedMoves> groups = measured(search, decision);
+        expect_measured_moves(run, search, decision, groups);
+        int exempt = 0;
+        for (const PreparedMoves& g : groups)
+            for (const CompletedMove& m : g.moves)
+                if (jumps_first(m) && !m.fit && !m.program.terminal_support) ++exempt;
+        if (name != "normal_step") EXPECT_GT(exempt, 0) << "no blip-up or corner end visiting goal";
+    }
+    {
+        // A corner jump cancel, then a blip onto obstacle from a lower landing on start: four positions, two cases. Its
+        // alike alternative blipping from goal, the next anchor, stays unmeasured beside it.
+        SCOPED_TRACE("cancel then blip");
+        FrontierRun run(stepping_scene("corner_jump_cancel"));
+        run.guide_points = start_to_goal(run.scene);
+        const NodeSearch search = run.node_search();
+        const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
+        const Program decision = start_on(run);
+        const std::vector<PreparedMoves> groups = measured(search, decision);
+        const PreparedMoves* g = group_at(decision, groups, 0);
+        ASSERT_TRUE(g);
+        int found = 0;
+        std::map<std::string, bool> blips;  // the cancel's blips by lower face: measured
+        for (const CompletedMove& m : g->moves) {
+            if (!has_case(m.first.profile, MovementCase::corner_jump_cancel)) continue;
+            if (has_case(m.continuation->profile, MovementCase::blip))
+                blips[m.continuation->profile.case_events.at(0).lower_face.value()] = m.fit.has_value();
+            if (!m.fit) continue;
+            const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(m.program));
+            ASSERT_TRUE(prepared && analysis);
+            const Landed l{prepared, analysis, {}};
+            const TransferFit& fit = *m.fit;
+            ASSERT_GE(fit.cases.size(), 2u);
+            EXPECT_TRUE(fit.cases[0].measure.neutral) << "the cancel starts at the decision";
+            EXPECT_EQ(1, fit.cases[1].measure.state);
+            EXPECT_EQ(1, *wall_states(*prepared, "case:cross_x").begin());
+            expect_measured(fit.cases[1].measure, 1, decision, *l.analysis, {corner_region(l, 1)}, target);
+            if (!has_case(m.continuation->profile, MovementCase::blip) ||
+                m.continuation->profile.case_events.at(0).lower_face != "start")
+                continue;
+            ++found;
+            ASSERT_EQ(4u, fit.cases.size());
+            EXPECT_EQ(std::optional<std::size_t>{3}, fit.destination_case);
+            EXPECT_FALSE(fit.landing);
+            EXPECT_EQ((std::vector<std::int64_t>{0, 0, 1, 1}),
+                      (std::vector<std::int64_t>{fit.cases[0].input, fit.cases[1].input, fit.cases[2].input,
+                                                 fit.cases[3].input}));
+            EXPECT_EQ(std::set<std::int64_t>{1}, wall_states(*l.prepared, "case:lower_landing"));
+            expect_measured(fit.cases[2].measure, 1, decision, *l.analysis,
+                            {wall_region(*l.prepared, "case:lower_landing", 1)}, target);
+            expect_measured(fit.cases[3].measure, 2, decision, *l.analysis,
+                            {wall_region(*l.prepared, "case:region", 2)}, target);
+        }
+        EXPECT_EQ(1, found);
+        EXPECT_EQ((std::map<std::string, bool>{{"goal", false}, {"start", true}}), blips);
+    }
+    {
+        // With the task beyond both faces, blip_up's two 15-input corner blip-ups: lower landing on goal, upper past
+        // the corner bounded by reach. Toward z− the upper fits, toward z+ it misses.
+        SCOPED_TRACE("blip_up, finish beyond");
+        FrontierRun run(finish_beyond("blip_up"));
+        run.guide_points = start_to_goal(run.scene);
+        const NodeSearch search = run.node_search();
+        const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
+        const Program decision = start_on(run);
+        const std::vector<PreparedMoves> groups = measured(search, decision);
+        expect_measured_moves(run, search, decision, groups);
+        const PreparedMoves* g = group_at(decision, groups, 0);
+        ASSERT_TRUE(g);
+        std::map<bool, bool> upper;  // toward z+: fits
+        for (const CompletedMove& m : g->moves) {
+            if (duration(m.program) != 15 || !has_case(m.program.profile, MovementCase::corner_blip_up)) continue;
+            const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(m.program));
+            ASSERT_TRUE(prepared && analysis);
+            const Landed l{prepared, analysis, {}};
+            ASSERT_TRUE(m.fit);
+            const TransferFit& fit = *m.fit;
+            ASSERT_EQ(2u, fit.cases.size());
+            EXPECT_EQ(std::optional<std::size_t>{1}, fit.destination_case);
+            const std::int64_t lower = *wall_states(*prepared, "case:lower_landing").begin(), after = lower + 1;
+            EXPECT_EQ(15, after);
+            EXPECT_EQ(std::set<std::int64_t>{after}, wall_states(*prepared, "case:cross_x"));
+            expect_measured(fit.cases[0].measure, lower, decision, *analysis,
+                            {wall_region(*prepared, "case:lower_landing", lower)}, target);
+            const Region corner = corner_region(l, after);
+            expect_measured(fit.cases[1].measure, after, decision, *analysis, {corner}, target);
+            upper[corner[1] > 0] = fit.cases[1].measure.fit->fits;
+            EXPECT_EQ(std::optional<bool>{fit.cases[0].measure.fit->fits && fit.cases[1].measure.fit->fits},
+                      case_fits(fit, fit.cases[0].input));
+        }
+        EXPECT_EQ((std::map<bool, bool>{{false, true}, {true, false}}), upper);
+    }
+    {
+        // corner_jump_cancel with the finish beyond: the corner blips landing on goal have an analysis whose reach
+        // ends before their corner's state, so only that position is unavailable and the pair has no verdict.
+        SCOPED_TRACE("corner_jump_cancel, finish beyond");
+        FrontierRun run(finish_beyond("corner_jump_cancel"));
+        run.guide_points = start_to_goal(run.scene);
+        const NodeSearch search = run.node_search();
+        const Program decision = start_on(run);
+        const std::vector<PreparedMoves> raw = moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget);
+        const std::vector<PreparedMoves> groups = measure_moves(search, decision, raw, kNoBudget);
+        EXPECT_EQ(prepared_ids(decision, raw), prepared_ids(decision, groups));
+        expect_measured_moves(run, search, decision, groups);
+        int unavailable = 0;
+        for (const PreparedMoves& g : groups)
+            for (const CompletedMove& m : g.moves) {
+                if (!m.fit || !has_case(m.program.profile, MovementCase::corner_blip)) continue;
+                const CaseEvent& e = m.program.profile.case_events.back();
+                if (e.lower_face != "goal") continue;
+                const auto analysis = run.gate.analysis(std::make_shared<const Program>(m.program));
+                ASSERT_TRUE(analysis);
+                ASSERT_LE(analysis->envelopes.states.size(), static_cast<std::size_t>(e.input + 1));
+                const CaseFit& after = m.fit->cases.back();
+                EXPECT_TRUE(after.after && !after.measure.neutral && !after.measure.fit);
+                EXPECT_EQ(e.input + 1, after.measure.state);
+                ASSERT_GE(m.fit->cases.size(), 2u);
+                EXPECT_TRUE(m.fit->cases[m.fit->cases.size() - 2].measure.fit) << "the lower landing is kept";
+                EXPECT_EQ(std::nullopt, case_fits(*m.fit, e.input));
+                ++unavailable;
+            }
+        EXPECT_EQ(4, unavailable);
+    }
+}
+
+TEST(MoveFitTests, AGrindsLandingsAreMeasuredAtTheirOwnRowsAfterRuns) {
+    // The lowered grind with the task beyond: one grind flight lands flush on start in two inputs and on goal in five,
+    // their landing rows binding one input before each; one run shifts both by one.
+    Value raw = key(test::stepping_fixture("grind"), "request");
+    const std::string last = std::to_string(items(key(raw, "blocks")).size() - 1);
+    raw = test::replaced(raw, {"blocks", "0", "boxes", "0", "3"}, real(.55));
+    raw = test::replaced(raw, {"blocks", last, "boxes", "0", "4"}, real(.5));
+    Array blocks = items(key(raw, "blocks"));
+    blocks.push_back(block("finish", box({7., 0., -1., 8., 1., 2.})));
+    raw = object(with(fields(raw), "blocks", array(blocks)));
+    raw = object(with(fields(raw), "goalBlock", text("finish")));
+    FrontierRun run(prepare_scene(
+        object(with(fields(raw), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})")))));
+    run.guide_points = start_to_goal(run.scene);
+    const NodeSearch search = run.node_search();
+    const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
+    const Program decision = start_on(run);
+    const std::vector<PreparedMoves> groups = measured(search, decision);
+    expect_measured_moves(run, search, decision, groups);
+    for (const std::int64_t runs : {0, 1}) {
+        SCOPED_TRACE(runs);
+        const PreparedMoves* g = group_at(decision, groups, runs);
+        ASSERT_TRUE(g);
+        std::map<std::string, std::int64_t> states;  // per landing face, from one grind flight
+        for (const CompletedMove& m : g->moves) {
+            if (!has_case(m.first.profile, MovementCase::grind)) continue;
+            const Landed l = landed(run, m.program, runs);
+            ASSERT_TRUE(l.analysis && m.fit && m.fit->landing);
+            EXPECT_TRUE(m.fit->cases.empty()) << "an underside binds no region";
+            const std::set<std::int64_t> bound = region_row_states(*l.prepared, l.landing.regions.value(), runs);
+            ASSERT_EQ(1u, bound.size());
+            const std::int64_t state = *bound.begin();
+            expect_measured(*m.fit->landing, state, decision, *l.analysis, l.landing.regions.value(), target);
+            states[support(m.program)] = state;
+            EXPECT_EQ(state + 1, duration(m.program));
+        }
+        EXPECT_EQ((std::map<std::string, std::int64_t>{{"goal", runs + 4}, {"start", runs + 1}}), states);
     }
 }
 
