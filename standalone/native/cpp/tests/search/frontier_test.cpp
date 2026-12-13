@@ -816,12 +816,12 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
         ASSERT_FALSE(r.log.empty());
         EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                           array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
-        // The live forward keeps the decision alive, so its backward Z+ side (O12) stays held, as does the blip that
-        // enters across it.
+        // The live forward keeps the decision alive, so its backward Z+ side (O12) stays held. (No blip enters across
+        // Z+: it would land on the corridor beyond the target's Z+ side, past the corridor's end.)
         std::size_t held_backward = 0;
         for (const auto& [_, h] : r.state.alternatives.value().items)
             held_backward += h.backward.value_or(false) && h.next == 0;
-        EXPECT_EQ(2u, held_backward);
+        EXPECT_EQ(1u, held_backward);
         std::set<SideOutcome> outcomes;
         for (const SideVariantRecord& v : r.state.side_variants.value())
             for (const auto& [node, o2] : v.outcomes.value().items) outcomes.insert(o2);
@@ -852,7 +852,7 @@ TEST(SideVariantFrontierTests, AHeldSideWaitsForTheForwardNodeAlternatives) {
 TEST(SideVariantFrontierTests, ABackwardSideIsScreenedOnlyWhenTakenAndDiesIfItFails) {
     // corridor-long: the Z+ slab boost is backward (O12, opposite the faced Z- side). It is held unscreened, comes back
     // once the decision's other moves died, and is screened once, when taken; failing that screen, it never reaches a
-    // node solve. The blip entering across Z+ is held and restored the same way.
+    // node solve.
     SideOptions o = corridor_long();
     int screens = 0;
     o.screen = [&screens](const Program& p) -> Value {
@@ -867,7 +867,7 @@ TEST(SideVariantFrontierTests, ABackwardSideIsScreenedOnlyWhenTakenAndDiesIfItFa
     std::size_t restored = 0;
     for (const auto& [_, h] : r.state.alternatives.value().items)
         restored += h.backward.value_or(false) && h.next == 1;
-    EXPECT_EQ(2u, restored);
+    EXPECT_EQ(1u, restored);
 }
 
 TEST(SideVariantFrontierTests, TwoForwardsMakeTheOtherSidesBackward) {

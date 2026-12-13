@@ -973,17 +973,18 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
 
 TEST(GenerationReachTests, EachSteppingFixturesStartChoicesEndWhereTheyEnd) {
     // The stepping and ceiling choices from each stepping fixture's start, as "cases|inputs|support" (support "air"
-    // when the choice ends airborne) with their counts, sorted.
+    // when the choice ends airborne) with their counts, sorted. A blip or corner blip side whose entry rows never meet
+    // its lower landing's face is not one (rows_reachable).
     const std::map<std::string, std::string> expected{
         {"blip", R"(["blip|12|goal x2", "corner_blip|12|- x2"])"},
         {"blip_up", R"(["blip_up|15|- x4", "corner_blip_up|15|- x4"])"},
-        {"corner_blip", R"(["blip|13|start x4", "blip|14|higher x4", "corner_blip|13|- x4", "corner_blip|14|- x4"])"},
+        {"corner_blip", R"(["blip|13|start x1", "blip|14|higher x4", "corner_blip|13|- x2", "corner_blip|14|- x4"])"},
         {"corner_blip_up", R"(["blip_up|14|- x4", "corner_blip_up|14|- x4"])"},
-        {"corner_jump_cancel", R"(["blip|12|obstacle x8", "corner_blip|12|- x8", "corner_jump_cancel|1|air x1",
+        {"corner_jump_cancel", R"(["blip|12|obstacle x5", "corner_blip|12|- x4", "corner_jump_cancel|1|air x1",
                                    "normal_step|1|obstacle x1", "slab_boost|2|obstacle x1"])"},
         {"grind", R"(["grind|1|air x1"])"},
-        {"normal_step", R"(["blip|12|goal x3", "corner_blip|12|- x4", "normal_step|1|goal x1", "slab_boost|2|goal x1"])"},
-        {"slab_boost", R"(["blip|12|goal x3", "corner_blip|12|- x4", "normal_step|1|goal x1", "slab_boost|2|goal x1"])"}};
+        {"normal_step", R"(["blip|12|goal x1", "corner_blip|12|- x2", "normal_step|1|goal x1", "slab_boost|2|goal x1"])"},
+        {"slab_boost", R"(["blip|12|goal x1", "corner_blip|12|- x2", "normal_step|1|goal x1", "slab_boost|2|goal x1"])"}};
     for (const auto& [name, choices] : expected) {
         SCOPED_TRACE(name);
         const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));
@@ -1326,6 +1327,11 @@ TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
         ConstraintRow span = row(ConstraintMode::x, 0., 1);
         span.t2 = 2;
         EXPECT_TRUE(rows_reachable(c, {row(ConstraintMode::y, 0., 1), span}, false, label));
+        EXPECT_EQ(0, calls);
+        // Rows that bound no region at a state cannot all hold, whatever the gate answers.
+        ConstraintRow below = row(ConstraintMode::x, 0., 1);
+        below.cmp = Comparison::less_equal;
+        EXPECT_FALSE(rows_reachable(c, {row(ConstraintMode::x, 1., 1), below}, false, label));
         EXPECT_EQ(0, calls);
         reject = true;
         EXPECT_FALSE(rows_reachable(c, {row(ConstraintMode::x, 0., 1)}, false, label));

@@ -263,8 +263,11 @@ bool rows_reachable(const GenerationContext& context, const std::vector<Constrai
     for (const ConstraintRow& r : rows)
         if ((r.mode == ConstraintMode::x || r.mode == ConstraintMode::z) && r.t1 && !r.t2) held[*r.t1].push_back(r);
     for (const auto& [state, at] : held) {
-        // Open sides closed by the reach, so the gate records a finite box; with no reach the query records none.
+        // Rows that bound no region cannot all hold (a corner's approach off its lower landing's face). The gate's
+        // overlap test would pass the inverted box.
         Region r = rows_region(at);
+        if (r[0] > r[2] || r[1] > r[3]) return false;
+        // Open sides closed by the reach, so the gate records a finite box; with no reach the query records none.
         if (std::any_of(r.begin(), r.end(), [](double v) { return std::isinf(v); }))
             if (const std::optional<SpaceBox> reach = approach_state(context, state, jumping))
                 r = rows_region(at, *reach);
