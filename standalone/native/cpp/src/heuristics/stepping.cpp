@@ -5,6 +5,7 @@
 #include <limits>
 
 #include "../value_ops.hpp"
+#include "pkc/spatial/surfaces.hpp"
 
 namespace pkc {
 namespace {
@@ -67,6 +68,24 @@ std::vector<ConstraintRow> landing_rows(const CaseEvent& event, const std::vecto
     const Stepping s = stepping(event);
     if (!s.landing) return {};
     return rows_at(rows, s.landing->input, [](const std::string& name) { return name == kLandingRows; });
+}
+
+std::vector<ConstraintRow> before_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows) {
+    if (stepping(event).landing) return {};
+    return rows_at(rows, event.input, [](const std::string& name) {
+        return name == "case:outside" || name == "case:finite";
+    });
+}
+
+Region before_region(const std::vector<ConstraintRow>& rows) {
+    Region out = rows_region(rows);
+    for (const ConstraintRow& r : rows) {
+        if (r.name != "case:outside") continue;
+        const std::size_t axis = r.mode == ConstraintMode::x ? 0 : 1;
+        if (r.cmp == Comparison::less_equal) out[axis] = std::max(out[axis], r.rhs - kJumpTick);
+        else out[axis + 2] = std::min(out[axis + 2], r.rhs + kJumpTick);
+    }
+    return out;
 }
 
 Region rows_region(const std::vector<ConstraintRow>& rows) {

@@ -13,9 +13,6 @@
 namespace pkc {
 namespace {
 
-// The per-tick horizontal speed limits the user gave: an air tick, a jump tick.
-constexpr double kAirTick = .4, kJumpTick = .7;
-
 std::size_t direction(int axis, std::int64_t sign) { return static_cast<std::size_t>(2 * axis + (sign > 0)); }
 
 // The horizontal rectangles [x0, z0, x1, z1] a face's tangent rectangles [u0, v0, u1, v1] project to: a side's are

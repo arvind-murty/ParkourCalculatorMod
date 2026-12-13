@@ -46,6 +46,9 @@ struct ContactOption {
 // Player-space coordinates of different blocks differ by float noise (4 - 0.3f against 3.4 + 0.3f).
 inline constexpr double kEdgeTolerance = .006;
 
+// The per-tick horizontal speed limits the user gave: an air tick, a jump tick.
+inline constexpr double kAirTick = .4, kJumpTick = .7;
+
 struct Face;
 
 // One straight piece of the boundary of a top or underside's cover, facing ±x or ±z: the line `coordinate` on `axis`
