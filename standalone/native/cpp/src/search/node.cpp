@@ -364,11 +364,11 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
 
 // Visits the forward choices of the frame's types after `program` in an expansion of `decision`, in type and
 // generation order. Backward variants are skipped: the search holds them in reserve, they are not the program's moves.
-void for_each_forward_choice(const NodeSearch& search, const Program& program, const Program& decision,
-                             std::int64_t settings_max_inputs, const std::function<void()>& budget,
+void for_each_forward_choice(const NodeSearch& search, const std::shared_ptr<const Program>& program,
+                             const Program& decision, std::int64_t settings_max_inputs,
+                             const std::function<void()>& budget,
                              const std::function<void(MovementChoice& choice)>& visit) {
-    auto shared = std::make_shared<const Program>(program);
-    const GenerationContext context = expansion_context(search, shared, decision, settings_max_inputs, true, budget);
+    const GenerationContext context = expansion_context(search, program, decision, settings_max_inputs, true, budget);
     for (const auto& type : search.frame.types)
         for (auto& choice : choices_of(search, type, context))
             if (!choice.backward_verdict) visit(choice);
@@ -586,7 +586,8 @@ std::vector<std::pair<std::optional<std::string>, Program>> landings_of(
         return landings;
     }
     std::vector<Composed> proposed;
-    for_each_forward_choice(search, child, decision, settings_max_inputs, budget, [&](MovementChoice& choice) {
+    const auto shared = std::make_shared<const Program>(child);
+    for_each_forward_choice(search, shared, decision, settings_max_inputs, budget, [&](MovementChoice& choice) {
         Composed c = compose(search, child, choice, supports, settings_max_inputs);
         if (c.owned && c.owned->profile.grounded.back()) proposed.push_back(std::move(c));
     });
@@ -772,7 +773,8 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
                        continuation ? std::optional<MovementChoice>(*continuation) : std::nullopt});
     };
     const std::optional<std::string>& source = base.terminal_support;
-    for_each_forward_choice(search, base, decision, settings_max_inputs, budget, [&](MovementChoice& first) {
+    const auto shared_base = std::make_shared<const Program>(base);
+    for_each_forward_choice(search, shared_base, decision, settings_max_inputs, budget, [&](MovementChoice& first) {
         budget();
         std::optional<Program> child = append_choice(base, first, settings_max_inputs);
         if (!child) return;
@@ -785,9 +787,10 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
             return;
         }
         // The airborne prefix (a ceiling hit, grind or corner jump cancel) is shared by its landings, never a move.
-        for_each_forward_choice(search, *child, decision, settings_max_inputs, budget, [&](MovementChoice& second) {
+        const auto prefix = std::make_shared<const Program>(std::move(*child));
+        for_each_forward_choice(search, prefix, decision, settings_max_inputs, budget, [&](MovementChoice& second) {
             budget();
-            if (std::optional<Program> landed = append_choice(*child, second, settings_max_inputs))
+            if (std::optional<Program> landed = append_choice(*prefix, second, settings_max_inputs))
                 finish(std::move(*landed), first, &second);
         });
     });
@@ -952,20 +955,16 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                 bases.push_back(std::move(found));
             }
             auto items = std::make_shared<std::vector<Item>>();
-            for (const auto& base : bases[levels.size()]) {
-                const GenerationContext context = expansion_context(search, base, program, settings_max_inputs, true, budget);
-                for (const auto& type : f.types)
-                    for (auto& choice : choices_of(search, type, context)) {
-                        if (choice.backward_verdict) continue;  // the take-off search only tries forward moves
-                        Composed c = compose(search, *base, choice, supports, settings_max_inputs);
-                        if (!c.owned) continue;
-                        Item item;
-                        item.base = base;
-                        item.choice = std::move(choice);
-                        item.proposal = std::move(c);
-                        items->push_back(std::move(item));
-                    }
-            }
+            for (const auto& base : bases[levels.size()])
+                for_each_forward_choice(search, base, program, settings_max_inputs, budget, [&](MovementChoice& choice) {
+                    Composed c = compose(search, *base, choice, supports, settings_max_inputs);
+                    if (!c.owned) return;
+                    Item item;
+                    item.base = base;
+                    item.choice = std::move(choice);
+                    item.proposal = std::move(c);
+                    items->push_back(std::move(item));
+                });
             levels.push_back(items);
         }
         return *levels[k];
