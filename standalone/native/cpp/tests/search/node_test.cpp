@@ -27,10 +27,13 @@
 #include "pkc/program.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/static_collision.hpp"
+#include "pkc/search/feasibility.hpp"
 #include "pkc/search/frontier.hpp"
+#include "pkc/work.hpp"
 #include "search/application_internal.hpp"
 #include "search/comparison_records.hpp"
 #include "search/exclusion_records.hpp"
+#include "search/node_internal.hpp"
 #include "search/result_records.hpp"
 #include "support/movement.hpp"
 #include "support/process.hpp"
@@ -1149,6 +1152,543 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
             if (p.notes.decision_depth.value_or(0) == 1) found.push_back(text(move_text(p)));
         EXPECT_TRUE(json_eq(json(moves), array(found))) << dumps(array(found), false, true);
     }
+}
+
+// complete_moves against direct enumeration: generate_choices and append_choice in a fresh context per prefix, as the
+// airtime test enumerates, with the search's gate, frame, types and feet filter and the decision's point.
+
+// The frame start standing on the scene's start face, annotated as the DFS's root.
+Program start_on(FrontierRun& run) {
+    Program root = annotated(empty_program(run.scene.initial, 0.), run.scene, false);
+    root.terminal_support = run.gate.geometry().start_face(run.scene).name;
+    return root;
+}
+
+// The forward choices after `base` that append within the absolute `limit`, with their programs.
+std::vector<std::pair<MovementChoice, Program>> appended(FrontierRun& run, const NodeSearch& search, const Program& base,
+                                                         const Program& decision, std::int64_t limit) {
+    const NodeFrame& f = search.frame;
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(base);
+    c.state = boundary_state(base);
+    c.max_inputs = limit - base.profile.duration;
+    c.threshold = 0.;
+    c.gate = &run.gate;
+    c.frame_id = f.frame_id;
+    c.decision_point = decision.notes.decision_point;
+    c.region_items = true;
+    c.launch_face = run.anchors.launch(base).value().second;
+    c.feet_allowed_fn = feet_allowed_fn(run.anchors, f.anchors, f.group_end, f.task_face, base);
+    std::vector<std::pair<MovementChoice, Program>> out;
+    for (const MovementType kind : f.types)
+        for (const MovementChoice& choice : generate_choices(kind, c))
+            if (!choice.backward_verdict)
+                if (std::optional<Program> child = append_choice(base, choice, limit)) out.emplace_back(choice, *child);
+    return out;
+}
+
+struct ReferenceMove {
+    MovementChoice first;
+    std::optional<MovementChoice> continuation;
+    Program program;
+};
+
+// The moves from `base`: each grounded child but a one-input plain run staying on the base's named support, and each
+// airborne child's grounded landings.
+std::vector<ReferenceMove> reference_moves(FrontierRun& run, const NodeSearch& search, const Program& base,
+                                           const Program& decision, std::int64_t limit) {
+    std::vector<ReferenceMove> out;
+    for (const auto& [first, child] : appended(run, search, base, decision, limit)) {
+        if (!grounded_end(child)) {
+            if (duration(child) < limit)  // the generators replay at least one input
+                for (const auto& [second, landed] : appended(run, search, child, decision, limit))
+                    if (grounded_end(landed)) out.push_back({first, second, landed});
+            continue;
+        }
+        const bool run_tick = first.profile.duration == 1 &&
+                              std::none_of(first.profile.jump.begin(), first.profile.jump.end(), [](bool j) { return j; }) &&
+                              !meaningful_choice(first);
+        if (!(run_tick && base.terminal_support && child.terminal_support == base.terminal_support))
+            out.push_back({first, std::nullopt, child});
+    }
+    return out;
+}
+
+std::string side_text(const MovementChoice* choice) {  // a choice's side tag, "" without one
+    if (!choice || !choice->side_variant) return "";
+    return choice->side_variant->key + (choice->side_variant->forward ? "+" : "-");
+}
+
+using MoveId = std::tuple<std::string, std::string, std::string, std::string>;  // last visit, key, side tags
+
+std::set<MoveId> move_ids(const std::vector<CompletedMove>& moves) {
+    std::set<MoveId> out;
+    for (const CompletedMove& m : moves)
+        out.emplace(m.last_visited_face, program_search_key(m.program), side_text(&m.first),
+                    side_text(m.continuation ? &*m.continuation : nullptr));
+    return out;
+}
+
+std::set<MoveId> move_ids(FrontierRun& run, const std::vector<ReferenceMove>& moves) {
+    std::set<MoveId> out;
+    for (const ReferenceMove& m : moves)
+        out.emplace(run.anchors.launch(m.program).value().second, program_search_key(m.program), side_text(&m.first),
+                    side_text(m.continuation ? &*m.continuation : nullptr));
+    return out;
+}
+
+std::vector<std::string> move_keys(const std::vector<CompletedMove>& moves) {  // in order
+    std::vector<std::string> out;
+    for (const CompletedMove& m : moves) out.push_back(program_search_key(m.program));
+    return out;
+}
+
+bool has_key(const std::vector<std::string>& keys, const std::string& k) {
+    return std::find(keys.begin(), keys.end(), k) != keys.end();
+}
+
+const std::function<void()> kNoBudget = [] {};
+
+// complete_moves from `base`, checked against the reference: the same (last visit, key, side tags) set, no key twice
+// and the same order in a second call.
+std::vector<CompletedMove> checked_moves(FrontierRun& run, const NodeSearch& search, const Program& base,
+                                         const Program& decision, std::int64_t limit) {
+    const std::vector<CompletedMove> moves = complete_moves(search, base, decision, limit, kNoBudget);
+    const std::vector<std::string> keys = move_keys(moves);
+    EXPECT_EQ(keys.size(), std::set<std::string>(keys.begin(), keys.end()).size());
+    EXPECT_EQ(keys, move_keys(complete_moves(search, base, decision, limit, kNoBudget)));
+    EXPECT_EQ(move_ids(run, reference_moves(run, search, base, decision, limit)), move_ids(moves));
+    return moves;
+}
+
+bool has_case(const Profile& p, MovementCase kind) {
+    return std::any_of(p.case_events.begin(), p.case_events.end(),
+                       [&](const CaseEvent& e) { return e.movement_case == kind; });
+}
+
+bool hits_ceiling(const MovementChoice& choice) {
+    const auto& events = choice.profile.contact_events;
+    return std::any_of(events.begin(), events.end(), [](const ContactEvent& e) { return e.role == ContactRole::ceiling; });
+}
+
+// The key of the program `first` builds on `base`: an airborne prefix's identity, shared by its landings.
+std::string prefix_key(const Program& base, const MovementChoice& first, std::int64_t limit) {
+    return program_search_key(append_choice(base, first, limit).value());
+}
+
+void expect_same_side(const std::optional<SideVariant>& expected, const std::optional<SideVariant>& actual) {
+    ASSERT_EQ(expected.has_value(), actual.has_value());
+    if (!expected) return;
+    EXPECT_EQ(expected->key, actual->key);
+    EXPECT_EQ(expected->forward, actual->forward);
+    EXPECT_TRUE(expected->row == actual->row);
+    EXPECT_EQ(expected->movement_case, actual->movement_case);
+    EXPECT_EQ(expected->face, actual->face);
+    EXPECT_EQ(expected->side, actual->side);
+}
+
+TEST(CompleteMoveTests, DirectMovesAreHopsJumpsStepsAndBoostsButNotARunTick) {
+    FrontierRun run(stepup2());
+    const NodeSearch search = run.node_search();
+    const Program root = start_on(run);
+    const std::string start = root.terminal_support.value();
+    const std::int64_t limit = search.frame.max_inputs;
+    const std::vector<CompletedMove> moves = checked_moves(run, search, root, root, limit);
+    const CompletedMove *hop = nullptr, *step = nullptr, *boost = nullptr;
+    for (const CompletedMove& m : moves) {
+        // Every input through the landing counts once: the choices' own inputs, no extra tick.
+        EXPECT_EQ(m.first.profile.duration + (m.continuation ? m.continuation->profile.duration : 0),
+                  duration(m.program) - duration(root));
+        if (grounded_end(append_choice(root, m.first, limit).value())) EXPECT_FALSE(m.continuation);
+        EXPECT_FALSE(support(m.program) == start && duration(m.program) == 1 && !any_jump(m.program))
+            << "a run tick on start";
+        if (support(m.program) == start && any_jump(m.program) && m.program.profile.case_events.empty()) hop = &m;
+        if (has_case(m.first.profile, MovementCase::normal_step) && !any_jump(m.program) && duration(m.program) == 1)
+            step = &m;
+        if (has_case(m.first.profile, MovementCase::slab_boost) && duration(m.program) == 2) boost = &m;
+    }
+    ASSERT_TRUE(hop);
+    ASSERT_TRUE(step);
+    ASSERT_TRUE(boost);
+    const std::string slab = step->first.profile.case_events.at(0).face.value();
+    EXPECT_NE(start, slab);
+    for (const CompletedMove* m : {hop, step, boost}) {
+        EXPECT_TRUE(grounded_end(m->program));
+        EXPECT_FALSE(m->continuation);
+    }
+    EXPECT_EQ(slab, support(step->program));
+    EXPECT_EQ(slab, support(boost->program));
+    EXPECT_TRUE(std::any_of(moves.begin(), moves.end(), [&](const CompletedMove& m) {
+        return support(m.program) == slab && any_jump(m.program) && m.program.profile.case_events.empty();
+    })) << "no ordinary jump onto the slab";
+
+    NodeSearch normal = search;  // stepping off: its cases go, the hop stays
+    normal.frame.types = {MovementType::normal};
+    const std::vector<CompletedMove> plain = checked_moves(run, normal, root, root, limit);
+    EXPECT_TRUE(has_key(move_keys(plain), program_search_key(hop->program)));
+    for (const CompletedMove& m : plain) EXPECT_TRUE(m.program.profile.case_events.empty());
+}
+
+TEST(CompleteMoveTests, AFlightLandsEverywhereItsAirbornePrefixCan) {
+    {
+        SCOPED_TRACE("ceil35 lid 4.3 ledge 2.4");
+        FrontierRun run(ceil35(4.3, 2.4));
+        const NodeSearch search = run.node_search();
+        const Program root = start_on(run);
+        const std::int64_t limit = search.frame.max_inputs;
+        std::map<std::string, std::set<std::string>> landings;  // a ceiling prefix's key: its landings' supports
+        for (const CompletedMove& m : checked_moves(run, search, root, root, limit))
+            if (hits_ceiling(m.first)) {
+                EXPECT_TRUE(m.continuation);
+                landings[prefix_key(root, m.first, limit)].insert(support(m.program));
+            }
+        EXPECT_TRUE(std::any_of(landings.begin(), landings.end(), [&](const auto& prefix) {
+            return prefix.second.count(root.terminal_support.value()) && prefix.second.count("ledge");
+        })) << "no ceiling prefix lands on both start and ledge";
+    }
+    for (const auto& [name, kind] : {std::make_pair("grind", MovementCase::grind),
+                                     std::make_pair("corner_jump_cancel", MovementCase::corner_jump_cancel)}) {
+        SCOPED_TRACE(name);
+        FrontierRun run(stepping_scene(name));
+        const NodeSearch search = run.node_search();
+        const Program root = start_on(run);
+        const std::int64_t limit = search.frame.max_inputs;
+        const std::vector<CompletedMove> moves = checked_moves(run, search, root, root, limit);
+        std::set<std::string> completed;  // the case's prefixes with a landing
+        for (const CompletedMove& m : moves)
+            if (has_case(m.first.profile, kind)) {
+                EXPECT_TRUE(m.continuation);
+                EXPECT_TRUE(grounded_end(m.program));
+                completed.insert(prefix_key(root, m.first, limit));
+            }
+        std::set<std::string> prefixes;  // the case's airborne prefixes, generated directly
+        for (const auto& [choice, child] : appended(run, search, root, root, limit))
+            if (has_case(choice.profile, kind) && !grounded_end(child)) prefixes.insert(program_search_key(child));
+        EXPECT_FALSE(prefixes.empty());
+        EXPECT_EQ(prefixes, completed);
+    }
+    // After one corner jump cancel two blips land on the same face at the same tick by different rows: both stay.
+    FrontierRun run(stepping_scene("corner_jump_cancel"));
+    const NodeSearch search = run.node_search();
+    const Program root = start_on(run);
+    const std::int64_t limit = search.frame.max_inputs;
+    std::map<std::tuple<std::string, std::string, std::int64_t>, std::set<std::string>> blips;  // prefix, face, ticks
+    for (const ReferenceMove& m : reference_moves(run, search, root, root, limit))
+        if (has_case(m.first.profile, MovementCase::corner_jump_cancel) && m.continuation &&
+            has_case(m.continuation->profile, MovementCase::blip))
+            blips[{prefix_key(root, m.first, limit), support(m.program), duration(m.program)}].insert(
+                program_search_key(m.program));
+    const auto twin = std::find_if(blips.begin(), blips.end(), [](const auto& b) { return b.second.size() >= 2; });
+    ASSERT_NE(blips.end(), twin) << "no two blips after one corner jump cancel";
+    const std::vector<std::string> keys = move_keys(complete_moves(search, root, root, limit, kNoBudget));
+    for (const std::string& k : twin->second) EXPECT_TRUE(has_key(keys, k));
+}
+
+TEST(CompleteMoveTests, EachSteppingCaseEndsGroundedWithItsSupportAndLastVisit) {
+    // Step, slab boost and blip end on the upper face; blip-up over it without a support; a corner blip or blip-up past
+    // the corner without one, its lower face last visited; a grind or corner jump cancel lands after its flight.
+    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
+                                   "normal_step", "slab_boost"}) {
+        SCOPED_TRACE(name);
+        const MovementCase kind =
+            codec::from_value<MovementCase>(key(test::stepping_fixture(name), "case"), "case");
+        FrontierRun run(stepping_scene(name));
+        const NodeSearch search = run.node_search();
+        const Program root = start_on(run);
+        const std::int64_t limit = search.frame.max_inputs;
+        const std::vector<CompletedMove> moves = checked_moves(run, search, root, root, limit);
+        const std::vector<ReferenceMove> reference = reference_moves(run, search, root, root, limit);
+        const bool flight = kind == MovementCase::grind || kind == MovementCase::corner_jump_cancel;
+        const bool unsupported = kind == MovementCase::blip_up || kind == MovementCase::corner_blip ||
+                                 kind == MovementCase::corner_blip_up;
+        const CompletedMove* handoff = nullptr;  // the first grounded end without a support
+        std::map<std::string, std::size_t> per_prefix;  // a flight's landings by its prefix
+        std::size_t examples = 0;
+        for (const CompletedMove& m : moves) {
+            EXPECT_TRUE(grounded_end(m.program));
+            if (flight) {
+                if (!has_case(m.first.profile, kind)) continue;
+                ++examples;
+                EXPECT_TRUE(m.continuation);
+                ++per_prefix[prefix_key(root, m.first, limit)];
+                if (m.program.terminal_support) EXPECT_EQ(*m.program.terminal_support, m.last_visited_face);
+                continue;
+            }
+            const auto& cases = m.program.profile.case_events;
+            if (cases.empty() || cases.back().movement_case != kind) continue;
+            ++examples;
+            const CaseEvent& e = cases.back();
+            if (!unsupported) {
+                EXPECT_EQ(e.face, m.program.terminal_support);
+                EXPECT_EQ(e.face.value(), m.last_visited_face);
+                continue;
+            }
+            EXPECT_FALSE(m.program.terminal_support);
+            EXPECT_EQ(kind == MovementCase::blip_up ? e.face.value() : e.lower_face.value(), m.last_visited_face);
+            // The same end as the direct generator's: height, vertical velocity, rows and region choices.
+            const auto same = std::find_if(reference.begin(), reference.end(), [&](const ReferenceMove& r) {
+                return program_search_key(r.program) == program_search_key(m.program);
+            });
+            ASSERT_NE(reference.end(), same);
+            const Profile &a = same->program.profile, &b = m.program.profile;
+            EXPECT_EQ(a.position.back(), b.position.back());
+            EXPECT_EQ(a.velocity.back(), b.velocity.back());
+            EXPECT_TRUE(a.position_constraints == b.position_constraints);
+            EXPECT_TRUE(test::identical(codec::encode(a.case_events), codec::encode(b.case_events)));
+            EXPECT_TRUE(test::identical(codec::encode(a.region_choices), codec::encode(b.region_choices)));
+            if (!handoff) handoff = &m;
+        }
+        EXPECT_GT(examples, 0u);
+        if (flight)  // a shared prefix with more than one landing
+            EXPECT_TRUE(std::any_of(per_prefix.begin(), per_prefix.end(), [](const auto& p) { return p.second > 1; }));
+        if (!unsupported) continue;
+        // The grounded end is a new decision: its next choices start from its boundary state, jumping or not, and its
+        // moves are the reference's from there, a return to the last-visited face included.
+        ASSERT_TRUE(handoff);
+        const Program& next = handoff->program;
+        const ScalarState state = boundary_state(next);
+        EXPECT_TRUE(state.on_ground);
+        bool jumps = false, runs = false;
+        for (const auto& [choice, _] : appended(run, search, next, root, limit)) {
+            EXPECT_EQ(state.on_ground, choice.initial.on_ground);
+            EXPECT_EQ(state.position, choice.initial.position);
+            EXPECT_EQ(state.velocity, choice.initial.velocity);
+            EXPECT_EQ(state.previous_horizontal_collision, choice.initial.previous_horizontal_collision);
+            (choice.profile.jump.at(0) ? jumps : runs) = true;
+        }
+        EXPECT_TRUE(jumps);
+        EXPECT_TRUE(runs);
+        checked_moves(run, search, next, root, limit);
+    }
+}
+
+TEST(CompleteMoveTests, ARunOffAfterRunsCountsItsInputsWithinTheAbsoluteLimit) {
+    FrontierRun run(ceil35());
+    const NodeSearch search = run.node_search();
+    const Program root = start_on(run);
+    const std::int64_t limit = search.frame.max_inputs;
+    Program base = root;  // four plain run ticks on start
+    for (int i = 0; i < 4; ++i) {
+        std::optional<Program> next;
+        for (const auto& [choice, child] : appended(run, search, base, root, limit))
+            if (!next && choice.profile.duration == 1 && !meaningful_choice(choice) &&
+                child.terminal_support == root.terminal_support)
+                next = child;
+        ASSERT_TRUE(next);
+        base = *next;
+    }
+    ASSERT_EQ(4, duration(base));
+    const std::vector<CompletedMove> moves = checked_moves(run, search, base, root, limit);
+    const auto run_off = std::find_if(moves.begin(), moves.end(), [](const CompletedMove& m) {
+        return support(m.program) == "low" && !any_jump(m.program);
+    });
+    ASSERT_NE(moves.end(), run_off);
+    EXPECT_FALSE(run_off->continuation);
+    const Program reference = append_choice(base, run_off->first, limit).value();
+    EXPECT_EQ(program_search_key(reference), program_search_key(run_off->program));
+    EXPECT_EQ(duration(reference) - 4, duration(run_off->program) - duration(base));
+    EXPECT_EQ(run_off->first.profile.duration, duration(run_off->program) - duration(base));
+    for (std::size_t t = 0; t < 4; ++t) {  // the runs before it stay as they were
+        EXPECT_EQ(base.profile.jump.at(t), run_off->program.profile.jump.at(t));
+        EXPECT_EQ(base.profile.grounded.at(t), run_off->program.profile.grounded.at(t));
+    }
+    for (std::size_t t = 0; t <= 4; ++t) EXPECT_EQ(base.profile.position.at(t), run_off->program.profile.position.at(t));
+    // The absolute limit: kept at its end tick, gone a tick earlier, nothing once the base reaches it.
+    const std::string k = program_search_key(run_off->program);
+    const std::int64_t end = duration(run_off->program);
+    EXPECT_TRUE(has_key(move_keys(complete_moves(search, base, root, end, kNoBudget)), k));
+    EXPECT_FALSE(has_key(move_keys(complete_moves(search, base, root, end - 1, kNoBudget)), k));
+    EXPECT_TRUE(complete_moves(search, base, root, 4, kNoBudget).empty());
+}
+
+TEST(CompleteMoveTests, AFlightsLandingNeedsItsWholeFlightWithinTheLimit) {
+    FrontierRun run(ceil35(4.3, 2.4));
+    const NodeSearch search = run.node_search();
+    const Program root = start_on(run);
+    const std::int64_t limit = search.frame.max_inputs;
+    const std::vector<CompletedMove> moves = checked_moves(run, search, root, root, limit);
+    const auto landing = std::find_if(moves.begin(), moves.end(), [](const CompletedMove& m) {
+        return hits_ceiling(m.first) && m.continuation;
+    });
+    ASSERT_NE(moves.end(), landing);
+    const std::string k = program_search_key(landing->program);
+    const Program prefix = append_choice(root, landing->first, limit).value();
+    const std::string from = program_search_key(prefix);
+    const auto check = [&](std::int64_t at, bool kept) {
+        SCOPED_TRACE("limit " + std::to_string(at));
+        const std::vector<CompletedMove> found = checked_moves(run, search, root, root, at);
+        EXPECT_EQ(kept, has_key(move_keys(found), k));
+        for (const CompletedMove& m : found) {  // never the airborne prefix itself
+            EXPECT_TRUE(grounded_end(m.program));
+            EXPECT_NE(from, program_search_key(m.program));
+            EXPECT_LE(duration(m.program), at);
+        }
+        return found;
+    };
+    check(duration(landing->program), true);
+    check(duration(landing->program) - 1, false);
+    // A limit at the contact leaves the prefix no landing.
+    for (const CompletedMove& m : check(duration(prefix), false))
+        if (hits_ceiling(m.first)) EXPECT_NE(from, prefix_key(root, m.first, limit));
+}
+
+TEST(CompleteMoveTests, EachMoveIsItsChoicesAppendedToTheBaseWithTheirMetadata) {
+    for (const std::string name : {"stepup2", "ceil35", "corner_jump_cancel"}) {
+        SCOPED_TRACE(name);
+        FrontierRun run(name == "stepup2" ? stepup2() : name == "ceil35" ? ceil35(4.3, 2.4) : stepping_scene(name));
+        const NodeSearch search = run.node_search();
+        const Program root = start_on(run);
+        const std::int64_t limit = search.frame.max_inputs;
+        const std::vector<ReferenceMove> reference = reference_moves(run, search, root, root, limit);
+        const std::vector<CompletedMove> moves = checked_moves(run, search, root, root, limit);
+        ASSERT_FALSE(moves.empty());
+        for (const CompletedMove& m : moves) {
+            std::optional<Program> rebuilt = append_choice(root, m.first, limit);
+            ASSERT_TRUE(rebuilt);
+            if (m.continuation) rebuilt = append_choice(*rebuilt, *m.continuation, limit);
+            ASSERT_TRUE(rebuilt);
+            const std::string k = program_search_key(m.program);
+            EXPECT_EQ(k, program_search_key(*rebuilt));
+            EXPECT_EQ(duration(*rebuilt), duration(m.program));
+            EXPECT_EQ(rebuilt->terminal_support, m.program.terminal_support);
+            EXPECT_EQ(rebuilt->profile.landing_phase, m.program.profile.landing_phase);
+            EXPECT_TRUE(test::identical(codec::encode(rebuilt->profile.contact_events),
+                                        codec::encode(m.program.profile.contact_events)));
+            // The originating choices: their side tags and relative rows.
+            const auto same = std::find_if(reference.begin(), reference.end(), [&](const ReferenceMove& r) {
+                return program_search_key(r.program) == k;
+            });
+            ASSERT_NE(reference.end(), same);
+            expect_same_side(same->first.side_variant, m.first.side_variant);
+            EXPECT_TRUE(same->first.profile.position_constraints == m.first.profile.position_constraints);
+            ASSERT_EQ(same->continuation.has_value(), m.continuation.has_value());
+            if (!m.continuation) continue;
+            expect_same_side(same->continuation->side_variant, m.continuation->side_variant);
+            EXPECT_TRUE(same->continuation->profile.position_constraints == m.continuation->profile.position_constraints);
+        }
+    }
+}
+
+TEST(CompleteMoveTests, ASideTagSurvivesAndABackwardVariantIsNoMove) {
+    {
+        FrontierRun run(stepup2());
+        const Program root = start_on(run);
+        const std::int64_t limit = run.node_search().frame.max_inputs;
+        std::optional<MovementChoice> step;  // a real walking step onto the slab
+        for (const auto& [choice, child] : appended(run, run.node_search(), root, root, limit))
+            if (!step && has_case(choice.profile, MovementCase::normal_step) && choice.profile.duration == 1)
+                step = choice;
+        ASSERT_TRUE(step);
+        ASSERT_FALSE(step->profile.position_constraints.empty());
+        MovementChoice tagged = *step;  // its entry row as an adjacent side
+        tagged.side_variant = SideVariant{"adjacent", false, step->profile.position_constraints.front(),
+                                          MovementCase::normal_step, step->profile.case_events.at(0).face.value(),
+                                          AxisSide::z_minus};
+        std::vector<MovementChoice> offered{tagged, tagged};
+        run.choices = [&offered](MovementType kind, const GenerationContext&) {
+            return kind == MovementType::stepping ? offered : std::vector<MovementChoice>{};
+        };
+        const std::vector<CompletedMove> once = complete_moves(run.node_search(), root, root, limit, kNoBudget);
+        ASSERT_EQ(1u, once.size());
+        expect_same_side(tagged.side_variant, once[0].first.side_variant);
+        EXPECT_FALSE(once[0].first.backward_verdict);
+        offered = {tagged};
+        offered[0].backward_verdict =
+            BackwardVerdict{BackwardReason::side_behind, AxisSide::z_minus, std::nullopt, std::nullopt, std::nullopt};
+        EXPECT_TRUE(complete_moves(run.node_search(), root, root, limit, kNoBudget).empty());
+    }
+    // A backward continuation of an airborne prefix is no landing; its unmarked siblings stay.
+    FrontierRun run(ceil35(4.3, 2.4));
+    const Program root = start_on(run);
+    const std::int64_t limit = run.node_search().frame.max_inputs;
+    std::map<std::string, std::vector<ReferenceMove>> flights;  // a ceiling prefix's landings
+    for (ReferenceMove& m : reference_moves(run, run.node_search(), root, root, limit))
+        if (hits_ceiling(m.first)) flights[prefix_key(root, m.first, limit)].push_back(std::move(m));
+    const auto flight = std::find_if(flights.begin(), flights.end(), [](const auto& f) { return f.second.size() > 1; });
+    ASSERT_NE(flights.end(), flight);
+    const MovementChoice first = flight->second.front().first;
+    std::optional<std::string> marked;  // the landing whose continuation is backward
+    run.choices = [&](MovementType kind, const GenerationContext& c) {
+        if (c.state.on_ground) return kind == MovementType::ceiling ? std::vector<MovementChoice>{first}
+                                                                    : std::vector<MovementChoice>{};
+        std::vector<MovementChoice> out = generate_choices(kind, c);
+        for (MovementChoice& choice : out) {
+            const std::optional<Program> end = append_choice(*c.program, choice, limit);
+            if (marked || choice.backward_verdict || !end || !grounded_end(*end)) continue;
+            marked = program_search_key(*end);
+            choice.backward_verdict =
+                BackwardVerdict{BackwardReason::closer, std::nullopt, .25, .01, BackwardMeasures{.25, std::nullopt}};
+        }
+        return out;
+    };
+    const std::vector<CompletedMove> moves = complete_moves(run.node_search(), root, root, limit, kNoBudget);
+    ASSERT_TRUE(marked);
+    std::set<std::string> expected;
+    for (const ReferenceMove& m : flight->second) expected.insert(program_search_key(m.program));
+    expected.erase(*marked);
+    EXPECT_FALSE(expected.empty());
+    const std::vector<std::string> keys = move_keys(moves);
+    EXPECT_EQ(expected, std::set<std::string>(keys.begin(), keys.end()));
+}
+
+TEST(CompleteMoveTests, EnumerationNeverScreensAndADeadlineLeavesNoPartialResult) {
+    FrontierRun run(ceil35(4.3, 2.4));
+    NodeSearch search = run.node_search();
+    search.screen_fn = [](Program&, NodeEffects&) -> std::optional<ScreenProof> {
+        ADD_FAILURE() << "complete_moves screened a program";
+        return std::nullopt;
+    };
+    const Program root = start_on(run);
+    const std::int64_t limit = search.frame.max_inputs;
+    const std::vector<std::string> whole = move_keys(complete_moves(search, root, root, limit, kNoBudget));
+    bool armed = false;  // set once a continuation is generated
+    search.choices_fn = [&armed](MovementType kind, const GenerationContext& c) {
+        if (!c.state.on_ground) armed = true;
+        return generate_choices(kind, c);
+    };
+    const std::function<void()> deadline = [&armed] {
+        if (armed) throw Timeout(Termination::deadline);
+    };
+    try {
+        complete_moves(search, root, root, limit, deadline);
+        ADD_FAILURE() << "the deadline did not stop the enumeration";
+    } catch (const Timeout& timeout) {
+        EXPECT_EQ(Termination::deadline, timeout.termination);
+    }
+    EXPECT_TRUE(armed);
+    EXPECT_EQ(whole, move_keys(complete_moves(search, root, root, limit, kNoBudget)));
+}
+
+TEST(CompleteMoveTests, AGrindLandsFlushInTwoInputsOrLowerLater) {
+    // The grind fixture with start's top and the last block lowered as in the lower-floor grind test.
+    const Value raw = key(test::stepping_fixture("grind"), "request");
+    const Value blocks = key(raw, "blocks");
+    const std::string last = std::to_string(items(blocks).size() - 1);
+    Value lowered = test::replaced(raw, {"blocks", "0", "boxes", "0", "3"}, real(.55));
+    lowered = test::replaced(lowered, {"blocks", last, "boxes", "0", "4"}, real(.5));
+    FrontierRun run(prepare_scene(
+        object(with(fields(lowered), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})")))));
+    const NodeSearch search = run.node_search();
+    const Program root = start_on(run);
+    const std::int64_t limit = search.frame.max_inputs;
+    const auto durations = [&](const auto& moves) {  // each grind prefix's landing ticks
+        std::map<std::string, std::set<std::int64_t>> out;
+        for (const auto& m : moves)
+            if (has_case(m.first.profile, MovementCase::grind))
+                out[prefix_key(root, m.first, limit)].insert(duration(m.program));
+        return out;
+    };
+    const std::vector<CompletedMove> moves = checked_moves(run, search, root, root, limit);
+    const auto found = durations(moves);
+    EXPECT_EQ(durations(reference_moves(run, search, root, root, limit)), found);
+    const auto both = std::find_if(found.begin(), found.end(), [](const auto& prefix) {
+        return prefix.second.count(2) && *prefix.second.rbegin() > 2;
+    });
+    ASSERT_NE(found.end(), both) << "no grind landing both flush and lower";
+    // A limit at the flush landing keeps it and drops the longer flight.
+    const auto at_flush = durations(checked_moves(run, search, root, root, 2));
+    ASSERT_TRUE(at_flush.count(both->first));
+    EXPECT_EQ(std::set<std::int64_t>{2}, at_flush.at(both->first));
 }
 
 }  // namespace

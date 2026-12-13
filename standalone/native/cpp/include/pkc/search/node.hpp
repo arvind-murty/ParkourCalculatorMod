@@ -113,6 +113,28 @@ struct NodeSearch {
     std::optional<ScreenProof> screen(Program& program, NodeEffects& effects) const;
 };
 
+// One forward move from a grounded program to the next grounded state: the unprojected program, the choice appended
+// to the base and, after an airborne first choice (a ceiling hit, grind or corner jump cancel), the continuation that
+// lands. Its terminal_support alone names a destination face; a grounded end without one (a blip-up or corner blip)
+// is a move of its own. `last_visited_face` is visit history (AnchorScene::launch), never a floor.
+struct CompletedMove {
+    std::string last_visited_face;
+    Program program;
+    MovementChoice first;
+    std::optional<MovementChoice> continuation;
+};
+
+// Every distinct completed move the frame's types generate from `base` in one pass: raw physical proposals, never
+// screened, checked or solved, so any may still fail search policy, feasibility or validation. `base` is grounded
+// with a known last visit (no ladder), `decision` its last solved decision (the base itself for an immediate
+// expansion) giving the heading, point and deferred side, `search` initialized as for expand_type, and
+// `settings_max_inputs` the absolute input limit: a move ending past it is not completed, nothing is truncated to fit.
+// A plain run tick staying on the base's named support is preparation, not a move. Results keep type, choice and
+// continuation order and the first of equal program_search_key; `budget` is called before each append and may throw,
+// and no search state changes (the gate caches as generation does).
+std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
+                                          std::int64_t settings_max_inputs, const std::function<void()>& budget);
+
 // One take-off search step at a decision node: an entry's key with its run count k, total ticks, airtime A and
 // landing limit N, the round's lower bound and number, its outcome (kept, dominated, unreached, or held for a hop
 // back onto the launch face that does not naturally fit, which adds its room and travel) and the decision nodes it
