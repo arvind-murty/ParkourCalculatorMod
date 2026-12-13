@@ -114,12 +114,6 @@ struct NodeSearch {
     std::optional<ScreenProof> screen(Program& program, NodeEffects& effects) const;
 };
 
-// One forward move from a grounded program to the next grounded state: the unprojected program, the choice appended
-// to the base and, after an airborne first choice (a ceiling hit, grind or corner jump cancel), the continuation that
-// lands. Its terminal_support alone names a destination face; a grounded end without one (a blip-up or corner blip)
-// is a move of its own. `last_visited_face` is visit history (AnchorScene::launch), never a floor. `prefix` is the
-// airborne program after `first` that the continuation lands from, one object shared by every landing of that flight;
-// null for a direct move.
 // A natural fit (heuristics/held_ticks) at the absolute `state` a move's constructed rows bind, from the decision's
 // point and velocity over the model's inputs from the decision to that state. At the decision itself there is no
 // travel yet, so it is `neutral` and unmeasured; otherwise an unset `fit` means its data are missing (no usable region,
@@ -151,12 +145,29 @@ struct TransferFit {
 // unmeasured for missing data, or there is no case at `input`.
 std::optional<bool> case_fits(const TransferFit& fit, std::int64_t input);
 
+// The free approach reach (approach_state) the choice owning a stepping case read during generation at one of its
+// positions whose own rows leave sides open: a ground case's position before its absolute `input` (its band along the
+// edge) or a corner case's area past the corner after it. Prepared fit closes those open sides with it.
+struct CaseReach {
+    std::int64_t input = 0;
+    bool after = false;
+    SpaceBox reach;
+};
+
+// One forward move from a grounded program to the next grounded state: the unprojected program, the choice appended
+// to the base and, after an airborne first choice (a ceiling hit, grind or corner jump cancel), the continuation that
+// lands. Its terminal_support alone names a destination face; a grounded end without one (a blip-up or corner blip)
+// is a move of its own. `last_visited_face` is visit history (AnchorScene::launch), never a floor. `prefix` is the
+// airborne program after `first` that the continuation lands from, one object shared by every landing of that flight;
+// null for a direct move. `reaches` holds moves_after_runs' estimates for its open stepping positions, each position
+// once, in case order; complete_moves keeps none.
 struct CompletedMove {
     std::string last_visited_face;
     Program program;
     std::shared_ptr<const Program> prefix;
     MovementChoice first;
     std::optional<MovementChoice> continuation;
+    std::vector<CaseReach> reaches;
     std::optional<TransferFit> fit;  // measure_moves' (a measured jump's), else none
 };
 
@@ -190,14 +201,17 @@ struct PreparedMoves {
 // stays within max_takeoff_run_ticks() and below H, and a prepared jump back onto L (p > 0, a jump first choice ending
 // on L's support) is kept only when p and its duration stay below 2H. Without a return only the take-off cap applies;
 // without a named face there are no runs. Groups are in p and discovery order, only those with moves; a move's key is
-// kept at its first admission in the call. `budget` is called before each append and may throw, leaving no result.
+// kept at its first admission in the call. Each move keeps the approach reach its choices' generation read for their
+// open stepping positions (`reaches`), for measure_moves; nothing else differs from complete_moves'. `budget` is called
+// before each append and may throw, leaving no result.
 std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Program& decision,
                                             std::int64_t settings_max_inputs, const std::function<void()>& budget);
 
 // moves_after_runs' `groups` from `decision`, returned in the same order with the same bases, prefixes, programs and
 // choices, with natural fits measured toward the next anchor's guide set (both from the decision): each run-prepared
 // base's preparation on L, at the state its last plain run's support rows bind (neutral after one run), and each jump's
-// stepping positions and destination, at the states their own rows bind (docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md).
+// stepping positions and destination, at the states their own rows bind, sides those rows leave open closed by the
+// move's `reaches` (docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md).
 // Every estimate starts at the decision's annotated point and velocity, so a decision without them, or with no anchor
 // left, returns the groups unmeasured. A move that does not jump first, or whose visits after its base reach the next
 // anchor, has no fit, nor has one whose program has no physics model. Nothing is removed, ordered, screened, generated

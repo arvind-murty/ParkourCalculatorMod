@@ -21,6 +21,7 @@
 namespace pkc {
 
 class InteractionGate;
+struct SpaceBox;
 
 // Who asks the gate a generation query, and in what role (landing, top, ceiling, a case name, ...).
 struct GateLabel {
@@ -55,6 +56,9 @@ struct GenerationContext {
     mutable std::optional<std::string> prefix_key;  // the gate's prefix key digest, computed once
     // Test seam: called before each corner_rows of the stepping generators; empty in production.
     std::function<void()> observe_corner_rows;
+    // Called with each approach reach (approach_state) rows_reachable reads to close open rows, at the local state and
+    // jump flag it read it for; empty by default. Prepared fit keeps these to close the same open sides.
+    std::function<void(std::int64_t tick, bool jumping, const SpaceBox& reach)> observe_approach;
 
     bool feet_allowed(const std::string& name) const { return !feet_allowed_fn || feet_allowed_fn(name); }
     void budget() const {
