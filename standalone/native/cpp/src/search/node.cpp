@@ -448,14 +448,14 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
     return out;
 }
 
-// The natural fit on `check`'s regions from `decision`'s point and velocity toward `target`, over the model's inputs
-// from the decision to the check's state; none without usable regions (missing, empty, open or inverted), with no input
-// between them, or past the model.
-std::optional<NaturalFit> check_fit(const Program& decision, const Model& model, const std::vector<NumBox>& target,
-                                    const RegionCheck& check) {
+// The natural fit on `check`'s regions from `decision`'s point and velocity toward `target`, over the program's inputs
+// from the decision to the check's state, by its compiled per-tick magnitude and friction (`ticks`, as its model has
+// them); none without usable regions (missing, empty, open or inverted), with no input between them, or past them.
+std::optional<NaturalFit> check_fit(const Program& decision, const Coefficients& ticks,
+                                    const std::vector<NumBox>& target, const RegionCheck& check) {
     const std::int64_t begin = decision.profile.duration;
     if (!check.regions || check.regions->empty() || check.state <= begin ||
-        check.state > static_cast<std::int64_t>(model.magnitude.size()))
+        check.state > static_cast<std::int64_t>(ticks.magnitude.size()))
         return std::nullopt;
     for (const Region& r : *check.regions)
         if (!(r[0] <= r[2] && r[1] <= r[3]) || std::any_of(r.begin(), r.end(), [](double v) { return std::isinf(v); }))
@@ -464,7 +464,7 @@ std::optional<NaturalFit> check_fit(const Program& decision, const Model& model,
         return std::vector<double>(v.begin() + begin, v.begin() + check.state);
     };
     return natural_fit(decision.notes.decision_point.value(), decision.notes.decision_velocity.value(), *check.regions,
-                       target, slice(model.magnitude), slice(model.friction));
+                       target, slice(ticks.magnitude), slice(ticks.friction));
 }
 
 std::vector<MovementChoice> choices_of(const NodeSearch& search, MovementType kind, const GenerationContext& context) {
@@ -879,7 +879,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                         const auto on = std::find_if(checks.rbegin(), checks.rend(),
                                                      [&](const RegionCheck& c) { return c.face == face; });
                         if (on != checks.rend())
-                            if (std::optional<NaturalFit> measured = check_fit(*parent, analysis->model, *anchor_set, *on))
+                            if (std::optional<NaturalFit> measured =
+                                    check_fit(*parent, analysis->coefficients, *anchor_set, *on))
                                 fit = HopFit{*measured, face, landing.profile.duration - start};
                     }
                 }
@@ -1069,10 +1070,17 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
     if (!target || !decision.notes.decision_point || !decision.notes.decision_velocity) return groups;
     const NodeFrame& f = search.frame;
     const std::string next = search.anchors->next_anchor(decision, f.anchors, f.task_face);
-    const auto measure = [&](const RegionCheck& check, const Model& model) {
+    const auto measure = [&](const RegionCheck& check, const Coefficients& ticks) {
         FitMeasure out{check.state, std::nullopt, check.state == decision.profile.duration};
-        if (!out.neutral) out.fit = check_fit(decision, model, *target, check);
+        if (!out.neutral) out.fit = check_fit(decision, ticks, *target, check);
         return out;
+    };
+    // A program's preparation and its compiled coefficients, shared by all its positions; no analysis.
+    const auto prepare = [&](const std::shared_ptr<const Program>& program)
+        -> std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const Coefficients>> {
+        std::shared_ptr<const GatePrepared> prepared = search.gate->prepared(program);
+        if (!prepared) return {nullptr, nullptr};
+        return {prepared, search.gate->coefficients(prepared->result.route, prepared->result.plan)};
     };
     for (PreparedMoves& group : groups) {
         const Program& base = *group.base;
@@ -1080,11 +1088,11 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
         if (start > decision.profile.duration) {
             // The last plain run's support contact on L: the only region its input's rows bind.
             budget();
-            const auto [prepared, analysis] = search.gate->analyzed(group.base);
-            if (analysis) {
+            const auto [prepared, ticks] = prepare(group.base);
+            if (prepared) {
                 const std::vector<RegionCheck> run =
                     region_checks(base, start - 1, base.terminal_support, prepared->result.route);
-                if (!run.empty()) group.run_fit = measure(run.back(), analysis->model);
+                if (!run.empty()) group.run_fit = measure(run.back(), *ticks);
             }
         }
         for (CompletedMove& move : group.moves) {
@@ -1095,8 +1103,8 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
                             [&](const Visit& v) { return v.first > start && v.second == next; }))
                 continue;
             budget();
-            const auto [prepared, analysis] = search.gate->analyzed(std::make_shared<const Program>(move.program));
-            if (!analysis) continue;
+            const auto [prepared, ticks] = prepare(std::make_shared<const Program>(move.program));
+            if (!prepared) continue;
             TransferFit fit;
             const std::vector<RegionCheck> checks =
                 region_checks(move.program, start, base.terminal_support, prepared->result.route, &move);
@@ -1107,10 +1115,10 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
                 const bool last = i + 1 == checks.size();
                 if (check.step) {
                     const CaseEvent& e = move.program.profile.case_events[*check.step];
-                    fit.cases.push_back({e.input, check.after, measure(check, analysis->model)});
+                    fit.cases.push_back({e.input, check.after, measure(check, *ticks)});
                     if (last) fit.destination_case = fit.cases.size() - 1;
                 } else if (last) {
-                    fit.landing = measure(check, analysis->model);
+                    fit.landing = measure(check, *ticks);
                 }
             }
             move.fit = std::move(fit);

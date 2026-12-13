@@ -115,9 +115,9 @@ struct NodeSearch {
 };
 
 // A natural fit (heuristics/held_ticks) at the absolute `state` a move's constructed rows bind, from the decision's
-// point and velocity over the model's inputs from the decision to that state. At the decision itself there is no
-// travel yet, so it is `neutral` and unmeasured; otherwise an unset `fit` means its data are missing (no usable region,
-// reach or model there). A miss suggests braking and never proves the move infeasible.
+// point and velocity over the program's compiled inputs from the decision to that state. At the decision itself there
+// is no travel yet, so it is `neutral` and unmeasured; otherwise an unset `fit` means its data are missing (no usable
+// region, no estimate for an open side, or no preparation). A miss suggests braking and never proves the move infeasible.
 struct FitMeasure {
     std::int64_t state = 0;
     std::optional<NaturalFit> fit;
@@ -214,8 +214,9 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
 // move's `reaches` (docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md).
 // Every estimate starts at the decision's annotated point and velocity, so a decision without them, or with no anchor
 // left, returns the groups unmeasured. A move that does not jump first, or whose visits after its base reach the next
-// anchor, has no fit, nor has one whose program has no physics model. Nothing is removed, ordered, screened, generated
-// or solved; `budget` is called before each analysis and may throw, leaving no result.
+// anchor, has no fit, nor has one whose program has no preparation. Travel uses each program's compiled coefficients
+// (InteractionGate::coefficients); nothing is analyzed, approached, removed, ordered, screened, generated or solved.
+// `budget` is called before each program's preparation and may throw, leaving no result.
 std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program& decision,
                                          std::vector<PreparedMoves> groups, const std::function<void()>& budget);
 

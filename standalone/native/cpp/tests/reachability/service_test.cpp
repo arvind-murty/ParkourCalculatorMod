@@ -314,6 +314,57 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     EXPECT_EQ(1, *compiler.calls);
 }
 
+// A gate counter's value, zero when never counted.
+std::int64_t counted(const InteractionGate& gate, const std::string& name) {
+    const std::int64_t* found = gate.metrics().counts.find(name);
+    return found ? *found : 0;
+}
+
+TEST(ProposalAnalysisTests, CoefficientsAreCompiledOnceForEveryAnalysisOfThePreparation) {
+    const Scene scene = test::flat_scene();
+    const auto p = std::make_shared<const Program>(program_from_value(test::flight(scene, 0)));
+    {
+        // Asked before any analysis: one compile, then reused by analyzed and analyze_model, which model with them.
+        InteractionGate gate(scene);
+        const CountingCompiler compiler;
+        gate.coefficient_compiler = compiler;
+        const auto prepared = gate.prepared(p);
+        ASSERT_TRUE(prepared);
+        const auto first = gate.coefficients(prepared->result.route, prepared->result.plan);
+        ASSERT_TRUE(first);
+        EXPECT_EQ(first, gate.coefficients(prepared->result.route, prepared->result.plan));
+        EXPECT_EQ(1, *compiler.calls);
+        EXPECT_EQ(0, counted(gate, "analysisMisses"));
+        const auto analysis = gate.analysis(p);
+        ASSERT_TRUE(analysis);
+        EXPECT_EQ(1, *compiler.calls);
+        EXPECT_EQ(first->magnitude, analysis->model.magnitude);
+        EXPECT_EQ(first->friction, analysis->model.friction);
+        const auto routed = gate.analyze_model(prepared->result.route, prepared->result.plan, prepared->result.vertical);
+        ASSERT_TRUE(routed);
+        EXPECT_EQ(1, *compiler.calls);
+        EXPECT_EQ(first->magnitude, routed->model.magnitude);
+        EXPECT_EQ(first->friction, routed->model.friction);
+        // A warm analysis hit asks for no coefficients.
+        const std::int64_t hits = counted(gate, "coefficientHits"), misses = counted(gate, "coefficientMisses");
+        EXPECT_EQ(analysis, gate.analysis(p));
+        EXPECT_EQ(hits, counted(gate, "coefficientHits"));
+        EXPECT_EQ(misses, counted(gate, "coefficientMisses"));
+    }
+    // The production compiler: the same ticks as compile_coefficients and the analysis model.
+    InteractionGate gate(scene);
+    const auto prepared = gate.prepared(p);
+    ASSERT_TRUE(prepared);
+    const auto ticks = gate.coefficients(prepared->result.route, prepared->result.plan);
+    const Coefficients direct = compile_coefficients(coefficient_request(prepared->result.route, prepared->result.plan));
+    EXPECT_EQ(direct.magnitude, ticks->magnitude);
+    EXPECT_EQ(direct.friction, ticks->friction);
+    const auto analysis = gate.analysis(p);
+    ASSERT_TRUE(analysis);
+    EXPECT_EQ(ticks->magnitude, analysis->model.magnitude);
+    EXPECT_EQ(ticks->friction, analysis->model.friction);
+}
+
 // The expansion's proposal check (node.cpp): the owned program's screen, then the full program's when that passes.
 TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     const Scene scene = test::flat_scene();

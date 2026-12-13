@@ -20,6 +20,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
+#include "pkc/coefficients.hpp"
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/io/search_records.hpp"
 #include "pkc/movement/airtimes.hpp"
@@ -2596,6 +2597,118 @@ Landed landed(FrontierRun& run, const Program& program, std::int64_t start) {
     return out;
 }
 
+// Every measurement of `groups` in order: state, neutral, room, travel and verdict.
+std::vector<std::tuple<std::int64_t, bool, double, double, bool>> fit_measures(const std::vector<PreparedMoves>& groups) {
+    std::vector<std::tuple<std::int64_t, bool, double, double, bool>> out;
+    const auto add = [&](const FitMeasure& m) {
+        out.emplace_back(m.state, m.neutral, m.fit ? m.fit->room : -1., m.fit ? m.fit->travel : -1.,
+                         m.fit && m.fit->fits);
+    };
+    for (const PreparedMoves& g : groups) {
+        if (g.run_fit) add(*g.run_fit);
+        for (const CompletedMove& m : g.moves) {
+            if (!m.fit) continue;
+            for (const CaseFit& c : m.fit->cases) add(c.measure);
+            if (m.fit->landing) add(*m.fit->landing);
+        }
+    }
+    return out;
+}
+
+// The gate work a measurement leaves alone: analyses (hits and misses), approach builds and fallbacks, reach checks
+// and exclusions; a counter never counted reads zero.
+std::map<std::string, std::int64_t> analysis_work(const InteractionGate& gate) {
+    std::map<std::string, std::int64_t> out;
+    for (const char* name : {"analysisHits", "analysisMisses", "approachBuilds", "approachFallbacks"}) {
+        const std::int64_t* found = gate.metrics().counts.find(std::string(name));
+        out[name] = found ? *found : 0;
+    }
+    out["checked"] = gate.checked;
+    out["exclusions"] = static_cast<std::int64_t>(gate.exclusions.size());
+    return out;
+}
+
+Scene finish_beyond(const std::string& name);
+
+TEST(MoveFitTests, MeasuringBuildsAndConsultsNoEnvelopes) {
+    // A first, cold measurement right after generation, one fresh run per scene: it prepares programs and compiles
+    // coefficients, nothing else, and a fresh gate measures the same raw groups alike.
+    for (const std::string& name : {"slab", "cancel", "lid"}) {
+        SCOPED_TRACE(name);
+        FrontierRun run(name == "slab"    ? stepup2()
+                        : name == "lid" ? ceil35(4.3, 2.4)
+                                        : finish_beyond("corner_jump_cancel"));
+        run.guide_points = start_to_goal(run.scene);
+        std::int64_t requests = 0, screens = 0;
+        run.choices = [&](MovementType kind, const GenerationContext& context) {
+            ++requests;
+            return generate_choices(kind, context);
+        };
+        run.screen = [&](Program&) {
+            ++screens;
+            return Value{nullptr};
+        };
+        NodeSearch search = run.node_search();
+        production_guides(run, search);
+        const Program decision = start_on(run);
+        const std::vector<PreparedMoves> raw = moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget);
+        const std::map<std::string, std::int64_t> generated = analysis_work(run.gate);
+        const std::int64_t asked = requests;
+        const std::vector<PreparedMoves> out = measure_moves(search, decision, raw, kNoBudget);
+        EXPECT_EQ(generated, analysis_work(run.gate));
+        EXPECT_EQ(asked, requests);
+        EXPECT_EQ(0, screens);
+        EXPECT_EQ(prepared_ids(decision, raw), prepared_ids(decision, out));
+        const auto measures = fit_measures(out);
+        EXPECT_TRUE(std::any_of(measures.begin(), measures.end(), [](const auto& m) { return std::get<3>(m) > 0.; }));
+        EXPECT_EQ(measures, fit_measures(measure_moves(search, decision, raw, kNoBudget)));
+        EXPECT_EQ(generated, analysis_work(run.gate)) << "a repeat";
+        FrontierRun cold(run.scene);
+        cold.guide_points = run.guide_points;
+        NodeSearch fresh = cold.node_search();
+        production_guides(cold, fresh);
+        const std::map<std::string, std::int64_t> idle = analysis_work(cold.gate);
+        EXPECT_EQ(measures, fit_measures(measure_moves(fresh, start_on(cold), raw, kNoBudget)));
+        EXPECT_EQ(idle, analysis_work(cold.gate)) << "a fresh gate";
+    }
+    // A cold gate whose compiler doubles every magnitude: the fit travels by what it compiles, as its own analysis
+    // models do, so neither skipping the work nor compiling elsewhere passes.
+    FrontierRun run(stepup2());
+    run.guide_points = start_to_goal(run.scene);
+    NodeSearch search = run.node_search();
+    production_guides(run, search);
+    const Program decision = start_on(run);
+    const std::vector<PreparedMoves> raw = moves_after_runs(search, decision, search.frame.max_inputs, kNoBudget);
+    const std::vector<PreparedMoves> plain = measure_moves(search, decision, raw, kNoBudget);
+    FrontierRun stub(run.scene);
+    stub.guide_points = run.guide_points;
+    std::int64_t calls = 0;
+    stub.gate.coefficient_compiler = [&](const CoefficientRequest& request) {
+        ++calls;
+        Coefficients out = compile_coefficients(request);
+        for (double& m : out.magnitude) m *= 2.;
+        return out;
+    };
+    NodeSearch doubled = stub.node_search();
+    production_guides(stub, doubled);
+    const std::vector<PreparedMoves> out = measure_moves(doubled, start_on(stub), raw, kNoBudget);
+    EXPECT_GT(calls, 0);
+    const std::vector<NumBox>& target = doubled.frame.guide_plan.sets.at(1);
+    int landings = 0;
+    for (std::size_t i = 0; i < out.size(); ++i)
+        for (std::size_t j = 0; j < out[i].moves.size(); ++j) {
+            const CompletedMove& m = out[i].moves[j];
+            if (!m.fit || !m.fit->cases.empty() || !m.fit->landing || !m.fit->landing->fit) continue;
+            ++landings;
+            const Landed l = landed(stub, m.program, duration(*out[i].base));
+            ASSERT_TRUE(l.analysis);
+            expect_measured(*m.fit->landing, m.fit->landing->state, decision, *l.analysis, l.landing.regions.value(),
+                            target);
+            EXPECT_NE(plain[i].moves[j].fit->landing->fit->travel, m.fit->landing->fit->travel);
+        }
+    EXPECT_GT(landings, 0);
+}
+
 TEST(MoveFitTests, MeasuringKeepsEveryMoveInItsOrderWithItsSharing) {
     for (const std::string& name : {"lid", "corner_jump_cancel", "slab"}) {
         SCOPED_TRACE(name);
@@ -2641,22 +2754,7 @@ TEST(MoveFitTests, MeasuringKeepsEveryMoveInItsOrderWithItsSharing) {
         }
         EXPECT_TRUE(any) << "nothing measured";
         // The same measurements again; a deadline part way leaves nothing, and a retry measures the same.
-        const auto measures = [](const std::vector<PreparedMoves>& groups) {
-            std::vector<std::tuple<std::int64_t, bool, double, double, bool>> out;
-            const auto add = [&](const FitMeasure& m) {
-                out.emplace_back(m.state, m.neutral, m.fit ? m.fit->room : -1., m.fit ? m.fit->travel : -1.,
-                                 m.fit && m.fit->fits);
-            };
-            for (const PreparedMoves& g : groups) {
-                if (g.run_fit) add(*g.run_fit);
-                for (const CompletedMove& m : g.moves) {
-                    if (!m.fit) continue;
-                    for (const CaseFit& c : m.fit->cases) add(c.measure);
-                    if (m.fit->landing) add(*m.fit->landing);
-                }
-            }
-            return out;
-        };
+        const auto measures = fit_measures;
         EXPECT_EQ(measures(out), measures(measure_moves(search, decision, raw, kNoBudget)));
         ASSERT_GT(calls, 1);
         std::int64_t left = calls / 2;
