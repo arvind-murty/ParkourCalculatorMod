@@ -2631,11 +2631,11 @@ std::vector<std::tuple<std::int64_t, bool, double, double, bool>> fit_measures(c
     return out;
 }
 
-// The gate work a measurement leaves alone: analyses (hits and misses), approach builds and fallbacks, reach checks
+// The gate work a measurement leaves alone: analyses (hits and misses), approach builds, reach checks
 // and exclusions; a counter never counted reads zero.
 std::map<std::string, std::int64_t> analysis_work(const InteractionGate& gate) {
     std::map<std::string, std::int64_t> out;
-    for (const char* name : {"analysisHits", "analysisMisses", "approachBuilds", "approachFallbacks"}) {
+    for (const char* name : {"analysisHits", "analysisMisses", "approachBuilds"}) {
         const std::int64_t* found = gate.metrics().counts.find(std::string(name));
         out[name] = found ? *found : 0;
     }

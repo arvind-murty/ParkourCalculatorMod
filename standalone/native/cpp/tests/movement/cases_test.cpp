@@ -1409,17 +1409,17 @@ TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedOnItsPositionAfter) {
             GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
             c.forward = judging_forward(1000.);
             const CaseEvent& event = past.front().profile.case_events.back();
+            // Asked on the approach the case came from, as generation asks it.
+            const bool jumping = name == "corner_jump_cancel" || past.front().profile.jump.at(0);
             std::size_t n = 0;
-            for (const bool jumping : {false, true})
-                for (const TopChoice& top : after_choices(c, event, jumping)) {
-                    ++n;
-                    EXPECT_EQ(tops.count(name) > 0, top.backward.has_value());
-                    EXPECT_EQ(tops.count(name) > 0, !top.measures.empty());
-                    if (!tops.count(name)) EXPECT_TRUE(top.rows.empty());
-                }
+            for (const TopChoice& top : after_choices(c, event, jumping)) {
+                ++n;
+                EXPECT_EQ(tops.count(name) > 0, top.backward.has_value());
+                EXPECT_EQ(tops.count(name) > 0, !top.measures.empty());
+                if (!tops.count(name)) EXPECT_TRUE(top.rows.empty());
+            }
             EXPECT_GT(n, 0u);
             if (!tops.count(name)) {
-                const bool jumping = name == "corner_jump_cancel" || past.front().profile.jump.at(0);
                 const TopChoice corner = corner_after(c, event, past.front().profile.position_constraints, jumping);
                 ASSERT_TRUE(corner.backward.has_value());
                 EXPECT_EQ(BackwardReason::closer, corner.backward->reason);

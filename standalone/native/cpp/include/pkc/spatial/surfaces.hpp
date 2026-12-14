@@ -46,8 +46,8 @@ struct ContactOption {
 // Player-space coordinates of different blocks differ by float noise (4 - 0.3f against 3.4 + 0.3f).
 inline constexpr double kEdgeTolerance = .006;
 
-// The per-tick horizontal speed limits the user gave: an air tick, a jump tick.
-inline constexpr double kAirTick = .4, kJumpTick = .7;
+// The per-tick horizontal speed limits the user gave: an air tick, a jump tick, a run tick.
+inline constexpr double kAirTick = .4, kJumpTick = .7, kRunTick = .5;
 
 struct Face;
 
@@ -93,11 +93,12 @@ struct Face {
     std::vector<const Face*> step_neighbours;
 };
 
-enum class FaceTableKind { ceiling, landing, reach };
+enum class FaceTableKind { ceiling, landing, reach, walk_off };
 
-// The faces a flight from a launch top can meet, by kind: docs/design/OBSTACLE_RELEVANCE.md.
+// The faces a flight from a launch top can meet, by kind: docs/design/OBSTACLE_RELEVANCE.md. `walk_off` is the tops a
+// walk-off (a run tick off the top, then its fall) can land on, built as `landing` is for the jump.
 struct FaceTable {
-    std::set<std::string> reach, landing, ceiling;
+    std::set<std::string> reach, landing, ceiling, walk_off;
     std::array<std::vector<const Face*>, 6> reach_faces;  // `reach` by direction (2 * axis + (sign > 0)), table order
     std::int64_t flight = 0;  // the ticks `reach` covers: a jump's descent through the lowest top, plus one
     const std::set<std::string>& of(FaceTableKind kind) const;

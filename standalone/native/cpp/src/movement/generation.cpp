@@ -61,7 +61,7 @@ bool enabled(const GenerationContext& context, MovementCase c) { return !context
 std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
     std::vector<MovementChoice> out;
     for (const auto& [jumping, trace] : choice_approaches(context)) {
-        for (const Face* listed : candidate_faces(context, FaceTableKind::landing)) {
+        for (const Face* listed : candidate_faces(context, landing_kind(context, jumping))) {
             context.budget();
             const Face& face = *listed;
             const std::string& name = face.name;
@@ -395,9 +395,8 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
         }
     }
     // Air steps land on a lower face of the launch face's table and rise onto one of its step neighbours.
-    const std::vector<const Face*> lowers = candidate_faces(context, FaceTableKind::landing);
     for (const auto& [jumping, trace] : choice_approaches(context)) {
-        for (const Face* listed : lowers) {
+        for (const Face* listed : candidate_faces(context, landing_kind(context, jumping))) {
             const Face& lower = *listed;
             context.budget();
             if (!context.feet_allowed(lower.name)) continue;
