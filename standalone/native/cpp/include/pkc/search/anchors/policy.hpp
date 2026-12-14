@@ -172,7 +172,8 @@ public:
     // Where the program ends, as a guide set toward `target`: when it ends airborne after a ceiling contact or a grind,
     // the later one's set; else its last visit's: a landing contact's set, or a stepping case's face set (the higher
     // top, or a corner case's lower face), or the start's guide set; a terminal support on another face gives that
-    // face's cover part nearest `target`. A case's face set is a landing's rule on its own rows. `route` is the gate's
+    // face's cover part nearest `target`. A case's face set is a landing's rule on every row at its tick (the start's
+    // guide set when they leave no rectangle there). `route` is the gate's
     // preparation of the program (its validated contact events) and `reach` its envelopes, or null.
     std::vector<NumBox> end_set(const Program& program, const GuidePlan& guides, const Route& route,
                                 const Envelopes* reach, const std::vector<NumBox>& target) const;
@@ -216,9 +217,9 @@ Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Obj
 // A route contact event's rectangles [x0, z0, x1, z1] as its region rows bind them at contact_region_offset, one per
 // rectangle (the rows themselves bound only their union's bounding box).
 std::vector<Region> contact_regions(const ContactEvent& event);
-// A stepping case's rectangles on `face` at `state`: an open region choice's there, one per rectangle, else the region
-// its `rows` (after_rows or landing_rows) bound. A committed rectangle's rows are kept under the same name, so they
-// narrow `rows` to it.
+// A stepping case's rectangles on `face` at `state`: an open region choice's there, one per rectangle, each within the
+// region its `rows` (after_rows or landing_rows) bound and dropped when nothing is left, else that region. A committed
+// rectangle's rows are kept under the same name, so they narrow `rows` to it. Empty when every rectangle is cut away.
 std::vector<Region> case_regions(const Profile& profile, const std::vector<ConstraintRow>& rows, std::int64_t state,
                                  const std::string& face);
 // A route contact event's guide set: the part of its region nearest `next`, each of its rectangles first clipped to
