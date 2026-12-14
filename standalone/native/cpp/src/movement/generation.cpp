@@ -196,7 +196,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             return cached->second;
         };
         auto event_of = [&](MovementCase c, double plane) {
-            CaseEvent event = case_event(c, landing, plane, name, {{"landing", landing}, {"hit", landing + 1}});
+            CaseEvent event = case_event(c, landing, plane, name, {{"landing", landing}, {"grounded", landing + 1}});
             event.lower_height = lower.plane;
             event.higher_height = higher.plane;
             event.lower_face = lower.name;

@@ -147,9 +147,9 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, Movem
     return result;
 }
 
-std::int64_t hit_of(const Program& p, MovementCase kind) {
+std::int64_t grounded_of(const Program& p, MovementCase kind) {
     for (const CaseEvent& e : p.profile.case_events)
-        if (e.movement_case == kind) return e.anchors.at("hit");
+        if (e.movement_case == kind) return e.anchors.at("grounded");
     throw std::invalid_argument("not found");
 }
 
@@ -161,11 +161,11 @@ bool corner(const Program& p, const std::string& x_cmp, const std::string& z_cmp
 }
 
 bool variant(const std::string& name, const Program& p) {
-    if (name == "blip_up-jump") return p.profile.jump.at(hit_of(p, MovementCase::blip_up));
-    if (name == "blip_up") return !p.profile.jump.at(hit_of(p, MovementCase::blip_up));
-    if (name == "corner_blip") return !p.profile.jump.at(hit_of(p, MovementCase::corner_blip)) && corner(p, "LE", "LE");
+    if (name == "blip_up-jump") return p.profile.jump.at(grounded_of(p, MovementCase::blip_up));
+    if (name == "blip_up") return !p.profile.jump.at(grounded_of(p, MovementCase::blip_up));
+    if (name == "corner_blip") return !p.profile.jump.at(grounded_of(p, MovementCase::corner_blip)) && corner(p, "LE", "LE");
     if (name == "corner_blip_up")
-        return !p.profile.jump.at(hit_of(p, MovementCase::corner_blip_up)) && corner(p, "LE", "LE");
+        return !p.profile.jump.at(grounded_of(p, MovementCase::corner_blip_up)) && corner(p, "LE", "LE");
     if (name == "corner_jump_cancel") return corner(p, "LE", "GE");
     return true;
 }
@@ -389,18 +389,19 @@ TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
         for (const CaseEvent& e : p.case_events)
             if (e.movement_case == MovementCase::blip_up || e.movement_case == MovementCase::corner_blip ||
                 e.movement_case == MovementCase::corner_blip_up) {
-                found = e.anchors.at("hit");
+                found = e.anchors.at("grounded");
                 break;
             }
         ASSERT_TRUE(found);
-        const std::size_t hit = static_cast<std::size_t>(*found);
+        const std::size_t grounded = static_cast<std::size_t>(*found);
         const bool jumping = name.size() >= 4 && name.compare(name.size() - 4, 4, "jump") == 0;
-        EXPECT_TRUE(json_eq(value(p.position.at(hit - 1)), value(p.position.at(hit))));
-        EXPECT_TRUE(p.grounded.at(hit));
-        EXPECT_TRUE(json_eq(real(kRestCarry), value(p.velocity.at(hit))));
-        EXPECT_TRUE(jumping ? p.jump.at(hit) : !p.jump.at(hit));
-        EXPECT_FALSE(p.grounded.at(hit + 1));
-        EXPECT_TRUE(almost_equal(p.position.at(hit + 1) - p.position.at(hit), jumping ? f32(.42) : kRestCarry));
+        EXPECT_TRUE(json_eq(value(p.position.at(grounded - 1)), value(p.position.at(grounded))));
+        EXPECT_TRUE(p.grounded.at(grounded));
+        EXPECT_TRUE(json_eq(real(kRestCarry), value(p.velocity.at(grounded))));
+        EXPECT_TRUE(jumping ? p.jump.at(grounded) : !p.jump.at(grounded));
+        EXPECT_FALSE(p.grounded.at(grounded + 1));
+        EXPECT_TRUE(almost_equal(p.position.at(grounded + 1) - p.position.at(grounded),
+                                 jumping ? f32(.42) : kRestCarry));
         ASSERT_FALSE(program.movement_units.empty());
         EXPECT_EQ(MovementType::normal, program.movement_units.back().type);
     }
@@ -544,10 +545,10 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
         }
         if (kind == "blip_up" || kind == "corner_blip" || kind == "corner_blip_up") {
             const auto parsed_kind = codec::from_value<MovementCase>(text(kind), "case");
-            const std::size_t hit = static_cast<std::size_t>(hit_of(program, parsed_kind));
+            const std::size_t grounded = static_cast<std::size_t>(grounded_of(program, parsed_kind));
             const Array& y = items(key(candidate, "y"));
-            EXPECT_TRUE(json_eq(y.at(hit - 1), y.at(hit)));
-            EXPECT_TRUE(is_truthy(items(key(candidate, "onGround")).at(hit)));
+            EXPECT_TRUE(json_eq(y.at(grounded - 1), y.at(grounded)));
+            EXPECT_TRUE(is_truthy(items(key(candidate, "onGround")).at(grounded)));
         }
     }
 }
