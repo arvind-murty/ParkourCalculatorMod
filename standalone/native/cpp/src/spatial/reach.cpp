@@ -59,6 +59,7 @@ double bottom(const Face& f) {
 const std::set<std::string>& FaceTable::of(FaceTableKind kind) const {
     if (kind == FaceTableKind::reach) return reach;
     if (kind == FaceTableKind::landing) return landing;
+    if (kind == FaceTableKind::walk_off) return walk_off;
     return ceiling;
 }
 
@@ -85,8 +86,18 @@ void SceneGeometry::build_reach() {
         }
     double lowest = std::numeric_limits<double>::infinity();
     for (const Face& f : faces_[direction(1, 1)]) lowest = std::min(lowest, f.plane);
-    // The jump from each launch height (a function of the height alone).
-    std::map<double, std::int64_t> flights;
+    // The jump's and the walk-off's ticks from each launch height to their descent through the lowest top, plus one (a
+    // function of the height alone).
+    std::map<double, std::int64_t> flights, walk_offs;
+    auto descent = [&](std::map<double, std::int64_t>& cache, double feet, bool jumping) {
+        auto found = cache.find(feet);
+        if (found == cache.end()) {
+            const ScalarState state{true, feet, false, -kGravity * kYDrag};
+            const auto t = first_descent(replay(state, 200, jumping, {}, {}, 0.), lowest);
+            found = cache.emplace(feet, t ? *t + 1 : 200).first;
+        }
+        return found->second;
+    };
     const double rise = jump_rise();
     for (Face& launch : faces_[direction(1, 1)]) {
         // Step neighbours: higher tops with regions, near enough for one step.
@@ -100,19 +111,18 @@ void SceneGeometry::build_reach() {
         // The reachable-faces table.
         FaceTable& table = reach_[launch.name];
         const double feet = launch.plane, peak = feet + rise;
-        auto flight = flights.find(feet);
-        if (flight == flights.end()) {
-            const ScalarState state{true, feet, false, -kGravity * kYDrag};
-            const auto descent = first_descent(replay(state, 200, true, {}, {}, 0.), lowest);
-            flight = flights.emplace(feet, descent ? *descent + 1 : 200).first;
-        }
-        table.flight = flight->second;
+        table.flight = descent(flights, feet, true);
         // One air tick for the landing tick that ended the prefix, one jump tick, then an air tick per tick of the
-        // descent.
+        // descent. A walk-off takes a run tick instead of the jump tick, and falls from the feet without rising.
         const double radius = kAirTick + kJumpTick + kAirTick * static_cast<double>(table.flight - 1);
+        const double walk_radius =
+            kAirTick + kRunTick + kAirTick * static_cast<double>(descent(walk_offs, feet, false) - 1);
         const std::vector<Region> from = horizontal(launch, launch.regions), from_box = bounding(from);
         for (const Projected& p : all) {
             const Face& f = *p.face;
+            if (!from.empty() && f.axis == 1 && f.sign > 0 && f.plane <= feet && gap(from_box, p.box) <= walk_radius &&
+                gap(from, p.cover) <= walk_radius)
+                table.walk_off.insert(f.name);
             const bool near = !from.empty() && bottom(f) <= peak && gap(from_box, p.box) <= radius &&
                               gap(from, p.cover) <= radius;
             if (!near && &f != &launch) continue;

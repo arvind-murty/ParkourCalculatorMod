@@ -73,7 +73,8 @@ public:
     std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> analyzed(
         const std::shared_ptr<const Program>& program);
     std::optional<ProgramProof> required(const std::shared_ptr<const Program>& program);
-    // The approach envelopes at `tick`, or null when unknown.
+    // The approach envelopes reaching `tick`. A tick at or past the approach's horizon, or an approach that can't be
+    // built, is an error.
     std::shared_ptr<const Envelopes> approach(const GenerationContext& context, std::int64_t tick, bool jumping);
     // One verdict per box of `bounds` at `tick`.
     std::vector<ReachVerdict> query_many(const GenerationContext& context, const std::vector<Box>& bounds,
@@ -135,6 +136,9 @@ private:
 // context's scene.
 // The contact tops in the launch face's table of `kind`, in table order; every contact top without a launch face.
 std::vector<const Face*> candidate_faces(const GenerationContext& context, FaceTableKind kind);
+// The landing set an approach from the decision reads: a grounded decision's no-jump approach walks off the launch
+// face; a jump, or an airborne decision's continuing flight, reads the jump's.
+FaceTableKind landing_kind(const GenerationContext& context, bool jumping);
 bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind);
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                       std::int64_t tick, const GateLabel& label, bool jumping,

@@ -205,22 +205,37 @@ std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationConte
             return analysis ? Approach(analysis, &analysis->envelopes) : nullptr;  // shares the analysis's lifetime
         });
     };
-    const std::int64_t horizon = remember<std::int64_t>(prefix + "horizon/" + std::to_string(context.max_inputs), [&] {
-        double lowest = std::numeric_limits<double>::infinity();
-        for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, f.plane);
-        std::optional<std::int64_t> landing;
-        for (const auto& a : approaches(context))
-            if (a.jumping == jumping) {
-                landing = first_descent(a.trace, lowest);
-                break;
+    // Generation asks only about the faces of the approach's landing set (candidate_faces), so the approach runs until
+    // its trace falls through the lowest of them, plus a blip's hit tick: the launch face's table, or the scene's tops
+    // after a ladder tick. The launch face itself counts, for one too narrow to stand in, whose table is empty.
+    const std::optional<std::string>& launch = context.launch_face;
+    const std::int64_t horizon = remember<std::int64_t>(
+        prefix + "horizon/" + launch.value_or("") + "/" + std::to_string(context.max_inputs), [&] {
+            double lowest = std::numeric_limits<double>::infinity();
+            if (launch) {
+                lowest = geometry_.face(*launch).plane;
+                for (const std::string& name : geometry_.reachable(launch).of(landing_kind(context, jumping)))
+                    lowest = std::min(lowest, geometry_.face(name).plane);
+            } else {
+                for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, f.plane);
             }
-        return landing ? std::min(*landing + 2, context.max_inputs) : context.max_inputs;
-    });
-    Approach envelope = tick < horizon ? approach_at(horizon) : nullptr;
-    if (!envelope) {
-        count("approachFallbacks");
-        envelope = approach_at(tick + 1);
-    }
+            std::optional<std::int64_t> landing;
+            for (const auto& a : approaches(context))
+                if (a.jumping == jumping) {
+                    landing = first_descent(a.trace, lowest);
+                    break;
+                }
+            return landing ? std::min(*landing + 2, context.max_inputs) : context.max_inputs;
+        });
+    // A question past the horizon, or an approach that can't be built, is a bug in what generation asks (owner).
+    auto at = [&] {
+        return " at tick " + std::to_string(tick) + " after " + std::to_string(context.program->profile.duration) +
+               " inputs (" + (jumping ? "jump" : "no jump") + ", launch face " + launch.value_or("none") +
+               ", horizon " + std::to_string(horizon) + ")";
+    };
+    if (tick >= horizon) fail("An approach question is past the approach's horizon" + at());
+    Approach envelope = approach_at(horizon);
+    if (!envelope) fail("The approach to the horizon can't be built" + at());
     return envelope;
 }
 
@@ -253,23 +268,14 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
         const std::shared_ptr<const Envelopes>& envelope = prepared[index].envelope;
         std::size_t end = index + 1;
         while (end < prepared.size() && prepared[end].envelope == envelope) ++end;
-        std::vector<ReachVerdict> checked;
-        if (!envelope) {
-            ReachVerdict v;
-            v.reason = ProofReason::unknown_approach;
-            checked.assign(end - index, v);
-        } else {
-            checked = interaction_reachability_many(
-                *envelope, std::vector<Interaction>(requests.begin() + index, requests.begin() + end));
-        }
+        const std::vector<ReachVerdict> checked = interaction_reachability_many(
+            *envelope, std::vector<Interaction>(requests.begin() + index, requests.begin() + end));
         for (std::size_t i = index; i < end; ++i) {
             const ReachVerdict& proof = checked[i - index];
-            if (prepared[i].envelope) {
-                ++this->checked;
-                if (proof.ruled_out)
-                    exclusions.push_back({label.owner, label.role, {context.frame_id}, prepared[i].horizontal,
-                                          prepared[i].at, proof});
-            }
+            ++this->checked;
+            if (proof.ruled_out)
+                exclusions.push_back({label.owner, label.role, {context.frame_id}, prepared[i].horizontal,
+                                      prepared[i].at, proof});
             proofs.push_back(proof);
         }
         index = end;
@@ -282,7 +288,6 @@ bool InteractionGate::walk_off(const GenerationContext& context, const std::vect
     if (answer_query)
         if (std::optional<ReachVerdict> proof = answer_query(label, false)) return !proof->ruled_out;
     const std::shared_ptr<const Envelopes> envelope = approach(context, 0, false);
-    if (!envelope) return true;
     const std::int64_t cut = context.program->profile.duration;
     auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing_regions);
     ++checked;
@@ -384,6 +389,10 @@ std::vector<const Face*> candidate_faces(const GenerationContext& context, FaceT
     for (const Face* f : tops)
         if (kept.count(f->name)) out.push_back(f);
     return out;
+}
+
+FaceTableKind landing_kind(const GenerationContext& context, bool jumping) {
+    return context.state.on_ground && !jumping ? FaceTableKind::walk_off : FaceTableKind::landing;
 }
 
 bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind) {

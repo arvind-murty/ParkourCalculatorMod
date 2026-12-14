@@ -459,6 +459,35 @@ TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
     EXPECT_GE(num(items(items(reached).at(0)).at(0)), 742.3);
 }
 
+TEST(ExposedTopTests, TheApproachRunsUntilItFallsThroughTheLaunchFacesLowestLandingTop) {
+    // `deep` (top -20) is the scene's lowest top but far outside the start's table, so generation never asks about it:
+    // the approach stops two ticks after its trace falls through `near` (top 1), the lowest top it can land on.
+    Scene scene = box_scene(json("[[0, 1, 0, 1, 2, 1], [2, 0, 0, 3, 1, 1], [100, -21, 0, 101, -20, 1]]"),
+                            {{"start", integer_value(2)}, {"near", integer_value(1)}, {"deep", integer_value(-20)}});
+    scene.initial.position = {0.5, 2., 0.5};
+    scene.initial.velocity = {0., -kGravity * kYDrag, 0.};
+    scene.start_block = "start";
+    scene.goal_block = "near";
+    InteractionGate gate(scene);
+    const Program root = empty_program(to_value(scene.initial));
+    std::map<bool, std::size_t> jump_states;
+    for (const bool launched : {true, false}) {
+        SCOPED_TRACE(launched);
+        GenerationContext c = test::context(root, gate);
+        if (launched) c.launch_face = "start";
+        for (const Approach& a : approaches(c)) {
+            SCOPED_TRACE(a.jumping);
+            const std::optional<std::int64_t> through = first_descent(a.trace, launched ? 1. : -20.);
+            const std::int64_t horizon = through ? std::min<std::int64_t>(*through + 2, c.max_inputs) : c.max_inputs;
+            const std::size_t states = gate.approach(c, 0, a.jumping)->states.size();
+            EXPECT_EQ(static_cast<std::size_t>(horizon + 1), states);
+            if (a.jumping) jump_states[launched] = states;
+        }
+    }
+    // After a ladder tick (no launch face) every top is a candidate, so the jump approach runs down to `deep`.
+    EXPECT_LT(jump_states.at(true), jump_states.at(false));
+}
+
 TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
     const Program root = empty_program(to_value(scene.initial));
@@ -505,24 +534,23 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     const std::vector<MovementPhase> phases{MovementPhase::y, MovementPhase::x, MovementPhase::z};
     const GenerationContext ctx = program_context(root, &gate, scene, horizon);
     EXPECT_TRUE(gate.query_many(ctx, {far}, 3, label, true, phases).at(0).ruled_out);
-    EXPECT_EQ(nullptr, gate.metrics().counts.find("approachFallbacks"));
     const std::int64_t* built = gate.metrics().counts.find("approachBuilds");
     ASSERT_NE(nullptr, built);
     const std::int64_t builds = *built;
     const GenerationContext other = program_context(root, &gate, scene, horizon);
     EXPECT_TRUE(gate.query_many(other, {far}, 5, label, true, phases).at(0).ruled_out);
     EXPECT_EQ(builds, *gate.metrics().counts.find("approachBuilds"));
-    // The gate's approach-choice seam refuses long approaches.
+    // A question at the horizon is a bug in what generation asks, and so is an approach that can't be built (the
+    // gate's approach-choice seam refuses long approaches).
+    const std::int64_t reach = gate.approach(ctx, 0, true)->states.size() - root.profile.duration - 1;
+    EXPECT_THROW(gate.query_many(ctx, {far}, reach, label, true, phases), std::invalid_argument);
     InteractionGate fresh_gate(scene);
     fresh_gate.approach_choice = [](const GenerationContext& context, std::int64_t inputs, bool jumping) {
         return inputs == 4 ? event_choice(context, MovementType::normal, context.state, inputs, jumping, {})
                            : std::nullopt;
     };
     const GenerationContext fresh = program_context(root, &fresh_gate, scene, horizon);
-    EXPECT_TRUE(fresh_gate.query_many(fresh, {far}, 3, label, true, phases).at(0).ruled_out);
-    const std::int64_t* fallbacks = fresh_gate.metrics().counts.find("approachFallbacks");
-    ASSERT_NE(nullptr, fallbacks);
-    EXPECT_EQ(1, *fallbacks);
+    EXPECT_THROW(fresh_gate.query_many(fresh, {far}, 3, label, true, phases), std::invalid_argument);
 }
 
 TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
@@ -848,6 +876,16 @@ TEST(FaceTableTests, FarBlockIsExcludedAndAnAdjacentOneKept) {
     EXPECT_EQ(faces_of_blocks(scene_geometry(scene), scene, {"start", "near"}), table.reach);
     EXPECT_EQ((std::set<std::string>{"start", "near"}), table.landing);
     EXPECT_TRUE(table.ceiling.empty());
+}
+
+TEST(FaceTableTests, AWalkOffReachesLessThanAJump) {
+    // From `start` (top 2), `near` (top 1) is 0.4 away and `far` (top 1) about 3.4. A jump's radius (a jump tick, then
+    // its rise and fall through top 1) reaches both; a walk-off's (a run tick, then the fall from 2) only `near`.
+    const Scene scene = box_scene(json("[[0, 1, 0, 1, 2, 1], [2, 0, 0, 3, 1, 1], [5, 0, 0, 6, 1, 1]]"),
+                                  {{"start", integer_value(2)}, {"near", integer_value(1)}, {"far", integer_value(1)}});
+    const FaceTable& table = scene_geometry(scene).reachable(std::string("start"));
+    EXPECT_EQ((std::set<std::string>{"start", "near", "far"}), table.landing);
+    EXPECT_EQ((std::set<std::string>{"start", "near"}), table.walk_off);
 }
 
 TEST(FaceTableTests, StepNeighboursAreHigherTopsOneStepAway) {
