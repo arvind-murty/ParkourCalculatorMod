@@ -190,7 +190,9 @@ off its lower landing's face at the landing state is no move. A
 corner case also checks its crossing (`corner_crossing_reachable`): in its first tick's X phase
 the player is at the next state's x and still at the first state's z, over the face. Its rows put
 it off the face at both states, so only that check meets the crossing and its travel distance.
-Exposure never rejects a step trigger, and uncertain probes keep the `InteractionGate` unknown path.
+Exposure never rejects a step trigger. A stepping tick's envelope phases move at the height where the case stops
+the move ([obstacle relevance](OBSTACLE_RELEVANCE.md#procedure)); the avoidance tree still leaves that tick's hits to
+the named-case scene replay (deferred item S31, [deferred work](../DEFERRED_WORK.md)).
 
 Every stepping case's sides of one move (same face and shared rows; a corner case's corners)
 are judged by the side rule: a side whose entry row the decision point already satisfies

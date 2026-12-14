@@ -741,7 +741,7 @@ TEST(EncounterTests, ALandingPastAPerpendicularWallsEndIsBeyondIt) {
     EXPECT_FALSE(is_truthy(key(item, "forward")));
 }
 
-TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
+TEST(EncounterTests, NamedProbeIsRetainedAsUnknownWithExactCaseTickPhases) {
     Args a;
     a.n = 2;
     CaseEvent grind;  // a grind case at input 0
@@ -752,16 +752,21 @@ TEST(EncounterTests, NamedProbeIsRetainedAsUnknownNotClearedByEndpointY) {
     // for the context digest).
     a.model_extra = {{"vertical", json(R"({"profile": "minecraft-1.8.9", "position": 1.0, "velocity": 0.0, "onGround": true,
                                            "previousHorizontalCollision": false, "threshold": 0.005,
-                                           "jumpVelocity": [null, null], "sneak": [false, false],
-                                           "contacts": [{"state": 1, "direction": -1, "plane": 1.0, "case": "grind"}]})")}};
+                                           "jumpVelocity": [0.42, null], "sneak": [false, false],
+                                           "contacts": [{"state": 1, "direction": -1, "plane": 1.0, "case": "grind",
+                                                         "clearance": 0.2}]})")}};
     Source s = source(a);
     const Value item = to_value(s.owner->prepare_item(s.owner->mutable_state().items.at(0)));
     EXPECT_TRUE(is_truthy(key(item, "uncertain")));
     bool none_at_zero = true;
     for (const Value& p : items(key(item, "phases"))) none_at_zero = none_at_zero && std::get<std::int64_t>(key(p, "at").data) / 3 != 0;
     EXPECT_TRUE(none_at_zero);
-    EXPECT_EQ(-INFINITY, s.envelopes.phases.at(0).x.y[0]);
-    EXPECT_EQ(INFINITY, s.envelopes.phases.at(0).x.y[1]);
+    // The jump rises to the underside, 0.2 up, and moves under it there; the stepping code ends it at 1.
+    const PhaseBoxes& tick = s.envelopes.phases.at(0);
+    EXPECT_EQ((Interval{1., 1.2}), tick.y.y);
+    EXPECT_EQ((Interval{1.2, 1.2}), tick.x.y);
+    EXPECT_EQ((Interval{1.2, 1.2}), tick.z.y);
+    EXPECT_EQ((Interval{1., 1.}), s.envelopes.states.at(1).y);
 }
 
 TEST(EncounterTests, DownstreamFacesUseActualConditionedBoundsAndRestoreInSibling) {
