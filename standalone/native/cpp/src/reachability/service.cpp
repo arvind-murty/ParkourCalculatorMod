@@ -14,7 +14,6 @@
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/constraints/contacts.hpp"
-#include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/gate.hpp"
 #include "pkc/heuristics/stepping.hpp"
@@ -151,22 +150,6 @@ std::shared_ptr<const Coefficients> InteractionGate::coefficients(const Route& r
     return cached<Coefficients>("coefficients:" + digest(codec::encode(request)), "coefficient",
                                 [&]() -> std::shared_ptr<const Coefficients> {
         return std::make_shared<const Coefficients>(compiled(coefficient_compiler, request));
-    });
-}
-
-std::shared_ptr<const GateAnalysis> InteractionGate::analyze_model(const Route& route, const Plan& plan,
-                                                                   const VerticalCheck& vertical) {
-    const Preparation prepared{"", route, {}, plan, vertical};
-    const auto compiled_ticks = this->coefficients(route, plan);
-    const Model model = analysis_model(prepared, *compiled_ticks);
-    const std::vector<double>& y = vertical.y;
-    const std::string key = interaction_context_key(model, y);
-    return cached<GateAnalysis>("analysis:" + key, "analysis", [&]() -> std::shared_ptr<const GateAnalysis> {
-        Envelopes envelopes = reachable_envelopes(model, y, std::nullopt);
-        envelopes.model = model;  // the analysis result carries its model in the envelopes
-        envelopes.model_key = digest(codec::encode(*compiled_ticks));
-        return std::make_shared<const GateAnalysis>(
-            GateAnalysis{key, model, std::move(envelopes), *compiled_ticks, y});
     });
 }
 

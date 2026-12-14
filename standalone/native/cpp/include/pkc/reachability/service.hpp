@@ -68,13 +68,11 @@ public:
     // ones its analysis models with, without building that analysis or its reach envelopes.
     std::shared_ptr<const Coefficients> coefficients(const Route& route, const Plan& plan);
     std::shared_ptr<const GateAnalysis> analysis(const std::shared_ptr<const Program>& program);
-    // The analysis with the preparation it models, both null when the vertical schedule is infeasible.
+    // The analysis with the preparation it models, both null when the vertical schedule is infeasible. The screen and
+    // the program's node and leg solves share it: a leg's goal face and terminal check leave the model unchanged.
     std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> analyzed(
         const std::shared_ptr<const Program>& program);
     std::optional<ProgramProof> required(const std::shared_ptr<const Program>& program);
-    // The analysis of a node solve's own route, keyed by its model.
-    std::shared_ptr<const GateAnalysis> analyze_model(const Route& route, const Plan& plan,
-                                                      const VerticalCheck& vertical);
     // The approach envelopes at `tick`, or null when unknown.
     std::shared_ptr<const Envelopes> approach(const GenerationContext& context, std::int64_t tick, bool jumping);
     // One verdict per box of `bounds` at `tick`.

@@ -30,9 +30,10 @@ Model analysis_model(const Preparation& prepared, const Coefficients& coefficien
 
 GateAnalysis analyze_prepared(const Preparation& prepared, const Coefficients& coefficients,
                               std::optional<std::int64_t> parent_ticks, std::string key) {
-    GateAnalysis analysis{std::move(key), analysis_model(prepared, coefficients), {}, coefficients,
-                          prepared.vertical.y};
-    analysis.envelopes = reachable_envelopes(analysis.model, analysis.y, parent_ticks);
+    GateAnalysis analysis{std::move(key), {}, coefficients, prepared.vertical.y};
+    Model model = analysis_model(prepared, coefficients);
+    analysis.envelopes = reachable_envelopes(model, analysis.y, parent_ticks);
+    analysis.envelopes.model = std::move(model);
     analysis.envelopes.model_key = digest(codec::encode(coefficients));
     return analysis;
 }

@@ -434,9 +434,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         }
     }
     std::shared_ptr<InteractionGate> core = gate.core;
-    h.analyze_model = [core](const Route& route, const Plan& plan, const VerticalCheck& vertical) {
-        return core->analyze_model(route, plan, vertical);
-    };
+    h.analysis = [core](const Program& program) { return core->analysis(std::make_shared<const Program>(program)); };
     h.check_generation = [&run, scoped, deadline] {  // cancellation, work and deadline
         if (run.cancelled()) throw Timeout(Termination::cancelled);
         scoped->check();

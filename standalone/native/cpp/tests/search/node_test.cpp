@@ -2502,12 +2502,12 @@ void expect_live_hop(FrontierRun& run, const NodeSearch& search, bool fits) {
     EXPECT_EQ(std::set<std::int64_t>{11}, region_row_states(*prepared, regions));
     const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
     const HopFit& fit = *hop->ordinary->fit;
-    expect_same_fit(sliced_fit(root, analysis->model, regions, target, 0, 11), fit.fit);
+    expect_same_fit(sliced_fit(root, *analysis->envelopes.model, regions, target, 0, 11), fit.fit);
     EXPECT_EQ(fits, fit.fit.fits);
     EXPECT_EQ("start", fit.face);
     EXPECT_EQ(12, fit.total);
     EXPECT_EQ(fits ? ProposalOutcome::queued : ProposalOutcome::held, hop->outcome);
-    EXPECT_FALSE(sliced_fit(root, analysis->model, regions, target, 0, 12).fits);
+    EXPECT_FALSE(sliced_fit(root, *analysis->envelopes.model, regions, target, 0, 12).fits);
 }
 
 TEST(MoveFitTests, AHopBackOntoItsFaceIsMeasuredWhereItsLandingRowsBind) {
@@ -2589,7 +2589,7 @@ void expect_measured(const FitMeasure& m, std::int64_t state, const Program& dec
     EXPECT_EQ(state, m.state);
     EXPECT_FALSE(m.neutral);
     ASSERT_TRUE(m.fit);
-    expect_same_fit(sliced_fit(decision, analysis.model, regions, target, duration(decision), state), *m.fit);
+    expect_same_fit(sliced_fit(decision, *analysis.envelopes.model, regions, target, duration(decision), state), *m.fit);
 }
 
 // A move's single landing contact in its prepared route from input `start`, and that plan's analysis.
@@ -3113,7 +3113,7 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
                                                   fit.cases[0], target));
                 ASSERT_TRUE(fit.cases[0].measure.fit);
                 EXPECT_EQ(fits, fit.cases[0].measure.fit->fits);
-                EXPECT_TRUE(sliced_fit(decision, l.analysis->model, {ground_band(*l.prepared, runs)}, target,
+                EXPECT_TRUE(sliced_fit(decision, *l.analysis->envelopes.model, {ground_band(*l.prepared, runs)}, target,
                                        duration(decision), runs).fits)
                     << "the band open along x";
                 expect_measured(fit.cases[1].measure, runs + 1, decision, *l.analysis,
@@ -3190,7 +3190,7 @@ TEST(MoveFitTests, EachLandingOfASharedFlightIsMeasuredAtItsOwnRows) {
             if (fits) EXPECT_EQ(*fits, m.fit->landing->fit->fits);
             // Travel through the completion instead: the roof after four runs misses there.
             if (runs == 4)
-                EXPECT_FALSE(sliced_fit(decision, l.analysis->model, l.landing.regions.value(), target,
+                EXPECT_FALSE(sliced_fit(decision, *l.analysis->envelopes.model, l.landing.regions.value(), target,
                                         duration(decision), state + 1).fits);
         }
         EXPECT_EQ(1, found) << face;
@@ -3588,7 +3588,7 @@ TEST(MoveFitTests, ACornerAfterACeilingIsClosedByItsFlightsApproach) {
             sides.insert(rows[1] > 0.);
             // From the flight's end the travel would be shorter.
             const Region region = closed_by(rows, *owner_box(boxes, *g->base, m, *at));
-            EXPECT_LT(sliced_fit(decision, analysis->model, {region}, target, duration(*m.prefix), after).travel,
+            EXPECT_LT(sliced_fit(decision, *analysis->envelopes.model, {region}, target, duration(*m.prefix), after).travel,
                       at->measure.fit->travel);
             const auto lower = std::find_if(m.fit->cases.begin(), m.fit->cases.end(), [&](const CaseFit& c) {
                 return !c.after && c.input == at->input;

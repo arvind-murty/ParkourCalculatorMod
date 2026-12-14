@@ -81,7 +81,10 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     }
     plan.vertical = with_reference(vertical);
     mark("verticalPreparation");
-    const std::shared_ptr<const GateAnalysis> analysis = hooks.analyze_model(route, plan, vertical);
+    // The screen's analysis: the solve's route differs only in its objective, warm yaw and, for a leg, goal face and
+    // terminal check, none of which enter the model.
+    const std::shared_ptr<const GateAnalysis> analysis = hooks.analysis(program);
+    if (!analysis) fail("A scheduled program has no gate analysis");
     const Coefficients& coefficients = analysis->coefficients;
     mark("coefficientCompilation");
     Problem reference = plan_problem(route, plan, coefficients, scene.initial);

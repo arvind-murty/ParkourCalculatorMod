@@ -175,7 +175,7 @@ public:
             envelopes.model = model;  // the analysis result carries its model in the envelopes
             envelopes.model_key = digest(codec::encode(coefficients));
             return std::make_shared<const GateAnalysis>(
-                GateAnalysis{key, model, std::move(envelopes), coefficients, y});
+                GateAnalysis{key, std::move(envelopes), coefficients, y});
         });
     }
 

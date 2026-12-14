@@ -20,13 +20,11 @@ inline constexpr std::int64_t kProofPolicy = 5;  // the version stamped on gate 
 
 // The analysis model of a preparation with its coefficients.
 Model analysis_model(const Preparation& prepared, const Coefficients& coefficients);
-// A program's or a route's analysis: `key` is the analysis key the gate derived from the preparation key, or the
-// model's context key.
+// A program's analysis: `key` is the analysis key the gate derived from the preparation key, or for the transfer
+// bound's open analysis the model's context key.
 struct GateAnalysis {
     std::string key;
-    Model model;
-    // A prepared program's carry the model key; a route's (InteractionGate::analyze_model) the model.
-    Envelopes envelopes;
+    Envelopes envelopes;  // carrying their model, which the solve's conditioned rebuilds and encounters read
     Coefficients coefficients;
     std::vector<double> y;
 };
