@@ -92,22 +92,26 @@ std::vector<ConstraintRow> corner_rows(const Corner& corner, std::int64_t first,
     return result;
 }
 
+TopChoice top_choice(const GenerationContext& context, const Face& face, const std::vector<Region>& regions,
+                     std::int64_t state, const std::string& name) {
+    TopChoice top{named_rows(finite_rows(1, bounding_region(regions), state), name), {}, std::nullopt, {}};
+    if (regions.size() > 1 && context.region_items) {
+        RegionChoice choice{state, face.name, {}};
+        for (const auto& region : regions) choice.options.push_back(named_rows(finite_rows(1, region, state), name));
+        top.regions.push_back(std::move(choice));
+    }
+    return top;
+}
+
 std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
                                    const std::string& name, bool jumping, bool rules) {
     std::vector<TopChoice> out;
-    // The gate role: a flight case's lower landing, a grind's underside, else a top.
-    const std::string role = name == kLandingRows                    ? "lower landing"
-                             : name == region_rows(After::underside) ? "grind"
-                                                                     : "top";
+    // The gate role: a grind's underside, else a top.
+    const std::string role = name == region_rows(After::underside) ? "grind" : "top";
     for (ReachedOption& part : reachable_option(context, face, state, jumping, {face.name, role}, rules)) {
-        const std::vector<Region>& regions = part.face.regions;
-        TopChoice top{named_rows(finite_rows(1, bounding_region(regions), state), name), {}, std::move(part.backward),
-                      std::move(part.measures)};
-        if (regions.size() > 1 && context.region_items) {
-            RegionChoice choice{state, face.name, {}};
-            for (const auto& region : regions) choice.options.push_back(named_rows(finite_rows(1, region, state), name));
-            top.regions.push_back(std::move(choice));
-        }
+        TopChoice top = top_choice(context, face, part.face.regions, state, name);
+        top.backward = std::move(part.backward);
+        top.measures = std::move(part.measures);
         out.push_back(std::move(top));
     }
     return out;
@@ -196,13 +200,6 @@ std::vector<const Face*> corner_ledge_faces(const GenerationContext& context, co
                         [&](const Region& r) { return r[0] <= hi && r[2] >= lo && r[1] <= *z && *z <= r[3]; }))
             out.push_back(option);
     return out;
-}
-
-std::vector<double> corner_ledges(const GenerationContext& context, const Corner& corner, std::int64_t x_direction,
-                                  double feet) {
-    std::set<double> planes;
-    for (const Face* ledge : corner_ledge_faces(context, corner, x_direction, feet)) planes.insert(ledge->plane);
-    return {planes.begin(), planes.end()};
 }
 
 ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction, std::int64_t offset,

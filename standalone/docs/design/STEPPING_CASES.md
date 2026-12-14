@@ -76,7 +76,7 @@ This differs from an ordinary ceiling hit: a ceiling hit can leave a positive ri
 
 ### Corner jump cancel
 
-This is an X-facing corner avoidance case. The obstacle is about 0.42-0.6 above the lower level. The position before J is in front of the obstacle's X face; J clears its Z edge. Upward velocity is cancelled as in a grind, with the usual subsequent gravity/carry. It is generated only with a ledge in the cancel's direction: a top face flush with or below the take-off under J's position just past the Z edge (`cases.corner_ledges`). On a flush ledge the following input lands, the same two-input airtime as a grind or stair boost; on a lower one it is a jump whose airtime adds the fall onto it. Use the successive-state timing of a Z-facing blockage: outside the first face before J and outside the Z edge on J, rather than requiring both clearances at the same state.
+This is an X-facing corner avoidance case. The obstacle is about 0.42-0.6 above the lower level. The position before J is in front of the obstacle's X face; J clears its Z edge. Upward velocity is cancelled as in a grind, with the usual subsequent gravity/carry. The move ends in the air at J and needs nothing under J: its landing is the next move, generated from the mid-air program by reach. Where a face at the take-off height continues past the corner under J, that landing's landing tick is J, the same two-input airtime as a grind or stair boost; onto a lower face it is a jump whose airtime adds the fall onto it. Use the successive-state timing of a Z-facing blockage: outside the first face before J and outside the Z edge on J, rather than requiring both clearances at the same state.
 
 It is an avoidance case, not a planned retained X wall hit. Preserve ordinary jump horizontal movement unless another actual contact says otherwise. X-facing describes the geometry, not a camera-facing pin. The Z-facing counterpart is an ordinary jump.
 
@@ -195,7 +195,10 @@ underside, with outside rows on its exposed edges, each side plane once. Generat
 each option's rows against the approach reach, state by state, under the case's own role
 (`rows_reachable`, `movement/cases`; a face's region rectangles go through the same check). Rows
 that bound no region at a state fail it outright: a blip or corner blip side whose entry rows lie
-off its lower landing's face at the landing state is no move. A
+off its lower landing's face at the landing state is no move. A flight case checks each option
+with each lower rectangle's rows at L in place of their bounding rows, and keeps only the
+rectangles that pass (their bounding rows and the choice among them); an option keeping none is
+no move. The screen, which sees only rows, cannot make that check. A
 corner case also checks its crossing (`corner_crossing_reachable`): in its first tick's X phase
 the player is at the next state's x and still at the first state's z, over the face. Its rows put
 it off the face at both states, so only that check meets the crossing and its travel distance.

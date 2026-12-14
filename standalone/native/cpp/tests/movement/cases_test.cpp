@@ -1210,10 +1210,10 @@ TEST(GenerationReachTests, LandingsAndCeilingsCheckEachRectangle) {
 
 TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
     // From each fixture's start, a real gate offers a subset of the options offered with no gate, and the screen's
-    // reachability step rejects every option it drops. A drop is a flight case whose lower landing is out of reach at
-    // its tick, or an option whose own rows (or corner crossing) miss the reach: the sides and corners the player starts
-    // on the far side of.
-    std::set<std::string> own_drops;
+    // reachability step rejects every option it drops but a flight case's that misses on each of its lower rectangles.
+    // A drop is a flight case whose lower landing is out of reach at its tick, or an option whose own rows (or corner
+    // crossing) miss the reach: the sides and corners the player starts on the far side of.
+    std::set<std::string> own_drops, rectangle_drops, narrowed;
     for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
                                    "corner_jump_cancel", "grind"}) {
         SCOPED_TRACE(name);
@@ -1222,12 +1222,17 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
         const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
         const Program program = empty_program(to_value(scene.initial));
         const MovementType type = name == "grind" ? MovementType::ceiling : MovementType::stepping;
-        // Each option of the case, by its rows.
+        // Each option of the case, by its rows but the lower landing's: a flight case's option keeps the lower
+        // rectangles it reaches with (R7), so its lower landing rows can be narrower with a gate.
         auto options = [&](const GenerationContext& c) {
             std::map<std::string, MovementChoice> out;
             for (MovementChoice& choice : generate_choices(type, c))
-                if (has_case(choice.profile, kind))
-                    out.emplace(canonical_json(to_value(choice.profile.position_constraints)), std::move(choice));
+                if (has_case(choice.profile, kind)) {
+                    std::vector<ConstraintRow> rows;
+                    for (const ConstraintRow& r : choice.profile.position_constraints)
+                        if (r.name != kLandingRows) rows.push_back(r);
+                    out.emplace(canonical_json(to_value(rows)), std::move(choice));
+                }
             return out;
         };
         InteractionGate gate(scene);
@@ -1239,14 +1244,42 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
         const auto all = options(ungated);
         const auto kept = options(gated);
         ASSERT_FALSE(kept.empty());
-        for (const auto& entry : kept) EXPECT_TRUE(all.count(entry.first));
+        for (const auto& [rows, choice] : kept) {
+            ASSERT_TRUE(all.count(rows));
+            // A narrowed lower landing lies within the ungated one: its rows bound fewer of the same rectangles.
+            auto lower = [](const MovementChoice& c) {
+                std::vector<ConstraintRow> out;
+                for (const ConstraintRow& r : c.profile.position_constraints)
+                    if (r.name == kLandingRows) out.push_back(r);
+                return out;
+            };
+            const std::vector<ConstraintRow> narrow = lower(choice), wide = lower(all.at(rows));
+            ASSERT_EQ(wide.size(), narrow.size());
+            for (std::size_t i = 0; i < wide.size(); ++i) {
+                ASSERT_EQ(wide[i].cmp, narrow[i].cmp);
+                EXPECT_TRUE(wide[i].cmp == Comparison::greater_equal ? narrow[i].rhs >= wide[i].rhs
+                                                                     : narrow[i].rhs <= wide[i].rhs);
+                if (narrow[i].rhs != wide[i].rhs) narrowed.insert(name);
+            }
+        }
         for (const auto& [rows, choice] : all) {
             if (kept.count(rows)) continue;
             const CaseEvent& e = choice.profile.case_events.back();
             SCOPED_TRACE("dropped at input " + std::to_string(e.input));
             std::optional<Program> child = append_choice(program, choice);
             ASSERT_TRUE(child.has_value());
-            EXPECT_TRUE(gate.required(std::make_shared<const Program>(std::move(*child))).has_value());
+            // A flight case whose lower rectangles each miss the reach with its rows (R7) passes the screen, which
+            // sees only their bounding rows: such a drop is generation's own, on a lower face of several rectangles.
+            if (!gate.required(std::make_shared<const Program>(std::move(*child))).has_value()) {
+                ASSERT_TRUE(e.lower_face.has_value());
+                EXPECT_GT(scene_geometry(scene).face(*e.lower_face).regions.size(), 1u);
+                bool own = false;
+                for (const GateExclusion& x : gate.exclusions)
+                    own = own || (x.owner == e.face && x.role == codec::enum_name(kind) && x.input == e.input);
+                EXPECT_TRUE(own);
+                rectangle_drops.insert(name);
+                continue;
+            }
             bool explained = false, own_drop = false;
             for (const GateExclusion& x : gate.exclusions) {
                 // The lower face out of reach at the landing, or the walk-off check under the same label (at the
@@ -1263,6 +1296,9 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
         }
     }
     EXPECT_EQ((std::set<std::string>{"blip", "corner_jump_cancel", "grind", "normal_step", "slab_boost"}), own_drops);
+    // In these fixtures R7 drops no option outright; it narrows the lower landings of three cases' options.
+    EXPECT_TRUE(rectangle_drops.empty());
+    EXPECT_EQ((std::set<std::string>{"blip_up", "corner_blip", "corner_blip_up"}), narrowed);
 }
 
 TEST(GenerationReachTests, ACornerWhoseCrossingIsOutOfReachIsDropped) {
@@ -1299,6 +1335,71 @@ TEST(GenerationReachTests, ACornerWhoseCrossingIsOutOfReachIsDropped) {
     }
     EXPECT_GT(found, 0u);
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, gated)) EXPECT_FALSE(crosses(choice));
+}
+
+// Start (top 1, player space x -2.3..1.3, z -2.3..2.3), with slab half a block higher across its +x side and the
+// player at (.6, z); `ledge` (none: nothing below) a top at start's height past slab's Z- edge.
+Scene corner_scene(double z, const std::string& ledge = "") {
+    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": [0.6, 1, )" + std::to_string(z) + R"(], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]}, {"id": "slab", "boxes": [[1, 0, -2, 2, 1.5, 2]]},
+                   {"id": "goal", "boxes": [[4, 1, -1, 5, 2, 1]]})" + ledge + "]}"));
+}
+
+// The gated corner jump cancels from the scene's start, and whether each passes slab's Z- edge on its jump tick.
+std::vector<std::pair<MovementChoice, bool>> gated_cancels(const Scene& scene, InteractionGate& gate) {
+    GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
+    c.cases = std::set<MovementCase>{MovementCase::corner_jump_cancel};
+    std::vector<std::pair<MovementChoice, bool>> out;
+    for (MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+        if (!has_case(choice.profile, MovementCase::corner_jump_cancel)) continue;
+        bool z_minus = false;
+        for (const ConstraintRow& r : choice.profile.position_constraints)
+            z_minus = z_minus || (r.name == std::string("case:outside") && r.mode == ConstraintMode::z &&
+                                  r.cmp == Comparison::less_equal && r.t1 == 1);
+        out.emplace_back(std::move(choice), z_minus);
+    }
+    return out;
+}
+
+TEST(GenerationReachTests, ACornerJumpCancelNeedsNothingBelowItsJumpTick) {
+    // Nothing lies below past slab's corners (Real11's corner take-offs): from z -2.1 the cancel past the Z- edge is
+    // generated, ending in the air on its jump tick. From z 1.9 that jump tick is beyond reach, so only the corner's own
+    // reach check drops it.
+    const Scene near = corner_scene(-2.1);
+    InteractionGate gate(near);
+    std::size_t past = 0;
+    for (const auto& [choice, z_minus] : gated_cancels(near, gate)) {
+        EXPECT_EQ(1, choice.profile.duration);
+        EXPECT_FALSE(choice.profile.grounded.back());
+        past += z_minus;
+    }
+    EXPECT_GT(past, 0u);
+    const Scene far = corner_scene(1.9);
+    InteractionGate far_gate(far);
+    for (const auto& [choice, z_minus] : gated_cancels(far, far_gate)) EXPECT_FALSE(z_minus);
+}
+
+TEST(GenerationReachTests, ACornerJumpCancelLandsPastTheCornerOnItsJumpTick) {
+    // `ledge` continues start's face past slab's Z- edge (one merged face): the gated cancel's jump tick is over it, so
+    // the landing generated from that mid-air program lands with the jump tick as its landing tick, two inputs in all.
+    const Scene scene = corner_scene(-2.1, R"(, {"id": "ledge", "boxes": [[0, 0, -4, 2, 1, -2]]})");
+    InteractionGate gate(scene);
+    const Program root = empty_program(to_value(scene.initial));
+    std::size_t landed = 0;
+    for (const auto& [choice, z_minus] : gated_cancels(scene, gate)) {
+        if (!z_minus) continue;
+        const std::optional<Program> cancel = append_choice(root, choice);
+        ASSERT_TRUE(cancel.has_value());
+        for (const MovementChoice& landing : generate_choices(MovementType::normal, context(*cancel, gate))) {
+            const std::optional<Program> end = append_choice(*cancel, landing);
+            if (end && end->profile.grounded.back() && end->terminal_support &&
+                end->terminal_support->find("ledge") != std::string::npos && end->profile.duration == 2)
+                ++landed;
+        }
+    }
+    EXPECT_GT(landed, 0u);
 }
 
 TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
@@ -1881,7 +1982,8 @@ TEST(BackwardJudgeTests, AFlightCasesLowerLandingIsNotJudged) {
             z = std::max(z, r[3]);
         }
         c.forward = Forward{{x + 1., z + 1.}, leg_class(1., 1.).allowed};
-        const std::vector<TopChoice> tops = top_choices(c, lower, *landing, kLandingRows, first->profile.jump.at(0));
+        const std::vector<ReachedOption> tops =
+            reachable_option(c, lower, *landing, first->profile.jump.at(0), {lower.name, "lower landing"});
         ASSERT_EQ(1u, tops.size());
         EXPECT_FALSE(tops.front().backward.has_value());
         EXPECT_TRUE(tops.front().measures.empty());

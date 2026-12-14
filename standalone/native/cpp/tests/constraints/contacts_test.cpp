@@ -692,6 +692,14 @@ TEST(WalkOffFaceTests, FacesFollowTheLandingDirectionAndSkipBlockedOnes) {
     EXPECT_EQ(Rows{}, faces("low", beyond, {.5, 1.5}, {.5, 1.5}).value().faces);
 }
 
+TEST(WalkOffFaceTests, ALaterLeaveSetIsTakenWhenThePreferredSidesAreOutOfReach) {
+    // Start's player-space top is x, z -.3..2.3. From x -1..0, z .5..1.5 a landing beyond +x prefers +x and the z sides,
+    // all out of reach, so the walk-off leaves by -x. Diagonal beyond +x+z from x .5..1.5, z -1..0: +x and +z, then -x
+    // and -z, of which only -z is in reach.
+    EXPECT_EQ((Rows{{"X", "LE"}}), faces("low", {{"low", json("[4, -1, 1, 6, 0, 3]")}}, {-1., 0.}, {.5, 1.5}).value().faces);
+    EXPECT_EQ((Rows{{"Z", "LE"}}), faces("low", {{"low", json("[3, -1, 3, 5, 0, 5]")}}, {.5, 1.5}, {-1., 0.}).value().faces);
+}
+
 TEST(WalkOffFaceTests, TheSupportIsTheLaunchComponentAndMustTileARectangle) {
     const Value north = json("[0, -1, 3, 2, 0, 5]");
     EXPECT_EQ("start", faces("low", {{"far", json("[3, 0, 0, 4, 1, 2]")}, {"low", north}}).value().launch);

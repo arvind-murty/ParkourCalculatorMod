@@ -1418,7 +1418,7 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     EXPECT_EQ(on_ledge, table_onto("ledge"));
     EXPECT_GT(*on_ledge, 2);
     // With no ledge the cancel still ends in the air past the corner, and the table lists its fall onto low, as it
-    // lists a grind's; generation still needs a ledge.
+    // lists a grind's. Generation builds it too, ending in the air after its jump tick.
     s = course(kNull);
     ASSERT_EQ(1u, entries_of(types).count(cancel));
     EXPECT_TRUE(table_onto("low").has_value());
@@ -1429,7 +1429,8 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
                 cancels.push_back(c);
                 break;
             }
-    EXPECT_TRUE(cancels.empty());
+    ASSERT_FALSE(cancels.empty());
+    for (const MovementChoice& c : cancels) EXPECT_FALSE(c.profile.grounded.back());
     std::set<EntryKind> kinds;
     for (const auto& [k, e] : entries_of({MovementType::normal})) kinds.insert(k.kind);
     EXPECT_EQ((std::set<EntryKind>{EntryKind::anchor, EntryKind::landing}), kinds);
