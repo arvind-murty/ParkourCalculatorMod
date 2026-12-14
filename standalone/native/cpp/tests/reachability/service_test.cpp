@@ -14,8 +14,10 @@
 
 #include <gtest/gtest.h>
 
+#include "pkc/gate.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/numerics/disk.hpp"
+#include "pkc/reachability/screen.hpp"
 #include "pkc/screen.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/search/anchors/adapter.hpp"
@@ -47,11 +49,11 @@ using test::json_eq;
 // A gate proof as the fixtures record it: null without one.
 Value proof_value(const std::optional<ProgramProof>& proof) { return proof ? codec::encode(*proof) : kNull; }
 
-// A gate analysis as JSON, its envelopes carrying the model.
+// A gate analysis as JSON, its envelopes carrying the model, which the fixture also records beside them.
 Value analysis_value(const GateAnalysis& analysis) {
-    const Value model = to_value(analysis.model);
-    const Object envelopes = with(fields(to_value(analysis.envelopes)), "model", model);
-    return object({{"key", text(analysis.key)}, {"model", model}, {"envelopes", object(envelopes)},
+    return object({{"key", text(analysis.key)},
+                   {"model", to_value(*analysis.envelopes.model)},
+                   {"envelopes", to_value(analysis.envelopes)},
                    {"coefficient", codec::encode(analysis.coefficients)}, {"y", numbers(analysis.y)}});
 }
 
@@ -304,14 +306,41 @@ TEST(ProposalAnalysisTests, ProposalAndRowConditioningSharePhysicsWithoutSharing
     EXPECT_EQ(first, gate.analysis(p));
     EXPECT_FALSE(first->envelopes.contradiction);
     EXPECT_EQ(1, *compiler.calls);
-    const auto prepared = gate.prepared(p);
-    ASSERT_TRUE(prepared);
-    Plan plan = prepared->result.plan;
-    plan.walls.push_back(ConstraintRow{Comparison::less_equal, ConstraintMode::x, std::nullopt, 10000., 1});
-    const auto other = gate.analyze_model(prepared->result.route, plan, prepared->result.vertical);
-    EXPECT_TRUE(json_eq(codec::encode(first->coefficients), codec::encode(other->coefficients)));
-    EXPECT_NE(first->key, other->key);
+    // The solve's conditioning rebuilds over the analysis's own model with the row added, compiling nothing and
+    // leaving the gate's analysis as it was.
+    const Value before = to_value(first->envelopes);
+    const ConstraintRow row{Comparison::less_equal, ConstraintMode::x, std::nullopt, 10000., 1};
+    const ConditionedEnvelopes conditioned = condition_envelopes(first->envelopes, {row});
+    ASSERT_TRUE(conditioned.envelopes.model);
+    EXPECT_EQ(first->envelopes.model->walls.size() + 1, conditioned.envelopes.model->walls.size());
+    EXPECT_TRUE(json_eq(codec::encode(first->envelopes.model->magnitude),
+                        codec::encode(conditioned.envelopes.model->magnitude)));
+    EXPECT_EQ(first, gate.analysis(p));
+    EXPECT_TRUE(json_eq(before, to_value(first->envelopes)));
     EXPECT_EQ(1, *compiler.calls);
+}
+
+// The node solve reads the screen's analysis (search/engine.cpp): the solve's own preparations, the node's and a leg's
+// (the goal face set to the landing, the route complete), model exactly as it does.
+TEST(ProposalAnalysisTests, NodeAndLegPreparationsModelAsTheScreensAnalysis) {
+    const Scene scene = test::flat_scene();
+    const auto p = std::make_shared<const Program>(program_from_value(test::flight(scene, 0)));
+    ASSERT_TRUE(p->terminal_support);
+    InteractionGate gate(scene);
+    const auto [prepared, analysis] = gate.analyzed(p);
+    ASSERT_TRUE(analysis);
+    ASSERT_TRUE(analysis->envelopes.model);
+    Scene leg = scene;
+    leg.goal_face = *p->terminal_support;
+    for (const bool complete : {false, true}) {
+        SCOPED_TRACE(complete);
+        const std::optional<Preparation> own = gate_prepare(complete ? leg : scene, gate.geometry(), *p, complete);
+        ASSERT_TRUE(own);
+        EXPECT_TRUE(json_eq(to_value(*analysis->envelopes.model), to_value(analysis_model(*own, analysis->coefficients))));
+        EXPECT_TRUE(json_eq(codec::encode(analysis->coefficients),
+                            codec::encode(*gate.coefficients(own->route, own->plan))));
+        EXPECT_TRUE(json_eq(codec::encode(analysis->y), codec::encode(own->vertical.y)));
+    }
 }
 
 // A gate counter's value, zero when never counted.
@@ -324,7 +353,7 @@ TEST(ProposalAnalysisTests, CoefficientsAreCompiledOnceForEveryAnalysisOfThePrep
     const Scene scene = test::flat_scene();
     const auto p = std::make_shared<const Program>(program_from_value(test::flight(scene, 0)));
     {
-        // Asked before any analysis: one compile, then reused by analyzed and analyze_model, which model with them.
+        // Asked before any analysis: one compile, then reused by analyzed, which models with them.
         InteractionGate gate(scene);
         const CountingCompiler compiler;
         gate.coefficient_compiler = compiler;
@@ -338,13 +367,8 @@ TEST(ProposalAnalysisTests, CoefficientsAreCompiledOnceForEveryAnalysisOfThePrep
         const auto analysis = gate.analysis(p);
         ASSERT_TRUE(analysis);
         EXPECT_EQ(1, *compiler.calls);
-        EXPECT_EQ(first->magnitude, analysis->model.magnitude);
-        EXPECT_EQ(first->friction, analysis->model.friction);
-        const auto routed = gate.analyze_model(prepared->result.route, prepared->result.plan, prepared->result.vertical);
-        ASSERT_TRUE(routed);
-        EXPECT_EQ(1, *compiler.calls);
-        EXPECT_EQ(first->magnitude, routed->model.magnitude);
-        EXPECT_EQ(first->friction, routed->model.friction);
+        EXPECT_EQ(first->magnitude, analysis->envelopes.model->magnitude);
+        EXPECT_EQ(first->friction, analysis->envelopes.model->friction);
         // A warm analysis hit asks for no coefficients.
         const std::int64_t hits = counted(gate, "coefficientHits"), misses = counted(gate, "coefficientMisses");
         EXPECT_EQ(analysis, gate.analysis(p));
@@ -361,8 +385,8 @@ TEST(ProposalAnalysisTests, CoefficientsAreCompiledOnceForEveryAnalysisOfThePrep
     EXPECT_EQ(direct.friction, ticks->friction);
     const auto analysis = gate.analysis(p);
     ASSERT_TRUE(analysis);
-    EXPECT_EQ(ticks->magnitude, analysis->model.magnitude);
-    EXPECT_EQ(ticks->friction, analysis->model.friction);
+    EXPECT_EQ(ticks->magnitude, analysis->envelopes.model->magnitude);
+    EXPECT_EQ(ticks->friction, analysis->envelopes.model->friction);
 }
 
 // The expansion's proposal check (node.cpp): the owned program's screen, then the full program's when that passes.

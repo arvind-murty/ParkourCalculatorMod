@@ -44,7 +44,8 @@ No profile of where the C++ solver spends its time is recorded; take one before 
   during a run only with `--save-progress`.
 - Shared interaction screens before any solve: interval and disk-relaxation reachability
   ([obstacle relevance](design/OBSTACLE_RELEVANCE.md)), and accumulated passage rows screened before each extension
-  ([avoidance passages](design/AVOIDANCE_PASSAGES.md)). The scene's face table (`Scene::geometry`, built once with
+  ([avoidance passages](design/AVOIDANCE_PASSAGES.md)). A program's reach envelopes are built once, by its creation
+  screen, and its node and leg solves read that analysis from the gate's cache. The scene's face table (`Scene::geometry`, built once with
   each top's reachable faces and step neighbours) removes faces out of one flight's reach, and tops out of one step's,
   before generation.
 - Children extend their parent: an append without ladder involvement traces only its new ticks and shares the

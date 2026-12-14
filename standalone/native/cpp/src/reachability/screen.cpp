@@ -1,6 +1,7 @@
 #include "pkc/reachability/screen.hpp"
 
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <utility>
 
@@ -26,7 +27,13 @@ ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::
             y.emplace();
             for (const auto& s : states) y->push_back(s.y[0]);
         }
-        tightened = reachable_envelopes(conditioned, y, std::nullopt);
+        // The extra rows are new constraints on the program, as a child's are on its parent: the travel check starts
+        // at the earliest state they bind and reaches kParentWindow states back (owner, 2026-12-14).
+        std::int64_t parent = std::numeric_limits<std::int64_t>::max();
+        for (const ConstraintRow& row : rows)
+            parent = std::min({parent, *row.t1 - 1, row.t2.value_or(*row.t1) - 1});
+        parent = std::max<std::int64_t>(0, parent);
+        tightened = reachable_envelopes(conditioned, y, parent);
         tightened.model = std::move(conditioned);
     } else if (!rows.empty()) {
         // The old phase boxes remain a conservative superset without a motion model.
