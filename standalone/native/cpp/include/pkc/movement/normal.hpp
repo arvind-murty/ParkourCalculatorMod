@@ -15,6 +15,8 @@ Trace replay(const ScalarState& initial, std::int64_t ticks, bool jumping, const
              const std::vector<ContactEvent>& finite, double threshold);
 
 std::optional<std::int64_t> first_descent(const Trace& trace, double top);
+// The first input whose rise passes `plane` (an underside's): the hit input of a jump meeting it.
+std::optional<std::int64_t> first_rise(const Trace& trace, double plane);
 
 double jump_rise();                  // JUMP_RISE
 std::int64_t flat_jump_ticks();      // FLAT_JUMP_TICKS

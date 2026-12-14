@@ -95,12 +95,26 @@ struct Face {
 
 enum class FaceTableKind { ceiling, landing, reach, walk_off };
 
-// The faces a flight from a launch top can meet, by kind: docs/design/OBSTACLE_RELEVANCE.md. `walk_off` is the tops a
-// walk-off (a run tick off the top, then its fall) can land on, built as `landing` is for the jump.
+// A take-off from a launch top: a jump, or a walk-off (a run tick off the top, then its fall).
+enum class Takeoff { jump, walk_off };
+
+// How far a take-off carries the player horizontally from its launch top's regions within `airtime`: one air tick for
+// the landing that ended the prefix, the jump tick or the run tick, then an air tick per later input. A jump's airtime
+// counts its jump input; a walk-off's counts only its air inputs (0 when it lands within the walk-off input).
+double reach_radius(Takeoff takeoff, std::int64_t airtime);
+// Whether `face`'s cover lies within reach_radius(takeoff, airtime) of the `launch` top's regions (never for a launch
+// too narrow to stand in): the face table's test, which the airtime table applies to each of its entries.
+bool within_reach(const Face& launch, const Face& face, Takeoff takeoff, std::int64_t airtime);
+
+// The faces a flight from a launch top can meet, by kind: docs/design/OBSTACLE_RELEVANCE.md. Each face of `landing`,
+// `walk_off` and `ceiling` is within reach_radius at its own airtime: a plain jump's landing on it, a walk-off's, or a
+// plain jump's hit on it, plus one.
 struct FaceTable {
     std::set<std::string> reach, landing, ceiling, walk_off;
     std::array<std::vector<const Face*>, 6> reach_faces;  // `reach` by direction (2 * axis + (sign > 0)), table order
-    std::int64_t flight = 0;  // the ticks `reach` covers: a jump's descent through the lowest top, plus one
+    // The ticks `reach` covers: a jump's descent through the lowest top, plus one. A side can be met on any tick of
+    // the flight, so `reach` and the scene check use the longest.
+    std::int64_t flight = 0;
     const std::set<std::string>& of(FaceTableKind kind) const;
 };
 
