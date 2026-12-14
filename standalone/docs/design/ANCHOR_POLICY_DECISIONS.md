@@ -357,8 +357,9 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
 
 - **Airtime** counts the jump input and the air inputs after it through the
   landing input: 12 for a flat jump, 3 for a jump under a ceiling 2 blocks above
-  the feet, 2 for a grind or slab boost, and for a corner jump cancel 2 onto a flush
-  ledge or the jump input plus the fall onto a lower one. A run-off has no jump
+  the feet, 2 for a slab boost, and for a grind or corner jump cancel 2 onto a face
+  at the take-off height under its jump tick (under the underside, past the corner)
+  or the jump input plus the fall onto a lower one. A run-off has no jump
   input, so its airtime is its air inputs. (The comparison counts' A is different:
   air inputs only, with the jump input counted in J; a profile's `duration` counts
   all of its inputs, run ticks included.)
@@ -377,11 +378,14 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
   without building anything: the launch tables (`face_table`, measured from P's face) give the top faces and
   undersides (candidate keys name them: a ceiling or grind by its underside, `lid under`), and the gate's airtime
   table (`movement/airtimes`, built once per launch face from vertical replays) gives each move's airtime A onto each
-  face, of which a candidate takes the fastest (A = 2 for slab boosts;
-  a corner jump cancel's is its fastest landing on a ledge past one of the face's
-  convex corners; a ceiling or grind A is the earliest descent through any
-  landing top of the launch table, a lower bound since it ignores where the player
-  can be after the hit). There are three kinds:
+  face, of which a candidate takes the fastest (A = 2 for slab boosts; a ceiling,
+  grind or corner jump cancel A is its earliest descent through a landing top of
+  the launch table, a grind's or corner jump cancel's 2 only onto a top at the
+  take-off height under its jump tick). The table keeps an entry only where the face
+  table's formula reaches the face, and a ceiling's or grind's underside, at the
+  entry's own airtime (`within_reach`, [obstacle relevance](OBSTACLE_RELEVANCE.md)):
+  still a lower bound, since it ignores where the decision's player can be. There are
+  three kinds:
   1. **Advantageous jump**: k same-face run ticks then the jump, built while
      k + A < N, cheapest (total, A) first, at most
      `max_takeoff_run_ticks()` = 11 run ticks (a flat jump
@@ -390,7 +394,9 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
      built. A kept one beats with its built landing (total and A), not the table's.
   2. **Run-off onto another face B**: R run ticks, the last walking off the edge
      (it moves as a run tick: a grounded input), then r airborne inputs (0 when it
-     lands within the walk-off input). The fewest R, from 1 to 11, with R + r < J_B,
+     lands within the walk-off input), the airtime table's walk-off entry onto B (B
+     in the launch face's walk-off set, within its radius at r). The fewest R, from
+     1 to 11, with R + r < J_B,
      the airtime of a jump from P onto B: the vertical replay of an unhit jump,
      lowered to any jump-now landing on B (built landings included), so
      it is how long reaching B takes (it may exceed N). Offered

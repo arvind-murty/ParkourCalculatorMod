@@ -14,7 +14,7 @@ Start with [architecture](ARCHITECTURE.md) for call flow, [runbook](RUNBOOK.md) 
 | Prefix inputs | Number and identities of already modeled **input ticks**, not estimated arrival at a common spatial goal. |
 | Program | Concrete discrete movement/input/contact history, scalar vertical trace, constraints and provenance; horizontal facings are still variables. |
 | Duration | A profile's `duration`: its number of input ticks, run ticks included. |
-| Airtime | A jump's jump input plus its air inputs through the landing: 12 for a flat jump, 3 under a ceiling 2 blocks above the feet, 2 for a grind or slab boost, and for a corner jump cancel 2 onto a flush ledge or more onto a lower one. A request's per-leg `route['airtimes']` keeps that name. |
+| Airtime | A jump's jump input plus its air inputs through the landing: 12 for a flat jump, 3 under a ceiling 2 blocks above the feet, 2 for a slab boost, and for a grind or corner jump cancel 2 onto a face at the take-off height under its jump tick, or the jump input plus the fall onto a lower one. A request's per-leg `route['airtimes']` keeps that name. |
 | Passage description | The phase cover chosen for one box encounter within a landing segment (`constraints/encounters`) and the clearance rows it implies. Many descriptions can yield one effective row set. |
 | Constraint variant | One concrete hard row/contact alternative for a fixed program. A schedule can require many such trials. |
 | Branch | One handled constraint alternative. It may be screened or stopped before worker dispatch. |

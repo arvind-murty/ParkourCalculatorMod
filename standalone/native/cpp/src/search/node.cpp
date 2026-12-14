@@ -556,7 +556,8 @@ bool forms_node(const Program& base, const MovementChoice& choice, const Program
 // The movement type whose generator builds an airtime table jump.
 MovementType jump_generator(JumpKind kind) {
     switch (kind) {
-    case JumpKind::jump: return MovementType::normal;
+    case JumpKind::jump:
+    case JumpKind::walk_off: return MovementType::normal;
     case JumpKind::ceiling:
     case JumpKind::grind: return MovementType::ceiling;
     case JumpKind::slab_boost:
@@ -1163,9 +1164,10 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
         if (it != entries.end() && airtime >= it->second.airtime) return;
         entries[key] = TakeoffEntry{key, airtime, std::move(via), limit};
     };
-    // The jumps, from the airtime table: a normal jump onto the next owner, and per underside or step neighbour its
-    // fastest ceiling jump, grind, slab boost or corner jump cancel onto any face.
+    // From the airtime table: a normal jump onto the next owner, per underside or step neighbour its fastest ceiling
+    // jump, grind, slab boost or corner jump cancel onto any face, and the walk-offs.
     std::map<std::string, std::int64_t> jumps_onto;  // a normal jump's airtime onto each face, enabled or not
+    std::vector<const LaunchJump*> walk_offs;
     for (const LaunchJump& jump : gate.airtimes(launch, top)) {
         if (jump.kind == JumpKind::jump) jumps_onto.emplace(jump.face, jump.airtime);
         if (!enabled(jump_generator(jump.kind))) continue;
@@ -1180,31 +1182,22 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
         case JumpKind::corner_jump_cancel:
             add(EntryKey{EntryKind::corner_jump_cancel, jump.via}, jump.airtime, {}, {});
             break;
+        case JumpKind::walk_off: walk_offs.push_back(&jump); break;
         }
     }
-    // Run-offs walk off onto lower landings; ground steps rise from the launch face onto its step neighbours.
-    const FaceTable& kinds = gate.geometry().reachable(launch);
-    std::set<std::string> steps;
-    if (launch)
-        for (const Face* f : gate.geometry().face(*launch).step_neighbours) steps.insert(f->name);
-    const Trace fall = replay(ScalarState{true, top, false, -kGravity * kYDrag}, 200, false, {}, {}, 0.);
-    std::set<std::string> candidates(kinds.landing.begin(), kinds.landing.end());
-    candidates.insert(steps.begin(), steps.end());
-    for (const auto& name : candidates) {
-        const double u = tops.at(name);
-        if (launch && name == *launch) continue;
-        if (enabled(MovementType::normal) && kinds.landing.count(name) &&
-            (u < top || (u == top && name == next_owner))) {
-            // A run-off competes with the jump-now landing on the same face.
-            const auto t = first_descent(fall, u);
-            const auto limit = jumps_onto.find(name);
-            if (!t || limit == jumps_onto.end()) continue;
-            add(EntryKey{EntryKind::landing, name}, *t, {name}, limit->second);
-        } else if (enabled(MovementType::stepping) && steps.count(name) &&
-                   0 < u - top && u - top <= f32(.6)) {
-            add(EntryKey{EntryKind::step, name}, 0, {name}, std::nullopt);
-        }
+    // Run-offs walk off onto lower landings, or the next owner at the take-off height. A run-off competes with the
+    // jump-now landing on the same face, whose airtime limits it.
+    for (const LaunchJump* walk_off : walk_offs) {
+        const double u = tops.at(walk_off->face);
+        const auto limit = jumps_onto.find(walk_off->face);
+        if (!(u < top || (u == top && walk_off->face == next_owner)) || limit == jumps_onto.end()) continue;
+        add(EntryKey{EntryKind::landing, walk_off->face}, walk_off->airtime, {walk_off->face}, limit->second);
     }
+    // Ground steps rise from the launch face onto its step neighbours.
+    if (launch && enabled(MovementType::stepping))
+        for (const Face* f : gate.geometry().face(*launch).step_neighbours)
+            if (0 < f->plane - top && f->plane - top <= f32(.6))
+                add(EntryKey{EntryKind::step, f->name}, 0, {f->name}, std::nullopt);
     std::vector<TakeoffEntry> out;
     for (auto& [_, entry] : entries) out.push_back(std::move(entry));
     return out;

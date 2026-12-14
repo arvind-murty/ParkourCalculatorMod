@@ -888,6 +888,33 @@ TEST(FaceTableTests, AWalkOffReachesLessThanAJump) {
     EXPECT_EQ((std::set<std::string>{"start", "near"}), table.walk_off);
 }
 
+TEST(FaceTableTests, EachFaceIsTestedAtItsOwnAirtime) {
+    // From `start` (top 2), four tops .125 lower (a jump lands on them at airtime 12, radius 5.5; a walk-off after one
+    // air input, radius 1.3) and a floor 5 lower (airtime 19, radius 8.3; a walk-off's 11 air inputs, radius 5.3).
+    // Player-space gaps: `near` .9, `mid` 1.9, `far` 5.9, `floor` 5.9. The floor's flight reaches `far`, but its own
+    // landing does not.
+    const Scene scene = box_scene(json("[[0, 1, 0, 1, 2, 1], [2.5, 0.875, 0, 3.5, 1.875, 1], "
+                                       "[-3.5, 0.875, 0, -2.5, 1.875, 1], [0, 0.875, 7.5, 1, 1.875, 8.5], "
+                                       "[0, -4, -7.5, 1, -3, -6.5]]"),
+                                  {{"start", integer_value(2)}, {"near", real(1.875)}, {"mid", real(1.875)},
+                                   {"far", real(1.875)}, {"floor", integer_value(-3)}});
+    const FaceTable& table = scene_geometry(scene).reachable(std::string("start"));
+    EXPECT_EQ((std::set<std::string>{"start", "near", "mid", "floor"}), table.landing);
+    EXPECT_EQ((std::set<std::string>{"start", "near"}), table.walk_off);
+    EXPECT_TRUE(table.reach.count("far"));
+    EXPECT_EQ(19, table.flight);
+}
+
+TEST(FaceTableTests, AnUndersideIsTestedAtTheJumpsHitOnIt) {
+    // Undersides .9 above start's top 2 meet the jump's third input (airtime 3, radius 1.9): `lid` .9 away is in the
+    // ceiling set, `wide` 2.4 away is not, though the jump's flight (12, radius 5.5) reaches it.
+    const Scene scene = box_scene(json("[[0, 1, 0, 1, 2, 1], [2.5, 4.7, 0, 3.5, 5.7, 1], [-4, 4.7, 0, -3, 5.7, 1]]"),
+                                  {{"start", integer_value(2)}, {"lid", real(5.7)}, {"wide", real(5.7)}});
+    const FaceTable& table = scene_geometry(scene).reachable(std::string("start"));
+    EXPECT_EQ((std::set<std::string>{"lid under"}), table.ceiling);
+    EXPECT_TRUE(table.reach.count("wide under"));
+}
+
 TEST(FaceTableTests, StepNeighboursAreHigherTopsOneStepAway) {
     // From `low` (top 1), in player space: `step`'s cover meets low's and is 0.5 higher; `wide` is as high but 1.4 away
     // (more than an air tick and a jump tick); `tall` meets it but is 4.6 higher, beyond a tick's fastest fall plus a
@@ -915,13 +942,22 @@ TEST(FaceTableTests, AMergedLaunchFaceMeasuresFromItsWholeRegions) {
 TEST(FaceTableTests, Real11ExtendedTableKindsForB5) {
     // Each kind holds faces of the listed blocks: landing their tops, ceiling their undersides, and reach every face of
     // theirs but the two far Z+ sides, whose covers lie beyond the radius, and the faces lying wholly above the jump's
-    // peak.
+    // peak. Landing and ceiling test each face at its own airtime: b13b's and b18's tops, 1 above b5's, lie beyond the
+    // radius of the jump's landing on them (airtime 9), and b8's underside beyond that of its hit on the jump's second
+    // input; all three are within the longest flight's.
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/extended-anchors.json"), "request"));
     const SceneGeometry& geometry = scene_geometry(scene);
     const FaceTable& table = geometry.reachable(std::string("b5"));
     const std::pair<int, std::int64_t> top{1, 1}, under{1, -1};
-    EXPECT_EQ(faces_of_blocks(geometry, scene, {"b5", "b7", "b11", "b12", "b13a", "b13b", "b18"}, top), table.landing);
-    EXPECT_EQ(faces_of_blocks(geometry, scene, {"b8", "b9a", "b9b", "b10", "b22"}, under), table.ceiling);
+    EXPECT_EQ(faces_of_blocks(geometry, scene, {"b5", "b7", "b11", "b12", "b13a"}, top), table.landing);
+    EXPECT_EQ(faces_of_blocks(geometry, scene, {"b9a", "b9b", "b10", "b22"}, under), table.ceiling);
+    for (const char* name : {"b13b", "b18"}) {
+        const Face& f = geometry.block_top(name);
+        EXPECT_FALSE(within_reach(geometry.face("b5"), f, Takeoff::jump, 9)) << name;
+        EXPECT_TRUE(table.reach.count(f.name)) << name;
+    }
+    EXPECT_FALSE(within_reach(geometry.face("b5"), geometry.face("b8 under"), Takeoff::jump, 2));
+    EXPECT_TRUE(table.reach.count("b8 under"));
     std::set<std::string> reach = faces_of_blocks(geometry, scene, {"b4", "b5", "b6", "b7", "b8", "b9a", "b9b", "b10", "b11",
                                                                     "b12", "b13a", "b13b", "b14", "b18", "b19", "b20", "b22"});
     for (const char* far : {"b14+b15+b17+b18+b19 Z+", "b20 Z+"}) EXPECT_EQ(1u, reach.erase(far)) << far;

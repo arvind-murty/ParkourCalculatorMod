@@ -426,12 +426,7 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
         const double plane = option.plane;
         const std::string& owner = option.name;
         for (const auto& [jumping, trace] : choice_approaches(context)) {
-            std::optional<std::int64_t> hit;
-            for (std::size_t t = 0; t < trace.movement.size(); ++t)
-                if (trace.movement[t] > 0 && trace.position[t] <= plane && plane < trace.position[t + 1]) {
-                    hit = static_cast<std::int64_t>(t);
-                    break;
-                }
+            const std::optional<std::int64_t> hit = first_rise(trace, plane);
             if (!hit) continue;
             // R1 and R3 judge a ceiling hit's regions: an underside is never the launch face or the anchor.
             for (ReachedOption& reached :

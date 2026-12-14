@@ -24,6 +24,13 @@ std::optional<std::int64_t> first_descent(const Trace& trace, double top) {
     return std::nullopt;
 }
 
+std::optional<std::int64_t> first_rise(const Trace& trace, double plane) {
+    for (std::size_t t = 0; t < trace.movement.size(); ++t)
+        if (trace.movement[t] > 0 && trace.position[t] <= plane && plane < trace.position[t + 1])
+            return static_cast<std::int64_t>(t);
+    return std::nullopt;
+}
+
 namespace {
 
 ScalarState rest(double position) {  // on the ground at `position` with the rest carry velocity

@@ -17,6 +17,7 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/io/store.hpp"
+#include "pkc/movement/airtimes.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
@@ -1389,6 +1390,15 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
               keys);
     const EntryKey cancel{EntryKind::corner_jump_cancel, "slab"};
     EXPECT_TRUE(json_eq(json("2"), key(entries.at(cancel), "A")));
+    // Start, at the take-off height, does not continue past slab's corners: no two-input cancel lands on it.
+    auto table_onto = [&](const std::string& face) {
+        InteractionGate gate(s);
+        std::optional<std::int64_t> out;
+        for (const LaunchJump& jump : gate.airtimes(std::string("start"), 2.))
+            if (jump.kind == JumpKind::corner_jump_cancel && jump.face == face) out = jump.airtime;
+        return out;
+    };
+    EXPECT_EQ(std::nullopt, table_onto("start"));
     // A ledge below the take-off adds its fall to the airtime: the generators' fastest cancel landing on it.
     s = course(real(1.5));
     entries = entries_of(types);
@@ -1405,10 +1415,13 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     }
     ASSERT_TRUE(on_ledge.has_value());
     EXPECT_TRUE(json_eq(integer_value(*on_ledge), key(entries.at(cancel), "A")));
+    EXPECT_EQ(on_ledge, table_onto("ledge"));
     EXPECT_GT(*on_ledge, 2);
-    // With no ledge there is no corner jump cancel.
+    // With no ledge the cancel still ends in the air past the corner, and the table lists its fall onto low, as it
+    // lists a grind's; generation still needs a ledge.
     s = course(kNull);
-    EXPECT_EQ(0u, entries_of(types).count(cancel));
+    ASSERT_EQ(1u, entries_of(types).count(cancel));
+    EXPECT_TRUE(table_onto("low").has_value());
     std::vector<MovementChoice> cancels;
     for (const MovementChoice& c : generated(root, types))
         for (const CaseEvent& event : c.profile.case_events)

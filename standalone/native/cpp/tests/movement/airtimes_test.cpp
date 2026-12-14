@@ -16,6 +16,7 @@
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/node.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
 #include "support/values.hpp"
@@ -27,16 +28,16 @@ namespace {
 using test::json;
 
 // From start (top 2): low is a run-off with roof over it, slab a step-up, lid a low ceiling, goal a jump; ledge, flush
-// with start past slab's Z- edge, lets a corner jump cancel land (AnchorPolicyTests'
+// with start past slab's Z- edge (or lower, with `ledge_top`), lets a corner jump cancel land (AnchorPolicyTests'
 // FasterTakeoffEntriesMatchTheGeneratorsAirtimes course).
-Scene course() {
+Scene course(const std::string& ledge_top = "2") {
     return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -8, -10, 20, 12, 10],
         "initial": {"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
         "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
         "blocks": [{"id": "start", "boxes": [[0, 1, 0, 2, 2, 2]]}, {"id": "low", "boxes": [[2, 0, 0, 3, 1.5, 4]]},
                    {"id": "roof", "boxes": [[2, 3.5, 2, 3, 4.5, 4]]}, {"id": "slab", "boxes": [[-1, 1, 0, 0, 2.5, 2]]},
                    {"id": "lid", "boxes": [[0, 3.9, 0, 1, 4.9, 1]]}, {"id": "goal", "boxes": [[6, 2, 0, 7, 3, 2]]},
-                   {"id": "ledge", "boxes": [[-2, 1, -2, 0, 2, 0]]}]})"));
+                   {"id": "ledge", "boxes": [[-2, 1, -2, 0, )" + ledge_top + R"(, 0]]}]})"));
 }
 
 TEST(AirtimeTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingThere) {
@@ -87,6 +88,7 @@ TEST(AirtimeTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingTh
         case JumpKind::grind: return EntryKey{EntryKind::grind, jump.via};
         case JumpKind::slab_boost: return EntryKey{EntryKind::slab_boost, jump.via};
         case JumpKind::corner_jump_cancel: return EntryKey{EntryKind::corner_jump_cancel, jump.via};
+        case JumpKind::walk_off: return EntryKey{EntryKind::landing, jump.face};
         }
         return EntryKey{};
     };
@@ -107,6 +109,67 @@ TEST(AirtimeTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingTh
     // The table is built once per launch and top.
     EXPECT_EQ(&table, &gate.airtimes(std::string("start"), 2.));
     EXPECT_TRUE(gate.airtimes(std::nullopt, 2.).empty());
+}
+
+// Each kind's airtime onto each face, from start's top at 2.
+std::map<std::pair<JumpKind, std::string>, std::int64_t> airtimes_from_start(const Scene& s) {
+    InteractionGate gate(s);
+    std::map<std::pair<JumpKind, std::string>, std::int64_t> out;
+    for (const LaunchJump& jump : gate.airtimes(std::string("start"), 2.)) out[{jump.kind, jump.face}] = jump.airtime;
+    return out;
+}
+
+TEST(AirtimeTableTests, EachEntryIsWithinTheFaceTablesReachAtItsOwnAirtime) {
+    // From start (top 2, lid's underside .2 above the feet): `flush` (top 2) .6 away in player space, `flush_far` 2.0,
+    // `low` (top 1.875) .9, `low_far` 2.9. A jump lands on each at airtime 12 (radius 5.5). A grind lands on low at 3
+    // (radius 1.9), so not on low_far, and in two inputs only on a face under its jump tick, under lid: start, not
+    // flush. A walk-off (a run tick, radius .9 plus .4 per air input) lands on flush at 0 and on low at 1.
+    const Scene s = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": [0.5, 2, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "start", "goalBlock": "low_far", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]}, {"id": "lid", "boxes": [[0, 4, 0, 1, 5, 1]]},
+                   {"id": "flush", "boxes": [[2.2, 1, 0, 3.2, 2, 1]]}, {"id": "flush_far", "boxes": [[-3.6, 1, 0, -2.6, 2, 1]]},
+                   {"id": "low", "boxes": [[0, 0.875, 2.5, 1, 1.875, 3.5]]},
+                   {"id": "low_far", "boxes": [[0, 0.875, -4.5, 1, 1.875, -3.5]]}]})"));
+    const auto table = airtimes_from_start(s);
+    auto at = [&](JumpKind kind, const std::string& face) -> std::optional<std::int64_t> {
+        const auto found = table.find({kind, face});
+        if (found == table.end()) return std::nullopt;
+        return found->second;
+    };
+    for (const char* face : {"flush", "flush_far"}) EXPECT_EQ(std::optional<std::int64_t>(12), at(JumpKind::jump, face));
+    for (const char* face : {"low", "low_far"}) EXPECT_EQ(std::optional<std::int64_t>(12), at(JumpKind::jump, face));
+    EXPECT_EQ(std::optional<std::int64_t>(2), at(JumpKind::grind, "start"));
+    EXPECT_EQ(std::nullopt, at(JumpKind::grind, "flush"));
+    EXPECT_EQ(std::nullopt, at(JumpKind::grind, "flush_far"));
+    EXPECT_EQ(std::optional<std::int64_t>(3), at(JumpKind::grind, "low"));
+    EXPECT_EQ(std::nullopt, at(JumpKind::grind, "low_far"));
+    EXPECT_EQ(std::optional<std::int64_t>(0), at(JumpKind::walk_off, "flush"));
+    EXPECT_EQ(std::optional<std::int64_t>(1), at(JumpKind::walk_off, "low"));
+    for (const char* face : {"start", "flush_far", "low_far"}) EXPECT_EQ(std::nullopt, at(JumpKind::walk_off, face));
+    // The take-off search's run-offs are those walk-offs: low; not low_far, a jump's landing beyond a walk-off's reach,
+    // nor flush, at the take-off height and not the next owner.
+    InteractionGate gate(s);
+    std::set<std::string> run_offs;
+    for (const TakeoffEntry& e : faster_takeoff_entries(gate, std::string("start"), 2., "low_far", {MovementType::normal}))
+        if (e.key.kind == EntryKind::landing) run_offs.insert(e.key.name.value());
+    EXPECT_EQ(std::set<std::string>{"low"}, run_offs);
+}
+
+TEST(AirtimeTableTests, ACornerJumpCancelLandsBelowAsAGrindDoes) {
+    // course() with the ledge lowered to 1.5: both end their jump tick at the take-off height, so each lower face gets
+    // the same airtime from both. Only ledge continues past slab's Z- edge: at the take-off height the cancel lands
+    // there in two inputs and nowhere else, while the grind lands on start, under lid.
+    const auto lowered = airtimes_from_start(course("1.5"));
+    for (const char* face : {"low", "ledge"}) {
+        SCOPED_TRACE(face);
+        ASSERT_TRUE(lowered.count({JumpKind::grind, face}));
+        EXPECT_EQ(lowered.at({JumpKind::grind, face}), lowered.at({JumpKind::corner_jump_cancel, face}));
+    }
+    const auto flush = airtimes_from_start(course());
+    EXPECT_EQ(2, flush.at({JumpKind::corner_jump_cancel, "ledge"}));
+    EXPECT_FALSE(flush.count({JumpKind::corner_jump_cancel, "start"}));
+    EXPECT_EQ(2, flush.at({JumpKind::grind, "start"}));
 }
 
 }  // namespace
