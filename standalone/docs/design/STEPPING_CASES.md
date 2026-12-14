@@ -14,25 +14,34 @@ The user's definitions of the stepping vocabulary and cases. The named cases are
 
 ## Tick terminology
 
-- **Landing tick L:** the last air position tick before the lower block's landing/contact would resolve.
-- **Hit tick H:** the following position tick, H = L + 1. A stepping case can change the resulting height on H.
+This section is the reference for movement timing. Read it before reasoning about when a jump, landing or step happens, and write the case out tick by tick in these terms: each position state, its label, its feet height, and the input that moves it.
+
+- **Ticks are position states.** Input t moves the player from state t to state t+1.
+- **Phases:** each input moves Y first, from its start state's X/Z, then X, then Z, clipping at the nearest face each time (`scene/static_collision`, the envelopes' Y, X and Z phases). A landing's downward Y move is therefore decided at the start state's X/Z: horizontal movement in the same input comes after it.
+- **Landing tick L:** the last air position tick before the lower block's landing/contact would resolve. The player is over the face at L.
+- **Grounded tick G:** the following position tick, G = L + 1: the input from L moves Y down from L's X/Z onto the face. A stepping case can change the resulting height on G.
 - **Jump tick J:** the position tick after applying the jump impulse. Usually feet Y is about 0.42 above the jumping block; step/ceiling cases can change that result.
 - **Jump input:** the input applying the impulse. With the existing pre-input indexing, input t produces position state t+1, so J = t+1.
+- **J can be L.** When a case cancels or spends the jump's rise at J and J is over a face at that height, J is the landing tick and J + 1 the grounded tick: two-input airtime.
+  - A slab boost's J is over the higher top at its height, so the one air input after it lands.
+  - A grind's or corner jump cancel's J keeps the take-off height. It lands on the next input only where a face at that height lies under J: under the underside for a grind, past the corner for a corner jump cancel. Nowhere else can that face be reached, since the next input's Y move starts at J's X/Z and the feet are below that height after it. Otherwise J is an ordinary mid-air state, and the fall that follows is a separate landing.
+- **What movement is legal** comes from the code, never from a recollection of Minecraft: the movement simulation (`replay`, `movement/normal`; `trace_ladder_schedule`, `vertical`), each case's validity conditions (`vertical_step`, `vertical`), the case rows the generators build (`movement/generation`, `movement/cases`), and the collision replay (`scene/static_collision`).
 
-The position label does not change the input's movement constants. The input producing a normal jump tick begins grounded; the input producing a blip hit tick begins airborne.
+The position label does not change the input's movement constants. The input producing a normal jump tick begins grounded; the input producing a blip grounded tick begins airborne.
+
+"Hit" names obstacle hits only: wall collisions (`hit`/`hitInputs` masks, especially on ladders), ceiling hits and the repair tree's hits. The tick after a landing is the grounded tick, and the case events' timing key for it is `grounded`.
 
 Terminology conflicts to resolve in adapters/docs:
 
 - Internal `JumpPhysicsInputs.jumpTick` names an impulse-applying input, not the user's resulting jump position tick. Preserve its API meaning and translate explicitly.
-- Internal route event `landing` commonly denotes the resolved contact/end state H; the standard pre-landing support check is on L. Use explicit L/H names in the new case layer.
-- Existing `hit`/`hitInputs` masks generally mean horizontal wall collisions, especially on ladders. Do not confuse them with the user's landing-related hit tick.
+- Internal route event `landing` commonly denotes the resolved contact/end state G; the standard pre-landing support check is on L. Use explicit L/G names in the new case layer.
 - Blip and blip-up differ by the landing/higher-height relation and hit result.
 - **Grind** means the specified ceiling jump-cancel variant. One occurrence is sufficient; the code does not require repetition.
 - Jump cancel remains an umbrella description, not a synonym for only slab boost or only grind. The mirrored external reference uses broader wording; the definitions here are authoritative.
 
 ## Accepted cases
 
-Let a be the lower block's height, b the higher block's height, yL the landing-tick feet height, and yFreeH the next feet height from ordinary air Y movement without a Y obstacle. The lower block's usual landing-tick X/Z constraint remains present where landing is required.
+Let a be the lower block's height, b the higher block's height, yL the landing-tick feet height, and yFreeG the next feet height from ordinary air Y movement without a Y obstacle. The lower block's usual landing-tick X/Z constraint remains present where landing is required.
 
 ### Normal stepping
 
@@ -51,13 +60,13 @@ The position before the jump tick is on the lower level. The jump tick is on the
 
 The higher block is a standard wall on L, and the player keeps clear of its exposed sides there. A wall hit is not part of a blip: a hit followed by a blip is modelled as a hit, then a blip, and stays deferred with intentional wall hits.
 
-The ordinary air schedule lands on the lower level, and the resulting hit tick steps to the higher level. Require 0 <= b-yL <= 0.6. The landing tick satisfies the lower landing constraint; the hit tick additionally satisfies the higher block's X/Z condition and yH=b. The movement producing H is still air movement. Normal grounded movement/jumping follows from the higher level.
+The ordinary air schedule lands on the lower level, and the resulting grounded tick steps to the higher level. Require 0 <= b-yL <= 0.6. The landing tick satisfies the lower landing constraint; the grounded tick additionally satisfies the higher block's X/Z condition and yG=b. The movement producing G is still air movement. Normal grounded movement/jumping follows from the higher level.
 
 ### Blip-up
 
-Require yL>b and yFreeH<a, so the lower landing actually happens on this input rather than leaving another air tick. The hit tick moves into the higher-block region but retains the landing-tick height: yH=yL>b. It is grounded for subsequent movement despite being above the higher surface.
+Require yL>b and yFreeG<a, so the lower landing actually happens on this input rather than leaving another air tick. The grounded tick moves into the higher-block region but retains the landing-tick height: yG=yL>b. It is grounded for subsequent movement despite being above the higher surface.
 
-The blip-up case ends at that hit state. A jump taken from it starts at the elevated height; its resulting position is the next jump tick. With no jump, use the normal run-off continuation: one ground-regime input, then air as needed until another vertical landing/step. Do not extend a special blip-up mode across that continuation or invent a support at yH.
+The blip-up case ends at that grounded state. A jump taken from it starts at the elevated height; its resulting position is the next jump tick. With no jump, use the normal run-off continuation: one ground-regime input, then air as needed until another vertical landing/step. Do not extend a special blip-up mode across that continuation or invent a support at yG.
 
 ### Grind
 
@@ -75,12 +84,12 @@ The supported movement family cannot pass straight through the minimum two-pixel
 
 ### Corner blip and corner blip-up
 
-These are the landing analogues of corner jump cancel: a blip and a blip-up at a convex corner of the higher block. They are X-facing and use the same Z-blockage-style successive-state conditions, anchored on L and H rather than before-J and J. Keep the ordinary lower landing condition on L. H crosses the obstacle's X face plane and clears its Z edge.
+These are the landing analogues of corner jump cancel: a blip and a blip-up at a convex corner of the higher block. They are X-facing and use the same Z-blockage-style successive-state conditions, anchored on L and G rather than before-J and J. Keep the ordinary lower landing condition on L. G crosses the obstacle's X face plane and clears its Z edge.
 
 - **Corner blip:** 0 <= b-yL <= 0.6, as for a blip.
-- **Corner blip-up:** yL>b and yFreeH<a, as for a blip-up.
+- **Corner blip-up:** yL>b and yFreeG<a, as for a blip-up.
 
-Both retain yH=yL and become grounded, because H is outside the higher block's footprint: Minecraft's step path rises from yL, moves X then Z, and descends by the same rise onto nothing. Use blip-up air movement and the same elevated-jump or normal run-off continuation. The Z-facing counterpart lands normally on the lower level, since X moves first and escapes the edge before Z is blocked (checked on `scene/static_collision`).
+Both retain yG=yL and become grounded, because G is outside the higher block's footprint: Minecraft's step path rises from yL, moves X then Z, and descends by the same rise onto nothing. Use blip-up air movement and the same elevated-jump or normal run-off continuation. The Z-facing counterpart lands normally on the lower level, since X moves first and escapes the edge before Z is blocked (checked on `scene/static_collision`).
 
 ## Supported family
 
@@ -152,11 +161,11 @@ face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases'
 | --- | --- | --- | --- |
 | stepping | normal_step | Ground/run | One-input rise through 0.6, grounded |
 | stepping | slab_boost | Ground/jump | Rise above jump impulse through 0.6, not grounded; the one air input after it lands on the higher top, grounded |
-| stepping | blip | Air into H | H at higher top, grounded |
-| stepping | blip_up | Air into H | H retains yL, grounded without a fabricated support |
+| stepping | blip | Air into G | G at higher top, grounded |
+| stepping | blip_up | Air into G | G retains yL, grounded without a fabricated support |
 | stepping | corner_jump_cancel | Ground/jump into J | X-facing approach, next-state Z escape, zero rise, airborne |
-| stepping | corner_blip | Air into H | X-facing L/H corner escape, yL at most 0.6 below the higher top, retained yL, grounded |
-| stepping | corner_blip_up | Air into H | X-facing L/H corner escape, yL above the higher top, retained yL, grounded |
+| stepping | corner_blip | Air into G | X-facing L/G corner escape, yL at most 0.6 below the higher top, retained yL, grounded |
+| stepping | corner_blip_up | Air into G | X-facing L/G corner escape, yL above the higher top, retained yL, grounded |
 | ceiling | ceiling_hit | Normal upward air, or initial jump | Actual underside plane and zero vertical carry before gravity/drag |
 | ceiling | grind | Ground/jump into J | Outside before J, under low ceiling on J, zero rise; ordinary air follows |
 

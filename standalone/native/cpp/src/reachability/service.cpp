@@ -206,7 +206,7 @@ std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationConte
         });
     };
     // Generation asks only about the faces of the approach's landing set (candidate_faces), so the approach runs until
-    // its trace falls through the lowest of them, plus a blip's hit tick: the launch face's table, or the scene's tops
+    // its trace falls through the lowest of them, plus a blip's grounded tick: the launch face's table, or the scene's tops
     // after a ladder tick. The launch face itself counts, for one too narrow to stand in, whose table is empty.
     const std::optional<std::string>& launch = context.launch_face;
     const std::int64_t horizon = remember<std::int64_t>(
