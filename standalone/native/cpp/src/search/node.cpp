@@ -334,8 +334,9 @@ std::optional<std::vector<NumBox>> anchor_guide_set(const NodeSearch& search, co
 
 // A region a move's constructed rows bind at the absolute `state`: a landing contact's, or a stepping case's position
 // before its input (`step` set, not `after`) or after it. `face` holds the region on its top (a ground case's band
-// carries its launch face as a label), none for the area past a corner; `regions` is none where the constructed data
-// stop short (an open position without its generation estimate).
+// carries its launch face as a label), none for the area past a corner unless a landing's rows bind there; `regions` is
+// none where the constructed data stop short (an open position without its generation estimate) or every row at
+// `state` leaves nothing.
 struct RegionCheck {
     std::int64_t state = 0;
     std::optional<std::string> face;
@@ -350,7 +351,7 @@ bool open(const Region& region) {
 
 // The region a stepping case's own rows (`rows`, its choice's) bind at a position where they can leave sides open: a
 // ground case's band before its input (before_region; the launch support is a state earlier, so it never cuts it) or
-// a corner case's area past the corner after it (its tangent rows excluded); none for every other position.
+// a corner case's area past the corner after it (open on its far Z side); none for every other position.
 std::optional<Region> owned_region(const CaseEvent& e, const std::vector<ConstraintRow>& rows, bool after) {
     const Stepping s = stepping(e);
     if (after) {
@@ -381,11 +382,13 @@ void add_reaches(const MovementChoice& choice, std::int64_t offset, const Approa
 
 // The regions bound in `program`'s move from its input `begin`, in state order: each stepping case's position before its
 // input (a flight case's lower landing rows, a ground case's band within a jump tick of its edge) and after it (its
-// top's region rows, or the area past a corner), and each landing contact's region rows. An underside (a grind, a
-// ceiling hit) binds none. A landing on a case's top at that case's position after is that position, counted once (a
-// slab boost's). A ground case's band and a corner's area are read from the rows of the choice that owns the case
-// (`move`'s first choice, appended at `begin`, or its continuation), each open side closed by that choice's estimate in
-// `move`; without `move` or an estimate a still open position has no regions. `support` labels a ground case's band.
+// top's region rows, or the area past a corner), and each landing contact's region rows, each within every row the
+// move binds at its state (none when that leaves nothing). An underside (a grind, a ceiling hit) binds none. A landing
+// on a case's top, or where a corner's area is, at that case's position after is that position, counted once (a slab
+// boost's; a corner jump cancel's flush landing). A ground case's band and a corner's area are read from the rows of
+// the choice that owns the case (`move`'s first choice, appended at `begin`, or its continuation), each side still open
+// closed by that choice's estimate in `move`; without `move` or an estimate a still open position has no regions.
+// `support` labels a ground case's band.
 std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begin,
                                        const std::optional<std::string>& support, const Route& route,
                                        const CompletedMove* move = nullptr) {
@@ -400,14 +403,17 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
             for (const CaseEvent& local : choice->profile.case_events) {
                 if (offset + local.input != e.input || local.movement_case != e.movement_case) continue;
                 std::optional<Region> region = owned_region(local, choice->profile.position_constraints, after);
-                if (region && open(*region)) {
+                if (!region) return std::nullopt;
+                // The other choice's rows at that tick narrow it too, perhaps closing a side.
+                region = within(*region, rows_region(tick_rows(rows, after ? stepping(e).state : e.input)));
+                if (!region) return std::vector<Region>{};
+                if (open(*region)) {
                     const auto found = std::find_if(move->reaches.begin(), move->reaches.end(), [&](const CaseReach& r) {
                         return r.input == e.input && r.after == after;
                     });
                     if (found == move->reaches.end()) return std::nullopt;
                     region = closed_region(*region, found->reach);
                 }
-                if (!region) return std::nullopt;
                 return std::vector<Region>{*region};
             }
         }
@@ -439,10 +445,26 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
     for (const ContactEvent& e : route.contact_events) {
         if (e.axis != Axis::y || e.direction != -1 || !e.face || e.offset < begin) continue;
         const std::int64_t state = contact_region_offset(e);
-        const bool same = std::any_of(out.begin(), out.end(), [&](const RegionCheck& c) {
-            return c.after && c.state == state && c.face == e.face;
+        const auto same = std::find_if(out.begin(), out.end(), [&](const RegionCheck& c) {
+            return c.after && c.state == state && (c.face == e.face || !c.face);
         });
-        if (!same) out.push_back({state, e.face, contact_regions(e), std::nullopt, false});
+        if (same == out.end()) {
+            out.push_back({state, e.face, contact_regions(e), std::nullopt, false});
+        } else if (!same->face) {  // a corner's area where the landing's rows bind: that landing's face
+            same->face = e.face;
+            same->regions = contact_regions(e);
+        }
+    }
+    // Every row the move binds at a check's state holds the player there, another case's included (user: overlapping
+    // moves are not restricted, their rows only narrow).
+    for (RegionCheck& c : out) {
+        if (!c.regions) continue;
+        const Region bounds = rows_region(tick_rows(rows, c.state));
+        std::vector<Region> kept;
+        for (const Region& r : *c.regions)
+            if (const std::optional<Region> part = within(r, bounds)) kept.push_back(*part);
+        if (kept.empty()) c.regions.reset();
+        else c.regions = std::move(kept);
     }
     std::stable_sort(out.begin(), out.end(), [](const RegionCheck& a, const RegionCheck& b) { return a.state < b.state; });
     return out;

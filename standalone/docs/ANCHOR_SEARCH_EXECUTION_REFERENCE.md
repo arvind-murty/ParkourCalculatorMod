@@ -178,18 +178,21 @@ never a miss, and a miss is not an infeasibility proof.
 | --- | --- | --- |
 | p > 0 runs (`run_fit` on the group) | the last plain run's support contact on L | its `contact_region_offset`; D itself (neutral) after one run |
 | Jump with an ordinary landing (a hop, a ceiling hit's or grind's descent included) | the landing contact's rectangles (`contact_regions`) | the landing's `contact_region_offset` |
-| Flight case (blip, blip-up, corner blip(-up)) | lower: its `case:lower_landing` rows; after: a top's `case:region` rows, or past a corner its own crossing and outside rows | the landing input; input + 1 |
+| Flight case (blip, blip-up, corner blip(-up)) | lower: the lower face's rectangles within its `landing_rows` (its `case:lower_landing` rows and its own side rows there); after: a top's `case:region` rows, or past a corner its crossing, Z edge outside and that edge's tangent rows | the landing input; input + 1 |
 | Ground case (slab boost, corner jump cancel) | before: its own band within one jump tick (0.7, `kJumpTick`) of the edge the input crosses, and for a corner its X side's tangent rows (`before_region`); after: as above | the case input; input + 1 |
 | Ceiling hit or grind contact | none: an underside is no floor | — |
 | Walk-off, crossing, walking step, any move not jumping first | no transfer fit | — |
 
-A ground case's band and the area past a corner come from the rows of the choice that
-owns the case (the first choice or the continuation, matched to the composed case by
-its shifted input and type), so a later choice's rows of the same name at that state
-never narrow them. The launch support is checked a state earlier (the last run's
-contact, or D's), so its face never cuts the band: a supported player can start the
-jump input past its edge. Where those rows leave a side open (a slab boost's band
-along its edge, the far sides past a corner) it is closed by the free approach reach
+Every region is then taken within every row the move binds at its state (`tick_rows`),
+another case's or a landing's included: overlapping moves are not restricted, their
+rows only narrow (user). A rectangle cut away is dropped, and a position with none left
+is unmeasured (pruning such moves comes later). A ground case's band and the area past
+a corner come from the rows of the choice that owns the case (the first choice or the
+continuation, matched to the composed case by its shifted input and type), within those
+rows. The launch support is checked a state earlier (the last run's contact, or D's), so
+its face never cuts the band: a supported player can start the jump input past its edge.
+Where the rows still leave a side open (a slab boost's band along its edge, the far Z
+side past a corner) it is closed by the free approach reach
 generation read there (`approach_state`, the box `rows_reachable` closes open rows
 with): the owning choice's context at the position's local state and the choice's own
 jump flag, kept on the move (`CompletedMove::reaches`) by `moves_after_runs` as it
@@ -205,7 +208,9 @@ exemption decides nothing else. A move's `TransferFit` keeps each stepping case'
 positions in state order (`cases`, by absolute input, before or after). Its destination
 is either the final landing contact's measurement (`landing`) or, when the move ends at
 a case's position after, that entry (`destination_case`). A slab boost's landing binds
-its rows with the case's after state on the same face and is counted once.
+its rows with the case's after state on the same face and is counted once; so is a
+landing whose rows bind where a corner's area is (a corner jump cancel landing flush on
+its jump tick): that position is the landing's rectangles within the corner's rows.
 `case_fits` gives a case's verdict: both positions fit, a neutral one counting as
 fitting, and none when either is missing. No crossing-phase (X) fit is taken.
 

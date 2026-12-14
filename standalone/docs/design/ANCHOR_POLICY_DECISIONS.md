@@ -127,10 +127,13 @@ anchor's guide set. The end set (`AnchorScene::end_set`) is the guide set of the
 toward that target by the rule the anchor guides use (`contact_set`): the part of the contact's region nearest the
 target, over the region's rectangles, each first clipped to the program's reach at the contact's tick. That contact is
 the ceiling contact when the program ends airborne after one, else its last landing contact. A stepping case is placed
-by the same rule on the face it puts the player on, over the reachable rectangles its own rows bound (`case_set`): a
+by the same rule on the face it puts the player on, over the reachable rectangles within every row at that tick
+(`case_set` over `after_rows` or `landing_rows`; [stepping cases](STEPPING_CASES.md#where-a-case-puts-the-player)): a
 case visiting its higher top uses that top at the state after its input, a corner blip or corner blip-up its lower
-face at its landing input (an anchor is a face, never the corner's open region), and a program ending airborne after a
-grind uses the underside at the state after its input, like a ceiling contact. A corner jump cancel stands on no face,
+face at its landing input, in front of the X face where its own rows hold it (an anchor is a face, never the corner's
+open region), and a program ending airborne after a grind uses the underside at the state after its input, like a
+ceiling contact. Rows that leave no rectangle there keep the start's guide set until such moves are pruned. A corner
+jump cancel stands on no face,
 so its launch face's set stays; before any landing the end set is the start's guide. An end edge's tie is broken at the decision point the program carries (below): the end set's
 point nearest it is the end point. When the end point is inside the target anchor's turnaround boundary, the end set is
 placed again toward the anchor after it, and the objective aims there. The aim runs from the end point to the target
@@ -462,8 +465,9 @@ A move is backward for:
   reachable rectangles into the ones the rules pass and the ones they fire on, and the
   generator builds the move once from each set (the second is the move's backward
   variant, with its own region choices). A corner case's position after is the region its
-  corner edges bound one tick after the step, the far sides closed by the reachable
-  envelope there (`corner_after`, `movement/cases`; not judged without a known envelope). A
+  rows bound one tick after the step (`after_rows`: past the corner, beside the Z edge along
+  its run), the far Z side closed by the reachable envelope there (`corner_after`,
+  `movement/cases`; not judged without a known envelope). A
   flight case's lower landing is not judged: the rules read where the move ends;
 - **a backward side**: a stepping move entered across a side opposite a side the
   decision point faces, or, when it faces none, against the heading (O12's side rule).

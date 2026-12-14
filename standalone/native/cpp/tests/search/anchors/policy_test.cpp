@@ -1014,21 +1014,21 @@ TEST(AnchorPolicyTests, EachSteppingCaseLaunchesFromAndReachesItsLastVisit) {
 }
 
 TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
-    // The objective's end set is on the face the case's own rows hold it over, by a landing's rule: their box clipped
-    // to the reach at their state (unclipped when the clip misses or the reach stops before it), then its part nearest
-    // the target. The higher top at input + 1, a corner blip's lower face at its landing input, a grind's underside at
-    // input + 1; a corner jump cancel stands on no face, so the start's guide set stays. The route and reach are the
-    // gate's, as the node objective reads them.
+    // The objective's end set is on the face the program's rows hold it over, by a landing's rule: the box every
+    // horizontal row of that state bounds (the face's rows and, at a corner blip's landing, its own outside and tangent
+    // rows) clipped to the reach there (unclipped when the clip misses or the reach stops before it), then its part
+    // nearest the target. The higher top at input + 1, a corner blip's lower face at its landing input, a grind's
+    // underside at input + 1; a corner jump cancel stands on no face, so the start's guide set stays. The route and reach
+    // are the gate's, as the node objective reads them.
     struct EndRows {
-        const char* name;
         std::int64_t after;  // the rows' state past the case's input
         bool lower;          // on the lower face
     };
-    const EndRows top{"case:region", 1, false}, lower{"case:lower_landing", 0, true};
+    const EndRows top{1, false}, lower{0, true};
     const std::map<std::string, std::optional<EndRows>> ends{
         {"normal_step", top},          {"slab_boost", top},       {"blip", top},
         {"blip_up", top},              {"corner_blip", lower},    {"corner_blip_up", lower},
-        {"corner_jump_cancel", std::nullopt}, {"grind", EndRows{"case:finite", 1, false}}};
+        {"corner_jump_cancel", std::nullopt}, {"grind", EndRows{1, false}}};
     for (const auto& [name, rows] : ends) {
         SCOPED_TRACE(name);
         Scene scene;
@@ -1048,7 +1048,9 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
         const std::int64_t state = event.input + rows->after;
         NumBox box{-INFINITY, -INFINITY, -INFINITY, INFINITY, INFINITY, INFINITY};
         for (const ConstraintRow& r : program.profile.position_constraints) {
-            if (r.name != rows->name || r.t1 != state) continue;
+            if (r.t1 != state || (r.t2 && r.t2 != r.t1) ||
+                (r.mode != ConstraintMode::x && r.mode != ConstraintMode::z))
+                continue;
             const std::size_t a = r.mode == ConstraintMode::x ? 0 : 2;
             if (r.cmp == Comparison::greater_equal) box[a] = std::max(box[a], r.rhs);
             else box[a + 3] = std::min(box[a + 3], r.rhs);

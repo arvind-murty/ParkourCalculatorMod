@@ -45,9 +45,9 @@ std::vector<TopChoice> top_choices(const GenerationContext& context, const Face&
 // decision's anchor. A corner's position after is bounded by its own rows, built per corner: one empty choice, judged
 // by corner_after.
 std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping);
-// A corner case's position after, judged at an ordinary decision: the region its `rows`' corner edges bound at the
-// case's state, its far sides closed by the approach reach there. Only the verdict and measures are set; nothing is
-// judged without a known reach (the region is unbounded).
+// A corner case's position after, judged at an ordinary decision: the region its `rows` bound at the case's state
+// (after_rows: past the corner, beside the Z edge along its run), its far Z side closed by the approach reach there.
+// Only the verdict and measures are set; nothing is judged without a known reach (the region is unbounded).
 TopChoice corner_after(const GenerationContext& context, const CaseEvent& event, const std::vector<ConstraintRow>& rows,
                        bool jumping);
 // Row sets keeping a step's, slab boost's or corner jump cancel's take-off from `feet` out from under every low

@@ -56,18 +56,22 @@ const char* region_rows(After after) {
     fail("A corner's position after has no region rows");
 }
 
+std::vector<ConstraintRow> tick_rows(const std::vector<ConstraintRow>& rows, std::int64_t state) {
+    std::vector<ConstraintRow> out;
+    for (const ConstraintRow& r : rows)
+        if (r.t1 == state && (!r.t2 || *r.t2 == state) && (r.mode == ConstraintMode::x || r.mode == ConstraintMode::z))
+            out.push_back(r);
+    return out;
+}
+
 std::vector<ConstraintRow> after_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows) {
-    const Stepping s = stepping(event);
-    return rows_at(rows, s.state, [&](const std::string& name) {
-        return s.after == After::corner ? name == "case:cross_x" || name == "case:outside"
-                                        : name == region_rows(s.after);
-    });
+    return tick_rows(rows, stepping(event).state);
 }
 
 std::vector<ConstraintRow> landing_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows) {
     const Stepping s = stepping(event);
     if (!s.landing) return {};
-    return rows_at(rows, s.landing->input, [](const std::string& name) { return name == kLandingRows; });
+    return tick_rows(rows, s.landing->input);
 }
 
 std::vector<ConstraintRow> before_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows) {
@@ -109,6 +113,15 @@ Region closed_region(Region region, const SpaceBox& reach) {
         if (std::isinf(region[i])) region[i] = range[0];
         if (std::isinf(region[i + 2])) region[i + 2] = range[1];
     }
+    return region;
+}
+
+std::optional<Region> within(Region region, const Region& bounds) {
+    for (std::size_t i = 0; i < 2; ++i) {
+        region[i] = std::max(region[i], bounds[i]);
+        region[i + 2] = std::min(region[i + 2], bounds[i + 2]);
+    }
+    if (region[0] > region[2] || region[1] > region[3]) return std::nullopt;
     return region;
 }
 

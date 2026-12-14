@@ -40,14 +40,19 @@ inline constexpr const char* kLandingRows = "case:lower_landing";
 // The name of the rows bounding a top's or an underside's position after; a corner's rows are its edges' own.
 const char* region_rows(After after);
 
-// The case's rows among `rows` (a program's position rows) that bound its position after, at state input + 1:
-// `case:region` on a top, `case:finite` under an underside, a corner's `case:cross_x` and Z edge `case:outside` (never
-// its tangent `case:finite` rows: the corner region is open on its far sides, user). Rows carry no owning move, so a
-// following move's rows of those names at that state are picked too; they hold there, so they only narrow the region.
+// The horizontal rows among `rows` held at `state` alone, whatever their name: everything that holds the player there.
+// Rows carry no owning move, so a position reads every move's rows at its tick (user: overlapping moves are not
+// restricted; their rows only narrow).
+std::vector<ConstraintRow> tick_rows(const std::vector<ConstraintRow>& rows, std::int64_t state);
+// The rows among `rows` (a program's position rows) that bound the case's position after, at state input + 1:
+// tick_rows there. On a top its `case:region`, under an underside its `case:finite`; past a corner its `case:cross_x`,
+// its Z edge's `case:outside` and, along that edge, its tangent `case:finite` rows, so a corner's area is open only on
+// its far Z side.
 std::vector<ConstraintRow> after_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows);
-// The flight case's `case:lower_landing` rows among `rows` at its landing input, holding it over its lower face's
-// reachable rectangles; none for a case with no landing. Like after_rows, a later flight case's rows of that name and
-// state would be picked too.
+// The rows among `rows` that hold a flight case at its landing input: tick_rows there, its `case:lower_landing` rows
+// over its lower face's reachable rectangles and its own (a blip's `blip:wall_avoid` side, a blip-up's
+// `blip_up:outside` side, a corner case's X edge `case:outside` and tangent `case:finite` rows); none for a case with
+// no landing.
 std::vector<ConstraintRow> landing_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows);
 // A ground case's (slab boost, corner jump cancel) rows among `rows` at its input that place its position before it:
 // its edge's `case:outside` row and a corner's X side tangent `case:finite` rows; none for a flight case. Like
@@ -62,5 +67,7 @@ Region rows_region(const std::vector<ConstraintRow>& rows);
 Region rows_region(const std::vector<ConstraintRow>& rows, const SpaceBox& reach);
 // `region` (rows_region's or before_region's) with each infinite side taken from `reach`; finite sides stay.
 Region closed_region(Region region, const SpaceBox& reach);
+// The part of `region` within `bounds`, side by side; none when they do not overlap.
+std::optional<Region> within(Region region, const Region& bounds);
 
 }  // namespace pkc

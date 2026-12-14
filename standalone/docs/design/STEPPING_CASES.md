@@ -109,21 +109,28 @@ landing. `stepping` (`heuristics/stepping`) gives both per case event:
 | --- | --- | --- |
 | normal step, slab boost | none | on or over the higher top (`case:region`) |
 | blip, blip-up | the lower face, input L | on or over the higher top (`case:region`) |
-| corner blip, corner blip-up | the lower face, input L | past the higher face's corner (`case:cross_x`, the Z edge's `case:outside`) |
+| corner blip, corner blip-up | the lower face, input L | past the higher face's corner (`case:cross_x`, the Z edge's `case:outside` and its tangent `case:finite` rows) |
 | corner jump cancel | none | past the higher face's corner |
 | grind | none | under the underside (`case:finite`) |
 
-The position after's rows are `after_rows` (a corner's only its X edge and Z edge rows, open on both far sides), a
-flight case's rows over its lower face at L are `landing_rows` (`case:lower_landing`), and `rows_region` is the
-region either bounds (given a reach box, its open sides closed by it; `closed_region` closes an already computed
-region, such as a ground case's `before_region` band, the same way). A ground case's position before its input is
-`before_rows`: its edge's `case:outside` and a corner's X side tangent `case:finite` rows, the side opposite the edge
-closed a jump tick back (`before_region`); the launch support binds a state earlier, so its face does not cut it.
-Prepared fit reads a ground case's band and a corner's position after on the owning choice's own rows, each open side
-closed by the approach reach that choice's generation read there and nothing else
+A position reads every row that holds the player at its tick (`tick_rows`: each horizontal row of that state alone,
+whatever its name). Rows carry no owning move, and overlapping moves are not restricted (user), so another case's rows
+on the same tick narrow it too. The position after's rows are `after_rows`, `tick_rows` at its state: past a corner
+its crossing, its Z edge's outside and that edge's tangent rows, so the area is beside the Z edge along its run and
+open only on its far Z side. A flight case's rows at L are `landing_rows`, `tick_rows` there: its `case:lower_landing`
+rows over the lower face and its own (a blip's `blip:wall_avoid` side, a blip-up's `blip_up:outside` side, a corner
+case's X edge `case:outside` and tangent `case:finite` rows, in front of the X face within its Z run).
+`case_regions` takes each rectangle of an open region choice within the region those rows bound, dropping the ones
+cut away. `rows_region` is the region rows bound (given a reach box, its open sides closed by it; `closed_region`
+closes an already computed region, such as a ground case's `before_region` band, the same way). A ground case's
+position before its input is `before_rows`: its edge's `case:outside` and a corner's X side tangent `case:finite`
+rows, the side opposite the edge closed a jump tick back (`before_region`); the launch support binds a state earlier,
+so its face does not cut it. Prepared fit reads a ground case's band and a corner's position after on the owning
+choice's own rows within every row at that tick, each side still open closed by the approach reach that choice's
+generation read there and nothing else
 ([natural fit of prepared moves](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#natural-fit-of-prepared-moves)).
-`region_rows` and `kLandingRows` name those rows for the generators that write them and the
-readers that pick them. Each reader picks what it needs: move generation's reach checks (a top's or underside's
+`region_rows` and `kLandingRows` name a top's, an underside's and a lower landing's rows for the generators that
+write them. Each reader picks the position it needs: move generation's reach checks (a top's or underside's
 reachable rectangles at the position after's state, `after_choices` in `movement/cases`; the lower face at L, the
 landing tick generation itself sets), the repair tree's standings and switch window (where the
 case starts and its position after, [avoidance passages](AVOIDANCE_PASSAGES.md#stay-back-or-go-past)), the

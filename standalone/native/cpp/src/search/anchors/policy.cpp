@@ -61,21 +61,28 @@ std::vector<NumBox> reachable_set(const std::vector<Region>& regions, std::int64
     return nearest_set(clipped.empty() ? boxes : clipped, next);
 }
 
-// A stepping case's set on `face`: case_regions, nearest `next`.
+// A stepping case's set on `face`: case_regions, nearest `next`; empty when its rows leave no rectangle there.
 std::vector<NumBox> case_set(const Profile& profile, const std::vector<ConstraintRow>& rows, std::int64_t state,
                              const std::string& face, const std::vector<NumBox>& next, const Envelopes* reach) {
-    return reachable_set(case_regions(profile, rows, state, face), state, next, reach);
+    const std::vector<Region> regions = case_regions(profile, rows, state, face);
+    if (regions.empty()) return {};
+    return reachable_set(regions, state, next, reach);
 }
 
 }  // namespace
 
 std::vector<Region> case_regions(const Profile& profile, const std::vector<ConstraintRow>& rows, std::int64_t state,
                                  const std::string& face) {
+    const Region bounds = rows_region(rows);
     std::vector<Region> regions;
+    bool chosen = false;
     for (const RegionChoice& choice : profile.region_choices.value_or(std::vector<RegionChoice>{}))
         if (choice.offset == state && choice.face == face)
-            for (const auto& option : choice.options) regions.push_back(rows_region(option));
-    if (regions.empty()) regions.push_back(rows_region(rows));
+            for (const auto& option : choice.options) {
+                chosen = true;
+                if (const std::optional<Region> part = within(rows_region(option), bounds)) regions.push_back(*part);
+            }
+    if (!chosen && bounds[0] <= bounds[2] && bounds[1] <= bounds[3]) regions.push_back(bounds);
     return regions;
 }
 
@@ -334,6 +341,9 @@ std::vector<NumBox> AnchorScene::end_set(const Program& program, const GuidePlan
         last = {profile.duration, *program.terminal_support};
         source = {};
     }
+    // A case whose rows at its tick leave no rectangle cannot end the program there; until such programs are pruned,
+    // the start's guide set stays, as for a program that visits nothing new.
+    const auto on_case = [&](std::vector<NumBox> set) { return set.empty() ? guides.sets.at(0) : set; };
     if (!profile.grounded.back()) {
         // The latest ceiling contact or grind since the last visit: the program ends under it.
         std::optional<std::size_t> ceiling, grind;
@@ -357,8 +367,8 @@ std::vector<NumBox> AnchorScene::end_set(const Program& program, const GuidePlan
         if (grind) {
             const CaseEvent& e = profile.case_events[*grind];
             const Stepping s = stepping(e);
-            return case_set(profile, after_rows(e, profile.position_constraints), s.state, s.face.value(), target,
-                            reach);
+            return on_case(case_set(profile, after_rows(e, profile.position_constraints), s.state, s.face.value(),
+                                    target, reach));
         }
     }
     if (source.contact) return contact_set(route.contact_events.at(*source.contact), target, reach);
@@ -366,9 +376,10 @@ std::vector<NumBox> AnchorScene::end_set(const Program& program, const GuidePlan
         const CaseEvent& e = profile.case_events[*source.step];
         const Stepping s = stepping(e);
         if (source.landing)
-            return case_set(profile, landing_rows(e, profile.position_constraints), s.landing->input, s.landing->face,
-                            target, reach);
-        return case_set(profile, after_rows(e, profile.position_constraints), s.state, s.face.value(), target, reach);
+            return on_case(case_set(profile, landing_rows(e, profile.position_constraints), s.landing->input,
+                                    s.landing->face, target, reach));
+        return on_case(
+            case_set(profile, after_rows(e, profile.position_constraints), s.state, s.face.value(), target, reach));
     }
     if (visited.size() == 1 && last.second == visited.front().first.second) return guides.sets.at(0);
     // A terminal support on another face than the last visit's.
