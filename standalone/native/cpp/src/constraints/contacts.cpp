@@ -194,20 +194,15 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
     for (const Edge& e : launch_edges)
         if (on_boundary(e) && !open_parts(e, y0).empty())
             open_faces.insert({e.axis == 0 ? Axis::x : Axis::z, static_cast<int>(e.sign)});
-    std::vector<LeaveFace> chosen;
-    for (const auto& faces : leave.sets) {
-        std::vector<LeaveFace> open;
-        for (const auto& f : faces)
-            if (open_faces.count(f)) open.push_back(f);
-        if (!open.empty()) {
-            chosen = std::move(open);
-            break;
-        }
-    }
+    // The first leave set with an open side the envelope reaches at `cut`: the order is a preference, so a set whose open
+    // sides are all out of reach gives way to the next.
     std::vector<ConstraintRow> options;
-    for (const auto& f : chosen)
-        if (!interaction_reachability(envelopes, Interaction{{face.at(f)}, {}, {}}).ruled_out)
-            options.push_back(face.at(f));
+    for (const auto& faces : leave.sets) {
+        for (const auto& f : faces)
+            if (open_faces.count(f) && !interaction_reachability(envelopes, Interaction{{face.at(f)}, {}, {}}).ruled_out)
+                options.push_back(face.at(f));
+        if (!options.empty()) break;
+    }
     return WalkOffFaces{launch->name, region, leave.diagonal, options};
 }
 

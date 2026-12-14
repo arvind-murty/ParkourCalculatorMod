@@ -50,7 +50,8 @@ LeaveSets leave_sets(const Region& footprint, const std::optional<Region>& landi
                      const std::vector<LeaveFace>& overlap);
 
 // The ways a program can walk off its launch face at a cut: the face, the bounding region of its cover, whether the
-// walk-off leaves diagonally, and the face rows it can leave by.
+// walk-off leaves diagonally, and the face rows it can leave by: the open sides the envelopes reach at the cut, from the
+// first leave set, in preference order, that has any (none: no set has one).
 struct WalkOffFaces {
     std::string face;
     Region region{};

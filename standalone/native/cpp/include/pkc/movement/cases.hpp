@@ -36,6 +36,10 @@ struct TopChoice {
     std::optional<BackwardVerdict> backward;
     std::vector<BackwardMeasures> measures;
 };
+// The rows holding the player within the bounding rectangle of `regions` of `face` at `state`, named `name`, and with
+// more than one region and the context's region items the choice among them (no verdict or measures).
+TopChoice top_choice(const GenerationContext& context, const Face& face, const std::vector<Region>& regions,
+                     std::int64_t state, const std::string& name);
 // A TopChoice per part of the reachable regions of `face` (a top, or a grind's underside) at `state`, its rows named
 // `name`: the passed regions first, then the backward ones. `rules` as reachable_option's.
 std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
@@ -54,12 +58,10 @@ TopChoice corner_after(const GenerationContext& context, const CaseEvent& event,
 // ceiling below `top` (one outside row per exposed edge per ceiling).
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
                                                            bool jumping);
-// The top faces at or below `feet` under a corner jump cancel's jump tick, in table order.
+// The top faces at or below `feet` under a corner jump cancel's jump tick, in table order: those at `feet` are the
+// faces it lands on in two inputs (the airtime table).
 std::vector<const Face*> corner_ledge_faces(const GenerationContext& context, const Corner& corner,
                                             std::int64_t x_direction, double feet);
-// Their planes, ascending.
-std::vector<double> corner_ledges(const GenerationContext& context, const Corner& corner, std::int64_t x_direction,
-                                  double feet);
 
 // The contact with `option` at `offset`, named by `block_id` when given.
 ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction, std::int64_t offset, ContactRole role,
