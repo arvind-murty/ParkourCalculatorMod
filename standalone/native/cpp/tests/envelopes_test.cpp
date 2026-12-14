@@ -104,6 +104,11 @@ TEST(EnvelopeTests, SteppingTicksMoveAtTheirCasesStoppingHeight) {
     EXPECT_THROW(reachable_envelopes(stepping_model("0.375", R"({"state": 2, "direction": -1, "plane": 1.0, "case": "grind"})"),
                                      std::vector<double>{1., 1., 1., 1.}, std::nullopt),
                  std::invalid_argument);
+    // Nor is a corner jump cancel off a jump tick: it has no attempted jump to stop.
+    EXPECT_THROW(reachable_envelopes(stepping_model("null", R"({"state": 2, "direction": -1, "plane": 1.0,
+                                                               "case": "corner_jump_cancel", "higherHeight": 1.5})"),
+                                     std::vector<double>{1., 1., 1., 1.}, std::nullopt),
+                 std::invalid_argument);
 }
 
 }  // namespace

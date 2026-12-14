@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <fstream>
 #include <functional>
@@ -1554,6 +1555,36 @@ TEST(CompleteMoveTests, EachSteppingCaseEndsGroundedWithItsSupportAndLastVisit) 
             return std::none_of(jump.begin() + duration(next), jump.end(), [](bool j) { return j; }) &&
                    m.program.terminal_support && m.program.profile.case_events.size() == next.profile.case_events.size();
         })) << "no walk-off from the grounded end";
+    }
+}
+
+TEST(CompleteMoveTests, GroundSteppingCasesReachTheirOwnFaceOnTheirSteppingTick) {
+    // A ground stepping case moves at the height where its case stops the move: on its top for a normal step or slab
+    // boost, the attempted jump's for a corner jump cancel. Its tick's phases have finite heights and still reach the
+    // case's own face, so the screen's required check passes on every completed move that holds the case.
+    for (const std::string name : {"normal_step", "slab_boost", "corner_jump_cancel"}) {
+        SCOPED_TRACE(name);
+        const MovementCase kind = codec::from_value<MovementCase>(key(test::stepping_fixture(name), "case"), "case");
+        FrontierRun run(stepping_scene(name));
+        const NodeSearch search = run.node_search();
+        const Program root = start_on(run);
+        std::size_t examples = 0;
+        for (const CompletedMove& m : complete_moves(search, root, root, search.frame.max_inputs, kNoBudget)) {
+            const auto& cases = m.program.profile.case_events;
+            const auto event = std::find_if(cases.begin(), cases.end(), [&](const CaseEvent& e) {
+                return e.movement_case == kind;
+            });
+            if (event == cases.end()) continue;
+            ++examples;
+            const auto program = std::make_shared<const Program>(m.program);
+            EXPECT_FALSE(run.gate.required(program).has_value());
+            const auto analysis = run.gate.analysis(program);
+            ASSERT_TRUE(analysis);
+            const PhaseBoxes& tick = analysis->envelopes.phases.at(event->input);
+            for (const SpaceBox* phase : {&tick.y, &tick.x, &tick.z})
+                EXPECT_TRUE(std::isfinite(phase->y[0]) && std::isfinite(phase->y[1]));
+        }
+        EXPECT_GT(examples, 0u);
     }
 }
 
