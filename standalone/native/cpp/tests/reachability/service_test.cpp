@@ -1,6 +1,7 @@
 #include "search/anchors/guide_records.hpp"
 #include "pkc/reachability/service.hpp"
 
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -26,6 +27,7 @@
 #include "pkc/search/goals.hpp"
 #include "pkc/search/node.hpp"
 #include "pkc/search/ordered_route.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "reachability/records.hpp"
 #include "reachability/service_internal.hpp"
 #include "screen_records.hpp"
@@ -509,6 +511,51 @@ TEST(InteractionGateTests, ARunOffFirstLandsOnAStepsLowerFace) {
                                                                     : std::vector<Region>{};
         EXPECT_EQ(expected, landing_regions(geometry, program, 0));
     }
+}
+
+// On its stepping tick an air stepping case or a grind moves at the height where its case stops the move, so its phases
+// have finite heights and still reach the case's own face: the screen's required check passes.
+TEST(InteractionGateTests, SteppingCasesReachTheirOwnFaceOnTheirSteppingTick) {
+    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up", "grind"}) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const auto program = std::make_shared<const Program>(test::stepping_program(name, scene));
+        InteractionGate gate(scene);
+        EXPECT_FALSE(gate.required(program).has_value());
+        const auto analysis = gate.analysis(program);
+        ASSERT_TRUE(analysis);
+        const PhaseBoxes& tick = analysis->envelopes.phases.at(program->profile.case_events.back().input);
+        for (const SpaceBox* phase : {&tick.y, &tick.x, &tick.z})
+            EXPECT_TRUE(std::isfinite(phase->y[0]) && std::isfinite(phase->y[1]));
+    }
+}
+
+// A grind's stepping tick reaches its own underside's contact region, and not the same region far off in x: the heights
+// it moves at are bounded.
+TEST(InteractionGateTests, AGrindReachesItsUndersideOnlyWhereItIs) {
+    Scene scene;
+    const auto program = std::make_shared<const Program>(test::stepping_program("grind", scene));
+    InteractionGate gate(scene);
+    const auto analysis = gate.analysis(program);
+    ASSERT_TRUE(analysis);
+    const CaseEvent& grind = program->profile.case_events.back();
+    const Face& underside = gate.geometry().face(grind.face.value());
+    const std::vector<InteractionWindow> windows{
+        {grind.input, MovementPhase::y}, {grind.input, MovementPhase::x}, {grind.input, MovementPhase::z}};
+    const auto reached = [&](double shift) {
+        for (std::size_t k = 0; k < underside.cover.size(); ++k) {
+            Box region = contact_region(underside, k);
+            region[0] += shift;
+            region[3] += shift;
+            const InteractionQuery query{std::nullopt, underside.name, underside.cover[k], region,
+                                         InteractionRole::required_contact, false, std::nullopt, windows};
+            if (query_interaction(query, analysis->envelopes, analysis->key).status != InteractionStatus::absent)
+                return true;
+        }
+        return false;
+    };
+    EXPECT_TRUE(reached(0.));
+    EXPECT_FALSE(reached(10.));
 }
 
 }  // namespace

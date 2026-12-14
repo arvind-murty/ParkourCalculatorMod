@@ -175,22 +175,30 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
         };
         phases.push_back({StateBox{a[0], a[1], sweep(2)}, StateBox{sweep(0), a[1], b[2]}, StateBox{b[0], sweep(1), b[2]}});
     }
-    // Named step/grind events describe realized Y, not the heights of both legacy
-    // step probes, so their phases keep unknown Y and widen X/Z to the realized box.
-    if (model.vertical) {
-        for (const VerticalContact& contact : model.vertical->contacts) {
+    // A stepping tick performs as its case says, like a landing: the Y phase moves to the height where the move stops (a
+    // blip's lower face, a grind's underside, a corner jump cancel's attempted jump) and the X and Z phases run there.
+    // The stepping code then sets the end height, which the next state holds.
+    if (model.vertical && y) {
+        const VerticalSetup& setup = *model.vertical;
+        for (const VerticalContact& contact : setup.contacts) {
             const std::int64_t tick = contact.state - 1;
             if (!contact.movement_case || tick < 0 || tick >= static_cast<std::int64_t>(phases.size())) continue;
-            for (auto& phase : phases[tick]) phase[2] = {-kInf, kInf};
-            for (int p : {1, 2}) {  // phases X and Z
-                for (int i = 0; i < 2; ++i) {
-                    const Interval& range = states[tick][i];
-                    const Interval& move = movements[tick][i];
-                    const Interval& realized = states[tick + 1][i];
-                    phases[tick][p][i] = {std::min(std::min(range[0], range[0] + move[0]), realized[0]),
-                                          std::max(std::max(range[1], range[1] + move[1]), realized[1])};
-                }
+            const MovementCase kind = *contact.movement_case;
+            const double start = states[tick][2][0];
+            double stop = states[tick + 1][2][0];  // a normal step or slab boost stops on the top it ends on
+            if (kind == MovementCase::blip || kind == MovementCase::blip_up || kind == MovementCase::corner_blip ||
+                kind == MovementCase::corner_blip_up) {
+                stop = contact.lower_height.value_or(start);  // as the vertical check reads it
+            } else if (kind == MovementCase::grind) {
+                if (!contact.clearance) fail("A grind contact has no clearance");
+                stop = start + *contact.clearance;
+            } else if (kind == MovementCase::corner_jump_cancel) {
+                const std::optional<double>& jump = setup.jump_velocity.at(static_cast<std::size_t>(tick));
+                if (!jump) fail("A corner jump cancel contact is not on a jump tick");
+                stop = start + *jump;
             }
+            phases[tick][0][2] = {std::min(start, stop), std::max(start, stop)};
+            phases[tick][1][2] = phases[tick][2][2] = {stop, stop};
         }
     }
     double speed;
