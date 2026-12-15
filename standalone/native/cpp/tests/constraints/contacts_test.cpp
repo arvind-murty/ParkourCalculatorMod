@@ -861,6 +861,47 @@ TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
     }
 }
 
+TEST(WalkOffFaceTests, ARunOffLeavesByAReachableSideAwayFromItsLanding) {
+    // `deep` lies far below, diagonal to start past its +x+z corner, and the player starts near start's -z edge moving
+    // -z. A walk-off on input 1 reaches neither side facing deep (+x, +z), so it leaves by -z, the side of the opposite
+    // pair it reaches, and goes around start as it falls: generation offers it and the screen passes it.
+    Object request = fields(boxes_request(json("[-0.5, 1, -2.2]"), json("[0, -0.0784000015258789, -0.25]"), 180,
+                                          {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"deep", json("[3, -31, 3, 6, -30, 6]")},
+                                           {"goal", json("[12, -31, 8, 13, -30, 9]")}}));
+    put(request, "geometryBounds", json("[-10, -32, -10, 20, 12, 10]"));
+    const Scene scene = prepare_scene(object(request));
+    InteractionGate gate(scene);
+    auto choices = [&](const Program& from, InteractionGate* g, const std::string& support) {
+        std::vector<MovementChoice> out;
+        for (MovementChoice& c : generate_choices(MovementType::normal, program_context(from, g, scene, 60)))
+            if (c.terminal_support == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
+        return out;
+    };
+    Program program = empty_program(to_value(scene.initial));
+    std::optional<MovementChoice> stay;  // one grounded tick on start: input 0 cannot leave the initial support
+    for (MovementChoice& c : choices(program, nullptr, "start"))
+        if (c.profile.duration == 1) {
+            stay = std::move(c);
+            break;
+        }
+    program = append_choice(program, stay.value()).value();
+    const std::vector<MovementChoice> gated = choices(program, &gate, "deep");
+    EXPECT_EQ(1u, gated.size());
+    EXPECT_TRUE(excluded_inputs(gate).empty());
+    const std::vector<MovementChoice> ungated = choices(program, nullptr, "deep");
+    ASSERT_EQ(1u, ungated.size());
+    Program runoff = append_choice(program, ungated[0]).value();
+    const Value proof = check_program(gate, runoff);
+    EXPECT_TRUE(is_null(proof)) << dumps(proof, true, false);
+    const Value value = to_value(runoff);
+    const Array& selections = items(key(value, "walkOffs"));
+    ASSERT_EQ(1u, selections.size());
+    Array rows;
+    for (const Value& r : items(key(selections[0], "options"))) rows.push_back(array({key(r, "mode"), key(r, "cmp")}));
+    EXPECT_TRUE(json_eq(json(R"([["Z", "LE"]])"), array(rows)));
+    EXPECT_TRUE(json_eq(array({integer_value(1), text("start")}), array({key(selections[0], "offset"), key(selections[0], "face")})));
+}
+
 // The names of the faces of the given blocks in one direction, or in all six without `axis`.
 std::set<std::string> faces_of_blocks(const SceneGeometry& geometry, const Scene& scene, const std::set<std::string>& blocks,
                                       std::optional<std::pair<int, std::int64_t>> direction = std::nullopt) {
