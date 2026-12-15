@@ -1360,6 +1360,74 @@ TEST(GenerationReachTests, ACornerWhoseCrossingIsOutOfReachIsDropped) {
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, gated)) EXPECT_FALSE(crosses(choice));
 }
 
+TEST(GenerationReachTests, AFlightCaseKeepsTheLowerRectanglesItsSideMeets) {
+    // `front`, `band` and `back` make one top at 1, U-shaped around `higher` (top 1.5, player space x -.3..2.3,
+    // z -2.3..2.3): three x strips, `left` in front of its -x side, `middle` past its -z side and `right` past its +x side.
+    // A strip meets a side's outside row when it holds a point there, its edge included: middle's ends lie on the x
+    // sides' rows. From the start on middle a blip keeps the strips its side meets: by -x left and middle, by +x middle
+    // and right, by -z all three, by +z none, so it isn't generated. A corner blip enters along an X side, within its run: by
+    // -x on left only, with its rows and no choice, by +x on right only. With no gate every side keeps all three.
+    const Scene scene = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": [1, 1, -3.3], "velocity": [0, -0.0784000015258789, 0], "yaw": 0},
+        "startBlock": "band", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "front", "boxes": [[-3, 0, -4, 0, 1, 2]]}, {"id": "band", "boxes": [[0, 0, -4, 2, 1, -2]]},
+                   {"id": "back", "boxes": [[2, 0, -4, 5, 1, 2]]}, {"id": "higher", "boxes": [[0, 0, -2, 2, 1.5, 2]]},
+                   {"id": "goal", "boxes": [[8, -1, -1, 9, 0, 1]]}]})"));
+    const Face& lower = scene_geometry(scene).block_top("front");
+    ASSERT_EQ(lower.name, scene_geometry(scene).block_top("back").name);
+    ASSERT_EQ(3u, lower.regions.size());
+    std::vector<Region> strips = lower.regions;
+    std::sort(strips.begin(), strips.end());
+    const Region &left = strips[0], &middle = strips[1], &right = strips[2];
+    ASSERT_TRUE(left[2] == middle[0] && middle[2] == right[0] && middle[3] < -2.3);
+    // The rows bounding some strips.
+    auto bounds = [](std::initializer_list<Region> regions) {
+        const Region r = bounding_region(std::vector<Region>(regions));
+        return std::set<Row>{{"X", "GE", r[0]}, {"X", "LE", r[2]}, {"Z", "GE", r[1]}, {"Z", "LE", r[3]}};
+    };
+    const Program program = empty_program(to_value(scene.initial));
+    // Each option's side (the mode and comparison of its row outside the side it lands by), as its lower landing's rows
+    // and the number of lower rectangles it chooses among (0: no choice).
+    using Lands = std::set<std::tuple<std::string, std::string, std::set<Row>, std::size_t>>;
+    auto lands = [&](const GenerationContext& c, MovementCase kind, const char* outside) {
+        Lands out;
+        for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+            if (!has_case(choice.profile, kind) || choice.profile.case_events.back().lower_face != lower.name) continue;
+            const std::int64_t landing = choice.profile.case_events.back().input;
+            std::string mode, cmp;
+            std::set<Row> rows;
+            for (const ConstraintRow& r : choice.profile.position_constraints) {
+                const std::string m = as_text(codec::encode(r.mode)), k = as_text(codec::encode(r.cmp));
+                if (r.name == std::string(outside) && r.t1 == landing && (kind == MovementCase::blip || m == "X"))
+                    mode = m, cmp = k;
+                if (r.name == std::string(kLandingRows)) rows.insert({m, k, r.rhs});
+            }
+            std::size_t choices = 0;
+            for (const RegionChoice& region : choice.profile.region_choices.value_or(std::vector<RegionChoice>{}))
+                if (region.face == lower.name) choices = region.options.size();
+            out.insert({mode, cmp, rows, choices});
+        }
+        return out;
+    };
+    InteractionGate gate(scene);
+    GenerationContext gated = context(program, gate);
+    gated.region_items = true;
+    GenerationContext ungated = gated;
+    ungated.gate = nullptr;
+    ungated.scene = std::make_shared<const GenerationScene>(scene);
+    gated.cases = ungated.cases = std::set<MovementCase>{MovementCase::blip};
+    const std::set<Row> all = bounds({left, middle, right});
+    EXPECT_EQ((Lands{{"X", "LE", bounds({left, middle}), 2}, {"X", "GE", bounds({middle, right}), 2}, {"Z", "LE", all, 3}}),
+              lands(gated, MovementCase::blip, "blip:wall_avoid"));
+    EXPECT_EQ((Lands{{"X", "LE", all, 3}, {"X", "GE", all, 3}, {"Z", "LE", all, 3}, {"Z", "GE", all, 3}}),
+              lands(ungated, MovementCase::blip, "blip:wall_avoid"));
+    gated.cases = ungated.cases = std::set<MovementCase>{MovementCase::corner_blip};
+    EXPECT_EQ((Lands{{"X", "LE", bounds({left}), 0}, {"X", "GE", bounds({right}), 0}}),
+              lands(gated, MovementCase::corner_blip, "case:outside"));
+    EXPECT_EQ((Lands{{"X", "LE", all, 3}, {"X", "GE", all, 3}}), lands(ungated, MovementCase::corner_blip, "case:outside"));
+}
+
 // Start (top 1, player space x -2.3..1.3, z -2.3..2.3), with slab half a block higher across its +x side and the
 // player at (.6, z); `ledge` (none: nothing below) a top at start's height past slab's Z- edge.
 Scene corner_scene(double z, const std::string& ledge = "") {
