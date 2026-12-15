@@ -67,7 +67,11 @@ TEST(AirtimeTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingTh
         if (!inserted) it->second = std::min(it->second, end.profile.duration);
     };
     for (const auto& [choice, move] : children(root)) {
-        if (!choice.profile.jump.at(0)) continue;
+        if (!choice.profile.jump.at(0)) {  // a run-off: its walk-off input, then its fall
+            if (landed(move) && move.terminal_support != "start")
+                note(EntryKey{EntryKind::landing, move.terminal_support}, move);
+            continue;
+        }
         std::vector<Program> ends;
         if (landed(move)) ends.push_back(move);
         else
@@ -104,7 +108,7 @@ TEST(AirtimeTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingTh
         compared.insert(jump.kind);
     }
     EXPECT_EQ((std::set<JumpKind>{JumpKind::jump, JumpKind::ceiling, JumpKind::grind, JumpKind::slab_boost,
-                                  JumpKind::corner_jump_cancel}),
+                                  JumpKind::corner_jump_cancel, JumpKind::walk_off}),
               compared);
     // The table is built once per launch and top.
     EXPECT_EQ(&table, &gate.airtimes(std::string("start"), 2.));
@@ -120,16 +124,17 @@ std::map<std::pair<JumpKind, std::string>, std::int64_t> airtimes_from_start(con
 }
 
 TEST(AirtimeTableTests, EachEntryIsWithinTheFaceTablesReachAtItsOwnAirtime) {
-    // From start (top 2, lid's underside .2 above the feet): `flush` (top 2) .6 away in player space, `flush_far` 2.0,
-    // `low` (top 1.875) .9, `low_far` 2.9. A jump lands on each at airtime 12 (radius 5.5). A grind lands on low at 3
-    // (radius 1.9), so not on low_far, and in two inputs only on a face under its jump tick, under lid: start, not
-    // flush. A walk-off (a run tick, radius .9 plus .4 per air input) lands on flush at 0 and on low at 1.
+    // From start (top 2, lid's underside .2 above the feet): `flush` (top 2) .4 away in player space, `flush_far` 2.0,
+    // `low` (top 1.875) .8, `low_far` 2.9. A jump lands on each at airtime 12 (radius 5.1). A grind lands on low at 3
+    // (radius 1.5), so not on low_far, and in two inputs only on a face under its jump tick, under lid: start, not
+    // flush. A walk-off (its walk-off input .5, then .4 per later input) lands on flush at 1 (radius .5) and on low at
+    // 2 (radius .9: the walk-off input, then the air input landing).
     const Scene s = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -8, -10, 20, 12, 10],
         "initial": {"position": [0.5, 2, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
         "startBlock": "start", "goalBlock": "low_far", "maxWallHits": 0, "maxContactCombinations": 0,
         "blocks": [{"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]}, {"id": "lid", "boxes": [[0, 4, 0, 1, 5, 1]]},
-                   {"id": "flush", "boxes": [[2.2, 1, 0, 3.2, 2, 1]]}, {"id": "flush_far", "boxes": [[-3.6, 1, 0, -2.6, 2, 1]]},
-                   {"id": "low", "boxes": [[0, 0.875, 2.5, 1, 1.875, 3.5]]},
+                   {"id": "flush", "boxes": [[2, 1, 0, 3, 2, 1]]}, {"id": "flush_far", "boxes": [[-3.6, 1, 0, -2.6, 2, 1]]},
+                   {"id": "low", "boxes": [[0, 0.875, 2.4, 1, 1.875, 3.4]]},
                    {"id": "low_far", "boxes": [[0, 0.875, -4.5, 1, 1.875, -3.5]]}]})"));
     const auto table = airtimes_from_start(s);
     auto at = [&](JumpKind kind, const std::string& face) -> std::optional<std::int64_t> {
@@ -144,8 +149,8 @@ TEST(AirtimeTableTests, EachEntryIsWithinTheFaceTablesReachAtItsOwnAirtime) {
     EXPECT_EQ(std::nullopt, at(JumpKind::grind, "flush_far"));
     EXPECT_EQ(std::optional<std::int64_t>(3), at(JumpKind::grind, "low"));
     EXPECT_EQ(std::nullopt, at(JumpKind::grind, "low_far"));
-    EXPECT_EQ(std::optional<std::int64_t>(0), at(JumpKind::walk_off, "flush"));
-    EXPECT_EQ(std::optional<std::int64_t>(1), at(JumpKind::walk_off, "low"));
+    EXPECT_EQ(std::optional<std::int64_t>(1), at(JumpKind::walk_off, "flush"));
+    EXPECT_EQ(std::optional<std::int64_t>(2), at(JumpKind::walk_off, "low"));
     for (const char* face : {"start", "flush_far", "low_far"}) EXPECT_EQ(std::nullopt, at(JumpKind::walk_off, face));
     // The take-off search's run-offs are those walk-offs: low; not low_far, a jump's landing beyond a walk-off's reach,
     // nor flush, at the take-off height and not the next owner.

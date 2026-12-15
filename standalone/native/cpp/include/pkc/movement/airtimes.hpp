@@ -17,8 +17,8 @@ class InteractionGate;
 // boost or a corner jump cancel past the step neighbour `via`; a walk-off, with no jump.
 enum class JumpKind { jump, ceiling, grind, slab_boost, corner_jump_cancel, walk_off };
 
-// The fastest airtime of one kind of take-off onto `face`: a jump's counts the jump input and the air inputs, a
-// walk-off's only the air inputs after the walk-off input (0 when it lands within that input).
+// The fastest airtime of one kind of take-off onto `face`: every input from the jump input, or a walk-off's walk-off
+// input (grounded, its Y phase already falling), through the landing input (reach_radius).
 struct LaunchJump {
     JumpKind kind = JumpKind::jump;
     std::optional<std::string> via;

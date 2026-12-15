@@ -1373,8 +1373,9 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         }
         return found;
     };
+    // A step-up's step input is a run tick; a run-off's walk-off input is the first input of its airtime.
     auto runs = [&](const TakeoffEntry& entry, std::int64_t k) {
-        return entry.key.kind == EntryKind::landing || entry.key.kind == EntryKind::step ? k + 1 : k;
+        return entry.key.kind == EntryKind::step ? k + 1 : k;
     };
     auto nodes_of = [&](const std::vector<Found>& found) {
         std::vector<std::optional<std::string>> nodes;
@@ -1480,7 +1481,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                     if (!reachable) reachable = jumped();
                     if (reachable->count(entry.via))
                         for (std::int64_t k = 0; k < max_runs; ++k)
-                            if (k + 1 + A < limit) counts.push_back(k);
+                            if (k + A < limit) counts.push_back(k);
                 }
                 for (auto k : counts) pairs.push_back({runs(entry, k) + A, A, entry.key, k, entry});
             }
@@ -1627,14 +1628,13 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         std::vector<std::optional<std::string>> nodes;
         for (const auto& l : found) nodes.push_back(decision_node(*l.item));
         for (const auto& l : found) enqueue(*l.item, landed);
-        auto scan_runs = [&](const Item& item) { return item.choice.profile.jump.at(0) ? k : k + 1; };
+        // A jump's or a run-off's airtime starts after the k run ticks (a run-off's with its walk-off input).
         const Lander* fastest = &found.front();
         for (const auto& l : found)
             if (l.ticks < fastest->ticks) fastest = &l;
-        const std::int64_t N = fastest->ticks, R = scan_runs(*fastest->item);
+        const std::int64_t N = fastest->ticks, R = k;
         for (const auto& l : found)
-            kept->push_back(
-                {EntryKey{EntryKind::scan, l.owner}, l.ticks, l.ticks - scan_runs(*l.item), {decision_node(*l.item)}});
+            kept->push_back({EntryKey{EntryKind::scan, l.owner}, l.ticks, l.ticks - k, {decision_node(*l.item)}});
         record(EntryKey{EntryKind::scan, std::string(codec::enum_name(target))}, {N - R}, {R}, {N}, {N}, lower,
                number, TakeoffOutcome::kept, nodes);
         if (k + 1 <= max_runs) {

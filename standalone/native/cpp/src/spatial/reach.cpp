@@ -64,8 +64,7 @@ double bottom(const Face& f) {
 }  // namespace
 
 double reach_radius(Takeoff takeoff, std::int64_t airtime) {
-    if (takeoff == Takeoff::jump) return kAirTick + kJumpTick + kAirTick * static_cast<double>(airtime - 1);
-    return kAirTick + kRunTick + kAirTick * static_cast<double>(airtime);
+    return (takeoff == Takeoff::jump ? kJumpTick : kRunTick) + kAirTick * static_cast<double>(airtime - 1);
 }
 
 bool within_reach(const Face& launch, const Face& face, Takeoff takeoff, std::int64_t airtime) {
@@ -137,10 +136,10 @@ void SceneGeometry::build_reach() {
         auto plus_one = [](std::optional<std::int64_t> t) { return t ? std::optional<std::int64_t>(*t + 1) : t; };
         for (const Projected& p : all) {
             const Face& f = *p.face;
-            // Each top and underside at its own airtime: a walk-off's air inputs onto it, a plain jump's landing on it,
-            // a plain jump's hit on it plus one.
+            // Each top and underside at its own airtime: a walk-off's or a plain jump's landing on it (its first descent
+            // through the plane, plus one), a plain jump's hit on it plus one.
             if (f.axis == 1 && f.sign > 0 && f.plane <= feet &&
-                reached(p, Takeoff::walk_off, first_descent(fall, f.plane)))
+                reached(p, Takeoff::walk_off, plus_one(first_descent(fall, f.plane))))
                 table.walk_off.insert(f.name);
             const bool near = bottom(f) <= peak && reached(p, Takeoff::jump, table.flight);
             if (!near && &f != &launch) continue;

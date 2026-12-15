@@ -1369,10 +1369,10 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     for (const auto& [k, e] : entries) {
         SCOPED_TRACE(as_text(codec::encode(k)));
         const std::string target = k.name.value();
-        // A run-off's walk-off input and a step-up's step input are run ticks, not airtime.
+        // A run-off's walk-off input is the first input of its airtime; a step-up's step input is a run tick.
         if (k.kind == EntryKind::landing) {
             // A run-off competes with the jump-now landing on the same block, whatever follows either.
-            EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false) - 1), integer_value(fastest(target, true)), text(target)}),
+            EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false)), integer_value(fastest(target, true)), text(target)}),
                               array({key(e, "A"), key(e, "limit"), key(e, "via")})));
         } else if (k.kind == EntryKind::step) {
             EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false) - 1), boolean(false), text(target)}),
@@ -1445,23 +1445,23 @@ TEST(AnchorPolicyTests, EachSteppingFixturesTakeoffEntriesAreKept) {
                      {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
                      {"key": "[\"step\", \"goal\"]", "A": 0, "via": "goal"}])"},
         {"blip_up", R"([{"key": "[\"anchor\", \"goal\"]", "A": 15, "via": null},
-                        {"key": "[\"landing\", \"goal\"]", "A": 6, "via": "goal", "limit": 15},
-                        {"key": "[\"landing\", \"higher\"]", "A": 6, "via": "higher", "limit": 15}])"},
+                        {"key": "[\"landing\", \"goal\"]", "A": 7, "via": "goal", "limit": 15},
+                        {"key": "[\"landing\", \"higher\"]", "A": 7, "via": "higher", "limit": 15}])"},
         {"corner_blip", R"([{"key": "[\"anchor\", \"goal\"]", "A": 14, "via": null},
-                            {"key": "[\"landing\", \"goal\"]", "A": 4, "via": "goal", "limit": 14},
-                            {"key": "[\"landing\", \"higher\"]", "A": 3, "via": "higher", "limit": 13}])"},
+                            {"key": "[\"landing\", \"goal\"]", "A": 5, "via": "goal", "limit": 14},
+                            {"key": "[\"landing\", \"higher\"]", "A": 4, "via": "higher", "limit": 13}])"},
         {"corner_blip_up", R"([{"key": "[\"anchor\", \"goal\"]", "A": 14, "via": null},
-                               {"key": "[\"landing\", \"goal\"]", "A": 4, "via": "goal", "limit": 14},
-                               {"key": "[\"landing\", \"higher\"]", "A": 4, "via": "higher", "limit": 14}])"},
+                               {"key": "[\"landing\", \"goal\"]", "A": 5, "via": "goal", "limit": 14},
+                               {"key": "[\"landing\", \"higher\"]", "A": 5, "via": "higher", "limit": 14}])"},
         {"corner_jump_cancel", R"([{"key": "[\"anchor\", \"goal\"]", "A": 12, "via": null},
                                    {"key": "[\"corner_jump_cancel\", \"obstacle\"]", "A": 2, "via": null},
-                                   {"key": "[\"landing\", \"goal\"]", "A": 0, "via": "goal", "limit": 12},
+                                   {"key": "[\"landing\", \"goal\"]", "A": 1, "via": "goal", "limit": 12},
                                    {"key": "[\"slab_boost\", \"obstacle\"]", "A": 2, "via": null},
                                    {"key": "[\"step\", \"obstacle\"]", "A": 0, "via": "obstacle"}])"},
         {"grind", R"([{"key": "[\"anchor\", \"goal\"]", "A": 12, "via": null},
                       {"key": "[\"ceiling\", \"ceiling under\"]", "A": 3, "via": null},
                       {"key": "[\"grind\", \"ceiling under\"]", "A": 2, "via": null},
-                      {"key": "[\"landing\", \"goal\"]", "A": 0, "via": "goal", "limit": 12}])"},
+                      {"key": "[\"landing\", \"goal\"]", "A": 1, "via": "goal", "limit": 12}])"},
         {"normal_step", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
                             {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
                             {"key": "[\"step\", \"goal\"]", "A": 0, "via": "goal"}])"},

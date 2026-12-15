@@ -69,10 +69,11 @@ std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const std::optional<
     };
     const Trace trace = replay(rest(top), 200, true, {}, {}, threshold);
     for (const std::string& face : kinds.landing) add(JumpKind::jump, std::nullopt, face, landing(trace, tops.at(face)));
-    // A walk-off's airtime is its air inputs after the walk-off input: the fall's first descent through the face.
+    // A walk-off input starts grounded but off the launch top (the run tick before it carried the player past the
+    // edge), so its Y phase already falls: the no-jump replay's first input.
     const Trace fall = replay(rest(top), 200, false, {}, {}, threshold);
     for (const std::string& face : kinds.walk_off)
-        if (face != *launch) add(JumpKind::walk_off, std::nullopt, face, first_descent(fall, tops.at(face)));
+        if (face != *launch) add(JumpKind::walk_off, std::nullopt, face, landing(fall, tops.at(face)));
     const std::vector<const Face*> undersides =
         scene.ceiling_hits.value_or(true) ? geometry.contact_faces(1, -1) : std::vector<const Face*>{};
     for (const Face* underside : undersides) {

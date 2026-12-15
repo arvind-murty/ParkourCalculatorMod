@@ -359,8 +359,8 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
   landing input: 12 for a flat jump, 3 for a jump under a ceiling 2 blocks above
   the feet, 2 for a slab boost, and for a grind or corner jump cancel 2 onto a face
   at the take-off height under its jump tick (under the underside, past the corner)
-  or the jump input plus the fall onto a lower one. A run-off has no jump
-  input, so its airtime is its air inputs. (The comparison counts' A is different:
+  or the jump input plus the fall onto a lower one. A run-off's counts its
+  walk-off input and the air inputs after it through the landing input. (The comparison counts' A is different:
   air inputs only, with the jump input counted in J; a profile's `duration` counts
   all of its inputs, run ticks included.)
 - **Built landings.** A ceiling hit's built choice stops at the hit, and a grind's
@@ -392,11 +392,12 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
      lasts 12 ticks), on top of the request caps and the time bound. One beaten on
      both total and A by a kept one (advantageous jump-now children count) is not
      built. A kept one beats with its built landing (total and A), not the table's.
-  2. **Run-off onto another face B**: R run ticks, the last walking off the edge
-     (it moves as a run tick: a grounded input), then r airborne inputs (0 when it
-     lands within the walk-off input), the airtime table's walk-off entry onto B (B
-     in the launch face's walk-off set, within its radius at r). The fewest R, from
-     1 to 11, with R + r < J_B,
+  2. **Run-off onto another face B**: k run ticks, the last carrying the player
+     past the edge, then the walk-off: its walk-off input (grounded, so it moves as
+     a run tick, but its Y phase already falls) and its air inputs through the
+     landing, W inputs in all, the airtime table's walk-off entry onto B (B in the
+     launch face's walk-off set, within its radius at W). The fewest k, from 0 to
+     10, with k + W < J_B,
      the airtime of a jump from P onto B: the vertical replay of an unhit jump,
      lowered to any jump-now landing on B (built landings included), so
      it is how long reaching B takes (it may exceed N). Offered
@@ -433,8 +434,7 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
 - **Without N** (no jump-now landing on another block), run counts are scanned
   until a jump (by its built landing) or run-off lands on
   the next anchor, else on another block; that sets N and its next count is
-  reserved. A run-off's walk-off input counts as a run tick here too, so its A is
-  its airborne inputs.
+  reserved.
 
 Every resolution is logged in the frontier's `takeoffCandidates`. This mirrors
 minimum run ticks for hard jumps (`run_bound`, O7).
