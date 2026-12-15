@@ -19,6 +19,7 @@
 #include "pkc/search/node.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
+#include "support/movement.hpp"
 #include "support/values.hpp"
 #include "value_ops.hpp"
 
@@ -96,7 +97,7 @@ TEST(AirtimeTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingTh
         return EntryKey{};
     };
     InteractionGate gate(s);
-    const std::vector<LaunchJump>& table = gate.airtimes(std::string("start"), 2.);
+    const std::vector<LaunchJump>& table = gate.airtimes(Launch{"start", 2., true});
     std::set<JumpKind> compared;
     for (const LaunchJump& jump : table) {
         SCOPED_TRACE(std::to_string(static_cast<int>(jump.kind)) + " via " + jump.via.value_or("-") + " onto " +
@@ -110,15 +111,15 @@ TEST(AirtimeTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingTh
                                   JumpKind::corner_jump_cancel, JumpKind::walk_off}),
               compared);
     // The table is built once per launch and top.
-    EXPECT_EQ(&table, &gate.airtimes(std::string("start"), 2.));
-    EXPECT_TRUE(gate.airtimes(std::nullopt, 2.).empty());
+    EXPECT_EQ(&table, &gate.airtimes(Launch{"start", 2., true}));
+    EXPECT_TRUE(gate.airtimes(std::nullopt).empty());
 }
 
 // Each kind's airtime onto each face, from start's top at 2.
 std::map<std::pair<JumpKind, std::string>, std::int64_t> airtimes_from_start(const Scene& s) {
     InteractionGate gate(s);
     std::map<std::pair<JumpKind, std::string>, std::int64_t> out;
-    for (const LaunchJump& jump : gate.airtimes(std::string("start"), 2.)) out[{jump.kind, jump.face}] = jump.airtime;
+    for (const LaunchJump& jump : gate.airtimes(Launch{"start", 2., true})) out[{jump.kind, jump.face}] = jump.airtime;
     return out;
 }
 
@@ -155,7 +156,7 @@ TEST(AirtimeTableTests, EachEntryIsWithinTheFaceTablesReachAtItsOwnAirtime) {
     // nor flush, at the take-off height and not the next owner.
     InteractionGate gate(s);
     std::set<std::string> run_offs;
-    for (const TakeoffEntry& e : faster_takeoff_entries(gate, std::string("start"), 2., "low_far", {MovementType::normal}))
+    for (const TakeoffEntry& e : faster_takeoff_entries(gate, Launch{"start", 2., true}, "low_far", {MovementType::normal}))
         if (e.key.kind == EntryKind::landing) run_offs.insert(e.key.name.value());
     EXPECT_EQ(std::set<std::string>{"low"}, run_offs);
 }
@@ -174,6 +175,39 @@ TEST(AirtimeTableTests, ACornerJumpCancelLandsBelowAsAGrindDoes) {
     EXPECT_EQ(2, flush.at({JumpKind::corner_jump_cancel, "ledge"}));
     EXPECT_EQ(2, flush.at({JumpKind::corner_jump_cancel, "start"}));
     EXPECT_EQ(2, flush.at({JumpKind::grind, "start"}));
+}
+
+TEST(AirtimeTableTests, APretendFacesJumpsAndWalkOffsAreTheGeneratorsLandingsFromItsFeet) {
+    // After a blip-up (over the higher top) or a corner case (a tick past its lower landing) the player is grounded at
+    // the landing tick's start height with nothing under the feet. Its next input jumps or falls (a walk-off, onto the
+    // pretend face's own face too); each landing's airtime is the generator's own from there.
+    for (const std::string name : {"blip_up", "corner_blip", "corner_blip_up"}) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const std::optional<Launch> launch = AnchorScene(scene).takeoff_launch(program);
+        ASSERT_TRUE(launch && !launch->supported);
+        InteractionGate gate(scene);
+        std::map<std::pair<JumpKind, std::string>, std::int64_t> table;
+        for (const LaunchJump& jump : gate.airtimes(launch))
+            if (jump.kind == JumpKind::jump || jump.kind == JumpKind::walk_off) table[{jump.kind, jump.face}] = jump.airtime;
+        GenerationContext c;
+        c.program = std::make_shared<const Program>(program);
+        c.state = boundary_state(program);
+        c.max_inputs = 40;
+        c.scene = std::make_shared<const GenerationScene>(scene);  // no gate
+        std::set<JumpKind> compared;
+        for (const MovementChoice& choice : generate_choices(MovementType::normal, c)) {
+            if (!choice.terminal_support || !choice.profile.grounded.back()) continue;
+            const JumpKind kind = choice.profile.jump.at(0) ? JumpKind::jump : JumpKind::walk_off;
+            SCOPED_TRACE(std::to_string(static_cast<int>(kind)) + " onto " + *choice.terminal_support);
+            const auto found = table.find({kind, *choice.terminal_support});
+            ASSERT_NE(table.end(), found);
+            EXPECT_EQ(choice.profile.duration, found->second);
+            compared.insert(kind);
+        }
+        EXPECT_EQ((std::set<JumpKind>{JumpKind::jump, JumpKind::walk_off}), compared);
+    }
 }
 
 }  // namespace

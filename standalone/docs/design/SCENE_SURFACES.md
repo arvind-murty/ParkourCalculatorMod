@@ -88,7 +88,9 @@ edge steps, ladder carry and the scene bounds (each query region's body inside t
 Each tick's moves collide only with the reachable faces of the launch face, the top the current flight left
 ([obstacle relevance](OBSTACLE_RELEVANCE.md): `reach` by direction, trusting the per-tick speed limits): the top
 under a grounded start (a cover rectangle holds the start point at its plane; a grounded start off a ladder with no
-such top throws), then each top a move ends on (its last downward Y clip). A move whose own Y move lands on another top is redone with that top's reachable faces added: an
+such top throws), then each top a move ends on (its last downward Y clip). A blip-up, corner blip or corner blip-up
+ends grounded on no top: its case contact names the pretend face it leaves (`retained_launch`, the face and retained
+height the search reads from the case event), whose table is measured from that height. A move whose own Y move lands on another top is redone with that top's reachable faces added: an
 air step in that move rises at most 0.6 above the landing tick's start, and when that is above the launch face's
 jump peak the start lies within 0.6 of the flight's apex, where a tick falls at most 0.30, so the lower top's reach
 (its plane plus the jump rise) covers it. Without a launch face (an airborne start, and from a ladder tick to the next

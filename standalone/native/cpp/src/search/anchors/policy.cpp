@@ -135,6 +135,40 @@ std::optional<Visit> AnchorScene::launch(const Program& program, std::optional<s
     return last;
 }
 
+namespace {
+
+// Whether the program holds a retained-height case (a pretend face's maker); a program without one never builds more.
+bool retains_height(const Program& program) {
+    return std::any_of(program.profile.case_events.begin(), program.profile.case_events.end(), [](const CaseEvent& e) {
+        return retained_launch(e.movement_case, e.face, e.lower_face, e.plane).has_value();
+    });
+}
+
+}  // namespace
+
+std::optional<Launch> AnchorScene::launch_of(const Program& program) const {
+    const std::optional<Visit> visit = launch(program);
+    if (!visit) return std::nullopt;
+    // launch(program) is the last visit; a case's is its higher top (After::top) or, for a corner case, its landing.
+    const VisitSource source = retains_height(program) ? sourced_visits(program).back().second : VisitSource{};
+    if (source.step) {
+        const CaseEvent& e = program.profile.case_events.at(*source.step);
+        if (std::optional<Launch> pretend = retained_launch(e.movement_case, e.face, e.lower_face, e.plane)) {
+            if (pretend->face != visit->second) fail("A pretend face must be its case's last visit: " + visit->second);
+            return pretend;
+        }
+    }
+    return geometry_.launch_on(visit->second);
+}
+
+std::optional<Launch> AnchorScene::takeoff_launch(const Program& program) const {
+    if (program.terminal_support) return Launch{*program.terminal_support, program.profile.position.back(), true};
+    if (!retains_height(program)) return std::nullopt;
+    const std::optional<Launch> pretend = launch_of(program);
+    if (pretend && !pretend->supported && launch(program)->first == program.profile.duration) return pretend;
+    return std::nullopt;
+}
+
 std::vector<Visit> AnchorScene::feet_touches(const Program& program) const {
     std::vector<Visit> result;
     for (const auto& e : program.profile.case_events) {

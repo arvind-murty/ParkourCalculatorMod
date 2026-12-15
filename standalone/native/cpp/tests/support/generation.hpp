@@ -23,9 +23,9 @@ Program empty_program(const Value& initial);
 // `recorded`, a program a fixture recorded at another vertical threshold, re-traced at the vertical threshold from its
 // own inputs and contacts.
 Program at_vertical_threshold(Program recorded);
-// The choices of each open generator, with the launch face when given.
+// The choices of each open generator, with the launch when given.
 std::vector<std::vector<MovementChoice>> generated(const Program& program, InteractionGate& gate,
-                                                   const std::optional<std::string>& face);
+                                                   const std::optional<Launch>& launch);
 std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& gate);
 std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs();
 // A random box request drawn from `rng`.

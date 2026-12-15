@@ -14,8 +14,8 @@
 
 namespace pkc {
 
-std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const std::optional<std::string>& launch, double top) {
-    if (!launch) return {};
+std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const Launch& launch) {
+    const double top = launch.feet;
     const Scene& scene = gate.scene();
     const SceneGeometry& geometry = gate.geometry();
     const FaceTable& kinds = geometry.reachable(launch);
@@ -45,7 +45,7 @@ std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const std::optional<
             return std::nullopt;
         return t.ticks;
     };
-    const Face& from = geometry.face(*launch);
+    const Face& from = geometry.face(launch.face);
     // (kind, via, face) -> the fastest airtime, kept only within the face table's reach at that airtime.
     std::map<std::tuple<JumpKind, std::optional<std::string>, std::string>, std::int64_t> found;
     auto add = [&](JumpKind kind, const std::optional<std::string>& via, const std::string& face,
@@ -58,10 +58,12 @@ std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const std::optional<
     const Trace trace = replay(rest(top), 200, true, {}, {}, threshold);
     for (const std::string& face : kinds.landing) add(JumpKind::jump, std::nullopt, face, landing(trace, tops.at(face)));
     // A walk-off input starts grounded but off the launch top (the run tick before it carried the player past the
-    // edge), so its Y phase already falls: the no-jump replay's first input.
+    // edge), so its Y phase already falls: the no-jump replay's first input. From a pretend face the player falls onto
+    // the face under it too.
     const Trace fall = replay(rest(top), 200, false, {}, {}, threshold);
     for (const std::string& face : kinds.walk_off)
-        if (face != *launch) add(JumpKind::walk_off, std::nullopt, face, landing(fall, tops.at(face)));
+        if (face != launch.face || !launch.supported)
+            add(JumpKind::walk_off, std::nullopt, face, landing(fall, tops.at(face)));
     const std::vector<const Face*> undersides =
         scene.ceiling_hits.value_or(true) ? geometry.contact_faces(1, -1) : std::vector<const Face*>{};
     for (const Face* underside : undersides) {

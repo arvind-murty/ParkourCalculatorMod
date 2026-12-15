@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -119,6 +120,28 @@ struct FaceTable {
     const std::set<std::string>& of(FaceTableKind kind) const;
 };
 
+// Where a flight takes off: a top and the feet's height over it. A launch from a top stands at its plane (supported).
+// A retained-height step (blip-up, corner blip, corner blip-up) ends grounded above a real face with nothing under the
+// feet: a pretend face, which the player leaves on the next input by a jump, a walk-off or a ground step, never runs
+// along. Its face is the one the player ends within a tick of: a blip-up's higher top, a corner case's lower face (whose
+// step neighbours hold the higher top).
+struct Launch {
+    std::string face;
+    double feet{};
+    bool supported = true;
+    bool operator<(const Launch& o) const {
+        return std::tie(face, feet, supported) < std::tie(o.face, o.feet, o.supported);
+    }
+    bool operator==(const Launch& o) const {
+        return face == o.face && feet == o.feet && supported == o.supported;
+    }
+};
+
+// The pretend face a retained-height case leaves (its recorded plane is the retained height); none for any other case.
+// The search reads it from the case event, the scene check from the case contact, so the two agree.
+std::optional<Launch> retained_launch(MovementCase movement_case, const std::optional<std::string>& face,
+                                      const std::optional<std::string>& lower_face, double plane);
+
 // The boundary of a top or underside's cover as maximal edges, ordered by axis, sign, coordinate, then lo (no sides or
 // walls: the table adds them).
 std::vector<Edge> edges(const Face& face);
@@ -168,6 +191,10 @@ public:
     // The reachable-faces table of a launch top, built for every top with the face table (no launch: an empty table);
     // fails on a name that is no top.
     const FaceTable& reachable(const std::optional<std::string>& launch) const;
+    // The table of a launch: for a launch standing on its face, or one at its plane, the table above (the same object,
+    // whatever feet a supported launch carries); a pretend face off the plane builds one from its feet on first use.
+    const FaceTable& reachable(const Launch& launch) const;
+    Launch launch_on(const std::string& top) const;  // standing on a top at its plane; fails on a name that is no top
     const Face& face(const std::string& name) const;     // fails on an unknown name
     const Face* find_face(const std::string& name) const;  // nullptr for an unknown name
     const Face* face_by_id(const std::string& id) const;
@@ -188,6 +215,15 @@ private:
     void build_faces();
     void build_properties();  // each face's edges with their sides and walls, and its touching faces
     void build_reach();       // each top's step neighbours and reachable-faces table (spatial/reach.cpp)
+    // The reachable-faces table of a flight from `launch` with the feet at `feet`, given the plain jump's and the
+    // walk-off's vertical replays from those feet.
+    FaceTable table_at(const Face& launch, double feet, const Trace& jump, const Trace& fall) const;
+
+    // Every face in table order with its cover's horizontal projection and that projection's bounding rectangle.
+    struct Projected {
+        const Face* face;
+        std::vector<Region> cover, box;
+    };
 
     std::vector<NumBox> boxes_;
     std::vector<std::string> block_ids_;
@@ -197,6 +233,10 @@ private:
     std::array<std::vector<const Face*>, 6> contact_faces_;        // into faces_
     std::map<std::string, std::pair<std::size_t, std::size_t>> by_name_, by_id_;  // (direction, index)
     std::map<std::string, FaceTable> reach_;                       // by launch top
+    std::vector<Projected> projected_;                             // every face, for table_at
+    double lowest_top_ = 0.;                                       // the lowest top's plane, for table_at
+    // Pretend faces' tables by (face, feet), built on first use (the search is single-threaded; nodes stay put).
+    mutable std::map<std::pair<std::string, double>, FaceTable> raised_;
 };
 
 // The scene's geometry with its face table: collisionScene solids, each named by the block whose solidIndex it is.

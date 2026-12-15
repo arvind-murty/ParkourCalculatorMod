@@ -1,5 +1,5 @@
-// Each top's step neighbours and reachable-faces table, built once with the face table: docs/design/
-// OBSTACLE_RELEVANCE.md.
+// Each top's step neighbours and reachable-faces table, built once with the face table, and a pretend face's table on
+// first use: docs/design/OBSTACLE_RELEVANCE.md.
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -61,7 +61,23 @@ double bottom(const Face& f) {
     return low;
 }
 
+// The plain jump's (`jumping`) or the walk-off's vertical replay from rest at `feet`.
+Trace replay_from(double feet, bool jumping) {
+    const ScalarState state{true, feet, false, -kGravity * kYDrag};
+    return replay(state, 200, jumping, {}, {}, kVerticalThreshold);
+}
+
 }  // namespace
+
+std::optional<Launch> retained_launch(MovementCase movement_case, const std::optional<std::string>& face,
+                                      const std::optional<std::string>& lower_face, double plane) {
+    const bool blip_up = movement_case == MovementCase::blip_up;
+    if (!blip_up && movement_case != MovementCase::corner_blip && movement_case != MovementCase::corner_blip_up)
+        return std::nullopt;
+    const std::optional<std::string>& under = blip_up ? face : lower_face;
+    if (!under) fail("A retained-height case must name the face it ends over");
+    return Launch{*under, plane, false};
+}
 
 double reach_radius(Takeoff takeoff, std::int64_t airtime) {
     return (takeoff == Takeoff::jump ? kJumpTick : kRunTick) + kAirTick * static_cast<double>(airtime - 1);
@@ -87,32 +103,41 @@ const FaceTable& SceneGeometry::reachable(const std::optional<std::string>& laun
     return found->second;
 }
 
+const FaceTable& SceneGeometry::reachable(const Launch& launch) const {
+    const FaceTable& own = reachable(std::optional<std::string>(launch.face));
+    const Face& top = face(launch.face);
+    if (launch.supported || launch.feet == top.plane) return own;
+    const auto key = std::make_pair(launch.face, launch.feet);
+    auto found = raised_.find(key);
+    if (found == raised_.end())
+        found = raised_.emplace(key, table_at(top, launch.feet, replay_from(launch.feet, true),
+                                              replay_from(launch.feet, false)))
+                    .first;
+    return found->second;
+}
+
+Launch SceneGeometry::launch_on(const std::string& top) const {
+    reachable(std::optional<std::string>(top));  // fails on a name that is no top
+    return Launch{top, face(top).plane, true};
+}
+
 void SceneGeometry::build_reach() {
-    // Every face in table order with its cover's horizontal projection and that projection's bounding rectangle.
-    struct Projected {
-        const Face* face;
-        std::vector<Region> cover, box;
-    };
-    std::vector<Projected> all;
+    projected_.clear();
     for (const auto& direction_faces : faces_)
         for (const Face& f : direction_faces) {
             std::vector<Region> cover = horizontal(f, f.cover);
             std::vector<Region> box = bounding(cover);
-            all.push_back({&f, std::move(cover), std::move(box)});
+            projected_.push_back({&f, std::move(cover), std::move(box)});
         }
-    double lowest = std::numeric_limits<double>::infinity();
-    for (const Face& f : faces_[direction(1, 1)]) lowest = std::min(lowest, f.plane);
+    lowest_top_ = std::numeric_limits<double>::infinity();
+    for (const Face& f : faces_[direction(1, 1)]) lowest_top_ = std::min(lowest_top_, f.plane);
     // The plain jump's and the walk-off's vertical replays from each launch height (a function of the height alone).
     std::map<std::pair<double, bool>, Trace> replays;
     auto replayed = [&](double feet, bool jumping) -> const Trace& {
         auto found = replays.find({feet, jumping});
-        if (found == replays.end()) {
-            const ScalarState state{true, feet, false, -kGravity * kYDrag};
-            found = replays.emplace(std::make_pair(feet, jumping), replay(state, 200, jumping, {}, {}, kVerticalThreshold)).first;
-        }
+        if (found == replays.end()) found = replays.emplace(std::make_pair(feet, jumping), replay_from(feet, jumping)).first;
         return found->second;
     };
-    const double rise = jump_rise();
     for (Face& launch : faces_[direction(1, 1)]) {
         // Step neighbours: higher tops with regions, near enough for one step.
         const std::vector<Region> own = horizontal(launch, launch.cover), own_box = bounding(own);
@@ -122,38 +147,41 @@ void SceneGeometry::build_reach() {
                 if (gap(own_box, bounding(theirs)) <= kAirTick + kJumpTick && gap(own, theirs) <= kAirTick + kJumpTick)
                     launch.step_neighbours.push_back(c);
             }
-        // The reachable-faces table.
-        FaceTable& table = reach_[launch.name];
-        const double feet = launch.plane, peak = feet + rise;
-        const Trace &jump = replayed(feet, true), &fall = replayed(feet, false);
-        const std::optional<std::int64_t> longest = first_descent(jump, lowest);
-        table.flight = longest ? *longest + 1 : 200;
-        const std::vector<Region> from = horizontal(launch, launch.regions), from_box = bounding(from);
-        // Within reach_radius at `airtime`, none when the replay never meets the face.
-        auto reached = [&](const Projected& p, Takeoff takeoff, std::optional<std::int64_t> airtime) {
-            return airtime && within(from, from_box, p.cover, p.box, reach_radius(takeoff, *airtime));
-        };
-        auto plus_one = [](std::optional<std::int64_t> t) { return t ? std::optional<std::int64_t>(*t + 1) : t; };
-        for (const Projected& p : all) {
-            const Face& f = *p.face;
-            // Each top and underside at its own airtime: a walk-off's or a plain jump's landing on it (its first descent
-            // through the plane, plus one), a plain jump's hit on it plus one.
-            if (f.axis == 1 && f.sign > 0 && f.plane <= feet &&
-                reached(p, Takeoff::walk_off, plus_one(first_descent(fall, f.plane))))
-                table.walk_off.insert(f.name);
-            const bool near = bottom(f) <= peak && reached(p, Takeoff::jump, table.flight);
-            if (!near && &f != &launch) continue;
-            table.reach.insert(f.name);  // the launch face always
-            table.reach_faces[direction(static_cast<int>(f.axis), f.sign)].push_back(&f);
-            if (!near) continue;
-            if (f.axis == 1 && f.sign > 0 && f.plane <= peak &&
-                reached(p, Takeoff::jump, plus_one(first_descent(jump, f.plane))))
-                table.landing.insert(f.name);
-            if (f.axis == 1 && f.sign < 0 && feet <= f.plane &&
-                reached(p, Takeoff::jump, plus_one(first_rise(jump, f.plane))))
-                table.ceiling.insert(f.name);
-        }
+        reach_[launch.name] = table_at(launch, launch.plane, replayed(launch.plane, true), replayed(launch.plane, false));
     }
+}
+
+FaceTable SceneGeometry::table_at(const Face& launch, double feet, const Trace& jump, const Trace& fall) const {
+    FaceTable table;
+    const double peak = feet + jump_rise();
+    const std::optional<std::int64_t> longest = first_descent(jump, lowest_top_);
+    table.flight = longest ? *longest + 1 : 200;
+    const std::vector<Region> from = horizontal(launch, launch.regions), from_box = bounding(from);
+    // Within reach_radius at `airtime`, none when the replay never meets the face.
+    auto reached = [&](const Projected& p, Takeoff takeoff, std::optional<std::int64_t> airtime) {
+        return airtime && within(from, from_box, p.cover, p.box, reach_radius(takeoff, *airtime));
+    };
+    auto plus_one = [](std::optional<std::int64_t> t) { return t ? std::optional<std::int64_t>(*t + 1) : t; };
+    for (const Projected& p : projected_) {
+        const Face& f = *p.face;
+        // Each top and underside at its own airtime: a walk-off's or a plain jump's landing on it (its first descent
+        // through the plane, plus one), a plain jump's hit on it plus one.
+        if (f.axis == 1 && f.sign > 0 && f.plane <= feet &&
+            reached(p, Takeoff::walk_off, plus_one(first_descent(fall, f.plane))))
+            table.walk_off.insert(f.name);
+        const bool near = bottom(f) <= peak && reached(p, Takeoff::jump, table.flight);
+        if (!near && &f != &launch) continue;
+        table.reach.insert(f.name);  // the launch face always
+        table.reach_faces[direction(static_cast<int>(f.axis), f.sign)].push_back(&f);
+        if (!near) continue;
+        if (f.axis == 1 && f.sign > 0 && f.plane <= peak &&
+            reached(p, Takeoff::jump, plus_one(first_descent(jump, f.plane))))
+            table.landing.insert(f.name);
+        if (f.axis == 1 && f.sign < 0 && feet <= f.plane &&
+            reached(p, Takeoff::jump, plus_one(first_rise(jump, f.plane))))
+            table.ceiling.insert(f.name);
+    }
+    return table;
 }
 
 }  // namespace pkc

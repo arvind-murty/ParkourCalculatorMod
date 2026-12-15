@@ -1013,6 +1013,36 @@ TEST(AnchorPolicyTests, EachSteppingCaseLaunchesFromAndReachesItsLastVisit) {
     }
 }
 
+TEST(AnchorPolicyTests, ARetainedHeightStepLaunchesFromAPretendFaceAndEveryOtherCaseFromItsTop) {
+    // A blip-up, corner blip and corner blip-up end grounded at the height their landing tick started from, above the
+    // face they last visited: a pretend face there, which the next input leaves. Every other case launches standing on
+    // its last visit at its plane, and takes off from its terminal support at its last height (none when airborne).
+    const std::set<std::string> retained{"blip_up", "corner_blip", "corner_blip_up"};
+    for (const auto& [name, _] : kLastVisit) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const AnchorScene a(scene);
+        const SceneGeometry& geometry = scene_geometry(scene);
+        const std::optional<Launch> launch = a.launch_of(program);
+        ASSERT_TRUE(launch);
+        EXPECT_EQ(a.launch(program)->second, launch->face);
+        const double y = program.profile.position.back();
+        if (retained.count(name)) {
+            EXPECT_EQ(a.launch(program)->first, program.profile.duration);  // it ends on that grounded state
+            EXPECT_FALSE(launch->supported);
+            EXPECT_EQ(y, launch->feet);
+            EXPECT_GT(launch->feet, geometry.face(launch->face).plane);
+            EXPECT_EQ(launch, a.takeoff_launch(program));
+            continue;
+        }
+        EXPECT_EQ(geometry.launch_on(launch->face), *launch);
+        const std::optional<Launch> takeoff = a.takeoff_launch(program);
+        if (program.terminal_support) EXPECT_EQ((Launch{*program.terminal_support, y, true}), takeoff);
+        else EXPECT_FALSE(takeoff);
+    }
+}
+
 TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
     // The objective's end set is on the face the program's rows hold it over, by a landing's rule: the box every
     // horizontal row of that state bounds (the face's rows and, at a corner blip's landing, its own outside and tangent
@@ -1215,7 +1245,7 @@ TEST(AnchorPolicyTests, AMergedPairGivesOneTakeoffEntryAndOneTargetKey) {
     const AnchorScene a(s);
     Array keys;
     for (const TakeoffEntry& e :
-         faster_takeoff_entries(gate, std::string("start"), 1., "goal",
+         faster_takeoff_entries(gate, Launch{"start", 1., true}, "goal",
                                   {MovementType::normal, MovementType::stepping})) {
         if (e.key.name != "A+B" && e.key.name != "goal") keys.push_back(json(as_text(codec::encode(e.key))));
     }
@@ -1359,7 +1389,7 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
         InteractionGate gate(s);
         std::map<EntryKey, Value> out;
         for (const TakeoffEntry& e :
-             faster_takeoff_entries(gate, std::string("start"), 2., "goal", kinds))
+             faster_takeoff_entries(gate, Launch{"start", 2., true}, "goal", kinds))
             out[e.key] = codec::encode(e);  // the last entry of a key wins
         return out;
     };
@@ -1393,7 +1423,7 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     auto table_onto = [&](const std::string& face) {
         InteractionGate gate(s);
         std::optional<std::int64_t> out;
-        for (const LaunchJump& jump : gate.airtimes(std::string("start"), 2.))
+        for (const LaunchJump& jump : gate.airtimes(Launch{"start", 2., true}))
             if (jump.kind == JumpKind::corner_jump_cancel && jump.face == face) out = jump.airtime;
         return out;
     };
@@ -1477,7 +1507,7 @@ TEST(AnchorPolicyTests, EachSteppingFixturesTakeoffEntriesAreKept) {
         const std::string goal = gate.geometry().block_top(scene.goal_block).name;
         const double top = empty_program(scene.initial, kVerticalThreshold).profile.position.back();
         Array found;
-        for (const TakeoffEntry& e : faster_takeoff_entries(gate, start, top, goal, types))
+        for (const TakeoffEntry& e : faster_takeoff_entries(gate, Launch{start, top, true}, goal, types))
             found.push_back(codec::encode(e));
         EXPECT_TRUE(json_eq(json(entries), array(found))) << dumps(array(found), false, true);
     }

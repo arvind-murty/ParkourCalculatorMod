@@ -386,7 +386,11 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
   (`within_reach`, [obstacle relevance](OBSTACLE_RELEVANCE.md)): still a lower bound,
   since it ignores where the decision's player can be. Whether a two-input entry's
   face lies under its jump tick is generation's to decide, so an entry can name a
-  landing no built move makes; the run search only tries it. There are
+  landing no built move makes; the run search only tries it. The launch is P's
+  terminal support at P's height, or the pretend face P ends on after a blip-up,
+  corner blip or corner blip-up (`AnchorScene::takeoff_launch`), which holds no
+  runs: its candidates all take k = 0 (no jump entries, the jump-now being the
+  expansion's own; run-offs and steps on the next input). There are
   three kinds:
   1. **Advantageous jump**: k same-face run ticks then the jump, built while
      k + A < N, cheapest (total, A) first, at most

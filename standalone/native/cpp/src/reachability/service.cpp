@@ -163,12 +163,11 @@ std::optional<ProgramProof> InteractionGate::required(const std::shared_ptr<cons
     return required_proof(*analysis, *program, geometry_);
 }
 
-const std::vector<LaunchJump>& InteractionGate::airtimes(const std::optional<std::string>& launch, double top) {
+const std::vector<LaunchJump>& InteractionGate::airtimes(const std::optional<Launch>& launch) {
     static const std::vector<LaunchJump> kNone;
     if (!launch) return kNone;
-    const std::pair<std::string, double> key{*launch, top};
-    auto found = airtimes_.find(key);
-    if (found == airtimes_.end()) found = airtimes_.emplace(key, launch_jumps(*this, launch, top)).first;
+    auto found = airtimes_.find(*launch);
+    if (found == airtimes_.end()) found = airtimes_.emplace(*launch, launch_jumps(*this, *launch)).first;
     return found->second;
 }
 
@@ -207,14 +206,15 @@ std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationConte
     };
     // Generation asks only about the faces of the approach's landing set (candidate_faces), so the approach runs until
     // its trace falls through the lowest of them, plus a blip's grounded tick: the launch face's table, or the scene's tops
-    // after a ladder tick. The launch face itself counts, for one too narrow to stand in, whose table is empty.
-    const std::optional<std::string>& launch = context.launch_face;
+    // after a ladder tick. The launch face itself counts, for one too narrow to stand in, whose table is empty. The
+    // prefix (the program's physics key) fixes a pretend face's feet.
+    const std::optional<Launch>& launch = context.launch;
     const std::int64_t horizon = remember<std::int64_t>(
-        prefix + "horizon/" + launch.value_or("") + "/" + std::to_string(context.max_inputs), [&] {
+        prefix + "horizon/" + (launch ? launch->face : "") + "/" + std::to_string(context.max_inputs), [&] {
             double lowest = std::numeric_limits<double>::infinity();
             if (launch) {
-                lowest = geometry_.face(*launch).plane;
-                for (const std::string& name : geometry_.reachable(launch).of(landing_kind(context, jumping)))
+                lowest = geometry_.face(launch->face).plane;
+                for (const std::string& name : geometry_.reachable(*launch).of(landing_kind(context, jumping)))
                     lowest = std::min(lowest, geometry_.face(name).plane);
             } else {
                 for (const Face& f : geometry_.faces(1, 1)) lowest = std::min(lowest, f.plane);
@@ -230,7 +230,7 @@ std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationConte
     // A question past the horizon, or an approach that can't be built, is a bug in what generation asks (owner).
     auto at = [&] {
         return " at tick " + std::to_string(tick) + " after " + std::to_string(context.program->profile.duration) +
-               " inputs (" + (jumping ? "jump" : "no jump") + ", launch face " + launch.value_or("none") +
+               " inputs (" + (jumping ? "jump" : "no jump") + ", launch face " + (launch ? launch->face : "none") +
                ", horizon " + std::to_string(horizon) + ")";
     };
     if (tick >= horizon) fail("An approach question is past the approach's horizon" + at());
@@ -383,8 +383,8 @@ std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::
 
 std::vector<const Face*> candidate_faces(const GenerationContext& context, FaceTableKind kind) {
     const std::vector<const Face*>& tops = context_top_faces(context);
-    if (!context.launch_face || !context.gate) return tops;
-    const std::set<std::string>& kept = context.gate->geometry().reachable(*context.launch_face).of(kind);
+    if (!context.launch || !context.gate) return tops;
+    const std::set<std::string>& kept = context.gate->geometry().reachable(*context.launch).of(kind);
     std::vector<const Face*> out;
     for (const Face* f : tops)
         if (kept.count(f->name)) out.push_back(f);
@@ -396,8 +396,8 @@ FaceTableKind landing_kind(const GenerationContext& context, bool jumping) {
 }
 
 bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind) {
-    if (!context.launch_face || !context.gate) return true;
-    return context.gate->geometry().reachable(*context.launch_face).of(kind).count(option.name) > 0;
+    if (!context.launch || !context.gate) return true;
+    return context.gate->geometry().reachable(*context.launch).of(kind).count(option.name) > 0;
 }
 
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,

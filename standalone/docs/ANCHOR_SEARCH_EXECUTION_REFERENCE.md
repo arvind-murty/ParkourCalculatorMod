@@ -128,7 +128,8 @@ reach decides which returns exist (a two-input corner jump cancel returns only w
 continues past the corner), so the airtime table's formula estimate does not set it:
 
 - p stays within `max_takeoff_run_ticks()` (11) and below H; without a generated return
-  only the 11 applies, and without a named face p is 0.
+  only the 11 applies, and without a named face p is 0 (a pretend face after a blip-up,
+  corner blip or corner blip-up is left on its next input).
 - A prepared jump back onto L (p > 0, a jumping first choice ending on L's support)
   stays only when its edge is below 2H, the cost of two shortest hops in succession.
   It is compared per landing, so a sibling landing elsewhere from the same flight

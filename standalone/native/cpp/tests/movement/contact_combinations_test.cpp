@@ -182,6 +182,23 @@ TEST(CombinationTests, ConflictingPlaneRejectedAndCompatibleDuplicateMerged) {
     EXPECT_EQ(2u, combinations({ev("X"), ev("X", 0, -1)}, 3, 100).size());
 }
 
+TEST(CombinationTests, SceneContactsMergeTheirLowerFaceAsTheirFace) {
+    SceneContact named;
+    named.state = 3;
+    named.axis = 1;
+    named.direction = -1;
+    named.plane = .5;
+    named.face = "higher";
+    named.movement_case = MovementCase::blip_up;
+    named.lower_face = "goal";
+    SceneContact unnamed = named;
+    unnamed.lower_face.reset();
+    EXPECT_EQ(std::optional<std::string>("goal"), merge_contacts({unnamed, named}).at(0).lower_face);
+    SceneContact other = named;
+    other.lower_face = "start";
+    EXPECT_THROW(merge_contacts({named, other}), std::invalid_argument);
+}
+
 TEST(CombinationTests, TouchingCoplanarCeilingsAreOneContactWithBothMembers) {
     const Value boxes = json("[[0, 3, 0, 1, 4, 1], [1, 3, 0, 2, 4, 1]]");
     const Array opportunities = test::ceiling_opportunities(items(boxes), 12);
