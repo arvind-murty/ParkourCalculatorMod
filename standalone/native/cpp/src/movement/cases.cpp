@@ -183,25 +183,6 @@ std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationConte
     return product;
 }
 
-std::vector<const Face*> corner_ledge_faces(const GenerationContext& context, const Corner& corner,
-                                            std::int64_t x_direction, double feet) {
-    double lo = -INFINITY, hi = INFINITY;
-    std::optional<double> z;
-    for (const ConstraintRow& r : corner_rows(corner, 0, 1, x_direction)) {
-        if (*r.t1 != 1) continue;
-        if (r.mode == ConstraintMode::x && r.cmp == Comparison::greater_equal) lo = std::max(lo, r.rhs);
-        if (r.mode == ConstraintMode::x && r.cmp == Comparison::less_equal) hi = std::min(hi, r.rhs);
-        if (r.mode == ConstraintMode::z && !z) z = r.rhs;
-    }
-    std::vector<const Face*> out;
-    for (const Face* option : context_top_faces(context))
-        if (option->plane <= feet &&
-            std::any_of(option->regions.begin(), option->regions.end(),
-                        [&](const Region& r) { return r[0] <= hi && r[2] >= lo && r[1] <= *z && *z <= r[3]; }))
-            out.push_back(option);
-    return out;
-}
-
 ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction, std::int64_t offset,
                            ContactRole role, std::optional<std::string> block_id) {
     ContactEvent event;

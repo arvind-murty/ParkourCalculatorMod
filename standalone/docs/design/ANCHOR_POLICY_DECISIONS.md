@@ -380,11 +380,13 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
   table (`movement/airtimes`, built once per launch face from vertical replays) gives each move's airtime A onto each
   face, of which a candidate takes the fastest (A = 2 for slab boosts; a ceiling,
   grind or corner jump cancel A is its earliest descent through a landing top of
-  the launch table, a grind's or corner jump cancel's 2 only onto a top at the
-  take-off height under its jump tick). The table keeps an entry only where the face
-  table's formula reaches the face, and a ceiling's or grind's underside, at the
-  entry's own airtime (`within_reach`, [obstacle relevance](OBSTACLE_RELEVANCE.md)):
-  still a lower bound, since it ignores where the decision's player can be. There are
+  the launch table, a grind's or corner jump cancel's 2 onto a top at the take-off
+  height). The table keeps an entry only where the face table's formula reaches the
+  face, and a ceiling's or grind's underside, at the entry's own airtime
+  (`within_reach`, [obstacle relevance](OBSTACLE_RELEVANCE.md)): still a lower bound,
+  since it ignores where the decision's player can be. Whether a two-input entry's
+  face lies under its jump tick is generation's to decide, so an entry can name a
+  landing no built move makes; the run search only tries it. There are
   three kinds:
   1. **Advantageous jump**: k same-face run ticks then the jump, built while
      k + A < N, cheapest (total, A) first, at most

@@ -1388,7 +1388,8 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
               keys);
     const EntryKey cancel{EntryKind::corner_jump_cancel, "slab"};
     EXPECT_TRUE(json_eq(json("2"), key(entries.at(cancel), "A")));
-    // Start, at the take-off height, does not continue past slab's corners: no two-input cancel lands on it.
+    // Start, at the take-off height, does not continue past slab's corners, yet the table's formula lists a two-input
+    // cancel onto it: generation rules that landing out (GenerationReachTests).
     auto table_onto = [&](const std::string& face) {
         InteractionGate gate(s);
         std::optional<std::int64_t> out;
@@ -1396,7 +1397,7 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
             if (jump.kind == JumpKind::corner_jump_cancel && jump.face == face) out = jump.airtime;
         return out;
     };
-    EXPECT_EQ(std::nullopt, table_onto("start"));
+    EXPECT_EQ(std::optional<std::int64_t>(2), table_onto("start"));
     // A ledge below the take-off adds its fall to the airtime: the generators' fastest cancel landing on it.
     s = course(real(1.5));
     entries = entries_of(types);
@@ -1412,7 +1413,7 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
         }
     }
     ASSERT_TRUE(on_ledge.has_value());
-    EXPECT_TRUE(json_eq(integer_value(*on_ledge), key(entries.at(cancel), "A")));
+    EXPECT_TRUE(json_eq(json("2"), key(entries.at(cancel), "A")));  // the formula's two-input entry onto start
     EXPECT_EQ(on_ledge, table_onto("ledge"));
     EXPECT_GT(*on_ledge, 2);
     // With no ledge the cancel still ends in the air past the corner, and the table lists its fall onto low, as it
@@ -1461,9 +1462,11 @@ TEST(AnchorPolicyTests, EachSteppingFixturesTakeoffEntriesAreKept) {
                       {"key": "[\"grind\", \"ceiling under\"]", "A": 2, "via": null},
                       {"key": "[\"landing\", \"goal\"]", "A": 1, "via": "goal", "limit": 12}])"},
         {"normal_step", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
+                            {"key": "[\"corner_jump_cancel\", \"goal\"]", "A": 2, "via": null},
                             {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
                             {"key": "[\"step\", \"goal\"]", "A": 0, "via": "goal"}])"},
         {"slab_boost", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
+                           {"key": "[\"corner_jump_cancel\", \"goal\"]", "A": 2, "via": null},
                            {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
                            {"key": "[\"step\", \"goal\"]", "A": 0, "via": "goal"}])"}};
     for (const auto& [name, entries] : expected) {

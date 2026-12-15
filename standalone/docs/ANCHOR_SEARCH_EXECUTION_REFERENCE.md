@@ -122,12 +122,13 @@ without a support is likewise a move. A hop back onto L ends the transfer too: n
 is extended by more runs.
 
 Two preparation limits come from the shortest chains of one and two jumps on L
-alone, with H the shortest airtime in L's airtime table of an enabled jump back onto L
-(normal owns jumps, ceiling its hits and grinds, stepping its slab boosts and corner
-jump cancels):
+alone, with H the shortest return the decision itself generates at p = 0: a move whose
+first input jumps, landing back on L, counted in inputs from the decision. Generation's
+reach decides which returns exist (a two-input corner jump cancel returns only where L
+continues past the corner), so the airtime table's formula estimate does not set it:
 
-- p stays within `max_takeoff_run_ticks()` (11) and below H; without a return in the
-  table only the 11 applies, and without a named face p is 0.
+- p stays within `max_takeoff_run_ticks()` (11) and below H; without a generated return
+  only the 11 applies, and without a named face p is 0.
 - A prepared jump back onto L (p > 0, a jumping first choice ending on L's support)
   stays only when its edge is below 2H, the cost of two shortest hops in succession.
   It is compared per landing, so a sibling landing elsewhere from the same flight
