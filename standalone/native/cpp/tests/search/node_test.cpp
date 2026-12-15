@@ -675,7 +675,7 @@ TEST(FasterTakeoffTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextResto
     EXPECT_TRUE(json_eq(json(R"([["scan", "next", 5]])"), reserves(again.state)));
 }
 
-TEST(FasterTakeoffTests, ScanCountsAWalkOffInputAsARunTick) {
+TEST(FasterTakeoffTests, ScanCountsAWalkOffInputInItsAirtime) {
     // goal is flush with start and one lower; with every jump screened out there is no N and the scan keeps a run-off.
     const Scene s = prepare_scene(request("[-10, -6, -10, 20, 12, 10]", kRunning,
                                           {block("start", box({-2, 0, -2, 1, 1, 2})), block("goal", box({1, -1, -2, 4, 0, 2}))},
@@ -689,7 +689,8 @@ TEST(FasterTakeoffTests, ScanCountsAWalkOffInputAsARunTick) {
     const Program child = only_node(all, items(key(scan, "nodes")).at(0));
     const test::Counts c = local_counts(child);
     EXPECT_EQ(0, c.J);
-    EXPECT_TRUE(json_eq(array({integer_value(c.R), integer_value(c.A), integer_value(duration(child))}),
+    // The comparison counts the walk-off input as a run input; the take-off search counts it in the airtime.
+    EXPECT_TRUE(json_eq(array({integer_value(c.R - 1), integer_value(c.A + 1), integer_value(duration(child))}),
                       array({key(scan, "k"), key(scan, "A"), key(scan, "N")})));
 }
 
@@ -767,11 +768,11 @@ TEST(FasterTakeoffTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
     const std::int64_t N = min_of(durations(r.emitted, [](const Program&) { return true; }));
     const std::int64_t jumped = as_int(items(only(lands(r.state, true))).at(1));
     // Falling onto deep low takes longer than N but less than jumping onto it. With the real gate the walk-off from this
-    // start takes the record's k run ticks.
+    // start takes the record's k run ticks, then its walk-off input (a run input in the comparison counts).
     const std::int64_t fell = as_int(items(only(lands(r.state, false))).at(1));
     const Value record = only(with_key(r.state, R"(["landing", "low"])"));
     const Value k = key(record, "k");
-    EXPECT_TRUE(json_eq(array({array({k, integer_value(fell)})}), lands(r.state, false)));
+    EXPECT_TRUE(json_eq(array({array({integer_value(as_int(k) + 1), integer_value(fell)})}), lands(r.state, false)));
     EXPECT_LT(N, fell);
     Array low;
     const Value low_records = with_key(r.state, R"(["landing", "low"])");
@@ -970,8 +971,9 @@ TEST(FasterTakeoffTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
         SCOPED_TRACE("minimum=" + std::to_string(minimum));
         const Outcome r = frontier(s, screened(runoffs(minimum)));
         const Value record = only(with_key(r.state, search_key));
-        fits.push_back(minimum + as_int(key(record, "A")) < bound);
-        EXPECT_TRUE(json_eq(array({integer_value(bound), fits.back() ? integer_value(minimum) : kNull, text(fits.back() ? "kept" : "unreached")}),
+        const std::int64_t k = minimum - 1;  // the comparison counts the walk-off input as a run input
+        fits.push_back(k + as_int(key(record, "A")) < bound);
+        EXPECT_TRUE(json_eq(array({integer_value(bound), fits.back() ? integer_value(k) : kNull, text(fits.back() ? "kept" : "unreached")}),
                           array({key(record, "N"), key(record, "k"), key(record, "outcome")})));
     }
     // One run count fits under the bound and the next does not.
