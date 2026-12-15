@@ -44,7 +44,6 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = 40;
-    c.threshold = 0.;
     c.gate = &gate;
     return c;
 }
@@ -97,14 +96,13 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
         c.program = std::make_shared<const Program>(program);
         c.state = boundary_state(program);
         c.max_inputs = 40;
-        c.threshold = 0.;
         c.scene = generation_scene;
         return c;
     };
     const auto landed = [&](const std::optional<Program>& p) {
         return p && p->profile.grounded.back() && p->terminal_support && *p->terminal_support == goal;
     };
-    Program root = pkc::empty_program(scene.initial, 0.);
+    Program root = pkc::empty_program(scene.initial, kVerticalThreshold);
     root.terminal_support = scene.start_block;
     std::vector<Program> result;
     GenerationContext first_context = context(root);

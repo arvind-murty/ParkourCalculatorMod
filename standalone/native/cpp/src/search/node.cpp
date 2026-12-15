@@ -502,7 +502,6 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.program = program;
     context.state = boundary_state(*program);
     context.max_inputs = settings_max_inputs - program->profile.duration;
-    context.threshold = 0.;
     context.run_tick_choices = run_ticks;
     context.gate = search.gate;
     context.check_budget = budget;

@@ -206,7 +206,6 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = 30;
-        context.threshold = 0.;
         context.scene = generation_scene;
         const std::vector<MovementChoice> normal = generate_choices(MovementType::normal, context);
         const std::vector<MovementChoice> stepping = generate_choices(MovementType::stepping, context);
@@ -215,7 +214,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
         for (std::size_t i = 0; i < std::min<std::size_t>(3, stepping.size()); ++i) out.push_back(stepping[i]);
         return out;
     };
-    std::vector<Program> level = {empty_program(scene.initial, 0.)};
+    std::vector<Program> level = {empty_program(scene.initial, kVerticalThreshold)};
     for (int depth = 0; depth < 3; ++depth) {
         std::vector<Program> parents = level;
         for (const Program& p : level)
@@ -264,11 +263,10 @@ TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
     put(request, "movementSearch", json(R"({"types": ["stepping"], "maxInputs": 30})"));
     const Scene scene = prepare_scene(object(request));
     GenerationContext context;
-    const Program start = empty_program(scene.initial, 0.);
+    const Program start = empty_program(scene.initial, kVerticalThreshold);
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.max_inputs = 30;
-    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::map<std::string, std::set<std::string>> variants;  // the key without its rows -> the full keys
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, context)) {
@@ -299,7 +297,7 @@ TEST(InputHorizonTests, ProgramsComposeUpToTheInputHorizonMaximum) {
         parts.support = "start";
         return event_choice(context, MovementType::normal, context.state, ticks, false, std::move(parts));
     };
-    Program program = empty_program(scene.initial, 0.);
+    Program program = empty_program(scene.initial, kVerticalThreshold);
     for (std::int64_t i = 0; i < kMaxInputs / 50; ++i) {
         const std::optional<MovementChoice> choice = floor_choice(program, 50);
         ASSERT_TRUE(choice);

@@ -311,7 +311,7 @@ std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profil
 // The same flight as a program profile (a first-tick jump, no sneak or ladder ticks), or nullopt.
 std::optional<Profile> ordinary_jump_program_profile(double source_top, double target_top,
                                                      double threshold);
-// The transfer-time bound from anchor `source` to `target` (threshold 0).
+// The transfer-time bound from anchor `source` to `target` (at the vertical threshold).
 TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source,
                              const std::string& target, const MotionBound& motion, Gate& gate,
                              const std::function<void()>& check);

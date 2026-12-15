@@ -86,7 +86,7 @@ Program empty_program(const Value& initial) {
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
     Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null, "threshold": 0.0})"));
+        "terminalSupport": null, "interactions": 0, "trace": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));
@@ -100,7 +100,6 @@ GenerationContext ungated_context(const Program& program, const Scene& scene) {
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = 40;
-    c.threshold = 0.;
     c.scene = std::make_shared<const GenerationScene>(scene);
     return c;
 }
@@ -211,7 +210,6 @@ std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optio
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};
     c.max_inputs = 10;
-    c.threshold = 0.;
     c.cases = std::set<MovementCase>{kind};
     c.forward = forward;
     if (forward) turnaround = forward->point;
@@ -693,7 +691,6 @@ std::vector<Side> clears(const Value& solids, MovementCase kind) {
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};
     c.max_inputs = 10;
-    c.threshold = 0.;
     c.cases = std::set<MovementCase>{kind};
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
@@ -1365,15 +1362,23 @@ std::vector<std::pair<MovementChoice, bool>> gated_cancels(const Scene& scene, I
 
 TEST(GenerationReachTests, ACornerJumpCancelNeedsNothingBelowItsJumpTick) {
     // Nothing lies below past slab's corners (Real11's corner take-offs): from z -2.1 the cancel past the Z- edge is
-    // generated, ending in the air on its jump tick. From z 1.9 that jump tick is beyond reach, so only the corner's own
-    // reach check drops it.
+    // generated, ending in the air on its jump tick, and no landing from that jump tick returns to start in two inputs:
+    // its rows put the jump tick past the corner, off start's rectangle. From z 1.9 that jump tick is beyond reach, so
+    // only the corner's own reach check drops it.
     const Scene near = corner_scene(-2.1);
     InteractionGate gate(near);
+    const Program root = empty_program(to_value(near.initial));
     std::size_t past = 0;
     for (const auto& [choice, z_minus] : gated_cancels(near, gate)) {
         EXPECT_EQ(1, choice.profile.duration);
         EXPECT_FALSE(choice.profile.grounded.back());
         past += z_minus;
+        const std::optional<Program> cancel = append_choice(root, choice);
+        ASSERT_TRUE(cancel.has_value());
+        for (const MovementChoice& landing : generate_choices(MovementType::normal, context(*cancel, gate))) {
+            const std::optional<Program> end = append_choice(*cancel, landing);
+            EXPECT_FALSE(end && end->profile.grounded.back() && end->profile.duration == 2);
+        }
     }
     EXPECT_GT(past, 0u);
     const Scene far = corner_scene(1.9);
@@ -1561,7 +1566,6 @@ TEST(BackwardJudgeTests, LandingsAndCeilingHitsCarryR1) {
         c.program = std::make_shared<const Program>(scalar_program(rest_state()));
         c.state = ScalarState{true, 1., false, kRestCarry};
         c.max_inputs = 10;
-        c.threshold = 0.;
         c.scene = std::make_shared<const GenerationScene>(ceiling);
         c.forward = judging_forward(at, target);
         std::vector<MovementChoice> out;

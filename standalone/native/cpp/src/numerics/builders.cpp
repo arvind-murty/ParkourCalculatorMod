@@ -9,7 +9,7 @@
 
 namespace pkc {
 
-Model plan_model(const Route& route, const Plan& plan, const Coefficients& coefficients, const SceneInitial& start) {
+Model plan_model(const Plan& plan, const Coefficients& coefficients, const SceneInitial& start) {
     Model model;
     model.magnitude = coefficients.magnitude;
     model.friction = coefficients.friction;
@@ -21,14 +21,14 @@ Model plan_model(const Route& route, const Plan& plan, const Coefficients& coeff
     model.contacts = plan.contacts;
     model.position = {start.position[0], start.position[2]};
     model.velocity = {start.velocity[0], start.velocity[2]};
-    model.threshold = route.physics_threshold.value_or(.005);
+    model.threshold = 0.;
     return model;
 }
 
 Problem plan_problem(const Route& route, const Plan& plan, const Coefficients& coefficients,
                      const SceneInitial& start) {
     Problem problem;
-    static_cast<Model&>(problem) = plan_model(route, plan, coefficients, start);
+    static_cast<Model&>(problem) = plan_model(plan, coefficients, start);
     for (ConstraintRow& wall : problem.walls)
         if (!wall.op) wall.op = RowOperation::plus;
     problem.objective = numerical_objective(route.guide_objective.value_or(route.objective), plan.ticks);

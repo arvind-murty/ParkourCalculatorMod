@@ -126,7 +126,6 @@ TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezi
     ctx.program = std::make_shared<const Program>(parent);
     ctx.state = boundary_state(parent);
     ctx.max_inputs = 3;
-    ctx.threshold = 0.;
     const auto flight = event_choice(ctx, MovementType::normal, boundary_state(parent), 3, true, {});
     ASSERT_TRUE(flight.has_value());
     std::optional<Program> p = append_choice(parent, *flight);

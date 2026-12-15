@@ -185,7 +185,7 @@ build/native/cpp/pkc_ipopt --input tests/fixtures/numerics/real11-200.json.gz \
 ```
 
 See the [numerical reference](reference/NUMERICAL_SOLVER.md) for formats, options, capture export and exit codes.
-Captured fixtures keep their original inertia/contact settings; decision search explicitly uses threshold 0.
+Captured fixtures keep their original inertia/contact settings; decision search uses the vertical threshold 0.005 and no horizontal one.
 
 The [replay contract](reference/REPLAY.md) supplies the full Gradle command and
 TAS/export validation. The adapter is `standalone/native/gradle/export.gradle`. Use the validated problem/result, effective

@@ -97,7 +97,6 @@ Program history(const Scene& s, const std::vector<std::string>& names) {
     p.initial.on_ground = ground ? std::get<bool>(ground->data) : true;
     const Value* hit = get(initial, "previousHorizontalCollision");
     p.initial.previous_horizontal_collision = hit ? std::get<bool>(hit->data) : false;
-    p.threshold = 0.;
     p.terminal = ProgramTerminal::open;
     const std::size_t n = names.size();
     Profile& f = p.profile;
@@ -1311,7 +1310,7 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     Scene s = course(integer_value(2));
     const std::vector<MovementType> types{MovementType::normal, MovementType::ceiling, MovementType::stepping};
     const Program root = program_from_value(
-        object(with(fields(to_value(empty_program(s.initial, 0.))), "terminalSupport", text("start"))));
+        object(with(fields(to_value(empty_program(s.initial, kVerticalThreshold))), "terminalSupport", text("start"))));
     using Child = std::pair<MovementChoice, Program>;
     // The open generators' choices of `kinds` from `p` over the current scene `s` (no gate).
     auto generated = [&](const Program& p, const std::vector<MovementType>& kinds) {
@@ -1319,7 +1318,6 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.max_inputs = 40;
-        c.threshold = 0.;
         c.scene = std::make_shared<const GenerationScene>(s);  // no gate
         std::vector<MovementChoice> out;
         for (const auto& kind : kinds)
@@ -1474,7 +1472,7 @@ TEST(AnchorPolicyTests, EachSteppingFixturesTakeoffEntriesAreKept) {
         InteractionGate gate(scene);
         const std::string start = gate.geometry().block_top(scene.start_block).name;
         const std::string goal = gate.geometry().block_top(scene.goal_block).name;
-        const double top = empty_program(scene.initial, 0.).profile.position.back();
+        const double top = empty_program(scene.initial, kVerticalThreshold).profile.position.back();
         Array found;
         for (const TakeoffEntry& e : faster_takeoff_entries(gate, start, top, goal, types))
             found.push_back(codec::encode(e));

@@ -188,7 +188,7 @@ struct FrontierOptions {
     MovementSettings settings;  // maxPrefixes already reduced by the search's expansions
     std::vector<Program> initial_programs;
     std::optional<DecisionPolicy> policy_context;
-    double threshold = 0;
+    double threshold = kVerticalThreshold;
     std::int64_t comparison_policy = 0;  // the comparison policy version
 };
 

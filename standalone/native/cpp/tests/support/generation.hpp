@@ -17,9 +17,12 @@ namespace pkc::test {
 
 // A file under standalone/, read as JSON (plain or gzipped).
 Value standalone_json(const std::string& relative);
-// The empty program at a scene's vector initial state (threshold 0. unless `zero_threshold` is false, the default
-// .005); the solve entry's own is private to search/application.cpp.
-Program empty_program(const Value& initial, bool zero_threshold = true);
+// The empty program at a scene's vector initial state, at the vertical threshold; the solve entry's own is private to
+// search/application.cpp.
+Program empty_program(const Value& initial);
+// `recorded`, a program a fixture recorded at another vertical threshold, re-traced at the vertical threshold from its
+// own inputs and contacts.
+Program at_vertical_threshold(Program recorded);
 // The choices of each open generator, with the launch face when given.
 std::vector<std::vector<MovementChoice>> generated(const Program& program, InteractionGate& gate,
                                                    const std::optional<std::string>& face);

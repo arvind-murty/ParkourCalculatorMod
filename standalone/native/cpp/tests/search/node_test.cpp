@@ -205,7 +205,7 @@ Outcome frontier(const Scene& scene, const Options& o = {}) {
     if (o.initial) {
         initial = *o.initial;
     } else {
-        Object root = fields(to_value(empty_program(scene.initial, 0.)));
+        Object root = fields(to_value(empty_program(scene.initial, kVerticalThreshold)));
         put(root, "terminalSupport", text(scene.start_block));
         initial = {program_from_value(object(root))};
     }
@@ -345,7 +345,6 @@ std::map<std::string, std::int64_t> landings(const Scene& s, const Program& prog
     GenerationContext context;
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
-    context.threshold = 0.;
     context.max_inputs = max_inputs - program.profile.duration;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::map<std::string, std::int64_t> found;
@@ -411,13 +410,12 @@ TEST(FasterTakeoffTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
         {block("start", box({0, 0, 0, 1, 1, 1})), block("pad", box({2, 0, 0, 3, 1, 1})), block("rest", box({3, 0, 0, 4, 1, 1})),
          block("goal", box({12, 0, 0, 13, 1, 1}))},
         R"({"types": ["normal"], "maxInputs": 40})"));
-    Object root_value = fields(to_value(empty_program(s.initial, 0.)));
+    Object root_value = fields(to_value(empty_program(s.initial, kVerticalThreshold)));
     put(root_value, "terminalSupport", text("start"));
     const Program root = program_from_value(object(root_value));
     GenerationContext context;
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
-    context.threshold = 0.;
     context.max_inputs = 40;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> decision;
@@ -566,7 +564,7 @@ TEST(FasterTakeoffTests, TheBackwardMoveRuleHeadsFromTheDecisionPointToItsGuideP
 
 TEST(FasterTakeoffTests, AnExpansionAndItsChildrenKeepTheDecisionsDeferredSide) {
     const Scene s = step35();
-    Object root = fields(to_value(empty_program(s.initial, 0.)));
+    Object root = fields(to_value(empty_program(s.initial, kVerticalThreshold)));
     put(root, "terminalSupport", text(s.start_block));
     Program decision = program_from_value(object(root));
     decision.notes.deferred_side = "goal X-";
@@ -1174,7 +1172,7 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
 
 // The frame start standing on the scene's start face, annotated as the DFS's root.
 Program start_on(FrontierRun& run) {
-    Program root = annotated(empty_program(run.scene.initial, 0.), run.scene, false);
+    Program root = annotated(empty_program(run.scene.initial, kVerticalThreshold), run.scene, false);
     root.terminal_support = run.gate.geometry().start_face(run.scene).name;
     return root;
 }
@@ -1187,7 +1185,6 @@ std::vector<std::pair<MovementChoice, Program>> appended(FrontierRun& run, const
     c.program = std::make_shared<const Program>(base);
     c.state = boundary_state(base);
     c.max_inputs = limit - base.profile.duration;
-    c.threshold = 0.;
     c.gate = &run.gate;
     c.frame_id = f.frame_id;
     c.decision_point = decision.notes.decision_point;

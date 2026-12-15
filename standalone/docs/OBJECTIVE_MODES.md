@@ -19,7 +19,7 @@ zero requires early stopping.
 
 The constant-zero NLP is `min 0` subject to the original fixed movement, rows and contacts, with no slack, regularizer
 or softened constraint. Its reported configured objective is a measurement of the witness, not an optimized value.
-Normal momentum is kept with zero inertia thresholds. Every descendant re-solves earlier facings from the original
+Normal momentum is kept with no horizontal inertia threshold (vertical movement keeps 0.005). Every descendant re-solves earlier facings from the original
 initial state; no position/velocity/yaw seam is frozen.
 
 With early stopping, a valid seed can return without improvement and without starting a worker, so the solver-call

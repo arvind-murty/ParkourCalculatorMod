@@ -28,9 +28,8 @@ TEST(MoveNameTests, MovesAreNamedByCaseSidesAndLandingAndAProgramStandsOnItsFace
     const Scene scene = prepare_scene(object(request));
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
-    context.threshold = 0.;
     context.max_inputs = 60;
-    const Program start = empty_program(scene.initial, 0.);
+    const Program start = empty_program(scene.initial, kVerticalThreshold);
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     bool ran = false, boosted = false;
