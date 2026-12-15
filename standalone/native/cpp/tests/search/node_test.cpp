@@ -1819,24 +1819,17 @@ TEST(CompleteMoveTests, AGrindLandsFlushInTwoInputsOrLowerLater) {
 
 // moves_after_runs against a reference rebuilt from the decision at every run count: each level's plain runs
 // (run_tick) from the level before, each history once, the reference's moves from each base, and the preparation
-// limits from the public airtime table's chains of one and two returns.
+// limits from the chains of one and two of the returns the decision itself generates.
 
-// Whether `types` generate a table jump of `kind`: normal its jumps, ceiling its ceiling hits and grinds, stepping its
-// slab boosts and corner jump cancels.
-bool table_jump_enabled(const std::vector<MovementType>& types, JumpKind kind) {
-    const MovementType owner = kind == JumpKind::jump                                  ? MovementType::normal
-                               : kind == JumpKind::ceiling || kind == JumpKind::grind ? MovementType::ceiling
-                                                                                      : MovementType::stepping;
-    return std::find(types.begin(), types.end(), owner) != types.end();
-}
-
-// The airtimes of the enabled jumps in `face`'s table that land back on it, shortest first.
-std::vector<std::int64_t> table_returns(FrontierRun& run, const NodeSearch& search, const std::string& face) {
-    std::vector<std::int64_t> out;
-    for (const LaunchJump& jump : run.gate.airtimes(face, run.gate.geometry().face(face).plane))
-        if (jump.face == face && table_jump_enabled(search.frame.types, jump.kind)) out.push_back(jump.airtime);
-    std::sort(out.begin(), out.end());
-    return out;
+// The inputs of the reference's moves from `decision` that jump first and land back on its face, shortest first, each
+// once.
+std::vector<std::int64_t> generated_returns(FrontierRun& run, const NodeSearch& search, const Program& decision,
+                                            std::int64_t limit) {
+    std::set<std::int64_t> out;
+    for (const ReferenceMove& m : reference_moves(run, search, decision, decision, limit))
+        if (m.first.profile.jump.at(0) && m.program.terminal_support == decision.terminal_support)
+            out.insert(duration(m.program) - duration(decision));
+    return {out.begin(), out.end()};
 }
 
 // The ladder's chains on the decision's face alone: plain runs stay within the take-off cap and below the shortest
@@ -1846,9 +1839,11 @@ struct ReferenceLimits {
     std::optional<std::int64_t> two;
 };
 
-ReferenceLimits reference_limits(FrontierRun& run, const NodeSearch& search, const Program& decision) {
+ReferenceLimits reference_limits(FrontierRun& run, const NodeSearch& search, const Program& decision,
+                                 std::optional<std::int64_t> limit = std::nullopt) {
     if (!decision.terminal_support) return {};
-    const std::vector<std::int64_t> returns = table_returns(run, search, *decision.terminal_support);
+    const std::vector<std::int64_t> returns =
+        generated_returns(run, search, decision, limit.value_or(search.frame.max_inputs));
     ReferenceLimits out{max_takeoff_run_ticks(), std::nullopt};
     for (const std::int64_t a : returns) {
         out.runs = std::min(out.runs, a - 1);
@@ -1871,7 +1866,7 @@ struct ReferencePrepared {
 
 ReferencePrepared reference_prepared(FrontierRun& run, const NodeSearch& search, const Program& decision,
                                      std::int64_t limit) {
-    const ReferenceLimits limits = reference_limits(run, search, decision);
+    const ReferenceLimits limits = reference_limits(run, search, decision, limit);
     ReferencePrepared out;
     std::set<std::string> keys;
     for (std::vector<Program> level{decision}; !level.empty();) {
@@ -2382,7 +2377,7 @@ TEST(PreparedMoveTests, RunsStayBelowTheShortestReturnAndAPreparedReturnBelowTwo
         NodeSearch search = run.node_search();
         const Program root = start_on(run);
         const std::int64_t limit = search.frame.max_inputs;
-        ASSERT_EQ((std::vector<std::int64_t>{6, 12}), table_returns(run, search, "start"));
+        ASSERT_EQ((std::vector<std::int64_t>{6, 12}), generated_returns(run, search, root, limit));
         std::set<std::int64_t> expanded;  // the run counts of the grounded programs expanded
         search.choices_fn = [&](MovementType kind, const GenerationContext& c) {
             if (c.state.on_ground) expanded.insert(duration(*c.program));
@@ -2407,7 +2402,7 @@ TEST(PreparedMoveTests, RunsStayBelowTheShortestReturnAndAPreparedReturnBelowTwo
         // Normal alone: no ceiling shortens the runs.
         search.frame.types = {MovementType::normal};
         expanded.clear();
-        ASSERT_EQ((std::vector<std::int64_t>{12}), table_returns(run, search, "start"));
+        ASSERT_EQ((std::vector<std::int64_t>{12}), generated_returns(run, search, root, limit));
         checked_prepared(run, search, root, limit);
         EXPECT_EQ(up_to(11), expanded);
     }
@@ -2417,7 +2412,7 @@ TEST(PreparedMoveTests, RunsStayBelowTheShortestReturnAndAPreparedReturnBelowTwo
         const NodeSearch search = run.node_search();
         const Program root = start_on(run);
         const std::int64_t limit = search.frame.max_inputs;
-        ASSERT_EQ((std::vector<std::int64_t>{2, 3, 12}), table_returns(run, search, "start"));
+        ASSERT_EQ((std::vector<std::int64_t>{2, 12}), generated_returns(run, search, root, limit));
         const std::vector<PreparedMoves> groups = checked_prepared(run, search, root, limit);
         EXPECT_EQ(up_to(1), run_counts(root, groups));
         // Without runs every return stays, the 12-input jump past 4 included.
@@ -2451,7 +2446,12 @@ TEST(PreparedMoveTests, RunsStayBelowTheShortestReturnAndAPreparedReturnBelowTwo
     ASSERT_TRUE(std::any_of(table.begin(), table.end(), [](const LaunchJump& j) {
         return j.kind == JumpKind::slab_boost && j.face == "slab" && j.airtime == 2;
     }));
-    ASSERT_EQ((std::vector<std::int64_t>{12}), table_returns(run, search, "start"));
+    // The table's formula also lists a two-input corner jump cancel back onto start, which generation rules out: nothing
+    // of start lies past slab's corners.
+    EXPECT_TRUE(std::any_of(table.begin(), table.end(), [](const LaunchJump& j) {
+        return j.kind == JumpKind::corner_jump_cancel && j.face == "start" && j.airtime == 2;
+    }));
+    ASSERT_EQ((std::vector<std::int64_t>{12}), generated_returns(run, search, root, search.frame.max_inputs));
     std::set<std::int64_t> expanded;
     search.choices_fn = [&](MovementType kind, const GenerationContext& c) {
         if (c.state.on_ground) expanded.insert(duration(*c.program));

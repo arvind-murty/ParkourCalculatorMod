@@ -197,9 +197,9 @@ struct PreparedMoves {
 // other preconditions are complete_moves'. A move ends the transfer (a hop back onto L, a step, jump or walk-off
 // elsewhere, a grounded end without a support), so no move is extended by runs. The run bases grow one level at a time
 // from the plain runs of the level before, each distinct history once, and never past a base with no input left. Two
-// preparation limits from L's airtime table cap them, with H its shortest enabled return to L: p
+// preparation limits cap them, with H the shortest return to L among the decision's own moves (p = 0): p
 // stays within max_takeoff_run_ticks() and below H, and a prepared jump back onto L (p > 0, a jump first choice ending
-// on L's support) is kept only when p and its duration stay below 2H. Without a return only the take-off cap applies;
+// on L's support) is kept only when its duration stays below 2H. Without a return only the take-off cap applies;
 // without a named face there are no runs. Groups are in p and discovery order, only those with moves; a move's key is
 // kept at its first admission in the call. Each move keeps the approach reach its choices' generation read for their
 // open stepping positions (`reaches`), for measure_moves; nothing else differs from complete_moves'. `budget` is called

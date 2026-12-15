@@ -1005,24 +1005,18 @@ void moves_from(const NodeSearch& search, const std::shared_ptr<const Program>& 
 }
 
 // The two preparation limits on one launch face L, from the shortest chains of one and two jumps with L's own returns
-// as the only setup jumps. H is the shortest airtime in L's airtime table of an enabled jump landing back on L: a
-// face-level estimate that no guide, reach from the decision, solve or natural fit changes, so it can be too tight for
-// a decision that cannot reach that return. Plain runs stay below H and within the take-off cap, and a prepared return
-// to L has to finish before two such hops (2H). Without a return only the cap applies.
+// as the only setup jumps. H, `hop`, is the shortest return the decision itself generates: a move whose first input
+// jumps, landing back on L, its inputs from the decision. Generation's reach decides it (a two-input corner jump cancel
+// returns only where L lies past the corner), not a guide, solve or natural fit. Plain runs stay below H and within the
+// take-off cap, and a prepared return to L has to finish before two such hops (2H). Without a return only the cap
+// applies.
 struct PreparationLimits {
     std::int64_t runs = 0;             // the most plain runs on L; none on no named face
     std::optional<std::int64_t> pair;  // 2H, which a prepared return's runs and duration stay below
 };
 
-PreparationLimits preparation_limits(const NodeSearch& search, const Program& decision) {
+PreparationLimits preparation_limits(const Program& decision, std::optional<std::int64_t> hop) {
     if (!decision.terminal_support) return {};
-    const std::string& face = *decision.terminal_support;
-    const std::vector<MovementType>& types = search.frame.types;
-    std::optional<std::int64_t> hop;
-    for (const LaunchJump& jump : search.gate->airtimes(face, search.gate->geometry().face(face).plane))
-        if (jump.face == face && std::find(types.begin(), types.end(), jump_generator(jump.kind)) != types.end() &&
-            (!hop || jump.airtime < *hop))
-            hop = jump.airtime;
     if (!hop) return {max_takeoff_run_ticks(), std::nullopt};
     return {std::min(max_takeoff_run_ticks(), *hop - 1), 2 * *hop};
 }
@@ -1042,7 +1036,8 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
 
 std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Program& decision,
                                             std::int64_t settings_max_inputs, const std::function<void()>& budget) {
-    const PreparationLimits limits = preparation_limits(search, decision);
+    std::optional<PreparationLimits> limits;  // set by the decision's own moves, the first level
+    std::optional<std::int64_t> shortest;     // the decision's shortest return to L
     std::vector<PreparedMoves> out;
     std::set<std::string> keys;  // the call's moves
     std::vector<std::shared_ptr<const Program>> level{std::make_shared<const Program>(decision)};
@@ -1050,7 +1045,9 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
         std::vector<std::shared_ptr<const Program>> next;  // the bases one plain run on, each history once
         std::set<std::string> next_keys;
         const auto grow = [&](Program&& child) {
-            if (runs < limits.runs && child.profile.duration < settings_max_inputs &&
+            // A return lasts at least two inputs, so the first level's run is within the limit on a named face.
+            const bool within = limits ? runs < limits->runs : decision.terminal_support.has_value();
+            if (within && child.profile.duration < settings_max_inputs &&
                 next_keys.insert(program_search_key(child)).second)
                 next.push_back(std::make_shared<const Program>(std::move(child)));
         };
@@ -1061,13 +1058,14 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
                 // limit alone.
                 const bool hop =
                     move.first.profile.jump.at(0) && move.program.terminal_support == decision.terminal_support;
-                if (runs > 0 && hop && limits.pair &&
-                    move.program.profile.duration - decision.profile.duration >= *limits.pair)
-                    return;
+                const std::int64_t inputs = move.program.profile.duration - decision.profile.duration;
+                if (runs == 0 && hop && (!shortest || inputs < *shortest)) shortest = inputs;
+                if (runs > 0 && hop && limits->pair && inputs >= *limits->pair) return;
                 if (keys.insert(program_search_key(move.program)).second) found.moves.push_back(std::move(move));
             });
             if (!found.moves.empty()) out.push_back(std::move(found));
         }
+        if (!limits) limits = preparation_limits(decision, shortest);
         level = std::move(next);
     }
     return out;

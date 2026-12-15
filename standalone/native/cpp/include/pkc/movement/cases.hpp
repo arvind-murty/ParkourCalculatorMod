@@ -58,10 +58,6 @@ TopChoice corner_after(const GenerationContext& context, const CaseEvent& event,
 // ceiling below `top` (one outside row per exposed edge per ceiling).
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
                                                            bool jumping);
-// The top faces at or below `feet` under a corner jump cancel's jump tick, in table order: those at `feet` are the
-// faces it lands on in two inputs (the airtime table).
-std::vector<const Face*> corner_ledge_faces(const GenerationContext& context, const Corner& corner,
-                                            std::int64_t x_direction, double feet);
 
 // The contact with `option` at `offset`, named by `block_id` when given.
 ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction, std::int64_t offset, ContactRole role,

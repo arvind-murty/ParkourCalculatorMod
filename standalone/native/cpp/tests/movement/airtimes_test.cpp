@@ -125,8 +125,8 @@ std::map<std::pair<JumpKind, std::string>, std::int64_t> airtimes_from_start(con
 TEST(AirtimeTableTests, EachEntryIsWithinTheFaceTablesReachAtItsOwnAirtime) {
     // From start (top 2, lid's underside .2 above the feet): `flush` (top 2) .4 away in player space, `flush_far` 2.0,
     // `low` (top 1.875) .8, `low_far` 2.9. A jump lands on each at airtime 12 (radius 5.1). A grind lands on low at 3
-    // (radius 1.5), so not on low_far, and in two inputs only on a face under its jump tick, under lid: start, not
-    // flush. A walk-off (its walk-off input .5, then .4 per later input) lands on flush at 1 (radius .5) and on low at
+    // (radius 1.5), so not on low_far, and in two inputs on the faces at the take-off height within 1.1: start and
+    // flush (whether one lies under lid at the jump tick is generation's to decide), not flush_far. A walk-off (its walk-off input .5, then .4 per later input) lands on flush at 1 (radius .5) and on low at
     // 2 (radius .9: the walk-off input, then the air input landing).
     const Scene s = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -8, -10, 20, 12, 10],
         "initial": {"position": [0.5, 2, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
@@ -144,7 +144,7 @@ TEST(AirtimeTableTests, EachEntryIsWithinTheFaceTablesReachAtItsOwnAirtime) {
     for (const char* face : {"flush", "flush_far"}) EXPECT_EQ(std::optional<std::int64_t>(12), at(JumpKind::jump, face));
     for (const char* face : {"low", "low_far"}) EXPECT_EQ(std::optional<std::int64_t>(12), at(JumpKind::jump, face));
     EXPECT_EQ(std::optional<std::int64_t>(2), at(JumpKind::grind, "start"));
-    EXPECT_EQ(std::nullopt, at(JumpKind::grind, "flush"));
+    EXPECT_EQ(std::optional<std::int64_t>(2), at(JumpKind::grind, "flush"));
     EXPECT_EQ(std::nullopt, at(JumpKind::grind, "flush_far"));
     EXPECT_EQ(std::optional<std::int64_t>(3), at(JumpKind::grind, "low"));
     EXPECT_EQ(std::nullopt, at(JumpKind::grind, "low_far"));
@@ -162,8 +162,8 @@ TEST(AirtimeTableTests, EachEntryIsWithinTheFaceTablesReachAtItsOwnAirtime) {
 
 TEST(AirtimeTableTests, ACornerJumpCancelLandsBelowAsAGrindDoes) {
     // course() with the ledge lowered to 1.5: both end their jump tick at the take-off height, so each lower face gets
-    // the same airtime from both. Only ledge continues past slab's Z- edge: at the take-off height the cancel lands
-    // there in two inputs and nowhere else, while the grind lands on start, under lid.
+    // the same airtime from both. At the take-off height both list two inputs onto the faces the formula reaches,
+    // start and the flush ledge: generation decides which lie under the jump tick (past slab's Z- edge: only ledge).
     const auto lowered = airtimes_from_start(course("1.5"));
     for (const char* face : {"low", "ledge"}) {
         SCOPED_TRACE(face);
@@ -172,7 +172,7 @@ TEST(AirtimeTableTests, ACornerJumpCancelLandsBelowAsAGrindDoes) {
     }
     const auto flush = airtimes_from_start(course());
     EXPECT_EQ(2, flush.at({JumpKind::corner_jump_cancel, "ledge"}));
-    EXPECT_FALSE(flush.count({JumpKind::corner_jump_cancel, "start"}));
+    EXPECT_EQ(2, flush.at({JumpKind::corner_jump_cancel, "start"}));
     EXPECT_EQ(2, flush.at({JumpKind::grind, "start"}));
 }
 
