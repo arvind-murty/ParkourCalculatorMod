@@ -58,8 +58,8 @@ public:
     const Scene& scene() const { return scene_; }
     const SceneGeometry& geometry() const { return geometry_; }
     const std::vector<const Face*>& top_faces() const { return geometry_.contact_faces(1, 1); }
-    // The airtime table from `launch` with the feet at `top` (movement/airtimes.hpp), built once per launch and top.
-    const std::vector<LaunchJump>& airtimes(const std::optional<std::string>& launch, double top);
+    // The airtime table from `launch` (movement/airtimes.hpp), built once per launch; empty for none.
+    const std::vector<LaunchJump>& airtimes(const std::optional<Launch>& launch);
 
     // The preparation and analysis for the default scene; nullptr when the vertical schedule is infeasible.
     std::shared_ptr<const GatePrepared> prepared(const std::shared_ptr<const Program>& program,
@@ -128,8 +128,8 @@ private:
     // approaches and horizons: insertion order, at most 512 (a hit does not refresh).
     std::list<std::pair<std::string, std::any>> approaches_;
     std::unordered_map<std::string, std::list<std::pair<std::string, std::any>>::iterator> approach_index_;
-    // One airtime table per launch top and feet height: a scene's few tops, never evicted.
-    std::map<std::pair<std::string, double>, std::vector<LaunchJump>> airtimes_;
+    // One airtime table per launch (top, feet height, supported): a scene's few tops, never evicted.
+    std::map<Launch, std::vector<LaunchJump>> airtimes_;
 };
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the

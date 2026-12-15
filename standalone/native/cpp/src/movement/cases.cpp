@@ -121,7 +121,8 @@ std::vector<TopChoice> after_choices(const GenerationContext& context, const Cas
     const Stepping s = stepping(event);
     if (s.after == After::corner) return {TopChoice{}};
     const std::string& face = *s.face;
-    const bool rules = context.launch_face != face && !(context.forward && context.forward->target_face == face);
+    const bool rules = !(context.launch && context.launch->face == face) &&
+                       !(context.forward && context.forward->target_face == face);
     return top_choices(context, context_geometry(context).face(face), s.state, region_rows(s.after), jumping, rules);
 }
 

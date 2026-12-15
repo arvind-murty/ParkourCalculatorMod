@@ -866,6 +866,41 @@ TEST(FasterTakeoffTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksToN
     EXPECT_TRUE(json_eq(json("[]"), array(own)));
 }
 
+TEST(FasterTakeoffTests, APretendFaceIsLeftOnTheNextInput) {
+    // A blip-up's decision stands over the higher top at its landing tick's start height with nothing under the feet:
+    // its take-offs run no ticks along it. Each program past it jumps, falls or steps on its next input, and the take-off
+    // search offers falling onto the higher top itself as a walk-off.
+    Scene scene;
+    const Program blip_up = test::stepping_program("blip_up", scene);
+    const std::int64_t n = blip_up.profile.duration;
+    MovementSearch& search = scene.movement_search ? *scene.movement_search : scene.movement_search.emplace();
+    search.types = std::vector<MovementType>{MovementType::normal, MovementType::stepping};
+    search.max_inputs = 40;
+    Options o;
+    o.initial = std::vector<Program>{blip_up};
+    const Outcome r = frontier(scene, o);
+    std::vector<Program> past = r.taken;
+    past.insert(past.end(), r.state.pending.begin(), r.state.pending.end());
+    std::size_t longer = 0;
+    for (const Program& p : past) {
+        if (p.profile.duration <= n) continue;
+        ++longer;
+        const Profile& q = p.profile;
+        EXPECT_FALSE(q.grounded.at(n + 1) && !q.jump.at(n) && q.position.at(n + 1) == q.position.at(n))
+            << "a run along the pretend face, " << q.duration << " inputs";
+    }
+    EXPECT_GT(longer, 0u);
+    const AnchorScene anchors(scene);
+    const std::optional<Launch> launch = anchors.takeoff_launch(blip_up);
+    ASSERT_TRUE(launch && !launch->supported);
+    InteractionGate gate(scene);
+    std::set<EntryKey> keys;
+    for (const TakeoffEntry& e : faster_takeoff_entries(gate, launch, scene_geometry(scene).goal_face(scene).name,
+                                                        {MovementType::normal, MovementType::stepping}))
+        keys.insert(e.key);
+    EXPECT_TRUE(keys.count(EntryKey{EntryKind::landing, launch->face}));
+}
+
 TEST(FasterTakeoffTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
     // The slab boost's choice is its jump tick and the next input, which lands on slab. goal is out of jump reach, so
     // that landing is N.
@@ -1189,7 +1224,7 @@ std::vector<std::pair<MovementChoice, Program>> appended(FrontierRun& run, const
     c.frame_id = f.frame_id;
     c.decision_point = decision.notes.decision_point;
     c.region_items = true;
-    c.launch_face = run.anchors.launch(base).value().second;
+    c.launch = run.anchors.launch_of(base).value();
     c.feet_allowed_fn = feet_allowed_fn(run.anchors, f.anchors, f.group_end, f.task_face, base);
     std::vector<std::pair<MovementChoice, Program>> out;
     for (const MovementType kind : f.types)
@@ -2442,7 +2477,7 @@ TEST(PreparedMoveTests, RunsStayBelowTheShortestReturnAndAPreparedReturnBelowTwo
     FrontierRun run(stepup2());
     NodeSearch search = run.node_search();
     const Program root = start_on(run);
-    const std::vector<LaunchJump>& table = run.gate.airtimes(std::string("start"), run.gate.geometry().face("start").plane);
+    const std::vector<LaunchJump>& table = run.gate.airtimes(run.gate.geometry().launch_on("start"));
     ASSERT_TRUE(std::any_of(table.begin(), table.end(), [](const LaunchJump& j) {
         return j.kind == JumpKind::slab_boost && j.face == "slab" && j.airtime == 2;
     }));

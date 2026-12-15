@@ -45,11 +45,11 @@ Program empty_program(const Value& initial) {
 }
 
 std::vector<std::vector<MovementChoice>> generated(const Program& program, InteractionGate& gate,
-                                                   const std::optional<std::string>& face) {
+                                                   const std::optional<Launch>& launch) {
     std::vector<std::vector<MovementChoice>> result;
     for (MovementType kind : {MovementType::normal, MovementType::stepping, MovementType::ceiling}) {
         GenerationContext c = context(program, gate);
-        c.launch_face = face;
+        c.launch = launch;
         result.push_back(generate_choices(kind, c));
     }
     return result;

@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "pkc/spatial/surfaces.hpp"
+
 namespace pkc {
 
 class InteractionGate;
@@ -26,8 +28,9 @@ struct LaunchJump {
     std::int64_t airtime = 0;
 };
 
-// Every kind's take-offs from `launch` with the feet at `top`, ordered by kind, via, then face; none for a program on
-// no face. Ceiling and grind jumps only when the scene allows ceiling hits; walk-offs onto faces other than `launch`.
-std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const std::optional<std::string>& launch, double top);
+// Every kind's take-offs from `launch` with its feet, ordered by kind, via, then face. Ceiling and grind jumps only when
+// the scene allows ceiling hits; walk-offs onto faces other than a supported launch's own (a pretend face's player falls
+// onto the face under it).
+std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const Launch& launch);
 
 }  // namespace pkc

@@ -113,6 +113,7 @@ struct SceneContact {
     std::optional<std::vector<Region>> regions;
     std::optional<bool> step;
     std::optional<MovementCase> movement_case;
+    std::optional<std::string> lower_face;  // a flight case's lower landing face (CaseEvent::lower_face)
 };
 
 // The plan's horizontal contacts merged by (state, axis); contacts on one slot must agree (std::invalid_argument).

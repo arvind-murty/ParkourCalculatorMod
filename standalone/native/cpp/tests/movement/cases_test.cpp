@@ -405,6 +405,32 @@ TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
     }
 }
 
+TEST(SteppingCaseTests, ElevatedGroundsSceneContactNamesTheSearchsPretendFace) {
+    // The scene check takes a retained-height step's pretend face from its case contact in the plan, the search from
+    // the program's case event: the same face at the same height.
+    for (const std::string name : {"blip_up", "blip_up-jump", "corner_blip", "corner_blip_up"}) {
+        SCOPED_TRACE(name);
+        const Scene scene = prepare_scene(key(fixture(name), "request"));
+        const Program program = fixture_program(name);
+        std::optional<std::int64_t> grounded;
+        for (const CaseEvent& e : program.profile.case_events)
+            if (e.movement_case == MovementCase::blip_up || e.movement_case == MovementCase::corner_blip ||
+                e.movement_case == MovementCase::corner_blip_up)
+                grounded = e.anchors.at("grounded");
+        ASSERT_TRUE(grounded);
+        InteractionGate gate(scene);
+        const auto prepared = gate.prepared(std::make_shared<const Program>(program));
+        ASSERT_TRUE(prepared);
+        std::optional<Launch> contact;
+        for (const SceneContact& c : prepared->result.plan.scene_contacts)
+            if (c.state == *grounded && c.movement_case)
+                contact = retained_launch(*c.movement_case, c.face, c.lower_face, c.plane);
+        ASSERT_TRUE(contact);
+        EXPECT_FALSE(contact->supported);
+        EXPECT_EQ(AnchorScene(scene).launch_of(truncate_program(program, *grounded)), contact);
+    }
+}
+
 TEST(SteppingCaseTests, GrindAndCornerCancelShareYWithoutClaimingAWallHit) {
     const std::vector<Program> programs{fixture_program("grind"), fixture_program("corner_jump_cancel")};
     auto positions = [](const Program& p) { return key(to_value(p.profile), "position"); };
@@ -1608,7 +1634,7 @@ TEST(BackwardJudgeTests, R1SkipsTheAnchorAndTheLaunchFaceAndAnUnboundedCorner) {
         GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
         c.forward = judging_forward(-1000., -2000.);
         if (anchor) c.forward->target_face = event.face.value();
-        else c.launch_face = event.face;
+        else c.launch = gate.geometry().launch_on(event.face.value());
         const std::vector<TopChoice> tops = after_choices(c, event, false);
         ASSERT_FALSE(tops.empty());
         for (const TopChoice& top : tops) {

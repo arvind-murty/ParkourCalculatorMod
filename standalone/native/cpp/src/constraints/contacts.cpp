@@ -132,6 +132,9 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
                                            const std::vector<Region>& landing_regions) {
     const Profile& profile = program.profile;
     if (!profile.grounded.at(cut) || profile.ladder_ticks.at(cut)) return std::nullopt;
+    // A pretend face (a retained-height case's grounded state) has no support to leave.
+    for (const CaseEvent& e : profile.case_events)
+        if (e.input + 1 == cut && retained_launch(e.movement_case, e.face, e.lower_face, e.plane)) return std::nullopt;
     const double y0 = profile.position.at(cut);
     // The launch face: the feet's top face the envelopes do not rule out at `cut`.
     auto underfoot = [&](const Face& f) {

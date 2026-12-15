@@ -509,7 +509,7 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.decision_point = decision.notes.decision_point;
     context.deferred_side = decision.notes.deferred_side;
     context.region_items = true;
-    if (auto launch = search.anchors->launch(*program)) context.launch_face = launch->second;
+    context.launch = search.anchors->launch_of(*program);
     context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_face, *program);
     if (!decision.notes.decision_turnaround.value_or(false))
         if (const auto toward = heading(search, decision)) {
@@ -1147,10 +1147,10 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
     return groups;
 }
 
-std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
-                                                       const std::optional<std::string>& launch, double top,
+std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const std::optional<Launch>& launch,
                                                        const std::string& next_owner,
                                                        const std::vector<MovementType>& types) {
+    const double top = launch ? launch->feet : 0.;  // read only with a launch
     auto enabled = [&](MovementType type) { return std::find(types.begin(), types.end(), type) != types.end(); };
     std::map<std::string, double> tops;  // every top face's plane
     for (const Face& face : gate.geometry().faces(1, 1)) tops.emplace(face.name, face.plane);
@@ -1165,7 +1165,7 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
     // jump, grind, slab boost or corner jump cancel onto any face, and the walk-offs.
     std::map<std::string, std::int64_t> jumps_onto;  // a normal jump's airtime onto each face, enabled or not
     std::vector<const LaunchJump*> walk_offs;
-    for (const LaunchJump& jump : gate.airtimes(launch, top)) {
+    for (const LaunchJump& jump : gate.airtimes(launch)) {
         if (jump.kind == JumpKind::jump) jumps_onto.emplace(jump.face, jump.airtime);
         if (!enabled(jump_generator(jump.kind))) continue;
         switch (jump.kind) {
@@ -1190,9 +1190,9 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate,
         if (!(u < top || (u == top && walk_off->face == next_owner)) || limit == jumps_onto.end()) continue;
         add(EntryKey{EntryKind::landing, walk_off->face}, walk_off->airtime, {walk_off->face}, limit->second);
     }
-    // Ground steps rise from the launch face onto its step neighbours.
+    // Ground steps rise from the launch face (or a pretend face over it) onto its step neighbours.
     if (launch && enabled(MovementType::stepping))
-        for (const Face* f : gate.geometry().face(*launch).step_neighbours)
+        for (const Face* f : gate.geometry().face(launch->face).step_neighbours)
             if (0 < f->plane - top && f->plane - top <= f32(.6))
                 add(EntryKey{EntryKind::step, f->name}, 0, {f->name}, std::nullopt);
     std::vector<TakeoffEntry> out;
@@ -1206,7 +1206,10 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                          const std::array<double, 4>& initial_bounds, std::int64_t settings_max_inputs,
                          const std::set<std::string>& seen, const std::function<void()>& budget) {
     const NodeFrame& f = search.frame;
-    const std::int64_t max_runs = max_takeoff_run_ticks();
+    // A pretend face holds no runs: every take-off leaves on the next input (k = 0), a jump-now being the expansion's.
+    const std::optional<Launch> launch = search.anchors->takeoff_launch(program);
+    const bool pretend = launch && !launch->supported;
+    const std::int64_t max_runs = pretend ? 0 : max_takeoff_run_ticks();
     const std::vector<std::string> supports{f.goal_face};
     auto complete = [&](const Program& p) {
         return p.profile.grounded.back() && supported_by(p, supports) && p.profile.duration > 0;
@@ -1412,8 +1415,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         return std::nullopt;
     };
     auto candidates = [&] {
-        return faster_takeoff_entries(*search.gate, program.terminal_support, program.profile.position.back(),
-                                       upcoming, f.types);
+        return faster_takeoff_entries(*search.gate, launch, upcoming, f.types);
     };
     // A held search's next run count of `entry`, or its first count from `start`.
     auto next_search = [](const TakeoffEntry& entry, std::int64_t start, std::int64_t N, std::int64_t number) {
@@ -1469,15 +1471,16 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                 } else if (lower) {
                     continue;  // run-offs and step-ups are offered once per decision, in its first round
                 } else if (is_step) {
-                    counts = {0, 1};
+                    counts = pretend ? std::vector<std::int64_t>{0} : std::vector<std::int64_t>{0, 1};
                 } else {
                     std::int64_t limit = entry.limit.value();
                     for (const ExpansionLanding& l : landings)
                         if (l.owner == *entry.via) limit = std::min(limit, l.ticks);
                     entry.limit = limit;
                     if (!reachable) reachable = jumped();
+                    // A run-off's walk-off input counts in max_runs; from a pretend face it is the leaving input itself.
                     if (reachable->count(entry.via))
-                        for (std::int64_t k = 0; k < max_runs; ++k)
+                        for (std::int64_t k = 0; k < (pretend ? 1 : max_runs); ++k)
                             if (k + A < limit) counts.push_back(k);
                 }
                 for (auto k : counts) pairs.push_back({runs(entry, k) + A, A, entry.key, k, entry});

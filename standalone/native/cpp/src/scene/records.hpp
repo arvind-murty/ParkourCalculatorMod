@@ -247,6 +247,7 @@ void describe(R& c, V& v, SceneContact*) {
     v.opt("regions", c.regions);
     v.opt("step", c.step);
     v.opt("movementCase", c.movement_case);
+    v.opt("lowerFace", c.lower_face);
 }
 
 template <class R, class V>

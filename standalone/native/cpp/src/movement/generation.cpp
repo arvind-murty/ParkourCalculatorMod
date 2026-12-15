@@ -70,7 +70,8 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
             if (!t) continue;
             // The backward rules skip a landing back on the launch face (hops on it are the take-off search's) and one
             // on the target's face, which reaches the anchor wherever its reachable part lies.
-            const bool judged = context.launch_face != name && !(context.forward && context.forward->target_face == name);
+            const bool judged = !(context.launch && context.launch->face == name) &&
+                                !(context.forward && context.forward->target_face == name);
             for (ReachedOption& option : reachable_option(context, face, *t, jumping, label(name, "landing"), judged)) {
                 ContactEvent event = contact_event(option.face, Axis::y, -1, *t, ContactRole::landing);
                 if (context.state.on_ground && !jumping && face.plane < context.state.position &&
@@ -315,17 +316,18 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
 // The tops a step from `from` can rise onto: its step neighbours, screened as the launch face's table is (with a gate
 // and a launch face); every top otherwise.
 const std::vector<const Face*>& step_candidates(const GenerationContext& context, const Face& from) {
-    return context.gate && context.launch_face ? from.step_neighbours : context_top_faces(context);
+    return context.gate && context.launch ? from.step_neighbours : context_top_faces(context);
 }
 
 std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {  // open_stepping_choices
     std::vector<MovementChoice> out;
     const double y0 = context.state.position;
     if (context.state.on_ground) {
-        // Ground steps rise from the face the player stands on: the launch face.
+        // Ground steps rise from the face the player stands on (or a pretend face over): the launch face, whose step
+        // neighbours reach a step above a pretend face's feet too (less than a tick's fall above its plane).
         const std::vector<const Face*>& higher =
-            context.launch_face ? step_candidates(context, context_geometry(context).face(*context.launch_face))
-                                : context_top_faces(context);
+            context.launch ? step_candidates(context, context_geometry(context).face(context.launch->face))
+                           : context_top_faces(context);
         for (const Face* listed : higher) {
             const Face& face = *listed;
             const std::string& name = face.name;

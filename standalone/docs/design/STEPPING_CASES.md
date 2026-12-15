@@ -68,6 +68,8 @@ Require yL>b and yFreeG<a, so the lower landing actually happens on this input r
 
 The blip-up case ends at that grounded state. A jump taken from it starts at the elevated height; its resulting position is the next jump tick. With no jump, use the normal run-off continuation: one ground-regime input, then air as needed until another vertical landing/step. Do not extend a special blip-up mode across that continuation or invent a support at yG.
 
+That grounded state is a pretend face: the higher top's face at yG, with nothing under the feet (no terminal support). The next flight launches from it and its reach is measured from yG ([obstacle relevance](OBSTACLE_RELEVANCE.md)). It holds no runs: the player leaves it on the next input by a jump, a walk-off (the ground-regime input above, which already falls) or a ground step, so the take-off search offers it only those, with no run ticks before them.
+
 ### Grind
 
 The tick before the jump tick is outside a low ceiling; the jump tick is under it. The available head clearance is less than the nominal 0.42 jump rise. This stepping/ceiling combination cancels the rise entirely, so the jump tick has the same feet Y as the preceding tick, followed by one air input and ordinary continuation. With a flat floor that following input lands, giving the same two-input cycle as a stair boost. Different floor geometry can produce a longer ordinary continuation.
@@ -89,7 +91,7 @@ These are the landing analogues of corner jump cancel: a blip and a blip-up at a
 - **Corner blip:** 0 <= b-yL <= 0.6, as for a blip.
 - **Corner blip-up:** yL>b and yFreeG<a, as for a blip-up.
 
-Both retain yG=yL and become grounded, because G is outside the higher block's footprint: Minecraft's step path rises from yL, moves X then Z, and descends by the same rise onto nothing. Use blip-up air movement and the same elevated-jump or normal run-off continuation. The Z-facing counterpart lands normally on the lower level, since X moves first and escapes the edge before Z is blocked (checked on `scene/static_collision`).
+Both retain yG=yL and become grounded, because G is outside the higher block's footprint: Minecraft's step path rises from yL, moves X then Z, and descends by the same rise onto nothing. Use blip-up air movement and the same elevated-jump or normal run-off continuation. G is a pretend face as a blip-up's is, on the lower face (one tick past the landing on it, whose step neighbours hold the higher top). The Z-facing counterpart lands normally on the lower level, since X moves first and escapes the edge before Z is blocked (checked on `scene/static_collision`).
 
 ## Supported family
 

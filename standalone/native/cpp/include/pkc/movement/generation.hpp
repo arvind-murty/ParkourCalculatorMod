@@ -41,7 +41,7 @@ struct GenerationContext {
     std::int64_t max_inputs = 200;
     double threshold{kVerticalThreshold};
     bool run_tick_choices = true;
-    std::optional<std::string> launch_face;
+    std::optional<Launch> launch;  // the flight's launch (AnchorScene::launch_of); unset after a ladder tick
     std::function<bool(const std::string&)> feet_allowed_fn;  // feetAllowed (unset: every face)
     std::function<void()> check_budget;                        // checkBudget (unset: no budget)
     std::optional<std::set<MovementCase>> cases;           // the allowed cases (unset: every case)

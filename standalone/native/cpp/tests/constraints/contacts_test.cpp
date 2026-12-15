@@ -313,7 +313,7 @@ TEST(ExposedTopTests, ALandingBehindAnOrdinaryDecisionIsNotHeldForItsPosition) {
         for (const bool launch : {false, true}) {
             GenerationContext c = landing_context(scene);
             c.forward = Forward{point, leg_class(0., 1.).allowed};
-            if (launch) c.launch_face = "floor";
+            if (launch) c.launch = scene_geometry(scene).launch_on("floor");
             const std::vector<MovementChoice> found = floor_landings(c);
             ASSERT_EQ(plain.size(), found.size());
             for (std::size_t i = 0; i < found.size(); ++i) {
@@ -395,7 +395,7 @@ TEST(ExposedTopTests, LandingRulesMeasureAgainstTheTargetAndReserveOnlyWhenOn) {
     // A landing back on the launch face or on the target's face (here past the target's guide point, as when its guide
     // edge faces the approach), or with every rule off, gets no measures and is never dropped.
     GenerationContext launch = rule_context(scene, {1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .5});
-    launch.launch_face = "floor";
+    launch.launch = scene_geometry(scene).launch_on("floor");
     const std::vector<MovementChoice> hops = floor_landings(launch);
     EXPECT_EQ(past.size(), hops.size());
     for (const MovementChoice& m : hops) EXPECT_TRUE(m.backward.empty());
@@ -472,7 +472,7 @@ TEST(ExposedTopTests, TheApproachRunsUntilItFallsThroughTheLaunchFacesLowestLand
     for (const bool launched : {true, false}) {
         SCOPED_TRACE(launched);
         GenerationContext c = test::context(root, gate);
-        if (launched) c.launch_face = "start";
+        if (launched) c.launch = gate.geometry().launch_on("start");
         for (const Approach& a : approaches(c)) {
             SCOPED_TRACE(a.jumping);
             const std::optional<std::int64_t> through = first_descent(a.trace, launched ? 1. : -20.);
@@ -920,6 +920,39 @@ TEST(FaceTableTests, AnUndersideIsTestedAtTheJumpsHitOnIt) {
     EXPECT_TRUE(table.reach.count("wide under"));
 }
 
+TEST(FaceTableTests, APretendFacesTableIsBuiltFromItsFeetAndAStandingOnesIsTheTopsOwn) {
+    // `start` (top 1) and `far` (top 0, the lowest), far placed just inside a jump's reach from feet 2 over start (a
+    // pretend face) at its landing airtime from there, which is later than from start's own top.
+    auto airtime = [](double feet) {
+        const Trace jump = replay(ScalarState{true, feet, false, -kGravity * kYDrag}, 200, true, {}, {}, kVerticalThreshold);
+        return first_descent(jump, 0.).value() + 1;
+    };
+    const std::int64_t standing = airtime(1.), raised = airtime(2.);
+    ASSERT_GT(raised, standing);
+    // Player-space covers: start's x -.3..1.3; far's from x0 - .3, so the gap is x0 - 1.6.
+    const double x0 = 1.6 + reach_radius(Takeoff::jump, raised) - .05;
+    const Scene scene = box_scene(array({json("[0, 0, 0, 1, 1, 1]"),
+                                         array({real(x0), integer_value(-1), integer_value(0), real(x0 + 1),
+                                                integer_value(0), integer_value(1)})}),
+                                  {{"start", integer_value(1)}, {"far", integer_value(0)}});
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const FaceTable& own = geometry.reachable(std::string("start"));
+    EXPECT_EQ(standing, own.flight);
+    EXPECT_FALSE(own.reach.count("far"));
+    EXPECT_FALSE(own.landing.count("far"));
+    // A launch standing on its top gets the top's own table whatever feet it carries; so does a pretend face at it.
+    EXPECT_EQ(&own, &geometry.reachable(geometry.launch_on("start")));
+    EXPECT_EQ(&own, &geometry.reachable(Launch{"start", 2., true}));
+    EXPECT_EQ(&own, &geometry.reachable(Launch{"start", 1., false}));
+    const FaceTable& pretend = geometry.reachable(Launch{"start", 2., false});
+    EXPECT_NE(&own, &pretend);
+    EXPECT_EQ(&pretend, &geometry.reachable(Launch{"start", 2., false}));
+    EXPECT_EQ(raised, pretend.flight);
+    EXPECT_TRUE(pretend.reach.count("far"));
+    EXPECT_TRUE(pretend.landing.count("far"));
+    EXPECT_TRUE(pretend.walk_off.count("start"));  // the player falls onto the face under the pretend face
+}
+
 TEST(FaceTableTests, StepNeighboursAreHigherTopsOneStepAway) {
     // From `low` (top 1), in player space: `step`'s cover meets low's and is 0.5 higher; `wide` is as high but 1.4 away
     // (more than an air tick and a jump tick); `tall` meets it but is 4.6 higher, beyond a tick's fastest fall plus a
@@ -1024,17 +1057,20 @@ Value described(const std::vector<std::vector<MovementChoice>>& kinds) {  // [[(
 }
 
 // The choices generated with a launch face's table are those generated without it, in order, less some whose child
-// the screen's required-contact check rejects; returns the faces outside the tables.
-std::int64_t assert_table_keeps_every_choice(const Scene& scene, const std::vector<Program>& roots) {
+// the screen's required-contact check rejects; returns the faces outside the tables, and counts the nodes launching
+// from a pretend face into `pretends` when given.
+std::int64_t assert_table_keeps_every_choice(const Scene& scene, const std::vector<Program>& roots,
+                                             std::int64_t* pretends = nullptr) {
     std::int64_t removed = 0;
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     for (const Program& node : nodes(roots, gate)) {
-        const std::optional<Visit> launched = anchors.launch(node);
+        const std::optional<Launch> launched = anchors.launch_of(node);
         if (!launched) throw std::invalid_argument("no launch");
-        const std::string& owner = launched->second;
+        const std::string& owner = launched->face;
+        if (pretends) *pretends += !launched->supported;
         const std::vector<std::vector<MovementChoice>> plain = generated(node, gate, std::nullopt);
-        const std::vector<std::vector<MovementChoice>> tabled = generated(node, gate, owner);
+        const std::vector<std::vector<MovementChoice>> tabled = generated(node, gate, launched);
         for (std::size_t kind = 0; kind < plain.size(); ++kind) {
             std::size_t kept = 0;
             for (const MovementChoice& choice : plain[kind]) {
@@ -1054,7 +1090,7 @@ std::int64_t assert_table_keeps_every_choice(const Scene& scene, const std::vect
         std::int64_t faces = 0;
         for (int axis = 0; axis < 3; ++axis)
             for (std::int64_t sign : {-1, 1}) faces += static_cast<std::int64_t>(gate.geometry().faces(axis, sign).size());
-        removed += faces - static_cast<std::int64_t>(gate.geometry().reachable(owner).reach.size());
+        removed += faces - static_cast<std::int64_t>(gate.geometry().reachable(*launched).reach.size());
     }
     return removed;
 }
@@ -1076,11 +1112,13 @@ TEST(FaceTableTests, TableKeepsEveryReal11Choice) {
 }
 
 TEST(FaceTableTests, TableKeepsEverySteppingFixtureChoice) {
+    std::int64_t pretends = 0;  // nodes after a blip-up, corner blip or corner blip-up, screened from the retained height
     for (const std::string& name : stepping_fixture_names()) {
         SCOPED_TRACE(name);
         const Scene scene = prepare_scene(key(stepping_fixture(name), "request"));
-        assert_table_keeps_every_choice(scene, {empty_program(to_value(scene.initial))});
+        assert_table_keeps_every_choice(scene, {empty_program(to_value(scene.initial))}, &pretends);
     }
+    EXPECT_GT(pretends, 0);
 }
 
 TEST(FaceTableTests, TableKeepsEveryChoiceInRandomBoxScenes) {

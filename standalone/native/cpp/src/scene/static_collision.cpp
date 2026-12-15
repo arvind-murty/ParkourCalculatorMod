@@ -443,6 +443,9 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
     if (ladder && (ladder->size() != n + 1 || scene.ladder(request.positions[0]) != (*ladder)[0]))
         return failed(std::nullopt, SceneCheckReason::initial_ladder_membership);
     if (expected_ground[0] && !scene.ladder(point) && !launch) fail("Scene check: no top under the start point");
+    // Set while the flight leaves a pretend face (a retained-height step's, from its case contact): `launch` is then
+    // that face and its table is the one from the retained height.
+    std::optional<Launch> pretend;
     std::int64_t airborne = 0;  // moves since the last grounded state
     for (std::size_t t = 0; t < n; ++t) {
         if (seconds && std::chrono::duration<double>(Clock::now() - started).count() > *seconds)
@@ -452,10 +455,12 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
         const auto tick = static_cast<std::int64_t>(t);
         if (scene.ladder(point)) {
             launch = nullptr;
+            pretend.reset();
             if (std::abs(move[0]) > kCap || std::abs(move[2]) > kCap || move[1] < -.15 || (sneaking && move[1] < 0))
                 return failed(tick, SceneCheckReason::ladder_cap_contract);
         }
-        const FaceTable* table = launch ? &geometry.reachable(launch->name) : nullptr;
+        const FaceTable* table =
+            launch ? &(pretend ? geometry.reachable(*pretend) : geometry.reachable(launch->name)) : nullptr;
         if (table && airborne >= table->flight)
             fail("Scene check: tick " + std::to_string(t) + " is past the reach of the flight from " + launch->name);
         Motion hit;
@@ -515,7 +520,15 @@ SceneCheck replay(const StaticScene& scene, const SceneCheckRequest& request, st
         point = hit.position;
         if (hit.on_ground) {
             airborne = 0;
-            if (const Face* top = ended_on(hit)) launch = top;
+            pretend.reset();
+            if (found != contacts.end())
+                for (const SceneContact* c : found->second)
+                    if (c->movement_case)
+                        if (std::optional<Launch> left =
+                                retained_launch(*c->movement_case, c->face, c->lower_face, c->plane))
+                            pretend = left;
+            if (pretend) launch = &geometry.face(pretend->face);
+            else if (const Face* top = ended_on(hit)) launch = top;
         } else {
             ++airborne;
         }
