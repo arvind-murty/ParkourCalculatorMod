@@ -82,7 +82,7 @@ Value solid_of(const Scene& s, const std::string& block) {
 
 // The empty program on the start block.
 Value empty_history(const Scene& s) {
-    Object p = fields(to_value(empty_program(s.initial, 0.)));
+    Object p = fields(to_value(empty_program(s.initial, kVerticalThreshold)));
     Object profile = fields(key(object(p), "profile"));
     put(profile, "duration", integer_value(0));
     put(profile, "position", filled(real(1.), 1));
@@ -314,7 +314,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     out.task_face = session.task.face;
 
     // search_goals' fresh state (application.cpp:682-706), or the saved one with the next session.
-    Object seed = fields(to_value(empty_program(scene.initial, 0.)));
+    Object seed = fields(to_value(empty_program(scene.initial, kVerticalThreshold)));
     put(seed, "terminalSupport", text(gate->geometry().start_face(scene).name));
     Object state;
     if (!is_null(resume)) {
@@ -604,7 +604,6 @@ Value setup_arrival(const Scene& prepared) {
         context.program = std::make_shared<Program>(parent);
         context.state = boundary_state(parent);
         context.max_inputs = 30;
-        context.threshold = 0.;
         context.scene = scene;
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
             if (c.terminal_support && *c.terminal_support == support && !c.profile.jump.empty() &&
@@ -615,7 +614,7 @@ Value setup_arrival(const Scene& prepared) {
             }
         throw std::out_of_range("no " + support + " choice");
     };
-    Program parent = empty_program(base.initial, 0.);
+    Program parent = empty_program(base.initial, kVerticalThreshold);
     parent.terminal_support = "start";
     parent = step(parent, "start");
     return to_value(step(parent, kAnchor));
@@ -1121,7 +1120,6 @@ TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     context.program = std::make_shared<const Program>(rp);
     context.state = boundary_state(rp);
     context.max_inputs = 20;
-    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> hop;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
@@ -2015,22 +2013,28 @@ TEST(AnchorDFSTests, AnAnchorLegQueuesItsOtherTopPointsAndTheFrameChoosesEach) {
     const TreeRun r = run_tree(recovery_tree(rule));
     const auto [frame, chosen] = frame_zero_choices(r);
     ASSERT_EQ(3u, chosen.size());
-    EXPECT_TRUE(is_null(variant_of(frame, chosen[0])));
-    EXPECT_TRUE(json_eq(chosen[0], variant_of(frame, chosen[1])));
-    EXPECT_TRUE(json_eq(chosen[0], variant_of(frame, chosen[2])));
+    // The original and its alternatives have identical witnesses, so the frame's order among them is their record ids'
+    // (digests): find the original, and compare its alternatives as sets.
+    Value original = kNull;
+    Array alternatives;
+    for (const Value& c : chosen) {
+        if (is_null(variant_of(frame, c))) original = c;
+        else alternatives.push_back(c);
+    }
+    ASSERT_FALSE(is_null(original));
+    for (const Value& c : alternatives) EXPECT_TRUE(json_eq(original, variant_of(frame, c)));
     // The alternatives queued beside the chosen original; the frame's other anchor arrivals (after hops on start, which
     // fit) queue their own.
     Array queued;
     for (const Value& tr : r.transitions("queued_alternative"))
-        if (json_equal(variant_of(frame, key(tr, "candidate")), chosen[0])) queued.push_back(key(tr, "candidate"));
-    // The alternatives' witnesses are identical, so their order is their record ids' (digests): compare them as sets.
+        if (json_equal(variant_of(frame, key(tr, "candidate")), original)) queued.push_back(key(tr, "candidate"));
     const auto sorted = [](Array values) {
         std::sort(values.begin(), values.end(),
                   [](const Value& a, const Value& b) { return as_text(a) < as_text(b); });
         return array(std::move(values));
     };
     EXPECT_EQ(2u, queued.size());
-    EXPECT_TRUE(json_eq(sorted(Array(chosen.begin() + 1, chosen.end())), sorted(std::move(queued))));
+    EXPECT_TRUE(json_eq(sorted(std::move(alternatives)), sorted(std::move(queued))));
     std::set<std::int64_t> finish_frames;
     for (const Leg& l : legs_to(r.legs, kFinish)) finish_frames.insert(l.frame);
     EXPECT_EQ(3u, finish_frames.size());
@@ -2066,9 +2070,14 @@ TEST(AnchorDFSTests, ALegsQueuedAlternativesRunAfterItsFinishFails) {
     const auto [stopped, r] = with_injected(recovery_tree(rule), setup_arrival(prepare_scene(scene_f())));
     const auto [frame, chosen] = frame_zero_choices(r);
     ASSERT_FALSE(chosen.empty());
-    EXPECT_TRUE(is_null(variant_of(frame, chosen[0])));
+    // Its alternatives' witnesses are identical to the original's, so the frame's order among them is their record ids'.
+    Value original = kNull;
+    for (const Value& c : chosen)
+        if (is_null(original)) original = variant_of(frame, c);
+    ASSERT_FALSE(is_null(original));
+    EXPECT_TRUE(std::any_of(chosen.begin(), chosen.end(), [&](const Value& c) { return json_equal(c, original); }));
     std::int64_t alternatives = 0;
-    for (const Value& c : chosen) alternatives += json_equal(variant_of(frame, c), chosen[0]);
+    for (const Value& c : chosen) alternatives += json_equal(variant_of(frame, c), original);
     EXPECT_EQ(2, alternatives);
     ASSERT_FALSE(is_null(key(r.result, "best")));
     const std::vector<Leg> accepted = legs_to(concat(stopped.legs, r.legs), kFinish);
@@ -2095,7 +2104,6 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.max_inputs = 40;
-        c.threshold = 0.;
         c.scene = generation_scene;
         c.decision_point = decision_point;
         return c;

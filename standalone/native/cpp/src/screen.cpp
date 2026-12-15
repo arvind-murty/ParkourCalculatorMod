@@ -22,7 +22,7 @@ namespace pkc {
 
 Model analysis_model(const Preparation& prepared, const Coefficients& coefficients) {
     const Plan& plan = prepared.plan;
-    Model model = plan_model(prepared.route, plan, coefficients, prepared.route.initial);
+    Model model = plan_model(plan, coefficients, prepared.route.initial);
     model.vertical = prepared.vertical.vertical;
     model.ladder_ticks = plan.ladder_ticks.value_or(std::vector<bool>(plan.ticks + 1, false));
     return model;

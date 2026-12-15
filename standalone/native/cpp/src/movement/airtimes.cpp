@@ -32,8 +32,7 @@ std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const std::optional<
     const FaceTable& kinds = geometry.reachable(launch);
     std::map<std::string, double> tops;  // every top face's plane
     for (const Face& face : geometry.faces(1, 1)) tops.emplace(face.name, face.plane);
-    // Production inputs carry no inertia threshold.
-    const double threshold = 0.;
+    const double threshold = kVerticalThreshold;
     auto rest = [](double y) { return ScalarState{true, y, false, -kGravity * kYDrag}; };
     // The tick after a trace's first descent through height u: its landing on u.
     auto landing = [](const Trace& trace, double u) -> std::optional<std::int64_t> {

@@ -106,7 +106,6 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     options.settings = settings;
     options.initial_programs = std::move(initial);
     options.policy_context = policy_context;
-    options.threshold = 0.;
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
@@ -148,7 +147,6 @@ Value flight(const Scene& base, std::int64_t runs) {
         context.program = std::make_shared<Program>(parent);
         context.state = boundary_state(parent);
         context.max_inputs = 20;
-        context.threshold = 0.;
         context.scene = scene;
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
             if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support &&
@@ -159,7 +157,7 @@ Value flight(const Scene& base, std::int64_t runs) {
             }
         throw std::out_of_range("no " + support + " choice");
     };
-    Program p = empty_program(base.initial, 0.);
+    Program p = empty_program(base.initial, kVerticalThreshold);
     for (std::int64_t r = 0; r < runs; ++r) p = step(p, false, "start");
     return to_value(step(p, true, "goal"));
 }

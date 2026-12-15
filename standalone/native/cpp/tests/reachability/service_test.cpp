@@ -34,6 +34,7 @@
 #include "search/application_internal.hpp"
 #include "search/node_internal.hpp"
 #include "support/compiler.hpp"
+#include "support/generation.hpp"
 #include "support/movement.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -258,13 +259,12 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
 TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     const Scene scene = test::flat_scene();
     test::FrontierRun run(scene);
-    Program root = pkc::empty_program(scene.initial, 0.);
+    Program root = pkc::empty_program(scene.initial, kVerticalThreshold);
     root.terminal_support = scene.start_block;
     GenerationContext context;
     context.program = std::make_shared<const Program>(root);
     context.state = boundary_state(root);
     context.max_inputs = 20;
-    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<MovementChoice> good;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
@@ -400,7 +400,6 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     context.program = std::make_shared<const Program>(arrival);
     context.state = boundary_state(arrival);
     context.max_inputs = 1;
-    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::optional<MovementChoice> hold;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
@@ -451,7 +450,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
 TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsAtTheChildScreen) {
     const Value data = current_events(test::fixture("regression/anchor-contexts.json.gz"));
     const Value saved = key(key(data, "contexts"), "b3->b4");
-    const Program p = program_from_value(key(saved, "parent"));
+    const Program p = test::at_vertical_threshold(program_from_value(key(saved, "parent")));
     const Scene scene = prepare_scene(key(data, "request"));
     const AnchorPolicy policy = codec::from_value<AnchorPolicy>(key(data, "policy"), "policy");
     const FaceGoal task = goal_spec(
@@ -464,7 +463,6 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsAtTheChildScre
     context.program = std::make_shared<const Program>(p);
     context.state = boundary_state(p);
     context.max_inputs = 200 - p.profile.duration;
-    context.threshold = 0.;
     // The recorded cursor predates encounter groups; b3->b4 is a one-pair group.
     const std::int64_t anchor_index = as_int(key(key(saved, "cursor"), "anchorIndex"));
     const std::int64_t group_end = adapter.group_end(anchor_index);

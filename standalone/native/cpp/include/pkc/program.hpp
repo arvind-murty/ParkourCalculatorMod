@@ -443,6 +443,10 @@ struct SearchNotes {
 // A program's hash chain over its states through `state`: [state, hex sha256].
 using ChainAnchor = std::tuple<std::int64_t, std::string>;
 
+// The vertical inertia threshold every search program and vertical replay uses (owner): a program's `threshold`, absent
+// at this value. Horizontal movement has none for now.
+inline constexpr double kVerticalThreshold = .005;
+
 struct Program {
     ScalarState initial;
     Profile profile;

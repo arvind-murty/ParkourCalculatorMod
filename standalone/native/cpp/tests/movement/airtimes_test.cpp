@@ -44,13 +44,12 @@ TEST(AirtimeTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingTh
     const Scene s = course();
     const std::vector<MovementType> types{MovementType::normal, MovementType::ceiling, MovementType::stepping};
     const Program root = program_from_value(
-        object(with(fields(to_value(empty_program(s.initial, 0.))), "terminalSupport", text("start"))));
+        object(with(fields(to_value(empty_program(s.initial, kVerticalThreshold))), "terminalSupport", text("start"))));
     auto children = [&](const Program& p) {
         GenerationContext c;
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.max_inputs = 40;
-        c.threshold = 0.;
         c.scene = std::make_shared<const GenerationScene>(s);  // no gate
         std::vector<std::pair<MovementChoice, Program>> out;
         for (const MovementType kind : types)

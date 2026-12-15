@@ -12,6 +12,7 @@
 
 #include "pkc/io/store.hpp"
 #include "pkc/scene/normalize.hpp"
+#include "pkc/vertical.hpp"
 #include "support/movement.hpp"
 #include "support/values.hpp"
 
@@ -21,7 +22,7 @@ Value standalone_json(const std::string& relative) {
     return read_json(std::string(PKC_TEST_FIXTURES) + "/../../" + relative);
 }
 
-Program empty_program(const Value& initial, bool zero_threshold) {
+Program empty_program(const Value& initial) {
     const Object& i = fields(initial);
     const Value* ground = get(i, "onGround");
     const Value* hit = get(i, "previousHorizontalCollision");
@@ -37,8 +38,7 @@ Program empty_program(const Value& initial, bool zero_threshold) {
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
     Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null, "threshold": 0.0})"));
-    if (!zero_threshold) erase(program, "threshold");
+        "terminalSupport": null, "interactions": 0, "trace": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));
@@ -72,6 +72,24 @@ std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& g
     return result;
 }
 
+Program at_vertical_threshold(Program recorded) {
+    Profile& p = recorded.profile;
+    std::vector<bool> hit(static_cast<std::size_t>(p.duration), false);
+    for (const ContactEvent& e : p.contact_events)
+        if (e.axis != Axis::y && e.offset >= 0 && e.offset < p.duration) hit[static_cast<std::size_t>(e.offset)] = true;
+    const Trace trace = trace_ladder_schedule(recorded.initial, p.ladder_ticks, p.sneak, hit, jump_impulses(p.jump),
+                                              p.contacts, kVerticalThreshold);
+    if (trace.status == TraceStatus::invalid || trace.ticks != p.duration ||
+        trace.on_ground != p.grounded)
+        throw std::invalid_argument("the recorded program does not re-trace at the vertical threshold");
+    p.position = trace.position;
+    p.velocity = trace.velocity;
+    p.threshold.reset();
+    recorded.threshold.reset();
+    recorded.trace = trace;
+    return recorded;
+}
+
 std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs() {
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
     const Value opening = fixture("linkcraft11-opening/clock64-orchestrator.json");
@@ -83,8 +101,8 @@ std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs() {
             break;
         }
     const Scene opening_scene = prepare_scene(key(opening, "request"));
-    Program prefix =
-        truncate_program(program_from_value(with_event_faces(original.value(), to_value(opening_scene))), 21);
+    Program prefix = truncate_program(
+        at_vertical_threshold(program_from_value(with_event_faces(original.value(), to_value(opening_scene)))), 21);
     prefix.terminal_support = "b2";
     return {{scene, {empty_program(to_value(scene.initial))}}, {opening_scene, {prefix}}};
 }

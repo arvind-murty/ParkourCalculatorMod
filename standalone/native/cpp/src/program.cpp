@@ -80,7 +80,7 @@ AxisSide axis_side(Axis axis, std::int64_t sign) {
 
 namespace {
 
-const double kDefaultThreshold{.005};
+const double kDefaultThreshold{kVerticalThreshold};
 
 const Trace& trace_of(const Program& program) {
     if (!program.trace) pkc::fail("program trace is missing");

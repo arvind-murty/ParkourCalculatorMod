@@ -48,7 +48,7 @@ enum class TransferAssumption { hard_transfer_without_stepping };
 enum class CeilingDomain { disabled };
 enum class RemainingReason { partial_unknown_landing_enclosure, relaxed_remaining_time };
 
-// The hard transfer time from anchor `source` to `target` (threshold 0): bounded once every ceiling that could
+// The hard transfer time from anchor `source` to `target` (at the vertical threshold): bounded once every ceiling that could
 // shorten the ordinary jump is proved unreachable, else unknown with the reason.
 struct TransferBound {
     std::int64_t version = 2;

@@ -242,7 +242,6 @@ GenerationContext landing_context(const Scene& scene) {
     c.program = std::make_shared<const Program>(scalar_program(landing_state()));
     c.state = ScalarState{true, 1.2, false, kRestCarry};
     c.max_inputs = 30;
-    c.threshold = 0.;
     c.scene = std::make_shared<const GenerationScene>(scene);
     return c;
 }
@@ -426,7 +425,6 @@ GenerationContext program_context(const Program& program, InteractionGate* gate,
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = max_inputs;
-    c.threshold = 0.;
     c.gate = gate;
     if (!gate) c.scene = std::make_shared<const GenerationScene>(scene);
     return c;
@@ -434,7 +432,7 @@ GenerationContext program_context(const Program& program, InteractionGate* gate,
 
 TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
-    const Program program = empty_program(to_value(scene.initial), false);
+    const Program program = empty_program(to_value(scene.initial));
     auto b1 = [&](InteractionGate* gate) {
         GenerationContext c = program_context(program, gate, scene, 8);
         c.region_items = true;

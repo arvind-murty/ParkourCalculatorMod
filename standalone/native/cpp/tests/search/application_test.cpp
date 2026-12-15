@@ -557,10 +557,9 @@ TEST(SolveProgramTests, AJumpOntoTheGoalSolvesAndItsWitnessReplays) {
                                     {"id": "goal", "boxes": [[4, 0, -1, 5, 1, 1]]}])"));
     const Scene scene = prepare_scene(object(request));
     const std::string goal = scene_geometry(scene).block_top("goal").name;
-    const Program start = empty_program(scene.initial, 0.);
+    const Program start = empty_program(scene.initial, kVerticalThreshold);
     GenerationContext context;
     context.scene = std::make_shared<const GenerationScene>(scene);
-    context.threshold = 0.;
     context.max_inputs = 30;
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);

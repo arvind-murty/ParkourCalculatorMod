@@ -108,7 +108,7 @@ void SceneGeometry::build_reach() {
         auto found = replays.find({feet, jumping});
         if (found == replays.end()) {
             const ScalarState state{true, feet, false, -kGravity * kYDrag};
-            found = replays.emplace(std::make_pair(feet, jumping), replay(state, 200, jumping, {}, {}, 0.)).first;
+            found = replays.emplace(std::make_pair(feet, jumping), replay(state, 200, jumping, {}, {}, kVerticalThreshold)).first;
         }
         return found->second;
     };

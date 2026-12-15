@@ -305,7 +305,7 @@ using test::number;
 
 // The frontier's default seed: the empty program at the scene's initial state on the start block.
 Program root(const Scene& scene) {
-    Object r = fields(to_value(empty_program(scene.initial, 0.)));
+    Object r = fields(to_value(empty_program(scene.initial, kVerticalThreshold)));
     put(r, "terminalSupport", text(scene.start_block));
     return program_from_value(object(r));
 }
@@ -528,12 +528,11 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
 
 TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFutureRows) {
     const Scene s = flat_scene();
-    Object root = fields(to_value(empty_program(s.initial, 0.)));
+    Object root = fields(to_value(empty_program(s.initial, kVerticalThreshold)));
     put(root, "terminalSupport", text("start"));
     const Box& typed = s.collision_scene.value().solids.at(support_named(s, "goal").solid_index.value());
     const Region region = expanded_face(typed, 1, 1e-6);
     GenerationContext threshold;
-    threshold.threshold = 0.;
     ChoiceParts parts;
     parts.vertical = {VerticalContact{12, -1, 1., std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
     ContactEvent finite;
@@ -649,14 +648,13 @@ SideRun side_frontier(const SideOptions& o) {
     const Value raw = test::fixture("movement/side-variants/" + o.name + ".json");
     const Scene s = prepare_scene(moved_request(o.name, key(raw, "request")));
     const std::string start_block = s.start_block;
-    Object start_value = fields(to_value(empty_program(s.initial, 0.)));
+    Object start_value = fields(to_value(empty_program(s.initial, kVerticalThreshold)));
     put(start_value, "terminalSupport", text(start_block));
     const Program start = program_from_value(object(start_value));
     GenerationContext context;
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.max_inputs = 40;
-    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> root;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {

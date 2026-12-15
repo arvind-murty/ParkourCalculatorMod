@@ -85,7 +85,6 @@ struct Ceiling {
         c.program = std::make_shared<const Program>(empty_program(rest_state()));
         c.state = ScalarState{true, 1., false, kRestCarry};
         c.max_inputs = 20;
-        c.threshold = 0.;
         c.scene = scene;
         return c;
     }

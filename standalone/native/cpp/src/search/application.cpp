@@ -225,12 +225,12 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
     record.target = target;
     record.source_plane = from.plane;
     record.source_cover = from.cover;
-    record.threshold = 0.;
+    record.threshold = kVerticalThreshold;
     const auto with_reason = [&](TransferBoundReason reason) {
         record.reason = reason;
         return record;
     };
-    const auto profile = ordinary_jump_profile(from.plane, to.plane, 0.);
+    const auto profile = ordinary_jump_profile(from.plane, to.plane, kVerticalThreshold);
     if (!profile) return with_reason(TransferBoundReason::no_ordinary_profile);
     const auto& [duration, positions] = *profile;
     record.ordinary_ticks = duration;
@@ -270,13 +270,12 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         family_scene.initial.velocity = {0., rest_carry(), 0.};
         family_scene.start_face = source;
         family_scene.goal_face = target;
-        Program prefix = empty_program(family_scene.initial, 0.);
+        Program prefix = empty_program(family_scene.initial, kVerticalThreshold);
         prefix.terminal_support = source;
         GenerationContext context;
         context.state = prefix.initial;
         context.program = std::make_shared<const Program>(std::move(prefix));
         context.max_inputs = duration;
-        context.threshold = 0.;
         const std::optional<MovementChoice> choice =
             event_choice(context, MovementType::normal, context.state, duration, true, ChoiceParts{});
         if (!choice) return with_reason(TransferBoundReason::unknown_scalar_approach);
@@ -497,13 +496,13 @@ EventCorridor search_corridor(const std::string& faces_id) {
 // The anchor DFS for one session of the event search, resuming `resume` (the last session's state) when given.
 GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work,
                         const std::optional<DfsState>& resume, const EventSearchSnapshot& outer_state) {
-    Program seed = empty_program(s.scene.initial, 0.);
+    Program seed = empty_program(s.scene.initial, kVerticalThreshold);
     seed.terminal_support = scene_geometry(s.scene).start_face(s.scene).name;
     const std::vector<Program> roots = resume ? resume->initial_roots : std::vector<Program>{seed};
-    if (roots.empty()) throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
+    if (roots.empty()) throw std::invalid_argument("DFS roots must preserve original state and the vertical threshold");
     for (const Program& p : roots)
-        if (!same_initial(p.initial, seed.initial) || p.threshold.value_or(.005) != 0.)
-            throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
+        if (!same_initial(p.initial, seed.initial) || p.threshold.value_or(kVerticalThreshold) != kVerticalThreshold)
+            throw std::invalid_argument("DFS roots must preserve original state and the vertical threshold");
     auto anchors = std::make_shared<AnchorScene>(s.scene);
     for (const Program& p : roots)
         if (!within_caps(s.caps, p)) throw std::invalid_argument("DFS roots violate the decision domain");
@@ -666,7 +665,7 @@ Object session_report(const EventSearchState& state, const SessionSummary& last,
                   {"adapter", adapter_summary},
                   {"movementGeneration", codec::encode(generations)},
                   {"totalExpandedPrefixes", integer_value(dfs.expanded)},
-                  {"threshold", real(0.)},
+                  {"threshold", real(kVerticalThreshold)},
                   {"order", text("goal_arrival_depth_first")},
                   {"comparisonPolicy", text("goal_arrival_dfs")},
                   {"interactionGate", codec::encode(last.interaction_gate)},
@@ -1022,7 +1021,7 @@ Value to_value(const CaseSearchResult& result, const Settings& settings) {
                   {"work", codec::encode(stopped.work)},
                   {"compiler", codec::encode(stopped.compiler)},
                   {"elapsedSeconds", real(stopped.elapsed_seconds)},
-                  {"threshold", real(0.)},
+                  {"threshold", real(kVerticalThreshold)},
                   {"objectiveOptimalityProven", boolean(false)},
                   {"minimumTicksProven", boolean(false)}};
     if (stopped.ending.message) put(report, "message", text(*stopped.ending.message));

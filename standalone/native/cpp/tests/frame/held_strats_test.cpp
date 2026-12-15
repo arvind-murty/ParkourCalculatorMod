@@ -30,9 +30,8 @@ TEST(HeldStratTests, RunTicksOnlyBelowTheShortestJumpBackOntoTheFaceThenJumpsInO
     const Scene scene = prepare_scene(object(request));
     GenerationContext base;
     base.scene = std::make_shared<const GenerationScene>(scene);
-    base.threshold = 0.;
     base.max_inputs = 60;
-    const Program start = empty_program(scene.initial, 0.);
+    const Program start = empty_program(scene.initial, kVerticalThreshold);
     const auto strats = frame::held_strats(base, start, {"held", "slab_boost"}, {"held"}, "held", {1., 0.}, 4);
     ASSERT_FALSE(strats.empty());
     // The shortest jump back onto the face that any strat makes, read off the strats themselves.
@@ -76,9 +75,8 @@ TEST(HeldStratTests, ASlabBoostBetweenTwoFacesOfTheSetIsAJumpAfterAllRunTicks) {
     const Scene scene = prepare_scene(object(request));
     GenerationContext base;
     base.scene = std::make_shared<const GenerationScene>(scene);
-    base.threshold = 0.;
     base.max_inputs = 60;
-    const Program start = empty_program(scene.initial, 0.);
+    const Program start = empty_program(scene.initial, kVerticalThreshold);
     const auto strats = frame::held_strats(base, start, {"low", "slab_boost"}, {"low", "high"}, "high", {1., 0.}, 4);
     ASSERT_FALSE(strats.empty());
     bool boosted_within = false, ground = false;

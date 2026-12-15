@@ -184,7 +184,7 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
     const MovementDomain domain = movement_settings(scene).domain;
     const std::int64_t max_inputs = domain.max_inputs;
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
-    Program root = empty_program(scene.initial, 0.);
+    Program root = empty_program(scene.initial, kVerticalThreshold);
     root.terminal_support = scene.start_block;
     std::vector<Program> found, pending{root};
     std::set<std::string> seen;
@@ -196,7 +196,6 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = max_inputs - program.profile.duration;
-        context.threshold = 0.;
         context.scene = generation_scene;
         std::vector<MovementChoice> choices;
         for (MovementType kind : domain.types)
@@ -254,7 +253,7 @@ TEST(ViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
 
 using test::saved_and_resumed;
 
-// persistent_programs(scene, settings=cfg, threshold=0., report=..., continuation=..., screen=...) with no node
+// persistent_programs(scene, settings=cfg, report=..., continuation=..., screen=...) with no node
 // evaluator, filter or run policy. The native Frontier always links decision nodes (frontier.cpp), so its hooks are
 // the defaults (every program eligible, nothing live, no ordinary decision, no DFS state changes, no node solve: every
 // child here is complete) and its NodeSearch has a neutral frame whose screen is `screen` (unset: every proposal
@@ -270,9 +269,8 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     options.scene = scene;
     options.settings = settings;
     options.initial_programs =
-        initial ? *initial : std::vector<Program>{empty_program(scene.initial, 0.)};
+        initial ? *initial : std::vector<Program>{empty_program(scene.initial, kVerticalThreshold)};
     options.policy_context.reset();
-    options.threshold = 0.;
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     hooks.budget = [] {};
@@ -408,7 +406,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     cfg.domain.types = std::vector<MovementType>{MovementType::normal};
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
-    Object root = fields(to_value(empty_program(scene.initial, 0.)));
+    Object root = fields(to_value(empty_program(scene.initial, kVerticalThreshold)));
     put(root, "terminalSupport", text(scene.start_block));
     const std::vector<Program> initial{program_from_value(object(root))};
     const auto recording = [](std::vector<std::string>& screened) {
