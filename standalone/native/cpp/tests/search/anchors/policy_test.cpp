@@ -307,7 +307,7 @@ struct GuideView {
         Program decided = p;
         if (!decided.notes.decision_point)
             decided.notes.decision_point = std::vector<double>{source.initial.position[0], source.initial.position[2]};
-        return to_value(scene->program_objective(decided, guide_plan, anchors, route, nullptr));
+        return to_value(std::get<Objective>(scene->program_objective(decided, guide_plan, anchors, route, nullptr)));
     }
 };
 
@@ -552,33 +552,40 @@ TEST(AnchorPolicyTests, ContactPointIsTheNearestPointOfItsRectanglesWithinReach)
     const GuidePoint next{2.5, 7., 2.2};
     // The nearest point over the rectangles, on the face (their bounding box holds next itself, off the face); the
     // height keeps next's.
-    EXPECT_EQ((GuidePoint{2.5, 7., 1.}), contact_point(landing, next, nullptr));
-    // Each rectangle is first clipped to the reach at the contact's region state.
+    EXPECT_EQ((GuidePoint{2.5, 7., 1.}), contact_point(landing, next));
+    // A program's contact set: each rectangle first clipped to its reach at the contact's region state.
+    const std::vector<NumBox> toward{point_box(next)};
     Envelopes reach;
     reach.states.assign(4, SpaceBox{{-10., 10.}, {-10., 10.}, {-10., 10.}});
     reach.states[2] = SpaceBox{{0., 2.}, {-10., 10.}, {0., .5}};
-    EXPECT_EQ((GuidePoint{2., 7., .5}), contact_point(landing, next, &reach));
-    // A reach that misses every rectangle leaves the region unclipped.
+    EXPECT_EQ((GuidePoint{2., 7., .5}), nearest(contact_set(landing, toward, &reach), next));
+    // A reach that misses every rectangle leaves nothing: the program can't land there.
     reach.states[2] = SpaceBox{{10., 11.}, {-10., 10.}, {10., 11.}};
-    EXPECT_EQ((GuidePoint{2.5, 7., 1.}), contact_point(landing, next, &reach));
+    EXPECT_TRUE(contact_set(landing, toward, &reach).empty());
+    // A reach that stops before the contact's state is a bug, not a miss.
+    reach.states.resize(2);
+    EXPECT_THROW(contact_set(landing, toward, &reach), std::exception);
     // A wall's region bounds only its tangent horizontal axis; its normal axis keeps next's.
     ContactEvent wall;
     wall.axis = Axis::x;
     wall.direction = 1;
     wall.regions = std::vector<Region>{{0., 0., 2., 1.}};  // [y0, z0, y1, z1]
-    EXPECT_EQ((GuidePoint{5., 7., 1.}), contact_point(wall, GuidePoint{5., 7., 2.2}, nullptr));
+    EXPECT_EQ((GuidePoint{5., 7., 1.}), contact_point(wall, GuidePoint{5., 7., 2.2}));
 }
 
 TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
     const Scene s = scene();
     const GuideView view = guide_view(landing_task(s), s, {"mid"});
     const GuidePoint target{0.5, 3., 3.3};
+    const auto end_of = [&](const Program& p, const Route& route, const Envelopes* reach = nullptr) {
+        return view.scene->end_set(p, view.guide_plan, route, reach,
+                                   {{target[0], target[1], target[2], target[0], target[1], target[2]}});
+    };
     // Toward a point the end set is one point.
     const auto end = [&](const Program& p, const Route& route, const Envelopes* reach = nullptr) {
-        const std::vector<NumBox> set = view.scene->end_set(
-            p, view.guide_plan, route, reach, {{target[0], target[1], target[2], target[0], target[1], target[2]}});
-        EXPECT_EQ(1u, set.size());
-        return nearest(set, target);
+        const EndSet set = end_of(p, route, reach);
+        EXPECT_EQ(1u, set.boxes.size());
+        return nearest(set.boxes, target);
     };
     // A hop back onto one face: the later landing decides.
     const Program hop = history(s, {"start", "mid", "mid"});
@@ -609,8 +616,16 @@ TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
     reach.states.assign(2, SpaceBox{{-10., 10.}, {-10., 10.}, {-10., 10.}});
     reach.states[1].x = {4.55, 10.};  // misses the nearer rectangle
     EXPECT_EQ((GuidePoint{4.6, 3., 1.}), end(stepped, route, &reach));
-    reach.states[1].x = {10., 11.};  // misses both: unclipped
-    EXPECT_EQ((GuidePoint{4., 3., .4}), end(stepped, route, &reach));
+    reach.states[1].x = {10., 11.};  // misses both: the program can't end there
+    const EndSet missed = end_of(stepped, route, &reach);
+    EXPECT_TRUE(missed.boxes.empty());
+    EXPECT_EQ(1, missed.state);
+    EXPECT_EQ(top_face(s, "mid"), missed.face);
+    {  // rows that hold the player off every rectangle of the region choice leave none, with or without a reach
+        Program off = stepped;
+        off.profile.position_constraints = rect("case:region", 1, 20., 20., 21., 21.);
+        EXPECT_TRUE(end_of(off, route).boxes.empty());
+    }
     stepped.profile.region_choices.reset();  // the far rectangle committed
     stepped.profile.position_constraints.insert(stepped.profile.position_constraints.end(), far.begin(), far.end());
     EXPECT_EQ((GuidePoint{4.6, 3., 1.}), end(stepped, route));
@@ -632,6 +647,22 @@ TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
     route = contact_route(s, bonk);
     route.contact_events[1].regions = std::vector<Region>{{4., .2, 4.5, .4}};
     EXPECT_EQ((GuidePoint{4., 3., .4}), end(bonk, route));
+    // Standing on another face than the last visit's: that face's cover at the program's end, within its reach there.
+    Program across = history(s, {"start", "mid"});
+    across.terminal_support = top_face(s, "goal");
+    route = contact_route(s, across);
+    const Face& goal = scene_geometry(s).face(top_face(s, "goal"));
+    const EndSet whole = end_of(across, route);
+    EXPECT_EQ(2, whole.state);
+    EXPECT_EQ(top_face(s, "goal"), whole.face);
+    reach.states.assign(3, SpaceBox{{-100., 100.}, {-100., 100.}, {-100., 100.}});
+    EXPECT_EQ(whole.boxes, end_of(across, route, &reach).boxes);
+    reach.states[2].x = {goal.cover.front()[0], goal.cover.front()[0]};  // only the cover's low x edge
+    for (const NumBox& b : end_of(across, route, &reach).boxes) EXPECT_EQ(goal.cover.front()[0], b[3]);
+    reach.states[2].x = {100., 101.};
+    EXPECT_TRUE(end_of(across, route, &reach).boxes.empty());
+    reach.states.resize(2);  // a reach that stops before the program's end is a bug
+    EXPECT_THROW(end_of(across, route, &reach), std::exception);
 }
 
 TEST(AnchorPolicyTests, AnEndPointOnItsTargetAimsOnwardFromIt) {
@@ -1077,10 +1108,11 @@ TEST(AnchorPolicyTests, AnArrivalByABlipUpStartsTheNextLegFromItsPretendFace) {
 TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
     // The objective's end set is on the face the program's rows hold it over, by a landing's rule: the box every
     // horizontal row of that state bounds (the face's rows and, at a corner blip's landing, its own outside and tangent
-    // rows) clipped to the reach there (unclipped when the clip misses or the reach stops before it), then its part
-    // nearest the target. The higher top at input + 1, a corner blip's lower face at its landing input, a grind's
-    // underside at input + 1; a corner jump cancel stands on no face, so the start's guide set stays. The route and reach
-    // are the gate's, as the node objective reads them.
+    // rows) clipped to the reach there, then its part nearest the target. The higher top at input + 1, a corner blip's
+    // lower face at its landing input, a grind's underside at input + 1; a corner jump cancel stands on no face, so the
+    // start's guide set stays. The route and reach are the gate's, as the node objective reads them. This helper
+    // generates without a gate, so some programs contradict their own reach; those build no objective (the screen
+    // proves them first), and their face set is read without one.
     struct EndRows {
         std::int64_t after;  // the rows' state past the case's input
         bool lower;          // on the lower face
@@ -1100,10 +1132,10 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
         InteractionGate gate(scene);
         const auto [prepared, analysis] = gate.analyzed(std::make_shared<const Program>(program));
         ASSERT_TRUE(prepared && analysis);
-        const Envelopes& reach = analysis->envelopes;
-        const std::vector<NumBox> set = view.scene->end_set(program, view.guide_plan, prepared->result.route, &reach, target);
+        const Envelopes* reach = analysis->envelopes.contradiction ? nullptr : &analysis->envelopes;
+        const EndSet set = view.scene->end_set(program, view.guide_plan, prepared->result.route, reach, target);
         if (!rows) {
-            EXPECT_EQ(view.guide_plan.sets.at(0), set);
+            EXPECT_EQ(view.guide_plan.sets.at(0), set.boxes);
             continue;
         }
         const std::int64_t state = event.input + rows->after;
@@ -1119,17 +1151,17 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
         const Region bounds =
             bounding_region(scene_geometry(scene).face(rows->lower ? *event.lower_face : *event.face).regions);
         EXPECT_TRUE(bounds[0] <= box[0] && box[3] <= bounds[2] && bounds[1] <= box[2] && box[5] <= bounds[3]);
-        NumBox clipped = box;
-        if (state < static_cast<std::int64_t>(reach.states.size())) {
-            const SpaceBox& at = reach.states[static_cast<std::size_t>(state)];
-            clipped[0] = std::max(box[0], at.x[0]);
-            clipped[3] = std::min(box[3], at.x[1]);
-            clipped[2] = std::max(box[2], at.z[0]);
-            clipped[5] = std::min(box[5], at.z[1]);
+        EXPECT_EQ(state, set.state);
+        EXPECT_EQ(rows->lower ? *event.lower_face : *event.face, set.face);
+        if (reach) {
+            const SpaceBox& at = reach->states.at(static_cast<std::size_t>(state));
+            box[0] = std::max(box[0], at.x[0]);
+            box[3] = std::min(box[3], at.x[1]);
+            box[2] = std::max(box[2], at.z[0]);
+            box[5] = std::min(box[5], at.z[1]);
+            ASSERT_TRUE(box[0] <= box[3] && box[2] <= box[5]);  // a program the reach allows ends where its rows say
         }
-        const bool kept = clipped[0] <= clipped[3] && clipped[2] <= clipped[5];
-        const std::vector<NumBox> region{kept ? clipped : box};
-        EXPECT_EQ(nearest_set(region, target), set);
+        EXPECT_EQ(nearest_set({box}, target), set.boxes);
     }
 }
 

@@ -132,9 +132,12 @@ by the same rule on the face it puts the player on, over the reachable rectangle
 case visiting its higher top uses that top at the state after its input, a corner blip or corner blip-up its lower
 face at its landing input, in front of the X face where its own rows hold it (an anchor is a face, never the corner's
 open region), and a program ending airborne after a grind uses the underside at the state after its input, like a
-ceiling contact. Rows that leave no rectangle there keep the start's guide set until such moves are pruned. A corner
+ceiling contact. A terminal support on another face than the last visit's gives that face's cover, clipped at the
+program's end. No set falls back to an unclipped one: rows that leave no rectangle there, or a reach that leaves
+none of the set, mean the program can't end there, and the screen excludes it (`guide_set_unreachable`). A corner
 jump cancel stands on no face,
-so its launch face's set stays; before any landing the end set is the start's guide. An end edge's tie is broken at the decision point the program carries (below): the end set's
+so its launch face's set stays; before any landing the end set is the scene's initial point, unclipped (the player's
+exact start). An end edge's tie is broken at the decision point the program carries (below): the end set's
 point nearest it is the end point. When the end point is inside the target anchor's turnaround boundary, the end set is
 placed again toward the anchor after it, and the objective aims there. The aim runs from the end point to the target
 set's point nearest it: a nearest pair of the two sets, so across lined-up edges it is their normal wherever the end

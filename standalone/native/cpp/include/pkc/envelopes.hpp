@@ -36,6 +36,7 @@ enum class ProofReason {
     disk_control_relaxation_infeasible,
     entry_impossible,
     fit_position_unreachable,
+    guide_set_unreachable,
     interaction_distance_unreachable,
     interaction_region_unreachable,
     interaction_row_unreachable,

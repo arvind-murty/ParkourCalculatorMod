@@ -144,7 +144,7 @@ std::vector<ContactGuide> contact_guides(const Route& route, const Point& beyond
     // Backward from `beyond`: each contact's point nearest the next one, as the search places them (contact_point).
     pkc::GuidePoint next{beyond[0], 0., beyond[1]};
     for (auto guide = guides.rbegin(); guide != guides.rend(); ++guide) {
-        next = contact_point(*guide->event, next, nullptr);
+        next = contact_point(*guide->event, next);
         guide->guide.point = {next[0], next[2]};
     }
     std::vector<ContactGuide> out;

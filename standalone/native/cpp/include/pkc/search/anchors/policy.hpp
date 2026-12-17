@@ -8,6 +8,7 @@
 #include <set>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "pkc/heuristics/backward.hpp"
@@ -135,6 +136,17 @@ struct GuidePlan {
     std::optional<std::vector<EncounterGroup>> groups;  // the anchors' encounter groups, once grouped
 };
 
+// Where a program ends, as a guide set (AnchorScene::end_set): its boxes, and the state and face they were read at
+// (no face for the start's point). No boxes when the program's reach leaves none: it can't end there.
+struct EndSet {
+    std::vector<NumBox> boxes;
+    std::int64_t state = 0;
+    std::optional<std::string> face;
+};
+
+// A program's objective, or the end set its reach leaves empty (the screen excludes it: guide_set_unreachable).
+using ProgramAim = std::variant<Objective, EndSet>;
+
 // A point's signed distance to one turn's boundary, before and after the turn's margin.
 struct TurnDistance {
     std::string boundary;
@@ -177,19 +189,22 @@ public:
                                          const std::string& target, bool complete, bool until_arrival) const;
     // Where the program ends, as a guide set toward `target`: when it ends airborne after a ceiling contact or a grind,
     // the later one's set; else its last visit's: a landing contact's set, or a stepping case's face set (the higher
-    // top, or a corner case's lower face), or the start's guide set; a terminal support on another face gives that
-    // face's cover part nearest `target`. A case's face set is a landing's rule on every row at its tick (the start's
-    // guide set when they leave no rectangle there). `route` is the gate's
-    // preparation of the program (its validated contact events) and `reach` its envelopes, or null.
-    std::vector<NumBox> end_set(const Program& program, const GuidePlan& guides, const Route& route,
-                                const Envelopes* reach, const std::vector<NumBox>& target) const;
+    // top, or a corner case's lower face), or the start's guide set (the exact start point); a terminal support on
+    // another face gives that face's cover part nearest `target` at the program's end. A case's face set is a
+    // landing's rule on every row at its tick. Every face set is clipped to `reach` at its state, and empty when
+    // nothing is left. `route` is the gate's preparation of the program (its validated contact events) and `reach`
+    // its envelopes, or null.
+    EndSet end_set(const Program& program, const GuidePlan& guides, const Route& route, const Envelopes* reach,
+                   const std::vector<NumBox>& target) const;
     // The objective toward the next required anchor, from the program's end set: placed toward that anchor's guide
     // set, then toward the one after it when the end set's point nearest the program's decision point is inside the
     // anchor's turn. It aims along a nearest pair of the two sets (across lined-up edges, along their normal). A
     // zero-length aim aims onward from the target (onward_objective); none left keeps the scene objective. Away from
     // the goal (every anchor reached, standing on the goal face) it also scores one free tick past the end (coast 1).
-    Objective program_objective(const Program& program, const GuidePlan& guides, const std::vector<std::string>& anchors,
-                                const Route& route, const Envelopes* reach) const;
+    // An end set the reach leaves empty is returned instead of an objective.
+    ProgramAim program_objective(const Program& program, const GuidePlan& guides,
+                                 const std::vector<std::string>& anchors, const Route& route,
+                                 const Envelopes* reach) const;
     // The faster take-offs' targets `child` reaches past `base`; a slab boost or corner cancel on no face has no name.
     std::set<EntryKey> advantageous_targets(
         const Program& base, const Program& child, const std::string& next_owner) const;
@@ -229,11 +244,12 @@ std::vector<Region> contact_regions(const ContactEvent& event);
 std::vector<Region> case_regions(const Profile& profile, const std::vector<ConstraintRow>& rows, std::int64_t state,
                                  const std::string& face);
 // A route contact event's guide set: the part of its region nearest `next`, each of its rectangles first clipped to
-// `reach` at the contact's region state (contact_region_offset); the unclipped region when the clip leaves none. Only X
-// and Z are bounded, so a wall's normal axis and the height follow `next`.
+// `reach` at the contact's region state (contact_region_offset); empty when the clip leaves none, and an error when
+// that state is past `reach`. Only X and Z are bounded, so a wall's normal axis and the height follow `next`.
 std::vector<NumBox> contact_set(const ContactEvent& event, const std::vector<NumBox>& next, const Envelopes* reach);
-// The contact set's point nearest `next`, toward a point.
-GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next, const Envelopes* reach);
+// The contact set's point nearest `next`, toward a point, over the whole region (the frame guide points have no
+// program, so no reach).
+GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next);
 
 // The guide plan over the start face, the anchors and the task's goal face.
 GuidePlan build_guides(const Scene& scene, const FaceGoal& task, const AnchorPolicy& policy);

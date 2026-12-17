@@ -40,33 +40,35 @@ NumBox cover_bounds(const Face& top) {
 }
 
 // The part of `regions` ([x0, z0, x1, z1], height unbounded) nearest `next`, each region first clipped to `reach` at
-// `tick`; the unclipped regions when the clip leaves none. A landing's, a ceiling's and a stepping case's face set.
+// `tick`; empty when the clip leaves none (the program can't end there). A landing's, a ceiling's, a stepping case's
+// and a terminal support's face set.
 std::vector<NumBox> reachable_set(const std::vector<Region>& regions, std::int64_t tick,
                                   const std::vector<NumBox>& next, const Envelopes* reach) {
     constexpr double inf = std::numeric_limits<double>::infinity();
-    const SpaceBox* clip = reach && tick < static_cast<std::int64_t>(reach->states.size())
-                               ? &reach->states[static_cast<std::size_t>(tick)]
-                               : nullptr;
-    std::vector<NumBox> boxes, clipped;
+    // A screened program's envelopes run to its end unless they contradict, and a contradicted one builds no objective.
+    if (reach && tick >= static_cast<std::int64_t>(reach->states.size()))
+        fail("A guide set's tick " + std::to_string(tick) + " is past the program's envelopes");
+    std::vector<NumBox> boxes;
     for (const Region& r : regions) {
         NumBox box{r[0], -inf, r[1], r[2], inf, r[3]};
+        if (reach) {
+            const SpaceBox& clip = reach->states[static_cast<std::size_t>(tick)];
+            box[0] = std::max(box[0], clip.x[0]);
+            box[3] = std::min(box[3], clip.x[1]);
+            box[2] = std::max(box[2], clip.z[0]);
+            box[5] = std::min(box[5], clip.z[1]);
+            if (box[0] > box[3] || box[2] > box[5]) continue;
+        }
         boxes.push_back(box);
-        if (!clip) continue;
-        box[0] = std::max(box[0], clip->x[0]);
-        box[3] = std::min(box[3], clip->x[1]);
-        box[2] = std::max(box[2], clip->z[0]);
-        box[5] = std::min(box[5], clip->z[1]);
-        if (box[0] <= box[3] && box[2] <= box[5]) clipped.push_back(box);
     }
-    return nearest_set(clipped.empty() ? boxes : clipped, next);
+    if (boxes.empty()) return {};
+    return nearest_set(boxes, next);
 }
 
 // A stepping case's set on `face`: case_regions, nearest `next`; empty when its rows leave no rectangle there.
 std::vector<NumBox> case_set(const Profile& profile, const std::vector<ConstraintRow>& rows, std::int64_t state,
                              const std::string& face, const std::vector<NumBox>& next, const Envelopes* reach) {
-    const std::vector<Region> regions = case_regions(profile, rows, state, face);
-    if (regions.empty()) return {};
-    return reachable_set(regions, state, next, reach);
+    return reachable_set(case_regions(profile, rows, state, face), state, next, reach);
 }
 
 }  // namespace
@@ -364,8 +366,8 @@ std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Progra
 
 bool within_caps(const SearchCaps& caps, const Program& program) { return !caps_refusal(caps, program); }
 
-std::vector<NumBox> AnchorScene::end_set(const Program& program, const GuidePlan& guides, const Route& route,
-                                         const Envelopes* reach, const std::vector<NumBox>& target) const {
+EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, const Route& route,
+                            const Envelopes* reach, const std::vector<NumBox>& target) const {
     const Profile& profile = program.profile;
     std::vector<std::pair<Visit, VisitSource>> visited = sourced_visits(program);
     // The terminal support repeats the final landing's face; the landing's own event comes before it.
@@ -375,9 +377,14 @@ std::vector<NumBox> AnchorScene::end_set(const Program& program, const GuidePlan
         last = {profile.duration, *program.terminal_support};
         source = {};
     }
-    // A case whose rows at its tick leave no rectangle cannot end the program there; until such programs are pruned,
-    // the start's guide set stays, as for a program that visits nothing new.
-    const auto on_case = [&](std::vector<NumBox> set) { return set.empty() ? guides.sets.at(0) : set; };
+    const auto on_contact = [&](std::size_t i) {
+        const ContactEvent& e = route.contact_events.at(i);
+        return EndSet{contact_set(e, target, reach), contact_region_offset(e), e.face};
+    };
+    // A case's face at `state`, within every row `rows` keeps there.
+    const auto on_case = [&](const std::vector<ConstraintRow>& rows, std::int64_t state, const std::string& face) {
+        return EndSet{case_set(profile, rows, state, face, target, reach), state, face};
+    };
     if (!profile.grounded.back()) {
         // The latest ceiling contact or grind since the last visit: the program ends under it.
         std::optional<std::size_t> ceiling, grind;
@@ -397,27 +404,27 @@ std::vector<NumBox> AnchorScene::end_set(const Program& program, const GuidePlan
                 latest = stepping(e).state;
             }
         }
-        if (ceiling) return contact_set(route.contact_events.at(*ceiling), target, reach);
+        if (ceiling) return on_contact(*ceiling);
         if (grind) {
             const CaseEvent& e = profile.case_events[*grind];
             const Stepping s = stepping(e);
-            return on_case(case_set(profile, after_rows(e, profile.position_constraints), s.state, s.face.value(),
-                                    target, reach));
+            return on_case(after_rows(e, profile.position_constraints), s.state, s.face.value());
         }
     }
-    if (source.contact) return contact_set(route.contact_events.at(*source.contact), target, reach);
+    if (source.contact) return on_contact(*source.contact);
     if (source.step) {
         const CaseEvent& e = profile.case_events[*source.step];
         const Stepping s = stepping(e);
         if (source.landing)
-            return on_case(case_set(profile, landing_rows(e, profile.position_constraints), s.landing->input,
-                                    s.landing->face, target, reach));
-        return on_case(
-            case_set(profile, after_rows(e, profile.position_constraints), s.state, s.face.value(), target, reach));
+            return on_case(landing_rows(e, profile.position_constraints), s.landing->input, s.landing->face);
+        return on_case(after_rows(e, profile.position_constraints), s.state, s.face.value());
     }
-    if (visited.size() == 1 && last.second == visited.front().first.second) return guides.sets.at(0);
-    // A terminal support on another face than the last visit's.
-    return nearest_set(cover_boxes(geometry_.face(last.second)), target);
+    // The player's exact start, before any landing: nothing for reach to bound (owner, 2026-12-17).
+    if (visited.size() == 1 && last.second == visited.front().first.second) return {guides.sets.at(0), 0, std::nullopt};
+    // A terminal support on another face than the last visit's: its cover where the program ends.
+    const Face& face = geometry_.face(last.second);
+    return {reachable_set(std::vector<Region>(face.cover.begin(), face.cover.end()), profile.duration, target, reach),
+            profile.duration, last.second};
 }
 
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point) {
@@ -502,9 +509,9 @@ Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Obj
 }
 
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
-Objective AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
-                                         const std::vector<std::string>& anchors, const Route& route,
-                                         const Envelopes* reach) const {
+ProgramAim AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
+                                          const std::vector<std::string>& anchors, const Route& route,
+                                          const Envelopes* reach) const {
     const Objective& fallback = scene_.objective;
     const std::int64_t reached = audit(program, anchors).reached, first = reached + 1;
     if (first >= static_cast<std::int64_t>(guides.points.size())) return fallback;
@@ -516,12 +523,15 @@ Objective AnchorScene::program_objective(const Program& program, const GuidePlan
     const std::vector<double>& decision = program.notes.decision_point.value();
     const GuidePoint from{decision.at(0), 0., decision.at(1)};
     const auto place = [&](std::int64_t target) {
-        return nearest(end_set(program, guides, route, reach, guides.sets[static_cast<std::size_t>(target)]), from);
+        return end_set(program, guides, route, reach, guides.sets[static_cast<std::size_t>(target)]);
     };
-    GuidePoint point = place(first);
+    const EndSet end = place(first);
+    // Out of reach toward any target: the part of a non-empty set nearest a target is never empty.
+    if (end.boxes.empty()) return end;
+    GuidePoint point = nearest(end.boxes, from);
     const std::optional<std::int64_t> i = decision_index(guides, reached, point);
     if (!i) return coast(fallback);
-    if (*i != first) point = place(*i);  // inside first's turn: aim past it
+    if (*i != first) point = nearest(place(*i).boxes, from);  // inside first's turn: aim past it
     // Every point of the end set is nearest the target set, so this is a nearest pair whichever point was placed.
     const GuidePoint target = nearest(guides.sets[static_cast<std::size_t>(*i)], point);
     const double dx = target[0] - point[0], dz = target[2] - point[2];
@@ -545,8 +555,8 @@ std::vector<NumBox> contact_set(const ContactEvent& event, const std::vector<Num
     return reachable_set(contact_regions(event), contact_region_offset(event), next, reach);
 }
 
-GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next, const Envelopes* reach) {
-    return nearest(contact_set(event, {point_box(next)}, reach), next);
+GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next) {
+    return nearest(contact_set(event, {point_box(next)}, nullptr), next);
 }
 
 namespace {
