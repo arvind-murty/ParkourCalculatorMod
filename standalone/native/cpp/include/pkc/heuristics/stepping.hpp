@@ -69,5 +69,7 @@ Region rows_region(const std::vector<ConstraintRow>& rows, const SpaceBox& reach
 Region closed_region(Region region, const SpaceBox& reach);
 // The part of `region` within `bounds`, side by side; none when they do not overlap.
 std::optional<Region> within(Region region, const Region& bounds);
+// The part of `region` within a reach box's x and z: every clip of a face to reach.
+std::optional<Region> within(const Region& region, const SpaceBox& reach);
 
 }  // namespace pkc

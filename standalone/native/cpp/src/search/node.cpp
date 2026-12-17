@@ -477,11 +477,10 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
         const std::optional<SpaceBox> reach = approach_state(*o.context, c.state - o.offset, o.jumping);
         if (!reach) fail("A measured position at state " + std::to_string(c.state) + " has no approach reach");
         const Region bounds = rows_region(tick_rows(rows, c.state));
-        const Region reachable{reach->x[0], reach->z[0], reach->x[1], reach->z[1]};
         std::vector<Region> kept;
         for (const Region& r : c.regions)
             if (const std::optional<Region> part = within(r, bounds))
-                if (const std::optional<Region> in = within(*part, reachable)) kept.push_back(*in);
+                if (const std::optional<Region> in = within(*part, *reach)) kept.push_back(*in);
         c.regions = std::move(kept);
     }
     std::stable_sort(out.begin(), out.end(), [](const RegionCheck& a, const RegionCheck& b) { return a.state < b.state; });

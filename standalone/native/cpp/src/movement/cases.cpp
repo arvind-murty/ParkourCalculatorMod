@@ -133,8 +133,7 @@ TopChoice corner_after(const GenerationContext& context, const CaseEvent& event,
     const Stepping s = stepping(event);
     const std::optional<SpaceBox> reach = approach_state(context, s.state, jumping);
     if (!reach) return out;
-    const std::optional<Region> part =
-        reachable_part(context, rows_region(after_rows(event, rows), *reach), s.state, jumping);
+    const std::optional<Region> part = within(rows_region(after_rows(event, rows)), *reach);
     if (!part) return out;
     const std::optional<BackwardMeasures> measured = backward_measures(*context.forward, part);
     if (!measured) return out;
