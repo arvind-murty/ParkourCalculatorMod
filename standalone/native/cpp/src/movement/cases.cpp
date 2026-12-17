@@ -248,10 +248,8 @@ bool rows_reachable(const GenerationContext& context, const std::vector<Constrai
         if (r[0] > r[2] || r[1] > r[3]) return false;
         // Open sides closed by the reach, so the gate records a finite box; with no reach the query records none.
         if (std::any_of(r.begin(), r.end(), [](double v) { return std::isinf(v); }))
-            if (const std::optional<SpaceBox> reach = approach_state(context, state, jumping)) {
-                if (context.observe_approach) context.observe_approach(state, jumping, *reach);
+            if (const std::optional<SpaceBox> reach = approach_state(context, state, jumping))
                 r = rows_region(at, *reach);
-            }
         // The state itself, not the tick's Y phase (the same x/z): a move can end on the approach's last state.
         if (!bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, state, label, jumping,
                                  {MovementPhase::state})[0])
