@@ -252,8 +252,9 @@ bool rows_reachable(const GenerationContext& context, const std::vector<Constrai
                 if (context.observe_approach) context.observe_approach(state, jumping, *reach);
                 r = rows_region(at, *reach);
             }
+        // The state itself, not the tick's Y phase (the same x/z): a move can end on the approach's last state.
         if (!bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, state, label, jumping,
-                                 {MovementPhase::y})[0])
+                                 {MovementPhase::state})[0])
             return false;
     }
     return true;

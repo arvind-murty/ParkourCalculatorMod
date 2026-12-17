@@ -185,7 +185,7 @@ const T& InteractionGate::remember(const std::string& key, const std::function<T
     return std::any_cast<const T&>(found->second->second);
 }
 
-std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationContext& context, std::int64_t tick,
+std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationContext& context, std::int64_t state,
                                                            bool jumping) {
     if (!context.prefix_key)
         context.prefix_key = program_physics_key(*context.program) + "/" + float_text(context.threshold);
@@ -227,13 +227,14 @@ std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationConte
                 }
             return landing ? std::min(*landing + 2, context.max_inputs) : context.max_inputs;
         });
-    // A question past the horizon, or an approach that can't be built, is a bug in what generation asks (owner).
+    // A question past the approach's last state (state `horizon`), or an approach that can't be built, is a bug in what
+    // generation asks (owner).
     auto at = [&] {
-        return " at tick " + std::to_string(tick) + " after " + std::to_string(context.program->profile.duration) +
+        return " at state " + std::to_string(state) + " after " + std::to_string(context.program->profile.duration) +
                " inputs (" + (jumping ? "jump" : "no jump") + ", launch face " + (launch ? launch->face : "none") +
                ", horizon " + std::to_string(horizon) + ")";
     };
-    if (tick >= horizon) fail("An approach question is past the approach's horizon" + at());
+    if (state > horizon) fail("An approach question is past the approach's horizon" + at());
     Approach envelope = approach_at(horizon);
     if (!envelope) fail("The approach to the horizon can't be built" + at());
     return envelope;
@@ -253,8 +254,11 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
     std::vector<Prepared> prepared;
     std::vector<Interaction> requests;
     const double inf = std::numeric_limits<double>::infinity();
+    // A motion phase of input `tick` reads up to the state after it; the state phase reads only state `tick`.
+    const bool motion =
+        std::any_of(phases.begin(), phases.end(), [](MovementPhase p) { return p != MovementPhase::state; });
     for (const auto& given : bounds) {
-        std::shared_ptr<const Envelopes> envelope = approach(context, tick, jumping);
+        std::shared_ptr<const Envelopes> envelope = approach(context, tick + (motion ? 1 : 0), jumping);
         const std::int64_t at = context.program->profile.duration + tick;
         Box box = given;  // the given box at every height
         box[1] = -inf;
@@ -287,7 +291,7 @@ bool InteractionGate::walk_off(const GenerationContext& context, const std::vect
                                const GateLabel& label) {
     if (answer_query)
         if (std::optional<ReachVerdict> proof = answer_query(label, false)) return !proof->ruled_out;
-    const std::shared_ptr<const Envelopes> envelope = approach(context, 0, false);
+    const std::shared_ptr<const Envelopes> envelope = approach(context, 1, false);  // the walk-off input's phases
     const std::int64_t cut = context.program->profile.duration;
     auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing_regions);
     ++checked;
