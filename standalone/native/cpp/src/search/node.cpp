@@ -1592,6 +1592,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                     continue;
                 }
                 const auto target = lands(child);
+                // Bug S38 (DEFERRED_WORK.md): a pretend face's max_runs is 0, so this drops all its falls and steps.
                 if (!target || !wanted(*target) ||
                     (!jump && (k == max_runs ||
                                (*target != upcoming && !forms_node(*item.base, item.choice, *item.proposal.full)))))
