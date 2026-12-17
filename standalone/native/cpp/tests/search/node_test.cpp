@@ -3286,6 +3286,9 @@ TEST(NodeScreenTests, AProgramWhoseEndSetIsOutOfReachIsScreened) {
     const std::vector<Region>& cover = s.run.gate.geometry().face(s.start).cover;
     ASSERT_EQ(2u, cover.size());
     const double x = std::min(cover[0][2], cover[1][2]) + .3, z = std::min(cover[0][3], cover[1][3]) + .3;
+    for (const Region& r : cover) ASSERT_FALSE(r[0] <= x && x <= r[2] && r[1] <= z && z <= r[3]);  // off the face
+    const Region bounds = bounding_region(cover);
+    ASSERT_TRUE(bounds[0] <= x && x <= bounds[2] && bounds[1] <= z && z <= bounds[3]);  // in the notch
     for (Program program : s.landed) {
         NodeEffects untouched;
         EXPECT_FALSE(s.search.screen(program, untouched));  // the control: aims and passes

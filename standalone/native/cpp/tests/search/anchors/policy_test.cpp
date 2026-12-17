@@ -1110,9 +1110,8 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
     // horizontal row of that state bounds (the face's rows and, at a corner blip's landing, its own outside and tangent
     // rows) clipped to the reach there, then its part nearest the target. The higher top at input + 1, a corner blip's
     // lower face at its landing input, a grind's underside at input + 1; a corner jump cancel stands on no face, so the
-    // start's guide set stays. The route and reach are the gate's, as the node objective reads them. This helper
-    // generates without a gate, so some programs contradict their own reach; those build no objective (the screen
-    // proves them first), and their face set is read without one.
+    // start's guide set stays. The route and reach are the gate's, as the node objective reads them; each program is
+    // generated with the gate, so the player can make it and the clip is never skipped.
     struct EndRows {
         std::int64_t after;  // the rows' state past the case's input
         bool lower;          // on the lower face
@@ -1125,15 +1124,16 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
     for (const auto& [name, rows] : ends) {
         SCOPED_TRACE(name);
         Scene scene;
-        const Program program = test::stepping_program(name, scene);
+        const Program program = test::stepping_program(name, scene, true);
         const CaseEvent& event = program.profile.case_events.back();
         const GuideView view = guide_view(goal_spec(scene, kNull), scene, {});
         const std::vector<NumBox>& target = view.guide_plan.sets.back();
         InteractionGate gate(scene);
         const auto [prepared, analysis] = gate.analyzed(std::make_shared<const Program>(program));
         ASSERT_TRUE(prepared && analysis);
-        const Envelopes* reach = analysis->envelopes.contradiction ? nullptr : &analysis->envelopes;
-        const EndSet set = view.scene->end_set(program, view.guide_plan, prepared->result.route, reach, target);
+        ASSERT_FALSE(analysis->envelopes.contradiction);
+        const Envelopes& reach = analysis->envelopes;
+        const EndSet set = view.scene->end_set(program, view.guide_plan, prepared->result.route, &reach, target);
         if (!rows) {
             EXPECT_EQ(view.guide_plan.sets.at(0), set.boxes);
             continue;
@@ -1153,14 +1153,12 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
         EXPECT_TRUE(bounds[0] <= box[0] && box[3] <= bounds[2] && bounds[1] <= box[2] && box[5] <= bounds[3]);
         EXPECT_EQ(state, set.state);
         EXPECT_EQ(rows->lower ? *event.lower_face : *event.face, set.face);
-        if (reach) {
-            const SpaceBox& at = reach->states.at(static_cast<std::size_t>(state));
-            box[0] = std::max(box[0], at.x[0]);
-            box[3] = std::min(box[3], at.x[1]);
-            box[2] = std::max(box[2], at.z[0]);
-            box[5] = std::min(box[5], at.z[1]);
-            ASSERT_TRUE(box[0] <= box[3] && box[2] <= box[5]);  // a program the reach allows ends where its rows say
-        }
+        const SpaceBox& at = reach.states.at(static_cast<std::size_t>(state));
+        box[0] = std::max(box[0], at.x[0]);
+        box[3] = std::min(box[3], at.x[1]);
+        box[2] = std::max(box[2], at.z[0]);
+        box[5] = std::min(box[5], at.z[1]);
+        ASSERT_TRUE(box[0] <= box[3] && box[2] <= box[5]);  // a program the reach allows ends where its rows say
         EXPECT_EQ(nearest_set({box}, target), set.boxes);
     }
 }
