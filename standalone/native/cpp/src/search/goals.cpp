@@ -34,9 +34,9 @@ std::string goal_key(const Scene& scene, const FaceGoal& goal, const EventCorrid
 namespace {
 
 // Whether a blip-up onto the goal face ends at state `tick`: grounded there above the goal's top.
-bool blip_up_onto(const Profile& p, const Face& goal, std::int64_t tick) {
+bool blip_up_onto(const Profile& p, const std::string& goal, std::int64_t tick) {
     return std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) {
-        return e.movement_case == MovementCase::blip_up && e.face == goal.name && e.input + 1 == tick;
+        return e.movement_case == MovementCase::blip_up && e.face == goal && e.input + 1 == tick;
     });
 }
 
@@ -44,7 +44,7 @@ bool blip_up_onto(const Profile& p, const Face& goal, std::int64_t tick) {
 
 bool landing_satisfied(const Face& goal, const Program& program, const VerticalCheck& vertical) {
     return vertical.on_ground.back() && (std::fabs(vertical.y.back() - goal.plane) <= 1e-7 ||
-                                         blip_up_onto(program.profile, goal, program.profile.duration));
+                                         blip_up_onto(program.profile, goal.name, program.profile.duration));
 }
 
 std::vector<LandingPrefix> landing_prefixes(const Program& program, const Face& goal, bool reuse_full) {
@@ -65,7 +65,7 @@ std::vector<LandingPrefix> landing_prefixes(const Program& program, const Face& 
     std::vector<LandingPrefix> out;
     for (auto tick : times) {
         if (!(0 < tick && tick <= p.duration) || !p.grounded[tick] ||
-            (std::fabs(p.position[tick] - top) > 1e-7 && !blip_up_onto(p, goal, tick)))
+            (std::fabs(p.position[tick] - top) > 1e-7 && !blip_up_onto(p, goal.name, tick)))
             continue;
         const bool reused = reuse_full && tick == p.duration && supported;
         LandingPrefix candidate{reused ? program : truncate_program(program, tick), reused};
@@ -83,6 +83,13 @@ std::vector<LandingPrefix> landing_prefixes(const Program& program, const Face& 
         out.push_back(std::move(candidate));
     }
     return out;
+}
+
+Program leg_start(Program arrival) {
+    const Profile& p = arrival.profile;
+    if (arrival.terminal_support && blip_up_onto(p, *arrival.terminal_support, p.duration))
+        arrival.terminal_support.reset();
+    return arrival;
 }
 
 }  // namespace pkc

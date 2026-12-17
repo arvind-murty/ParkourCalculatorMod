@@ -1632,8 +1632,8 @@ Ending DfsSearch::run() {
                 window.retention.policy = "saved_dfs_siblings_no_cap_eviction";
                 state_.windows.push_back(std::move(window));
                 const AnchorCursor cursor = adapter_->advance(f->semantic_cursor, **chosen->child);
-                frame(f->index + 1, {**chosen->child}, std::optional<FrameParent>{FrameParent{f->id, chosen->id}},
-                      cursor);
+                frame(f->index + 1, {leg_start(**chosen->child)},
+                      std::optional<FrameParent>{FrameParent{f->id, chosen->id}}, cursor);
                 continue;
             }
             if (restore_alternatives(*f)) {

@@ -1043,6 +1043,37 @@ TEST(AnchorPolicyTests, ARetainedHeightStepLaunchesFromAPretendFaceAndEveryOther
     }
 }
 
+TEST(AnchorPolicyTests, AnArrivalByABlipUpStartsTheNextLegFromItsPretendFace) {
+    // A frame's goal projection names the goal as a blip-up's support, for its completion. The next leg's root drops it,
+    // so the next flight launches from the pretend face, as from the unprojected arrival. A real landing keeps it.
+    bool blip_up = false;
+    for (const auto& [name, _] : kLastVisit) {
+        SCOPED_TRACE(name);
+        Scene scene;
+        const Program program = test::stepping_program(name, scene);
+        const AnchorScene a(scene);
+        const std::string face = a.launch(program)->second;
+        for (const LandingPrefix& prefix : landing_prefixes(program, scene_geometry(scene).face(face), true)) {
+            ASSERT_EQ(face, prefix.program.terminal_support);
+            const Program next = leg_start(prefix.program);
+            if (name != "blip_up") {
+                EXPECT_EQ(face, next.terminal_support);
+                continue;
+            }
+            ASSERT_EQ(program.profile.duration, prefix.program.profile.duration);
+            blip_up = true;
+            ASSERT_TRUE(a.takeoff_launch(prefix.program)->supported);  // the bug: the goal's plane table
+            EXPECT_FALSE(next.terminal_support);
+            const std::optional<Launch> pretend = a.takeoff_launch(next);
+            ASSERT_TRUE(pretend);
+            EXPECT_FALSE(pretend->supported);
+            EXPECT_EQ(a.takeoff_launch(program), pretend);
+            EXPECT_EQ(a.launch_of(program), a.launch_of(next));
+        }
+    }
+    EXPECT_TRUE(blip_up);
+}
+
 TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
     // The objective's end set is on the face the program's rows hold it over, by a landing's rule: the box every
     // horizontal row of that state bounds (the face's rows and, at a corner blip's landing, its own outside and tangent
