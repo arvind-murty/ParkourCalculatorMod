@@ -137,8 +137,8 @@ closes an already computed region, such as a ground case's `before_region` band,
 position before its input is `before_rows`: its edge's `case:outside` and a corner's X side tangent `case:finite`
 rows, the side opposite the edge closed a jump tick back (`before_region`); the launch support binds a state earlier,
 so its face does not cut it. Prepared fit reads a ground case's band and a corner's position after on the owning
-choice's own rows within every row at that tick, each side still open closed by the approach reach that choice's
-generation read there and nothing else
+choice's own rows within every row at that tick and within the approach reach that choice's generation read there,
+every side
 ([natural fit of prepared moves](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#natural-fit-of-prepared-moves)).
 `region_rows` and `kLandingRows` name a top's, an underside's and a lower landing's rows for the generators that
 write them. Each reader picks the position it needs: move generation's reach checks (a top's or underside's

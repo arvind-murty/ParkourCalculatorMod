@@ -171,8 +171,8 @@ constructed rows bind, read from the event and its rows, over the model's inputs
 [duration(D), s). Travel uses that whole program's compiled per-tick magnitude and
 friction (`InteractionGate::coefficients` on its preparation, the values its analysis
 model copies), shared by every position of the program, whichever choice owns the
-position. Measurement builds and reads no analysis or reach envelope: regions come from
-the move's own rows and the estimates generation kept. That state can coincide with the program's duration or the one before it, but it is
+position. Measurement builds no analysis: regions come from the move's own rows, held
+within the reach generation read (below). That state can coincide with the program's duration or the one before it, but it is
 never derived from the duration: elapsed costs and caps keep every input, and several
 checks in one move add nothing to its edge. A check at D itself has no travel and is
 neutral (left unmeasured). An unset fit elsewhere means its data are missing. It is
@@ -189,19 +189,26 @@ never a miss, and a miss is not an infeasibility proof.
 
 Every region is then taken within every row the move binds at its state (`tick_rows`),
 another case's or a landing's included: overlapping moves are not restricted, their
-rows only narrow (user). A rectangle cut away is dropped, and a position with none left
-is unmeasured (pruning such moves comes later). A ground case's band and the area past
-a corner come from the rows of the choice that owns the case (the first choice or the
-continuation, matched to the composed case by its shifted input and type), within those
-rows. The launch support is checked a state earlier (the last run's contact, or D's), so
-its face never cuts the band: a supported player can start the jump input past its edge.
-Where the rows still leave a side open (a slab boost's band along its edge, the far Z
-side past a corner) it is closed by the free approach reach
-generation read there (`approach_state`, the box `rows_reachable` closes open rows
-with): the owning choice's context at the position's local state and the choice's own
-jump flag, kept on the move (`CompletedMove::reaches`) by `moves_after_runs` as it
-generates. Finite sides are never clipped to it, and nothing is filtered by it. A
-position with an open side and no such estimate is unmeasured.
+rows only narrow (user). It is also taken within the reach of the choice that generated
+the position, on every side (user: reach bounds every side): the free approach reach
+generation read in that choice's context (`approach_state`, the box `rows_reachable`
+closes open rows with), at the position's local state under the choice's own jump flag.
+A case's positions belong to the choice whose case it is (the first choice or the
+continuation, matched to the composed case by its shifted input and type), a landing to
+the last choice starting before it, and the run position to the plain run, generated
+from the base it was appended to (`PreparedMoves::from`). The context is rebuilt with the
+same program and input limit, so the read is the approach generation already built; a
+state past its horizon is an error. A ground case's band and the area past a corner come
+from the rows of the choice that owns the case; the reach closes the sides those rows
+leave open (a slab boost's band along its edge, the far Z side past a corner). The
+launch support is checked a state earlier (the last run's contact, or D's), so its face
+never cuts the band: a supported player can start the jump input past its edge.
+
+A rectangle cut away is dropped, and a position with none left cannot be where the move
+puts it, so it prunes the move (user: an empty position prunes): `measure_moves` drops
+the move, a run position's whole group (every move starts after that run) and any group
+left with no moves; the hop hold screens the hop (below). Only a measured move is
+clipped or pruned.
 
 Rectangles come from the owners the anchor objective uses (`contact_regions`,
 `case_regions`), so disjoint options stay separate. A jump is decided by the first
@@ -218,15 +225,17 @@ its jump tick): that position is the landing's rectangles within the corner's ro
 `case_fits` gives a case's verdict: both positions fit, a neutral one counting as
 fitting, and none when either is missing. No crossing-phase (X) fit is taken.
 
-Measurement only reads: no screen, generation, approach, analysis, solve, goal
-projection or ordering change. Its gate work is a preparation (`prepared`) and a
-cached coefficient compile per program; a program without a preparation gets no fit.
-`budget` runs before each program's preparation and may throw, leaving no result. The
-generation estimate, each candidate's screen and later solves stay separate: a fit
-neither screens nor proves anything. The live hop fit (O11) is the same measurement
-(`measure_jump`) of the hop's landing, from its preparation and compiled coefficients,
-with no move: it reads only the destination, built from rows alone, never a kept
-estimate.
+Measurement only reads: no screen, generation, analysis, solve, goal projection or
+ordering change. Its gate work is a preparation (`prepared`) and a cached coefficient
+compile per program, and the approaches generation built (cache hits; on a fresh gate
+it builds them); a program without a preparation gets no fit. `budget` runs before each
+program's preparation and may throw, leaving no result. Each candidate's screen and later
+solves stay separate: a fit proves nothing, though a position out of reach prunes. The
+live hop fit (O11) is the same measurement (`measure_jump`) of the hop's move, built as
+`moves_after_runs` builds it (an airborne child is the prefix its continuation from
+`landings_of` lands from): its fit is the destination's. A hop with a position out of
+reach is screened (`fit_position_unreachable` at that state and face, scope
+`owned_proposal`): neither queued nor held.
 
 ## The dispatch pipeline: what “pruned” actually means
 

@@ -550,7 +550,9 @@ grind's, slab boost's or corner jump cancel's earliest landing) ends on L (`hops
 `search/node`). Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
 the natural-fit test (`natural_fit`, `heuristics/held_ticks`) with the launch face alone held, on the hop's
 destination as `measure_moves` measures a jump (`measure_jump` in `search/node`, one measurement for both): its
-final landing contact's region rows, or the stepping case position it ends at, within every row at that state:
+final landing contact's region rows, or the stepping case position it ends at, within every row at that state and
+within the reach of the choice that generated it (its first choice's, or a flight's continuation's). A hop with a
+position of its move that the reach leaves empty is screened (`fit_position_unreachable`), neither queued nor held:
 
 - **Q and G:** Q is the region's point nearest the next anchor's guide set (the set the decision's
   objective aims at before its turn rule); G is the set's point nearest Q. With no anchor left there
