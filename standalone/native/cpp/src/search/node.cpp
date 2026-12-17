@@ -368,7 +368,7 @@ struct Owner {
     const MovementChoice* choice = nullptr;
     std::int64_t offset = 0;
     bool jumping = false;
-    GenerationContext context;
+    const GenerationContext* context = nullptr;
 };
 
 // A region a move's constructed rows bind at the absolute `state`: a landing contact's, or a stepping case's position
@@ -463,7 +463,7 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
     for (RegionCheck& c : out) {
         const Owner& o = *c.owner;
         // Generation asked this reach (decision 15: a state past the approach's horizon throws).
-        const std::optional<SpaceBox> reach = approach_state(o.context, c.state - o.offset, o.jumping);
+        const std::optional<SpaceBox> reach = approach_state(*o.context, c.state - o.offset, o.jumping);
         if (!reach) fail("A measured position at state " + std::to_string(c.state) + " has no approach reach");
         const Region bounds = rows_region(tick_rows(rows, c.state));
         const Region reachable{reach->x[0], reach->z[0], reach->x[1], reach->z[1]};
@@ -509,25 +509,29 @@ FitMeasure fit_measure(const Program& decision, const Coefficients& ticks, const
     return out;
 }
 
-// The one natural-fit measurement of a jump, shared by measure_moves and the hop hold (O11): `move`'s stepping
-// positions and destination from `base` (the decision, or a run-prepared base on its face) toward `target`, each within
-// the reach of the choice that generated it, read from the context generation built it in (the same program and
-// `settings_max_inputs`, so the same cached approach). None without a preparation.
+// The one natural-fit measurement of a jump, shared by measure_moves and the hop hold (O11): `program`'s stepping
+// positions and destination toward `target`, each within the reach of the choice that generated it. `program` is the
+// `first` choice appended to `base`, the context it was generated in (the decision, or a run-prepared base on its
+// face), and for a flight `continuation` appended to `prefix`, whose context is rebuilt with the same program and
+// `settings_max_inputs`, so the same cached approach. None without a preparation.
 std::optional<TransferFit> measure_jump(const NodeSearch& search, const Program& decision,
-                                        const std::vector<NumBox>& target, const std::shared_ptr<const Program>& base,
-                                        const CompletedMove& move, std::int64_t settings_max_inputs,
+                                        const std::vector<NumBox>& target, const GenerationContext& base,
+                                        const std::shared_ptr<const Program>& program, const MovementChoice& first,
+                                        const std::shared_ptr<const Program>& prefix,
+                                        const MovementChoice* continuation, std::int64_t settings_max_inputs,
                                         const std::function<void()>& budget) {
-    const auto program = std::make_shared<const Program>(move.program);
     const auto [prepared, ticks] = prepared_coefficients(search, program);
     if (!prepared) return std::nullopt;
-    std::vector<Owner> owners{{&move.first, base->profile.duration, move.first.profile.jump.at(0),
-                               expansion_context(search, base, decision, settings_max_inputs, true, budget)}};
-    if (move.continuation)
-        owners.push_back({&*move.continuation, move.prefix->profile.duration, move.continuation->profile.jump.at(0),
-                          expansion_context(search, move.prefix, decision, settings_max_inputs, true, budget)});
+    const Program& from = *base.program;
+    std::optional<GenerationContext> flight;
+    std::vector<Owner> owners{{&first, from.profile.duration, first.profile.jump.at(0), &base}};
+    if (continuation) {
+        flight = expansion_context(search, prefix, decision, settings_max_inputs, true, budget);
+        owners.push_back({continuation, prefix->profile.duration, continuation->profile.jump.at(0), &*flight});
+    }
     TransferFit fit;
     const std::vector<RegionCheck> checks =
-        region_checks(*program, base->profile.duration, base->terminal_support, prepared->result.route, owners);
+        region_checks(*program, from.profile.duration, from.terminal_support, prepared->result.route, owners);
     // The destination is the move's last region: its landing's, or a case's position after. A move ends at its first
     // landing, so no other landing region precedes it.
     for (std::size_t i = 0; i < checks.size(); ++i) {
@@ -889,8 +893,8 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             }
             if (ordinary && lands) {
                 const std::int64_t start = parent->profile.duration;
-                const auto landings = landings_of(search, child, *parent, supports, settings_max_inputs, initial_bounds,
-                                                  seen, nullptr, record.effects, budget);
+                std::vector<Landing> landings = landings_of(search, child, *parent, supports, settings_max_inputs,
+                                                            initial_bounds, seen, nullptr, record.effects, budget);
                 for (const Landing& l : landings) landed.emplace_back(l.face, l.program.profile.duration - start);
                 // A jump landing back on its launch face waits unless it naturally fits there (O11).
                 const bool back =
@@ -898,23 +902,22 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                         return hops_back(l.program, start, *parent);
                     });
                 if (back) {
-                    // One landing per face, so a hop has one. Its move is built as moves_after_runs builds it (an
-                    // airborne child is the prefix its continuation lands from), and measured as the prepared fit
-                    // measures it (measure_jump): its fit is its destination's, its total every input to the landing.
-                    // Null without the next anchor's guide set, a preparation or a measured destination.
-                    const Landing& landing = landings.front();
-                    const CompletedMove move{
-                        search.anchors->launch(landing.program).value().second, landing.program,
-                        landing.continuation ? std::make_shared<const Program>(child) : nullptr, choices[ordinal],
-                        landing.continuation, std::nullopt};
+                    // One landing per face, so a hop has one. It is measured as the prepared fit measures a jump
+                    // (measure_jump), its first choice from this expansion's context and an airborne child as the
+                    // prefix its continuation lands from: its fit is its destination's, its total every input to the
+                    // landing. Null without the next anchor's guide set, a preparation or a measured destination.
+                    Landing& landing = landings.front();
+                    const std::int64_t total = landing.program.profile.duration - start;
+                    const auto program = std::make_shared<const Program>(std::move(landing.program));
+                    const auto prefix = landing.continuation ? std::make_shared<const Program>(child) : nullptr;
+                    const MovementChoice* continuation = landing.continuation ? &*landing.continuation : nullptr;
                     if (const std::optional<std::vector<NumBox>> anchor_set = anchor_guide_set(search, *parent))
-                        if (const std::optional<TransferFit> measured = measure_jump(
-                                search, *parent, *anchor_set, parent, move, settings_max_inputs, budget)) {
+                        if (const std::optional<TransferFit> measured =
+                                measure_jump(search, *parent, *anchor_set, context, program, choices[ordinal], prefix,
+                                             continuation, settings_max_inputs, budget)) {
                             unreachable = measured->unreachable;
                             const FitMeasure* at = destination(*measured);
-                            if (!unreachable && at && at->fit)
-                                fit = HopFit{*at->fit, *parent->terminal_support,
-                                             landing.program.profile.duration - start};
+                            if (!unreachable && at && at->fit) fit = HopFit{*at->fit, *parent->terminal_support, total};
                         }
                 }
             }
@@ -1117,9 +1120,9 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
             const auto [prepared, ticks] = prepared_coefficients(search, group.base);
             if (prepared) {
                 const std::int64_t offset = group.from->profile.duration;
-                const std::vector<Owner> owners{
-                    {nullptr, offset, base.profile.jump.at(offset),
-                     expansion_context(search, group.from, decision, settings_max_inputs, true, budget)}};
+                const GenerationContext from =
+                    expansion_context(search, group.from, decision, settings_max_inputs, true, budget);
+                const std::vector<Owner> owners{{nullptr, offset, base.profile.jump.at(offset), &from}};
                 const std::vector<RegionCheck> run =
                     region_checks(base, start - 1, base.terminal_support, prepared->result.route, owners);
                 if (std::any_of(run.begin(), run.end(), empty)) continue;  // every move starts after that run
@@ -1133,11 +1136,16 @@ std::vector<PreparedMoves> measure_moves(const NodeSearch& search, const Program
             return std::none_of(visits.begin(), visits.end(),
                                 [&](const Visit& v) { return v.first > start && v.second == next; });
         };
+        std::optional<GenerationContext> context;  // the base's, built for its first measured jump
         std::vector<CompletedMove> kept;
         for (CompletedMove& move : group.moves) {
             if (measured(move)) {
                 budget();
-                move.fit = measure_jump(search, decision, *target, group.base, move, settings_max_inputs, budget);
+                if (!context)
+                    context = expansion_context(search, group.base, decision, settings_max_inputs, true, budget);
+                move.fit = measure_jump(search, decision, *target, *context,
+                                        std::make_shared<const Program>(move.program), move.first, move.prefix,
+                                        move.continuation ? &*move.continuation : nullptr, settings_max_inputs, budget);
                 if (move.fit && move.fit->unreachable) continue;
             }
             kept.push_back(std::move(move));
