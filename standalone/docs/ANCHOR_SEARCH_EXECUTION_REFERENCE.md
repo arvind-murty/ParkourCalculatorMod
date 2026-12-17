@@ -89,7 +89,9 @@ input left has no choices).
 A move's `terminal_support` alone names its destination face. A blip-up, corner blip
 or corner blip-up ends grounded without one; that end is a new decision of its own,
 which the next call expands from its boundary state (a walk-off onto the face below
-is one of its moves). `last_visited_face` (the
+is one of its moves). A blip-up that completes a frame's goal gets the goal as its
+support on the completion record, and the next frame's root drops it again
+(`leg_start`, `search/goals`). `last_visited_face` (the
 `AnchorScene::launch` visit) is history: a blip-up's upper face, a corner case's lower
 face. Moves are distinct by `program_search_key`, never by destination or tick, and
 keep type, choice and continuation order.

@@ -41,4 +41,8 @@ bool landing_satisfied(const Face& goal, const Program& program, const VerticalC
 // Each prefix ending on the goal face.
 std::vector<LandingPrefix> landing_prefixes(const Program& program, const Face& goal, bool reuse_full);
 
+// The next leg's root from an arrival on its goal. A blip-up's arrival stands above the goal's top, not on it: it keeps
+// no support, so the next flight launches from its pretend face (AnchorScene::takeoff_launch).
+Program leg_start(Program arrival);
+
 }  // namespace pkc
