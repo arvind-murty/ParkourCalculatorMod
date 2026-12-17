@@ -17,7 +17,7 @@ inline constexpr double kNaturalFitFactor = .7;  // the ticks fit when their roo
 // The room from the decision point to q, the held regions' point nearest the anchor's guide set, against the travel of
 // full acceleration toward g, the guide set's point nearest q: the ticks fit when the room exceeds kNaturalFitFactor
 // of the travel. A hop back onto its launch face is judged on that face's region its landing's rows bind, over the
-// inputs to the state they bind (O11); measure_moves (search/node) measures each prepared move's regions the same way.
+// inputs to the state they bind (O11), by the one measurement measure_moves (search/node) gives each prepared move.
 struct NaturalFit {
     std::array<double, 2> q{}, g{};  // x, z
     double room{}, travel{};

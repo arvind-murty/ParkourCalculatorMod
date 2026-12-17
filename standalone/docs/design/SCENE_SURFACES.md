@@ -57,7 +57,7 @@ The table stores each face's properties once, when it is built, and they point i
 - `Edge::sides`: the side faces facing the edge's way on its line whose cover overlaps it. Steps, blips, grinds and
   take-off ceilings test a side exposed at the feet (a cover rectangle spanning that height, just inside the face's
   plane); a convex corner is an X edge and a Z edge meeting at a cover vertex, each with a side there at that height.
-  A side's run (corner tangent rows, corner ledges) is its edge.
+  A side's run (corner tangent rows) is its edge.
 - `Edge::walls` and `blocked(edge, y)`: the side faces facing back across the edge on its line, and the parts of the
   edge they wall off for feet at `y` (a cover rectangle at that height, `at_height`: a closed height edge counts, so a
   block resting on a top walls its edge). Walk-offs use it for open sides and for whether a cover fills its bounding

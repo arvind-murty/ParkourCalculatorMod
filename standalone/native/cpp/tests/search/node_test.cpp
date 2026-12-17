@@ -2892,31 +2892,133 @@ TEST(MoveFitTests, MeasuringKeepsEveryMoveInItsOrderWithItsSharing) {
     }
 }
 
-TEST(MoveFitTests, TheNewPathMeasuresAHopAsTheLiveSearchDoes) {
-    FrontierRun run(prepare_scene(step_request()));
-    NodeSearch search = run.node_search();
-    search.screen_fn = {};
-    production_guides(run, search);
+// The measured hops of one frame start by the path the hold took to them, and its other jumps with a landing.
+struct HoldPaths {
+    int fitting = 0, held = 0, airborne = 0, case_end = 0, others = 0;
+};
+
+// Every jump of `run`'s frame start in an expansion of each type, checked against measure_moves from the same decision
+// with no runs. A hop by what the expansion reports (a jump whose landings are all on the decision's face: a grounded
+// child on it, or a flight with a landing and none on another face) is matched to its one prepared move (the same
+// program, or a landing of the same flight at the hop's ticks), whose route's last landing contact must be on that
+// face. Its fit is the move's destination measure, the hold's outcome follows it, and it equals natural_fit over the
+// analysis's own model on that contact's rectangles (a corner area merged with the landing is those too) within every
+// row at the destination's state, outside the code the two share. Any other jump has no fit.
+void expect_hold_matches_prepared_fit(FrontierRun& run, const NodeSearch& search, HoldPaths& paths) {
     const Program root = start_on(run);
-    const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
-    const Expansion expansion = expand_type(search, root, MovementType::normal, 0, {x, x, z, z},
-                                            search.frame.max_inputs, 1000, false, true, {}, kNoBudget);
-    std::optional<NaturalFit> live;
-    for (const ProposalRecord& r : expansion.records)
-        if (r.child && support(*r.child) == "start" && r.ordinary && r.ordinary->fit) live = r.ordinary->fit->fit;
-    ASSERT_TRUE(live);
+    const std::int64_t start = duration(root);
+    const std::string face = support(root);
+    const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
     const std::vector<PreparedMoves> groups = measured(search, root);
     const PreparedMoves* now = group_at(root, groups, 0);
-    ASSERT_TRUE(now);
-    int hops = 0;
-    for (const CompletedMove& m : now->moves)
-        if (support(m.program) == "start" && jumps_first(m) && duration(m.program) == 12) {
-            ++hops;
-            ASSERT_TRUE(m.fit && m.fit->landing && m.fit->landing->fit && m.fit->cases.empty());
-            EXPECT_EQ(11, m.fit->landing->state);
-            expect_same_fit(*live, *m.fit->landing->fit);
+    const double x = run.scene.initial.position[0], z = run.scene.initial.position[2];
+    for (const MovementType kind : {MovementType::normal, MovementType::ceiling, MovementType::stepping}) {
+        const Expansion expansion =
+            expand_type(search, root, kind, 0, {x, x, z, z}, search.frame.max_inputs, 1000, false, true, {}, kNoBudget);
+        for (const ProposalRecord& r : expansion.records) {
+            if (!r.child || !r.ordinary || r.outcome == ProposalOutcome::held_backward) continue;
+            const Program& child = *r.child;
+            SCOPED_TRACE(move_text(child));
+            const bool airborne = !child.profile.grounded.back();
+            const bool hop = child.profile.jump.at(start) && r.ordinary->landed && r.ordinary->landings.empty() &&
+                             (airborne || support(child) == face);
+            if (!hop) {
+                EXPECT_FALSE(r.ordinary->fit);
+                if (child.profile.jump.at(start) && r.ordinary->landed) ++paths.others;
+                continue;
+            }
+            const std::string key = program_search_key(child);
+            ASSERT_TRUE(now);
+            std::vector<const CompletedMove*> same;
+            for (const CompletedMove& m : now->moves) {
+                const Program* program = airborne ? m.prefix.get() : &m.program;
+                if (jumps_first(m) && support(m.program) == face &&
+                    duration(m.program) == start + *r.ordinary->landed && program &&
+                    program_search_key(*program) == key)
+                    same.push_back(&m);
+            }
+            ASSERT_EQ(1u, same.size());
+            const CompletedMove& m = *same.front();
+            const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(m.program));
+            ASSERT_TRUE(prepared && analysis);
+            const ContactEvent* landing = nullptr;
+            for (const ContactEvent& e : prepared->result.route.contact_events)
+                if (e.axis == Axis::y && e.direction == -1 && e.face) landing = &e;
+            ASSERT_TRUE(landing);
+            EXPECT_EQ(face, *landing->face);
+            ASSERT_TRUE(m.fit);
+            const FitMeasure* at = m.fit->landing                ? &*m.fit->landing
+                                   : m.fit->destination_case ? &m.fit->cases.at(*m.fit->destination_case).measure
+                                                             : nullptr;
+            ASSERT_TRUE(at);
+            ASSERT_EQ(at->fit.has_value(), r.ordinary->fit.has_value());
+            if (!at->fit) continue;
+            const HopFit& fit = *r.ordinary->fit;
+            expect_same_fit(*at->fit, fit.fit);
+            EXPECT_EQ(face, fit.face);
+            EXPECT_EQ(*r.ordinary->landed, fit.total);
+            EXPECT_EQ(fit.fit.fits ? ProposalOutcome::queued : ProposalOutcome::held, r.outcome);
+            const Region bounds = rows_region(tick_rows(m.program.profile.position_constraints, at->state));
+            std::vector<Region> regions;
+            for (const Region& r : contact_regions(*landing))
+                if (const std::optional<Region> part = within(r, bounds)) regions.push_back(*part);
+            expect_same_fit(sliced_fit(root, *analysis->envelopes.model, regions, target, start, at->state), fit.fit);
+            ++(fit.fit.fits ? paths.fitting : paths.held);
+            if (airborne) ++paths.airborne;
+            if (!m.fit->landing) ++paths.case_end;
         }
-    EXPECT_EQ(1, hops);
+    }
+}
+
+TEST(MoveFitTests, TheHoldAndThePreparedFitAgreeOnEveryJump) {
+    // Each scene is there for a path through the hold: a grounded hop that fits (step_request) or is held (step35 from
+    // x 1); a ceiling hit's flight landing back on start alone, held under a higher lid and fitting under a lower
+    // one; a corner jump cancel (corner_jump_cancel with start run under its landing and the goal moved off) whose
+    // flush landing back on start is its case's position after; and every stepping fixture's frame start, whose
+    // flights also land on other faces. Each scene must still find its paths, so none passes empty.
+    const auto lidded = [](double lid) {
+        return prepare_scene(request(
+            "[-10, -8, -10, 20, 12, 10]",
+            R"({"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})",
+            {block("start", box({0, 1, 0, 1.5, 2, 2})), block("lid", box({0, lid, 0, 1.5, lid + 1, 2})),
+             block("goal", box({9, 2, 0, 10, 3, 2}))},
+            R"({"types": ["normal", "ceiling"], "maxInputs": 40})"));
+    };
+    Value cancel = key(test::stepping_fixture("corner_jump_cancel"), "request");
+    cancel = test::replaced(cancel, {"blocks", "0", "boxes", "0", "3"}, real(3.));
+    cancel = test::replaced(cancel, {"blocks", "2", "boxes", "0", "0"}, real(9.));
+    cancel = test::replaced(cancel, {"blocks", "2", "boxes", "0", "3"}, real(11.));
+    const Scene cancel_scene = prepare_scene(
+        object(with(fields(cancel), "movementSearch", json(R"({"types": ["normal", "ceiling", "stepping"]})"))));
+    // Each scene's guide (none: start to the goal's middle; step_request takes the production guides) and paths
+    // {fitting, held, airborne, case_end, others}.
+    using Guide = std::optional<std::vector<GuidePoint>>;
+    std::vector<std::tuple<std::string, Scene, Guide, HoldPaths>> scenes{
+        {"step_request", prepare_scene(step_request()), std::nullopt, {1, 0, 0, 0, 0}},
+        {"step35 from x 1", step35_from(1.), std::vector<GuidePoint>{GuidePoint{1., 1., .5}, GuidePoint{4., 2., 0.}},
+         {0, 1, 0, 0, 1}},
+        {"lid at 4.3", lidded(4.3), std::nullopt, {0, 2, 1, 0, 0}},
+        {"lid at 4", lidded(4.), std::nullopt, {1, 1, 1, 0, 0}},
+        {"cancel onto start", cancel_scene, std::nullopt, {2, 0, 1, 1, 7}}};
+    for (const auto& [name, others] : std::vector<std::pair<std::string, int>>{
+             {"blip", 4}, {"blip_up", 6}, {"corner_blip", 7}, {"corner_blip_up", 7}, {"corner_jump_cancel", 10},
+             {"grind", 2}, {"normal_step", 4}, {"slab_boost", 4}})
+        scenes.emplace_back(name, stepping_scene(name), std::nullopt, HoldPaths{0, 1, 0, 0, others});
+    for (const auto& [name, scene, guide, expected] : scenes) {
+        SCOPED_TRACE(name);
+        FrontierRun run(scene);
+        run.guide_points = guide ? *guide : start_to_goal(scene);
+        NodeSearch search = run.node_search();
+        search.screen_fn = {};
+        if (name == "step_request") production_guides(run, search);
+        HoldPaths paths;
+        expect_hold_matches_prepared_fit(run, search, paths);
+        EXPECT_EQ(expected.fitting, paths.fitting);
+        EXPECT_EQ(expected.held, paths.held);
+        EXPECT_EQ(expected.airborne, paths.airborne);
+        EXPECT_EQ(expected.case_end, paths.case_end);
+        EXPECT_EQ(expected.others, paths.others);
+    }
 }
 
 // The approach reach generation closes open rows with, sampled independently through the choices seam: approach_state on
