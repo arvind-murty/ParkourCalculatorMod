@@ -6,7 +6,9 @@
 #include <stdexcept>
 
 #include "pkc/movement/units.hpp"
+#include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
+#include "pkc/search/anchors/policy.hpp"
 #include "pkc/vertical.hpp"
 #include "codec.hpp"
 #include "program_records.hpp"
@@ -69,17 +71,26 @@ Value stepping_fixture(const std::string& name) {
     return name == "corner_blip" ? object(with(fields(data), "case", text("corner_blip"))) : data;
 }
 
-Program stepping_program(const std::string& name, Scene& scene) {
+Program stepping_program(const std::string& name, Scene& scene, bool reachable) {
     const Value data = stepping_fixture(name);
     scene = prepare_scene(key(data, "request"));
-    const Program program = empty_program(scene.initial, .005);
+    Program program = empty_program(scene.initial, .005);
     const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+    std::optional<InteractionGate> gate;
+    if (reachable) {
+        gate.emplace(scene);
+        program.terminal_support = gate->geometry().start_face(scene).name;  // the launch face
+    }
     GenerationContext context;
     context.program = std::make_shared<const Program>(program);
     context.state = boundary_state(program);
     context.max_inputs = 40;
     context.cases = std::set<MovementCase>{kind};
     context.scene = std::make_shared<const GenerationScene>(scene);
+    if (gate) {
+        context.gate = &*gate;
+        context.launch = AnchorScene(scene).launch_of(program);
+    }
     for (const MovementChoice& c :
          generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context))
         if (std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
