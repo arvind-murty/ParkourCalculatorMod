@@ -389,9 +389,9 @@ struct RegionCheck {
 // top's region rows, or the area past a corner), and each landing contact's region rows. An underside (a grind, a
 // ceiling hit) binds none. A landing on a case's top, or where a corner's area is, at that case's position after is
 // that position, counted once (a slab boost's; a corner jump cancel's flush landing). `owners` are the move's choices
-// in order (its first choice then its continuation, or a run's plain run): a case's positions are its owner's, and a
-// ground case's band and a corner's area come from that choice's own rows; a landing is the last owner's starting
-// before it. Each position is then held within every row the move binds at its state and within its owner's reach
+// in order (its first choice then its continuation, or a run's plain run): a case's or a landing's position is the
+// choice's whose own event it is, and a ground case's band and a corner's area come from that choice's own rows. Each
+// position is then held within every row the move binds at its state and within its owner's reach
 // there, every side (user: reach bounds every side, and overlapping moves' rows only narrow). `support` labels a
 // ground case's band.
 std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begin,
@@ -407,6 +407,20 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
                     if (o.offset + local.input == e.input && local.movement_case == e.movement_case)
                         return {&o, &local};
         fail("A measured case at input " + std::to_string(e.input) + " has no owning choice");
+    };
+    // The owner of the composed landing contact `e` whose rows bind at `state`: the choice whose own contact it is (a
+    // flight's continuation lands from the prefix's last state on), or a plain run.
+    const auto contact_owner = [&](const ContactEvent& e, std::int64_t state) -> const Owner* {
+        for (const Owner& o : owners) {
+            if (!o.choice) return &o;
+            const std::vector<ContactEvent>& own = o.choice->profile.contact_events;
+            if (std::any_of(own.begin(), own.end(), [&](const ContactEvent& local) {
+                    return local.axis == Axis::y && local.direction == -1 && local.face == e.face &&
+                           o.offset + contact_region_offset(local) == state;
+                }))
+                return &o;
+        }
+        fail("A measured landing at state " + std::to_string(state) + " has no owning choice");
     };
     std::vector<RegionCheck> out;
     for (std::size_t i = 0; i < profile.case_events.size(); ++i) {
@@ -440,10 +454,7 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
             return c.after && c.state == state && (c.face == e.face || !c.face);
         });
         if (same == out.end()) {
-            const Owner* owner = &owners.front();
-            for (const Owner& o : owners)
-                if (o.offset < state) owner = &o;
-            out.push_back({state, e.face, contact_regions(e), std::nullopt, false, owner});
+            out.push_back({state, e.face, contact_regions(e), std::nullopt, false, contact_owner(e, state)});
         } else if (!same->face) {  // a corner's area where the landing's rows bind: that landing's face
             same->face = e.face;
             same->regions = contact_regions(e);

@@ -195,7 +195,9 @@ generation read in that choice's context (`approach_state`, the box `rows_reacha
 closes open rows with), at the position's local state under the choice's own jump flag.
 A case's positions belong to the choice whose case it is (the first choice or the
 continuation, matched to the composed case by its shifted input and type), a landing to
-the last choice starting before it, and the run position to the plain run, generated
+the choice whose own contact it is (a grind landing flush at its jump tick is the
+continuation's, though its rows bind at the prefix's last state), and the run position
+to the plain run, generated
 from the base it was appended to (`PreparedMoves::from`). The context is rebuilt with the
 same program and input limit, so the read is the approach generation already built; a
 state past its horizon is an error. A ground case's band and the area past a corner come

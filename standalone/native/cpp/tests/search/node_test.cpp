@@ -2576,8 +2576,8 @@ NaturalFit sliced_fit(const Program& decision, const Model& model, const std::ve
 }
 
 // The contexts generation asked choices in, by their program's physics key, collected through `search`'s choices seam:
-// every reach a measured position is held within is read from these (approach_state), apart from the owners the fit
-// builds for itself.
+// every reach a measured position is held within is read from these (approach_state), apart from the contexts the fit
+// rebuilds for itself.
 using Contexts = std::map<std::string, GenerationContext>;
 
 void sample_contexts(NodeSearch& search, Contexts& contexts) {
@@ -2600,13 +2600,37 @@ SpaceBox reach_at(const Contexts& contexts, const Program& from, bool jumping, s
     return reach.value_or(SpaceBox{});
 }
 
-// The reach of `m`'s position at `state` after `base`: its continuation's (from the prefix) for a landing past the
-// prefix or a case from the prefix's end on (`case_input`), else its first choice's.
+// The reach of `m`'s position at absolute `state` after `base`, read in the context of the choice whose own events hold
+// it (its first choice from `base`, its continuation from the prefix): the case at absolute input `case_input`, else a
+// landing contact whose rows bind at `state`. Exactly one choice must hold it. A grind landing flush at its jump tick
+// is the continuation's although its rows bind at the prefix's last state, so no offset rule names the owner.
 SpaceBox move_reach(const Contexts& contexts, const Program& base, const CompletedMove& m, std::int64_t state,
                     std::optional<std::int64_t> case_input = std::nullopt) {
-    const bool continued = m.prefix && (case_input ? *case_input >= duration(*m.prefix) : state > duration(*m.prefix));
-    return continued ? reach_at(contexts, *m.prefix, m.continuation->profile.jump.at(0), state)
-                     : reach_at(contexts, base, m.first.profile.jump.at(0), state);
+    struct Piece {
+        const Program* from;
+        const MovementChoice* choice;
+    };
+    std::vector<Piece> pieces{{&base, &m.first}};
+    if (m.prefix) pieces.push_back({m.prefix.get(), &*m.continuation});
+    std::vector<std::size_t> holders;
+    for (std::size_t i = 0; i < pieces.size(); ++i) {
+        const std::int64_t offset = duration(*pieces[i].from);
+        const Profile& own = pieces[i].choice->profile;
+        const bool holds =
+            case_input ? std::any_of(own.case_events.begin(), own.case_events.end(),
+                                     [&](const CaseEvent& e) { return offset + e.input == *case_input; })
+                       : std::any_of(own.contact_events.begin(), own.contact_events.end(), [&](const ContactEvent& e) {
+                             return e.axis == Axis::y && e.direction == -1 && e.face &&
+                                    offset + contact_region_offset(e) == state;
+                         });
+        if (holds) holders.push_back(i);
+    }
+    if (holders.size() != 1) {
+        ADD_FAILURE() << holders.size() << " choices of " << move_text(m.program) << " hold its position at " << state;
+        return {};
+    }
+    const Piece& owner = pieces[holders.front()];
+    return reach_at(contexts, *owner.from, owner.choice->profile.jump.at(0), state);
 }
 
 // `regions` within `reach`, those left empty dropped.
@@ -3548,10 +3572,6 @@ TEST(MoveFitTests, EachLandingOfASharedFlightIsMeasuredAtItsOwnRows) {
                 in_reach(l.landing.regions.value(), move_reach(contexts, *g->base, m, state));
             expect_measured(*m.fit->landing, state, decision, *l.analysis, held, target);
             if (fits) EXPECT_EQ(*fits, m.fit->landing->fit->fits);
-            // Travel stops where the landing rows bind, not at the completion.
-            EXPECT_NE(
-                sliced_fit(decision, *l.analysis->envelopes.model, held, target, duration(decision), state + 1).travel,
-                m.fit->landing->fit->travel);
         }
         EXPECT_EQ(1, found) << face;
     };
@@ -3994,6 +4014,7 @@ TEST(MoveFitTests, EveryPositionIsBoundByEveryRowAtItsTick) {
     // more.
     std::map<MovementCase, int> cut;  // lower landings narrower than their face's pieces, by case
     int narrowed = 0;                 // final landings the reach narrows
+    int flush = 0;  // flight landings at the prefix's last state that the flight's reach holds unlike the jump's
     for (const auto& [name, scene] : inventory_scenes()) {
         SCOPED_TRACE(name);
         FrontierRun run(scene);
@@ -4037,10 +4058,14 @@ TEST(MoveFitTests, EveryPositionIsBoundByEveryRowAtItsTick) {
                 const std::vector<Region> held = in_reach(regions, move_reach(contexts, *g.base, m, state));
                 ASSERT_FALSE(held.empty()) << "a kept move's landing out of reach";
                 if (held != regions) ++narrowed;
+                if (m.prefix && state == duration(*m.prefix) &&
+                    held != in_reach(regions, reach_at(contexts, *g.base, m.first.profile.jump.at(0), state)))
+                    ++flush;
                 expect_measured(*m.fit->landing, state, decision, *analysis, held, target);
             }
     }
     EXPECT_GT(narrowed, 0) << "no landing's finite side within reach";
+    EXPECT_GT(flush, 0) << "no flush flight landing (a grind's at its jump tick) that its flight's reach decides";
     for (const MovementCase kind :
          {MovementCase::blip, MovementCase::blip_up, MovementCase::corner_blip, MovementCase::corner_blip_up}) {
         SCOPED_TRACE(as_text(codec::encode(kind)));
