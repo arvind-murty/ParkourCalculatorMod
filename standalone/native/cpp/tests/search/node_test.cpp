@@ -1652,6 +1652,42 @@ TEST(CompleteMoveTests, ARunOffAfterRunsCountsItsInputsWithinTheAbsoluteLimit) {
     EXPECT_TRUE(complete_moves(search, base, root, 4, kNoBudget).empty());
 }
 
+TEST(CompleteMoveTests, AMoveCanEndAtTheInputLimit) {
+    // A move whose last rows bind the state at the limit (a step's or a flight case's position after) asks the gate
+    // about the approach's last state: it is kept at that limit, alone, without a question past the approach.
+    Scene scene = stepup2();
+    FrontierRun run(scene);
+    const NodeSearch search = run.node_search();
+    const Program root = start_on(run);
+    const std::vector<CompletedMove> all = complete_moves(search, root, root, search.frame.max_inputs, kNoBudget);
+    const auto step = std::find_if(all.begin(), all.end(), [](const CompletedMove& m) {
+        return duration(m.program) == 1 && grounded_end(m.program) && !any_jump(m.program);
+    });
+    ASSERT_NE(all.end(), step);
+    const auto flight_case = std::find_if(all.begin(), all.end(), [](const CompletedMove& m) {
+        const std::vector<CaseEvent>& cases = m.program.profile.case_events;
+        return any_jump(m.program) && !cases.empty() && cases.back().input + 1 == duration(m.program);
+    });
+    ASSERT_NE(all.end(), flight_case);
+    for (const CompletedMove* move : {&*step, &*flight_case}) {
+        const std::int64_t end = duration(move->program);
+        SCOPED_TRACE("limit " + std::to_string(end));
+        std::vector<CompletedMove> found;
+        ASSERT_NO_THROW(found = complete_moves(search, root, root, end, kNoBudget));
+        EXPECT_TRUE(has_key(move_keys(found), program_search_key(move->program)));
+        for (const CompletedMove& m : found) EXPECT_LE(duration(m.program), end);
+    }
+    // The ordinary frontier at that limit keeps the step.
+    MovementSearch& settings = scene.movement_search ? *scene.movement_search : scene.movement_search.emplace();
+    settings.max_inputs = 1;
+    std::optional<Outcome> r;
+    ASSERT_NO_THROW(r = frontier(scene));
+    std::set<std::string> keys;
+    for (const Program& p : r->taken) keys.insert(program_search_key(p));
+    for (const Program& p : r->state.pending) keys.insert(program_search_key(p));
+    EXPECT_TRUE(keys.count(program_search_key(step->program)));
+}
+
 TEST(CompleteMoveTests, AFlightsLandingNeedsItsWholeFlightWithinTheLimit) {
     FrontierRun run(ceil35(4.3, 2.4));
     const NodeSearch search = run.node_search();

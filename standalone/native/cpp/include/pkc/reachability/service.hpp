@@ -73,9 +73,9 @@ public:
     std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> analyzed(
         const std::shared_ptr<const Program>& program);
     std::optional<ProgramProof> required(const std::shared_ptr<const Program>& program);
-    // The approach envelopes reaching `tick`. A tick at or past the approach's horizon, or an approach that can't be
-    // built, is an error.
-    std::shared_ptr<const Envelopes> approach(const GenerationContext& context, std::int64_t tick, bool jumping);
+    // The approach envelopes holding approach state `state` (the question's last: a motion phase of input t needs t + 1).
+    // A state past the horizon, the approach's last state, or an approach that can't be built, is an error.
+    std::shared_ptr<const Envelopes> approach(const GenerationContext& context, std::int64_t state, bool jumping);
     // One verdict per box of `bounds` at `tick`.
     std::vector<ReachVerdict> query_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                          std::int64_t tick, const GateLabel& label, bool jumping,

@@ -538,7 +538,7 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     const GenerationContext other = program_context(root, &gate, scene, horizon);
     EXPECT_TRUE(gate.query_many(other, {far}, 5, label, true, phases).at(0).ruled_out);
     EXPECT_EQ(builds, *gate.metrics().counts.find("approachBuilds"));
-    // A question at the horizon is a bug in what generation asks, and so is an approach that can't be built (the
+    // A motion question at the horizon is a bug in what generation asks, and so is an approach that can't be built (the
     // gate's approach-choice seam refuses long approaches).
     const std::int64_t reach = gate.approach(ctx, 0, true)->states.size() - root.profile.duration - 1;
     EXPECT_THROW(gate.query_many(ctx, {far}, reach, label, true, phases), std::invalid_argument);
@@ -549,6 +549,36 @@ TEST(ExposedTopTests, OneLongApproachAnswersEveryShorterApproachExactly) {
     };
     const GenerationContext fresh = program_context(root, &fresh_gate, scene, horizon);
     EXPECT_THROW(fresh_gate.query_many(fresh, {far}, 3, label, true, phases), std::invalid_argument);
+}
+
+TEST(ExposedTopTests, AnApproachAnswersItsLastStateButNoMotionAfterIt) {
+    // A move can end on the approach's last state: a position question there reads that state from the same build. A
+    // motion phase of the input after it, or a later state, is still a question the approach can't answer.
+    const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
+    const Program root = empty_program(to_value(scene.initial));
+    InteractionGate gate(scene);
+    const GenerationContext ctx = program_context(root, &gate, scene, 24);
+    const GateLabel label{"last", "test"};
+    const std::shared_ptr<const Envelopes> envelope = gate.approach(ctx, 0, true);
+    const std::int64_t last = static_cast<std::int64_t>(envelope->states.size()) - root.profile.duration - 1;
+    const SpaceBox end = envelope->states.back();
+    const std::int64_t builds = *gate.metrics().counts.find("approachBuilds");
+    const std::optional<SpaceBox> read = approach_state(ctx, last, true);
+    ASSERT_TRUE(read);
+    EXPECT_EQ(end.x, read->x);
+    EXPECT_EQ(end.y, read->y);
+    EXPECT_EQ(end.z, read->z);
+    const Box around{end.x[0], 0., end.z[0], end.x[1], 1., end.z[1]};
+    const Box far{10000., 0., 10000., 10001., 1., 10001.};
+    const std::vector<ReachVerdict> verdicts =
+        gate.query_many(ctx, {around, far}, last, label, true, {MovementPhase::state});
+    EXPECT_FALSE(verdicts.at(0).ruled_out);
+    EXPECT_TRUE(verdicts.at(1).ruled_out);
+    EXPECT_EQ(builds, *gate.metrics().counts.find("approachBuilds"));
+    for (const MovementPhase phase : {MovementPhase::y, MovementPhase::x, MovementPhase::z})
+        EXPECT_THROW(gate.query_many(ctx, {around}, last, label, true, {phase}), std::invalid_argument);
+    EXPECT_THROW(gate.query_many(ctx, {around}, last + 1, label, true, {MovementPhase::state}), std::invalid_argument);
+    EXPECT_THROW(approach_state(ctx, last + 1, true), std::invalid_argument);
 }
 
 TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
