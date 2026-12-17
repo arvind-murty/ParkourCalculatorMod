@@ -390,7 +390,9 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
   terminal support at P's height, or the pretend face P ends on after a blip-up,
   corner blip or corner blip-up (`AnchorScene::takeoff_launch`), which holds no
   runs: its candidates all take k = 0 (no jump entries, the jump-now being the
-  expansion's own; run-offs and steps on the next input). There are
+  expansion's own; run-offs and steps on the next input). The scan (no jump-now
+  landing) drops them, so a pretend face with no jump-now landing has no departure:
+  a known bug deferred to the face-to-face overhaul ([S38](../DEFERRED_WORK.md)). There are
   three kinds:
   1. **Advantageous jump**: k same-face run ticks then the jump, built while
      k + A < N, cheapest (total, A) first, at most
