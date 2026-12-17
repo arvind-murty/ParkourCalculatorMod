@@ -233,9 +233,9 @@ compile per program, and the approaches generation built (cache hits; on a fresh
 it builds them); a program without a preparation gets no fit. `budget` runs before each
 program's preparation and may throw, leaving no result. Each candidate's screen and later
 solves stay separate: a fit proves nothing, though a position out of reach prunes. The
-live hop fit (O11) is the same measurement (`measure_jump`) of the hop's move, built as
-`moves_after_runs` builds it (an airborne child is the prefix its continuation from
-`landings_of` lands from): its fit is the destination's. A hop with a position out of
+live hop fit (O11) is the same measurement (`measure_jump`) of the hop, its first choice
+read in the expansion's own context and an airborne child as the prefix its continuation
+from `landings_of` lands from: its fit is the destination's. A hop with a position out of
 reach is screened (`fit_position_unreachable` at that state and face, scope
 `owned_proposal`): neither queued nor held.
 
