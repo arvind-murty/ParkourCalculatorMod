@@ -49,18 +49,10 @@ std::vector<NumBox> reachable_set(const std::vector<Region>& regions, std::int64
     if (reach && tick >= static_cast<std::int64_t>(reach->states.size()))
         fail("A guide set's tick " + std::to_string(tick) + " is past the program's envelopes");
     std::vector<NumBox> boxes;
-    for (const Region& r : regions) {
-        NumBox box{r[0], -inf, r[1], r[2], inf, r[3]};
-        if (reach) {
-            const SpaceBox& clip = reach->states[static_cast<std::size_t>(tick)];
-            box[0] = std::max(box[0], clip.x[0]);
-            box[3] = std::min(box[3], clip.x[1]);
-            box[2] = std::max(box[2], clip.z[0]);
-            box[5] = std::min(box[5], clip.z[1]);
-            if (box[0] > box[3] || box[2] > box[5]) continue;
-        }
-        boxes.push_back(box);
-    }
+    for (const Region& r : regions)
+        if (const std::optional<Region> part =
+                reach ? within(r, reach->states[static_cast<std::size_t>(tick)]) : std::optional<Region>(r))
+            boxes.push_back({(*part)[0], -inf, (*part)[1], (*part)[2], inf, (*part)[3]});
     if (boxes.empty()) return {};
     return nearest_set(boxes, next);
 }

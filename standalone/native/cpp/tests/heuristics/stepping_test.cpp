@@ -143,5 +143,15 @@ TEST(SteppingTests, RowsRegionClosesOnlyOpenSides) {
     EXPECT_EQ((Region{1., -INFINITY, INFINITY, 2.}), rows_region(rows));
 }
 
+TEST(SteppingTests, AFaceClippedToReachKeepsItsPartInTheBoxsXAndZ) {
+    // [x0, z0, x1, z1] against a reach box's x and z; its height plays no part.
+    const SpaceBox reach{{1., 3.}, {-50., 50.}, {0., 2.}};
+    EXPECT_EQ((std::optional<Region>{Region{1., .5, 2., 2.}}), within(Region{0., .5, 2., 4.}, reach));
+    EXPECT_EQ((std::optional<Region>{Region{3., 0., 3., 1.}}), within(Region{3., 0., 5., 1.}, reach));  // touching
+    EXPECT_FALSE(within(Region{3.1, 0., 5., 1.}, reach));                                               // a miss
+    const Region open{-INFINITY, 1., INFINITY, INFINITY};  // rows with open sides: the box closes them
+    EXPECT_EQ((std::optional<Region>{Region{1., 1., 3., 2.}}), within(open, reach));
+}
+
 }  // namespace
 }  // namespace pkc

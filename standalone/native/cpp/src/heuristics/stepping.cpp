@@ -125,4 +125,8 @@ std::optional<Region> within(Region region, const Region& bounds) {
     return region;
 }
 
+std::optional<Region> within(const Region& region, const SpaceBox& reach) {
+    return within(region, Region{reach.x[0], reach.z[0], reach.x[1], reach.z[1]});
+}
+
 }  // namespace pkc
