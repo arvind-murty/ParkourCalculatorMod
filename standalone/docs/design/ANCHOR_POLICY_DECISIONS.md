@@ -544,19 +544,13 @@ here, only faces (anchors are faces too, O6). On a long face (Real11's B1) a hop
 it is natural; on B4 the natural jump overshoots, and landing back needs braking, so
 the B4 hop waits while the 3-run-tick jump onto B5 lives.
 
-A program stands on the merged top faces, at its feet, named by the face it last visited
-(`launch`: landing contacts and case events, so a blip-up, on its higher top, or a corner
-blip(-up), on its lower face, that sets no `terminalSupport` counts). P's launch face is the one of those nearest its validated
-position; with none (feet on no top with that name, or a ladder tick) nothing is held.
-A child of P lands back on it when it jumps on its first input and every landing
-`landings_of` finds for it (its own, or a ceiling hit's, grind's, slab boost's or
-corner jump cancel's earliest landings) stands on exactly that face. A support whose
-top solids cut into several faces is never counted, since an unsolved landing's piece
-is unknown.
-Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
-the natural-fit test (`natural_fit`, `heuristics/held_ticks`) with the launch face alone held, on the earliest
-landing's latest constructed region on that face: its landing contact's region rows, or a stepping case's lower
-landing or top rows there (`region_checks` in `search/node`):
+P's launch face is its terminal support L. A child of P lands back on it when it jumps on
+its first input and every landing `landings_of` finds for it (its own, or a ceiling hit's,
+grind's, slab boost's or corner jump cancel's earliest landing) ends on L (`hops_back` in
+`search/node`). Faster take-off candidates (O9) keep their own reserves and are not tested. The test is
+the natural-fit test (`natural_fit`, `heuristics/held_ticks`) with the launch face alone held, on the hop's
+destination as `measure_moves` measures a jump (`measure_jump` in `search/node`, one measurement for both): its
+final landing contact's region rows, or the stepping case position it ends at, within every row at that state:
 
 - **Q and G:** Q is the region's point nearest the next anchor's guide set (the set the decision's
   objective aims at before its turn rule); G is the set's point nearest Q. With no anchor left there

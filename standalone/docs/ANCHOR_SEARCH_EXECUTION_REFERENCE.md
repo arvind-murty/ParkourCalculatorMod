@@ -223,9 +223,9 @@ projection or ordering change. Its gate work is a preparation (`prepared`) and a
 cached coefficient compile per program; a program without a preparation gets no fit.
 `budget` runs before each program's preparation and may throw, leaving no result. The
 generation estimate, each candidate's screen and later solves stay separate: a fit
-neither screens nor proves anything. The live hop fit (O11) reads its region and state
-through the same `region_checks` and `check_fit`, with the coefficients of the analysis
-its screen already built; it needs only its landing's rectangles, never a kept
+neither screens nor proves anything. The live hop fit (O11) is the same measurement
+(`measure_jump`) of the hop's landing, from its preparation and compiled coefficients,
+with no move: it reads only the destination, built from rows alone, never a kept
 estimate.
 
 ## The dispatch pipeline: what “pruned” actually means

@@ -10,8 +10,8 @@
 
 namespace pkc::frame {
 
-// The top face a grounded program stands on, as the search finds it (`program_faces`): the face its terminal support
-// names at its feet's height, as the bounding region [x lo, z lo, x hi, z hi] of its regions in player space.
+// The top face a grounded program stands on: the face its terminal support names at its feet's height, as the
+// bounding region [x lo, z lo, x hi, z hi] of its regions in player space.
 std::optional<std::array<double, 4>> face_region(const GenerationContext& context, const Program& program);
 
 // What a choice does: its named case (slab_boost, grind, ...), else jump or run by its first input.

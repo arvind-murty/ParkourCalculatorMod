@@ -211,7 +211,8 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
 // choices, with natural fits measured toward the next anchor's guide set (both from the decision): each run-prepared
 // base's preparation on L, at the state its last plain run's support rows bind (neutral after one run), and each jump's
 // stepping positions and destination, at the states their own rows bind, sides those rows leave open closed by the
-// move's `reaches` (docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md).
+// move's `reaches` (docs/ANCHOR_SEARCH_EXECUTION_REFERENCE.md). Each jump's measurement is the one expand_type's hop
+// hold (O11) takes of a hop's landing.
 // Every estimate starts at the decision's annotated point and velocity, so a decision without them, or with no anchor
 // left, returns the groups unmeasured. A move that does not jump first, or whose visits after its base reach the next
 // anchor, has no fit, nor has one whose program has no preparation. Travel uses each program's compiled coefficients
@@ -295,7 +296,7 @@ struct ProposalRecord {
     std::optional<SideVariant> side_variant;  // the queued child's choice's side-variant tag
     // An ordinary decision's accepted child: the advantageous keys it reaches, its earliest landing's ticks after the
     // decision (null without one), its landings on other faces, and a hop's fit (null for other moves or without the
-    // next anchor's guide set or a physics model).
+    // next anchor's guide set, a preparation or a measured destination).
     struct Ordinary {
         std::vector<EntryKey> targets;
         std::optional<std::int64_t> landed;
