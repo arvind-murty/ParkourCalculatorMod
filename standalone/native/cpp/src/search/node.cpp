@@ -286,10 +286,21 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
     // The node solve builds the same objective from the same cached preparation and analysis, so it can reuse this
     // screen's decided relaxation. Without a preparation check_program proves the schedule infeasible first.
     const auto [prepared, analysis] = gate->analyzed(shared);
-    const Objective objective = prepared ? anchors->program_objective(program, f.guide_plan, f.anchors,
-                                                                      prepared->result.route,
-                                                                      analysis ? &analysis->envelopes : nullptr)
-                                         : f.scene.objective;
+    // A program whose envelopes contradict aims nowhere: they stop at the contradiction, and check_program proves it.
+    Objective objective = f.scene.objective;
+    if (prepared && !analysis->envelopes.contradiction) {
+        const ProgramAim aim = anchors->program_objective(program, f.guide_plan, f.anchors, prepared->result.route,
+                                                          &analysis->envelopes);
+        if (const EndSet* end = std::get_if<EndSet>(&aim)) {
+            // The reach leaves no part of where the program ends (user: a clip that leaves nothing prunes).
+            ProgramProof unreachable;
+            unreachable.reason = ProofReason::guide_set_unreachable;
+            unreachable.input = end->state;
+            unreachable.face = end->face;
+            return unreachable;
+        }
+        objective = std::get<Objective>(aim);
+    }
     auto [proof, selection] = gate->check_program(shared, objective);
     if (selection) {
         std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});

@@ -3240,6 +3240,99 @@ TEST(MoveFitTests, TheHoldScreensAHopWithAPositionOutOfReach) {
     EXPECT_EQ(injected, pruned);
 }
 
+// long_start with an arm along +z at its low x end: one L-shaped start face of two rectangles.
+Scene l_start() {
+    return prepare_scene(request("[-10, -8, -10, 40, 12, 20]",
+                                 R"({"position": [1, 2, 1], "velocity": [0, -0.0784000015258789, 0], "yaw": -90})",
+                                 {block("start", box({0, 1, 0, 20, 2, 2})), block("arm", box({0, 1, 2, 2, 2, 10})),
+                                  block("goal", box({30, 2, 0, 31, 3, 2}))},
+                                 R"({"types": ["normal"], "maxInputs": 40})"));
+}
+
+// The jumps from the frame start that land back on start, with the real screen (no test screen).
+struct ScreenedLandings {
+    FrontierRun run;
+    NodeSearch search;
+    std::string start;
+    std::vector<Program> landed;
+    explicit ScreenedLandings(const Scene& scene) : run(scene) {
+        run.guide_points = start_to_goal(run.scene);
+        search = run.node_search();
+        search.screen_fn = nullptr;
+        start = run.gate.geometry().start_face(run.scene).name;
+        const Program root = start_on(run);
+        for (auto& [choice, program] : appended(run, search, root, root, search.frame.max_inputs))
+            if (program.profile.jump.at(0) && support(program) == start) {
+                // A child carries its decision's point; the frame root's is the initial position.
+                program.notes.decision_point = std::vector<double>{run.scene.initial.position[0],
+                                                                   run.scene.initial.position[2]};
+                landed.push_back(program);
+            }
+    }
+    // The landing contact on start each program ends on.
+    static ContactEvent& landing(Program& program) {
+        for (auto e = program.profile.contact_events.rbegin(); e != program.profile.contact_events.rend(); ++e)
+            if (e->axis == Axis::y && e->direction == -1) return *e;
+        throw std::logic_error("no landing");
+    }
+};
+
+TEST(NodeScreenTests, AProgramWhoseEndSetIsOutOfReachIsScreened) {
+    // A landing's rows bound only its rectangles' bounding box, so on an L-shaped face its reach can lie wholly in the
+    // notch, off both rectangles, with nothing contradicted. Test data, not movement: two rows at each landing's state
+    // hold the player 0.3 into the notch on both axes.
+    ScreenedLandings s(l_start());
+    ASSERT_FALSE(s.landed.empty());
+    const std::vector<Region>& cover = s.run.gate.geometry().face(s.start).cover;
+    ASSERT_EQ(2u, cover.size());
+    const double x = std::min(cover[0][2], cover[1][2]) + .3, z = std::min(cover[0][3], cover[1][3]) + .3;
+    for (Program program : s.landed) {
+        NodeEffects untouched;
+        EXPECT_FALSE(s.search.screen(program, untouched));  // the control: aims and passes
+        const std::int64_t state = contact_region_offset(ScreenedLandings::landing(program));
+        for (const auto& [mode, at] : {std::pair{ConstraintMode::x, x}, std::pair{ConstraintMode::z, z}}) {
+            ConstraintRow row;
+            row.cmp = Comparison::greater_equal;
+            row.mode = mode;
+            row.name = "test:notch";
+            row.rhs = at;
+            row.t1 = state;
+            program.profile.position_constraints.push_back(row);
+        }
+        ASSERT_FALSE(s.run.gate.analysis(std::make_shared<const Program>(program))->envelopes.contradiction);
+        NodeEffects effects;
+        const std::optional<ScreenProof> proof = s.search.screen(program, effects);
+        ASSERT_TRUE(proof);
+        const ProgramProof& p = std::get<ProgramProof>(*proof);
+        EXPECT_EQ(ProofReason::guide_set_unreachable, p.reason);
+        EXPECT_EQ(std::optional<std::int64_t>{state}, p.input);
+        EXPECT_EQ(std::optional<std::string>{s.start}, p.face);
+    }
+}
+
+TEST(NodeScreenTests, AContradictedProgramKeepsItsReachProofAndAimsNowhere) {
+    // Test data, not movement: a row at each landing's state 0.5 past what the program's reach allows contradicts its
+    // envelopes, which stop there; the screen proves it as before, never reading an end set past them.
+    ScreenedLandings s(long_start());
+    ASSERT_FALSE(s.landed.empty());
+    for (Program program : s.landed) {
+        const std::int64_t state = contact_region_offset(ScreenedLandings::landing(program));
+        const auto analysis = s.run.gate.analysis(std::make_shared<const Program>(program));
+        ConstraintRow row;
+        row.cmp = Comparison::greater_equal;
+        row.mode = ConstraintMode::x;
+        row.name = "test:past_reach";
+        row.rhs = analysis->envelopes.states.at(static_cast<std::size_t>(state)).x[1] + .5;
+        row.t1 = state;
+        program.profile.position_constraints.push_back(row);
+        NodeEffects effects;
+        std::optional<ScreenProof> proof;
+        ASSERT_NO_THROW(proof = s.search.screen(program, effects));
+        ASSERT_TRUE(proof);
+        EXPECT_EQ(ProofReason::required_interaction_unreachable, std::get<ProgramProof>(*proof).reason);
+    }
+}
+
 // A ground case's position before its input, from the plan: the rows named `case:finite` there and one jump tick (0.7,
 // the user's speed limit) before the edge its `case:outside` row bounds; open where neither bounds.
 Region ground_band(const GatePrepared& prepared, std::int64_t state) {
