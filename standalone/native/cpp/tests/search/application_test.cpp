@@ -610,10 +610,11 @@ ProgramSolve node_solve(const Scene& scene, Program program, const Objective& ob
     return solve_program(scene, program, options, 30, objective);
 }
 
-// The contract for a contact `program` (with no stepping case) does not plan, on `face`: the replay rejects a solve
-// that meets it (`reason`, a move in `ticks`, the cover rectangle holding the clip), the repair tree keeps that solve
-// as a hit point, and the accepted solve descends from the hit point's repair node and replays clean. With `past`, the
-// hit is at a corner: the hitting solve planned the move's end beyond that side face of the same block.
+// The contract for a contact `program` (with no stepping case) does not plan, on `face`: the first solve the replay
+// rejects is a root branch's that meets it (`reason`, a move in `ticks`, the cover rectangle holding the clip), the
+// repair tree keeps that solve as its first hit point, and the accepted solve descends from the hit point's repair
+// node and replays clean. With `past`, the hit is at a corner: the hitting solve planned the move's end beyond that
+// side face of the same block.
 void expect_repaired(const Scene& scene, const Program& program, const ProgramSolve& solved, const Face& face,
                      SceneCheckReason reason, std::pair<std::int64_t, std::int64_t> ticks,
                      const Face* past = nullptr) {
@@ -636,24 +637,30 @@ void expect_repaired(const Scene& scene, const Program& program, const ProgramSo
         log += "\n" + canonical_json(codec::encode(a.status)) + " " + canonical_json(codec::encode(a.termination)) +
                " " + canonical_json(codec::encode(a.reason)) + " " +
                (a.geometry_check ? canonical_json(codec::encode(*a.geometry_check)) : "no check");
-    const auto hit = std::find_if(state.contact_log.begin(), state.contact_log.end(), [&](const ContactAttempt& a) {
-        return a.geometry_check && a.geometry_check->face == face.name;
+    // The first solve the replay rejects is a root branch's, on `face`: nothing else is rejected before it.
+    const auto hit = std::find_if(state.contact_log.begin(), state.contact_log.end(), [](const ContactAttempt& a) {
+        return a.geometry_check && !a.geometry_check->feasible;
     });
-    ASSERT_NE(state.contact_log.end(), hit) << "no replay hit on " << face.name << log;
+    ASSERT_NE(state.contact_log.end(), hit) << "no replay rejection" << log;
     const SceneCheck& check = *hit->geometry_check;
-    EXPECT_FALSE(check.feasible);
+    ASSERT_EQ(std::optional<std::string>{face.name}, check.face) << log;
     EXPECT_EQ(std::optional<SceneCheckReason>{reason}, check.reason) << log;
     ASSERT_TRUE(check.tick && check.position && check.rectangle);
     EXPECT_LE(ticks.first, *check.tick);
     EXPECT_GE(ticks.second, *check.tick);
+    // The clip lies in the cover rectangle the check names (its tangent coordinates, edges included).
     constexpr int kTangent[3][2] = {{1, 2}, {0, 2}, {0, 1}};
-    EXPECT_EQ(static_cast<std::int64_t>(cover_rectangle(face, (*check.position)[kTangent[face.axis][0]],
-                                                        (*check.position)[kTangent[face.axis][1]])),
-              *check.rectangle);
-    const auto point = std::find_if(state.hit_points.begin(), state.hit_points.end(), [&](const HitPoint& p) {
-        return p.hit.face == face.name && p.hit.tick == *check.tick;
-    });
-    ASSERT_NE(state.hit_points.end(), point) << log;
+    ASSERT_LT(static_cast<std::size_t>(*check.rectangle), face.cover.size());
+    const Rect& rect = face.cover[static_cast<std::size_t>(*check.rectangle)];
+    const double u = (*check.position)[kTangent[face.axis][0]], v = (*check.position)[kTangent[face.axis][1]];
+    EXPECT_TRUE(rect[0] - 1e-9 <= u && u <= rect[2] + 1e-9 && rect[1] - 1e-9 <= v && v <= rect[3] + 1e-9)
+        << "clip (" << u << ", " << v << ") outside rectangle " << *check.rectangle;
+    ASSERT_FALSE(state.hit_points.empty()) << log;
+    const auto point = state.hit_points.begin();
+    EXPECT_EQ(face.name, point->hit.face);
+    EXPECT_EQ(*check.tick, point->hit.tick);
+    EXPECT_TRUE(point->origin.empty());
+    EXPECT_EQ(1u, point->path.size());
     if (past) {  // a corner: the hitting solve planned the move's end past that side
         const Face& side = *past;
         const double end = point->positions.at(static_cast<std::size_t>(*check.tick + 1))[side.axis == 0 ? 0 : 1];
@@ -667,30 +674,64 @@ void expect_repaired(const Scene& scene, const Program& program, const ProgramSo
     EXPECT_TRUE(replay_witness(scene, *state.accepted_result->best).passed);
 }
 
-// A jump along +x whose rise meets a narrow underside over the path: the replay clips the feet's rise on it. A top or
-// underside hit in the program's last jump waits for the next movement (RepairLoop::scene_check), so another jump
-// follows.
-TEST(UnplannedContactTests, ACeilingHitIsRepaired) {
-    REQUIRE_WORKER();
-    const Scene scene = unplanned_scene(R"([{"id": "mid", "boxes": [[5, 0, -1, 6, 1, 1]]},
-                                            {"id": "goal", "boxes": [[8, 0, -1, 9, 1, 1]]},
-                                            {"id": "ceiling", "boxes": [[3.5, 4, -0.5, 4.5, 5, 0.5]]}])");
-    const std::string mid = scene_geometry(scene).block_top("mid").name;
-    const Program first = test::generated(scene, {{true, mid}});
-    const Program program = test::generated(scene, {{true, mid}, {true, "goal"}});
-    expect_repaired(scene, program, node_solve(scene, program), block_face(scene, "ceiling", 1, -1),
-                    SceneCheckReason::scene_collision, {0, first.profile.duration - 1});
+// A narrow underside over the path of a jump along +x onto a mid top, L-shaped (a second block touching it in +z
+// merges into its face) so its face has more than one cover rectangle.
+Scene ceiling_scene() {
+    return unplanned_scene(R"([{"id": "mid", "boxes": [[5, 0, -1, 6, 1, 1]]},
+                               {"id": "goal", "boxes": [[8, 0, -1, 9, 1, 1]]},
+                               {"id": "ceiling", "boxes": [[3.5, 4, -0.5, 4.5, 5, 0.5]]},
+                               {"id": "ceiling2", "boxes": [[3.5, 4, 0.5, 5.5, 5, 1.5]]}])");
 }
 
-// A jump along +x into a narrow wall taller than a step: the replay clips the move on the wall's -x side.
+// The jump's rise meets the underside: the replay clips the feet's rise on it. A top or underside hit in the
+// program's last jump waits for the next movement (the next test), so another jump follows.
+TEST(UnplannedContactTests, ACeilingHitIsRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = ceiling_scene();
+    const std::string mid = scene_geometry(scene).block_top("mid").name;
+    const Face& ceiling = block_face(scene, "ceiling", 1, -1);
+    ASSERT_LE(2u, ceiling.cover.size());
+    const Program first = test::generated(scene, {{true, mid}});
+    const Program program = test::generated(scene, {{true, mid}, {true, "goal"}});
+    expect_repaired(scene, program, node_solve(scene, program), ceiling, SceneCheckReason::scene_collision,
+                    {0, first.profile.duration - 1});
+}
+
+// The same hit in the program's only jump is not repaired in this solve: RepairLoop::scene_check passes it as
+// deferred to the next movement, naming the face the jump lands on (SwitchWindow::after), and records no hit point.
+TEST(UnplannedContactTests, ATopOrUndersideHitInTheLastJumpIsDeferred) {
+    REQUIRE_WORKER();
+    const Scene scene = ceiling_scene();
+    const std::string mid = scene_geometry(scene).block_top("mid").name;
+    const Face& ceiling = block_face(scene, "ceiling", 1, -1);
+    const ProgramSolve solved = node_solve(scene, test::generated(scene, {{true, mid}}));
+    ASSERT_TRUE(solved.repair_state);
+    const RepairState& state = *solved.repair_state;
+    const auto hit = std::find_if(state.contact_log.begin(), state.contact_log.end(), [&](const ContactAttempt& a) {
+        return a.geometry_check && a.geometry_check->face == ceiling.name;
+    });
+    ASSERT_NE(state.contact_log.end(), hit);
+    EXPECT_TRUE(hit->geometry_check->feasible);
+    EXPECT_EQ(std::optional<std::string>{mid}, hit->geometry_check->deferred);
+    EXPECT_TRUE(state.hit_points.empty());
+    EXPECT_EQ(NodeStatus::feasible, solved.evaluation.status);
+}
+
+// A jump along +x into a narrow wall taller than a step: the replay clips the move on the wall's -x side. The wall is
+// L-shaped (a low block touching it in +z, below every plane the fall crosses, merges into its face) so its face has
+// more than one cover rectangle. Unlike a top or underside hit, a side hit in the program's last jump is repaired in
+// this solve.
 TEST(UnplannedContactTests, ASideFaceHitIsRepaired) {
     REQUIRE_WORKER();
     const Scene scene = unplanned_scene(R"([{"id": "goal", "boxes": [[6, 0, -2, 9, 1, 2]]},
-                                            {"id": "wall", "boxes": [[4.5, 0, -0.2, 5, 4, 0.2]]}])");
+                                            {"id": "wall", "boxes": [[4.5, 0, -0.2, 5, 4, 0.2]]},
+                                            {"id": "wall2", "boxes": [[4.5, 0, 0.2, 5, 0.5, 1.2]]}])");
+    const Face& wall = block_face(scene, "wall", 0, -1);
+    ASSERT_LE(2u, wall.cover.size());
     const Program program = program_from_value(test::flight(scene, 0));
     const std::int64_t landing = program.profile.duration;
-    expect_repaired(scene, program, node_solve(scene, program), block_face(scene, "wall", 0, -1),
-                    SceneCheckReason::scene_collision, {0, landing - 1});
+    expect_repaired(scene, program, node_solve(scene, program), wall, SceneCheckReason::scene_collision,
+                    {0, landing - 1});
 }
 
 // A jump along +x down onto a lower goal whose fall crosses the plane of a narrow ledge's top over it: the replay
