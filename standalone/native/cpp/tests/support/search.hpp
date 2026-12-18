@@ -20,7 +20,10 @@ namespace pkc::test {
 Value route();               // an unprepared route of one 12-tick jump between two equal faces 2 apart
 Object flat_request();       // flat_scene's request, unprepared
 Scene flat_scene();
-// `runs` run choices that stay on start, then a jump onto the goal block, from the normal choices (no gate).
+// The program of `moves` from the start, each the first normal choice (no gate) that jumps or not as asked and ends on
+// its support (a face name).
+Program generated(const Scene& base, const std::vector<std::pair<bool, std::string>>& moves);
+// `runs` run choices that stay on start, then a jump onto the goal block.
 Value flight(const Scene& base, std::int64_t runs);
 // The continuation saved and read back inside a DfsState, the only codec the headers expose.
 Continuation saved_and_resumed(const Continuation& continuation);

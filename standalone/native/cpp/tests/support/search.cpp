@@ -140,7 +140,7 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 
-Value flight(const Scene& base, std::int64_t runs) {
+Program generated(const Scene& base, const std::vector<std::pair<bool, std::string>>& moves) {
     auto scene = std::make_shared<const GenerationScene>(base);
     const auto step = [&scene](const Program& parent, bool jump, const std::string& support) {
         GenerationContext context;
@@ -158,8 +158,14 @@ Value flight(const Scene& base, std::int64_t runs) {
         throw std::out_of_range("no " + support + " choice");
     };
     Program p = empty_program(base.initial, kVerticalThreshold);
-    for (std::int64_t r = 0; r < runs; ++r) p = step(p, false, "start");
-    return to_value(step(p, true, "goal"));
+    for (const auto& [jump, support] : moves) p = step(p, jump, support);
+    return p;
+}
+
+Value flight(const Scene& base, std::int64_t runs) {
+    std::vector<std::pair<bool, std::string>> moves(static_cast<std::size_t>(runs), {false, "start"});
+    moves.emplace_back(true, "goal");
+    return to_value(generated(base, moves));
 }
 
 GuidePlan guide_plan(const Value& stub) {
