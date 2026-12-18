@@ -1,7 +1,6 @@
 // One node solve after the gate's preparation, and numerical counts.
 #include "pkc/search/engine.hpp"
 
-#include <algorithm>
 #include <chrono>
 #include <optional>
 #include <utility>
@@ -9,7 +8,6 @@
 
 #include "../constraints/variant_state.hpp"
 #include "../schema.hpp"
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/model.hpp"
@@ -94,13 +92,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     reference.yaw = initial_guess(route, plan, nullptr);
     const Candidate reference_check = validate(reference, reference.yaw);
     const std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
-    // A carried walk-off face selection replaces the generic floor checks on its support at its tick.
-    std::vector<ContactCheck> checks;
-    for (ContactCheck& c : floor_checks(scene, profile, &envelopes)) {
-        const bool replaced = std::any_of(walk_offs.begin(), walk_offs.end(),
-                                          [&](const WalkOff& w) { return c.offset == w.offset && w.face == c.face; });
-        if (!replaced) checks.push_back(std::move(c));
-    }
     const std::string identity =
         solve_identity(scene, program, route.guide_objective.value_or(route.objective), options, coefficients);
     const RepairContext* saved_context =
@@ -122,7 +113,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     inputs.geometry = scene.geometry;
     inputs.through = program.profile.duration;
     inputs.envelopes = envelopes;
-    inputs.checks = checks;
     inputs.walk_offs = walk_offs;
     inputs.reference = {reference_check.positions};
     inputs.turned = program.turned.value_or(std::vector<TurnedSide>{});
@@ -167,7 +157,7 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
         return verdict;
     };
     // A frame-end re-solve starts at the witness's own branch route.
-    SolveResult result = solve_contact_branches(repair_route, profile, checks, hooks.solve, repair, &variants);
+    SolveResult result = solve_contact_branches(repair_route, profile, hooks.solve, repair, &variants);
     if (hooks.observe_repair) hooks.observe_repair(repair_route, !repair.fixed_branch, policy, result.best);
     mark("physicalSearchAndValidation");
     const VariantTimings& generation = variants.state().timings;

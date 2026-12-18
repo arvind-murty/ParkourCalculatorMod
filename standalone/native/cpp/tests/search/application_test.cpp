@@ -446,15 +446,15 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeadi
     EXPECT_GT(number(items(items(positions).back()).at(1)), 4.2);
 }
 
-// The solve's variant observer sees each generator a node solve builds, with its checks (inputs) and items (state).
+// The solve's variant observer sees each generator a node solve builds, with its items (state).
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowerBlock) {
     REQUIRE_WORKER();
-    std::vector<std::pair<std::vector<ContactCheck>, std::vector<VariantItem>>> built;
+    std::vector<std::vector<VariantItem>> built;
     const Value best = solve_relaxed(boxes(R"(["normal"])", R"([{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
                                                                {"id": "middle", "boxes": [[1, -1, -2, 4, 0, 2]]},
                                                                {"id": "goal", "boxes": [[6, -1, -1, 7, 0, 1]]}])"),
                                      [&built](const ConstraintVariants& variants) {
-                                         built.emplace_back(variants.inputs().checks, variants.state().items);
+                                         built.push_back(variants.state().items);
                                      });
     ASSERT_FALSE(is_null(best));
     const Value plan = key(best, "plan");
@@ -468,20 +468,13 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     std::int64_t jumps = 0;
     for (const Value& j : jump) jumps += is_truthy(j);
     EXPECT_EQ(1, jumps);
-    // The run-off's node solve leaves start by the face its screen carried, not by start's floor checks.
+    // The run-off's node solve leaves start by the face its screen carried.
     const std::int64_t walk = left - 1;
-    std::vector<const std::vector<ContactCheck>*> solves;
-    for (const auto& [checks, variant_items] : built) {
-        bool walked = false;
+    bool walked = false;
+    for (const std::vector<VariantItem>& variant_items : built)
         for (const VariantItem& i : variant_items)
             walked = walked || (i.role == VariantRole::walk_off && i.offset == walk && i.rows && i.rows->size() == 1);
-        if (walked) solves.push_back(&checks);
-    }
-    EXPECT_FALSE(solves.empty());
-    std::size_t start_checks = 0;
-    for (const std::vector<ContactCheck>* checks : solves)
-        for (const ContactCheck& c : *checks) start_checks += c.offset == walk && c.face == "start";
-    EXPECT_EQ(0u, start_checks);
+    EXPECT_TRUE(walked);
 }
 
 // SolveCaseOptions::request_observer sees every relaxed request a leg solve dispatches.

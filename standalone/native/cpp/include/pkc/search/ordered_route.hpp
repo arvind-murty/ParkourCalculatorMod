@@ -11,7 +11,6 @@
 #include <variant>
 #include <vector>
 
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/scene/route.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -79,7 +78,7 @@ enum class AnchorFilterReason {
 // rejects it without a reason, or its collision hit a face: a new hit point to repair, or a face its branch already
 // enumerates.
 enum class RepairCheckReason { candidate_filter, enumerated_obstacle_hit, repair_hit, vertical_schedule_mismatch };
-// Why the repair loop's audit rejected a point without conflicts.
+// Why the repair loop's audit rejected a point before its scene check.
 using PointRejection = std::variant<RepairCheckReason, AnchorFilterReason>;
 
 struct FilterVerdict {
@@ -110,7 +109,6 @@ struct RouteBest {
     std::optional<std::string> alternative_branch_key;
     std::optional<std::vector<TurnedSide>> turned;  // the faces its repair path's corners turn onto
     std::optional<RouteProfile> profile;
-    std::optional<std::vector<ContactCheck>> contact_checks;
     std::optional<std::vector<Passage>> passages;
     std::optional<std::vector<CeilingEvent>> ceiling_events;
     std::optional<std::vector<GateEvent>> blockage_timeline;
@@ -169,13 +167,6 @@ struct RouteAttempt {
     std::optional<AttemptCertificate> certificate;
 };
 
-// A contact the repair loop's audit found the candidate breaking: the face, the state and why.
-struct ContactConflictLog {
-    std::string face;
-    std::int64_t state = 0;
-    ContactCheckReason reason = ContactCheckReason::earlier_floor;
-};
-
 // One contact branch the repair loop solved: its size, how its solve and audit ended, and the checks that ran on it.
 struct ContactAttempt {
     std::string branch;
@@ -183,7 +174,6 @@ struct ContactAttempt {
     std::int64_t constraint_count = 0;
     std::vector<PassageKind> passage_kinds;
     std::vector<std::string> incumbent_audit_errors;
-    std::vector<ContactConflictLog> conflicts;
     Termination termination = Termination::search_exhausted;  // the branch's route search's
     // Why the repair set the solved branch aside: its own check, the candidate filter's reason or the geometry check's.
     std::optional<std::variant<RepairCheckReason, AnchorFilterReason, SceneCheckReason>> reason;

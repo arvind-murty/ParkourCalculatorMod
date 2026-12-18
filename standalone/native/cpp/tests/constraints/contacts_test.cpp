@@ -27,18 +27,15 @@
 #include "pkc/scene/route.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/vertical.hpp"
-#include "constraints/contact_records.hpp"
 #include "gate_internal.hpp"
 #include "program_records.hpp"
 #include "search/application_internal.hpp"
 #include "schema.hpp"
-#include "search/repair_internal.hpp"
 #include "support/generation.hpp"
 #include "support/movement.hpp"
 #include "support/random.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
-#include "constraints/contact_records.hpp"
 #include "screen_records.hpp"
 
 namespace pkc {
@@ -71,158 +68,6 @@ Scene box_scene(const Value& solids, const Named& tops) {
     }
     scene.geometry = build_scene_geometry(scene);
     return scene;
-}
-
-// ---- FloorContactTests
-
-// The descending scene: a start block topped at 2 and a goal block topped at `goal_top`, plus `extra` blocks.
-Scene descending_collision_scene(double goal_top = 1, const Array& extra = {}) {
-    Array blocks{json(R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]})"),
-                 object({{"id", text("goal")},
-                         {"boxes", array({array({integer_value(2), real(goal_top - 1), integer_value(0), integer_value(3),
-                                                 real(goal_top), integer_value(1)})})}})};
-    blocks.insert(blocks.end(), extra.begin(), extra.end());
-    Object request = fields(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-5, -5, -5, 10, 10, 10],
-        "initial": {"position": [0.5, 2, 0.5], "velocity": [0, -0.0784000015258789, 0]}, "startBlock": "start",
-        "goalBlock": "goal"})"));
-    put(request, "blocks", array(blocks));
-    return prepare_scene(object(request));
-}
-
-RouteProfile route_profile(const Profile& p) {  // a route profile with no faces named
-    RouteProfile out;
-    out.profile = p;
-    return out;
-}
-
-// The ordinary jump profile between the two tops with the default threshold.
-std::optional<RouteProfile> ordinary_jump_profile(std::int64_t source_top, std::int64_t target_top) {
-    const std::optional<Profile> profile = ordinary_jump_program_profile(
-        static_cast<double>(source_top), static_cast<double>(target_top), .005);
-    if (!profile) return std::nullopt;
-    return route_profile(*profile);
-}
-
-std::vector<std::string> check_faces(const std::vector<ContactCheck>& checks) {  // each check's face
-    std::vector<std::string> out;
-    for (const ContactCheck& c : checks) out.push_back(c.face);
-    return out;
-}
-
-TEST(FloorContactTests, HigherIntermediateFloorIsCheckedEvenIfItIsNotInTheRoute) {
-    const Scene scene = descending_collision_scene(1, {json(R"({"id": "unselected", "boxes": [[5, 1.5, 0, 6, 2.5, 1]]})")});
-    const std::optional<RouteProfile> profile = ordinary_jump_profile(2, 1);
-    ASSERT_TRUE(profile.has_value());
-    const std::vector<std::string> ids = check_faces(floor_checks(scene, *profile, nullptr));
-    EXPECT_NE(std::find(ids.begin(), ids.end(), "unselected"), ids.end());
-    EXPECT_EQ(std::find(ids.begin(), ids.end(), "goal"), ids.end());
-}
-
-TEST(FloorContactTests, EqualHeightLandingDoesNotForbidTheSelectedFloor) {
-    const Scene scene = descending_collision_scene(2);
-    const std::optional<RouteProfile> profile = ordinary_jump_profile(2, 2);
-    ASSERT_TRUE(profile.has_value());
-    EXPECT_TRUE(floor_checks(scene, *profile, nullptr).empty());
-}
-
-Program run_off(const Scene& scene) {  // the first normal landing program with no jump
-    for (const Program& p : test::landing_programs(scene, MovementType::normal))
-        if (std::none_of(p.profile.jump.begin(), p.profile.jump.end(), [](bool j) { return j; })) return p;
-    throw std::out_of_range("no run-off");
-}
-
-Program ordinary_jump(const Scene& scene) {  // the first normal landing program jumping at once in one unit
-    for (const Program& p : test::landing_programs(scene, MovementType::normal))
-        if (p.profile.jump.at(0) && items(key(to_value(p), "movementUnits")).size() == 1) return p;
-    throw std::out_of_range("no ordinary jump");
-}
-
-RouteProfile profile_of(const Program& p) { return route_profile(p.profile); }
-
-TEST(FloorContactTests, RunoffChecksTheDepartureFloorOnItsFirstInput) {
-    const Scene scene = descending_collision_scene();
-    bool found = false;
-    for (const ContactCheck& c : floor_checks(scene, profile_of(run_off(scene)), nullptr))
-        if (c.reason == ContactCheckReason::earlier_floor && c.face == "start" && c.offset == 0) found = true;
-    EXPECT_TRUE(found);
-}
-
-TEST(FloorContactTests, NoJumpFirstMovementUsesItsOwnStepEligibility) {
-    const Scene scene = descending_collision_scene(1, {json(R"({"id": "low_step", "boxes": [[3, 1.25, 0, 4, 2.25, 1]]})")});
-    const auto stair = [](const std::vector<ContactCheck>& checks) {
-        return std::any_of(checks.begin(), checks.end(), [](const ContactCheck& c) {
-            return c.face == "low_step" && c.reason == ContactCheckReason::unplanned_stair;
-        });
-    };
-    EXPECT_TRUE(stair(floor_checks(scene, profile_of(run_off(scene)), nullptr)));
-    EXPECT_FALSE(stair(floor_checks(scene, profile_of(ordinary_jump(scene)), nullptr)));
-}
-
-TEST(FloorContactTests, OrdinaryProfileMustAvoidAnUnplannedFirstMovementStairCancel) {
-    Scene scene = descending_collision_scene(2.5);
-    const RouteProfile ordinary = profile_of(ordinary_jump(scene));
-    const std::vector<ContactCheck> checks = floor_checks(scene, ordinary, nullptr);
-    std::vector<std::pair<ContactCheckReason, std::int64_t>> described;
-    for (const ContactCheck& c : checks) described.emplace_back(c.reason, c.offset);
-    EXPECT_EQ((std::vector<std::pair<ContactCheckReason, std::int64_t>>{{ContactCheckReason::unplanned_stair, 1}}),
-              described);
-    scene.stair_boost = false;
-    const std::vector<ContactCheck> without_stairs = floor_checks(scene, ordinary, nullptr);
-    EXPECT_TRUE(json_eq(codec::encode(checks), codec::encode(without_stairs)));
-    const auto stairs = test::landing_programs(scene, MovementType::stepping, "goal",
-                                               std::set<MovementCase>{MovementCase::slab_boost});
-    ASSERT_FALSE(stairs.empty());
-    EXPECT_TRUE(floor_checks(scene, profile_of(stairs[0]), nullptr).empty());
-}
-
-TEST(FloorContactTests, EachSteppingCaseSkipsOnlyTheStairItSelects) {
-    // A normal step or slab boost on its first input selects the stair onto its top; any other case is checked against
-    // an unplanned stair onto the case's face on the first movement when that top is within a stair of the start (a
-    // corner jump cancel must not step onto the top it jumps beside; the blip fixture's top is 0.5 above its start).
-    const std::map<std::string, bool> checked{
-        {"normal_step", false},       {"slab_boost", false},     {"blip", true},
-        {"blip_up", false},           {"corner_blip", false},    {"corner_blip_up", false},
-        {"corner_jump_cancel", true}, {"grind", false}};
-    for (const auto& [name, expected] : checked) {
-        SCOPED_TRACE(name);
-        Scene scene;
-        const Program program = test::stepping_program(name, scene);
-        const std::string& face = program.profile.case_events.back().face.value();
-        bool stair = false;
-        for (const ContactCheck& c : floor_checks(scene, profile_of(program), nullptr))
-            stair = stair || (c.reason == ContactCheckReason::unplanned_stair && c.face == face && c.offset == 1);
-        EXPECT_EQ(expected, stair);
-    }
-}
-
-TEST(FloorContactTests, DescendingProfileMustMissTheDepartureFloorBeforeTheLowerTarget) {
-    const Scene scene = descending_collision_scene();
-    const Route route = compile_program(scene, scene_geometry(scene), ordinary_jump(scene), true);
-    const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
-    std::vector<std::pair<std::string, std::int64_t>> described;
-    for (const ContactCheck& c : checks) described.emplace_back(c.face, c.offset);
-    EXPECT_EQ((std::vector<std::pair<std::string, std::int64_t>>{{"start", 11}}), described);
-    const Plan plan = schedule(route);
-    Candidate candidate;
-    candidate.positions.assign(static_cast<std::size_t>(plan.ticks + 1), {10., 10.});
-    candidate.positions.at(11) = {.5, .5};
-    const std::vector<ContactConflict> conflicts = contact_conflicts(checks, candidate);
-    ASSERT_EQ(1u, conflicts.size());
-    const ContactConflict& conflict = conflicts[0];
-    EXPECT_EQ(11, conflict.state);
-    const ContactCheck& c = conflict.check;
-    const auto rows = avoid_contact_rows(c.offset, std::string(codec::enum_name(c.reason)), c.face, c.region,
-                                         conflict.position[0], conflict.position[1]);
-    std::set<std::pair<std::string, std::string>> kinds;
-    bool placed = true;
-    for (const ConstraintRow& r : rows) {
-        kinds.insert({as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp))});
-        placed = placed && r.t1 == 11;
-    }
-    EXPECT_EQ((std::set<std::pair<std::string, std::string>>{{"X", "LE"}, {"X", "GE"}, {"Z", "LE"}, {"Z", "GE"}}), kinds);
-    EXPECT_TRUE(placed);
-    candidate.positions.at(11) = {2., .5};
-    EXPECT_TRUE(contact_conflicts(checks, candidate).empty());
 }
 
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
@@ -590,41 +435,6 @@ TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
     const std::vector<const Face*> floors = faces_of(geometry, 0, 1, 1);
     ASSERT_EQ(1u, floors.size());
     EXPECT_EQ(1u, floors[0]->regions.size());
-}
-
-TEST(ExposedTopTests, FloorChecksFollowEachExposedRectangleOfAClippedTop) {
-    const Scene scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 1, 3, 3, 2]]"), {{"floor", integer_value(1)}, {"pillar", integer_value(3)}});
-    RouteProfile profile;
-    profile.profile.duration = 2;
-    profile.profile.position = {1.5, 1.2, .9};
-    profile.profile.velocity = {-.1, -.2, -.3};
-    profile.profile.jump = profile.profile.sneak = {false, false};
-    profile.profile.ladder_ticks = {false, false, false};
-    Scene toward_pillar = scene;  // a target the floor is not
-    toward_pillar.goal_face = "pillar";
-    std::vector<ContactCheck> checks;
-    for (const ContactCheck& c : floor_checks(toward_pillar, profile, nullptr))
-        if (c.face == "floor" && c.reason == ContactCheckReason::earlier_floor) checks.push_back(c);
-    EXPECT_EQ(2u, checks.size());
-    Candidate inside, notch;
-    inside.positions = {{0., 0.}, {1., 1.5}, {0., 0.}};
-    notch.positions = {{0., 0.}, {2., 1.5}, {0., 0.}};
-    EXPECT_EQ(1u, contact_conflicts(checks, inside).size());
-    EXPECT_TRUE(contact_conflicts(checks, notch).empty());
-    const std::vector<ContactConflict> conflicts = contact_conflicts(checks, inside);
-    ASSERT_EQ(1u, conflicts.size());
-    const ContactCheck& conflict = conflicts[0].check;
-    const Region& region = conflict.region;
-    const auto rows = avoid_contact_rows(conflict.offset, std::string(codec::enum_name(conflict.reason)), conflict.face,
-                                         region, conflicts[0].position[0], conflicts[0].position[1]);
-    std::set<std::tuple<std::string, std::string, double>> found;
-    for (const ConstraintRow& r : rows)
-        found.insert({as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), r.rhs});
-    const auto edge = [&](std::size_t i) { return region.at(i); };
-    const std::set<std::tuple<std::string, std::string, double>> expected{
-        {"X", "LE", edge(0) - kSolverMargin}, {"X", "GE", edge(2) + kSolverMargin},
-        {"Z", "LE", edge(1) - kSolverMargin}, {"Z", "GE", edge(3) + kSolverMargin}};
-    EXPECT_EQ(expected, found);
 }
 
 using test::boxes_request;

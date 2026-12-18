@@ -234,15 +234,6 @@ Value current_events(const Value& node) {
             put(o, "regions", array({face_region(items(box), axis, kSolverMargin)}));
         }
     }
-    const Value* reason = get(o, "reason");
-    if (reason && is_object(get_or_null(o, "block")) && !get(o, "region") &&
-        (as_text(*reason) == "earlier_floor" || as_text(*reason) == "unplanned_stair")) {
-        const Object& block = fields(at(o, "block"));
-        if (get(block, "bounds") || get(block, "centerBounds") || get(block, "_derivedFootprint")) {
-            const auto b = center_bounds(route_face(at(o, "block")));
-            put(o, "region", array({value(b[0]), value(b[2]), value(b[1]), value(b[3])}));
-        }
-    }
     if (const Value* rows = get(o, "positionConstraints"); rows && is_list(*rows)) {
         bool landing = false;
         for (const Value& r : items(*rows))

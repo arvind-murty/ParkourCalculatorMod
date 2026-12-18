@@ -17,7 +17,6 @@
 #include "program_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/numerics/solver.hpp"
@@ -179,8 +178,7 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
     options.retries = 0;
     options.geometry = scene.collision_scene;
     options.faces = scene.geometry;
-    const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
-    const Value result = to_value(solve_contact_branches(route, route.profile, checks, compiler, options, nullptr));
+    const Value result = to_value(solve_contact_branches(route, route.profile, compiler, options, nullptr));
     ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
     const Value best = key(result, "best");
     const Value candidate = key(best, "candidate");

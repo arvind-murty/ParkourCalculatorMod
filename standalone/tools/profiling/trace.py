@@ -107,12 +107,10 @@ def encounter_trace(entry):
 def item_label(item):
     if 'faces' in item:
         return item.get('owner'), [item['begin'],item['end']]
-    if 'contactCheck' in item:
-        return 'contact check', [item['contactCheck']['offset']]*2
     rows = [r for option in item.get('rows',[]) for r in option]
     ticks = [r['t1'] for r in rows]
-    name = dict(contact_region=' region',walk_off=' walk-off').get(item.get('role'))
-    return (item['face']+name if name else 'route guard'), [min(ticks),max(ticks)] if ticks else None
+    name = dict(contact_region=' region',walk_off=' walk-off')[item['role']]
+    return item['face']+name, [min(ticks),max(ticks)] if ticks else None
 
 
 def family_sides(choices, rows_by_key, family, regions=()):
@@ -142,7 +140,6 @@ def repair_trace(repair):
     return dict(
         encounters=[dict(owner=i['owner'],faces=i['faces'],begin=i['begin'],end=i['end'])
                     for i in items if 'faces' in i],
-        contactChecks=sum('contactCheck' in i for i in items),
         contactRegions=[dict(ticks=sorted({r['t1'] for option in i['rows'] for r in option}),face=i['face'],
                              options=i['rows']) for i in items if i.get('role') == 'contact_region'],
         generatorMetrics=generation.get('metrics',{}),

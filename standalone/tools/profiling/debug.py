@@ -99,8 +99,6 @@ def outcome_lines(event):
         lines.append(f'  scene check: {check_text(event["sceneCheck"])}')
     if event.get('reason'):
         lines.append(f'  reason: {event["reason"]}')
-    for c in event.get('conflicts', []):
-        lines.append(f'  conflict: {face_text(c["face"])} at state {c["state"]} ({c["reason"]})')
     if event.get('outcome') == 'none':
         lines.append(f'  proven infeasible: {event["proven"]}, oracle rejected: {event["oracleRejected"]}')
     if 'slack' in event:
