@@ -64,6 +64,7 @@ using test::worker;
 
 using test::flat_request;
 using test::flat_scene;
+using test::node_solve;
 
 using VariantObserver = std::function<void(const ConstraintVariants& variants)>;
 
@@ -599,15 +600,6 @@ Scene unplanned_scene(const char* blocks, const char* position = "[2.5, 1, 0]") 
     for (const Value& b : items(more)) all.push_back(b);
     put(request, "blocks", array(all));
     return prepare_scene(object(request));
-}
-
-// `program` solved as a search node solves it, maximizing `objective` (by default the end position's x).
-ProgramSolve node_solve(const Scene& scene, Program program, const Objective& objective = {}) {
-    program.notes.decision_node = std::optional<std::string>{"n"};
-    program.notes.decision_depth = 1;
-    SolveCaseOptions options;
-    options.worker = worker();
-    return solve_program(scene, program, options, 30, objective);
 }
 
 // The contract for a contact `program` (with no stepping case) does not plan, on `face`: the first solve the replay

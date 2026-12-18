@@ -18,6 +18,7 @@
 #include "search/application_internal.hpp"
 #include "search/exclusion_records.hpp"
 #include "support/movement.hpp"
+#include "support/numerics.hpp"
 #include "support/values.hpp"
 #include "support/process.hpp"
 
@@ -166,6 +167,14 @@ Value flight(const Scene& base, std::int64_t runs) {
     std::vector<std::pair<bool, std::string>> moves(static_cast<std::size_t>(runs), {false, "start"});
     moves.emplace_back(true, "goal");
     return to_value(generated(base, moves));
+}
+
+ProgramSolve node_solve(const Scene& scene, Program program, const Objective& objective) {
+    program.notes.decision_node = std::optional<std::string>{"n"};
+    program.notes.decision_depth = 1;
+    SolveCaseOptions options;
+    options.worker = worker();
+    return solve_program(scene, program, options, 30, objective);
 }
 
 GuidePlan guide_plan(const Value& stub) {
