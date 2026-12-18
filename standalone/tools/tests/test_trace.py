@@ -94,8 +94,7 @@ class TraceTests(unittest.TestCase):
                       interactionChoices={branch: [dict(owner='b6', faces=[side('Z', -1, -2.), side('X', -1, 0.)])]},
                       incumbent=dict(rows=branch_rows),
                       attemptLog=[dict(status='feasible', problemHash='h1')],
-                      constraintGeneration=dict(items=[dict(owner='b6', faces=['b6'], begin=0, end=2),
-                                                       dict(contactCheck={})],
+                      constraintGeneration=dict(items=[dict(owner='b6', faces=['b6'], begin=0, end=2)],
                           metrics=dict(excludedFaces=2), encounterLog=[dict(faces=['b6'], owner='b6',
                               segment=[0, 2], possiblePhases=[[1, 'X']], sides=[side('X', -1, 0.), side('X', 1, 1.)],
                               coveredPhases=[[3, [0]]], excludedFaces=[[4, 1]], verticalClear=[], uncertain=[])],
@@ -113,7 +112,6 @@ class TraceTests(unittest.TestCase):
         routes = {r['record']: r for r in route_trace(state)}
         trace = routes['p']['repair']
         self.assertEqual([e['owner'] for e in trace['encounters']], ['b6'])
-        self.assertEqual(trace['contactChecks'], 1)
         self.assertEqual({k: trace['screenRejections'][0][k] for k in ('reason', 'encounter', 'segment', 'optionRows')},
                          dict(reason='interval_reach_contradiction', encounter='b6', segment=[0, 2], optionRows=[avoid]))
         encounter = trace['preparedEncounters'][0]

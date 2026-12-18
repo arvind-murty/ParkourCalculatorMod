@@ -1,5 +1,5 @@
 // The contact-branch repair loop of one node solve: a depth-first tree over the faces its branches hit.
-// With its resume context and branch keys, the scene geometry check and the contact conflicts.
+// With its resume context and branch keys, and the scene geometry check that finds those hits.
 #pragma once
 
 #include <array>
@@ -99,8 +99,7 @@ struct RepairOptions {
 // audited. `initial_variants` is the caller's root generator; each hit point the loop expands runs a child of it, and
 // without one a hit ends its branch unrepaired. With `options.fixed_branch` the loop starts at the route itself and
 // never draws the generator's variants.
-SolveResult solve_contact_branches(const Route& route, const RouteProfile& profile,
-                                   const std::vector<ContactCheck>& checks, const SolveHooks& hooks,
+SolveResult solve_contact_branches(const Route& route, const RouteProfile& profile, const SolveHooks& hooks,
                                    const RepairOptions& options, ConstraintVariants* initial_variants);
 
 // One hit on a repair path: the hit face's stretch start, name and tick, and its cover rectangle.

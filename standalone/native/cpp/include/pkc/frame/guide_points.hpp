@@ -49,9 +49,8 @@ struct GuidePoint {
 // Every single-tick X or Z inequality row of `problem` (compiled from `route`) as a guide point, before any solve: the
 // rows that can turn tight. One per distinct row, in wall order. The kind and face come from the row's name, never
 // from geometry near it:
-// - obstacle: a row that holds the player off a face: 'avoidance:<face>' (a hit face), 'walk_off:<face>',
-//   'earlier_floor:<face>' and 'unplanned_stair:<face>' (a top face), with the face's corners on the row's side
-//   (face_corners over its whole cover).
+// - obstacle: a row that holds the player off a face: 'avoidance:<face>' (a hit face) and 'walk_off:<face>' (the
+//   launch top), with the face's corners on the row's side (face_corners over its whole cover).
 // - support, ceiling or wall: a region row ('contact:region') of a route contact event on a top face (a landing or a
 //   step), an underside or a side face, with the event's face.
 // - start: a start region row ('initial:0:<axis>:lo|hi'), with the start face.

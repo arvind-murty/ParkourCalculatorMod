@@ -1,4 +1,4 @@
-// Run-off faces and floor requirements.
+// Run-off faces.
 #include "pkc/constraints/contacts.hpp"
 
 #include <algorithm>
@@ -11,7 +11,6 @@
 
 #include "../schema.hpp"
 #include "pkc/envelopes.hpp"
-#include "pkc/vertical.hpp"
 
 namespace pkc {
 namespace {
@@ -69,62 +68,6 @@ std::vector<ConstraintRow> avoid_contact_rows(std::int64_t tick, const std::stri
     std::vector<ConstraintRow> out;
     for (auto& [_, row] : rows) out.push_back(std::move(row));
     return out;
-}
-
-std::vector<ContactCheck> floor_checks(const Scene& scene, const RouteProfile& route_profile,
-                                       const Envelopes* envelopes) {
-    const SceneGeometry& geometry = scene_geometry(scene);
-    // The program lands on the scene's goal face (a frame's goalFace).
-    const Face& goal = geometry.goal_face(scene);
-    const double target_top = goal.plane;
-    const Profile& profile = route_profile.profile;
-    const std::int64_t duration = profile.duration;
-    const double threshold = profile.threshold.value_or(.005);
-    std::vector<std::optional<double>> jumps;
-    for (bool j : profile.jump) jumps.push_back(j ? std::optional<double>(kJumpVelocity) : std::nullopt);
-    // block_interaction is pure, so the cheap height and step tests run before it; the checks are the same.
-    std::vector<ContactCheck> checks;
-    auto emit = [&](std::int64_t offset, const Face& face, ContactCheckReason reason) {
-        for (const Rect& region : face.cover) checks.push_back({offset, face.name, region, reason});
-    };
-    const std::vector<Face>& tops = geometry.faces(1, 1);
-    for (std::int64_t offset = 0; offset < duration; ++offset) {
-        const auto t = static_cast<std::size_t>(offset);
-        const double y = profile.position.at(t), next_y = profile.position.at(t + 1);
-        if (vertical_move(threshold, jumps.at(t), profile.sneak.at(t), profile.velocity.at(t),
-                          profile.ladder_ticks.at(t)) >= 0)
-            continue;
-        for (const Face& top : tops) {
-            if (!(next_y <= top.plane && top.plane <= y) || (offset + 1 == duration && top.plane == target_top))
-                continue;
-            bool planned_floor = false;
-            for (const ContactEvent& event : profile.contact_events)
-                planned_floor |= event.offset == offset &&
-                                 (event.role == ContactRole::landing || event.role == ContactRole::step) &&
-                                 event.face == top.name;
-            if (planned_floor || (envelopes && ruled_out(*envelopes, top, offset, {MovementPhase::y}))) continue;
-            emit(offset, top, ContactCheckReason::earlier_floor);
-        }
-    }
-    const std::optional<ProfileKind> kind = route_profile.profile_kind;
-    for (const Face& top : tops) {
-        bool selected_step = (kind == ProfileKind::stair || kind == ProfileKind::step) && top.name == goal.name;
-        for (const CaseEvent& event : profile.case_events)
-            selected_step |= event.input == 0 &&
-                             (event.movement_case == MovementCase::normal_step ||
-                              event.movement_case == MovementCase::slab_boost) &&
-                             event.face == top.name;
-        if (selected_step) continue;
-        VerticalContactRow row{1, -1, top.plane, true, {}, {}, {}, {}};
-        const bool stair_fails = vertical_step({row}, jumps, profile.sneak, threshold, 0, profile.position.at(0),
-                                               profile.velocity.at(0), false, true, 0)
-                                     .failed;
-        if (stair_fails ||
-            (envelopes && ruled_out(*envelopes, top, 0, {MovementPhase::y, MovementPhase::x, MovementPhase::z})))
-            continue;
-        emit(1, top, ContactCheckReason::unplanned_stair);
-    }
-    return checks;
 }
 
 std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,

@@ -23,7 +23,6 @@
 #include "pkc/coefficients.hpp"
 #include "pkc/heuristics/sides.hpp"
 #include "pkc/heuristics/stepping.hpp"
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/numerics/solver.hpp"
@@ -499,8 +498,8 @@ using test::node_solve;
 using test::route_compiler;
 using test::solid_blocks;
 
-// The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's
-// floor checks.
+// The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with no
+// generator, so a hit ends its branch.
 Value solve(const Scene& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
     const Route route = compile_program(scene, scene_geometry(scene), program, true);
     RepairOptions options;
@@ -509,8 +508,7 @@ Value solve(const Scene& scene, const Program& program, const SolveHooks& compil
     options.retries = 0;
     options.geometry = scene.collision_scene;
     options.faces = scene.geometry;
-    const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
-    return to_value(solve_contact_branches(route, route.profile, checks, compiler, options, nullptr));
+    return to_value(solve_contact_branches(route, route.profile, compiler, options, nullptr));
 }
 
 // The best's vertical with the candidate's y, vy and onGround.

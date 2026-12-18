@@ -47,7 +47,7 @@ std::optional<std::string> obstacle_face(const std::string& name) {
     const std::size_t colon = name.find(':');
     if (colon == std::string::npos) return std::nullopt;
     const std::string family = name.substr(0, colon);
-    if (family == "avoidance" || family == "walk_off" || family == "earlier_floor" || family == "unplanned_stair")
+    if (family == "avoidance" || family == "walk_off")
         return name.substr(colon + 1);
     return std::nullopt;
 }

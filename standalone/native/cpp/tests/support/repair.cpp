@@ -197,7 +197,7 @@ Value invoke(const Value& request, const Find& find, const Filter& filter_candid
         return solve_result(find(r, search));
     };
     o.vertical_check = [](const Route&, const Profile&, const Plan&) { return vertical(); };
-    return to_value(solve_contact_branches(repair_route(request), RouteProfile{}, {}, hooks, o, nullptr));
+    return to_value(solve_contact_branches(repair_route(request), RouteProfile{}, hooks, o, nullptr));
 }
 
 }  // namespace pkc::test::repair_resume

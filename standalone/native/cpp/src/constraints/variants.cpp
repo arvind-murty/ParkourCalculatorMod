@@ -11,7 +11,6 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/avoidance.hpp"
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/reachability/screen.hpp"
 #include "../codec.hpp"
@@ -98,7 +97,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                          {"route", to_value(routed)},
                          {"profile", codec::encode(profile)},
                          {"through", integer_value(through_)},
-                         {"checks", codec::encode(inputs_.checks)},
                          {"faces", text(inputs_.geometry->table_id())},
                          {"envelope", text(interaction_context_key(inputs_.envelopes))},
                          {"walkOffs", codec::encode(inputs_.walk_offs)},
@@ -118,8 +116,8 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
     state_ = std::make_unique<State>();
     State& s = *state_;
     std::vector<VariantItem> items_out;
-    // A repair node (a hit face) builds only that face: its path's rows already hold every rectangle, walk-off and
-    // contact check the root chose.
+    // A repair node (a hit face) builds only that face: its path's rows already hold every rectangle and walk-off the
+    // root chose.
     const bool repair_node = !obstacles_.empty();
     if (profile.region_choices)
         for (RegionChoice c : *profile.region_choices) {
@@ -157,14 +155,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                 item.hit_position = o.position;
                 items_out.push_back(std::move(item));
             }
-    for (const ContactCheck& check : inputs_.checks) {
-        const std::int64_t offset = check.offset;
-        if (repair_node || offset > through_) continue;
-        VariantItem item;
-        item.contact_check = check;
-        item.identity = CheckIdentity{check.face, offset};
-        items_out.push_back(std::move(item));
-    }
     s.context = context_;
     s.items = std::move(items_out);
     // A repair node starts from its path's rows.
@@ -277,33 +267,6 @@ void ConstraintVariants::excluded(const std::vector<ConstraintRow>& rows, const 
 VariantItem ConstraintVariants::prepare_item(VariantItem item) {
     Timed timed(state_->timings.preparation);
     const Envelopes& envelopes = active_analysis_ ? active_analysis_->envelopes : inputs_.envelopes;
-    if (item.contact_check) {
-        check();
-        const ContactCheck& c = *item.contact_check;
-        const std::int64_t t = c.offset;
-        const Region& region = c.region;
-        const Box bounds{region[0], -kInf, region[1], region[2], kInf, region[3]};
-        const Interaction contact{{}, {{t, MovementPhase::state, bounds, true}}, {}};
-        std::vector<std::vector<ConstraintRow>> rows;
-        if (interaction_reachability(envelopes, contact).ruled_out) {
-            rows.emplace_back();
-        } else {
-            double x, z;
-            if (state_->reference) {
-                const std::array<double, 2>& point = state_->reference->at(static_cast<std::size_t>(t));
-                x = point[0];
-                z = point[1];
-            } else {
-                x = (region[0] + region[2]) / 2;
-                z = (region[1] + region[3]) / 2;
-            }
-            for (const auto& row :
-                 avoid_contact_rows(t, std::string(codec::enum_name(c.reason)), c.face, region, x, z))
-                if (!interaction_reachability(envelopes, {{row}, {}, {}}).ruled_out) rows.push_back({row});
-        }
-        item.rows = std::move(rows);
-        item.contact_check.reset();
-    }
     if (item.faces) item = prepare_encounter(*this, item, envelopes);
     return item;
 }
@@ -357,10 +320,10 @@ void ConstraintVariants::choose_item(VariantNode& node) {
     node.prepared = *std::get<2>(*best);
 }
 
-std::optional<BranchChoice> ConstraintVariants::branch_choice(const VariantItem& item, const VariantOption& option,
-                                                              const VariantChoice& choice) const {
+BranchChoice ConstraintVariants::branch_choice(const VariantItem& item, const VariantOption& option,
+                                               const VariantChoice& choice) const {
     // The intermediate choice a decision check makes for this item: a stretch's way around its hit face, or a contact
-    // region's or contact check's exact rows.
+    // region's or walk-off's exact rows.
     BranchChoice b;
     if (item.faces) {
         b.kind = BranchKind::face;
@@ -375,21 +338,9 @@ std::optional<BranchChoice> ConstraintVariants::branch_choice(const VariantItem&
         return b;
     }
     b.rows = digest(to_value(canonical_rows(option.rows)));
-    if (item.role == VariantRole::contact_region) {
-        b.kind = BranchKind::region;
-        b.face = *item.face;
-        b.offset = *item.offset;
-    } else if (item.role == VariantRole::walk_off) {
-        b.kind = BranchKind::walk_off;
-        b.face = *item.face;
-        b.offset = *item.offset;
-    } else if (item.identity) {
-        b.kind = BranchKind::contact;
-        b.face = item.identity->face;
-        b.offset = item.identity->offset;
-    } else {
-        return std::nullopt;
-    }
+    b.kind = item.role == VariantRole::contact_region ? BranchKind::region : BranchKind::walk_off;
+    b.face = *item.face;
+    b.offset = *item.offset;
     return b;
 }
 

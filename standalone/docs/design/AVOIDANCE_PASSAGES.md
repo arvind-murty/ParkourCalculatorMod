@@ -235,7 +235,7 @@ a probe model.
    attempt is not a universal side incompatibility. A later C can invalidate A+B
    even when every pair passes.
 6. Dispatch only a complete joint alternative to the existing numerical solver,
-   support/contact checks and shared scene replay. Every solve still starts at
+   support checks and shared scene replay. Every solve still starts at
    the original state with earlier facings free.
 
 No unresolved-range propagation is required. For example, B6 gate61's exact rows
@@ -273,26 +273,22 @@ rebuilds the bounds before downstream batches.
 
 A run-off's creation screen chooses which side of its launch face it leaves by and
 carries that choice on the program (`walkOffs` `{offset, face, options}`, [obstacle
-relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). The node solve does not treat
-leaving the launch face as a generic floor check: `search/engine` drops the floor checks
-on the selection's face at its tick, and `ConstraintVariants` adds one `walk_off` item
-per selection before `through`, with one option per carried side. One
-side is a fixed row in effect; a diagonal tie's two sides branch.
-
-Floor checks (`constraints/contacts` `floor_checks`) are per top face: an
-`earlier_floor` check when a descending move crosses the face's plane unplanned, an
-`unplanned_stair` check when input 0 could step onto it, one `{offset, face, region,
-reason}` per cover rectangle. The root keeps every check; its rows (`avoid_contact_rows`) are named
-`<reason>:<face>`. These items never join the hit faces or the switch
+relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). `ConstraintVariants` adds one
+`walk_off` item per selection before `through`, with one option per carried side
+(`avoid_contact_rows`, named `walk_off:<face>`). One side is a fixed row in effect; a
+diagonal tie's two sides branch. These items never join the hit faces or the switch
 climb, and choose their exact rows (`kind='walk_off'`).
+
+Nothing else avoids a contact before a solve. A contact the program does not plan (an
+earlier floor, an unplanned step, a ceiling or a side face) is found only by the scene
+replay of a solved point, and repaired as a hit face below.
 
 ## The repair tree
 
 Every solve (decision check, anchor leg, final frame, frame-end re-solve) runs the
 same repair loop (`search/repair` `RepairLoop`), a depth-first tree of generators.
 The root is the caller's generator (`search/engine`) with no hit face, so contact
-checks, contact regions and walk-off choices are enumerated up front but faces are
-not. A first solve therefore runs without avoidance rows. A frame-end re-solve
+regions and walk-off choices are enumerated up front but faces are not. A first solve therefore runs without avoidance rows. A frame-end re-solve
 (`RepairOptions::fixed_branch`) starts at the chosen witness's own branch route
 instead and never draws the root's variants, which the witness already chose among;
 its generator, built over the witness's route, only builds its hit nodes.
@@ -346,7 +342,7 @@ end, after <face>)").
 Expanding a hit point runs a **repair node**: `ConstraintVariants::child(hit, rows)`,
 the root's inputs measured against the hit point's own solved path (`HitPoint::positions`),
 building only that face's item, on top of the point's rows (which hold
-every rectangle, walk-off and contact check chosen on the path; `VariantInputs::fixed`).
+every rectangle and walk-off chosen on the path; `VariantInputs::fixed`).
 Its variants keep those rows and add the face's; its families are keyed
 with the node and climb like the root's. A further hit below opens a node below it,
 so a hit on a stretch a parent already passed is repaired the same way.
@@ -443,13 +439,12 @@ best point as the branch's intermediate choice, and queues the other top points 
 - a face item chooses its side family `{kind: face, faces, begin, end, sides}` (the same side keys the climb's `family` uses); a repair node's variant
   carries its path's choices before its own;
 - a `contact_region` item chooses its exact rows (`kind='region'`, `face`,
-  `offset`); a contact check chooses its exact rows (`kind='contact'`, identified by
-  `face` and `offset`), and so does a walk-off item (`kind='walk_off'`, `face`, `offset`).
+  `offset`), and so does a walk-off item (`kind='walk_off'`, `face`, `offset`).
 
 Each variant carries `branchChoices` (those choices, canonically sorted) and
 `branchKey`. The decision check (`search/dfs` node evaluation) keeps every row
-the witness's repair chose (avoidance, contact-region, contact-check and
-contact-repair rows) as retained position constraints, as a group-end arrival does
+the witness's repair chose (avoidance, contact-region and walk-off rows) as retained
+position constraints, as a group-end arrival does
 (`commit_arrival`), and drops the `regionChoices` up to the node, whose rows are now
 kept. A node ending mid-air keeps the rows of the jump it ends in too: a clip on that
 jump whose window reached past the program's end was deferred without a row

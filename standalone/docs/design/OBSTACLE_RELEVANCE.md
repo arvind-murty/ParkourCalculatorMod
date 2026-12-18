@@ -77,7 +77,7 @@ A run-off (a grounded no-jump input whose position descends) must have the playe
 
 - The normal generator (per landing event) and the stepping lower-landing loop ask `walk_off_allowed` (`InteractionGate::walk_off`, on the no-jump approach envelope `query` uses) for a no-jump approach from the ground onto a lower block. No open reachable side in any set drops the proposal and logs an exclusion with reason `launch_support_not_left`.
 - `InteractionGate::check_program` finds the program's last walk-off tick without a carried selection (`walk_off_tick`) and its first landing's regions (`landing_regions`), then solves the relaxation with each face row in order: the first not proven infeasible is the selection, or every one in a diagonal tie; none rejects. Without the relaxed screen (wall hits, or a request outside its class) every reachable open face is carried. The screen cache keeps the selection, and the screen appends it to `program.walk_offs` (`walkOffs`), which `append_choice` carries and `truncate_program` clips. It is not part of the program's search key, since it follows from the program.
-- The node solve (`search/engine`) drops the floor checks on a carried selection's face at its tick and gives `ConstraintVariants` one `walk_off` item per selection ([avoidance passages](AVOIDANCE_PASSAGES.md)).
+- The node solve (`search/engine`) gives `ConstraintVariants` one `walk_off` item per selection ([avoidance passages](AVOIDANCE_PASSAGES.md)).
 
 ## Procedure
 

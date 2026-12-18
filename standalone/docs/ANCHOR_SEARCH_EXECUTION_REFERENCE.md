@@ -471,7 +471,7 @@ state changes in proposal order. The take-off search after the types (and each h
 exclusions, queues its children and holds its reserved run counts as alternatives. A batch stops where a ready program
 would be emitted and commits nothing when the budget stops it, so a resumed expansion redoes it from the saved cursor.
 Each decision check (`evaluate_node`, `search/dfs.hpp`) runs once the gate has prepared the route (a route with wall
-hits or ladder events throws): its node solve (`search/engine.hpp`: floor checks, identity, constraint
+hits or ladder events throws): its node solve (`search/engine.hpp`: identity, constraint
 generator, repair loop, outcome), the branch program it commits and the alternatives it holds. The gate's analysis
 and the relaxed dispatch (its post-alarm pipeline, frame-end answers and IPOPT solves) run on the
 interaction gate (`reachability/service.hpp`, `numerics/disk.hpp`, `numerics/post_alarm.hpp`, `numerics/solver.hpp`);

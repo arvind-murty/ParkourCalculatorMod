@@ -137,7 +137,7 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
         };
         const Value route = json(R"({"constraints": [],
             "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
-        return to_value(solve_contact_branches(test::repair_route(route), RouteProfile{}, {}, hooks, o, variants));
+        return to_value(solve_contact_branches(test::repair_route(route), RouteProfile{}, hooks, o, variants));
     };
     const Value first = invoke(generated.get(), 140, kNull);
     EXPECT_EQ(140u, requests.size());
@@ -196,13 +196,18 @@ Value ruled_out_flags(const Value& proofs) {
     return array(out);
 }
 
+// A walk-off item off start at input 1 with fixed row options `rows`: an item that only chooses among its rows.
+Value fixed_item(const Value& rows) {
+    return object({{"rows", rows}, {"role", text("walk_off")}, {"face", text("start")}, {"offset", integer_value(1)}});
+}
+
 // InteractionNormalizationTests.staged(alternatives, suffix) without a state: the source with its items replaced by
-// [{rows: alternatives}, {rows: [suffix]}].
+// [fixed_item(alternatives), fixed_item([suffix])].
 std::unique_ptr<ConstraintVariants> staged(const Value& alternatives, const Value& suffix,
                                            std::function<void(const Value&)> observe_option = {}) {
     auto owner = normalization_source(kNull, {}, std::move(observe_option));
     owner->mutable_state().items = codec::from_value<std::vector<VariantItem>>(
-        array({object({{"rows", alternatives}}), object({{"rows", array({suffix})}})}), "items");
+        array({fixed_item(alternatives), fixed_item(array({suffix}))}), "items");
     return owner;
 }
 
@@ -254,7 +259,7 @@ TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingN
     const Value suffix = array({ge_row("Z", 2, .1)});
     int expanded = 0;
     auto restored = staged(array({rows}), suffix, [&](const Value&) { ++expanded; });
-    ASSERT_TRUE(json_eq(array({object({{"rows", array({rows})}}), object({{"rows", array({suffix})}})}),
+    ASSERT_TRUE(json_eq(array({fixed_item(array({rows})), fixed_item(array({suffix}))}),
                         codec::encode(restored->mutable_state().items)));
     VariantNode legacy;
     legacy.item = 1;

@@ -1,4 +1,4 @@
-// Floor requirements of a run-off.
+// The faces a run-off leaves its launch face by.
 #pragma once
 
 #include <array>
@@ -10,28 +10,13 @@
 
 #include "pkc/envelopes.hpp"
 #include "pkc/program.hpp"
-#include "pkc/scene/route.hpp"
 #include "pkc/scene/scene.hpp"
 #include "pkc/spatial/surfaces.hpp"
 
 namespace pkc {
 
-enum class ContactCheckReason { earlier_floor, unplanned_stair };
-
-// A floor a profile could meet before its planned landing: its offset, the top face and one cover rectangle of it,
-// and why it is checked.
-struct ContactCheck {
-    std::int64_t offset = 0;
-    std::string face;
-    Region region{};
-    ContactCheckReason reason = ContactCheckReason::earlier_floor;
-};
-
-// The floor checks of the route profile, landing on the scene's goal face; `envelopes` may be null. One check per
-// cover rectangle of a top face the program could touch unplanned.
-std::vector<ContactCheck> floor_checks(const Scene& scene, const RouteProfile& profile, const Envelopes* envelopes);
-
-// The rows that avoid a contact conflict, given its tick, reason, face name, region and position.
+// The rows that keep the player outside `region` at `tick`, one per side, named `<reason>:<face>`, nearest side to the
+// position (x, z) first.
 std::vector<ConstraintRow> avoid_contact_rows(std::int64_t tick, const std::string& reason, const std::string& face,
                                               const Region& region, double x, double z);
 

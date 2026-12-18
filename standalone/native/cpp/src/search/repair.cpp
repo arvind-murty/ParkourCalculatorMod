@@ -21,7 +21,6 @@
 #include "../schema.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/avoidance.hpp"
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/search/identity.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -162,20 +161,6 @@ bool compatible_repair_context(const RepairContext& previous, const RepairContex
         comparison_key(old_cases) != comparison_key(cases))
         return false;
     return subset(row_keys(old.position_constraints), row_keys(now.position_constraints));
-}
-
-// The contact conflicts of the candidate against the checks: the checked floors its position lands inside.
-std::vector<ContactConflict> contact_conflicts(const std::vector<ContactCheck>& checks, const Candidate& candidate) {
-    std::vector<ContactConflict> conflicts;
-    for (const ContactCheck& check : checks) {
-        const std::int64_t tick = check.offset;
-        const std::array<double, 2>& p = candidate.positions.at(static_cast<std::size_t>(tick));
-        const double x = p[0], z = p[1];
-        const Region& r = check.region;
-        if (r[0] < x && x < r[2] && r[1] < z && z < r[3])
-            conflicts.push_back({check, tick, p});
-    }
-    return conflicts;
 }
 
 // The gates of the passages a variant selected: each switch at its phase, by first state.
@@ -427,13 +412,12 @@ std::vector<std::int64_t> alarmed(const SolveResult& result) {
     return {};
 }
 
-// A solved point's audit: its contact conflicts, then its vertical schedule, candidate check and scene check, each
-// run only once the previous one passes.
+// A solved point's audit: its vertical schedule, candidate check and scene check, each run only once the previous one
+// passes.
 struct PointAudit {
-    std::vector<ContactConflict> conflicts;
     bool accepted = false;
     std::optional<VerticalCheck> vertical;
-    std::optional<PointRejection> reason;  // why a point without conflicts failed
+    std::optional<PointRejection> reason;  // why the vertical schedule or the candidate check failed it
     std::optional<FilterVerdict> verdict;
     std::optional<SceneCheck> geometry_check;
     bool reported_acceptance = false;  // the work counted it as accepted
@@ -495,26 +479,19 @@ void add_trajectory(Object& fields, const Plan& plan, const Candidate& candidate
     fields.emplace_back("y", y ? codec::encode(*y) : kNull);
 }
 
-// What an audit made of a point that it did not accept: the reason, the contact conflicts or the scene check.
+// What an audit made of a point that it did not accept: the reason or the scene check.
 void add_rejection(Object& fields, const PointAudit& checked) {
     if (checked.reason)
         fields.emplace_back("reason", std::visit([](auto r) { return text(std::string(codec::enum_name(r))); },
                                                  *checked.reason));
-    if (!checked.conflicts.empty()) {
-        Array conflicts;
-        for (const ContactConflict& c : checked.conflicts)
-            conflicts.push_back(object({{"face", codec::encode(c.check.face)}, {"state", integer_value(c.state)},
-                                        {"reason", text(std::string(codec::enum_name(c.check.reason)))}}));
-        fields.emplace_back("conflicts", array(std::move(conflicts)));
-    }
     if (checked.geometry_check) fields.emplace_back("sceneCheck", to_value(*checked.geometry_check));
 }
 
 class RepairLoop {
 public:
-    RepairLoop(const Route& route, const RouteProfile& profile, const std::vector<ContactCheck>& checks,
-               const SolveHooks& hooks, const RepairOptions& options, ConstraintVariants* initial)
-        : route_(route), profile_(profile), checks_(checks), hooks_(hooks), o_(options), source_(initial) {}
+    RepairLoop(const Route& route, const RouteProfile& profile, const SolveHooks& hooks, const RepairOptions& options,
+               ConstraintVariants* initial)
+        : route_(route), profile_(profile), hooks_(hooks), o_(options), source_(initial) {}
 
     SolveResult run();
 
@@ -574,7 +551,6 @@ private:
 
     Route route_;
     RouteProfile profile_;
-    std::vector<ContactCheck> checks_;
     const SolveHooks& hooks_;
     const RepairOptions& o_;
     ConstraintVariants* source_;  // the root generator; null when the caller has none (tests), so no hit is repaired
@@ -979,8 +955,6 @@ SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate,
 
 PointAudit RepairLoop::audit_point(const RouteBest& best, const Route& branch) {
     PointAudit checked;
-    checked.conflicts = contact_conflicts(checks_, best.candidate);
-    if (!checked.conflicts.empty()) return checked;
     const VerticalCheck& vertical = checked.vertical.emplace(vertical_check(branch, best.plan));
     if (!vertical.feasible) {
         checked.reason = RepairCheckReason::vertical_schedule_mismatch;
@@ -1025,7 +999,6 @@ RouteBest RepairLoop::enrich_point(const RouteBest& best_in, const PointAudit& c
     }
     if (!best.route) best.route = branch;
     best.profile = profile_;
-    best.contact_checks = checks_;
     best.passages = described;
     best.ceiling_events = branch.ceiling_events;
     best.blockage_timeline = gate_timeline(described);
@@ -1122,7 +1095,7 @@ std::optional<std::optional<RouteBest>> RepairLoop::examine(std::size_t index) {
         return std::nullopt;
     }
     if (!checked.accepted) {
-        if (checked.conflicts.empty() && !checked.reason && checked.geometry_check && checked.geometry_check->face) {
+        if (!checked.reason && checked.geometry_check && checked.geometry_check->face) {
             const bool repairable = record_hit(*result.best, *checked.geometry_check, saved);
             debug_confirmation("hit", &checked, {{"repeat", boolean(!repairable)},
                                                  {"hit", repairable ? codec::encode(hit_points_.back().hit) : kNull}});
@@ -1647,7 +1620,6 @@ SolveResult RepairLoop::run() {
             if (best_result_) return finish_best(Termination::geometry_error, std::nullopt, error.what());
             return finish_without_best(NumericalStatus::error, Termination::geometry_check, std::nullopt, error.what());
         }
-        const std::vector<ContactConflict> conflicts = checked ? checked->conflicts : std::vector<ContactConflict>{};
         const std::vector<Passage>* chosen = nullptr;
         for (const auto& [k, v] : choices_)
             if (k == key) chosen = &v;
@@ -1658,7 +1630,6 @@ SolveResult RepairLoop::run() {
         if (chosen)
             for (const Passage& p : *chosen) logged.passage_kinds.push_back(p.kind);
         logged.incumbent_audit_errors = audit_errors;
-        for (const ContactConflict& c : conflicts) logged.conflicts.push_back({c.check.face, c.state, c.check.reason});
         logged.termination = result.termination;
         const NumericalStatus status = result.status;
         // This solve's debug event: what the search returned and what the audit made of it.
@@ -1742,91 +1713,76 @@ SolveResult RepairLoop::run() {
             }
             continue;
         }
-        if (conflicts.empty()) {
-            if (checked->verdict && o_.candidate_filter) {
-                FilterVerdict filter = *checked->verdict;
-                filter.alternatives.reset();
-                attempts_.back().candidate_filter = std::move(filter);
-            }
-            if (checked->reason) {
-                attempts_.back().status = NumericalStatus::unknown;
-                std::visit([this](auto reason) { attempts_.back().reason = reason; }, *checked->reason);
-                debug_solve("rejected");
-                if (checked->verdict && checked->verdict->alternatives)
-                    for (const std::vector<ConstraintRow>& extra : *checked->verdict->alternatives)
-                        offer(RepairBranch{score + 1., joined_rows(rows, extra), proposal_yaw, meta, {}, {}},
-                              nullptr);
-                continue;
-            }
-            RouteBest best = *result.best;
-            if (o_.geometry) {
-                const SceneCheck& geometry_check = checked->geometry_check.value();
-                attempts_.back().geometry_check = geometry_check;
-                if (!geometry_check.feasible) {
-                    attempts_.back().status = NumericalStatus::unknown;
-                    if (!geometry_check.face) {
-                        attempts_.back().reason = geometry_check.reason.value();
-                        debug_solve("rejected");
-                        continue;
-                    }
-                    const bool repairable = record_hit(best, geometry_check, popped);
-                    attempts_.back().reason =
-                        repairable ? RepairCheckReason::repair_hit : RepairCheckReason::enumerated_obstacle_hit;
-                    // A repeat is the same face, tick and cover rectangle again in this path: pruned, no hit point.
-                    debug_solve("hit", {{"repeat", boolean(!repairable)},
-                                        {"hit", repairable ? codec::encode(hit_points_.back().hit) : kNull}});
-                    continue;
-                }
-                best.geometry_check = geometry_check;
-            }
-            const RouteBest enriched = enrich_point(best, *checked, branch, popped);
-            result.best = enriched;
-            debug_solve("accepted");
-            const Yaw accepted_yaw{enriched.candidate.yaw};
-            if (std::none_of(accepted_variants_.begin(), accepted_variants_.end(),
-                             [&](const AcceptedVariant& v) { return v.branch == key; })) {
-                std::optional<std::string> family;
-                if (meta) family = meta->family;
-                accepted_variants_.push_back({key, enriched, family,
-                                              o_.confirm ? alarmed(result) : std::vector<std::int64_t>{},
-                                              with_yaw(popped, accepted_yaw), std::nullopt});
-            }
-            const Yaw& yaw = accepted_yaw;
-            if (!reference_yaw_) reference_yaw_ = yaw;
-            if (hooks_.work_accepted && !checked->reported_acceptance)
-                hooks_.work_accepted();
-            result.attempts = inner_attempts_;
-            result.contact_attempts = attempts_;
-            if (settling_) {
-                settling_->rank = candidate_rank(enriched, sense());
-                settling_->objective = enriched.candidate.objective;
-                settling_->slack = slack_switches(*settling_->meta, enriched.candidate.positions);
-            }
-            if (!o_.rank_equal_cost) {  // the first accepted point decides
-                concluded_ = true;
-                if (best_result_ && point_less(*best_result_->best, enriched, sense()))
-                    return finish(best_result_fields());
-                best_branch_ = with_yaw(popped, yaw);
-                return finish(std::move(result));
-            }
-            if (!best_result_ || !point_less(*best_result_->best, enriched, sense())) {
-                best_result_ = result;
-                best_aliased_ = true;
-                best_branch_ = with_yaw(popped, yaw);
-                reference_yaw_ = yaw;
-            }
+        if (checked->verdict && o_.candidate_filter) {
+            FilterVerdict filter = *checked->verdict;
+            filter.alternatives.reset();
+            attempts_.back().candidate_filter = std::move(filter);
+        }
+        if (checked->reason) {
+            attempts_.back().status = NumericalStatus::unknown;
+            std::visit([this](auto reason) { attempts_.back().reason = reason; }, *checked->reason);
+            debug_solve("rejected");
+            if (checked->verdict && checked->verdict->alternatives)
+                for (const std::vector<ConstraintRow>& extra : *checked->verdict->alternatives)
+                    offer(RepairBranch{score + 1., joined_rows(rows, extra), proposal_yaw, meta, {}, {}}, nullptr);
             continue;
         }
-        debug_solve("conflict");
-        const ContactConflict& conflict = conflicts[0];
-        const ContactCheck& c = conflict.check;
-        const std::array<double, 2>& position = conflict.position;
-        const double x = position[0], z = position[1];
-        for (const auto& row : avoid_contact_rows(c.offset, std::string(codec::enum_name(c.reason)), c.face, c.region,
-                                                  x, z)) {
-            const double delta = std::fabs(position[row.mode == ConstraintMode::x ? 0 : 1] - row.rhs);
-            offer(RepairBranch{score + delta, joined_rows(rows, {row}), proposal_yaw, meta, {}, {}},
-                  nullptr);
+        RouteBest best = *result.best;
+        if (o_.geometry) {
+            const SceneCheck& geometry_check = checked->geometry_check.value();
+            attempts_.back().geometry_check = geometry_check;
+            if (!geometry_check.feasible) {
+                attempts_.back().status = NumericalStatus::unknown;
+                if (!geometry_check.face) {
+                    attempts_.back().reason = geometry_check.reason.value();
+                    debug_solve("rejected");
+                    continue;
+                }
+                const bool repairable = record_hit(best, geometry_check, popped);
+                attempts_.back().reason =
+                    repairable ? RepairCheckReason::repair_hit : RepairCheckReason::enumerated_obstacle_hit;
+                // A repeat is the same face, tick and cover rectangle again in this path: pruned, no hit point.
+                debug_solve("hit", {{"repeat", boolean(!repairable)},
+                                    {"hit", repairable ? codec::encode(hit_points_.back().hit) : kNull}});
+                continue;
+            }
+            best.geometry_check = geometry_check;
+        }
+        const RouteBest enriched = enrich_point(best, *checked, branch, popped);
+        result.best = enriched;
+        debug_solve("accepted");
+        const Yaw accepted_yaw{enriched.candidate.yaw};
+        if (std::none_of(accepted_variants_.begin(), accepted_variants_.end(),
+                         [&](const AcceptedVariant& v) { return v.branch == key; })) {
+            std::optional<std::string> family;
+            if (meta) family = meta->family;
+            accepted_variants_.push_back({key, enriched, family,
+                                          o_.confirm ? alarmed(result) : std::vector<std::int64_t>{},
+                                          with_yaw(popped, accepted_yaw), std::nullopt});
+        }
+        const Yaw& yaw = accepted_yaw;
+        if (!reference_yaw_) reference_yaw_ = yaw;
+        if (hooks_.work_accepted && !checked->reported_acceptance)
+            hooks_.work_accepted();
+        result.attempts = inner_attempts_;
+        result.contact_attempts = attempts_;
+        if (settling_) {
+            settling_->rank = candidate_rank(enriched, sense());
+            settling_->objective = enriched.candidate.objective;
+            settling_->slack = slack_switches(*settling_->meta, enriched.candidate.positions);
+        }
+        if (!o_.rank_equal_cost) {  // the first accepted point decides
+            concluded_ = true;
+            if (best_result_ && point_less(*best_result_->best, enriched, sense()))
+                return finish(best_result_fields());
+            best_branch_ = with_yaw(popped, yaw);
+            return finish(std::move(result));
+        }
+        if (!best_result_ || !point_less(*best_result_->best, enriched, sense())) {
+            best_result_ = result;
+            best_aliased_ = true;
+            best_branch_ = with_yaw(popped, yaw);
+            reference_yaw_ = yaw;
         }
     }
     if (settling_) {
@@ -1851,10 +1807,9 @@ std::string branch_key(const std::vector<ConstraintRow>& rows) {
     return digest(codec::encode(key));
 }
 
-SolveResult solve_contact_branches(const Route& route, const RouteProfile& profile,
-                                   const std::vector<ContactCheck>& checks, const SolveHooks& hooks,
+SolveResult solve_contact_branches(const Route& route, const RouteProfile& profile, const SolveHooks& hooks,
                                    const RepairOptions& options, ConstraintVariants* initial_variants) {
-    RepairLoop loop(route, profile, checks, hooks, options, initial_variants);
+    RepairLoop loop(route, profile, hooks, options, initial_variants);
     return loop.run();
 }
 

@@ -16,7 +16,7 @@
 #include "../codec.hpp"
 #include "../envelope_records.hpp"
 #include "../program_records.hpp"
-#include "contact_records.hpp"
+#include "../scene/records.hpp"
 #include "../spatial/passage_records.hpp"
 #include "variant_records.hpp"
 
@@ -38,19 +38,11 @@ struct RequiredStates {
     std::vector<std::int64_t> x, z;
 };
 
-// A contact check's face and offset.
-struct CheckIdentity {
-    std::string face;
-    std::int64_t offset = 0;
-};
-
 enum class VariantRole { contact_region, walk_off };
 
-// One item a variant picks an option for, flat as the saved state keeps it: a contact region, walk-off or contact
-// check (with `rows`, its fixed options, once prepared), or a hit face's encounter on a stretch.
+// One item a variant picks an option for, flat as the saved state keeps it: a contact region or walk-off (with
+// `rows`, its fixed options), or a hit face's encounter on a stretch.
 struct VariantItem {
-    std::optional<ContactCheck> contact_check;  // an unprepared contact check
-    std::optional<CheckIdentity> identity;
     std::optional<std::vector<std::vector<ConstraintRow>>> rows;
     std::optional<VariantRole> role;  // contact_region or walk_off
     std::optional<std::string> face;  // a contact region's or walk-off's face
@@ -245,7 +237,6 @@ PKC_RECORD(Obstacle);
 PKC_RECORD(VariantProfile);
 PKC_RECORD(EncounterPhase);
 PKC_RECORD(RequiredStates);
-PKC_RECORD(CheckIdentity);
 PKC_RECORD(VariantItem);
 PKC_RECORD(VariantChoice);
 PKC_RECORD(VariantOption);
@@ -293,12 +284,6 @@ void describe(R& r, V& v, RequiredStates*) {
 }
 
 template <class R, class V>
-void describe(R& c, V& v, CheckIdentity*) {
-    v.req("face", c.face);
-    v.req("offset", c.offset);
-}
-
-template <class R, class V>
 void describe(R& c, V& v, VariantChoice*) {
     v.req("item", c.item);
     v.opt("sides", c.sides);
@@ -313,8 +298,6 @@ void describe(R& c, V& v, VariantChoice*) {
 
 template <class R, class V>
 void describe(R& i, V& v, VariantItem*) {
-    v.opt("contactCheck", i.contact_check);
-    v.opt("identity", i.identity);
     v.opt("rows", i.rows);
     v.opt("role", i.role);
     v.opt("face", i.face);

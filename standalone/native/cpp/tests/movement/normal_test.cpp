@@ -22,7 +22,6 @@
 #include "movement/ladder/choices_internal.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/ladder/choices.hpp"
 #include "pkc/movement/settings.hpp"
@@ -518,8 +517,8 @@ Program select(const Program& program, const Scene& scene, MovementType kind,
     throw std::runtime_error("not found");
 }
 
-// GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with the scene's floor
-// checks.
+// GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with no generator, so a
+// hit ends its branch.
 Value numerical_solve(const Scene& scene, const Program& program) {
     const Route route = compile_program(scene, scene_geometry(scene), program, true);
     RepairOptions options;
@@ -528,9 +527,7 @@ Value numerical_solve(const Scene& scene, const Program& program) {
     options.retries = 1;
     options.geometry = scene.collision_scene;
     options.faces = scene.geometry;
-    const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
-    const Value result =
-        to_value(solve_contact_branches(route, route.profile, checks, route_compiler(), options, nullptr));
+    const Value result = to_value(solve_contact_branches(route, route.profile, route_compiler(), options, nullptr));
     if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);
         throw std::runtime_error("status is not feasible");

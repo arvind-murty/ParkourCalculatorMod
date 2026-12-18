@@ -11,7 +11,6 @@
 #include <utility>
 #include <vector>
 
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/debug.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/program.hpp"
@@ -26,8 +25,8 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 31;  // the variants' generation policy version
-inline constexpr std::int64_t kVariantStateVersion = 17;  // the variant state format version
+inline constexpr std::int64_t kGenerationPolicy = 32;  // the variants' generation policy version
+inline constexpr std::int64_t kVariantStateVersion = 18;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
 struct Obstacle {
@@ -71,11 +70,11 @@ struct WayPastFamily {
 bool operator<(const WayPastFamily& a, const WayPastFamily& b);
 bool operator==(const WayPastFamily& a, const WayPastFamily& b);
 
-enum class BranchKind { contact, face, region, walk_off };
+enum class BranchKind { face, region, walk_off };
 
 // The decision a variant records for one item: a closed stretch's way around its hit face (kind "face": its side keys,
-// or a climbed way past's family), or a contact region's, walk-off's or contact check's exact rows by their digest
-// (kinds "region", "walk_off", "contact").
+// or a climbed way past's family), or a contact region's or walk-off's exact rows by their digest (kinds "region",
+// "walk_off").
 struct BranchChoice {
     BranchKind kind = BranchKind::face;
     std::optional<std::vector<std::string>> faces;
@@ -110,7 +109,6 @@ struct VariantInputs {
     std::shared_ptr<const SceneGeometry> geometry;  // the scene's face table
     std::int64_t through = 0;                       // the program's ticks: the generator's horizon
     Envelopes envelopes;
-    std::vector<ContactCheck> checks;
     std::vector<WalkOff> walk_offs;
     // The path the generator measures against (switch window, option cost): at a solve's root the program run at its
     // seed facings, in a repair node the hitting branch's solved horizontal positions.
@@ -175,8 +173,7 @@ private:
     void excluded(const std::vector<ConstraintRow>& rows, const ReachVerdict& proof, const std::int64_t* item = nullptr,
                   const VariantOption* option = nullptr);
     void choose_item(VariantNode& node);
-    std::optional<BranchChoice> branch_choice(const VariantItem& item, const VariantOption& option,
-                                              const VariantChoice& choice) const;
+    BranchChoice branch_choice(const VariantItem& item, const VariantOption& option, const VariantChoice& choice) const;
     std::optional<Variant> next_variant();
 
     VariantInputs inputs_;
