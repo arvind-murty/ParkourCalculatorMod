@@ -41,6 +41,7 @@
 #include "schema.hpp"
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
+#include "support/search.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
@@ -494,6 +495,7 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
 
 using test::worker;
 using test::face_table;
+using test::node_solve;
 using test::route_compiler;
 using test::solid_blocks;
 
@@ -542,12 +544,13 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
         const Value data = fixture(name);
         const Scene scene = prepare_scene(key(data, "request"));
         const Program program = fixture_program(name);
-        const Value result = solve(scene, program, compiler);
-        if (!json_equal(text("feasible"), key(result, "status"))) {  // the next fixture still runs
-            ADD_FAILURE() << canonical_json(result);
+        // Solved as a search node solves it, so the repair tree repairs a contact the case does not plan.
+        const ProgramSolve solved = node_solve(scene, program);
+        if (solved.evaluation.status != NodeStatus::feasible) {  // the next fixture still runs
+            ADD_FAILURE() << canonical_json(to_value(*solved.repair_state));
             continue;
         }
-        const Value best = key(result, "best");
+        const Value best = to_value(*solved.repair_state->accepted_result->best);
         const Value candidate = key(best, "candidate");
         EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
         EXPECT_EQ(program.profile.duration, as_int(key(key(best, "plan"), "ticks")));

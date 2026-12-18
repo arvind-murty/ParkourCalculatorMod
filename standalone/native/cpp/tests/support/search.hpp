@@ -10,6 +10,7 @@
 #include "pkc/movement/generation.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/application.hpp"
 #include "pkc/search/bounds/remaining.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/frontier.hpp"
@@ -25,6 +26,8 @@ Scene flat_scene();
 Program generated(const Scene& base, const std::vector<std::pair<bool, std::string>>& moves);
 // `runs` run choices that stay on start, then a jump onto the goal block.
 Value flight(const Scene& base, std::int64_t runs);
+// `program` solved as a search node solves it, maximizing `objective` (by default the end position's x).
+ProgramSolve node_solve(const Scene& scene, Program program, const Objective& objective = {});
 // The continuation saved and read back inside a DfsState, the only codec the headers expose.
 Continuation saved_and_resumed(const Continuation& continuation);
 
