@@ -18,6 +18,8 @@
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/constraints/contacts.hpp"
+#include "pkc/heuristics/stepping.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/numerics/solver.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/geometry.hpp"
@@ -32,6 +34,7 @@
 #include "search/application_internal.hpp"
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
+#include "support/search.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
@@ -307,6 +310,47 @@ TEST(OpenCeilingTests, LShapedCeilingIsARegionItemOnlyInsideTheWalk) {
     const Value legacy = to_value(legacies[0].profile);
     EXPECT_FALSE(get(fields(legacy), "regionChoices"));
     EXPECT_TRUE(json_eq(key(walk, "contactEvents"), key(legacy, "contactEvents")));
+}
+
+// A move ends grounded when its Y phase, from the state before it, meets a top. For every such move of a generated
+// program after the start's (a fixed position), the program's rows with its compiled contact rows hold that state
+// inside a cover rectangle of the top it lands on, so no solve can plan a grounded move that finds no support: an
+// unplanned walk-off cannot arise. Runs, a jump after runs and a walk-off after runs, onto a lower goal.
+TEST(GroundedStateTests, EveryGroundedMoveStartsOverItsTop) {
+    Object request = test::flat_request();
+    put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]},
+                                    {"id": "goal", "boxes": [[3.5, -1, -2, 8, 0, 2]]}])"));
+    const Scene scene = prepare_scene(object(request));
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const std::string start = geometry.block_top("start").name, goal = geometry.block_top("goal").name;
+    const std::vector<std::vector<std::pair<bool, std::string>>> programs{
+        {{false, start}, {false, start}, {false, start}},
+        {{false, start}, {false, start}, {true, goal}},
+        {{false, start}, {false, start}, {false, goal}}};
+    for (const auto& moves : programs) {
+        const Program program = test::generated(scene, moves);
+        SCOPED_TRACE(moves.back().second + (moves.back().first ? " jump" : " no jump"));
+        const Profile& profile = program.profile;
+        std::vector<ConstraintRow> rows = profile.position_constraints;
+        for (const ContactEvent& e : profile.contact_events)
+            if (e.regions)
+                for (ConstraintRow& r : contact_region_rows(e)) rows.push_back(std::move(r));
+        std::int64_t grounded = 0;
+        for (std::int64_t s = 1; s < profile.duration; ++s) {
+            if (!profile.grounded.at(static_cast<std::size_t>(s + 1))) continue;
+            SCOPED_TRACE(s);
+            ++grounded;
+            const Region r = rows_region(tick_rows(rows, s));
+            const double feet = profile.position.at(static_cast<std::size_t>(s + 1));
+            bool held = false;
+            for (const Face& top : geometry.faces(1, 1))
+                if (std::abs(top.plane - feet) < 1e-9)
+                    for (const Rect& c : top.cover)
+                        held = held || (c[0] <= r[0] && c[1] <= r[1] && r[2] <= c[2] && r[3] <= c[3]);
+            EXPECT_TRUE(held) << "rows hold [" << r[0] << ", " << r[1] << ", " << r[2] << ", " << r[3] << "]";
+        }
+        EXPECT_LT(0, grounded);
+    }
 }
 
 }  // namespace

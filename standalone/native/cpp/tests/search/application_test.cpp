@@ -27,6 +27,7 @@
 #include "search/dfs_state_records.hpp"
 #include "search/application_records.hpp"
 #include "search/result_records.hpp"
+#include "support/compiler.hpp"
 #include "support/numerics.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
@@ -60,9 +61,6 @@ using test::json_eq;
 
 using test::worker;
 
-// The IPOPT worker built beside the tests: without it the tests skip.
-#define REQUIRE_WORKER() \
-    if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the relaxed automatic search"
 
 using test::flat_request;
 using test::flat_scene;
@@ -576,6 +574,225 @@ TEST(SolveProgramTests, AJumpOntoTheGoalSolvesAndItsWitnessReplays) {
     ASSERT_EQ(solved.evaluation.status, NodeStatus::feasible);
     ASSERT_TRUE(solved.repair_state && solved.repair_state->accepted_result && solved.repair_state->accepted_result->best);
     EXPECT_TRUE(replay_witness(scene, *solved.repair_state->accepted_result->best).passed);
+}
+
+// ---- unplanned contacts: a contact the program does not plan is the replay's to find and the repair tree's to avoid.
+// Each scene puts the face on the path the objective and the start's facing favour, narrow across it so a way past its
+// edge stays feasible.
+
+// The face of `block`'s solid whose outward normal points `sign` along `axis`.
+const Face& block_face(const Scene& scene, const std::string& block, int axis, std::int64_t sign) {
+    const std::vector<std::string> blocks = test::solid_blocks(scene);
+    const auto solid = static_cast<std::int64_t>(std::find(blocks.begin(), blocks.end(), block) - blocks.begin());
+    for (const Face& f : scene_geometry(scene).faces(axis, sign))
+        if (std::binary_search(f.members.begin(), f.members.end(), solid)) return f;
+    throw std::out_of_range("no face of " + block);
+}
+
+// flat_request with `blocks` beside its start top and the player at `position` on it facing +x.
+Scene unplanned_scene(const char* blocks, const char* position = "[2.5, 1, 0]") {
+    Object request = flat_request();
+    put(request, "initial",
+        json(std::string(R"({"velocity": [0.25, -0.0784000015258789, 0], "yaw": -90, "position": )") + position + "}"));
+    Array all = items(json(R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]}])"));
+    const Value more = json(blocks);
+    for (const Value& b : items(more)) all.push_back(b);
+    put(request, "blocks", array(all));
+    return prepare_scene(object(request));
+}
+
+// `program` solved as a search node solves it, maximizing `objective` (by default the end position's x).
+ProgramSolve node_solve(const Scene& scene, Program program, const Objective& objective = {}) {
+    program.notes.decision_node = std::optional<std::string>{"n"};
+    program.notes.decision_depth = 1;
+    SolveCaseOptions options;
+    options.worker = worker();
+    return solve_program(scene, program, options, 30, objective);
+}
+
+// The contract for a contact `program` (with no stepping case) does not plan, on `face`: the replay rejects a solve
+// that meets it (`reason`, a move in `ticks`, the cover rectangle holding the clip), the repair tree keeps that solve
+// as a hit point, and the accepted solve descends from the hit point's repair node and replays clean. With `past`, the
+// hit is at a corner: the hitting solve planned the move's end beyond that side face of the same block.
+void expect_repaired(const Scene& scene, const Program& program, const ProgramSolve& solved, const Face& face,
+                     SceneCheckReason reason, std::pair<std::int64_t, std::int64_t> ticks,
+                     const Face* past = nullptr) {
+    ASSERT_TRUE(program.profile.case_events.empty());
+    for (const ContactEvent& e : program.profile.contact_events)
+        ASSERT_NE(std::optional<std::string>{face.name}, e.face);
+    ASSERT_TRUE(solved.repair_state);
+    const RepairState& state = *solved.repair_state;
+    // For a failure: the node's status, every attempt's verdict, the hit points and the accepted branch's rows.
+    std::string log = "\nnode " + canonical_json(codec::encode(solved.evaluation.status));
+    for (const HitPoint& p : state.hit_points) log += "\nhit point " + p.hit.face;
+    for (const RepeatedHit& r : state.repeated_hits) log += "\nrepeated hit " + r.hit.face;
+    if (state.incumbent)
+        for (const ConstraintRow& r : state.incumbent->rows) log += "\naccepted row " + r.name.value_or("");
+    for (const CompletedBranch& b : state.completed) {
+        log += "\nbranch " + canonical_json(codec::encode(b.status));
+        for (const ConstraintRow& r : b.rows) log += " | " + canonical_json(codec::encode(r));
+    }
+    for (const ContactAttempt& a : state.contact_log)
+        log += "\n" + canonical_json(codec::encode(a.status)) + " " + canonical_json(codec::encode(a.termination)) +
+               " " + canonical_json(codec::encode(a.reason)) + " " +
+               (a.geometry_check ? canonical_json(codec::encode(*a.geometry_check)) : "no check");
+    const auto hit = std::find_if(state.contact_log.begin(), state.contact_log.end(), [&](const ContactAttempt& a) {
+        return a.geometry_check && a.geometry_check->face == face.name;
+    });
+    ASSERT_NE(state.contact_log.end(), hit) << "no replay hit on " << face.name << log;
+    const SceneCheck& check = *hit->geometry_check;
+    EXPECT_FALSE(check.feasible);
+    EXPECT_EQ(std::optional<SceneCheckReason>{reason}, check.reason) << log;
+    ASSERT_TRUE(check.tick && check.position && check.rectangle);
+    EXPECT_LE(ticks.first, *check.tick);
+    EXPECT_GE(ticks.second, *check.tick);
+    constexpr int kTangent[3][2] = {{1, 2}, {0, 2}, {0, 1}};
+    EXPECT_EQ(static_cast<std::int64_t>(cover_rectangle(face, (*check.position)[kTangent[face.axis][0]],
+                                                        (*check.position)[kTangent[face.axis][1]])),
+              *check.rectangle);
+    const auto point = std::find_if(state.hit_points.begin(), state.hit_points.end(), [&](const HitPoint& p) {
+        return p.hit.face == face.name && p.hit.tick == *check.tick;
+    });
+    ASSERT_NE(state.hit_points.end(), point) << log;
+    if (past) {  // a corner: the hitting solve planned the move's end past that side
+        const Face& side = *past;
+        const double end = point->positions.at(static_cast<std::size_t>(*check.tick + 1))[side.axis == 0 ? 0 : 1];
+        EXPECT_GE(end * static_cast<double>(side.sign), side.plane * static_cast<double>(side.sign));
+    }
+    ASSERT_EQ(NodeStatus::feasible, solved.evaluation.status) << log;
+    ASSERT_TRUE(state.accepted_result && state.accepted_result->best && state.incumbent && state.incumbent->meta);
+    const std::vector<HitPathEntry>& path = state.incumbent->meta->path;
+    EXPECT_TRUE(std::any_of(path.begin(), path.end(), [&](const HitPathEntry& e) { return e.face == face.name; }))
+        << log;
+    EXPECT_TRUE(replay_witness(scene, *state.accepted_result->best).passed);
+}
+
+// A jump along +x whose rise meets a narrow underside over the path: the replay clips the feet's rise on it. A top or
+// underside hit in the program's last jump waits for the next movement (RepairLoop::scene_check), so another jump
+// follows.
+TEST(UnplannedContactTests, ACeilingHitIsRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(R"([{"id": "mid", "boxes": [[5, 0, -1, 6, 1, 1]]},
+                                            {"id": "goal", "boxes": [[8, 0, -1, 9, 1, 1]]},
+                                            {"id": "ceiling", "boxes": [[3.5, 4, -0.5, 4.5, 5, 0.5]]}])");
+    const std::string mid = scene_geometry(scene).block_top("mid").name;
+    const Program first = test::generated(scene, {{true, mid}});
+    const Program program = test::generated(scene, {{true, mid}, {true, "goal"}});
+    expect_repaired(scene, program, node_solve(scene, program), block_face(scene, "ceiling", 1, -1),
+                    SceneCheckReason::scene_collision, {0, first.profile.duration - 1});
+}
+
+// A jump along +x into a narrow wall taller than a step: the replay clips the move on the wall's -x side.
+TEST(UnplannedContactTests, ASideFaceHitIsRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(R"([{"id": "goal", "boxes": [[6, 0, -2, 9, 1, 2]]},
+                                            {"id": "wall", "boxes": [[4.5, 0, -0.2, 5, 4, 0.2]]}])");
+    const Program program = program_from_value(test::flight(scene, 0));
+    const std::int64_t landing = program.profile.duration;
+    expect_repaired(scene, program, node_solve(scene, program), block_face(scene, "wall", 0, -1),
+                    SceneCheckReason::scene_collision, {0, landing - 1});
+}
+
+// A jump along +x down onto a lower goal whose fall crosses the plane of a narrow ledge's top over it: the replay
+// grounds the player there while the plan is airborne. A run follows the landing so the hit is not in the last jump.
+TEST(UnplannedContactTests, AnEarlierFloorIsRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(R"([{"id": "goal", "boxes": [[6.5, -1, -2, 10, 0, 2]]},
+                                            {"id": "ledge", "boxes": [[4, 1.3, -0.2, 6, 1.5, 0.2]]}])");
+    const Program first = test::generated(scene, {{true, "goal"}});
+    const Program program = test::generated(scene, {{true, "goal"}, {false, "goal"}});
+    expect_repaired(scene, program, node_solve(scene, program), block_face(scene, "ledge", 1, 1),
+                    SceneCheckReason::scene_collision, {0, first.profile.duration - 1});
+}
+
+// A slab up to a step above the start, just past the start top's +x edge (not clipping it): a jump input near the edge
+// meets the slab's -x side and steps onto it, a slab boost the program does not plan. The start sits off the slab's z
+// middle so a jump turned aside can still clear the side.
+constexpr const char* kSlabBoostScene = R"([{"id": "goal", "boxes": [[5, 0, -2, 8, 1, 2]]},
+                                            {"id": "slab", "boxes": [[3.7, 0, -0.2, 4.7, 1.5, 0.2]]}])";
+
+// The jump is the first input: the case the up-front stair checks cover.
+TEST(UnplannedContactTests, AnUnplannedSlabBoostAtTheFirstInputIsRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(kSlabBoostScene, "[3, 1, 0.3]");
+    const Program program = test::generated(scene, {{true, "goal"}});
+    expect_repaired(scene, program, node_solve(scene, program), block_face(scene, "slab", 0, -1),
+                    SceneCheckReason::unplanned_step, {0, 0});
+}
+
+// A plain jump whose take-off is just short of a low narrow ceiling (its feet plane between the start top and a jump
+// tick's height): the jump tick moves under it, the grind the program does not plan. A run follows the landing.
+TEST(UnplannedContactTests, AnUnplannedGrindIsRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(R"([{"id": "goal", "boxes": [[4, 0, -2, 8, 1, 2]]},
+                                            {"id": "ceiling", "boxes": [[2, 2.9, -0.2, 4, 4, 0.2]]}])",
+                                        "[1.3, 1, 0.45]");
+    const Program program = test::generated(scene, {{true, "goal"}, {false, "goal"}});
+    expect_repaired(scene, program, node_solve(scene, program), block_face(scene, "ceiling", 0, -1),
+                    SceneCheckReason::unplanned_step, {0, 0});
+}
+
+// Runs toward +x and +z past the -x, +z corner of a step on the start top: a run's end position is on the start face
+// past the step's +z edge, but its X phase moves at the previous z, inside the step's z span, and steps onto it.
+TEST(UnplannedContactTests, AnUnplannedStepOnARunTickIsRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(R"([{"id": "goal", "boxes": [[5, 0, -2, 8, 1, 4]]},
+                                            {"id": "step", "boxes": [[2, 1, -2, 3, 1.4, 0.2]]}])",
+                                        "[1.2, 1, 0.3]");
+    const std::string start = scene_geometry(scene).block_top("start").name;
+    const std::int64_t jump = test::generated(scene, {{false, start}, {false, start}}).profile.duration;
+    const Program program = test::generated(scene, {{false, start}, {false, start}, {true, "goal"}});
+    Objective diagonal;
+    diagonal.custom_yaw = -45.;
+    expect_repaired(scene, program, node_solve(scene, program, diagonal), block_face(scene, "step", 0, -1),
+                    SceneCheckReason::unplanned_step, {0, jump - 1}, &block_face(scene, "step", 2, 1));
+}
+
+// Runs, then a jump toward +x and +z past the slab's -x, +z corner: the jump tick's end position clears the slab's +z
+// edge, but the jump input's X phase moves at the previous z, inside its z span, and meets its -x side, a corner jump
+// cancel the program does not plan.
+TEST(UnplannedContactTests, AnUnplannedCornerJumpCancelIsRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(kSlabBoostScene, "[2.6, 1, 0.3]");
+    const std::string start = scene_geometry(scene).block_top("start").name;
+    const std::int64_t jump = test::generated(scene, {{false, start}, {false, start}}).profile.duration;
+    const Program program = test::generated(scene, {{false, start}, {false, start}, {true, "goal"}});
+    Objective diagonal;
+    diagonal.custom_yaw = -45.;
+    expect_repaired(scene, program, node_solve(scene, program, diagonal), block_face(scene, "slab", 0, -1),
+                    SceneCheckReason::unplanned_step, {jump, jump}, &block_face(scene, "slab", 2, 1));
+}
+
+// A jump toward +x and +z down onto a lower goal, landing past the -x, +z corner of a step on it: the grounded tick's
+// end position is on the goal face past the step's +z edge, but the landing move's X phase moves at the landing tick's
+// z, inside the step's z span, and steps onto it, a blip the program does not plan; with the step lower than the
+// landing tick's feet, a blip-up. A run follows the landing.
+TEST(UnplannedContactTests, AnUnplannedBlipIsRepaired) {
+    REQUIRE_WORKER();
+    for (const char* step : {R"([4.5, 0, -2, 5.5, 0.4, 0.2])", R"([4.5, 0, -2, 5.5, 0.05, 0.2])"}) {
+        SCOPED_TRACE(step);
+        const std::string blocks = std::string(R"([{"id": "goal", "boxes": [[3.5, -1, -2, 8, 0, 4]]},
+                                                   {"id": "step", "boxes": [)") + step + "]}]";
+        const Scene scene = unplanned_scene(blocks.c_str(), "[2.5, 1, 0]");
+        const Program first = test::generated(scene, {{true, "goal"}});
+        const Program program = test::generated(scene, {{true, "goal"}, {false, "goal"}});
+        Objective diagonal;
+        diagonal.custom_yaw = -45.;
+        expect_repaired(scene, program, node_solve(scene, program, diagonal), block_face(scene, "step", 0, -1),
+                        SceneCheckReason::unplanned_step, {first.profile.duration - 1, first.profile.duration - 1},
+                        &block_face(scene, "step", 2, 1));
+    }
+}
+
+// The jump follows runs: no up-front check covers it.
+TEST(UnplannedContactTests, AnUnplannedSlabBoostAfterRunsIsRepaired) {
+    REQUIRE_WORKER();
+    const Scene scene = unplanned_scene(kSlabBoostScene, "[2.6, 1, 0.3]");
+    const std::string start = scene_geometry(scene).block_top("start").name;
+    const std::int64_t jump = test::generated(scene, {{false, start}, {false, start}}).profile.duration;
+    const Program program = test::generated(scene, {{false, start}, {false, start}, {true, "goal"}});
+    expect_repaired(scene, program, node_solve(scene, program), block_face(scene, "slab", 0, -1),
+                    SceneCheckReason::unplanned_step, {jump, jump});
 }
 
 }  // namespace
