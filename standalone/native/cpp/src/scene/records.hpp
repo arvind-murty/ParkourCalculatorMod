@@ -17,19 +17,6 @@ struct EnumNames<DerivationKind> {
 };
 
 template <>
-struct EnumNames<ProfileKind> {
-    inline static constexpr std::array<std::pair<ProfileKind, std::string_view>, 8> values{{
-        {ProfileKind::ceiling, "ceiling"},
-        {ProfileKind::contacts, "contacts"},
-        {ProfileKind::ladder, "ladder"},
-        {ProfileKind::movement, "movement"},
-        {ProfileKind::ordinary, "ordinary"},
-        {ProfileKind::run_off, "run_off"},
-        {ProfileKind::stair, "stair"},
-        {ProfileKind::step, "step"}}};
-};
-
-template <>
 struct EnumNames<SupportKind> {
     inline static constexpr std::array<std::pair<SupportKind, std::string_view>, 2> values{{
         {SupportKind::initial, "initial"}, {SupportKind::landing, "landing"}}};
@@ -296,7 +283,6 @@ void describe(R& p, V& v, RouteProfile*) {
     describe(p.profile, v, static_cast<Profile*>(nullptr));
     v.opt("sourceFace", p.source_face);
     v.opt("targetFace", p.target_face);
-    v.opt("profileKind", p.profile_kind);
 }
 
 template <class R, class V>
