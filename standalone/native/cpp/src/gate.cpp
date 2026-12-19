@@ -55,7 +55,7 @@ Route compile_program(const Scene& scene, const SceneGeometry& geometry, const P
     route.initial = scene.initial;
     route.inputs = scene.inputs;
     route.objective = scene.objective;
-    route.profile = RouteProfile{program.profile, route.faces[0].id, route.faces[1].id, ProfileKind::movement};
+    route.profile = RouteProfile{program.profile, route.faces[0].id, route.faces[1].id};
     route.profile_derivation =
         ProfileDerivation{DerivationKind::selected_height_profiles, false, "pkc/vertical", false};
     route.shared_movement = true;
