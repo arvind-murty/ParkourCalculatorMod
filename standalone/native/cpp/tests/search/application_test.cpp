@@ -792,10 +792,11 @@ TEST(UnplannedContactTests, AnUnplannedCornerJumpCancelIsRepaired) {
 // A jump toward +x and +z down onto a lower goal, landing past the -x, +z corner of a step on it: the grounded tick's
 // end position is on the goal face past the step's +z edge, but the landing move's X phase moves at the landing tick's
 // z, inside the step's z span, and steps onto it, a blip the program does not plan; with the step lower than the
-// landing tick's feet, a blip-up. A run follows the landing.
+// landing tick's feet, a blip-up. The corner sits where the unconstrained solve lands, so its first solve meets it. A
+// run follows the landing.
 TEST(UnplannedContactTests, AnUnplannedBlipIsRepaired) {
     REQUIRE_WORKER();
-    for (const char* step : {R"([4.5, 0, -2, 5.5, 0.4, 0.2])", R"([4.5, 0, -2, 5.5, 0.05, 0.2])"}) {
+    for (const char* step : {R"([6.4, 0, -2, 7.4, 0.4, 2])", R"([6.4, 0, -2, 7.4, 0.05, 2])"}) {
         SCOPED_TRACE(step);
         const std::string blocks = std::string(R"([{"id": "goal", "boxes": [[3.5, -1, -2, 8, 0, 4]]},
                                                    {"id": "step", "boxes": [)") + step + "]}]";
