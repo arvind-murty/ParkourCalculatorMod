@@ -190,6 +190,10 @@ def encounter_lines(event, states):
     faces = ', '.join(map(face_text, event['faces']))
     lines = [f'  {faces} hit in tick {event["hitTick"]}, stretch {event["stretch"][0]}-{event["stretch"][1]}, '
              f'switch window {event["window"]}, start {event["start"]}' + (', forward only' if event['forward'] else '')]
+    if event.get('run'):
+        first, last = event['run']
+        lines.append(f'  stay back run: tick {first // 3} phase {PHASES[first % 3]} to tick {last // 3} phase '
+                     f'{PHASES[last % 3]}')
     if event.get('stayBackStop'):
         stop = event['stayBackStop']
         lines.append(f'  stay back not built: {stop["reason"]} at tick {stop["phase"] // 3} phase '

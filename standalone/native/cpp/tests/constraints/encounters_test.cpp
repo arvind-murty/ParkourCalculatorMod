@@ -301,20 +301,6 @@ TEST(EncounterTests, AmbiguousSupportEntryPreservesBothAxes) {
     EXPECT_TRUE(axes.count("X") && axes.count("Z"));
 }
 
-TEST(EncounterTests, MeaningfulVerticalWindowsCanExceedOldSwitchCounts) {
-    Args a;
-    a.n = 6;
-    a.y = std::vector<double>{1., 5., 1., 5., 1., 5., 1.};
-    Source s = source(a);
-    const std::vector<Value> options = drain(*s.owner, 30);
-    EXPECT_FALSE(options.empty());
-    bool found = false;
-    for (const Value& v : options)
-        for (const Value& p : items(key(v, "selectedPassages")))
-            found = found || (d(key(key(p, "blockageCounts"), "total")) > 3 && d(key(key(p, "blockageCounts"), "vertical")) > 2);
-    EXPECT_TRUE(found);
-}
-
 TEST(EncounterTests, WholeOverOrUnderClearanceHasNoHorizontalRows) {
     for (double height : {5., -3.}) {
         Args a;
@@ -1189,6 +1175,7 @@ TEST(EncounterTests, TheEncounterDebugEventListsItsOptions) {
     ASSERT_EQ(1u, encounters.size());
     const Value& e = encounters[0];
     EXPECT_TRUE(json_eq(json(R"(["b0 X-"])"), key(e, "faces")));
+    EXPECT_TRUE(json_eq(json("[1, 8]"), key(e, "run")));  // tick 0 phase X (the hit's) to the last move, tick 2 phase Z
     for (const Value& o : items(key(e, "options"))) kinds.insert(as_text(key(o, "kind")));
     EXPECT_TRUE(kinds.count("stay_back"));
     EXPECT_TRUE(kinds.count("corner"));
@@ -1458,6 +1445,116 @@ TEST(EncounterTests, BeingPastThePlaneAtTheFacesHeightLeavesNoStayBack) {
     for (const Value& option : options_of(s)) EXPECT_TRUE(has(option, "family"));
     ASSERT_EQ(1u, stops.size());
     EXPECT_EQ("past", as_text(key(stops[0], "reason")));
+}
+
+// ---- the hit's run: stay back's rows and drop are judged only on the unbroken moves at the face's height around the
+// hit. A low box (top 0.5) under a jump (feet 0, 0.3, 0.7, 0.9, 0.7, 0.3, 0) puts the face at the player's height on
+// the take-off (tick 0 phase Y to tick 1 phase Y) and on the descent (tick 4 phase Y to tick 5 phase Z) only.
+Args jump_over_low_box() {
+    Args a;
+    a.n = 6;
+    a.y = std::vector<double>{0., .3, .7, .9, .7, .3, 0.};
+    a.boxes = {{0., 0., -.2, 1., .5, .2}};
+    a.friction = 0.;
+    return a;
+}
+
+Value x_past_the_face(std::int64_t state) {  // x >= 0, wholly past the X- face's plane (-0.3)
+    return object({{"t1", integer_value(state)}, {"mode", text("X")}, {"cmp", text("GE")}, {"rhs", real(0.)}});
+}
+
+// The run (its first and last move, `at` = 3 * tick + phase) and the states stay back's rows bind (none: no stay back).
+struct StayBack {
+    std::optional<std::array<std::int64_t, 2>> run;
+    std::optional<std::set<std::int64_t>> states;
+};
+StayBack stay_back_of(Source& s) {
+    StayBack out;
+    const Value item = to_value(s.owner->prepare_item(clustered_item(*s.owner)));
+    if (has(item, "run")) out.run = std::array<std::int64_t, 2>{as_int(items(key(item, "run"))[0]), as_int(items(key(item, "run"))[1])};
+    for (const Value& option : options_of(s)) {
+        if (has(option, "family")) continue;
+        out.states.emplace();
+        for (const Value& r : items(key(option, "rows"))) out.states->insert(as_int(key(r, "t1")));
+    }
+    return out;
+}
+
+TEST(EncounterTests, BeingPastThePlaneInAnotherRunKeepsStayingBack) {
+    // Hit at tick 0 on the take-off, then over the box and wholly past its X- face's plane on the descent (x >= 0 from
+    // state 4): the crossing is above the face, so stay back holds x <= -0.3 on the take-off only.
+    Args a = jump_over_low_box();
+    for (const std::int64_t t : {4, 5, 6}) a.walls.push_back(x_past_the_face(t));
+    a.obstacles = Obstacles{{0, "b0 X-", 0, {-.3, .3, 0.}}};
+    Source s = source(a);
+    const StayBack stay = stay_back_of(s);
+    EXPECT_EQ((std::array<std::int64_t, 2>{1, 3}), stay.run);  // tick 0 phase X to tick 1 phase Y
+    ASSERT_TRUE(stay.states);
+    ASSERT_FALSE(stay.states->empty());
+    EXPECT_LE(*stay.states->rbegin(), 1);
+    EXPECT_FALSE(has(to_value(s.owner->prepare_item(clustered_item(*s.owner))), "pastAt"));
+}
+
+TEST(EncounterTests, AHitOnTheWayDownStartsItsRunThere) {
+    // From x -3 at 0.5 a tick the take-off cannot reach the X- face (plane -0.3); the descent can from tick 5 phase X,
+    // where the hit is: the run and the rows are there.
+    Args a = jump_over_low_box();
+    a.position = {-3., 0.};
+    a.magnitude = .5;
+    a.obstacles = Obstacles{{0, "b0 X-", 5, {-.3, 0., 0.}}};
+    Source s = source(a);
+    const StayBack stay = stay_back_of(s);
+    EXPECT_EQ((std::array<std::int64_t, 2>{16, 17}), stay.run);  // tick 5 phase X to tick 5 phase Z
+    ASSERT_TRUE(stay.states);
+    ASSERT_FALSE(stay.states->empty());
+    EXPECT_GE(*stay.states->begin(), 5);
+}
+
+TEST(EncounterTests, StayingBackHoldsOnlyTheHitsRun) {
+    // Both the take-off and the descent can reach the X- face; the hit is on the descent (tick 4): rows on the
+    // descent's states only, none on the take-off's.
+    Args a = jump_over_low_box();
+    a.obstacles = Obstacles{{0, "b0 X-", 4, {-.3, .3, 0.}}};
+    Source s = source(a);
+    const StayBack stay = stay_back_of(s);
+    EXPECT_EQ((std::array<std::int64_t, 2>{12, 17}), stay.run);  // tick 4 phase Y to tick 5 phase Z
+    ASSERT_TRUE(stay.states);
+    ASSERT_FALSE(stay.states->empty());
+    EXPECT_GE(*stay.states->begin(), 4);
+}
+
+TEST(EncounterTests, BeingPastThePlaneInTheHitsRunLeavesNoStayBack) {
+    // The hit on the descent (tick 4), and wholly past the plane at the face's height later in the same run (x >= 0 at
+    // state 6, tick 5 phase Z): no stay back.
+    Args a = jump_over_low_box();
+    a.walls.push_back(x_past_the_face(6));
+    a.obstacles = Obstacles{{0, "b0 X-", 4, {-.3, .3, 0.}}};
+    std::vector<Value> stops;
+    a.debug = [&stops](const char* kind, Object fields) {
+        if (std::string(kind) == "encounter")
+            if (const Value* stop = get(fields, "stayBackStop")) stops.push_back(*stop);
+    };
+    Source s = source(a);
+    const StayBack stay = stay_back_of(s);
+    EXPECT_EQ((std::array<std::int64_t, 2>{12, 17}), stay.run);
+    EXPECT_FALSE(stay.states);
+    ASSERT_FALSE(stops.empty());
+    EXPECT_EQ("past", as_text(key(stops[0], "reason")));
+}
+
+TEST(EncounterTests, AnUncertainTickJoinsTheRunByItsHeightWithoutARow) {
+    // The hit on the descent at tick 4, a stepping case's input: tick 4's moves start the run by their height, but no
+    // row binds the state only they read (4); tick 5's moves hold the rows.
+    Args a = jump_over_low_box();
+    CaseEvent step;
+    step.input = 4;
+    a.profile.case_events = {step};
+    a.obstacles = Obstacles{{0, "b0 X-", 4, {-.3, .3, 0.}}};
+    Source s = source(a);
+    const StayBack stay = stay_back_of(s);
+    EXPECT_EQ((std::array<std::int64_t, 2>{12, 17}), stay.run);
+    ASSERT_TRUE(stay.states);
+    EXPECT_EQ((std::set<std::int64_t>{5, 6}), *stay.states);
 }
 
 TEST(EncounterTests, ALandingInFrontKeepsStayingBackThroughTheNextJump) {

@@ -74,7 +74,10 @@ struct VariantItem {
     std::optional<bool> forward;
     // The stay-back region, the face's outward half-plane [x0, z0, x1, z1] (null unbounded); none across Y.
     std::optional<std::array<std::optional<double>, 4>> stay_back;
-    // The first move stay back covers where the player is at the face's height and wholly past its plane: no stay back.
+    // Stay back's run [first, last] (moves, 3 * tick + phase): the unbroken moves at the face's height holding the hit's,
+    // from the first that can reach the face. Unset: none (a top or underside, or no such move).
+    std::optional<std::array<std::int64_t, 2>> run;
+    // The first move of the run where the player is at the face's height and wholly past its plane: no stay back.
     std::optional<std::int64_t> past_at;
 };
 
@@ -325,6 +328,7 @@ void describe(R& i, V& v, VariantItem*) {
     v.opt("start", i.start);
     v.opt("forward", i.forward);
     v.opt("stayBack", i.stay_back);
+    v.opt("run", i.run);
     v.opt("pastAt", i.past_at);
 }
 

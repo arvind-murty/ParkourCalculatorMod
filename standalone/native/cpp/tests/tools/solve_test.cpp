@@ -1,5 +1,6 @@
 // pkc_solve end to end on Real11 physical-anchors, work-only so no outcome reads the clock: it solves to a validated
-// route, --debug only adds records, and a resumed run reaches the uninterrupted run's best.
+// route, --debug only adds records, every side-face encounter's run holds its hit, and a resumed run reaches the
+// uninterrupted run's best.
 #include <fstream>
 #include <optional>
 #include <string>
@@ -9,6 +10,9 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/io/store.hpp"
+#include "pkc/search/application.hpp"
+#include "pkc/spatial/surfaces.hpp"
+#include "schema.hpp"
 #include "support/process.hpp"
 #include "support/values.hpp"
 
@@ -94,6 +98,36 @@ TEST(SolveToolTests, DebugEventsOnlyAddRecords) {
         PKC_SOLVE_BINARY, {"--input", case_path, "--output", (directory.path() / "r.json.gz").string(), "--debug"});
     EXPECT_EQ(2, refused.code);
     EXPECT_NE(std::string::npos, refused.err.find("--debug")) << refused.err;
+}
+
+TEST(SolveToolTests, EverySideFaceEncountersRunHoldsItsHit) {
+#ifndef PKC_NUMERICS_WORKER
+    GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
+#endif
+    // The hit's move (along the face's axis) lies in stay back's run: the hitting path is inside the envelope, so a
+    // miss means the encounter lost it.
+    test::TemporaryDirectory directory;
+    const std::string case_path = work_only_case(directory.path(), "case.json");
+    const std::string report = (directory.path() / "report.json.gz").string();
+    const auto records = directory.path() / "records.jsonl";
+    solved({"--input", case_path, "--output", report, "--records", records.string(), "--debug"}, report);
+    const SearchTask task = prepare_search_task(read_json(case_path));
+    const SceneGeometry& geometry = scene_geometry(task.scene);
+    std::int64_t checked = 0;
+    std::ifstream in(records);
+    for (std::string line; std::getline(in, line);) {
+        if (line.find(R"("kind": "encounter")") == std::string::npos) continue;
+        const Value event = test::json(line);
+        const Face& face = geometry.face(as_text(items(key(event, "faces"))[0]));
+        if (face.axis == 1) continue;
+        const std::int64_t hit = 3 * as_int(key(event, "hitTick")) + (face.axis == 0 ? 1 : 2);
+        const Value* run = get(fields(event), "run");
+        ASSERT_NE(nullptr, run) << line;
+        EXPECT_LE(as_int(items(*run)[0]), hit) << line;
+        EXPECT_GE(as_int(items(*run)[1]), hit) << line;
+        ++checked;
+    }
+    EXPECT_GT(checked, 0);
 }
 
 TEST(SolveToolTests, AResumedRunReachesTheUninterruptedBest) {

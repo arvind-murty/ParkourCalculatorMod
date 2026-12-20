@@ -62,19 +62,25 @@ A face can only be crossed by a move along its own axis A (X for an X face, Z fo
 Z face, Y for a top or underside). The options (`build_options`):
 
 - **Stay back** (side faces): one option, H's rows (both ends of each move,
-  `phase_states`) on every move of the hit's stretch and the switch window where the
-  player can reach the face; a move whose side the rows so far already prove needs
-  none. A move wholly above or below the face, or one that cannot reach it, needs none
-  either: going over or under the face is staying back, and the solver picks when.
+  `phase_states`) on every move of the hit's run where the player can reach the face;
+  a move whose side the rows so far already prove needs none. The hit's run (`run`) is
+  the unbroken sequence of scanned moves (the hit's stretch and the switch window, in
+  order) at the face's height that holds the hit's A move, from its first move that
+  can reach the face. Moves outside it need none: around it the player is wholly above
+  or below the face, and going over or under the face is staying back, so being past
+  the plane in another run is no reason to drop it. A move that cannot reach the face
+  needs none either.
   Nor does a move at whose height the face is open over the hit point: u_h (below)
   lies in an opening of the face's whole cover there, by the same test that keeps
   corners off that opening (`opening`, `Opening::holds_hit`), so the two always agree.
   A taller part of the face elsewhere, still reachable, does not hold the player back
   there; if the path then hits it, that is a fresh hit.
-  A move at the face's height wholly past its plane (`pastAt`), or one where H's row
-  is ruled out (each row bounds its own state, so the player must be past) or H is
-  not offered while nothing is proved, leaves no stay back. A move with a stepping case
-  gets no row (an uncertain interaction).
+  A move of the run wholly past the plane (`pastAt`), or one where H's row is ruled
+  out (each row bounds its own state, so the player must be past) or H is not offered
+  while nothing is proved, leaves no stay back: within the run any way past is a
+  corner. A move with a stepping case belongs to the run by its height (exact in the
+  envelopes) but gets no row and never drops stay back (an uncertain interaction,
+  deferred item S31).
 - **Go past one corner** at tick k: where tick k's A move starts, the player is both
   in front of the face (H) and past one of its ends or in a gap (an edge side E: a
   side touching H's half-plane without lying inside it). The ends are the face's real
