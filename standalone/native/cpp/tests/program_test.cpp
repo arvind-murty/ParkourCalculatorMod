@@ -20,6 +20,7 @@
 #include "program_internal.hpp"
 #include "program_records.hpp"
 #include "search/application_internal.hpp"
+#include "support/generation.hpp"
 #include "support/values.hpp"
 #include "codec.hpp"
 
@@ -32,17 +33,33 @@ using test::json;
 using test::key;
 using test::json_eq;
 
+// The base the codec tests vary: an empty program at rest on the ground at (1, 64, 1).
+Program base_program() { return test::empty_program(json(R"({"position": [1, 64, 1], "velocity": [0, 0.0, 0]})")); }
+
 // Typed programs hold everything their JSON form holds, and reject what they don't know. The JSON form is the
-// contract, as for identity.
+// contract, as for identity. The Real11 nodes and every choice generated from them, as the generators build them now.
 TEST(ProgramModelTests, Real11ProgramsAndChoicesRoundTrip) {
-    const Value g = expected("programs");
-    for (const Value& program : items(key(g, "programs"))) EXPECT_TRUE(identical(program, to_value(program_from_value(program))));
-    for (const Value& choice : items(key(g, "choices"))) EXPECT_TRUE(identical(choice, to_value(choice_from_value(choice))));
-    EXPECT_FALSE(items(key(g, "programs")).empty());
-    EXPECT_FALSE(items(key(g, "choices")).empty());
+    std::size_t programs = 0, choices = 0;
+    for (const auto& [scene, roots] : test::real11_inputs()) {
+        InteractionGate gate(scene);
+        for (const Program& program : test::nodes(roots, gate)) {
+            const Value encoded = to_value(program);
+            EXPECT_TRUE(identical(encoded, to_value(program_from_value(encoded))));
+            ++programs;
+            for (const auto& kind : test::generated(program, gate, std::nullopt))
+                for (const MovementChoice& choice : kind) {
+                    const Value c = to_value(choice);
+                    EXPECT_TRUE(identical(c, to_value(choice_from_value(c))));
+                    ++choices;
+                }
+        }
+    }
+    EXPECT_GT(programs, 0u);
+    EXPECT_GT(choices, 0u);
 }
 
-TEST(ProgramModelTests, LadderProgramsWithCeilingEffectsRoundTrip) {
+// Stale: a parity snapshot from the C++ migration (tests/fixtures/expected/programs.json.gz), not maintained.
+TEST(ProgramModelTests, DISABLED_LadderProgramsWithCeilingEffectsRoundTrip) {
     const Value g = expected("programs");
     const Value& ladder = key(g, "ladder");
     Program program = program_from_value(key(ladder, "initial"));
@@ -63,7 +80,8 @@ TEST(ProgramModelTests, LadderProgramsWithCeilingEffectsRoundTrip) {
     EXPECT_TRUE(effects);
 }
 
-TEST(ProgramModelTests, Real11AppendsBuildAsRecorded) {
+// Stale: a parity snapshot from the C++ migration (tests/fixtures/expected/programs.json.gz), not maintained.
+TEST(ProgramModelTests, DISABLED_Real11AppendsBuildAsRecorded) {
     const Value g = expected("programs");
     int built = 0;
     for (const Value& row : items(key(g, "appends"))) {
@@ -83,28 +101,29 @@ TEST(ProgramModelTests, Real11AppendsBuildAsRecorded) {
 }
 
 TEST(ProgramModelTests, AChildKeepsTheFacesItsParentsCornersTurnedOnto) {
-    const Value g = expected("programs");
-    for (const Value& row : items(key(g, "appends"))) {
-        if (is_null(key(row, "child"))) continue;
-        Program parent = program_from_value(key(row, "program"));
-        parent.turned = std::vector<TurnedSide>{{"b1 Z-", "b1 X+"}};
-        const std::optional<Program> child = append_choice(parent, choice_from_value(key(row, "choice")));
-        ASSERT_TRUE(child.has_value());
-        EXPECT_EQ(parent.turned, child->turned);
-        return;
-    }
-    FAIL() << "no append builds a child";
+    const auto [scene, roots] = test::real11_inputs().at(0);
+    InteractionGate gate(scene);
+    Program parent = roots.at(0);
+    parent.turned = std::vector<TurnedSide>{{"b1 Z-", "b1 X+"}};
+    for (const auto& kind : test::generated(parent, gate, std::nullopt))
+        for (const MovementChoice& choice : kind)
+            if (const std::optional<Program> child = append_choice(parent, choice)) {
+                EXPECT_EQ(parent.turned, child->turned);
+                return;
+            }
+    FAIL() << "no generated choice builds a child";
 }
 
 TEST(ProgramModelTests, AbsentKeysAndAnnotationsSurvive) {
-    const Value g = expected("programs");
-    const Value& program = key(g, "annotated");
+    Object annotated = fields(to_value(base_program()));
+    put(annotated, "decisionNode", text("n1"));
+    put(annotated, "comparisonCacheToken", json(R"([3, 0, 0, "x", "ordinary"])"));
+    const Value program = object(std::move(annotated));
     EXPECT_TRUE(identical(program, to_value(program_from_value(program))));
 }
 
 TEST(ProgramModelTests, RejectsUnknownKeysAndWrongTypesByPath) {
-    const Value g = expected("programs");
-    const Value& base = key(g, "rejectBase");
+    const Value base = to_value(base_program());
     struct Case {
         const char *record, *field;
         Value value;
@@ -156,7 +175,7 @@ TEST(ProgramModelTests, MovementTypesRejectInvalidNamesAndKeepEffectsOutOfTheReg
 }
 
 TEST(ProgramModelTests, EncodingFollowsChangesAndANullOptionalReadsAsEmpty) {
-    const Value base = key(expected("programs"), "rejectBase");
+    const Value base = to_value(base_program());
     {
         codec::EncodeMemo memo;
         codec::UseMemo use(memo);

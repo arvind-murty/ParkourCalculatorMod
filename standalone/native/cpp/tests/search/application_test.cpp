@@ -40,9 +40,11 @@ using test::expected;
 using test::identical;
 using test::key;
 
+// Stale: a parity snapshot from the C++ migration (tests/fixtures/expected/transfers.json.gz), not maintained; the
+// same inputs are unit-tested in search/bounds/flight_test.cpp.
 // transfer_bounds over a fresh gate reproduces the expected bounds on two ceiling scenes (a ceiling the launch can
 // reach, and one it cannot) and the archived Real11 anchor contexts.
-TEST(SolveEntryTests, TransferBoundsMatchTheRecordedBoundsOnCeilingScenesAndReal11) {
+TEST(SolveEntryTests, DISABLED_TransferBoundsMatchTheRecordedBoundsOnCeilingScenesAndReal11) {
     const Value g = expected("transfers");
     for (const Value& row : items(key(g, "cases"))) {
         const TransferBounds bounds = transfer_bounds(scene_from_value(key(row, "scene")),
