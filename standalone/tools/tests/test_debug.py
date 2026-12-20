@@ -72,7 +72,8 @@ class DebugReaderTests(unittest.TestCase):
             event('decision', top=[dict(rank=[10, -19.4])], candidates=[hit_point], dropped=[],
                   next='4f53cda1cc'),
             event('encounter', faces=['b7 Z-'], hitTick=56, hitPosition=[0.48, 3.52, 15.6375], stretch=[49, 61],
-                  window=[49, 66], start=56, forward=False, stayBackStop=dict(phase=176, reason='past'),
+                  window=[49, 66], start=56, forward=False, run=[169, 176],
+                  stayBackStop=dict(phase=176, reason='past'),
                   options=[dict(kind='corner', direction=1, ordinal=0, tick=56, start=True, cost=1.67,
                                 rows=[ROW, CORNER])],
                   cornersRuledOut=[dict(tick=55, direction=-1, ordinal=0, rows=[ROW | dict(t1=55)])]),
@@ -88,6 +89,7 @@ class DebugReaderTests(unittest.TestCase):
         self.assertIn('  no back step on switch 0 (slack)', climb)
         self.assertIn('  examined 1, stopped: end, incumbent -', walk)
         self.assertIn('  expands 4f53cda1', decision)
+        self.assertIn('  stay back run: tick 56 phase X to tick 58 phase Z', encounter)
         self.assertIn('  stay back not built: past at tick 58 phase Z', encounter)
         self.assertIn('  1. corner + #0 at t56 (start), cost 1.670000: B7 Z-: Z ≤ 15.6374 at t56; X ≥ 1.3001 at t57',
                       encounter)
