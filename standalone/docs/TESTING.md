@@ -60,14 +60,19 @@ Useful existing contracts in `integration/orchestrator_continuation_test.cpp`: a
 
 ## Expected-output fixtures
 
-`tests/fixtures/expected/<name>.json.gz` hold the expected outputs of whole units: `canonical`, `coefficients`,
-`envelopes`, `gate`, `ipopt`, `programs`, `solve`, `transfers`, and `movement-compiler`. A test reads one with
-`test::expected(name)` and compares with `test::identical` (int and float distinct, floats bit for bit, the first
-differing path named). A change that alters an expected output updates the fixture in the same commit.
+`tests/fixtures/expected/<name>.json.gz` hold outputs of whole units. A test reads one with `test::expected(name)` and
+compares with `test::identical` (int and float distinct, floats bit for bit, the first differing path named).
 
-- Format: gzipped canonical JSON. A non-finite float is written as `{"$float": "inf"}` (`"-inf"`, `"nan"`). A solve
-  report field over 64 KB of JSON (the search state, the attempts) is stored as `{"$digest": ...}`, its SHA-256 over
-  canonical JSON, so a mismatch still names the field.
+- Reference outputs, checked by live tests: `canonical` (Python's JSON text, float text and SHA-256, which the identity
+  encoder reproduces), `coefficients` and `movement-compiler` (the Java movement compiler's replies), `envelopes` and
+  `ipopt` (outputs of the retired Python solver, which the C++ port matched). They come from an independent
+  implementation and are never regenerated from native output.
+- Stale parity snapshots: `gate`, `programs`, `solve` and `transfers` checked the C++ port against Python; regenerated,
+  they would only record the solver's own output. Their tests are disabled (`DISABLED_`, commented "Stale") and the
+  files are not maintained: no test may start reading them, and a change never updates them.
+- New tests check properties of data the test produces (a solve whose route validates, a resumed run that reaches the
+  uninterrupted run's best, a state or program that round-trips), never a recorded copy of the solver's own output.
+- Format: gzipped JSON. A non-finite float is written as `{"$float": "inf"}` (`"-inf"`, `"nan"`).
 - Fuzz inputs come from `test::SplitMix`, so only outputs are stored.
 - `movement-compiler` holds every message the solver sends the Java movement compiler, with Java's reply, once per
   canonical request; Java is the reference for movement coefficients. An error matches on its text after Java's
