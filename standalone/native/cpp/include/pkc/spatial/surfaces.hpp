@@ -79,8 +79,8 @@ struct Face {
     // Tangent rectangles [u0, v0, u1, v1]: the clipped component's maximal rectangles, player space. They may overlap;
     // a point strictly inside the face is strictly inside one of them.
     std::vector<Rect> cover;
-    std::vector<Rect> regions;          // cover less kSolverMargin on horizontal tangent axes, as disjoint strips (the
-                                        // placement options); empty for a face too narrow to stand inside
+    std::vector<Rect> regions;          // the placement options: each cover rectangle less kSolverMargin on horizontal
+                                        // tangent axes, sorted; they may overlap. Empty for a face too narrow to stand inside
     // Each cover rectangle's [u0, v0, u1, v1] edge: closed where another block hides the face beyond the edge (a point
     // exactly there touches the face: feet on b5 at the height of b6 above it), open at a member's own edge.
     std::vector<std::array<bool, 4>> closed;

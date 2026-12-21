@@ -1178,7 +1178,17 @@ TEST(GenerationReachTests, ASlabBoostOntoASplitTopOffersEachRectangleOnce) {
         const RegionChoice& region = choice.profile.region_choices->front();
         EXPECT_EQ(1, region.offset);
         EXPECT_EQ(top->name, region.face);
-        EXPECT_EQ(2u, region.options.size());
+        // The options are the top's regions, its two whole arms (they overlap where the arms meet).
+        std::set<std::set<Row>> each, options;
+        for (const Region& r : top->regions)
+            each.insert({{"X", "GE", r[0]}, {"X", "LE", r[2]}, {"Z", "GE", r[1]}, {"Z", "LE", r[3]}});
+        for (const auto& option : region.options) {
+            std::set<Row> rows;
+            for (const ConstraintRow& r : option)
+                if (r.t1 == 1) rows.insert({as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), r.rhs});
+            options.insert(rows);
+        }
+        EXPECT_EQ(each, options);
     }
     EXPECT_GT(boosts, 0u);
 }
@@ -1313,9 +1323,10 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
         }
     }
     EXPECT_EQ((std::set<std::string>{"blip", "corner_jump_cancel", "grind", "normal_step", "slab_boost"}), own_drops);
-    // In these fixtures R7 drops no option outright; it narrows the lower landings of three cases' options.
+    // In these fixtures R7 drops no option outright; it narrows the lower landings of two cases' options. blip_up's lower
+    // face (the goal's ring of rectangles) is not narrowed: the whole rectangles its options reach span its bounding box.
     EXPECT_TRUE(rectangle_drops.empty());
-    EXPECT_EQ((std::set<std::string>{"blip_up", "corner_blip", "corner_blip_up"}), narrowed);
+    EXPECT_EQ((std::set<std::string>{"corner_blip", "corner_blip_up"}), narrowed);
 }
 
 TEST(GenerationReachTests, ACornerWhoseCrossingIsOutOfReachIsDropped) {
@@ -1356,11 +1367,12 @@ TEST(GenerationReachTests, ACornerWhoseCrossingIsOutOfReachIsDropped) {
 
 TEST(GenerationReachTests, AFlightCaseKeepsTheLowerRectanglesItsSideMeets) {
     // `front`, `band` and `back` make one top at 1, U-shaped around `higher` (top 1.5, player space x -.3..2.3,
-    // z -2.3..2.3): three x strips, `left` in front of its -x side, `middle` past its -z side and `right` past its +x side.
-    // A strip meets a side's outside row when it holds a point there, its edge included: middle's ends lie on the x
-    // sides' rows. From the start on middle a blip keeps the strips its side meets: by -x left and middle, by +x middle
-    // and right, by -z all three, by +z none, so it isn't generated. A corner blip enters along an X side, within its run: by
-    // -x on left only, with its rows and no choice, by +x on right only. With no gate every side keeps all three.
+    // z -2.3..2.3): its largest rectangles are `left` in front of its -x side, `bottom` across its -z side (the whole
+    // width, overlapping both arms) and `right` past its +x side. A rectangle meets a side's outside row when it holds a
+    // point there, its edge included. From the start on bottom a blip keeps the rectangles its side meets: by -x left and
+    // bottom, by +x bottom and right, by -z all three, by +z none, so it isn't generated; bottom spans the whole width, so
+    // each kept set's bounding rows are the whole top's. A corner blip enters along an X side, within its run: by -x on
+    // left only, with its rows and no choice, by +x on right only. With no gate every side keeps all three.
     const Scene scene = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
         "geometryBounds": [-10, -8, -10, 20, 12, 10],
         "initial": {"position": [1, 1, -3.3], "velocity": [0, -0.0784000015258789, 0], "yaw": 0},
@@ -1371,11 +1383,9 @@ TEST(GenerationReachTests, AFlightCaseKeepsTheLowerRectanglesItsSideMeets) {
     const Face& lower = scene_geometry(scene).block_top("front");
     ASSERT_EQ(lower.name, scene_geometry(scene).block_top("back").name);
     ASSERT_EQ(3u, lower.regions.size());
-    std::vector<Region> strips = lower.regions;
-    std::sort(strips.begin(), strips.end());
-    const Region &left = strips[0], &middle = strips[1], &right = strips[2];
-    ASSERT_TRUE(left[2] == middle[0] && middle[2] == right[0] && middle[3] < -2.3);
-    // The rows bounding some strips.
+    const Region &left = lower.regions[0], &bottom = lower.regions[1], &right = lower.regions[2];
+    ASSERT_TRUE(left[0] == bottom[0] && bottom[2] == right[2] && left[2] < right[0] && bottom[3] < -2.3);
+    // The rows bounding some rectangles.
     auto bounds = [](std::initializer_list<Region> regions) {
         const Region r = bounding_region(std::vector<Region>(regions));
         return std::set<Row>{{"X", "GE", r[0]}, {"X", "LE", r[2]}, {"Z", "GE", r[1]}, {"Z", "LE", r[3]}};
@@ -1411,8 +1421,8 @@ TEST(GenerationReachTests, AFlightCaseKeepsTheLowerRectanglesItsSideMeets) {
     ungated.gate = nullptr;
     ungated.scene = std::make_shared<const GenerationScene>(scene);
     gated.cases = ungated.cases = std::set<MovementCase>{MovementCase::blip};
-    const std::set<Row> all = bounds({left, middle, right});
-    EXPECT_EQ((Lands{{"X", "LE", bounds({left, middle}), 2}, {"X", "GE", bounds({middle, right}), 2}, {"Z", "LE", all, 3}}),
+    const std::set<Row> all = bounds({left, bottom, right});
+    EXPECT_EQ((Lands{{"X", "LE", bounds({left, bottom}), 2}, {"X", "GE", bounds({bottom, right}), 2}, {"Z", "LE", all, 3}}),
               lands(gated, MovementCase::blip, "blip:wall_avoid"));
     EXPECT_EQ((Lands{{"X", "LE", all, 3}, {"X", "GE", all, 3}, {"Z", "LE", all, 3}, {"Z", "GE", all, 3}}),
               lands(ungated, MovementCase::blip, "blip:wall_avoid"));

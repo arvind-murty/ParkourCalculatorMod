@@ -23,10 +23,13 @@ as `contact_options` below. Each holds:
   maximal rectangles `[u0, v0, u1, v1]` in tangent coordinates (X: Y, Z; Y: X, Z; Z: X, Y). They may overlap; a
   point strictly inside the face is strictly inside one of them (split into disjoint strips, a point on the line
   between two strips would be strictly inside neither);
-- `regions`: the cover less the solver clearance (`kSolverMargin`) on its horizontal tangent axes, as disjoint
-  strips: they are the placement options, and overlapping options would solve one position twice. The cover's union
-  is eroded, so the seam between touching members stays inside one region and every edge keeps the clearance, one a
-  neighbour clips included (every solve constraint stays that far inside what it plans). A side face's vertical extent
+- `regions`: the placement options, each cover rectangle less the solver clearance (`kSolverMargin`) on its
+  horizontal tangent axes, sorted. They are the eroded face's largest rectangles (a rectangle inside the eroded face
+  grows back to one inside the face), so a convex face has one and an L-shaped face its two whole arms, overlapping in
+  the corner: a choice among them is between the largest options, never between pieces of one. A piece thinner than
+  0.006 on a side is dropped, as a canonical cover's strips are. The cover's union is eroded, so the seam between
+  touching members stays inside one region and every edge keeps the clearance, one a neighbour clips included (every
+  solve constraint stays that far inside what it plans). A side face's vertical extent
   is not eroded. A face too narrow to stand inside has empty `regions` and is still a face;
 - `closed`: per cover rectangle, whether each of its `[u0, v0, u1, v1]` edges is closed. An edge where another block
   hides the face is closed (a point exactly there touches the face: feet on a block at the height of a wall resting
