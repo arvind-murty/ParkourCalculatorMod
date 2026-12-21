@@ -647,22 +647,6 @@ TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
     route = contact_route(s, bonk);
     route.contact_events[1].regions = std::vector<Region>{{4., .2, 4.5, .4}};
     EXPECT_EQ((GuidePoint{4., 3., .4}), end(bonk, route));
-    // Standing on another face than the last visit's: that face's cover at the program's end, within its reach there.
-    Program across = history(s, {"start", "mid"});
-    across.terminal_support = top_face(s, "goal");
-    route = contact_route(s, across);
-    const Face& goal = scene_geometry(s).face(top_face(s, "goal"));
-    const EndSet whole = end_of(across, route);
-    EXPECT_EQ(2, whole.state);
-    EXPECT_EQ(top_face(s, "goal"), whole.face);
-    reach.states.assign(3, SpaceBox{{-100., 100.}, {-100., 100.}, {-100., 100.}});
-    EXPECT_EQ(whole.boxes, end_of(across, route, &reach).boxes);
-    reach.states[2].x = {goal.cover.front()[0], goal.cover.front()[0]};  // only the cover's low x edge
-    for (const NumBox& b : end_of(across, route, &reach).boxes) EXPECT_EQ(goal.cover.front()[0], b[3]);
-    reach.states[2].x = {100., 101.};
-    EXPECT_TRUE(end_of(across, route, &reach).boxes.empty());
-    reach.states.resize(2);  // a reach that stops before the program's end is a bug
-    EXPECT_THROW(end_of(across, route, &reach), std::exception);
 }
 
 TEST(AnchorPolicyTests, AnEndPointOnItsTargetAimsOnwardFromIt) {

@@ -364,11 +364,7 @@ EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, con
     std::vector<std::pair<Visit, VisitSource>> visited = sourced_visits(program);
     // The terminal support repeats the final landing's face; the landing's own event comes before it.
     if (program.terminal_support) visited.pop_back();
-    auto [last, source] = visited.back();
-    if (program.terminal_support && last.second != *program.terminal_support) {
-        last = {profile.duration, *program.terminal_support};
-        source = {};
-    }
+    const auto& [last, source] = visited.back();
     const auto on_contact = [&](std::size_t i) {
         const ContactEvent& e = route.contact_events.at(i);
         return EndSet{contact_set(e, target, reach), contact_region_offset(e), e.face};
@@ -411,12 +407,9 @@ EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, con
             return on_case(landing_rows(e, profile.position_constraints), s.landing->input, s.landing->face);
         return on_case(after_rows(e, profile.position_constraints), s.state, s.face.value());
     }
-    // The player's exact start, before any landing: nothing for reach to bound (owner, 2026-12-17).
-    if (visited.size() == 1 && last.second == visited.front().first.second) return {guides.sets.at(0), 0, std::nullopt};
-    // A terminal support on another face than the last visit's: its cover where the program ends.
-    const Face& face = geometry_.face(last.second);
-    return {reachable_set(std::vector<Region>(face.cover.begin(), face.cover.end()), profile.duration, target, reach),
-            profile.duration, last.second};
+    // Only the start visit has no event: the player's exact start, before any landing, with nothing for reach to bound
+    // (owner, 2026-12-17).
+    return {guides.sets.at(0), 0, std::nullopt};
 }
 
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point) {

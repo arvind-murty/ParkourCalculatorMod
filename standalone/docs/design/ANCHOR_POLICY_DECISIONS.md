@@ -132,8 +132,8 @@ by the same rule on the face it puts the player on, over the reachable rectangle
 case visiting its higher top uses that top at the state after its input, a corner blip or corner blip-up its lower
 face at its landing input, in front of the X face where its own rows hold it (an anchor is a face, never the corner's
 open region), and a program ending airborne after a grind uses the underside at the state after its input, like a
-ceiling contact. A terminal support on another face than the last visit's gives that face's cover, clipped at the
-program's end. No set falls back to an unclipped one: rows that leave no rectangle there, or a reach that leaves
+ceiling contact. A terminal support always repeats the last visit's face: every choice that names one lands or
+steps onto it at its own tick. No set falls back to an unclipped one: rows that leave no rectangle there, or a reach that leaves
 none of the set, mean the program can't end there, and the screen excludes it (`guide_set_unreachable`). A corner
 jump cancel stands on no face,
 so its launch face's set stays; before any landing the end set is the scene's initial point, unclipped (the player's
