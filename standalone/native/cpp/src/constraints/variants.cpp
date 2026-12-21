@@ -99,7 +99,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                          {"through", integer_value(through_)},
                          {"faces", text(inputs_.geometry->table_id())},
                          {"envelope", text(interaction_context_key(inputs_.envelopes))},
-                         {"walkOffs", codec::encode(inputs_.walk_offs)},
                          {"fixed", codec::encode(inputs_.fixed)},
                          {"turned", codec::encode(inputs_.turned)},
                          {"obstacles", codec::encode(obstacles_)}};
@@ -116,8 +115,7 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
     state_ = std::make_unique<State>();
     State& s = *state_;
     std::vector<VariantItem> items_out;
-    // A repair node (a hit face) builds only that face: its path's rows already hold every rectangle and walk-off the
-    // root chose.
+    // A repair node (a hit face) builds only that face: its path's rows already hold every rectangle the root chose.
     const bool repair_node = !obstacles_.empty();
     if (profile.region_choices)
         for (RegionChoice c : *profile.region_choices) {
@@ -129,17 +127,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
             item.offset = c.offset;
             items_out.push_back(std::move(item));
         }
-    // One option is a fixed row in effect; two (a diagonal tie) branch, without family climbs or conflict joins.
-    for (WalkOff w : inputs_.walk_offs) {
-        if (repair_node || w.offset >= through_) continue;
-        VariantItem item;
-        item.rows.emplace();
-        for (ConstraintRow& row : w.options) item.rows->push_back({std::move(row)});
-        item.role = VariantRole::walk_off;
-        item.face = std::move(w.face);
-        item.offset = w.offset;
-        items_out.push_back(std::move(item));
-    }
     // Temporal order is a traversal preference: all items share the original model.
     // Each hit face is one item over its stretch (a parent's rows carry over, but a re-solve can still hit a face they
     // never covered).
@@ -323,7 +310,7 @@ void ConstraintVariants::choose_item(VariantNode& node) {
 BranchChoice ConstraintVariants::branch_choice(const VariantItem& item, const VariantOption& option,
                                                const VariantChoice& choice) const {
     // The intermediate choice a decision check makes for this item: a stretch's way around its hit face, or a contact
-    // region's or walk-off's exact rows.
+    // region's exact rows.
     BranchChoice b;
     if (item.faces) {
         b.kind = BranchKind::face;
@@ -338,7 +325,7 @@ BranchChoice ConstraintVariants::branch_choice(const VariantItem& item, const Va
         return b;
     }
     b.rows = digest(to_value(canonical_rows(option.rows)));
-    b.kind = item.role == VariantRole::contact_region ? BranchKind::region : BranchKind::walk_off;
+    b.kind = BranchKind::region;
     b.face = *item.face;
     b.offset = *item.offset;
     return b;

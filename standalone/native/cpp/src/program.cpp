@@ -582,7 +582,6 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     if (program.repair_state && !skip_repair_state(*program.repair_state)) result.repair_state = program.repair_state;
     result.committed_through = program.committed_through;
     result.turned = program.turned;
-    result.walk_offs = program.walk_offs;
     result.prefix_chain = prefix_chain(program);
     result.ladder_events = std::move(ladder_events);
     return result;
@@ -774,7 +773,6 @@ Program truncate_program(const Program& program, std::int64_t ticks) {
     trace.resume = TraceResume{profile.grounded.back(), false, bool(trace.hit.back()), profile.position.back(),
                                profile.velocity.back()};
     if (result.guide_seed_yaw) result.guide_seed_yaw->resize(std::min<std::size_t>(result.guide_seed_yaw->size(), ticks));
-    if (result.walk_offs) keep(*result.walk_offs, [&](const WalkOff& w) { return w.offset < ticks; });
     return result;
 }
 

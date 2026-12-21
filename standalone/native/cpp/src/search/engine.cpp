@@ -91,7 +91,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     mark("reachability");
     reference.yaw = initial_guess(route, plan, nullptr);
     const Candidate reference_check = validate(reference, reference.yaw);
-    const std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
     const std::string identity =
         solve_identity(scene, program, route.guide_objective.value_or(route.objective), options, coefficients);
     const RepairContext* saved_context =
@@ -113,7 +112,6 @@ SolveResult evaluate_prepared(const Scene& scene, const Program& program, const 
     inputs.geometry = scene.geometry;
     inputs.through = program.profile.duration;
     inputs.envelopes = envelopes;
-    inputs.walk_offs = walk_offs;
     inputs.reference = {reference_check.positions};
     inputs.turned = program.turned.value_or(std::vector<TurnedSide>{});
     inputs.start_face = scene_geometry(scene).start_face(scene).name;

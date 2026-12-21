@@ -24,6 +24,10 @@ Scene flat_scene();
 // The program of `moves` from the start, each the first normal choice (no gate) that jumps or not as asked and ends on
 // its support (a face name).
 Program generated(const Scene& base, const std::vector<std::pair<bool, std::string>>& moves);
+// Every program `parent` gets from the normal choices that jump or not as asked and end on `support`, in generation
+// order, with `gate` when given.
+std::vector<Program> children(const Scene& base, const Program& parent, bool jump, const std::string& support,
+                              InteractionGate* gate = nullptr, std::int64_t max_inputs = 20);
 // `runs` run choices that stay on start, then a jump onto the goal block.
 Value flight(const Scene& base, std::int64_t runs);
 // `program` solved as a search node solves it, maximizing `objective` (by default the end position's x).

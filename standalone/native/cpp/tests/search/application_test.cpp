@@ -451,13 +451,9 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteTurnsTowardAGoalOffTheInitialHeadi
 // The solve's variant observer sees each generator a node solve builds, with its items (state).
 TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowerBlock) {
     REQUIRE_WORKER();
-    std::vector<std::vector<VariantItem>> built;
     const Value best = solve_relaxed(boxes(R"(["normal"])", R"([{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
                                                                {"id": "middle", "boxes": [[1, -1, -2, 4, 0, 2]]},
-                                                               {"id": "goal", "boxes": [[6, -1, -1, 7, 0, 1]]}])"),
-                                     [&built](const ConstraintVariants& variants) {
-                                         built.push_back(variants.state().items);
-                                     });
+                                                               {"id": "goal", "boxes": [[6, -1, -1, 7, 0, 1]]}])"));
     ASSERT_FALSE(is_null(best));
     const Value plan = key(best, "plan");
     const Array& grounded = items(key(plan, "grounded"));
@@ -470,13 +466,15 @@ TEST(RelaxedAutomaticSearchTests, RelaxedRouteRunsOffTheStartAndJumpsFromTheLowe
     std::int64_t jumps = 0;
     for (const Value& j : jump) jumps += is_truthy(j);
     EXPECT_EQ(1, jumps);
-    // The run-off's node solve leaves start by the face its screen carried.
+    // The run-off leaves start by the side its program was generated with: one row at its walk-off state.
     const std::int64_t walk = left - 1;
-    bool walked = false;
-    for (const std::vector<VariantItem>& variant_items : built)
-        for (const VariantItem& i : variant_items)
-            walked = walked || (i.role == VariantRole::walk_off && i.offset == walk && i.rows && i.rows->size() == 1);
-    EXPECT_TRUE(walked);
+    std::int64_t sides = 0;
+    for (const Value& row : items(key(plan, "walls")))
+        if (const Value* name = get(fields(row), "name"); name && as_text(*name) == "walk_off:start") {
+            ++sides;
+            EXPECT_EQ(walk, as_int(key(row, "t1")));
+        }
+    EXPECT_EQ(1, sides);
 }
 
 // SolveCaseOptions::request_observer sees every relaxed request a leg solve dispatches.

@@ -58,6 +58,22 @@ std::vector<T> concat(std::vector<T> a, const std::vector<T>& b) {
 
 bool enabled(const GenerationContext& context, MovementCase c) { return !context.cases || context.cases->count(c); }
 
+// The rows of each variant of a move onto `plane`: a no-jump move from the ground onto a lower face walks off its launch
+// face, once per side it can leave by (that side's row, at the move's first state); a move with no side analysis, or
+// no walk-off, is one variant without rows; none when no side can be left by.
+std::vector<Rows> walk_off_variants(const GenerationContext& context, bool jumping, double plane,
+                                    const std::vector<Region>& landing_regions, const GateLabel& gate_label) {
+    if (!context.state.on_ground || jumping || plane >= context.state.position) return {Rows{}};
+    const std::optional<Rows> sides = walk_off_sides(context, landing_regions, gate_label);
+    if (!sides) return {Rows{}};
+    std::vector<Rows> out;
+    for (ConstraintRow row : *sides) {
+        *row.t1 -= context.program->profile.duration;
+        out.push_back({std::move(row)});
+    }
+    return out;
+}
+
 std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
     std::vector<MovementChoice> out;
     for (const auto& [jumping, trace] : choice_approaches(context)) {
@@ -72,26 +88,28 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
             // on the target's face, which reaches the anchor wherever its reachable part lies.
             const bool judged = !(context.launch && context.launch->face == name) &&
                                 !(context.forward && context.forward->target_face == name);
-            for (ReachedOption& option : reachable_option(context, face, *t, jumping, label(name, "landing"), judged)) {
-                ContactEvent event = contact_event(option.face, Axis::y, -1, *t, ContactRole::landing);
-                if (context.state.on_ground && !jumping && face.plane < context.state.position &&
-                    !walk_off_allowed(context, event.regions.value(), label(name, "landing")))
-                    continue;
-                ChoiceParts parts;
-                VerticalContact landing;
-                landing.state = *t + 1;
-                landing.direction = -1;
-                landing.plane = face.plane;
-                parts.vertical = {landing};
-                parts.region_choices = region_choices(context, event);
-                parts.finite = {std::move(event)};
-                parts.support = name;
-                parts.landing_phase = LandingPhase::pre;
-                if (auto choice = event_choice(context, MovementType::normal, context.state, *t + 1, jumping,
-                                               std::move(parts))) {
-                    choice->backward = std::move(option.measures);
-                    choice->backward_verdict = std::move(option.backward);
-                    out.push_back(std::move(*choice));
+            for (const ReachedOption& option :
+                 reachable_option(context, face, *t, jumping, label(name, "landing"), judged)) {
+                const ContactEvent event = contact_event(option.face, Axis::y, -1, *t, ContactRole::landing);
+                for (Rows& sides :
+                     walk_off_variants(context, jumping, face.plane, event.regions.value(), label(name, "landing"))) {
+                    ChoiceParts parts;
+                    VerticalContact landing;
+                    landing.state = *t + 1;
+                    landing.direction = -1;
+                    landing.plane = face.plane;
+                    parts.vertical = {landing};
+                    parts.region_choices = region_choices(context, event);
+                    parts.finite = {event};
+                    parts.constraints = std::move(sides);
+                    parts.support = name;
+                    parts.landing_phase = LandingPhase::pre;
+                    if (auto choice = event_choice(context, MovementType::normal, context.state, *t + 1, jumping,
+                                                   std::move(parts))) {
+                        choice->backward = option.measures;
+                        choice->backward_verdict = option.backward;
+                        out.push_back(std::move(*choice));
+                    }
                 }
             }
         }
@@ -173,12 +191,13 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
     for (Found& f : found) out.push_back(std::move(f.choice));
 }
 
-// The flight cases landing on `rectangles` of `lower` (those reachable alone at `landing`) and rising onto `faces`.
+// The flight cases landing on `rectangles` of `lower` (those reachable alone at `landing`) and rising onto `faces`, each
+// with `walk_off`, the side row of the walk-off onto `lower` (none when it is no walk-off or has no side analysis).
 void flight_cases(const GenerationContext& context, bool jumping, const std::vector<const Face*>& faces,
                   const Face& lower, const std::vector<Region>& rectangles, std::int64_t landing, double y,
-                  std::vector<MovementChoice>& out) {
-    // The rectangles' bounding rows: the rows each case's sides share.
-    const Rows lower_rows = top_choice(context, lower, rectangles, landing, kLandingRows).rows;
+                  const Rows& walk_off, std::vector<MovementChoice>& out) {
+    // The walk-off's side and the rectangles' bounding rows: the rows each case's sides share.
+    const Rows lower_rows = concat(walk_off, top_choice(context, lower, rectangles, landing, kLandingRows).rows);
     // R7: each option meets each lower rectangle on the landing tick, with its rows there. It keeps the rectangles its
     // checks pass with (the rows holding the player on them, and the choice among them), and without any it goes.
     auto kept = [&](const auto& passes) -> std::optional<TopChoice> {
@@ -240,7 +259,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                 for (const auto& [rows, part] : options) {
                     if (!made.insert({MovementCase::blip, concat(rows, top)}).second) continue;
                     if (auto choice = named(context, MovementType::stepping, event_of(MovementCase::blip, higher.plane),
-                                            jumping, concat(concat(part.rows, rows), top), name,
+                                            jumping, concat(concat(concat(walk_off, part.rows), rows), top), name,
                                             concat(part.regions, regions))) {
                         choice->backward = top_measures;
                         choice->backward_verdict = top_backward;
@@ -298,7 +317,8 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                 const auto& [constraint, regions, backward, measures] = option;
                 if (!made.insert({c, constraint}).second) continue;
                 if (auto choice = named(context, MovementType::stepping, event_of(c, y), jumping,
-                                        concat(part.rows, constraint), std::nullopt, concat(part.regions, regions))) {
+                                        concat(concat(walk_off, part.rows), constraint), std::nullopt,
+                                        concat(part.regions, regions))) {
                     choice->backward = measures;
                     choice->backward_verdict = backward;
                     // A blip-up's sides share its top; a corner case's corners are the sides of one move.
@@ -420,15 +440,16 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
             if (!context.feet_allowed(lower.name)) continue;
             const auto landing = first_descent(trace, lower.plane);
             if (!landing) continue;
-            if (context.state.on_ground && !jumping && lower.plane < y0 &&
-                !walk_off_allowed(context, lower.regions, label(lower.name, "lower landing")))
-                continue;
+            const std::vector<Rows> walk_offs =
+                walk_off_variants(context, jumping, lower.plane, lower.regions, label(lower.name, "lower landing"));
+            if (walk_offs.empty()) continue;
             const double y = trace.position[*landing];
             // The lower landing is not judged: the landing rules read where a flight case ends, its position after.
             for (const ReachedOption& part :
                  reachable_option(context, lower, *landing, jumping, label(lower.name, "lower landing")))
-                flight_cases(context, jumping, step_candidates(context, lower), lower, part.face.regions, *landing, y,
-                             out);
+                for (const Rows& walk_off : walk_offs)
+                    flight_cases(context, jumping, step_candidates(context, lower), lower, part.face.regions, *landing,
+                                 y, walk_off, out);
         }
     }
     return out;

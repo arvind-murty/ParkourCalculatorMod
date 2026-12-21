@@ -198,7 +198,6 @@ PKC_RECORD(ContactEvent);
 PKC_RECORD(CaseEvent);
 PKC_RECORD(MovementUnit);
 PKC_RECORD(RegionChoice);
-PKC_RECORD(WalkOff);
 PKC_RECORD(TurnedSide);
 PKC_RECORD(Profile);
 
@@ -416,13 +415,6 @@ void describe(R& c, V& v, RegionChoice*) {
 }
 
 template <class R, class V>
-void describe(R& w, V& v, WalkOff*) {
-    v.req("offset", w.offset);
-    v.req("options", w.options);
-    v.req("face", w.face);
-}
-
-template <class R, class V>
 void describe(R& t, V& v, TurnedSide*) {
     v.req("corner", t.corner);
     v.req("face", t.face);
@@ -509,7 +501,6 @@ void describe(R& p, V& v, Program*) {
     v.opt("guideSeedYaw", p.guide_seed_yaw);
     v.opt("committedThrough", p.committed_through);
     v.opt("turned", p.turned);
-    v.opt("walkOffs", p.walk_offs);
     v.opt("repairState", p.repair_state);
     v.opt("parentTicks", p.parent_ticks);
     v.opt("prefixChain", p.prefix_chain);

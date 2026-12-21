@@ -50,7 +50,7 @@ std::vector<MovementChoice> choices_from(const GenerationContext& base, const Pr
 std::optional<Program> append_screened(const GenerationContext& base, const Program& program,
                                        const MovementChoice& choice) {
     std::optional<Program> child = append_choice(program, choice);
-    if (child && base.gate && base.gate->check_program(std::make_shared<const Program>(*child), std::nullopt).first)
+    if (child && base.gate && base.gate->check_program(std::make_shared<const Program>(*child), std::nullopt))
         return std::nullopt;
     return child;
 }

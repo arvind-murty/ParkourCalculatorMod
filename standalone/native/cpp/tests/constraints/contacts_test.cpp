@@ -480,12 +480,6 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
 
 using Rows = std::vector<std::pair<std::string, std::string>>;
 
-Value rows_value(const Rows& rows) {
-    Array out;
-    for (const auto& [mode, cmp] : rows) out.push_back(array({text(mode), text(cmp)}));
-    return array(out);
-}
-
 TEST(WalkOffFaceTests, LeaveSetsFollowTheLandingDirection) {
     // A footprint x 0..1, z 0..1. Beyond +z (overlapping in x, its centre at +x): +z, then toward the landing (+x)
     // and away (-x); else -z. Diagonal, farther in x: +x and +z, else -x and -z. Overlapping or no landing: the
@@ -493,11 +487,9 @@ TEST(WalkOffFaceTests, LeaveSetsFollowTheLandingDirection) {
     const Region footprint{0., 0., 1., 1.};
     const std::vector<LeaveFace> mine{{Axis::z, -1}, {Axis::x, 1}, {Axis::x, -1}, {Axis::z, 1}};
     const LeaveSets ahead = leave_sets(footprint, Region{.5, 2., 1.5, 3.}, mine);
-    EXPECT_FALSE(ahead.diagonal);
     EXPECT_EQ((std::vector<std::vector<LeaveFace>>{{{Axis::z, 1}, {Axis::x, 1}, {Axis::x, -1}}, {{Axis::z, -1}}}),
               ahead.sets);
     const LeaveSets diagonal = leave_sets(footprint, Region{4., 1.5, 5., 2.5}, mine);
-    EXPECT_TRUE(diagonal.diagonal);
     EXPECT_EQ((std::vector<std::vector<LeaveFace>>{{{Axis::x, 1}, {Axis::z, 1}}, {{Axis::x, -1}, {Axis::z, -1}}}),
               diagonal.sets);
     EXPECT_EQ((std::vector<std::vector<LeaveFace>>{mine}), leave_sets(footprint, std::nullopt, mine).sets);
@@ -519,14 +511,11 @@ TEST(WalkOffFaceTests, FacesFollowTheLandingDirectionAndSkipBlockedOnes) {
     EXPECT_EQ((Rows{{"X", "LE"}}), faces("low", with_blocks(walls, beyond)).value().faces);
     EXPECT_EQ(Rows{}, faces("low", with_blocks(with_blocks({{"west", json("[-1, 0, -1, 0, 3, 3]")}}, walls), beyond)).value().faces);
     const Named diagonal{{"low", json("[3, -1, 3, 5, 0, 5]")}};
-    Faces f = faces("low", diagonal).value();
-    EXPECT_TRUE(json_eq(json(R"([[["X", "GE"], ["Z", "GE"]], true])"),
-                        array({rows_value(f.faces), boolean(f.result.diagonal)})));
+    EXPECT_EQ((Rows{{"X", "GE"}, {"Z", "GE"}}), faces("low", diagonal).value().faces);
     EXPECT_EQ((Rows{{"X", "LE"}, {"Z", "LE"}}),
               faces("low", with_blocks({walls[0], walls[1]}, diagonal)).value().faces);
-    f = faces("floor", {{"floor", json("[-2, -1, -2, 4, 0, 4]")}}, {-1., 3.2}, {-1., 2.6}).value();
-    EXPECT_TRUE(json_eq(json(R"([[["Z", "LE"], ["X", "GE"], ["X", "LE"], ["Z", "GE"]], false])"),
-                      array({rows_value(f.faces), boolean(f.result.diagonal)})));
+    EXPECT_EQ((Rows{{"Z", "LE"}, {"X", "GE"}, {"X", "LE"}, {"Z", "GE"}}),
+              faces("floor", {{"floor", json("[-2, -1, -2, 4, 0, 4]")}}, {-1., 3.2}, {-1., 2.6}).value().faces);
     EXPECT_EQ(Rows{}, faces("low", beyond, {.5, 1.5}, {.5, 1.5}).value().faces);
 }
 
@@ -547,15 +536,21 @@ TEST(WalkOffFaceTests, TheSupportIsTheLaunchComponentAndMustTileARectangle) {
     EXPECT_FALSE(faces("low", {{"ext", json("[2, 0, 0, 3, 1, 1]")}, {"low", north}}).has_value());
 }
 
-// The gate's proof for the program, appending a run-off's launch-support selection to the program's walkOffs.
-Value check_program(InteractionGate& gate, Program& program) {
-    auto [proof, selection] = gate.check_program(std::make_shared<const Program>(program), std::nullopt);
-    if (selection) {
-        std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
-        walk_offs.push_back(std::move(*selection));
-        program.walk_offs = std::move(walk_offs);
-    }
+// The gate's proof for the program.
+Value check_program(InteractionGate& gate, const Program& program) {
+    const std::optional<ProgramProof> proof = gate.check_program(std::make_shared<const Program>(program), std::nullopt);
     return proof ? codec::encode(*proof) : kNull;
+}
+
+// [mode, cmp, t1] of each row of the program that holds a walk-off state off `face`.
+Value walk_off_rows(const Program& program, const std::string& face) {
+    Array out;
+    for (const ConstraintRow& row : program.profile.position_constraints)
+        if (row.name == "walk_off:" + face) {
+            const Value r = codec::encode(row);
+            out.push_back(array({key(r, "mode"), key(r, "cmp"), key(r, "t1")}));
+        }
+    return array(out);
 }
 
 std::vector<std::int64_t> excluded_inputs(const InteractionGate& gate, const std::optional<std::string>& owner = std::nullopt) {
@@ -581,16 +576,10 @@ TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
     };
     Program program = empty_program(to_value(scene.initial));
     std::vector<std::vector<std::optional<Program>>> generated;
-    std::optional<Program> ungated_runoff;
     for (int k = 0; k < 4; ++k) {
         std::vector<std::optional<Program>> level;
         for (const MovementChoice& c : choices(program, true, "middle")) level.push_back(append_choice(program, c));
         generated.push_back(level);
-        if (k == 1) {
-            const std::vector<MovementChoice> found = choices(program, false, "middle");
-            ASSERT_EQ(1u, found.size());
-            ungated_runoff = append_choice(program, found[0]);
-        }
         program = append_choice(program, choices(program, false, "start").at(0)).value();
     }
     std::vector<std::size_t> sizes;
@@ -599,22 +588,14 @@ TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
     std::vector<std::int64_t> inputs = excluded_inputs(gate);
     std::sort(inputs.begin(), inputs.end());
     EXPECT_EQ((std::vector<std::int64_t>{0, 1, 2}), inputs);
-    EXPECT_TRUE(json_eq(text("launch_support_not_left"), key(check_program(gate, ungated_runoff.value()), "reason")));
     ASSERT_EQ(1u, generated[3].size());
-    Program runoff = generated[3][0].value();
+    const Program runoff = generated[3][0].value();
     EXPECT_TRUE(is_null(check_program(gate, runoff)));
-    const Value value = to_value(runoff);
-    const Array& selections = items(key(value, "walkOffs"));
-    ASSERT_EQ(1u, selections.size());
-    const Array& rows = items(key(selections[0], "options"));
-    ASSERT_EQ(1u, rows.size());
-    EXPECT_TRUE(json_eq(array({integer_value(3), text("start"), text("X"), text("GE"), integer_value(3)}),
-                      array({key(selections[0], "offset"), key(selections[0], "face"), key(rows[0], "mode"),
-                             key(rows[0], "cmp"), key(rows[0], "t1")})));
+    EXPECT_TRUE(json_eq(json(R"([["X", "GE", 3]])"), walk_off_rows(runoff, "start")));
 }
 
 TEST(WalkOffFaceTests, InputZeroCannotLeaveAnInitialSupportOfAnyShape) {
-    // Standing on start and ext, an L whose faces the selection cannot express; state 0 is still on it.
+    // Standing on start and ext, an L whose sides walk_off_faces cannot analyse; state 0 is still on it.
     const Scene scene = prepare_scene(boxes_request(json("[0.5, 1, 1.9]"), json("[0.25, -0.0784000015258789, 0]"), -90,
                                                     {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"ext", json("[0, 0, 2, 1, 1, 3]")},
                                                      {"middle", json("[1, -1, -2, 4, 0, 2]")}, {"goal", json("[6, -1, -1, 7, 0, 1]")}}));
@@ -629,12 +610,8 @@ TEST(WalkOffFaceTests, InputZeroCannotLeaveAnInitialSupportOfAnyShape) {
     };
     EXPECT_TRUE(runoffs(&gate).empty());
     EXPECT_EQ((std::vector<std::int64_t>{0}), excluded_inputs(gate));
-    const std::vector<std::optional<Program>> found = runoffs(nullptr);
-    ASSERT_EQ(1u, found.size());
-    Program ungated_runoff = found[0].value();
-    const Value proof = check_program(gate, ungated_runoff);
-    EXPECT_TRUE(json_eq(array({text("launch_support_not_left"), integer_value(0), text("ext+start")}),
-                      array({key(proof, "reason"), key(proof, "input"), key(proof, "face")})));
+    for (const GateExclusion& e : gate.exclusions)
+        if (e.proof.reason == ProofReason::launch_support_not_left) EXPECT_EQ("ext+start", e.proof.face.value_or(""));
 }
 
 TEST(WalkOffFaceTests, SteppingFlightCasesFromARunOffWaitForTheEdgeToo) {
@@ -670,41 +647,11 @@ TEST(WalkOffFaceTests, SteppingFlightCasesFromARunOffWaitForTheEdgeToo) {
     EXPECT_EQ((std::vector<std::int64_t>{0, 1, 2}), inputs);
 }
 
-TEST(WalkOffFaceTests, ADiagonalTieCarriesBothFacingFaces) {
-    const Scene scene = prepare_scene(boxes_request(json("[0.5, 1, 0.5]"), json("[0, -0.0784000015258789, 0]"), -45,
-                                                    {{"start", json("[-2, 0, -2, 1, 1, 1]")}, {"corner", json("[1.65, -1, 1.65, 4, 0, 4]")},
-                                                     {"goal", json("[7, -1, 7, 8, 0, 8]")}}));
-    InteractionGate gate(scene);
-    Program program = empty_program(to_value(scene.initial));
-    auto choices = [&](const std::string& support) {
-        std::vector<MovementChoice> out;
-        for (MovementChoice& c : generate_choices(MovementType::normal, program_context(program, nullptr, scene, 30)))
-            if (c.terminal_support == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
-        return out;
-    };
-    for (int i = 0; i < 6; ++i) program = append_choice(program, choices("start").at(0)).value();
-    Program runoff = append_choice(program, choices("corner").at(0)).value();
-    const Value proof = check_program(gate, runoff);
-    EXPECT_TRUE(is_null(proof)) << dumps(proof, true, false);
-    const Value value = to_value(runoff);
-    const Array& selections = items(key(value, "walkOffs"));
-    ASSERT_EQ(1u, selections.size());
-    Array rows;
-    for (const Value& r : items(key(selections[0], "options"))) rows.push_back(array({key(r, "mode"), key(r, "cmp")}));
-    EXPECT_TRUE(json_eq(json(R"([["X", "GE"], ["Z", "GE"]])"), array(rows)));
-    const auto shared = std::make_shared<const Program>(runoff);
-    const auto analysis = gate.analysis(shared);
-    ASSERT_TRUE(analysis);
-    for (const ConstraintRow& row : runoff.walk_offs->at(0).options) {
-        const std::optional<DiskScreen> verdict = gate.relaxation(shared, *analysis, scene.objective, {row});
-        EXPECT_FALSE(verdict && verdict->outcome == DiskOutcome::infeasible);
-    }
-}
-
 TEST(WalkOffFaceTests, ARunOffLeavesByAReachableSideAwayFromItsLanding) {
     // `deep` lies far below, diagonal to start past its +x+z corner, and the player starts near start's -z edge moving
     // -z. A walk-off on input 1 reaches neither side facing deep (+x, +z), so it leaves by -z, the side of the opposite
-    // pair it reaches, and goes around start as it falls: generation offers it and the screen passes it.
+    // pair it reaches, and goes around start as it falls: generation offers it with that side's row and the screen
+    // passes it.
     Object request = fields(boxes_request(json("[-0.5, 1, -2.2]"), json("[0, -0.0784000015258789, -0.25]"), 180,
                                           {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"deep", json("[3, -31, 3, 6, -30, 6]")},
                                            {"goal", json("[12, -31, 8, 13, -30, 9]")}}));
@@ -726,20 +673,12 @@ TEST(WalkOffFaceTests, ARunOffLeavesByAReachableSideAwayFromItsLanding) {
         }
     program = append_choice(program, stay.value()).value();
     const std::vector<MovementChoice> gated = choices(program, &gate, "deep");
-    EXPECT_EQ(1u, gated.size());
+    ASSERT_EQ(1u, gated.size());
     EXPECT_TRUE(excluded_inputs(gate).empty());
-    const std::vector<MovementChoice> ungated = choices(program, nullptr, "deep");
-    ASSERT_EQ(1u, ungated.size());
-    Program runoff = append_choice(program, ungated[0]).value();
+    const Program runoff = append_choice(program, gated[0]).value();
     const Value proof = check_program(gate, runoff);
     EXPECT_TRUE(is_null(proof)) << dumps(proof, true, false);
-    const Value value = to_value(runoff);
-    const Array& selections = items(key(value, "walkOffs"));
-    ASSERT_EQ(1u, selections.size());
-    Array rows;
-    for (const Value& r : items(key(selections[0], "options"))) rows.push_back(array({key(r, "mode"), key(r, "cmp")}));
-    EXPECT_TRUE(json_eq(json(R"([["Z", "LE"]])"), array(rows)));
-    EXPECT_TRUE(json_eq(array({integer_value(1), text("start")}), array({key(selections[0], "offset"), key(selections[0], "face")})));
+    EXPECT_TRUE(json_eq(json(R"([["Z", "LE", 1]])"), walk_off_rows(runoff, "start")));
 }
 
 // The names of the faces of the given blocks in one direction, or in all six without `axis`.

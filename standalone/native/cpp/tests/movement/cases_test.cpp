@@ -110,22 +110,15 @@ bool has_case(const Profile& profile, MovementCase kind) {
     return false;
 }
 
-// The case programs. The gate's check_program appends a run-off's selection to the
-// program's walkOffs, so `landed` edits the program it checks.
+// The case programs.
 std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, MovementCase kind) {
     InteractionGate gate(scene);
     const std::string& goal = scene.goal_block;
     Program root = empty_program(to_value(scene.initial));
     root.terminal_support = scene.start_block;
-    auto landed = [&](Program& p) {
+    auto landed = [&](const Program& p) {
         if (!p.profile.grounded.back() || p.terminal_support != goal) return false;
-        auto [proof, selection] = gate.check_program(std::make_shared<const Program>(p), std::nullopt);
-        if (selection) {
-            std::vector<WalkOff> walk_offs = p.walk_offs.value_or(std::vector<WalkOff>{});
-            walk_offs.push_back(std::move(*selection));
-            p.walk_offs = std::move(walk_offs);
-        }
-        return !proof;
+        return !gate.check_program(std::make_shared<const Program>(p), std::nullopt);
     };
     std::vector<std::pair<Program, Program>> result;
     GenerationContext first = context(root, gate);

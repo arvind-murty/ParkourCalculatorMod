@@ -110,7 +110,6 @@ struct NodeSearch {
     std::optional<ExclusionProof> ineligibility(Program& program, NodeEffects& effects) const;
     bool admitted(const Program& program) const;  // accepted_program and the adapter's program_allowed
     std::optional<ExclusionProof> refusal(const Program& program) const;  // why admitted refuses the program
-    // check_program may add a walk-off selection.
     std::optional<ScreenProof> screen(Program& program, NodeEffects& effects) const;
 };
 

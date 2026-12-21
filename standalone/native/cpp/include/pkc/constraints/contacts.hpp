@@ -29,18 +29,16 @@ using LeaveFace = std::pair<Axis, int>;
 // displacement first), then the two opposite. Overlapping, or no landing: `overlap`, in the caller's order.
 struct LeaveSets {
     std::vector<std::vector<LeaveFace>> sets;
-    bool diagonal = false;
 };
 LeaveSets leave_sets(const Region& footprint, const std::optional<Region>& landing,
                      const std::vector<LeaveFace>& overlap);
 
-// The ways a program can walk off its launch face at a cut: the face, the bounding region of its cover, whether the
-// walk-off leaves diagonally, and the face rows it can leave by: the open sides the envelopes reach at the cut, from the
-// first leave set, in preference order, that has any (none: no set has one).
+// The ways a program can walk off its launch face at a cut: the face, the bounding region of its cover, and the face
+// rows it can leave by: the open sides the envelopes reach at the cut, from the first leave set, in preference order,
+// that has any (none: no set has one). Generation makes one walk-off per row.
 struct WalkOffFaces {
     std::string face;
     Region region{};
-    bool diagonal = false;
     std::vector<ConstraintRow> options;
 };
 

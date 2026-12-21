@@ -430,10 +430,9 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
   diagonal, the two facing faces, the two opposite only when both are blocked;
   overlapping, all four, nearest first. A face is blocked when a neighbouring
   solid covers it entirely (`SceneGeometry::sides`, as for obstacle sides). The
-  generators drop a run-off that cannot reach any open face, the creation screen
-  picks the first face whose disk relaxation is not infeasible (both faces in a
-  diagonal tie), and the node solve carries that choice instead of generic floor
-  checks ([obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)).
+  generators drop a run-off that cannot reach any open face and otherwise make it
+  once per reachable open face of the first set that has one, with that face's row
+  ([obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)).
 - **Reserves** (advantageous jumps only) are held in the frontier's `alternatives`
   with the options they wait on (`watch`), restored when every watched option's
   branch died (its node check failed or everything below it died), and never once

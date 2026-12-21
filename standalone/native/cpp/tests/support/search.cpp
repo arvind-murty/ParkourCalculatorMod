@@ -141,25 +141,28 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 
+std::vector<Program> children(const Scene& base, const Program& parent, bool jump, const std::string& support,
+                              InteractionGate* gate, std::int64_t max_inputs) {
+    GenerationContext context;
+    context.program = std::make_shared<Program>(parent);
+    context.state = boundary_state(parent);
+    context.max_inputs = max_inputs;
+    context.gate = gate;
+    if (!gate) context.scene = std::make_shared<const GenerationScene>(base);
+    std::vector<Program> out;
+    for (const MovementChoice& c : generate_choices(MovementType::normal, context))
+        if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support && *c.terminal_support == support)
+            if (std::optional<Program> child = append_choice(parent, c)) out.push_back(std::move(*child));
+    return out;
+}
+
 Program generated(const Scene& base, const std::vector<std::pair<bool, std::string>>& moves) {
-    auto scene = std::make_shared<const GenerationScene>(base);
-    const auto step = [&scene](const Program& parent, bool jump, const std::string& support) {
-        GenerationContext context;
-        context.program = std::make_shared<Program>(parent);
-        context.state = boundary_state(parent);
-        context.max_inputs = 20;
-        context.scene = scene;
-        for (const MovementChoice& c : generate_choices(MovementType::normal, context))
-            if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support &&
-                *c.terminal_support == support) {
-                const std::optional<Program> child = append_choice(parent, c);
-                if (!child) throw std::invalid_argument("append_choice returned no program");
-                return *child;
-            }
-        throw std::out_of_range("no " + support + " choice");
-    };
     Program p = empty_program(base.initial, kVerticalThreshold);
-    for (const auto& [jump, support] : moves) p = step(p, jump, support);
+    for (const auto& [jump, support] : moves) {
+        const std::vector<Program> found = children(base, p, jump, support);
+        if (found.empty()) throw std::out_of_range("no " + support + " choice");
+        p = found.front();
+    }
     return p;
 }
 

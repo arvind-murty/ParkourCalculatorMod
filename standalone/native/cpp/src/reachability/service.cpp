@@ -10,7 +10,6 @@
 #include "../envelope_records.hpp"
 #include "../program_records.hpp"
 #include "../schema.hpp"
-#include "service_internal.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
 #include "pkc/constraints/contacts.hpp"
@@ -26,39 +25,6 @@
 #include "pkc/vertical.hpp"
 
 namespace pkc {
-namespace {
-
-// Last run-off walk-off tick without a carried face selection, or nullopt.
-std::optional<std::int64_t> walk_off_tick(const Program& program) {
-    const Profile& p = program.profile;
-    std::optional<std::int64_t> cut;
-    for (std::int64_t c = p.duration - 1; c >= 0; --c)
-        if (p.grounded[c] && !p.jump[c] && !p.ladder_ticks[c] && p.position[c + 1] < p.position[c]) {
-            cut = c;
-            break;
-        }
-    if (cut && program.walk_offs)
-        for (const auto& w : *program.walk_offs)
-            if (w.offset == *cut) return std::nullopt;
-    return cut;
-}
-
-}  // namespace
-
-std::vector<Region> landing_regions(const SceneGeometry& geometry, const Program& program, std::int64_t cut) {
-    std::optional<std::pair<std::int64_t, const std::vector<Region>*>> first;  // the earliest tick, the first of equals
-    for (const auto& e : program.profile.contact_events)
-        if (e.offset >= cut && (e.role == ContactRole::landing || e.role == ContactRole::step) && e.regions &&
-            (!first || e.offset < first->first))
-            first = {e.offset, &*e.regions};
-    for (const auto& e : program.profile.case_events) {
-        const auto landing = stepping(e).landing;
-        if (landing && landing->input >= cut && (!first || landing->input < first->first))
-            first = {landing->input, &geometry.face(landing->face).regions};
-    }
-    return first ? *first->second : std::vector<Region>{};
-}
-
 namespace {
 
 // The coefficients of a coefficient request: the gate's coefficient compiler seam, or compile_coefficients.
@@ -287,32 +253,35 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
     return proofs;
 }
 
-bool InteractionGate::walk_off(const GenerationContext& context, const std::vector<Region>& landing_regions,
-                               const GateLabel& label) {
+std::optional<std::vector<ConstraintRow>> InteractionGate::walk_off(const GenerationContext& context,
+                                                                    const std::vector<Region>& landing_regions,
+                                                                    const GateLabel& label) {
     if (answer_query)
-        if (std::optional<ReachVerdict> proof = answer_query(label, false)) return !proof->ruled_out;
+        if (std::optional<ReachVerdict> proof = answer_query(label, false)) {
+            if (proof->ruled_out) return std::vector<ConstraintRow>{};
+            return std::nullopt;
+        }
     const std::shared_ptr<const Envelopes> envelope = approach(context, 1, false);  // the walk-off input's phases
     const std::int64_t cut = context.program->profile.duration;
     auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing_regions);
     ++checked;
-    if (!faces || !faces->options.empty()) return true;
+    if (!faces) return std::nullopt;
+    if (!faces->options.empty()) return faces->options;
     ReachVerdict proof;
     proof.ruled_out = true;
     proof.reason = ProofReason::launch_support_not_left;
     proof.tick = cut;
     proof.face = faces->face;
     exclusions.push_back({label.owner, label.role, {context.frame_id}, faces->region, cut, proof});
-    return false;
+    return std::vector<ConstraintRow>{};
 }
 
 std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
-                                                      const GateAnalysis& analysis, const Objective& objective,
-                                                      const std::vector<ConstraintRow>& rows) {
+                                                      const GateAnalysis& analysis, const Objective& objective) {
     auto prepared = this->prepared(program);
     Route route = prepared->result.route;
     route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
     route.guide_objective = objective;
-    route.constraints.insert(route.constraints.end(), rows.begin(), rows.end());
     // derive_footprints with the table compiler: its footprints are route_footprints'.
     const std::vector<Region> footprints = route_footprints(route.faces);
     for (std::size_t i = 0; i < route.faces.size(); ++i) route.faces[i].derived_footprint = footprints.at(i);
@@ -321,66 +290,30 @@ std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<cons
     return disk_screen(numerical_problem(route, plan, analysis.coefficients, nullptr), {}, nullptr, DiskLimits{});
 }
 
-std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> InteractionGate::check_program(
-    const std::shared_ptr<const Program>& program, const std::optional<Objective>& given_objective) {
+std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr<const Program>& program,
+                                                           const std::optional<Objective>& given_objective) {
     auto analysis = this->analysis(program);
     if (!analysis) {
         ProgramProof out;
         out.reason = ProofReason::vertical_schedule;
-        return {out, std::nullopt};
+        return out;
     }
     const Objective objective = given_objective.value_or(scene_.objective);
-    const auto cut = walk_off_tick(*program);
-    const std::string key =
-        "screen:" + digest(array({text(analysis->key), to_value(objective), codec::encode(cut)}));
+    const std::string key = "screen:" + digest(array({text(analysis->key), to_value(objective)}));
     const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
-    // The disk relaxation's proof when the screen with `rows` is infeasible; `checked` tells whether it ran.
-    auto relax = [&](const std::vector<ConstraintRow>& rows, bool* checked = nullptr) -> std::optional<ProgramProof> {
+    using Verdict = std::optional<ProgramProof>;
+    auto verdict = cached<Verdict>(key, "screen", [&]() -> std::shared_ptr<const Verdict> {
+        if (std::optional<ProgramProof> proof = required(program)) return std::make_shared<const Verdict>(proof);
+        if (wall_hits) return std::make_shared<const Verdict>();
+        // The disk relaxation's proof when the screen is infeasible.
         count("relaxationChecks");
-        const std::optional<DiskScreen> screen = relaxation(program, *analysis, objective, rows);
-        if (checked) *checked = screen.has_value();
-        if (!screen || !screen->proof) return std::nullopt;
+        const std::optional<DiskScreen> screen = relaxation(program, *analysis, objective);
+        if (!screen || !screen->proof) return std::make_shared<const Verdict>();
         ProgramProof proof;
         proof.reason = screen->proof->reason;
         proof.relaxation = screen->proof->relaxation;
         proof.status = screen->proof->status;
-        return proof;
-    };
-    using Verdict = std::pair<std::optional<ProgramProof>, std::optional<WalkOff>>;
-    auto verdict = cached<Verdict>(key, "screen", [&]() -> std::shared_ptr<const Verdict> {
-        auto made = [](std::optional<ProgramProof> proof, std::optional<WalkOff> selection = std::nullopt) {
-            return std::make_shared<const Verdict>(std::move(proof), std::move(selection));
-        };
-        if (std::optional<ProgramProof> proof = required(program)) return made(std::move(proof));
-        std::optional<WalkOffFaces> faces;
-        if (cut)
-            faces = walk_off_faces(scene_, geometry_, *program, *cut, analysis->envelopes,
-                                   landing_regions(geometry_, *program, *cut));
-        if (!faces) return made(wall_hits ? std::nullopt : relax({}));
-        const WalkOffFaces& f = *faces;
-        if (f.options.empty()) {
-            ProgramProof proof;
-            proof.reason = ProofReason::launch_support_not_left;
-            proof.input = *cut;
-            proof.face = f.face;
-            return made(std::move(proof));
-        }
-        std::vector<ConstraintRow> kept;
-        std::optional<ProgramProof> proof;
-        for (const ConstraintRow& row : f.options) {
-            bool checked = false;
-            std::optional<ProgramProof> excluded = wall_hits ? std::nullopt : relax({row}, &checked);
-            if (excluded) {
-                proof = std::move(excluded);
-                continue;
-            }
-            kept.push_back(row);
-            // Without the relaxed screen (wall hits, or outside its class) every open reachable face goes to the
-            // node solve; restricting where the screen runs widens what reaches this fallback.
-            if (checked && !f.diagonal) break;
-        }
-        if (kept.empty()) return made(std::move(proof));
-        return made(std::nullopt, WalkOff{*cut, kept, f.face});
+        return std::make_shared<const Verdict>(std::move(proof));
     });
     return *verdict;
 }
@@ -431,10 +364,12 @@ std::optional<Region> reachable_part(const GenerationContext& context, const Reg
     return within(region, *reach);
 }
 
-bool walk_off_allowed(const GenerationContext& context, const std::vector<Region>& landing_regions,
-                      const GateLabel& label) {
+std::optional<std::vector<ConstraintRow>> walk_off_sides(const GenerationContext& context,
+                                                         const std::vector<Region>& landing_regions,
+                                                         const GateLabel& label) {
     InteractionGate* gate = context.gate;
-    return !gate || gate->walk_off(context, landing_regions, label);
+    if (!gate) return std::nullopt;
+    return gate->walk_off(context, landing_regions, label);
 }
 
 }  // namespace pkc
