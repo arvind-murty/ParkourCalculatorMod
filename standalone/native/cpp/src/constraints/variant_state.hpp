@@ -38,14 +38,14 @@ struct RequiredStates {
     std::vector<std::int64_t> x, z;
 };
 
-enum class VariantRole { contact_region, walk_off };
+enum class VariantRole { contact_region };
 
-// One item a variant picks an option for, flat as the saved state keeps it: a contact region or walk-off (with
-// `rows`, its fixed options), or a hit face's encounter on a stretch.
+// One item a variant picks an option for, flat as the saved state keeps it: a contact region (with `rows`, its fixed
+// options), or a hit face's encounter on a stretch.
 struct VariantItem {
     std::optional<std::vector<std::vector<ConstraintRow>>> rows;
-    std::optional<VariantRole> role;  // contact_region or walk_off
-    std::optional<std::string> face;  // a contact region's or walk-off's face
+    std::optional<VariantRole> role;  // contact_region
+    std::optional<std::string> face;  // a contact region's face
     std::optional<std::int64_t> offset;
     // An encounter: the hit face, the stretch begin..end it sweeps and the hit's tick and position.
     std::optional<std::vector<std::string>> faces;
@@ -226,8 +226,8 @@ namespace pkc::codec {
 
 template <>
 struct EnumNames<VariantRole> {
-    inline static constexpr std::array<std::pair<VariantRole, std::string_view>, 2> values{{
-        {VariantRole::contact_region, "contact_region"}, {VariantRole::walk_off, "walk_off"}}};
+    inline static constexpr std::array<std::pair<VariantRole, std::string_view>, 1> values{{
+        {VariantRole::contact_region, "contact_region"}}};
 };
 
 template <>

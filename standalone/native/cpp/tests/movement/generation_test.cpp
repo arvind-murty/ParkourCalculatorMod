@@ -17,6 +17,8 @@
 #include "program_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
+#include "pkc/constraints/contacts.hpp"
+#include "pkc/envelopes.hpp"
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/numerics/solver.hpp"
@@ -310,44 +312,212 @@ TEST(OpenCeilingTests, LShapedCeilingIsARegionItemOnlyInsideTheWalk) {
     EXPECT_TRUE(json_eq(key(walk, "contactEvents"), key(legacy, "contactEvents")));
 }
 
+// The rows that hold a program's walk-off state off its launch face `face`.
+std::vector<ConstraintRow> side_rows(const Program& program, const std::string& face) {
+    std::vector<ConstraintRow> out;
+    for (const ConstraintRow& row : program.profile.position_constraints)
+        if (row.name == "walk_off:" + face) out.push_back(row);
+    return out;
+}
+
+// Whether `row` keeps every point it allows out of `region` (player space).
+bool outside(const ConstraintRow& row, const Region& region) {
+    const bool x = row.mode == ConstraintMode::x;
+    return row.cmp == Comparison::greater_equal ? row.rhs >= region[x ? 2 : 3] : row.rhs <= region[x ? 0 : 1];
+}
+
 // A move ends grounded when its Y phase, from the state before it, meets a top. For every such move of a generated
 // program after the start's (a fixed position), the program's rows with its compiled contact rows hold that state
-// inside a cover rectangle of the top it lands on, so no solve can plan a grounded move that finds no support: an
-// unplanned walk-off cannot arise. Runs, a jump after runs and a walk-off after runs, onto a lower goal.
+// inside a cover rectangle of the top it lands on (with each of its region choices there, when it has some), so no solve
+// can plan a grounded move that finds no support: an unplanned walk-off cannot arise. Every choice the gated generator
+// gives for up to two runs, then a jump or a walk-off onto a lower goal or nothing, from a rectangular start and from an
+// L-shaped one (its goal a player width clear of it, so the L does not notch the goal's top). A walk-off from the
+// rectangular start has one side row at its walk-off state, holding that state off the start's cover; one from the
+// L-shaped start has none, since a launch face that does not fill its bounding box has no side analysis (P18).
 TEST(GroundedStateTests, EveryGroundedMoveStartsOverItsTop) {
-    Object request = test::flat_request();
-    put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]},
-                                    {"id": "goal", "boxes": [[3.5, -1, -2, 8, 0, 2]]}])"));
-    const Scene scene = prepare_scene(object(request));
-    const SceneGeometry& geometry = scene_geometry(scene);
-    const std::string start = geometry.block_top("start").name, goal = geometry.block_top("goal").name;
-    const std::vector<std::vector<std::pair<bool, std::string>>> programs{
-        {{false, start}, {false, start}, {false, start}},
-        {{false, start}, {false, start}, {true, goal}},
-        {{false, start}, {false, start}, {false, goal}}};
-    for (const auto& moves : programs) {
-        const Program program = test::generated(scene, moves);
-        SCOPED_TRACE(moves.back().second + (moves.back().first ? " jump" : " no jump"));
-        const Profile& profile = program.profile;
-        std::vector<ConstraintRow> rows = profile.position_constraints;
-        for (const ContactEvent& e : profile.contact_events)
-            if (e.regions)
-                for (ConstraintRow& r : contact_region_rows(e)) rows.push_back(std::move(r));
+    for (const bool rectangle : {true, false}) {
+        SCOPED_TRACE(rectangle ? "rectangular start" : "L-shaped start");
+        Object request = test::flat_request();
+        put(request, "initial",
+            json(R"({"position": [2.8, 1, -0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90})"));
+        put(request, "blocks", json(rectangle ? R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]},
+                                                    {"id": "goal", "boxes": [[3.5, -1, -2, 8, 0, 2]]}])"
+                                              : R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 0]]},
+                                                    {"id": "arm", "boxes": [[-2, 0, 0, 1, 1, 2]]},
+                                                    {"id": "goal", "boxes": [[4, -1, -2, 8, 0, 2]]}])"));
+        const Scene scene = prepare_scene(object(request));
+        const SceneGeometry& geometry = scene_geometry(scene);
+        const Face& start = geometry.block_top("start");
+        const std::string goal = geometry.block_top("goal").name;
+        InteractionGate gate(scene);
+        std::vector<Program> parents{empty_program(scene.initial, kVerticalThreshold)};
+        for (std::size_t from = 0, level = 0; level < 2; ++level) {
+            const std::size_t to = parents.size();
+            for (std::size_t i = from; i < to; ++i)
+                for (Program& run : test::children(scene, parents[i], false, start.name, &gate))
+                    parents.push_back(std::move(run));
+            from = to;
+        }
+        std::vector<Program> programs(parents.begin() + 1, parents.end());
+        std::int64_t walk_offs = 0;
+        for (const Program& parent : parents)
+            for (const bool jump : {true, false})
+                for (Program& end : test::children(scene, parent, jump, goal, &gate)) {
+                    if (!jump) {
+                        SCOPED_TRACE("walk-off at state " + std::to_string(parent.profile.duration));
+                        ++walk_offs;
+                        const std::vector<ConstraintRow> sides = side_rows(end, start.name);
+                        if (rectangle) {
+                            ASSERT_EQ(1u, sides.size());
+                            EXPECT_EQ(parent.profile.duration, sides[0].t1.value());
+                            EXPECT_TRUE(outside(sides[0], start.cover.at(0)));
+                        } else {
+                            EXPECT_TRUE(sides.empty());
+                        }
+                    }
+                    programs.push_back(std::move(end));
+                }
+        EXPECT_LT(0, walk_offs);
         std::int64_t grounded = 0;
-        for (std::int64_t s = 1; s < profile.duration; ++s) {
-            if (!profile.grounded.at(static_cast<std::size_t>(s + 1))) continue;
-            SCOPED_TRACE(s);
-            ++grounded;
-            const Region r = rows_region(tick_rows(rows, s));
-            const double feet = profile.position.at(static_cast<std::size_t>(s + 1));
-            bool held = false;
-            for (const Face& top : geometry.faces(1, 1))
-                if (std::abs(top.plane - feet) < 1e-9)
-                    for (const Rect& c : top.cover)
-                        held = held || (c[0] <= r[0] && c[1] <= r[1] && r[2] <= c[2] && r[3] <= c[3]);
-            EXPECT_TRUE(held) << "rows hold [" << r[0] << ", " << r[1] << ", " << r[2] << ", " << r[3] << "]";
+        for (const Program& program : programs) {
+            const Profile& profile = program.profile;
+            std::vector<ConstraintRow> rows = profile.position_constraints;
+            for (const ContactEvent& e : profile.contact_events)
+                if (e.regions)
+                    for (ConstraintRow& r : contact_region_rows(e)) rows.push_back(std::move(r));
+            for (std::int64_t s = 1; s < profile.duration; ++s) {
+                if (!profile.grounded.at(static_cast<std::size_t>(s + 1))) continue;
+                SCOPED_TRACE(s);
+                ++grounded;
+                // Each region choice option at this state, or none.
+                std::vector<std::vector<ConstraintRow>> options;
+                for (const RegionChoice& c : profile.region_choices.value_or(std::vector<RegionChoice>{}))
+                    for (const std::vector<ConstraintRow>& option : c.options)
+                        if (!option.empty() && option[0].t1 == s) options.push_back(option);
+                if (options.empty()) options.emplace_back();
+                for (const std::vector<ConstraintRow>& option : options) {
+                    std::vector<ConstraintRow> with = rows;
+                    with.insert(with.end(), option.begin(), option.end());
+                    const Region r = rows_region(tick_rows(with, s));
+                    const double feet = profile.position.at(static_cast<std::size_t>(s + 1));
+                    bool held = false;
+                    for (const Face& top : geometry.faces(1, 1))
+                        if (std::abs(top.plane - feet) < 1e-9)
+                            for (const Rect& c : top.cover)
+                                held = held || (c[0] <= r[0] && c[1] <= r[1] && r[2] <= c[2] && r[3] <= c[3]);
+                    EXPECT_TRUE(held) << "rows hold [" << r[0] << ", " << r[1] << ", " << r[2] << ", " << r[3] << "]";
+                }
+            }
         }
         EXPECT_LT(0, grounded);
+    }
+}
+
+// The walk-off programs the gated normal generator gives onto `landing` after one grounded run on start (input 0 cannot
+// leave the start position), and for each the sides walk_off_faces gives that walk-off with the generator's approach
+// envelope and the program's landing regions.
+struct WalkOffs {
+    Program parent;
+    std::vector<Program> programs;
+    std::vector<std::vector<ConstraintRow>> sides;
+};
+WalkOffs walk_offs(const Scene& scene, InteractionGate& gate, const std::string& landing) {
+    WalkOffs out;
+    out.parent = empty_program(scene.initial, kVerticalThreshold);
+    for (const Program& run : test::children(scene, out.parent, false, "start"))
+        if (run.profile.duration == 1) {
+            out.parent = run;
+            break;
+        }
+    const std::shared_ptr<const Envelopes> envelope = gate.approach(test::context(out.parent, gate), 1, false);
+    for (Program& p : test::children(scene, out.parent, false, landing, &gate, 60)) {
+        std::vector<Region> regions;
+        for (const ContactEvent& e : p.profile.contact_events)
+            if (e.role == ContactRole::landing && e.face == landing && e.regions) regions = *e.regions;
+        const std::optional<WalkOffFaces> faces = walk_off_faces(scene, scene_geometry(scene), out.parent,
+                                                                 out.parent.profile.duration, *envelope, regions);
+        out.sides.push_back(faces ? faces->options : std::vector<ConstraintRow>{});
+        out.programs.push_back(std::move(p));
+    }
+    return out;
+}
+
+// A scene of start (player space x -2.3..1.3, z -2.3..2.3, top 1) and `deep` 31 below it, the player at `position`
+// moving at `velocity` (x, z).
+Scene deep_scene(const char* position, const char* velocity, std::int64_t yaw, const char* deep) {
+    Object request = fields(test::boxes_request(json(position), json(velocity), yaw,
+                                          {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"deep", json(deep)},
+                                           {"goal", json("[12, -31, 8, 13, -30, 9]")}}));
+    put(request, "geometryBounds", json("[-10, -32, -10, 20, 12, 20]"));
+    return prepare_scene(object(request));
+}
+
+// [mode, cmp] of each row.
+Value forms(const std::vector<ConstraintRow>& rows) {
+    Array out;
+    for (const ConstraintRow& r : rows)
+        out.push_back(array({text(r.mode == ConstraintMode::x ? "X" : "Z"),
+                             text(r.cmp == Comparison::greater_equal ? "GE" : "LE")}));
+    return array(out);
+}
+
+// Two sides a walk-off can leave start by, +x and +z, both open, reachable and feasible: each is its own program, with
+// its own side row at the walk-off state, its own keys, and each passes the screen.
+TEST(WalkOffSideTests, EachSideOfAWalkOffIsItsOwnProgram) {
+    const Scene scene = deep_scene("[1.1, 1, 2.2]", "[0.25, -0.0784000015258789, 0]", -90, "[3, -31, -1, 6, -30, 1]");
+    InteractionGate gate(scene);
+    const WalkOffs found = walk_offs(scene, gate, "deep");
+    ASSERT_EQ(2u, found.programs.size());
+    std::set<std::string> physics, search;
+    for (std::size_t i = 0; i < found.programs.size(); ++i) {
+        const Program& p = found.programs[i];
+        const std::vector<ConstraintRow> sides = side_rows(p, "start");
+        ASSERT_EQ(1u, sides.size());
+        EXPECT_EQ(found.parent.profile.duration, sides[0].t1.value());
+        EXPECT_TRUE(found.sides[i].at(i) == sides[0]);
+        physics.insert(program_physics_key(p));
+        search.insert(program_search_key(p));
+        EXPECT_FALSE(gate.check_program(std::make_shared<const Program>(p), std::nullopt).has_value());
+    }
+    EXPECT_EQ(2u, physics.size());
+    EXPECT_EQ(2u, search.size());
+}
+
+// The sides are today's rule: the reachable open sides of the first leave set that has any, each its own program in set
+// order. Beyond one side (+x): {+x, the z side toward the landing (-z on a tie), the other z side}, then {-x}. Diagonal
+// (+x and +z, farther along x): {+x, +z}, then {-x, -z}. Overlapping (the landing reaches under start): all four.
+TEST(WalkOffSideTests, TheSidesAreTheFirstLeaveSetsReachableOpenSides) {
+    struct Case {
+        const char *name, *position, *velocity;
+        std::int64_t yaw;
+        const char *deep, *sides;
+    };
+    const char* toward_x = "[0.25, -0.0784000015258789, 0]";
+    const Case cases[] = {
+        {"beyond, first set", "[1.1, 1, 2.2]", toward_x, -90, "[3, -31, -1, 6, -30, 1]", R"([["X", "GE"], ["Z", "GE"]])"},
+        {"beyond, the opposite side", "[-2.1, 1, 0]", "[-0.25, -0.0784000015258789, 0]", 90, "[3, -31, -1, 6, -30, 1]",
+         R"([["X", "LE"]])"},
+        {"diagonal, the facing sides", "[1.1, 1, 2.2]", toward_x, -90, "[3, -31, 3, 6, -30, 6]",
+         R"([["X", "GE"], ["Z", "GE"]])"},
+        {"diagonal, an opposite side", "[-0.5, 1, -2.2]", "[0, -0.0784000015258789, -0.25]", 180,
+         "[3, -31, 3, 6, -30, 6]", R"([["Z", "LE"]])"},
+        {"overlapping", "[1.1, 1, 0]", toward_x, -90, "[-3, -31, -3, 6, -30, 6]", R"([["X", "GE"]])"},
+    };
+    for (const Case& c : cases) {
+        SCOPED_TRACE(c.name);
+        const Scene scene = deep_scene(c.position, c.velocity, c.yaw, c.deep);
+        InteractionGate gate(scene);
+        const WalkOffs found = walk_offs(scene, gate, "deep");
+        ASSERT_FALSE(found.programs.empty());
+        std::vector<ConstraintRow> made;
+        for (std::size_t i = 0; i < found.programs.size(); ++i) {
+            const std::vector<ConstraintRow> sides = side_rows(found.programs[i], "start");
+            ASSERT_EQ(1u, sides.size());
+            EXPECT_TRUE(found.sides[0] == found.sides[i]);
+            made.push_back(sides[0]);
+        }
+        EXPECT_TRUE(found.sides[0] == made) << dumps(forms(found.sides[0]), true, false);
+        EXPECT_TRUE(json_eq(json(c.sides), forms(made))) << dumps(forms(made), true, false);
     }
 }
 

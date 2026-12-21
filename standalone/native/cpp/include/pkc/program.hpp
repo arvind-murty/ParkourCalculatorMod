@@ -168,12 +168,6 @@ struct RegionChoice {
     std::vector<std::vector<ConstraintRow>> options;
 };
 
-struct WalkOff {
-    std::int64_t offset = 0;
-    std::vector<ConstraintRow> options;
-    std::string face;  // the launch face
-};
-
 struct Profile {
     std::int64_t duration = 0;
     std::vector<double> position, velocity;
@@ -462,7 +456,6 @@ struct Program {
     std::optional<std::int64_t> committed_through;
     // The faces the corners of its kept rows turn onto, for every later repair (re-hits and turned-onto extensions).
     std::optional<std::vector<TurnedSide>> turned;
-    std::optional<std::vector<WalkOff>> walk_offs;
     std::shared_ptr<const RepairState> repair_state;  // the last solve's repair loop state; may be null
     // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).
     std::optional<std::int64_t> parent_ticks;

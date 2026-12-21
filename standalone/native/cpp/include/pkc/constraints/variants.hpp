@@ -25,8 +25,8 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 33;  // the variants' generation policy version
-inline constexpr std::int64_t kVariantStateVersion = 19;  // the variant state format version
+inline constexpr std::int64_t kGenerationPolicy = 34;  // the variants' generation policy version
+inline constexpr std::int64_t kVariantStateVersion = 20;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
 struct Obstacle {
@@ -70,11 +70,10 @@ struct WayPastFamily {
 bool operator<(const WayPastFamily& a, const WayPastFamily& b);
 bool operator==(const WayPastFamily& a, const WayPastFamily& b);
 
-enum class BranchKind { face, region, walk_off };
+enum class BranchKind { face, region };
 
 // The decision a variant records for one item: a closed stretch's way around its hit face (kind "face": its side keys,
-// or a climbed way past's family), or a contact region's or walk-off's exact rows by their digest (kinds "region",
-// "walk_off").
+// or a climbed way past's family), or a contact region's exact rows by their digest (kind "region").
 struct BranchChoice {
     BranchKind kind = BranchKind::face;
     std::optional<std::vector<std::string>> faces;
@@ -109,7 +108,6 @@ struct VariantInputs {
     std::shared_ptr<const SceneGeometry> geometry;  // the scene's face table
     std::int64_t through = 0;                       // the program's ticks: the generator's horizon
     Envelopes envelopes;
-    std::vector<WalkOff> walk_offs;
     // The path the generator measures against (switch window, option cost): at a solve's root the program run at its
     // seed facings, in a repair node the hitting branch's solved horizontal positions.
     std::optional<std::vector<std::array<double, 2>>> reference;

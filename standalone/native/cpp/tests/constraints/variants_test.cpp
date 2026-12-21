@@ -196,9 +196,10 @@ Value ruled_out_flags(const Value& proofs) {
     return array(out);
 }
 
-// A walk-off item off start at input 1 with fixed row options `rows`: an item that only chooses among its rows.
+// A contact-region item on start at input 1 with fixed row options `rows`: an item that only chooses among its rows.
 Value fixed_item(const Value& rows) {
-    return object({{"rows", rows}, {"role", text("walk_off")}, {"face", text("start")}, {"offset", integer_value(1)}});
+    return object(
+        {{"rows", rows}, {"role", text("contact_region")}, {"face", text("start")}, {"offset", integer_value(1)}});
 }
 
 // InteractionNormalizationTests.staged(alternatives, suffix) without a state: the source with its items replaced by

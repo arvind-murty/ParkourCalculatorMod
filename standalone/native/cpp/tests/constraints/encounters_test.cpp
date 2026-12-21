@@ -60,7 +60,6 @@ struct Args {
     Obstacles obstacles{{0, "b0 X-"}};  // the hit faces: by default the X- face the player starts in front of
     std::optional<std::vector<Point>> reference;  // the reference solve's positions; default: every state at `position`
     std::vector<TurnedSide> turned;
-    std::vector<WalkOff> walk_offs;
     std::function<void()> check;  // replaces the owner's check
     Object model_extra;           // further model keys
     std::optional<Envelopes> envelopes;  // the owner's envelopes instead of the model's
@@ -102,7 +101,6 @@ Source source(const Args& a) {
     inputs.profile = a.profile;
     inputs.envelopes = a.envelopes ? *a.envelopes : envelopes(object(model_fields), reals(y));
     inputs.through = a.n;
-    inputs.walk_offs = a.walk_offs;
     inputs.check = a.check;
     inputs.reference = a.reference.value_or(std::vector<Point>(static_cast<std::size_t>(a.n + 1), a.position));
     inputs.turned = a.turned;
@@ -203,28 +201,6 @@ int assert_paths_covered(const std::vector<Value>& variants, const std::vector<B
             }
         }
     return covered;
-}
-
-TEST(EncounterTests, CarriedWalkOffFacesAreOneItemOverTheirOptions) {
-    const Value east = json(R"({"t1": 1, "mode": "X", "cmp": "GE", "rhs": -0.5, "name": "walk_off:start"})");
-    const Value north = object(with(with(fields(east), "mode", text("Z")), "rhs", real(.5)));
-    auto variants = [&](const Array& options) {
-        Args a;
-        a.obstacles = Obstacles{};
-        a.walk_offs = {codec::from_value<WalkOff>(
-            object({{"offset", integer_value(1)}, {"face", text("start")}, {"options", array(options)}}), "walkOff")};
-        Source s = source(a);
-        Array out;
-        for (const Value& v : drain(*s.owner)) {
-            Array kinds;
-            for (const Value& c : items(key(v, "branchChoices"))) kinds.push_back(key(c, "kind"));
-            out.push_back(array({key(v, "rows"), array(kinds)}));
-        }
-        return array(out);
-    };
-    const Value walk = json(R"(["walk_off"])");
-    EXPECT_TRUE(json_eq(array({array({array({east}), walk}), array({array({north}), walk})}), variants({east, north})));
-    EXPECT_TRUE(json_eq(array({array({array({east}), walk})}), variants({east})));
 }
 
 // A landing contact event on `support`'s top with its expanded face region.
@@ -796,28 +772,6 @@ Value ge_row(std::int64_t t, const char* axis, double value, const char* name = 
     return object(std::move(row));
 }
 
-TEST(EncounterTests, RegionItemComesFirst) {
-    const Value far = ge_row(1, "X", .8, "contact:region");
-    const Value near = object(with(fields(far), "cmp", text("LE")));
-    const Value region = object({{"offset", integer_value(1)}, {"face", text("c")},
-                                 {"options", array({array({far}), array({near})})}});
-    Args a;
-    a.obstacles = Obstacles{};  // the root holds the region item
-    a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(array({region}), "regionChoices");
-    a.walk_offs = {codec::from_value<WalkOff>(object({{"offset", integer_value(1)}, {"face", text("start")},
-                                                      {"options", array({ge_row(1, "Z", -5., "walk_off:start")})}}),
-                                              "walkOff")};
-    Source s = source(a);
-    const std::vector<VariantItem> all = s.owner->mutable_state().items;
-    std::optional<std::size_t> region_index, walk_off_index;
-    for (std::size_t k = 0; k < all.size(); ++k) {
-        if (!region_index && all[k].role == VariantRole::contact_region) region_index = k;
-        if (!walk_off_index && all[k].role == VariantRole::walk_off) walk_off_index = k;
-    }
-    ASSERT_TRUE(region_index && walk_off_index);
-    EXPECT_LT(*region_index, *walk_off_index);
-}
-
 TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
     Array options;
     for (double v : {-.5, .5, 1.5})
@@ -1033,8 +987,8 @@ TEST(EncounterTests, AnItemIsTheHitFace) {
 }
 
 TEST(EncounterTests, AChildOffersOnlyItsHitFace) {
-    // The path's rows hold the rectangle and walk-off the root chose; a repair node offers only its face, so each of its
-    // variants keeps every path row (or a tighter face row on the same bound) and chooses nothing else.
+    // The path's rows hold the rectangle the root chose; a repair node offers only its face, so each of its variants
+    // keeps every path row (or a tighter face row on the same bound) and chooses nothing else.
     auto row = [](std::int64_t t, const char* mode, const char* cmp, double rhs, const char* name) {
         return object({{"t1", integer_value(t)}, {"mode", text(mode)}, {"cmp", text(cmp)}, {"rhs", real(rhs)},
                        {"name", text(name)}});
@@ -1047,7 +1001,6 @@ TEST(EncounterTests, AChildOffersOnlyItsHitFace) {
     for (double v : {-.5, .5, 1.5}) nested.push_back(array({row(2, "X", "LE", v, "contact:region")}));
     const Array touching{rectangle(-1.5, -.5), rectangle(-.5, .5)};  // as two tops meeting at a line
     const Array disjoint{rectangle(-1.5, -.7), rectangle(-.3, .5)};
-    const Array walk_off{row(1, "X", "GE", -.5, "walk_off:start"), row(1, "Z", "GE", .5, "walk_off:start")};
     auto held = [](const Array& rows, const Value& path_row) {
         const Object& p = fields(path_row);
         const double rhs = d(at(p, "rhs"));
@@ -1066,11 +1019,9 @@ TEST(EncounterTests, AChildOffersOnlyItsHitFace) {
         a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(
             array({object({{"offset", integer_value(2)}, {"face", text("c")}, {"options", array(options)}})}),
             "regionChoices");
-        a.walk_offs = {codec::from_value<WalkOff>(
-            object({{"offset", integer_value(1)}, {"face", text("start")}, {"options", array(walk_off)}}), "walkOff")};
         Source s = source(a);
         const std::vector<Value> root = drain(*s.owner);
-        ASSERT_GE(root.size(), 2u);  // the region and walk-off choices branch
+        ASSERT_GE(root.size(), 2u);  // the region choices branch
         std::size_t child_variants = 0;
         for (const Value& path : root) {
             const Array fixed = items(key(path, "rows"));

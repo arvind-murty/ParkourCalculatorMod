@@ -3718,8 +3718,9 @@ std::vector<std::pair<std::string, Scene>> inventory_scenes() {
 // Every move moves_after_runs generates from the frame start of the inventory scenes has a reach analysis without a
 // contradiction: generation passes no move whose own rows cannot all hold. Left to the screen by design: generation
 // checks each state's rows against a box of the approach reach, never the distance between two constrained states, so
-// these walk-offs into a blip-up or corner blip-up pass it while the analysis finds two of their states farther apart
-// than the inputs between can travel.
+// these walk-offs (plain, or into a blip-up or corner blip-up) pass it while the analysis finds two of their states
+// farther apart than the inputs between can travel: a walk-off side the one-input approach reaches, from which the
+// landing or the case is out of reach, or a case's own rows.
 TEST(PreparedMoveTests, NoGeneratedMoveContradictsItsOwnReach) {
     const std::vector<std::pair<std::string, Scene>> scenes = inventory_scenes();
     using Contradicted = std::tuple<std::string, std::int64_t, std::int64_t, std::string, std::int64_t>;
@@ -3738,11 +3739,16 @@ TEST(PreparedMoveTests, NoGeneratedMoveContradictsItsOwnReach) {
                 ASSERT_TRUE(analysis) << move_text(m.program);
                 const std::optional<ReachContradiction>& c = analysis->envelopes.contradiction;
                 if (!c) continue;
-                EXPECT_EQ(ProofReason::norm_reach_contradiction, c->reason) << move_text(m.program);
+                const std::vector<CaseEvent>& cases = m.program.profile.case_events;
+                EXPECT_TRUE(c->reason == ProofReason::interval_reach_contradiction ||
+                            c->reason == ProofReason::norm_reach_contradiction)
+                    << move_text(m.program);
                 EXPECT_FALSE(jumps_first(m)) << move_text(m.program);
-                ASSERT_EQ(1u, m.program.profile.case_events.size()) << move_text(m.program);
+                ASSERT_LE(cases.size(), 1u) << move_text(m.program);
                 found.emplace(name, duration(*g.base) - duration(decision), duration(m.program),
-                              std::string(codec::enum_name(m.program.profile.case_events[0].movement_case)), c->state);
+                              cases.empty() ? std::string("walk-off")
+                                            : std::string(codec::enum_name(cases[0].movement_case)),
+                              c->state);
             }
         EXPECT_GT(moves, 0u);
     }
@@ -3750,9 +3756,14 @@ TEST(PreparedMoveTests, NoGeneratedMoveContradictsItsOwnReach) {
     for (const std::string scene : {"blip_up", "blip_up finish"})
         for (const auto& [runs, inputs, kind, state] :
              std::vector<std::tuple<std::int64_t, std::int64_t, std::string, std::int64_t>>{
-                 {4, 11, "blip_up", 9}, {4, 11, "corner_blip_up", 11}, {7, 14, "blip_up", 10},
-                 {7, 14, "corner_blip_up", 12}, {8, 15, "blip_up", 14}, {8, 15, "corner_blip_up", 15}})
+                 {4, 11, "blip_up", 9},         {4, 11, "corner_blip_up", 11}, {7, 14, "blip_up", 10},
+                 {7, 14, "blip_up", 13},        {7, 14, "corner_blip_up", 12}, {7, 14, "corner_blip_up", 14},
+                 {8, 15, "blip_up", 14},        {8, 15, "corner_blip_up", 15}, {9, 16, "blip_up", 15},
+                 {9, 16, "corner_blip_up", 16}, {10, 17, "blip_up", 16},       {10, 17, "corner_blip_up", 17},
+                 {11, 18, "blip_up", 17},       {11, 18, "blip_up", 18},       {11, 18, "corner_blip_up", 18}})
             expected.emplace(scene, runs, inputs, kind, state);
+    for (std::int64_t runs = 6; runs <= 11; ++runs)  // a walk-off onto low, each at its landing state
+        for (std::int64_t inputs : {runs + 5, runs + 10}) expected.emplace("ceil35", runs, inputs, "walk-off", inputs - 1);
     EXPECT_EQ(expected, found);
 }
 

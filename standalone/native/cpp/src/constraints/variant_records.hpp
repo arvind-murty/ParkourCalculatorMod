@@ -10,10 +10,9 @@ namespace pkc::codec {
 
 template <>
 struct EnumNames<BranchKind> {
-    inline static constexpr std::array<std::pair<BranchKind, std::string_view>, 3> values{{
+    inline static constexpr std::array<std::pair<BranchKind, std::string_view>, 2> values{{
         {BranchKind::face, "face"},
-        {BranchKind::region, "region"},
-        {BranchKind::walk_off, "walk_off"}}};
+        {BranchKind::region, "region"}}};
 };
 
 template <>

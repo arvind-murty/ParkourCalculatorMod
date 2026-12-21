@@ -275,15 +275,12 @@ face-row checks within each phase. Full proofs, exclusion order and the existing
 phase-level budget checks are preserved; conditioning between decisions still
 rebuilds the bounds before downstream batches.
 
-## Run-off walk-off items
+## Run-off walk-off sides
 
-A run-off's creation screen chooses which side of its launch face it leaves by and
-carries that choice on the program (`walkOffs` `{offset, face, options}`, [obstacle
-relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). `ConstraintVariants` adds one
-`walk_off` item per selection before `through`, with one option per carried side
-(`avoid_contact_rows`, named `walk_off:<face>`). One side is a fixed row in effect; a
-diagonal tie's two sides branch. These items never join the hit faces or the switch
-climb, and choose their exact rows (`kind='walk_off'`).
+Generation makes a run-off once per side of its launch face it can leave by, that
+side's row (`avoid_contact_rows`, named `walk_off:<face>`) in the program's profile
+([obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). `ConstraintVariants`
+has no walk-off item: the row is one of the route's rows like any other.
 
 Nothing else avoids a contact before a solve. A contact the program does not plan (an
 earlier floor, an unplanned step, a ceiling or a side face) is found only by the scene
@@ -294,7 +291,7 @@ replay of a solved point, and repaired as a hit face below.
 Every solve (decision check, anchor leg, final frame, frame-end re-solve) runs the
 same repair loop (`search/repair` `RepairLoop`), a depth-first tree of generators.
 The root is the caller's generator (`search/engine`) with no hit face, so contact
-regions and walk-off choices are enumerated up front but faces are not. A first solve therefore runs without avoidance rows. A frame-end re-solve
+regions are enumerated up front but faces are not. A first solve therefore runs without avoidance rows. A frame-end re-solve
 (`RepairOptions::fixed_branch`) starts at the chosen witness's own branch route
 instead and never draws the root's variants, which the witness already chose among;
 its generator, built over the witness's route, only builds its hit nodes.
@@ -445,11 +442,11 @@ best point as the branch's intermediate choice, and queues the other top points 
 - a face item chooses its side family `{kind: face, faces, begin, end, sides}` (the same side keys the climb's `family` uses); a repair node's variant
   carries its path's choices before its own;
 - a `contact_region` item chooses its exact rows (`kind='region'`, `face`,
-  `offset`), and so does a walk-off item (`kind='walk_off'`, `face`, `offset`).
+  `offset`).
 
 Each variant carries `branchChoices` (those choices, canonically sorted) and
 `branchKey`. The decision check (`search/dfs` node evaluation) keeps every row
-the witness's repair chose (avoidance, contact-region and walk-off rows) as retained
+the witness's repair chose (avoidance and contact-region rows) as retained
 position constraints, as a group-end arrival does
 (`commit_arrival`), and drops the `regionChoices` up to the node, whose rows are now
 kept. A node ending mid-air keeps the rows of the jump it ends in too: a clip on that

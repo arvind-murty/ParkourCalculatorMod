@@ -29,7 +29,6 @@
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "reachability/records.hpp"
-#include "reachability/service_internal.hpp"
 #include "screen_records.hpp"
 #include "search/application_internal.hpp"
 #include "search/node_internal.hpp"
@@ -101,15 +100,9 @@ TEST(InteractionGateTests, DISABLED_ScreensAsRecorded) {
                 ASSERT_TRUE(analysis);
                 EXPECT_TRUE(identical(key(node, "analysis"), analysis_value(*analysis)));
             }
-            const auto [proof, selection] = gate.check_program(program, std::nullopt);
+            const std::optional<ProgramProof> proof = gate.check_program(program, std::nullopt);
             EXPECT_TRUE(identical(key(node, "check"), proof_value(proof)));
-            Object checked_program = fields(key(node, "program"));
-            if (selection) {
-                Array walk_offs = get(checked_program, "walkOffs") ? items(at(checked_program, "walkOffs")) : Array{};
-                walk_offs.push_back(codec::encode(*selection));
-                put(checked_program, "walkOffs", array(walk_offs));
-            }
-            EXPECT_TRUE(identical(key(node, "checkedProgram"), object(checked_program)));
+            EXPECT_TRUE(identical(key(node, "checkedProgram"), key(node, "program")));
             ++checked;
         }
         EXPECT_TRUE(identical(key(entry, "metrics"), codec::encode(gate.metrics())));
@@ -191,8 +184,8 @@ TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsR
     put(p, "profile", object(profile));
     InteractionGate gate(scene);
     const auto program = std::make_shared<const Program>(program_from_value(object(p)));
-    const Value first = proof_value(gate.check_program(program, std::nullopt).first);
-    const Value second = proof_value(gate.check_program(program, std::nullopt).first);
+    const Value first = proof_value(gate.check_program(program, std::nullopt));
+    const Value second = proof_value(gate.check_program(program, std::nullopt));
     EXPECT_TRUE(json_eq(first, second));
     EXPECT_TRUE(json_eq(json("1"), key(key(first, "proof"), "state")));
     EXPECT_TRUE(json_eq(json(R"("interval_reach_contradiction")"), key(key(first, "proof"), "reason")));
@@ -218,14 +211,7 @@ TEST(ProposalAnalysisTests, TheCreationScreenSolvesTheRequestTheRepairLoopSends)
     const Objective objective{Axis::x, ObjectiveSense::maximize, 30.};
     const auto [calls_before, solved_before] = disk_calls();
     auto core = std::make_shared<InteractionGate>(scene);
-    const auto [proof, selection] = core->check_program(std::make_shared<const Program>(program_from_value(p)), objective);
-    EXPECT_FALSE(proof);
-    if (selection) {  // a run-off's selection joins the program's walkOffs
-        const Value* walk_offs = get(fields(p), "walkOffs");
-        Array all = walk_offs ? items(*walk_offs) : Array{};
-        all.push_back(codec::encode(*selection));
-        p = object(with(fields(p), "walkOffs", array(all)));
-    }
+    EXPECT_FALSE(core->check_program(std::make_shared<const Program>(program_from_value(p)), objective));
     // A decision check's bare branch: the prepared route optimizing the decision objective.
     Compiler compiler(false);
     GateCache cache;
@@ -435,10 +421,10 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
     InteractionGate gate(scene);
     const CountingCompiler compiler;
     gate.coefficient_compiler = compiler;
-    const Value proof = proof_value(gate.check_program(std::make_shared<const Program>(*owned), std::nullopt).first);
+    const Value proof = proof_value(gate.check_program(std::make_shared<const Program>(*owned), std::nullopt));
     Value full_proof = kNull;  // the full program is screened when the owned one passes
     if (is_null(proof))
-        full_proof = proof_value(gate.check_program(std::make_shared<const Program>(full), std::nullopt).first);
+        full_proof = proof_value(gate.check_program(std::make_shared<const Program>(full), std::nullopt));
     ASSERT_GT(*compiler.calls, 0);  // the stub compiled the screened models
     EXPECT_TRUE(is_null(proof));
     EXPECT_FALSE(is_null(full_proof));
@@ -486,31 +472,12 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsAtTheChildScre
         std::optional<Program> child = append_choice(p, choice);
         if (!child) continue;  // not a child, so nothing to screen
         ++composed;
-        const auto [proof, selection] = gate.check_program(std::make_shared<const Program>(std::move(*child)), std::nullopt);
+        const std::optional<ProgramProof> proof =
+            gate.check_program(std::make_shared<const Program>(std::move(*child)), std::nullopt);
         ASSERT_TRUE(proof.has_value());
         EXPECT_EQ(ProofReason::required_interaction_unreachable, proof->reason);
     }
     EXPECT_GT(composed, 0);
-}
-
-TEST(InteractionGateTests, ARunOffFirstLandsOnAStepsLowerFace) {
-    // The first landing at or after the cut: a flight case's lower face; a ground case records no landing, and these
-    // programs have no landing contact, except a slab boost's on its top, the air tick after the case.
-    const std::map<std::string, bool> lands{{"normal_step", false},        {"slab_boost", false},
-                                            {"blip", true},                {"blip_up", true},
-                                            {"corner_blip", true},         {"corner_blip_up", true},
-                                            {"corner_jump_cancel", false}, {"grind", false}};
-    for (const auto& [name, on_lower] : lands) {
-        SCOPED_TRACE(name);
-        Scene scene;
-        const Program program = test::stepping_program(name, scene);
-        const SceneGeometry& geometry = scene_geometry(scene);
-        const CaseEvent& event = program.profile.case_events.back();
-        const std::vector<Region> expected = on_lower              ? geometry.face(event.lower_face.value()).regions
-                                             : name == "slab_boost" ? geometry.face(event.face.value()).regions
-                                                                    : std::vector<Region>{};
-        EXPECT_EQ(expected, landing_regions(geometry, program, 0));
-    }
 }
 
 // On its stepping tick an air stepping case or a grind moves at the height where its case stops the move, so its phases

@@ -81,16 +81,18 @@ public:
                                          std::int64_t tick, const GateLabel& label, bool jumping,
                                          const std::vector<MovementPhase>& phases);
 
-    // The program's rejection proof, if any, and its run-off's launch-support face selection, if it has one; callers
-    // append the selection to the program's walkOffs. A null objective is the scene's.
-    std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> check_program(
-        const std::shared_ptr<const Program>& program, const std::optional<Objective>& objective);
+    // The program's rejection proof, if any. A null objective is the scene's.
+    std::optional<ProgramProof> check_program(const std::shared_ptr<const Program>& program,
+                                              const std::optional<Objective>& objective);
     // The disk screen's verdict (numerics/disk.hpp), or nullopt outside its class.
     std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
-                                         const Objective& objective, const std::vector<ConstraintRow>& rows);
+                                         const Objective& objective);
 
-    // Whether a no-jump run-off can leave its launch face toward a landing (its regions, player space).
-    bool walk_off(const GenerationContext& context, const std::vector<Region>& landing_regions, const GateLabel& label);
+    // The rows a no-jump run-off can leave its launch face by toward a landing (its regions, player space), at the
+    // context's end state: walk_off_faces' options; nullopt without a side analysis. No row logs the exclusion.
+    std::optional<std::vector<ConstraintRow>> walk_off(const GenerationContext& context,
+                                                       const std::vector<Region>& landing_regions,
+                                                       const GateLabel& label);
 
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.
@@ -105,7 +107,8 @@ public:
     std::function<std::optional<MovementChoice>(const GenerationContext& context, std::int64_t inputs, bool jumping)>
         approach_choice;
     // Test seam: given a query_many or walk_off call's label and jumping flag, a verdict answers every box of it in
-    // place of the real check; empty, or nullopt, runs the real check.
+    // place of the real check (for walk_off: ruled out, no row; else no side analysis); empty, or nullopt, runs the
+    // real check.
     std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
     // Test seam: compiles a preparation's coefficient request in place of compile_coefficients; empty calls
     // compile_coefficients.
@@ -149,7 +152,9 @@ std::optional<SpaceBox> approach_state(const GenerationContext& context, std::in
 // known reach, none when it is out of reach. heuristics/backward.hpp measures this part.
 std::optional<Region> reachable_part(const GenerationContext& context, const Region& region, std::int64_t tick,
                                      bool jumping);
-bool walk_off_allowed(const GenerationContext& context, const std::vector<Region>& landing_regions,
-                      const GateLabel& label);
+// The gate's walk_off; nullopt without a gate.
+std::optional<std::vector<ConstraintRow>> walk_off_sides(const GenerationContext& context,
+                                                         const std::vector<Region>& landing_regions,
+                                                         const GateLabel& label);
 
 }  // namespace pkc

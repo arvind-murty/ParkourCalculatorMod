@@ -91,7 +91,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
                 if (const Face* f = geometry.find_face(*e.face); f && underfoot(*f)) launch = f;
     } else if (const Face& start = geometry.start_face(scene); underfoot(start)) {
         // The start position cannot leave its face on the first tick.
-        return WalkOffFaces{start.name, bounding(start.cover), false, {}};
+        return WalkOffFaces{start.name, bounding(start.cover), {}};
     }
     if (!launch) {
         // Landed earlier and walked: the one top face underfoot.
@@ -149,7 +149,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
                 options.push_back(face.at(f));
         if (!options.empty()) break;
     }
-    return WalkOffFaces{launch->name, region, leave.diagonal, options};
+    return WalkOffFaces{launch->name, region, options};
 }
 
 LeaveSets leave_sets(const Region& footprint, const std::optional<Region>& landing,
@@ -164,7 +164,6 @@ LeaveSets leave_sets(const Region& footprint, const std::optional<Region>& landi
         }
     const Axis xz[2] = {Axis::x, Axis::z};
     LeaveSets out;
-    out.diagonal = beyond[0] != 0 && beyond[1] != 0;
     if (beyond[0] == 0 && beyond[1] == 0) {
         out.sets = {overlap};
     } else if (beyond[0] == 0 || beyond[1] == 0) {

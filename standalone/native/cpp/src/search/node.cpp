@@ -301,13 +301,7 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
         }
         objective = std::get<Objective>(aim);
     }
-    auto [proof, selection] = gate->check_program(shared, objective);
-    if (selection) {
-        std::vector<WalkOff> walk_offs = program.walk_offs.value_or(std::vector<WalkOff>{});
-        walk_offs.push_back(std::move(*selection));
-        program.walk_offs = std::move(walk_offs);
-    }
-    if (proof) return *proof;
+    if (std::optional<ProgramProof> proof = gate->check_program(shared, objective)) return *proof;
     return std::nullopt;
 }
 
@@ -695,7 +689,7 @@ Checked check(const NodeSearch& search, Composed& proposal, const std::array<dou
         std::optional<ScreenProof> proof = search.screen(*proposal.owned, effects);
         if (!proof && proposal.projected && !search.screen_fn) {
             std::optional<ProgramProof> full_proof =
-                search.gate->check_program(std::make_shared<const Program>(*proposal.full), std::nullopt).first;
+                search.gate->check_program(std::make_shared<const Program>(*proposal.full), std::nullopt);
             if (full_proof)
                 out.exclusions.push_back(
                     exclusion(*proposal.full, std::move(*full_proof), ExclusionScope::unused_extension));
