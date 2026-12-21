@@ -16,6 +16,8 @@
 namespace pkc {
 
 inline constexpr double kRowWidening = 1e-7;  // how far a state box tightened by a row sits outside that row
+// How far a state's interval may invert before it is a contradiction; a reader clipping to that state accepts the same.
+inline constexpr double kIntervalTolerance = 1e-7;
 
 using Interval = std::array<double, 2>;  // [lo, hi]
 
@@ -36,7 +38,6 @@ enum class ProofReason {
     disk_control_relaxation_infeasible,
     entry_impossible,
     fit_position_unreachable,
-    guide_set_unreachable,
     interaction_distance_unreachable,
     interaction_region_unreachable,
     interaction_row_unreachable,

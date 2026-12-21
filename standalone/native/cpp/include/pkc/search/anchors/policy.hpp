@@ -8,7 +8,6 @@
 #include <set>
 #include <string>
 #include <utility>
-#include <variant>
 #include <vector>
 
 #include "pkc/heuristics/backward.hpp"
@@ -137,15 +136,12 @@ struct GuidePlan {
 };
 
 // Where a program ends, as a guide set (AnchorScene::end_set): its boxes, and the state and face they were read at
-// (no face for the start's point). No boxes when the program's reach leaves none: it can't end there.
+// (no face for the start's point).
 struct EndSet {
     std::vector<NumBox> boxes;
     std::int64_t state = 0;
     std::optional<std::string> face;
 };
-
-// A program's objective, or the end set its reach leaves empty (the screen excludes it: guide_set_unreachable).
-using ProgramAim = std::variant<Objective, EndSet>;
 
 // A point's signed distance to one turn's boundary, before and after the turn's margin.
 struct TurnDistance {
@@ -191,9 +187,10 @@ public:
     // the later one's set; else its last visit's: a landing contact's set, or a stepping case's face set (the higher
     // top, or a corner case's lower face), or the start's guide set (the exact start point); a terminal support
     // always repeats the last visit's face. A case's face set is a
-    // landing's rule on every row at its tick. Every face set is clipped to `reach` at its state, and empty when
-    // nothing is left. `route` is the gate's preparation of the program (its validated contact events) and `reach`
-    // its envelopes, or null.
+    // landing's rule on every row at its tick. Every face set is clipped to `reach` at its state, accepting an interval
+    // the envelopes accept (kIntervalTolerance); empty only when the rows hold no rectangle there (an event that
+    // carries its own regions). `route` is the gate's preparation of the program (its validated contact events) and
+    // `reach` its envelopes, or null.
     EndSet end_set(const Program& program, const GuidePlan& guides, const Route& route, const Envelopes* reach,
                    const std::vector<NumBox>& target) const;
     // The objective toward the next required anchor, from the program's end set: placed toward that anchor's guide
@@ -201,8 +198,9 @@ public:
     // anchor's turn. It aims along a nearest pair of the two sets (across lined-up edges, along their normal). A
     // zero-length aim aims onward from the target (onward_objective); none left keeps the scene objective. Away from
     // the goal (every anchor reached, standing on the goal face) it also scores one free tick past the end (coast 1).
-    // An end set the reach leaves empty is returned instead of an objective.
-    ProgramAim program_objective(const Program& program, const GuidePlan& guides,
+    // An error when the end set is empty: only a program whose envelopes contradict (which aims nowhere) or an event
+    // without rectangle rows leaves none.
+    Objective program_objective(const Program& program, const GuidePlan& guides,
                                  const std::vector<std::string>& anchors, const Route& route,
                                  const Envelopes* reach) const;
     // The faster take-offs' targets `child` reaches past `base`; a slab boost or corner cancel on no face has no name.
