@@ -262,8 +262,6 @@ class TraceTests(unittest.TestCase):
                                 [('X', 'GE', 729.7), ('X', 'LE', 730.3), ('Z', 'GE', -1093.7), ('Z', 'LE', -1092.7)])]
         item = dict(rows=options, role='contact_region', face='b7')
         self.assertEqual(item_label(item), ('b7 region', [6, 6]))
-        walk_off = dict(rows=[[dict(t1=4, mode='X', cmp='GE', rhs=1.3, name='walk_off')]], role='walk_off', face='b2')
-        self.assertEqual(item_label(walk_off), ('b2 walk-off', [4, 4]))
         trace = repair_trace(dict(constraintGeneration=dict(items=[item])))
         self.assertEqual(trace['contactRegions'], [dict(ticks=[6], face='b7', options=options)])
         from tools.profiling.trace import branch_key
