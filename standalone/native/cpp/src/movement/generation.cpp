@@ -137,6 +137,10 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
                     parts.vertical = {landing};
                     parts.finite = {event};
                     parts.constraints = concat(finite_rows(1, option.rectangle, contact_region_offset(event)), sides);
+                    // The rectangle and the sides each reach (reachable_option, walk_off_variants); together?
+                    if (context.gate &&
+                        !context.gate->rows_together(context, parts.constraints, jumping, label(name, "landing")))
+                        continue;
                     parts.support = name;
                     parts.landing_phase = LandingPhase::pre;
                     if (auto choice = event_choice(context, MovementType::normal, context.state, *t + 1, jumping,
@@ -236,6 +240,10 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
     // The walk-off's side and the lower rectangle's rows: the rows each case's sides share.
     const Rows lower_rows = concat(walk_off, lower_part);
     // R7: each option below meets the lower rectangle on the landing tick, its reach checked with lower_part.
+    // The walk-off side's row is checked alone (walk_off_variants); whether a case's rows reach with it.
+    auto walked_off_together = [&](const Rows& rows, const GateLabel& gate_label) {
+        return walk_off.empty() || !context.gate || context.gate->rows_together(context, rows, jumping, gate_label);
+    };
     for (const Face* listed : faces) {
         const Face& higher = *listed;  // named references, not structured bindings: the lambdas below capture them
         const std::string& name = higher.name;
@@ -283,6 +291,8 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                     continue;
                 for (const Rows& rows : options) {
                     if (!made.insert({MovementCase::blip, concat(rows, top)}).second) continue;
+                    if (!walked_off_together(concat(concat(lower_rows, rows), top), label(name, MovementCase::blip)))
+                        continue;
                     if (auto choice = named(context, MovementType::stepping, event_of(MovementCase::blip, higher.plane),
                                             jumping, concat(concat(lower_rows, rows), top), name)) {
                         choice->backward = top_measures;
@@ -338,6 +348,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             for (const TopChoice& option : reached) {
                 const auto& [constraint, backward, measures] = option;
                 if (!made.insert({c, constraint}).second) continue;
+                if (!walked_off_together(concat(lower_rows, constraint), label(name, c))) continue;
                 if (auto choice = named(context, MovementType::stepping, event_of(c, y), jumping,
                                         concat(lower_rows, constraint), std::nullopt)) {
                     choice->backward = measures;

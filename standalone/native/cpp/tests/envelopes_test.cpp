@@ -1,6 +1,7 @@
 #include "pkc/envelopes.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <set>
 #include <stdexcept>
 #include <string>
@@ -109,6 +110,68 @@ TEST(EnvelopeTests, SteppingTicksMoveAtTheirCasesStoppingHeight) {
                                                                "case": "corner_jump_cancel", "higherHeight": 1.5})"),
                                      std::vector<double>{1., 1., 1., 1.}, std::nullopt),
                  std::invalid_argument);
+}
+
+// A five-input straight model from rest at the origin, push 0.1 and friction 0.5 on every tick, with `walls`.
+Model rest_model(std::vector<ConstraintRow> walls) {
+    Model model = test::model_of(json(R"({"ticks": 5, "position": [0.0, 0.0], "velocity": [0.0, 0.0],
+        "magnitude": [0.1, 0.1, 0.1, 0.1, 0.1], "friction": [0.5, 0.5, 0.5, 0.5, 0.5]})"));
+    model.walls = std::move(walls);
+    return model;
+}
+
+ConstraintRow held_row(ConstraintMode mode, Comparison cmp, double rhs, std::int64_t state) {
+    return ConstraintRow{cmp, mode, std::nullopt, rhs, state};
+}
+
+// A move's rows appended at state 1 of an unconstrained approach contradict one another exactly where the envelopes of
+// the approach's model with those rows do (the move's own analysis), on the states the rows constrain.
+TEST(EnvelopeTests, HeldRowsContradictWhereTheMovesOwnEnvelopesDo) {
+    using M = ConstraintMode;
+    using C = Comparison;
+    const std::int64_t cut = 1;
+    const Envelopes approach = test::envelopes(rest_model({}));
+    // Each tick moves at most 0.1 more than its start velocity: reach 0.1, 0.25, 0.425 at states 1, 2, 3.
+    struct Case {
+        std::string name;
+        std::vector<ConstraintRow> rows;  // relative to the cut
+        std::optional<ProofReason> reason;
+        std::int64_t state = 0;
+    };
+    const std::vector<Case> cases{
+        // Each in reach alone; one tick moves at most 0.175 back from x >= 0.2.
+        {"back along x", {held_row(M::x, C::greater_equal, .2, 1), held_row(M::x, C::less_equal, -.2, 2)},
+         ProofReason::interval_reach_contradiction, 3},
+        {"on along x", {held_row(M::x, C::greater_equal, .2, 1), held_row(M::x, C::greater_equal, .1, 2)}},
+        // Within 0.175 on each axis, 0.226 apart.
+        {"across the diagonal",
+         {held_row(M::x, C::less_equal, -.1, 1), held_row(M::z, C::less_equal, -.1, 1),
+          held_row(M::x, C::greater_equal, .06, 2), held_row(M::z, C::greater_equal, .06, 2)},
+         ProofReason::norm_reach_contradiction, 3},
+        // One state: its reach from the start is the per-state check's and the screen's.
+        {"one state", {held_row(M::x, C::greater_equal, .2, 1), held_row(M::z, C::greater_equal, .2, 1)}},
+    };
+    for (const Case& c : cases) {
+        SCOPED_TRACE(c.name);
+        std::vector<ConstraintRow> absolute = c.rows;
+        for (ConstraintRow& row : absolute) *row.t1 += cut;
+        const std::optional<ReachContradiction> own = reachable_envelopes(rest_model(absolute), std::nullopt, cut)
+                                                           .contradiction;
+        const std::optional<ReachContradiction> held = held_contradiction(approach, cut, c.rows);
+        if (c.name == "one state") {  // 0.283 from the start, out of the 0.25 reach: not a relation between the rows
+            EXPECT_TRUE(own);
+            EXPECT_FALSE(held);
+            continue;
+        }
+        ASSERT_EQ(c.reason.has_value(), own.has_value());
+        ASSERT_EQ(c.reason.has_value(), held.has_value());
+        if (!held) continue;
+        EXPECT_EQ(*c.reason, held->reason);
+        EXPECT_EQ(own->reason, held->reason);
+        EXPECT_EQ(c.state, held->state);
+        EXPECT_EQ(own->state, held->state);
+        if (c.reason == ProofReason::norm_reach_contradiction) EXPECT_EQ(own->previous_state, held->previous_state);
+    }
 }
 
 }  // namespace

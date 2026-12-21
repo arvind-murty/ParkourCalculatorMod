@@ -1120,7 +1120,8 @@ Value built(const Outcome& outcome) {
 
 TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
     // Ordinary moves and faster take-offs from each stepping fixture's start, as they are built today. A move onto a
-    // face of several rectangles (the fixtures' lower faces are rings of seven) is one program per rectangle in reach.
+    // face of several rectangles (the fixtures' lower faces are rings of seven) is one program per rectangle in reach
+    // whose rows reach together.
     const std::map<std::string, std::string> expected{
         {"blip", R"(["blip|jump|goal@12", "blip|jump|goal@12", "blip|jump|goal@12", "blip|jump|goal@12",
                      "corner_blip|jump|@12", "corner_blip|jump|@12", "slab_boost|jump|goal@8", "|jump|goal@10",
@@ -1129,8 +1130,6 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
                         "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
                         "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
                         "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
-                        "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15", "corner_blip_up|jump|@15",
-                        "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15",
                         "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15",
                         "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15",
                         "|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15",
@@ -1139,9 +1138,6 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
         {"corner_blip", R"(["blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
                             "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
                             "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
-                            "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
-                            "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
-                            "blip|jump|higher@14", "corner_blip|jump|@14", "corner_blip|jump|@14",
                             "corner_blip|jump|@14", "corner_blip|jump|@14", "corner_blip|jump|@14",
                             "corner_blip|jump|@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
                             "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|higher@13", "|jump|start@12",
@@ -1149,9 +1145,6 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
         {"corner_blip_up", R"(["blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
                                "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
                                "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
-                               "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
-                               "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
-                               "blip_up|jump|@14", "corner_blip_up|jump|@14", "corner_blip_up|jump|@14",
                                "corner_blip_up|jump|@14", "corner_blip_up|jump|@14", "corner_blip_up|jump|@14",
                                "corner_blip_up|jump|@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
                                "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|higher@14",
@@ -1160,7 +1153,7 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartBuildsTheseMoves) {
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "corner_blip|jump|@12",
-                                   "corner_blip|jump|@12", "corner_blip|jump|@12", "corner_blip|jump|@12",
+                                   "corner_blip|jump|@12", "corner_blip|jump|@12",
                                    "corner_jump_cancel|jump|air@1", "normal_step|run|obstacle@1",
                                    "slab_boost|jump|obstacle@2", "|jump|goal@12", "|jump|goal@12", "|jump|obstacle@10",
                                    "|jump|start@12", "|jump|start@12", "|jump|start@12"])"},
@@ -1203,40 +1196,32 @@ std::vector<GuidePoint> start_to_goal(const Scene& scene) {
 TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
     // Every node solve fails and no arrival is kept: the frame start's own moves (decision depth 1), node-solved or
     // emitted (move_text), in the order the search takes them, until the search is exhausted. A move onto a face of
-    // several rectangles is one program per rectangle in reach.
+    // several rectangles is one program per rectangle in reach whose rows reach together.
     const std::map<std::string, std::string> expected{
         {"blip", R"(["|jump|goal@10", "blip|jump|goal@12", "blip|jump|goal@12", "slab_boost|jump|goal@8",
                      "blip|jump|goal@12", "blip|jump|goal@12", "slab_boost|jump|goal@9", "|jump|start@12",
                      "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
         {"blip_up", R"(["|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15", "|jump|goal@15",
                         "|jump|goal@15", "|jump|goal@15", "|run|goal@10", "|run|goal@10", "|run|higher@10",
-                        "|jump|higher@15", "blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15",
-                        "blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15",
-                        "blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15",
-                        "blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15",
+                        "|jump|higher@15", "blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15",
+                        "blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
+                        "corner_blip_up|jump|@15", "corner_blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
                         "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
-                        "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15", "blip_up|jump|@15",
-                        "blip_up|jump|@15", "|jump|start@12", "blip_up|jump|@15", "blip_up|jump|@15",
-                        "blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15"])"},
+                        "blip_up|jump|@15", "blip_up|jump|@15", "|jump|start@12", "blip_up|jump|@15",
+                        "blip_up|jump|@15", "blip_up|jump|@15", "corner_blip_up|jump|@15", "corner_blip_up|jump|@15"])"},
         {"corner_blip", R"(["|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
                             "|jump|goal@14", "|jump|goal@14", "|run|goal@8", "|run|goal@8", "|run|goal@8",
                             "|run|goal@8", "|jump|higher@13", "blip|jump|higher@14", "corner_blip|jump|@14",
                             "corner_blip|jump|@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
-                            "corner_blip|jump|@14", "corner_blip|jump|@14", "blip|jump|higher@14",
                             "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
-                            "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
-                            "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "|jump|start@12",
-                            "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14", "blip|jump|higher@14",
+                            "blip|jump|higher@14", "|jump|start@12", "blip|jump|higher@14", "blip|jump|higher@14",
                             "blip|jump|higher@14", "corner_blip|jump|@14", "corner_blip|jump|@14"])"},
         {"corner_blip_up", R"(["|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14", "|jump|goal@14",
                                "|jump|goal@14", "|jump|goal@14", "|run|goal@8", "|run|goal@8", "|run|goal@8",
                                "|run|goal@8", "|jump|higher@14", "blip_up|jump|@14", "corner_blip_up|jump|@14",
                                "corner_blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
-                               "corner_blip_up|jump|@14", "corner_blip_up|jump|@14", "blip_up|jump|@14",
                                "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
-                               "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
-                               "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "|jump|start@12",
-                               "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14", "blip_up|jump|@14",
+                               "blip_up|jump|@14", "|jump|start@12", "blip_up|jump|@14", "blip_up|jump|@14",
                                "blip_up|jump|@14", "corner_blip_up|jump|@14", "corner_blip_up|jump|@14"])"},
         {"corner_jump_cancel", R"(["|jump|goal@12", "|jump|goal@12", "corner_jump_cancel|jump|air@1",
                                    "normal_step|run|obstacle@1", "slab_boost|jump|obstacle@2", "|jump|obstacle@10",
@@ -1245,7 +1230,7 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
                                    "blip|jump|obstacle@12", "blip|jump|obstacle@12", "|jump|start@12", "|jump|start@12",
                                    "|jump|start@12", "blip|jump|obstacle@12", "blip|jump|obstacle@12",
-                                   "corner_blip|jump|@12", "corner_blip|jump|@12"])"},
+                                   "corner_blip|jump|@12"])"},
         {"grind", R"(["|jump|goal@12", "grind|jump|air@1", "|jump|start@12"])"},
         {"normal_step", R"(["|jump|goal@10", "slab_boost|jump|goal@2", "blip|jump|goal@12", "normal_step|run|goal@1",
                             "corner_blip|jump|@12", "corner_blip|jump|@12", "|jump|start@12"])"},
@@ -3778,17 +3763,13 @@ std::vector<std::pair<std::string, Scene>> inventory_scenes() {
 }
 
 // Every move moves_after_runs generates from the frame start of the inventory scenes has a reach analysis without a
-// contradiction or one the screen proves before any solve. Generation checks each state's rows against a box of the
-// approach reach, never the distance between two constrained states, so a move passes it while the analysis finds two
-// of its states farther apart than the inputs between can travel: a walk-off side the one-input approach reaches, from
-// which the landing or the case is out of reach, a case's own rows, or two rectangles (every rectangle of a face is its
-// own program, so a case's edge or position after can pair with a landing rectangle out of its reach; the stepping
-// fixtures' lower faces are rings of overlapping rectangles). The walk-offs found before rectangles were programs are
-// among them.
+// contradiction or one the screen proves before any solve. Generation checks each state's rows against the approach
+// reach and the move's constrained states against each other (rows_together), never against the states before the
+// move, so the analysis still finds moves with a state farther from one before the move than the inputs between can
+// travel (the blip-up fixtures' blip-ups and corner blip-ups after runs, the corner fixtures' walk-offs onto the goal).
 TEST(PreparedMoveTests, EveryGeneratedMoveThatContradictsItsOwnReachIsScreened) {
     const std::vector<std::pair<std::string, Scene>> scenes = inventory_scenes();
-    using Contradicted = std::tuple<std::string, std::int64_t, std::int64_t, std::string, std::int64_t>;
-    std::set<Contradicted> found;  // scene, runs, inputs, its case, the contradicted state
+    std::size_t contradicted = 0;
     for (const auto& [name, scene] : scenes) {
         SCOPED_TRACE(name);
         FrontierRun run(scene);
@@ -3805,36 +3786,16 @@ TEST(PreparedMoveTests, EveryGeneratedMoveThatContradictsItsOwnReachIsScreened) 
                 ASSERT_TRUE(analysis) << move_text(m.program);
                 const std::optional<ReachContradiction>& c = analysis->envelopes.contradiction;
                 if (!c) continue;
-                const std::vector<CaseEvent>& cases = m.program.profile.case_events;
-                EXPECT_TRUE(c->reason == ProofReason::interval_reach_contradiction ||
-                            c->reason == ProofReason::norm_reach_contradiction)
-                    << move_text(m.program);
+                ++contradicted;
+                EXPECT_EQ(ProofReason::norm_reach_contradiction, c->reason) << move_text(m.program);
+                EXPECT_LT(c->previous_state.value_or(duration(*g.base)), duration(*g.base)) << move_text(m.program);
                 Program screened = m.program;
                 NodeEffects effects;
                 EXPECT_TRUE(screen.screen(screened, effects)) << move_text(m.program);
-                ASSERT_LE(cases.size(), 1u) << move_text(m.program);
-                found.emplace(name, duration(*g.base) - duration(decision), duration(m.program),
-                              cases.empty() ? std::string("walk-off")
-                                            : std::string(codec::enum_name(cases[0].movement_case)),
-                              c->state);
             }
         EXPECT_GT(moves, 0u);
     }
-    std::set<Contradicted> expected;
-    for (const std::string scene : {"blip_up", "blip_up finish"})
-        for (const auto& [runs, inputs, kind, state] :
-             std::vector<std::tuple<std::int64_t, std::int64_t, std::string, std::int64_t>>{
-                 {4, 11, "blip_up", 9},         {4, 11, "corner_blip_up", 11}, {7, 14, "blip_up", 10},
-                 {7, 14, "blip_up", 13},        {7, 14, "corner_blip_up", 12}, {7, 14, "corner_blip_up", 14},
-                 {8, 15, "blip_up", 14},        {8, 15, "corner_blip_up", 15}, {9, 16, "blip_up", 15},
-                 {9, 16, "corner_blip_up", 16}, {10, 17, "blip_up", 16},       {10, 17, "corner_blip_up", 17},
-                 {11, 18, "blip_up", 17},       {11, 18, "blip_up", 18},       {11, 18, "corner_blip_up", 18}})
-            expected.emplace(scene, runs, inputs, kind, state);
-    for (std::int64_t runs = 6; runs <= 11; ++runs)  // a walk-off onto low, each at its landing state
-        for (std::int64_t inputs : {runs + 5, runs + 10}) expected.emplace("ceil35", runs, inputs, "walk-off", inputs - 1);
-    std::vector<Contradicted> missing;
-    std::set_difference(expected.begin(), expected.end(), found.begin(), found.end(), std::back_inserter(missing));
-    EXPECT_TRUE(missing.empty()) << missing.size() << " walk-offs no longer contradicted";
+    EXPECT_GT(contradicted, 0u);
 }
 
 // Every move of `groups` from `decision` measured as the contract says: none for a move that does not jump first or

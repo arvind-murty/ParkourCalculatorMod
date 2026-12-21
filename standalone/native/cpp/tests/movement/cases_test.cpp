@@ -995,13 +995,14 @@ TEST(GenerationReachTests, EachSteppingFixturesStartChoicesEndWhereTheyEnd) {
     // The stepping and ceiling choices from each stepping fixture's start, as "cases|inputs|support" (support "air"
     // when the choice ends airborne) with their counts, sorted. Each lower landing rectangle and position-after
     // rectangle is its own choice (the fixtures' lower faces are rings of overlapping rectangles). A blip or corner
-    // blip side whose entry rows never meet its lower landing's rectangle is not one (rows_reachable).
+    // blip side whose entry rows never meet its lower landing's rectangle is not one (rows_reachable), nor one whose
+    // states cannot all be reached together (rows_together).
     const std::map<std::string, std::string> expected{
         {"blip", R"(["blip|12|goal x4", "corner_blip|12|- x2"])"},
-        {"blip_up", R"(["blip_up|15|- x19", "corner_blip_up|15|- x10"])"},
-        {"corner_blip", R"(["blip|13|start x1", "blip|14|higher x21", "corner_blip|13|- x2", "corner_blip|14|- x6"])"},
-        {"corner_blip_up", R"(["blip_up|14|- x21", "corner_blip_up|14|- x6"])"},
-        {"corner_jump_cancel", R"(["blip|12|obstacle x11", "corner_blip|12|- x4", "corner_jump_cancel|1|air x1",
+        {"blip_up", R"(["blip_up|15|- x16", "corner_blip_up|15|- x6"])"},
+        {"corner_blip", R"(["blip|14|higher x12", "corner_blip|14|- x4"])"},
+        {"corner_blip_up", R"(["blip_up|14|- x12", "corner_blip_up|14|- x4"])"},
+        {"corner_jump_cancel", R"(["blip|12|obstacle x11", "corner_blip|12|- x3", "corner_jump_cancel|1|air x1",
                                    "normal_step|1|obstacle x1", "slab_boost|2|obstacle x1"])"},
         {"grind", R"(["grind|1|air x1"])"},
         {"normal_step", R"(["blip|12|goal x1", "corner_blip|12|- x2", "normal_step|1|goal x1", "slab_boost|2|goal x1"])"},
@@ -1231,7 +1232,8 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
     // its own option), and the screen's reachability step rejects every option it drops but a flight case's whose side
     // misses on its lower rectangle (R7). A drop is a flight case whose lower landing is out of reach at its tick, or an
     // option whose own rows (or corner crossing) miss the reach: the sides and corners the player starts on the far
-    // side of.
+    // side of, or whose states cannot all be reached together (rows_together: a blip-up's or corner blip-up's position
+    // after out of reach of where its lower landing's rows hold the player).
     std::set<std::string> own_drops, rectangle_drops;
     for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
                                    "corner_jump_cancel", "grind"}) {
@@ -1299,7 +1301,8 @@ TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
             if (own_drop) own_drops.insert(name);
         }
     }
-    EXPECT_EQ((std::set<std::string>{"blip", "corner_blip", "corner_jump_cancel", "grind", "normal_step", "slab_boost"}),
+    EXPECT_EQ((std::set<std::string>{"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
+                                     "normal_step", "slab_boost"}),
               own_drops);
     // In these fixtures every drop is one the screen rejects too: each lower rectangle is its own program.
     EXPECT_TRUE(rectangle_drops.empty());
@@ -1506,8 +1509,9 @@ TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
             return out;
         };
         const GenerationContext c = context(program, gate);
+        // Two states: one query each, then whether they reach together (rows_together), which the seam answers too.
         EXPECT_TRUE(rows_reachable(c, {row(ConstraintMode::x, 0., 0), row(ConstraintMode::z, 0., 1)}, false, label));
-        EXPECT_EQ(2, calls);
+        EXPECT_EQ(3, calls);
         calls = 0;
         EXPECT_TRUE(rows_reachable(c, {row(ConstraintMode::x, 0., 1), row(ConstraintMode::z, 0., 1)}, false, label));
         EXPECT_EQ(1, calls);
@@ -1536,6 +1540,28 @@ TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
         ASSERT_TRUE(reach.has_value());
         ASSERT_FALSE(gate.exclusions.empty());
         EXPECT_EQ((Region{x0, reach->z[0], reach->x[1], reach->z[1]}), gate.exclusions.back().horizontal);
+    }
+    {  // Each state's rows within its reach alone, the far +x end at state 1 and the far -x end at state 2: one input
+       // cannot move back across, so they are ruled out together, logged at state 2 like a query, its box closed by the
+       // reach there.
+        InteractionGate gate(scene);
+        const GenerationContext c = context(program, gate);
+        const std::optional<SpaceBox> one = approach_state(c, 1, false), two = approach_state(c, 2, false);
+        ASSERT_TRUE(one && two);
+        ConstraintRow back = row(ConstraintMode::x, two->x[0] + 1e-3, 2);
+        back.cmp = Comparison::less_equal;
+        const std::vector<ConstraintRow> rows{row(ConstraintMode::x, one->x[1] - 1e-3, 1), back};
+        EXPECT_TRUE(rows_reachable(c, {rows[0]}, false, label));
+        EXPECT_TRUE(rows_reachable(c, {rows[1]}, false, label));
+        EXPECT_TRUE(gate.exclusions.empty());
+        EXPECT_FALSE(rows_reachable(c, rows, false, label));
+        ASSERT_EQ(1u, gate.exclusions.size());
+        const GateExclusion& x = gate.exclusions.back();
+        EXPECT_EQ("face", x.owner);
+        EXPECT_EQ("role", x.role);
+        EXPECT_EQ(2, x.input);
+        EXPECT_EQ(ProofReason::interval_reach_contradiction, x.proof.reason);
+        EXPECT_EQ((Region{two->x[0], two->z[0], two->x[0] + 1e-3, two->z[1]}), x.horizontal);
     }
 }
 

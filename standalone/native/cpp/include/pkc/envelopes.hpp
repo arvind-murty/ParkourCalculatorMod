@@ -138,4 +138,12 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
 std::vector<ReachVerdict> interaction_reachability_many(const Envelopes& envelopes,
                                                         const std::vector<Interaction>& interactions);
 
+// Whether the single-state X/Z `rows` of a move appended at state `cut` of `envelopes` (an unconstrained approach over
+// the move's ticks, with its model) contradict one another: their regions, each within its state's reach, out of reach
+// of each other by the ticks between. Judged on the states the rows constrain only, by the envelopes' own passes and
+// travel bound, each tick's movement from the stored velocity bounds and the model's push; none when they constrain
+// fewer than two states or the envelopes do not reach them.
+std::optional<ReachContradiction> held_contradiction(const Envelopes& envelopes, std::int64_t cut,
+                                                     const std::vector<ConstraintRow>& rows);
+
 }  // namespace pkc

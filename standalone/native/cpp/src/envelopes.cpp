@@ -53,6 +53,40 @@ ReachContradiction reason(std::int64_t state, int axis, ProofReason why) {
     return {state, axis, std::nullopt, why, {}, {}};
 }
 
+constexpr double kMovementPadding = 1e-8;  // how far a tick's movement range is widened
+constexpr double kTravelTolerance = 1e-7;  // how far a gap may exceed the travel bound between two states
+
+// The interval each single-state X or Z row bounds, by (state + offset, axis 0 X or 1 Z), widened by kRowWidening.
+std::map<std::pair<std::int64_t, int>, Interval> row_bounds(const std::vector<ConstraintRow>& rows,
+                                                           std::int64_t offset) {
+    std::map<std::pair<std::int64_t, int>, Interval> bounds;
+    for (const ConstraintRow& row : rows) {
+        const ConstraintMode mode = row.mode;
+        if ((mode != ConstraintMode::x && mode != ConstraintMode::z) || row.t2) continue;
+        auto& range = bounds.try_emplace({row.t1.value() + offset, mode == ConstraintMode::x ? 0 : 1},
+                                         Interval{-kInf, kInf})
+                          .first->second;
+        const Comparison cmp = row.cmp;
+        double rhs = row.rhs;
+        if (cmp == Comparison::greater_equal || cmp == Comparison::equal)
+            range[0] = std::max(range[0], rhs - kRowWidening);
+        if (cmp == Comparison::less_equal || cmp == Comparison::equal)
+            range[1] = std::min(range[1], rhs + kRowWidening);
+    }
+    return bounds;
+}
+
+// A tick's movement range on one axis from its start velocity bounds and push, unpadded; clamped on a ladder tick.
+Interval tick_movement(double v_lo, double v_hi, double magnitude, bool ladder) {
+    double movement_lo = std::min(v_lo, 0.) - magnitude;
+    double movement_hi = std::max(v_hi, 0.) + magnitude;
+    if (ladder) {
+        movement_lo = clamp(movement_lo);
+        movement_hi = clamp(movement_hi);
+    }
+    return {movement_lo, movement_hi};
+}
+
 }  // namespace
 
 // The cumulative travel radius after each tick (0 first) from `speed`, each tick's move padded by `margin`.
@@ -69,19 +103,7 @@ std::vector<double> travel_radii(double speed, const std::vector<double>& magnit
 
 Envelopes reachable_envelopes(const Model& model, const std::optional<std::vector<double>>& y,
                               std::optional<std::int64_t> parent_ticks) {
-    std::map<std::pair<std::int64_t, int>, Interval> bounds;
-    for (const ConstraintRow& row : model.walls) {
-        const ConstraintMode mode = row.mode;
-        if ((mode != ConstraintMode::x && mode != ConstraintMode::z) || row.t2) continue;
-        auto& range = bounds.try_emplace({row.t1.value(), mode == ConstraintMode::x ? 0 : 1}, Interval{-kInf, kInf})
-                          .first->second;
-        const Comparison cmp = row.cmp;
-        double rhs = row.rhs;
-        if (cmp == Comparison::greater_equal || cmp == Comparison::equal)
-            range[0] = std::max(range[0], rhs - kRowWidening);
-        if (cmp == Comparison::less_equal || cmp == Comparison::equal)
-            range[1] = std::min(range[1], rhs + kRowWidening);
-    }
+    const std::map<std::pair<std::int64_t, int>, Interval> bounds = row_bounds(model.walls, 0);
     std::array<double, 2> p_lo = model.position, p_hi = p_lo;
     std::array<double, 2> v_lo = model.velocity, v_hi = v_lo;
     if (model.initial_intervals) {
@@ -116,13 +138,8 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
         double magnitude = magnitudes.at(tick), friction = frictions.at(tick);
         std::array<Interval, 2> move{};
         for (int axis = 0; axis < 2; ++axis) {
-            double movement_lo = std::min(v_lo[axis], 0.) - magnitude;
-            double movement_hi = std::max(v_hi[axis], 0.) + magnitude;
-            if (ladder.at(tick)) {
-                movement_lo = clamp(movement_lo);
-                movement_hi = clamp(movement_hi);
-            }
-            move[axis] = {movement_lo - 1e-8, movement_hi + 1e-8};
+            const auto [movement_lo, movement_hi] = tick_movement(v_lo[axis], v_hi[axis], magnitude, ladder.at(tick));
+            move[axis] = {movement_lo - kMovementPadding, movement_hi + kMovementPadding};
             auto contact = contacts.find({tick + 1, axis});
             if (contact != contacts.end()) {
                 double plane = contact->second->plane;
@@ -224,7 +241,7 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
                     gaps[axis] = std::max({0., states[j][axis][0] - states[i][axis][1],
                                            states[i][axis][0] - states[j][axis][1]});
                 double gap = std::hypot(gaps[0], gaps[1]);
-                if (gap > radii[j] - radii[i] + 1e-7) {
+                if (gap > radii[j] - radii[i] + kTravelTolerance) {
                     contradiction = ReachContradiction{j, std::nullopt, i, ProofReason::norm_reach_contradiction,
                                                        gap, radii[j] - radii[i]};
                     break;
@@ -240,6 +257,75 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
     for (double radius : radii) out.radii.push_back(radius);
     if (!model.initial_intervals) out.origin = model.position;
     return out;
+}
+
+std::optional<ReachContradiction> held_contradiction(const Envelopes& envelopes, std::int64_t cut,
+                                                     const std::vector<ConstraintRow>& rows) {
+    const std::map<std::pair<std::int64_t, int>, Interval> bounds = row_bounds(rows, cut);
+    std::vector<std::int64_t> held;  // the constrained states, ascending
+    for (const auto& [key, range] : bounds)
+        if (held.empty() || held.back() != key.first) held.push_back(key.first);
+    if (held.size() < 2 || envelopes.contradiction || !envelopes.model || held.front() < cut ||
+        held.back() >= static_cast<std::int64_t>(envelopes.states.size()))
+        return std::nullopt;
+    const std::size_t n = held.size();
+    std::vector<std::array<Interval, 2>> box(n);  // each held state's region within its reach, X then Z
+    for (std::size_t k = 0; k < n; ++k) {
+        const SpaceBox& reach = envelopes.states[static_cast<std::size_t>(held[k])];
+        for (int i = 0; i < 2; ++i) {
+            Interval range = i == 0 ? reach.x : reach.z;
+            auto found = bounds.find({held[k], i});
+            if (found != bounds.end())
+                range = {std::max(range[0], found->second[0]), std::min(range[1], found->second[1])};
+            box[k][i] = range;
+        }
+    }
+    // The envelopes' forward and backward passes over the held states alone: the movement between two is the sum of the
+    // ticks' between, and the approach's unconstrained states between clip nothing.
+    const Model& model = *envelopes.model;
+    std::vector<std::array<Interval, 2>> moves(n);  // from held state k - 1 to k
+    for (std::size_t k = 1; k < n; ++k)
+        for (int i = 0; i < 2; ++i) {
+            Interval sum{0., 0.};
+            for (std::int64_t t = held[k - 1]; t < held[k]; ++t) {
+                const auto at = static_cast<std::size_t>(t);
+                const auto& velocity = envelopes.velocities.at(at);
+                const Interval m = tick_movement(velocity[0][i], velocity[1][i], model.magnitude.at(at),
+                                                 model.ladder_ticks && model.ladder_ticks->at(at));
+                sum[0] += m[0] - kMovementPadding;
+                sum[1] += m[1] + kMovementPadding;
+            }
+            moves[k][i] = sum;
+        }
+    // On a chain the forward pass alone finds an empty state, the first one, as the envelopes' own forward pass does;
+    // the backward pass then only narrows the boxes the travel bound reads.
+    for (std::size_t k = 0; k < n; ++k)
+        for (int i = 0; i < 2; ++i) {
+            if (k > 0) {
+                box[k][i][0] = std::max(box[k][i][0], box[k - 1][i][0] + moves[k][i][0]);
+                box[k][i][1] = std::min(box[k][i][1], box[k - 1][i][1] + moves[k][i][1]);
+            }
+            if (box[k][i][0] > box[k][i][1] + kIntervalTolerance)
+                return reason(held[k], i, ProofReason::interval_reach_contradiction);
+        }
+    for (std::size_t k = n - 1; k > 0; --k)
+        for (int i = 0; i < 2; ++i) {
+            box[k - 1][i][0] = std::max(box[k - 1][i][0], box[k][i][0] - moves[k][i][1]);
+            box[k - 1][i][1] = std::min(box[k - 1][i][1], box[k][i][1] - moves[k][i][0]);
+        }
+    for (std::size_t j = 1; j < n; ++j)
+        for (std::size_t i = 0; i < j; ++i) {
+            double gaps[2];
+            for (int axis = 0; axis < 2; ++axis)
+                gaps[axis] = std::max({0., box[j][axis][0] - box[i][axis][1], box[i][axis][0] - box[j][axis][1]});
+            const double gap = std::hypot(gaps[0], gaps[1]);
+            const double travel = envelopes.radii.at(static_cast<std::size_t>(held[j])) -
+                                  envelopes.radii.at(static_cast<std::size_t>(held[i]));
+            if (gap > travel + kTravelTolerance)
+                return ReachContradiction{held[j], std::nullopt, held[i], ProofReason::norm_reach_contradiction, gap,
+                                          travel};
+        }
+    return std::nullopt;
 }
 
 ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interaction& interaction) {
