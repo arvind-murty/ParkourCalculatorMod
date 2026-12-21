@@ -197,7 +197,6 @@ PKC_RECORD(VerticalContact);
 PKC_RECORD(ContactEvent);
 PKC_RECORD(CaseEvent);
 PKC_RECORD(MovementUnit);
-PKC_RECORD(RegionChoice);
 PKC_RECORD(TurnedSide);
 PKC_RECORD(Profile);
 
@@ -408,13 +407,6 @@ void describe(R& u, V& v, MovementUnit*) {
 }
 
 template <class R, class V>
-void describe(R& c, V& v, RegionChoice*) {
-    v.req("offset", c.offset);
-    v.req("face", c.face);
-    v.req("options", c.options);
-}
-
-template <class R, class V>
 void describe(R& t, V& v, TurnedSide*) {
     v.req("corner", t.corner);
     v.req("face", t.face);
@@ -435,7 +427,6 @@ void describe(R& p, V& v, Profile*) {
     v.req("positionConstraints", p.position_constraints);
     v.opt("constraintOwners", p.constraint_owners);
     v.req("generatedUnits", p.generated_units);
-    v.opt("regionChoices", p.region_choices);
     v.req("landingPhase", p.landing_phase);
     v.opt("threshold", p.threshold);
 }

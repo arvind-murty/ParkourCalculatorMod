@@ -15,6 +15,7 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/scene/normalize.hpp"
@@ -595,6 +596,18 @@ Scene unplanned_scene(const char* blocks, const char* position = "[2.5, 1, 0]") 
     return prepare_scene(object(request));
 }
 
+// `parent` with a jump onto `support` that lands on the rectangle holding (x, z): every rectangle of a face is its own
+// program, so a test whose contract needs one landing names it.
+Program landing_holding(const Scene& scene, const Program& parent, const std::string& support, double x, double z) {
+    for (const Program& child : test::children(scene, parent, true, support)) {
+        const Profile& f = child.profile;
+        const std::optional<Region> r =
+            contact_rectangle(f.position_constraints, f.case_events, f.contact_events.back());
+        if (r && (*r)[0] <= x && x <= (*r)[2] && (*r)[1] <= z && z <= (*r)[3]) return child;
+    }
+    throw std::out_of_range("no " + support + " landing holds the point");
+}
+
 // The contract for a contact `program` (with no stepping case) does not plan, on `face`: the first solve the replay
 // rejects is a root branch's that meets it (`reason`, a move in `ticks`, the cover rectangle holding the clip), the
 // repair tree keeps that solve as its first hit point, and the accepted solve descends from the hit point's repair
@@ -776,13 +789,15 @@ TEST(UnplannedContactTests, AnUnplannedStepOnARunTickIsRepaired) {
 
 // Runs, then a jump toward +x and +z past the slab's -x, +z corner: the jump tick's end position clears the slab's +z
 // edge, but the jump input's X phase moves at the previous z, inside its z span, and meets its -x side, a corner jump
-// cancel the program does not plan.
+// cancel the program does not plan. The slab clips the goal's top into three rectangles; the jump lands on the one past
+// the slab's +z side.
 TEST(UnplannedContactTests, AnUnplannedCornerJumpCancelIsRepaired) {
     REQUIRE_WORKER();
     const Scene scene = unplanned_scene(kSlabBoostScene, "[2.6, 1, 0.3]");
     const std::string start = scene_geometry(scene).block_top("start").name;
-    const std::int64_t jump = test::generated(scene, {{false, start}, {false, start}}).profile.duration;
-    const Program program = test::generated(scene, {{false, start}, {false, start}, {true, "goal"}});
+    const Program runs = test::generated(scene, {{false, start}, {false, start}});
+    const std::int64_t jump = runs.profile.duration;
+    const Program program = landing_holding(scene, runs, "goal", 4.85, 1.);
     Objective diagonal;
     diagonal.custom_yaw = -45.;
     expect_repaired(scene, program, node_solve(scene, program, diagonal), block_face(scene, "slab", 0, -1),
@@ -792,17 +807,20 @@ TEST(UnplannedContactTests, AnUnplannedCornerJumpCancelIsRepaired) {
 // A jump toward +x and +z down onto a lower goal, landing past the -x, +z corner of a step on it: the grounded tick's
 // end position is on the goal face past the step's +z edge, but the landing move's X phase moves at the landing tick's
 // z, inside the step's z span, and steps onto it, a blip the program does not plan; with the step lower than the
-// landing tick's feet, a blip-up. The corner sits where the unconstrained solve lands, so its first solve meets it. A
-// run follows the landing.
+// landing tick's feet, a blip-up. The step clips the goal's top into three rectangles and the jump lands on the one
+// short of its -x side, where the solve's landing tick passes the corner, so its first solve meets it. Another jump
+// follows the landing so the hit is not in the last jump; a run would hold the landing tick's end in that rectangle too
+// (a run tick keeps the rectangle the player is in), and no move whose two ends share an axis-aligned rectangle that
+// excludes the step can meet it.
 TEST(UnplannedContactTests, AnUnplannedBlipIsRepaired) {
     REQUIRE_WORKER();
-    for (const char* step : {R"([6.4, 0, -2, 7.4, 0.4, 2])", R"([6.4, 0, -2, 7.4, 0.05, 2])"}) {
+    for (const char* step : {R"([5.8, 0, -2, 6.8, 0.4, 1.35])", R"([5.8, 0, -2, 6.8, 0.05, 1.35])"}) {
         SCOPED_TRACE(step);
         const std::string blocks = std::string(R"([{"id": "goal", "boxes": [[3.5, -1, -2, 8, 0, 4]]},
                                                    {"id": "step", "boxes": [)") + step + "]}]";
         const Scene scene = unplanned_scene(blocks.c_str(), "[2.5, 1, 0]");
-        const Program first = test::generated(scene, {{true, "goal"}});
-        const Program program = test::generated(scene, {{true, "goal"}, {false, "goal"}});
+        const Program first = landing_holding(scene, empty_program(scene.initial, kVerticalThreshold), "goal", 4., 0.);
+        const Program program = landing_holding(scene, first, "goal", 6.3, 3.);  // the rectangle past the step's +z side
         Objective diagonal;
         diagonal.custom_yaw = -45.;
         expect_repaired(scene, program, node_solve(scene, program, diagonal), block_face(scene, "step", 0, -1),

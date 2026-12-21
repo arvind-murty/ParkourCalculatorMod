@@ -36,7 +36,6 @@ struct ChoiceParts {  // event_choice's keyword arguments
     std::vector<ConstraintRow> constraints;
     std::optional<std::string> support;
     LandingPhase landing_phase = LandingPhase::post;
-    std::vector<RegionChoice> region_choices;
 };
 
 std::optional<MovementChoice> event_choice(const GenerationContext& context, MovementType kind,
@@ -49,7 +48,6 @@ std::optional<MovementChoice> named_choice(const GenerationContext& context, Mov
                                            const ScalarState& initial, CaseEvent event, bool jumping,
                                            std::vector<ConstraintRow> constraints,
                                            std::vector<ContactEvent> finite, std::optional<std::string> support,
-                                           std::vector<RegionChoice> region_choices,
                                            std::optional<VerticalContact> landing = std::nullopt);
 
 }  // namespace pkc

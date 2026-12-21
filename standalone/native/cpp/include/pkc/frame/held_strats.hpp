@@ -67,10 +67,13 @@ struct MoveFacts {
 };
 
 // The facts of `strat`'s moves from move `first` on, against `guide` [x, z] and the unit `direction` of progress there.
+// Stale (research only, left as is): the held set's faces come from the contacts' own regions, which generated
+// contacts no longer carry (their programs' rows hold their rectangles), so on programs made since it has none.
 std::vector<MoveFacts> move_facts(const HeldStrat& strat, std::size_t first, const std::array<double, 2>& guide,
                                   const std::array<double, 2>& direction);
 
 // The bounding region [x lo, z lo, x hi, z hi] of the program's last ground contact.
+// Stale (research only, left as is): it reads the contact's own regions, so on programs made since it finds none.
 std::optional<std::array<double, 4>> ground_region(const Program& program);
 
 }  // namespace pkc::frame

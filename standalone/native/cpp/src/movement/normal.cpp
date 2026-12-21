@@ -80,15 +80,13 @@ std::optional<MovementChoice> event_choice(const GenerationContext& context, Mov
     Trace trace = replay(initial, duration, jumping, parts.vertical, parts.finite, context.threshold);
     if (trace.status == TraceStatus::invalid) return std::nullopt;
     return movement_choice(kind, initial, trace, std::move(parts.finite), std::move(parts.cases),
-                           std::move(parts.constraints), std::move(parts.support), parts.landing_phase,
-                           std::move(parts.region_choices));
+                           std::move(parts.constraints), std::move(parts.support), parts.landing_phase);
 }
 
 std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,
                                            const ScalarState& initial, CaseEvent event, bool jumping,
                                            std::vector<ConstraintRow> constraints,
                                            std::vector<ContactEvent> finite, std::optional<std::string> support,
-                                           std::vector<RegionChoice> region_choices,
                                            std::optional<VerticalContact> landing) {
     event.type = kind;
     VerticalContact contact;
@@ -110,7 +108,6 @@ std::optional<MovementChoice> named_choice(const GenerationContext& context, Mov
     parts.cases = {std::move(event)};
     parts.constraints = std::move(constraints);
     parts.support = std::move(support);
-    parts.region_choices = std::move(region_choices);
     return event_choice(context, kind, initial, duration, jumping, std::move(parts));
 }
 

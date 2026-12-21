@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/work.hpp"
@@ -836,9 +837,10 @@ Value clipped_last_movement(const std::string& face, bool defer) {
     o.vertical = checked_vertical();
     o.defer_last_movement = defer;
     o.profile.profile.contact_events = codec::from_value<std::vector<ContactEvent>>(
-        json(R"([{"axis": "Y", "direction": -1, "offset": 1, "role": "landing", "face": "floor",
-                  "regions": [[-1, -1, 1, 1]]}])"),
-        "contactEvents");
+        json(R"([{"axis": "Y", "direction": -1, "offset": 1, "role": "landing", "face": "floor"}])"), "contactEvents");
+    // The landing's rectangle, as generation writes it.
+    o.profile.profile.position_constraints =
+        finite_rows(1, {-1., -1., 1., 1.}, contact_region_offset(o.profile.profile.contact_events[0]));
     const Twin root(wall0_root());
     std::vector<Value> requests;
     o.check_scene = [&](const SceneGeometry& faces, const CollisionScene&, const SceneCheckRequest&, double) {

@@ -92,15 +92,8 @@ std::vector<ConstraintRow> corner_rows(const Corner& corner, std::int64_t first,
     return result;
 }
 
-TopChoice top_choice(const GenerationContext& context, const Face& face, const std::vector<Region>& regions,
-                     std::int64_t state, const std::string& name) {
-    TopChoice top{named_rows(finite_rows(1, bounding_region(regions), state), name), {}, std::nullopt, {}};
-    if (regions.size() > 1 && context.region_items) {
-        RegionChoice choice{state, face.name, {}};
-        for (const auto& region : regions) choice.options.push_back(named_rows(finite_rows(1, region, state), name));
-        top.regions.push_back(std::move(choice));
-    }
-    return top;
+std::vector<ConstraintRow> rectangle_rows(const Region& rectangle, std::int64_t state, const std::string& name) {
+    return named_rows(finite_rows(1, rectangle, state), name);
 }
 
 std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
@@ -108,12 +101,8 @@ std::vector<TopChoice> top_choices(const GenerationContext& context, const Face&
     std::vector<TopChoice> out;
     // The gate role: a grind's underside, else a top.
     const std::string role = name == region_rows(After::underside) ? "grind" : "top";
-    for (ReachedOption& part : reachable_option(context, face, state, jumping, {face.name, role}, rules)) {
-        TopChoice top = top_choice(context, face, part.face.regions, state, name);
-        top.backward = std::move(part.backward);
-        top.measures = std::move(part.measures);
-        out.push_back(std::move(top));
-    }
+    for (ReachedOption& part : reachable_option(context, face, state, jumping, {face.name, role}, rules))
+        out.push_back({rectangle_rows(part.rectangle, state, name), std::move(part.backward), std::move(part.measures)});
     return out;
 }
 
@@ -190,7 +179,6 @@ ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction
     event.axis = axis;
     event.direction = direction;
     event.plane = option.plane;
-    event.regions = option.regions;
     event.role = role;
     // Ladder geometry has no face table: its faces are named by their surface id, and its callers add the boxes.
     event.face = option.name.empty() ? option.id : option.name;
@@ -198,39 +186,19 @@ ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction
     return event;
 }
 
-std::vector<RegionChoice> region_choices(const GenerationContext& context, const ContactEvent& event) {
-    const std::vector<Region>& regions = event.regions.value();
-    if (regions.size() == 1 || !context.region_items) return {};
-    const Axis axis = event.axis;
-    const std::int64_t offset =
-        event.offset + (axis == Axis::z || (axis == Axis::y && event.role == ContactRole::step));
-    RegionChoice choice{offset, event.face.value(), {}};
-    for (const Region& r : regions)
-        choice.options.push_back(finite_rows(axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2, r, offset));
-    return {std::move(choice)};
-}
-
 std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
                                             bool jumping, const GateLabel& label, bool rules) {
-    ReachedOption passed{option, {}, std::nullopt}, backward{option, {}, std::nullopt};
-    passed.face.regions.clear();
-    backward.face.regions.clear();
-    for (const Region& r : option.regions) {  // each region's reachability, then the landing rules
-        if (!rows_reachable(context, finite_rows(1, r, tick), jumping, label)) continue;
-        std::optional<BackwardMeasures> measured;
-        std::optional<BackwardVerdict> verdict;
-        if (context.forward && rules) {
-            measured = backward_measures(*context.forward, reachable_part(context, r, tick, jumping));
-            if (measured) verdict = judge_region(*context.forward, *measured);
-        }
-        ReachedOption& into = verdict ? backward : passed;
-        into.face.regions.push_back(r);
-        if (measured) into.measures.push_back(*measured);
-        if (verdict && (!into.backward || *verdict->need < *into.backward->need)) into.backward = std::move(verdict);
-    }
     std::vector<ReachedOption> out;
-    for (ReachedOption* part : {&passed, &backward})
-        if (!part->face.regions.empty()) out.push_back(std::move(*part));
+    for (const Region& r : option.regions) {  // each rectangle's reachability, then the landing rules
+        if (!rows_reachable(context, finite_rows(1, r, tick), jumping, label)) continue;
+        ReachedOption& reached = out.emplace_back(ReachedOption{r, {}, std::nullopt});
+        if (!context.forward || !rules) continue;
+        const std::optional<BackwardMeasures> measured =
+            backward_measures(*context.forward, reachable_part(context, r, tick, jumping));
+        if (!measured) continue;
+        reached.measures.push_back(*measured);
+        reached.backward = judge_region(*context.forward, *measured);
+    }
     return out;
 }
 

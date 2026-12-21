@@ -531,7 +531,6 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     Object root = fields(to_value(empty_program(s.initial, kVerticalThreshold)));
     put(root, "terminalSupport", text("start"));
     const Box& typed = s.collision_scene.value().solids.at(support_named(s, "goal").solid_index.value());
-    const Region region = expanded_face(typed, 1, 1e-6);
     GenerationContext threshold;
     ChoiceParts parts;
     parts.vertical = {VerticalContact{12, -1, 1., std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
@@ -540,7 +539,6 @@ TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFuture
     finite.axis = Axis::y;
     finite.direction = -1;
     finite.boxes = std::vector<Box>{typed};
-    finite.regions = std::vector<Region>{region};
     finite.face = "goal";
     parts.finite = {finite};
     parts.constraints = {

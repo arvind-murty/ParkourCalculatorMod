@@ -71,8 +71,7 @@ std::vector<ConstraintRow> avoid_contact_rows(std::int64_t tick, const std::stri
 }
 
 std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
-                                           std::int64_t cut, const Envelopes& envelopes,
-                                           const std::vector<Region>& landing_regions) {
+                                           std::int64_t cut, const Envelopes& envelopes, const Region& landing) {
     const Profile& profile = program.profile;
     if (!profile.grounded.at(cut) || profile.ladder_ticks.at(cut)) return std::nullopt;
     // A pretend face (a retained-height case's grounded state) has no support to leave.
@@ -120,15 +119,6 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
                                                                (0. + state.z[0] + state.z[1]) / 2);
     std::map<LeaveFace, ConstraintRow> face;
     for (const auto& row : rows) face[leave_face(row)] = row;
-    std::optional<Region> landing;
-    if (!landing_regions.empty()) {
-        landing = Region{INFINITY, INFINITY, -INFINITY, -INFINITY};
-        for (const Region& r : landing_regions)
-            for (std::size_t k = 0; k < 2; ++k) {
-                (*landing)[k] = std::min((*landing)[k], r[k]);
-                (*landing)[k + 2] = std::max((*landing)[k + 2], r[k + 2]);
-            }
-    }
     std::vector<LeaveFace> all;
     for (const auto& row : rows) {  // in the face's row order
         const LeaveFace f = leave_face(row);

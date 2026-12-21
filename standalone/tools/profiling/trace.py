@@ -105,23 +105,14 @@ def encounter_trace(entry):
 
 
 def item_label(item):
-    if 'faces' in item:
-        return item.get('owner'), [item['begin'],item['end']]
-    rows = [r for option in item.get('rows',[]) for r in option]
-    ticks = [r['t1'] for r in rows]
-    name = dict(contact_region=' region')[item['role']]
-    return item['face']+name, [min(ticks),max(ticks)] if ticks else None
+    return item.get('owner'), [item['begin'],item['end']]
 
 
-def family_sides(choices, rows_by_key, family, regions=()):
-    """A family's sides: its first point's obstacle choices and the contact rectangles its rows pick. `rows_by_key` maps
-    a branch key to the branch's rows (its completed branches)."""
+def family_sides(choices, family):
+    """A family's sides: its first point's obstacle choices."""
     first = family['points'][0]['keys'][0]
-    chosen = {(r['t1'],r['mode'],r['cmp'],r['rhs']) for r in rows_by_key.get(first,[])}
-    rectangles = [f'{face_text(item["face"])}: '+region_text(option) for item in regions for option in item['rows']
-                  if all((r['t1'],r['mode'],r['cmp'],r['rhs']) in chosen for r in option)]
-    return '; '.join([f'{face_text(p["owner"])}: '+' then '.join(side(f) for f in p['faces'])
-                      for p in choices.get(first,[])]+rectangles) or 'no obstacle sides'
+    return '; '.join(f'{face_text(p["owner"])}: '+' then '.join(side(f) for f in p['faces'])
+                     for p in choices.get(first,[])) or 'no obstacle sides'
 
 
 def family_point(point, index):
@@ -138,10 +129,7 @@ def repair_trace(repair):
                 for a in repair.get('attemptLog',[]) if 'problemHash' in a}
     items = generation.get('items',[])
     return dict(
-        encounters=[dict(owner=i['owner'],faces=i['faces'],begin=i['begin'],end=i['end'])
-                    for i in items if 'faces' in i],
-        contactRegions=[dict(ticks=sorted({r['t1'] for option in i['rows'] for r in option}),face=i['face'],
-                             options=i['rows']) for i in items if i.get('role') == 'contact_region'],
+        encounters=[dict(owner=i['owner'],faces=i['faces'],begin=i['begin'],end=i['end']) for i in items],
         generatorMetrics=generation.get('metrics',{}),
         preparedEncounters=[encounter_trace(e) for e in generation.get('encounterLog',[])],
         faceOwners=sorted({(e['owner'],e['owner'],b['axis'],'GE' if b['direction'] > 0 else 'LE',b['plane'])
@@ -159,9 +147,7 @@ def repair_trace(repair):
                            certificates=[e['reason'] for e in c.get('certificates',[])],
                            solves=[dict(problemHash=h,**attempts.get(h,{})) for h in c.get('problemHashes',[])])
                       for c in repair.get('completed',[])],
-        families=[dict(sides=family_sides(repair.get('interactionChoices',{}),
-                                          {c['branch']:c['rows'] for c in repair.get('completed',[])},f,
-                                          [i for i in items if i.get('role') == 'contact_region']),
+        families=[dict(sides=family_sides(repair.get('interactionChoices',{}),f),
                        points=[dict({k:p[k] for k in ('switches','status','rank','objective','keys')},
                                     held=len(p['held'])) for p in f['points']])
                   for f in (repair.get('families') or {}).values()],
@@ -535,15 +521,6 @@ def rows_text(rows, owners=(), digits=3):
     return '; '.join(text) or 'none'
 
 
-def region_text(rows):
-    bounds = {}
-    for row in rows:
-        bounds.setdefault(row['mode'],{})[row['cmp']] = row['rhs']
-    if not bounds or not set(bounds) <= {'X','Z'} or any(set(v) != {'GE','LE'} for v in bounds.values()):
-        return rows_text(rows) if rows else ''
-    return ' × '.join(f'{axis} [{bounds[axis]["GE"]:.3f}, {bounds[axis]["LE"]:.3f}]' for axis in sorted(bounds))
-
-
 def phases_text(phases):
     keys = sorted(3*tick+PHASES.index(sweep) for tick,sweep in phases)
     label = lambda at:f'{at//3}{PHASES[at%3]}'
@@ -617,10 +594,7 @@ def movement_text(m):
 
 
 def row_owners(repair):
-    faces = [(face_text(name),a,c,plane) for _,name,a,c,plane in repair['faceOwners']]
-    regions = [(f'{face_text(region["face"])} region',r['mode'],r['cmp'],r['rhs']) for region in repair.get('contactRegions',[])
-               for option in region['options'] for r in option]
-    return faces+regions
+    return [(face_text(name),a,c,plane) for _,name,a,c,plane in repair['faceOwners']]
 
 
 def alternative_text(rows, owners=()):
@@ -648,21 +622,16 @@ def repair_lines(repair, goal, request_index):
           phases_text([x['phase'] for x in e['verticalClear']]) or 'none',
           phases_text(e['uncertain']) or 'none'] for e in interacting])
     decisions = sorted({(e['owner'],e['segment'][0],e['segment'][1]) for e in interacting if e['possiblePhases']})
-    contact_regions = repair.get('contactRegions',[])
-    if decisions or contact_regions:
-        lines += ['Decisions:','']+[f'- which sides of {face_text(o)} to keep (segment t{a}-{b})' for o,a,b in decisions]+[
-            f'- which of {face_text(r["face"])}\'s {len(r["options"])} rectangles to touch at '
-            f't{", t".join(map(str,r["ticks"]))}: '+' or '.join(region_text(o) for o in r['options'])
-            for r in contact_regions]+['']
+    if decisions:
+        lines += ['Decisions:','']+[f'- which sides of {face_text(o)} to keep (segment t{a}-{b})' for o,a,b in decisions]+['']
     rejected = repair['screenRejections']
     lines += [f'Options rejected before solving: {len(rejected)}'+
               (' ('+', '.join(f'{n} {CHECKS.get(k,k)}' for k,n in Counter(e['reason'] for e in rejected).most_common())+')' if rejected else '')+'.','']
     lines += table(['#','Decision','Option','Check','Detail'],
-        [[i,(face_text(e['encounter'])+('' if e['encounter'].endswith((' region',' walk-off')) else ' sides'))+
+        [[i,face_text(e['encounter'])+' sides'+
             (f' t{e["segment"][0]}' if e['segment'][0] == e['segment'][1] else f' t{e["segment"][0]}-{e["segment"][1]}')
           if e.get('segment') else e.get('encounter','whole branch'),
-          (region_text(e['optionRows']) if e['encounter'].endswith('region') else rows_text(e['optionRows'],row_owners(repair)))
-          if 'optionRows' in e else 'the rows already selected',
+          rows_text(e['optionRows'],row_owners(repair)) if 'optionRows' in e else 'the rows already selected',
           CHECKS.get(e['reason'],e['reason']),proof_text(e)] for i,e in enumerate(rejected,1)])
     dropped = repair['droppedOptions']
     if dropped:

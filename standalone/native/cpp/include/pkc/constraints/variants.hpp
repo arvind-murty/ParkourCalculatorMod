@@ -25,8 +25,8 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 35;  // the variants' generation policy version
-inline constexpr std::int64_t kVariantStateVersion = 20;  // the variant state format version
+inline constexpr std::int64_t kGenerationPolicy = 36;  // the variants' generation policy version
+inline constexpr std::int64_t kVariantStateVersion = 21;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
 struct Obstacle {
@@ -44,14 +44,13 @@ struct VariantItem;
 struct VariantOption;
 struct VariantChoice;
 
-// The profile fields the generator reads: where the prefix is grounded, its contact and case events, and its region
-// choices.
+// The profile fields the generator reads: where the prefix is grounded, its contact and case events, and its rows.
 struct VariantProfile {
     std::vector<bool> grounded;
     std::vector<ContactEvent> contact_events;
     std::vector<CaseEvent> case_events;
-    std::optional<std::vector<RegionChoice>> region_choices;
-    // the program's position rows: each move's own (case rows) and the repair rows kept from earlier frames
+    // the program's position rows: each move's own (case and rectangle rows) and the repair rows kept from earlier
+    // frames
     std::vector<ConstraintRow> position_constraints;
 };
 
@@ -70,19 +69,13 @@ struct WayPastFamily {
 bool operator<(const WayPastFamily& a, const WayPastFamily& b);
 bool operator==(const WayPastFamily& a, const WayPastFamily& b);
 
-enum class BranchKind { face, region };
-
-// The decision a variant records for one item: a closed stretch's way around its hit face (kind "face": its side keys,
-// or a climbed way past's family), or a contact region's exact rows by their digest (kind "region").
+// The decision a variant records for one item: a closed stretch's way around its hit face (its side keys, or a climbed
+// way past's family).
 struct BranchChoice {
-    BranchKind kind = BranchKind::face;
     std::optional<std::vector<std::string>> faces;
     std::optional<std::int64_t> begin, end;
     std::optional<std::vector<SideKey>> sides;
     std::optional<WayPastFamily> family;
-    std::optional<std::string> face;
-    std::optional<std::int64_t> offset;
-    std::optional<std::string> rows;
 };
 
 // One emitted avoidance variant: its rows, the passages it selected (and as observations), its rank among the
@@ -171,7 +164,7 @@ private:
     void excluded(const std::vector<ConstraintRow>& rows, const ReachVerdict& proof, const std::int64_t* item = nullptr,
                   const VariantOption* option = nullptr);
     void choose_item(VariantNode& node);
-    BranchChoice branch_choice(const VariantItem& item, const VariantOption& option, const VariantChoice& choice) const;
+    BranchChoice branch_choice(const VariantItem& item, const VariantChoice& choice) const;
     std::optional<Variant> next_variant();
 
     VariantInputs inputs_;

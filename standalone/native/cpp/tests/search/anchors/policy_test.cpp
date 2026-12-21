@@ -87,7 +87,7 @@ std::string top_face(const Scene& s, const std::string& name) {
 }
 
 // A program from the scene's initial state (threshold 0) with one grounded jump tick per named block, each with a
-// landing contact on that block.
+// landing contact on that block and its rows holding the block's top cover (one rectangle), as generation writes them.
 Program history(const Scene& s, const std::vector<std::string>& names) {
     const Object initial = fields(to_value(s.initial));
     Program p;
@@ -114,10 +114,23 @@ Program history(const Scene& s, const std::vector<std::string>& names) {
         e.axis = Axis::y;
         e.direction = -1;
         e.face = top_face(s, names[i]);
+        const std::vector<Rect>& cover = scene_geometry(s).face(*e.face).cover;
+        if (cover.size() != 1) throw std::invalid_argument("history lands on one rectangle per top");
+        for (ConstraintRow& r : finite_rows(1, cover[0], contact_region_offset(e))) f.position_constraints.push_back(r);
         f.contact_events.push_back(e);
     }
     p.terminal_support = top_face(s, n ? names.back() : s.start_block);
     return p;
+}
+
+// `p` with its contact event `i`'s rectangle replaced by `rectangle` (its 'contact:region' rows at its state).
+void set_rectangle(Program& p, std::size_t i, const Region& rectangle) {
+    const std::int64_t state = contact_region_offset(p.profile.contact_events.at(i));
+    std::vector<ConstraintRow>& rows = p.profile.position_constraints;
+    rows.erase(std::remove_if(rows.begin(), rows.end(),
+                              [&](const ConstraintRow& r) { return r.name == std::string("contact:region") && r.t1 == state; }),
+               rows.end());
+    for (ConstraintRow& r : finite_rows(1, rectangle, state)) rows.push_back(r);
 }
 
 CaseEvent case_event(std::int64_t input, MovementType type, MovementCase movement_case,
@@ -282,17 +295,11 @@ FaceGoal landing_task(const Scene& s) { return goal_spec(s, json(R"({"kind": "la
 // The anchor adapter's guide plan for `anchors` (with its encounter groups, as the session builds it) and the program
 // objective over it.
 // The gate's preparation of a history program's contact events, as program_objective reads them: each event with its
-// face's plane and its face's cover as its regions.
+// face's plane (its rectangle is the program's rows).
 Route contact_route(const Scene& s, const Program& p) {
     Route route;
     route.contact_events = p.profile.contact_events;
-    for (ContactEvent& e : route.contact_events) {
-        const Face& face = scene_geometry(s).face(*e.face);
-        e.plane = face.plane;
-        std::vector<Region> regions;
-        for (const Rect& c : face.cover) regions.push_back({c[0], c[1], c[2], c[3]});
-        e.regions = std::move(regions);
-    }
+    for (ContactEvent& e : route.contact_events) e.plane = scene_geometry(s).face(*e.face).plane;
     return route;
 }
 
@@ -513,10 +520,10 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheEndContactTowardTheNextRequi
     // The finish keeps the scene objective.
     EXPECT_TRUE(json_eq(to_value(s.objective), adapter.program_objective(history(s, {"start", "mid", "goal"}))));
     // Short of the goal's far edge it aims at the edge, still without the free tick past the end.
-    const Program finish = history(s, {"start", "mid", "goal"});
-    Route short_of_edge = contact_route(s, finish);
-    short_of_edge.contact_events[2].regions = std::vector<Region>{{.2, 2., .8, 2.5}};
-    EXPECT_TRUE(json_eq(to_value(direction_objective(0., 1.)), adapter.program_objective(finish, short_of_edge)));
+    Program finish = history(s, {"start", "mid", "goal"});
+    set_rectangle(finish, 2, {.2, 2., .8, 2.5});
+    EXPECT_TRUE(
+        json_eq(to_value(direction_objective(0., 1.)), adapter.program_objective(finish, contact_route(s, finish))));
     // A face that is not an anchor aims from its landing region's point nearest the target.
     adapter = guide_view(task, s, {"optional"});
     points = items(codec::encode(adapter.guide_plan.points));
@@ -543,34 +550,30 @@ TEST(AnchorPolicyTests, DecisionObjectiveAimsFromTheEndContactTowardTheNextRequi
     EXPECT_FALSE(decision_target(g, 3, GuidePoint{3., 5., -1.}).has_value());
 }
 
-TEST(AnchorPolicyTests, ContactPointIsTheNearestPointOfItsRectanglesWithinReach) {
+TEST(AnchorPolicyTests, ContactPointIsTheNearestPointOfItsRectangleWithinReach) {
     ContactEvent landing;
     landing.axis = Axis::y;
     landing.direction = -1;
     landing.offset = 2;
-    landing.regions = std::vector<Region>{{0., 0., 1., 3.}, {0., 0., 3., 1.}};  // an L, each [x0, z0, x1, z1]
+    Profile profile;  // the landing's rectangle [x0, z0, x1, z1], held by its own rows at its state
+    profile.position_constraints = finite_rows(1, Region{0., 0., 3., 1.}, contact_region_offset(landing));
     const GuidePoint next{2.5, 7., 2.2};
-    // The nearest point over the rectangles, on the face (their bounding box holds next itself, off the face); the
-    // height keeps next's.
-    EXPECT_EQ((GuidePoint{2.5, 7., 1.}), contact_point(landing, next));
-    // A program's contact set: each rectangle first clipped to its reach at the contact's region state.
+    // The nearest point of the rectangle; the height keeps next's.
+    EXPECT_EQ((GuidePoint{2.5, 7., 1.}), contact_point(profile, landing, next));
+    // A program's contact set: the rectangle first clipped to its reach at the contact's region state.
     const std::vector<NumBox> toward{point_box(next)};
     Envelopes reach;
     reach.states.assign(4, SpaceBox{{-10., 10.}, {-10., 10.}, {-10., 10.}});
     reach.states[2] = SpaceBox{{0., 2.}, {-10., 10.}, {0., .5}};
-    EXPECT_EQ((GuidePoint{2., 7., .5}), nearest(contact_set(landing, toward, &reach), next));
-    // A reach that misses every rectangle leaves nothing: the program can't land there.
+    EXPECT_EQ((GuidePoint{2., 7., .5}), nearest(contact_set(profile, landing, toward, &reach), next));
+    // A reach that misses the rectangle leaves nothing: the program can't land there.
     reach.states[2] = SpaceBox{{10., 11.}, {-10., 10.}, {10., 11.}};
-    EXPECT_TRUE(contact_set(landing, toward, &reach).empty());
+    EXPECT_TRUE(contact_set(profile, landing, toward, &reach).empty());
     // A reach that stops before the contact's state is a bug, not a miss.
     reach.states.resize(2);
-    EXPECT_THROW(contact_set(landing, toward, &reach), std::exception);
-    // A wall's region bounds only its tangent horizontal axis; its normal axis keeps next's.
-    ContactEvent wall;
-    wall.axis = Axis::x;
-    wall.direction = 1;
-    wall.regions = std::vector<Region>{{0., 0., 2., 1.}};  // [y0, z0, y1, z1]
-    EXPECT_EQ((GuidePoint{5., 7., 1.}), contact_point(wall, GuidePoint{5., 7., 2.2}));
+    EXPECT_THROW(contact_set(profile, landing, toward, &reach), std::exception);
+    // A contact whose rows hold it nowhere has no set.
+    EXPECT_TRUE(contact_set(Profile{}, landing, toward, nullptr).empty());
 }
 
 TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
@@ -588,20 +591,18 @@ TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
         return nearest(set.boxes, target);
     };
     // A hop back onto one face: the later landing decides.
-    const Program hop = history(s, {"start", "mid", "mid"});
+    Program hop = history(s, {"start", "mid", "mid"});
+    set_rectangle(hop, 1, {3.7, -.3, 4., 0.});
+    set_rectangle(hop, 2, {5., 1., 5.3, 1.3});
     Route route = contact_route(s, hop);
-    route.contact_events[1].regions = std::vector<Region>{{3.7, -.3, 4., 0.}};
-    route.contact_events[2].regions = std::vector<Region>{{5., 1., 5.3, 1.3}};
     EXPECT_EQ((GuidePoint{5., 3., 1.3}), end(hop, route));
-    // A final landing that is a case, with no landing contact: its own rows on the end face at its state, by a
-    // landing's rule. Each rectangle of a region choice there is a piece; a committed rectangle's kept rows narrow them.
+    // A final landing that is a case, with no landing contact: its own rows on the end face at its state (its one
+    // rectangle), by a landing's rule.
     const auto rect = [](const char* name, std::int64_t state, double x0, double z0, double x1, double z1) {
         std::vector<ConstraintRow> rows = finite_rows(1, Region{x0, z0, x1, z1}, state);
         for (ConstraintRow& r : rows) r.name = name;
         return rows;
     };
-    const std::vector<ConstraintRow> near = rect("case:region", 1, 4., 0., 4.5, .4),
-                                     far = rect("case:region", 1, 4.6, .6, 5., 1.);
     Program stepped = history(s, {"start"});
     stepped.profile.case_events.push_back(
         case_event(0, MovementType::stepping, MovementCase::normal_step, top_face(s, "mid")));
@@ -610,25 +611,15 @@ TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
     stepped.profile.position_constraints = rect("case:region", 1, 4., 0., 5., 1.);
     route = contact_route(s, stepped);
     EXPECT_EQ((GuidePoint{4., 3., 1.}), end(stepped, route));
-    stepped.profile.region_choices = std::vector<RegionChoice>{{1, top_face(s, "mid"), {near, far}}};
-    EXPECT_EQ((GuidePoint{4., 3., .4}), end(stepped, route));  // the nearer rectangle
     Envelopes reach;
     reach.states.assign(2, SpaceBox{{-10., 10.}, {-10., 10.}, {-10., 10.}});
-    reach.states[1].x = {4.55, 10.};  // misses the nearer rectangle
-    EXPECT_EQ((GuidePoint{4.6, 3., 1.}), end(stepped, route, &reach));
-    reach.states[1].x = {10., 11.};  // misses both: the program can't end there
+    reach.states[1].x = {4.55, 10.};  // cuts the rectangle's low x side
+    EXPECT_EQ((GuidePoint{4.55, 3., 1.}), end(stepped, route, &reach));
+    reach.states[1].x = {10., 11.};  // misses it: the program can't end there
     const EndSet missed = end_of(stepped, route, &reach);
     EXPECT_TRUE(missed.boxes.empty());
     EXPECT_EQ(1, missed.state);
     EXPECT_EQ(top_face(s, "mid"), missed.face);
-    {  // rows that hold the player off every rectangle of the region choice leave none, with or without a reach
-        Program off = stepped;
-        off.profile.position_constraints = rect("case:region", 1, 20., 20., 21., 21.);
-        EXPECT_TRUE(end_of(off, route).boxes.empty());
-    }
-    stepped.profile.region_choices.reset();  // the far rectangle committed
-    stepped.profile.position_constraints.insert(stepped.profile.position_constraints.end(), far.begin(), far.end());
-    EXPECT_EQ((GuidePoint{4.6, 3., 1.}), end(stepped, route));
     // Ending airborne after a grind: the underside's rows at its state.
     Program grind = history(s, {"start"});
     grind.profile.grounded.back() = false;
@@ -644,8 +635,8 @@ TEST(AnchorPolicyTests, EndSetReadsTheContactTheProgramEndsOn) {
     ceiling.direction = 1;
     ceiling.face = top_face(s, "mid");  // contact_route reads a face; the region below is the ceiling's
     bonk.profile.contact_events.push_back(ceiling);
+    set_rectangle(bonk, 1, {4., .2, 4.5, .4});
     route = contact_route(s, bonk);
-    route.contact_events[1].regions = std::vector<Region>{{4., .2, 4.5, .4}};
     EXPECT_EQ((GuidePoint{4., 3., .4}), end(bonk, route));
 }
 
@@ -654,10 +645,10 @@ TEST(AnchorPolicyTests, AnEndPointOnItsTargetAimsOnwardFromIt) {
     const GuideView view = guide_view(landing_task(s), s, {"mid", "optional"});
     const GuidePoint& mid = view.guide_plan.points.at(1);
     ASSERT_TRUE(view.guide_plan.turns.empty() || view.guide_plan.turns.front().index != 1);  // no turn at mid
-    const Program p = history(s, {"start"});
-    Route route = contact_route(s, p);
-    route.contact_events[0].regions = std::vector<Region>{{mid[0] - .1, mid[2] - .1, mid[0] + .1, mid[2] + .1}};
-    EXPECT_TRUE(json_eq(coasting(onward_objective(view.guide_plan, 0, s.objective)), view.program_objective(p, route)));
+    Program p = history(s, {"start"});
+    set_rectangle(p, 0, {mid[0] - .1, mid[2] - .1, mid[0] + .1, mid[2] + .1});
+    EXPECT_TRUE(json_eq(coasting(onward_objective(view.guide_plan, 0, s.objective)),
+                        view.program_objective(p, contact_route(s, p))));
 }
 
 TEST(AnchorPolicyTests, AnEndPointOnTheGoalsEdgeOffTheGoalKeepsTheSceneDirectionAndCoasts) {
@@ -665,10 +656,9 @@ TEST(AnchorPolicyTests, AnEndPointOnTheGoalsEdgeOffTheGoalKeepsTheSceneDirection
     const GuideView view = guide_view(landing_task(s), s, {"mid"});
     const GuidePoint& far = view.guide_plan.points.back();
     // Landed on mid, whose region (moved for the test) reaches the goal's far edge: nothing is left to aim at.
-    const Program p = history(s, {"start", "mid"});
-    Route route = contact_route(s, p);
-    route.contact_events[1].regions = std::vector<Region>{{far[0] - .1, far[2] - .1, far[0] + .1, far[2]}};
-    EXPECT_TRUE(json_eq(coasting(direction_objective(0., 1.)), view.program_objective(p, route)));  // MAX Z
+    Program p = history(s, {"start", "mid"});
+    set_rectangle(p, 1, {far[0] - .1, far[2] - .1, far[0] + .1, far[2]});
+    EXPECT_TRUE(json_eq(coasting(direction_objective(0., 1.)), view.program_objective(p, contact_route(s, p))));  // MAX Z
 }
 
 // Faces lined up along +Z: every guide is an edge, the heading and the objective go straight.

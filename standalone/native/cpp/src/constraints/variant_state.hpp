@@ -38,16 +38,9 @@ struct RequiredStates {
     std::vector<std::int64_t> x, z;
 };
 
-enum class VariantRole { contact_region };
-
-// One item a variant picks an option for, flat as the saved state keeps it: a contact region (with `rows`, its fixed
-// options), or a hit face's encounter on a stretch.
+// One item a variant picks an option for, flat as the saved state keeps it: a hit face's encounter on a stretch.
 struct VariantItem {
-    std::optional<std::vector<std::vector<ConstraintRow>>> rows;
-    std::optional<VariantRole> role;  // contact_region
-    std::optional<std::string> face;  // a contact region's face
-    std::optional<std::int64_t> offset;
-    // An encounter: the hit face, the stretch begin..end it sweeps and the hit's tick and position.
+    // The hit face, the stretch begin..end it sweeps and the hit's tick and position.
     std::optional<std::vector<std::string>> faces;
     std::optional<std::int64_t> begin, end;
     std::optional<std::string> owner;
@@ -103,10 +96,9 @@ struct EncounterOption {
     std::vector<ConstraintRow> hit_rows;  // a climbed way past: its hit face's rows at its switch tick
 };
 
-// A node's option cursor: {index} for an item with rows, else an encounter item's built options (next one last) and
-// the effective keys of those already returned.
+// A node's option cursor: an encounter item's built options (next one last) and the effective keys of those already
+// returned.
 struct VariantCursor {
-    std::optional<std::int64_t> index;
     std::optional<std::vector<EncounterOption>> pending;
     std::optional<std::vector<std::string>> completed;
 };
@@ -225,12 +217,6 @@ bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>&
 namespace pkc::codec {
 
 template <>
-struct EnumNames<VariantRole> {
-    inline static constexpr std::array<std::pair<VariantRole, std::string_view>, 1> values{{
-        {VariantRole::contact_region, "contact_region"}}};
-};
-
-template <>
 struct EnumNames<DropReason> {
     inline static constexpr std::array<std::pair<DropReason, std::string_view>, 2> values{{
         {DropReason::dominated, "dominated"}, {DropReason::duplicate, "duplicate"}}};
@@ -266,7 +252,6 @@ void describe(R& p, V& v, VariantProfile*) {
     v.req("grounded", p.grounded);
     v.req("contactEvents", p.contact_events);
     v.req("caseEvents", p.case_events);
-    v.opt("regionChoices", p.region_choices);
     v.req("positionConstraints", p.position_constraints);
 }
 
@@ -301,10 +286,6 @@ void describe(R& c, V& v, VariantChoice*) {
 
 template <class R, class V>
 void describe(R& i, V& v, VariantItem*) {
-    v.opt("rows", i.rows);
-    v.opt("role", i.role);
-    v.opt("face", i.face);
-    v.opt("offset", i.offset);
     v.opt("faces", i.faces);
     v.opt("begin", i.begin);
     v.opt("end", i.end);
@@ -355,7 +336,6 @@ void describe(R& o, V& v, EncounterOption*) {
 
 template <class R, class V>
 void describe(R& c, V& v, VariantCursor*) {
-    v.opt("index", c.index);
     v.opt("pending", c.pending);
     v.opt("completed", c.completed);
 }

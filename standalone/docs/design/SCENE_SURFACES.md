@@ -26,7 +26,8 @@ as `contact_options` below. Each holds:
 - `regions`: the placement options, each cover rectangle less the solver clearance (`kSolverMargin`) on its
   horizontal tangent axes, sorted. They are the eroded face's largest rectangles (a rectangle inside the eroded face
   grows back to one inside the face), so a convex face has one and an L-shaped face its two whole arms, overlapping in
-  the corner: a choice among them is between the largest options, never between pieces of one. A piece thinner than
+  the corner: generation makes each its own program (a move onto the face is one program per reachable rectangle,
+  its rows in the profile), so a choice is between the largest options, never between pieces of one. A piece thinner than
   0.006 on a side is dropped, as a canonical cover's strips are. The cover's union is eroded, so the seam between
   touching members stays inside one region and every edge keeps the clearance, one a neighbour clips included (every
   solve constraint stays that far inside what it plans). A side face's vertical extent
@@ -114,6 +115,6 @@ rectangle holding where the move stopped; the repair tree keys its hits by them.
 
 Movement events name their face from the table (`face`; a flight case also its lower landing's `lowerFace`); a merged
 face is never passed as a fictitious AABB or through an arbitrary first member. Plane-only dedup does not preserve
-coverage, so combination keys include the face and regions. A point-player physical face and its player-expanded
+coverage, so a program's key includes the face and its rectangle's rows. A point-player physical face and its player-expanded
 contact domain are not interchangeable: body expansion can bridge a physical gap between two faces, and nearby solids
 can clip the player-valid region further.

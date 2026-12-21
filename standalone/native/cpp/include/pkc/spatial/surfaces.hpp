@@ -219,10 +219,10 @@ private:
     // walk-off's vertical replays from those feet.
     FaceTable table_at(const Face& launch, double feet, const Trace& jump, const Trace& fall) const;
 
-    // Every face in table order with its cover's horizontal projection and that projection's bounding rectangle.
+    // Every face in table order with its cover's horizontal projection.
     struct Projected {
         const Face* face;
-        std::vector<Region> cover, box;
+        std::vector<Region> cover;
     };
 
     std::vector<NumBox> boxes_;

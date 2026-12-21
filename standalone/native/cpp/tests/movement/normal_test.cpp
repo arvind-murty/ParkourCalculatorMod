@@ -444,7 +444,7 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
                                                    std::nullopt});
             const Trace trace = replay(context.state, duration, false, contacts, {}, .005);
             const std::optional<MovementChoice> choice = movement_choice(kind, context.state, trace, {}, {}, {}, goal,
-                                                                         LandingPhase::post, {});
+                                                                         LandingPhase::post);
             if (choice) out.push_back(*choice);
         }
         return out;
@@ -499,8 +499,8 @@ TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
 using test::worker;
 using test::route_compiler;
 
-// The first generated choice (no gate) the predicate accepts, appended to the program; the predicate reads the
-// choice's JSON.
+// The first generated choice (no gate) the predicate accepts whose program is in reach (test::in_reach), appended to
+// the program; the predicate reads the choice's JSON.
 Program select(const Program& program, const Scene& scene, MovementType kind,
                const std::function<bool(const Value& choice)>& predicate) {
     GenerationContext context;
@@ -512,7 +512,7 @@ Program select(const Program& program, const Scene& scene, MovementType kind,
         if (!predicate(to_value(choice))) continue;
         const std::optional<Program> combined = append_choice(program, choice);
         if (!combined) throw std::runtime_error("Generated choice cannot extend its consumed state");
-        return *combined;
+        if (test::in_reach(scene, *combined)) return *combined;
     }
     throw std::runtime_error("not found");
 }

@@ -254,8 +254,7 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
 }
 
 std::optional<std::vector<ConstraintRow>> InteractionGate::walk_off(const GenerationContext& context,
-                                                                    const std::vector<Region>& landing_regions,
-                                                                    const GateLabel& label) {
+                                                                    const Region& landing, const GateLabel& label) {
     if (answer_query)
         if (std::optional<ReachVerdict> proof = answer_query(label, false)) {
             if (proof->ruled_out) return std::vector<ConstraintRow>{};
@@ -263,7 +262,7 @@ std::optional<std::vector<ConstraintRow>> InteractionGate::walk_off(const Genera
         }
     const std::shared_ptr<const Envelopes> envelope = approach(context, 1, false);  // the walk-off input's phases
     const std::int64_t cut = context.program->profile.duration;
-    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing_regions);
+    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing);
     ++checked;
     if (!faces) return std::nullopt;
     if (!faces->options.empty()) return faces->options;
@@ -364,12 +363,11 @@ std::optional<Region> reachable_part(const GenerationContext& context, const Reg
     return within(region, *reach);
 }
 
-std::optional<std::vector<ConstraintRow>> walk_off_sides(const GenerationContext& context,
-                                                         const std::vector<Region>& landing_regions,
+std::optional<std::vector<ConstraintRow>> walk_off_sides(const GenerationContext& context, const Region& landing,
                                                          const GateLabel& label) {
     InteractionGate* gate = context.gate;
     if (!gate) return std::nullopt;
-    return gate->walk_off(context, landing_regions, label);
+    return gate->walk_off(context, landing, label);
 }
 
 }  // namespace pkc

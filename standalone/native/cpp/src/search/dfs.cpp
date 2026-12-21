@@ -50,8 +50,7 @@ Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& 
 
 }  // namespace
 
-Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program,
-                       bool keep_region_choices) {
+Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program) {
     const Program& source = source_program ? *source_program : program;
     const std::int64_t n = program.profile.duration;
     const std::vector<ConstraintRow>& source_rows = source.profile.position_constraints;
@@ -93,14 +92,6 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
     if (check && check->feasible && check->deferred && check->axis != 1) result.notes.deferred_side = check->face;
     std::vector<double>& yaw = *result.guide_seed_yaw;
     yaw.resize(std::min<std::size_t>(n, yaw.size()));
-    if (!keep_region_choices) {
-        // The solved rectangle's rows are in the plan's walls, now retained position constraints.
-        std::vector<RegionChoice> open;
-        for (const RegionChoice& c : profile.region_choices.value_or(std::vector<RegionChoice>{}))
-            if (c.offset > n) open.push_back(c);
-        profile.region_choices.reset();
-        if (!open.empty()) profile.region_choices = std::move(open);
-    }
     return result;
 }
 
@@ -205,7 +196,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         auto branch_program = [&](const RouteBest& chosen) {
             // Retain selected physical walls; never endpoint/velocity/yaw equalities. The node keeps every row its
             // repair chose, as an arrival does: a clip past the jump the node ends in was deferred without a row.
-            Program kept = commit_arrival(source, chosen, nullptr, false);
+            Program kept = commit_arrival(source, chosen, nullptr);
             kept.notes.decision_node = program.notes.decision_node;
             kept.notes.decision_parent = program.notes.decision_parent;
             kept.notes.decision_depth = program.notes.decision_depth;

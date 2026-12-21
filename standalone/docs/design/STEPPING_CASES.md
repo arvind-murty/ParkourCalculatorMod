@@ -131,8 +131,8 @@ its crossing, its Z edge's outside and that edge's tangent rows, so the area is 
 open only on its far Z side. A flight case's rows at L are `landing_rows`, `tick_rows` there: its `case:lower_landing`
 rows over the lower face and its own (a blip's `blip:wall_avoid` side, a blip-up's `blip_up:outside` side, a corner
 case's X edge `case:outside` and tangent `case:finite` rows, in front of the X face within its Z run).
-`case_regions` takes each rectangle of an open region choice within the region those rows bound, dropping the ones
-cut away. `rows_region` is the region rows bound (given a reach box, its open sides closed by it; `closed_region`
+`case_regions` is the rectangle those rows bound (a move's position after and lower landing are each one rectangle of
+its face, its own program), none when they leave none. `rows_region` is the region rows bound (given a reach box, its open sides closed by it; `closed_region`
 closes an already computed region, such as a ground case's `before_region` band, the same way). A ground case's
 position before its input is `before_rows`: its edge's `case:outside` and a corner's X side tangent `case:finite`
 rows, the side opposite the edge closed a jump tick back (`before_region`); the launch support binds a state earlier,
@@ -197,10 +197,11 @@ underside, with outside rows on its exposed edges, each side plane once. Generat
 each option's rows against the approach reach, state by state, under the case's own role
 (`rows_reachable`, `movement/cases`; a face's region rectangles go through the same check). Rows
 that bound no region at a state fail it outright: a blip or corner blip side whose entry rows lie
-off its lower landing's face at the landing state is no move. A flight case checks each option
-with each lower rectangle's rows at L in place of their bounding rows, and keeps only the
-rectangles that pass (their bounding rows and the choice among them); an option keeping none is
-no move. The screen, which sees only rows, cannot make that check. A
+off its lower landing's face at the landing state is no move. Each reachable lower rectangle is
+its own flight program, and each option is checked with that rectangle's rows at L; an option
+that fails is no move there. The check reads each state alone, never the distance between two
+constrained states, so a pair it passes (an edge or position after and a lower rectangle out of
+each other's reach) is left to the screen's reach analysis, which rejects it before any solve. A
 corner case also checks its crossing (`corner_crossing_reachable`): in its first tick's X phase
 the player is at the next state's x and still at the first state's z, over the face. Its rows put
 it off the face at both states, so only that check meets the crossing and its travel distance.

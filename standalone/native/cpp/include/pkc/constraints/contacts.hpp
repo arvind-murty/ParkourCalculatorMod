@@ -42,10 +42,9 @@ struct WalkOffFaces {
     std::vector<ConstraintRow> options;
 };
 
-// The ways the program can walk off its launch face at `cut`, or nullopt when there are none; `landing_regions`
-// (player space) may be empty.
+// The ways the program can walk off its launch face at `cut`, or nullopt when there are none; `landing` is the
+// rectangle it lands in (player space).
 std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
-                                           std::int64_t cut, const Envelopes& envelopes,
-                                           const std::vector<Region>& landing_regions);
+                                           std::int64_t cut, const Envelopes& envelopes, const Region& landing);
 
 }  // namespace pkc

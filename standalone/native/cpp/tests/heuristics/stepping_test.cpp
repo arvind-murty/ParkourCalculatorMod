@@ -62,9 +62,11 @@ TEST(SteppingTests, EachCasesRowsBoundItsPositionAfter) {
     using Names = std::array<const char*, 4>;  // nullptr: no row bounds that side
     const Names top{"case:region", "case:region", "case:region", "case:region"};
     const Names corner{"case:finite", nullptr, "case:finite", "case:outside"};
+    // The cancel stepping_program keeps (the first in reach) passes its corner's Z edge toward +z: open on the far side.
+    const Names cancel{"case:finite", "case:outside", "case:finite", nullptr};
     const std::map<std::string, Names> bounds{
         {"normal_step", top}, {"slab_boost", top}, {"blip", top}, {"blip_up", top}, {"corner_blip", corner},
-        {"corner_blip_up", corner}, {"corner_jump_cancel", corner},
+        {"corner_blip_up", corner}, {"corner_jump_cancel", cancel},
         {"grind", {"case:finite", "case:finite", "case:finite", "case:finite"}}};
     for (const auto& entry : bounds) {
         const std::string& name = entry.first;

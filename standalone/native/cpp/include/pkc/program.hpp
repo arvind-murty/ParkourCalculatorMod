@@ -162,12 +162,6 @@ struct MovementUnit {
     std::optional<std::vector<MovementUnit>> effects;
 };
 
-struct RegionChoice {
-    std::int64_t offset = 0;
-    std::string face;
-    std::vector<std::vector<ConstraintRow>> options;
-};
-
 struct Profile {
     std::int64_t duration = 0;
     std::vector<double> position, velocity;
@@ -178,7 +172,6 @@ struct Profile {
     std::vector<ConstraintRow> position_constraints;
     std::optional<std::vector<std::int64_t>> constraint_owners;
     std::vector<MovementUnit> generated_units;
-    std::optional<std::vector<RegionChoice>> region_choices;
     LandingPhase landing_phase = LandingPhase::pre;
     std::optional<double> threshold;
 };
@@ -496,7 +489,6 @@ std::vector<ConstraintRow> constraint_rows_from_value(const Value& value);
 std::vector<VerticalContact> vertical_contacts_from_value(const Value& value);
 std::vector<ContactEvent> contact_events_from_value(const Value& value);
 std::vector<CaseEvent> case_events_from_value(const Value& value);
-std::vector<RegionChoice> region_choices_from_value(const Value& value);
 
 // Thrown for inputs the solver does not support (a refined interaction screen
 // with a model, a ceiling a ladder climb owns outside a ladder append).
@@ -528,10 +520,10 @@ std::string move_key(const Program& parent, const Program& child);
 // The vertical state at the program's end, as it continues on or off a ladder.
 ScalarState boundary_state(const Program& program, bool on_ladder = false);
 
-// The profile of a trace with its contact and case events, rows, units, landing phase and region choices.
+// The profile of a trace with its contact and case events, rows, units and landing phase.
 Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                          std::vector<ConstraintRow> constraints, std::vector<MovementUnit> units,
-                         LandingPhase landing_phase, std::vector<RegionChoice> region_choices);
+                         LandingPhase landing_phase);
 // The movement units of a typed profile.
 std::vector<MovementUnit> profile_units(const Profile& profile);
 
@@ -540,7 +532,6 @@ std::vector<MovementUnit> profile_units(const Profile& profile);
 std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<ConstraintRow> constraints,
-                                              std::optional<std::string> support, LandingPhase landing_phase,
-                                              std::vector<RegionChoice> region_choices);
+                                              std::optional<std::string> support, LandingPhase landing_phase);
 
 }  // namespace pkc
