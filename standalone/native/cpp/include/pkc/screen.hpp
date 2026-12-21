@@ -86,7 +86,9 @@ struct ProgramProof {
 };
 
 // The rejection proof of the contacts the analysed program still requires, if any. Each event's face is checked by its
-// cover rectangles' contact regions; an event without a face of the table (ladder geometry) by its boxes.
+// cover rectangles' contact regions: only those holding the program's rectangle there (a contact's, or a case's
+// position after), all of them for an event without one (a corner case); an event without a face of the table (ladder
+// geometry) by its boxes.
 std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program,
                                            const SceneGeometry& geometry);
 

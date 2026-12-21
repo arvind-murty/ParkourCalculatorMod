@@ -203,14 +203,16 @@ int assert_paths_covered(const std::vector<Value>& variants, const std::vector<B
     return covered;
 }
 
-// A landing contact event on `support`'s top with its expanded face region.
-VariantProfile landing_on(const Box6& support) {
+// A landing contact event on `support`'s top at input `offset`, its expanded face region held by its own rows there.
+VariantProfile landing_on(const Box6& support, std::int64_t offset = 0) {
     VariantProfile out;
     out.contact_events = codec::from_value<std::vector<ContactEvent>>(
-        array({object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(0)},
-                       {"role", text("landing")}, {"plane", real(support[4])},
-                       {"regions", array({test::face_region(items(box_value(support)), 1, 1e-6)})}})}),
+        array({object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(offset)},
+                       {"role", text("landing")}, {"plane", real(support[4])}})}),
         "contactEvents");
+    const Region region =
+        codec::from_value<Region>(test::face_region(items(box_value(support)), 1, 1e-6), "region");
+    out.position_constraints = finite_rows(1, region, offset);
     return out;
 }
 
@@ -301,15 +303,18 @@ TEST(EncounterTests, HeadHitIsNotALandingSegmentButSelectedFloorIs) {
 }
 
 // p3a1/i78's shape: land on B1 at input 10, jump and land on B2 (player-space top X -0.3..1.3, Z 3.7..4.7, cut short
-// by the wall B3 whose Z- face is the plane Z 4.7) at input 21, the program's last input.
-VariantProfile two_landings() {
+// by the wall B3 whose Z- face is the plane Z 4.7) at input 21, the program's last input, on its rectangle `b2`.
+VariantProfile two_landings(const Region& b2 = {-.3, 4.0, 1.3, 4.7}) {
     VariantProfile profile;
     profile.grounded.assign(23, false);
     profile.contact_events = codec::from_value<std::vector<ContactEvent>>(json(R"([
-        {"axis": "Y", "direction": -1, "offset": 10, "role": "landing", "regions": [[-0.3, -0.3, 1.3, 3.3]]},
+        {"axis": "Y", "direction": -1, "offset": 10, "role": "landing"},
         {"axis": "Y", "direction": 1, "offset": 15, "role": "ceiling"},
-        {"axis": "Y", "direction": -1, "offset": 21, "role": "landing", "face": "b2",
-         "regions": [[-0.3, 3.7, 1.3, 4.0], [-0.3, 4.0, 1.3, 4.7]]}])"), "contactEvents");
+        {"axis": "Y", "direction": -1, "offset": 21, "role": "landing", "face": "b2"}])"), "contactEvents");
+    // Each landing's rectangle, held by its own rows.
+    profile.position_constraints = finite_rows(1, Region{-.3, -.3, 1.3, 3.3}, 10);
+    for (ConstraintRow& r : finite_rows(1, b2, 21))
+        profile.position_constraints.push_back(std::move(r));
     return profile;
 }
 
@@ -321,11 +326,12 @@ Face side_face(std::int64_t axis, std::int64_t sign, double plane) {
     return face;
 }
 
-// The switch window of a clip on `face` at `tick` (feet at height 1) in two_landings() cut at `through`.
+// The switch window of a clip on `face` at `tick` (feet at height 1) in two_landings(b2) cut at `through`.
 SwitchWindow two_landings_window(const Face& face, std::int64_t tick, std::int64_t through,
-                                 const std::vector<std::array<double, 2>>& positions) {
-    static const SceneGeometry geometry({}, {});  // contact events carry their own regions
-    return switch_window(face, two_landings(), geometry, Envelopes{}, positions, through, tick, {0.5, 1., 1.},
+                                 const std::vector<std::array<double, 2>>& positions,
+                                 const Region& b2 = {-.3, 4.0, 1.3, 4.7}) {
+    static const SceneGeometry geometry({}, {});  // the programs' rows hold their rectangles
+    return switch_window(face, two_landings(b2), geometry, Envelopes{}, positions, through, tick, {0.5, 1., 1.},
                          "start");
 }
 
@@ -346,8 +352,9 @@ TEST(EncounterTests, AClipWaitsWhileItsWindowNeedsAJumpWithNoLanding) {
     // A face across the rectangle (any part of it past the face) waits.
     EXPECT_TRUE(two_landings_window(side_face(2, -1, 4.3), 21, 22, positions).past_end);
     EXPECT_TRUE(two_landings_window(side_face(0, 1, 0.5), 21, 22, positions).past_end);
-    positions[22] = {0.5, 3.9999999};  // just outside both: the nearest region, in front of Z 4.0
-    EXPECT_TRUE(two_landings_window(side_face(2, -1, 4.0), 21, 22, positions).past_end);
+    // Landing on B2's other rectangle (Z 3.7 to 4.0), in front of Z 4.0, whatever the path: it waits.
+    EXPECT_TRUE(two_landings_window(side_face(2, -1, 4.0), 21, 22, positions, {-.3, 3.7, 1.3, 4.0}).past_end);
+    positions[22] = {0.5, 3.9999999};
     // Cut at 20, the last jump has no landing: a clip in it waits, and so does one in the jump before whose window
     // wants it. With nothing stood on yet, the start face is the last.
     EXPECT_TRUE(two_landings_window(side_face(2, -1, 4.0), 15, 20, positions).past_end);
@@ -410,8 +417,6 @@ SteppingProfile after_a_landing(const Program& program, const Scene& scene) {
         *r.t1 += k;
         if (r.t2) *r.t2 += k;
     }
-    if (p.region_choices)
-        for (RegionChoice& c : *p.region_choices) c.offset += k;
     ContactEvent landing;
     landing.axis = Axis::y;
     landing.direction = -1;
@@ -419,8 +424,10 @@ SteppingProfile after_a_landing(const Program& program, const Scene& scene) {
     landing.role = ContactRole::landing;
     landing.face = start.name;
     landing.plane = start.plane;
-    landing.regions = start.regions;
     p.contact_events.insert(p.contact_events.begin(), landing);
+    // Its rectangle, held by its own rows as generation writes them.
+    for (ConstraintRow& r : finite_rows(1, start.regions.at(0), contact_region_offset(landing)))
+        p.position_constraints.push_back(std::move(r));
     const double floor = out.y.front();
     std::vector<double> y{floor, floor + .4, floor + .4, floor};
     y.insert(y.end(), out.y.begin(), out.y.end());
@@ -539,8 +546,8 @@ TEST(EncounterTests, EachSteppingCasePicksItsSwitchWindow) {
     const std::map<std::string, SideWindows> inside{
         {"blip", {Window{0, 14, 10}, Window{0, 11, 10}, Window{0, 11, 10}, Window{0, 11, 10}}},
         {"blip_up", {Window{0, 17, 13}, Window{0, 14, 13}, Window{0, 14, 13}, Window{0, 14, 13}}},
-        {"corner_blip", {Window{0, 13, 12}, Window{0, 16, 12}, Window{0, 16, 12}, Window{0, 13, 12}}},
-        {"corner_blip_up", {Window{0, 13, 12}, Window{0, 16, 12}, Window{0, 16, 12}, Window{0, 13, 12}}}};
+        {"corner_blip", {Window{0, 16, 12}, Window{0, 13, 12}, Window{0, 16, 12}, Window{0, 13, 12}}},
+        {"corner_blip_up", {Window{0, 16, 12}, Window{0, 13, 12}, Window{0, 16, 12}, Window{0, 13, 12}}}};
     // The ground cases after a landing on the start face (after_a_landing: stretches [0, 3) and [3, 5)): a hit at
     // tick 3, in the case's stretch, and at tick 2, in the jump before it, judged at the case.
     const Window own{0, 4, 3, false}, before{0, 4, 2, false};
@@ -625,14 +632,14 @@ TEST(EncounterTests, EachSteppingCaseDefersItsLastJumpClips) {
     const std::map<std::string, Deferred> at_end{
         {"normal_step", {true, false, false, false, true}},    {"slab_boost", {false, false, false, false, true}},
         {"blip", {true, false, false, false, true}},           {"blip_up", {true, false, false, false, true}},
-        {"corner_blip", {false, true, true, false, true}},     {"corner_blip_up", {false, true, true, false, true}},
-        {"corner_jump_cancel", {true, false, true, false, true}}, {"grind", {true, false, true, false, true}}};
+        {"corner_blip", {true, false, true, false, true}},     {"corner_blip_up", {true, false, true, false, true}},
+        {"corner_jump_cancel", {true, false, false, true, true}}, {"grind", {true, false, true, false, true}}};
     // The ground cases after a landing on the start face (stretches [0, 3) and [3, 5)), a clip at 3 and at 2: the jump
     // that landed on the launch face is part of the case's jump, so both are judged at the case.
     const std::map<std::string, std::pair<Deferred, Deferred>> after_landing{
         {"normal_step", {{true, false, false, false, true}, {true, false, false, false, true}}},
         {"slab_boost", {{true, false, false, false, true}, {true, false, false, false, true}}},
-        {"corner_jump_cancel", {{true, false, true, false, true}, {true, false, true, false, true}}},
+        {"corner_jump_cancel", {{true, false, false, true, true}, {true, false, false, true, true}}},
         {"grind", {{true, false, true, false, true}, {true, false, true, false, true}}}};
     for (const std::string& name : kSteppingCases) {
         SCOPED_TRACE(name);
@@ -648,7 +655,7 @@ TEST(EncounterTests, EachSteppingCaseDefersItsLastJumpClips) {
     }
 }
 
-VariantProfile landings(const std::vector<std::tuple<std::int64_t, std::string, std::vector<Region>>>& contacts);
+VariantProfile landings(const std::vector<std::tuple<std::int64_t, std::string, Region>>& contacts);
 
 // A landing on `first` at state 4 (Z, X -1..1), then a jump cut short at state 7, the program's end, by a ceiling it
 // hits: stretches [0, 4) and [4, 7), nothing standing at 7.
@@ -770,48 +777,6 @@ Value ge_row(std::int64_t t, const char* axis, double value, const char* name = 
                {"rhs", real(value)}};
     if (name) row.emplace_back("name", text(name));
     return object(std::move(row));
-}
-
-TEST(EncounterTests, WalkPausedInsideARegionItemResumesWithoutRepeats) {
-    Array options;
-    for (double v : {-.5, .5, 1.5})
-        options.push_back(array({object({{"t1", integer_value(2)}, {"mode", text("X")},
-                                         {"cmp", text("LE")}, {"rhs", real(v)}, {"name", text("contact:region")}})}));
-    Args a;
-    a.obstacles = Obstacles{};  // the root holds the region item
-    a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(
-        array({object({{"offset", integer_value(2)}, {"face", text("c")}, {"options", array(options)}})}),
-        "regionChoices");
-    const std::vector<Value> expected = drain(*source(a).owner);
-    EXPECT_FALSE(expected.empty());
-    for (int stop = 1; stop < 60; ++stop) {
-        int calls = 0;
-        Args paused = a;
-        paused.check = [&] {
-            if (++calls == stop) throw Timeout(Termination::deadline);
-        };
-        Source owner = source(paused);
-        std::vector<Value> actual;
-        try {
-            while (auto v = owner.owner->next()) actual.push_back(codec::encode(*v));
-        } catch (const Timeout&) {
-        }
-        Args resumed = a;
-        resumed.state = json(dumps(codec::encode(owner.owner->state()), false, false));
-        for (const Value& v : drain(*source(resumed).owner)) actual.push_back(v);
-        EXPECT_TRUE(json_eq(list_of(expected), list_of(actual))) << stop;
-    }
-}
-
-TEST(EncounterTests, RegionItemBeyondTheScopeIsLeftForALaterLeg) {
-    Args a;
-    a.obstacles = Obstacles{};  // the root holds the region item
-    a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(
-        json(R"([{"offset": 4, "face": "c", "options": [[], []]}])"), "regionChoices");
-    bool found = false;
-    for (const Value& i : owner_items(*source(a).owner))
-        found = found || json_equal(get_or_null(fields(i), "role"), text("contact_region"));
-    EXPECT_FALSE(found);
 }
 
 TEST(EncounterTests, RejectedFacesAndOptionsAreLoggedWithTheirCounts) {
@@ -987,8 +952,8 @@ TEST(EncounterTests, AnItemIsTheHitFace) {
 }
 
 TEST(EncounterTests, AChildOffersOnlyItsHitFace) {
-    // The path's rows hold the rectangle the root chose; a repair node offers only its face, so each of its variants
-    // keeps every path row (or a tighter face row on the same bound) and chooses nothing else.
+    // The path's rows hold the rectangle generation chose (the program's own rows); a repair node offers only its face,
+    // so each of its variants keeps every path row (or a tighter face row on the same bound) and chooses nothing else.
     auto row = [](std::int64_t t, const char* mode, const char* cmp, double rhs, const char* name) {
         return object({{"t1", integer_value(t)}, {"mode", text(mode)}, {"cmp", text(cmp)}, {"rhs", real(rhs)},
                        {"name", text(name)}});
@@ -1013,18 +978,13 @@ TEST(EncounterTests, AChildOffersOnlyItsHitFace) {
         }
         return false;
     };
+    Args a;
+    a.obstacles = Obstacles{};
+    Source s = source(a);
     for (const Array& options : {nested, touching, disjoint}) {
-        Args a;
-        a.obstacles = Obstacles{};
-        a.profile.region_choices = codec::from_value<std::vector<RegionChoice>>(
-            array({object({{"offset", integer_value(2)}, {"face", text("c")}, {"options", array(options)}})}),
-            "regionChoices");
-        Source s = source(a);
-        const std::vector<Value> root = drain(*s.owner);
-        ASSERT_GE(root.size(), 2u);  // the region choices branch
         std::size_t child_variants = 0;
-        for (const Value& path : root) {
-            const Array fixed = items(key(path, "rows"));
+        for (const Value& rectangle_rows : options) {
+            const Array fixed = items(rectangle_rows);
             const std::unique_ptr<ConstraintVariants> child =
                 s.owner->child({0, "b0 X-"}, constraint_rows_from_value(array(fixed)), {}, *s.owner->inputs().reference,
                                nullptr);
@@ -1033,7 +993,7 @@ TEST(EncounterTests, AChildOffersOnlyItsHitFace) {
                 ++child_variants;
                 const Array rows = items(key(v, "rows"));
                 for (const Value& f : fixed) EXPECT_TRUE(held(rows, f)) << dumps(f, false, false);
-                for (const Value& choice : items(key(v, "branchChoices"))) EXPECT_EQ("face", as_text(key(choice, "kind")));
+                for (const Value& choice : items(key(v, "branchChoices"))) EXPECT_TRUE(has(choice, "faces"));
             }
         }
         EXPECT_GT(child_variants, 0u);
@@ -1133,45 +1093,45 @@ TEST(EncounterTests, TheEncounterDebugEventListsItsOptions) {
     EXPECT_TRUE(fates.count("offered"));
 }
 
-// Landing contacts at height 1, each at an input offset on a named face with its regions.
-VariantProfile landings(const std::vector<std::tuple<std::int64_t, std::string, std::vector<Region>>>& contacts) {
+// Landing contacts at height 1, each at an input offset on a named face, its rectangle held by its own rows as
+// generation writes them.
+VariantProfile landings(const std::vector<std::tuple<std::int64_t, std::string, Region>>& contacts) {
     Array events;
-    for (const auto& [offset, face, regions] : contacts) {
-        Array rs;
-        for (const Region& r : regions) rs.push_back(reals({r[0], r[1], r[2], r[3]}));
-        events.push_back(object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(offset)},
-                                 {"role", text("landing")}, {"face", text(face)}, {"plane", real(1.)},
-                                 {"regions", array(rs)}}));
-    }
     VariantProfile out;
+    for (const auto& [offset, face, rectangle] : contacts) {
+        events.push_back(object({{"axis", text("Y")}, {"direction", integer_value(-1)}, {"offset", integer_value(offset)},
+                                 {"role", text("landing")}, {"face", text(face)}, {"plane", real(1.)}}));
+        for (ConstraintRow& r : finite_rows(1, rectangle, offset)) out.position_constraints.push_back(std::move(r));
+    }
     out.contact_events = codec::from_value<std::vector<ContactEvent>>(array(events), "contactEvents");
     return out;
 }
 
-TEST(EncounterTests, ARepairNodeMeasuresAgainstThePathThatHitIt) {
-    // The landing at state 2 has a rectangle past the face and one in front: the root's reference stands in front
-    // there, the path that hit stood past the face, so the root's switch window is the next stretch (forward only) and
-    // the hit's repair node's is the hit's own.
+TEST(EncounterTests, TheLandingsRectangleSetsTheSwitchWindow) {
+    // The landing at state 2 is on a rectangle in front of the face or one past it, each its own program (generation
+    // fixed it; the repair only reads it): in front, the switch window is the next stretch (forward only); past it, the
+    // hit's own, whatever the reference path.
     const Region past{-.3, -1., .5, 1.}, front{-2., -1., -.5, 1.};
     const Obstacle hit{0, "b0 X-", 0, {-.3, 1., 0.}};
-    Args a;
-    a.n = 5;
-    a.magnitude = .5;
-    a.friction = 0.;
-    a.obstacles = Obstacles{hit};
-    a.profile = landings({{1, "first", {front, past}}, {3, "next", {front}}});
-    a.reference = std::vector<Point>(6, Point{-1., 0.});
-    Source s = source(a);
     std::vector<Point> path(6, Point{-1., 0.});
     path[2] = {0., 0.};
-    const std::unique_ptr<ConstraintVariants> node = s.owner->child(hit, {}, {}, path, nullptr);
-    EXPECT_EQ(path, *node->inputs().reference);
-    const auto window = [](ConstraintVariants& g) {
-        const Value item = to_value(g.prepare_item(clustered_item(g)));
+    const auto window = [&](const Region& landing) {
+        Args a;
+        a.n = 5;
+        a.magnitude = .5;
+        a.friction = 0.;
+        a.obstacles = Obstacles{hit};
+        a.profile = landings({{1, "first", {landing}}, {3, "next", {front}}});
+        a.reference = std::vector<Point>(6, Point{-1., 0.});
+        Source s = source(a);
+        // A repair node measures against the path that hit it.
+        const std::unique_ptr<ConstraintVariants> node = s.owner->child(hit, {}, {}, path, nullptr);
+        EXPECT_EQ(path, *node->inputs().reference);
+        const Value item = to_value(node->prepare_item(clustered_item(*node)));
         return std::make_pair(is_truthy(key(item, "forward")), dumps(key(item, "window"), false, false));
     };
-    EXPECT_EQ(std::make_pair(true, std::string("[2, 3]")), window(*s.owner));
-    EXPECT_EQ(std::make_pair(false, std::string("[0, 1]")), window(*node));
+    EXPECT_EQ(std::make_pair(true, std::string("[2, 3]")), window(front));
+    EXPECT_EQ(std::make_pair(false, std::string("[0, 1]")), window(past));
 }
 
 TEST(EncounterTests, ARepairNodeKeepsTheProgramsTurnedSidesUnderItsPaths) {
@@ -1515,8 +1475,7 @@ TEST(EncounterTests, ALandingInFrontKeepsStayingBackThroughTheNextJump) {
     a.n = 5;
     a.magnitude = .5;
     a.friction = 0.;
-    a.profile = landing_on(Box6{-2.5, -1., -1., -.6, 0., 1.});
-    a.profile.contact_events.at(0).offset = 1;
+    a.profile = landing_on(Box6{-2.5, -1., -1., -.6, 0., 1.}, 1);
     a.obstacles = Obstacles{{0, "b0 X-", 1, {-.3, 1., 0.}}};
     Source s = source(a);
     std::set<std::int64_t> states;
@@ -1545,10 +1504,7 @@ TEST(EncounterTests, TheLandingEndingTheHitsJumpPicksTheSwitchWindow) {
         a.n = 5;
         a.magnitude = .5;
         a.friction = 0.;
-        if (c.support) {
-            a.profile = landing_on(*c.support);
-            a.profile.contact_events.at(0).offset = 1;
-        }
+        if (c.support) a.profile = landing_on(*c.support, 1);
         a.obstacles = Obstacles{{0, "b0 X-", c.hit, {-.3, 1., 0.}}};
         SCOPED_TRACE(c.lo);
         Source s = source(a);
@@ -1631,9 +1587,9 @@ TEST(EncounterTests, AnOpenStretchsFaceItemRecordsItsBranchChoice) {
     const std::vector<Value> variants = drain(*source(hit).owner);
     ASSERT_FALSE(variants.empty());
     for (const Value& v : variants) {
-        Array kinds;
-        for (const Value& c : items(key(v, "branchChoices"))) kinds.push_back(key(c, "kind"));
-        EXPECT_TRUE(json_eq(json(R"(["face"])"), array(kinds)));
+        Array faces;
+        for (const Value& c : items(key(v, "branchChoices"))) faces.push_back(key(c, "faces"));
+        EXPECT_TRUE(json_eq(json(R"([["b0 X-"]])"), array(faces)));
     }
 }
 
@@ -1688,48 +1644,6 @@ TEST(EncounterTests, AHitBelongsToTheStretchWhoseEncounterSweepsItsMovement) {
     root.profile = airborne;
     root.obstacles = Obstacles{};
     EXPECT_EQ((Obstacle{0, wall}), source(root).owner->obstacle_key(wall, 0, {}));
-}
-
-TEST(EncounterTests, EachLandingRectangleIsItsOwnFamily) {
-    Args a;
-    a.n = 4;
-    a.magnitude = 1.;
-    a.friction = 0.;
-    Source s = source(a);
-    const Interval& x = s.envelopes.states.at(4).x;
-    const double middle = (x[0] + x[1]) / 2;
-    auto rect = [&](const char* cmp) {
-        return array({object({{"t1", integer_value(4)}, {"mode", text("X")}, {"cmp", text(cmp)},
-                              {"rhs", real(middle)}})});
-    };
-    const Array rectangles{rect("LE"), rect("GE")};
-    std::vector<VariantItem>& all = s.owner->mutable_state().items;
-    all.insert(all.begin(), codec::from_value<VariantItem>(
-                                object({{"rows", array(rectangles)}, {"role", text("contact_region")},
-                                        {"face", text("goal")}, {"offset", integer_value(4)}}),
-                                "item"));
-    const std::vector<Value> variants = drain(*s.owner);
-    auto implies = [](const Value& rows, const Value& r) {
-        const std::string cmp = as_text(key(r, "cmp"));
-        const double rhs = d(key(r, "rhs"));
-        for (const Value& x : items(rows))
-            if (json_equal(key(x, "t1"), integer_value(4)) && as_text(key(x, "mode")) == "X" && as_text(key(x, "cmp")) == cmp &&
-                (cmp == "LE" ? d(key(x, "rhs")) <= rhs : d(key(x, "rhs")) >= rhs))
-                return true;
-        return false;
-    };
-    std::vector<std::size_t> chosen;
-    for (const Value& v : variants) {
-        std::optional<std::size_t> pick;
-        for (std::size_t i = 0; i < rectangles.size() && !pick; ++i)
-            if (implies(key(v, "rows"), items(rectangles[i]).at(0))) pick = i;
-        ASSERT_TRUE(pick.has_value());
-        chosen.push_back(*pick);
-    }
-    EXPECT_EQ((std::set<std::size_t>{0, 1}), std::set<std::size_t>(chosen.begin(), chosen.end()));
-    for (std::size_t i = 0; i < variants.size(); ++i)
-        for (std::size_t j = i + 1; j < variants.size(); ++j)
-            if (chosen[i] != chosen[j]) EXPECT_FALSE(json_equal(key(variants[i], "family"), key(variants[j], "family")));
 }
 
 // i98's B1 and B2 (blocks b0, b1) at their real coordinates, time-compressed: B2's Z- face ("b1 Z-", plane z 2.7, at

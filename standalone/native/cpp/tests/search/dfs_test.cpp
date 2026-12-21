@@ -118,6 +118,11 @@ Value extend(const Scene& s, const Value& parent, const std::string& target, std
     events.push_back(object({{"offset", integer_value(n - 1)}, {"axis", text("Y")}, {"direction", integer_value(-1)},
                              {"boxes", array({solid_of(s, target)})}}));
     put(profile, "contactEvents", array(events));
+    // The landing's rectangle rows, as generation writes them: every top here is one rectangle.
+    Array rows = items(key(key(parent, "profile"), "positionConstraints"));
+    for (const ConstraintRow& r : finite_rows(1, scene_geometry(s).block_top(target).cover.at(0), n - 1))
+        rows.push_back(codec::encode(r));
+    put(profile, "positionConstraints", array(std::move(rows)));
     put(p, "profile", object(profile));
     put(p, "terminalSupport", text(target));
     const Value* depth = get(fields(parent), "decisionDepth");
@@ -912,7 +917,7 @@ TEST(CommitArrivalTests, AWitnessThatDeferredASideHitNamesItsSideFace) {
     best.route = Route{};
     const auto committed = [&](std::optional<SceneCheck> check) {
         best.geometry_check = std::move(check);
-        return commit_arrival(program, best, nullptr, false);
+        return commit_arrival(program, best, nullptr);
     };
     SceneCheck side;
     side.feasible = true;
@@ -1493,7 +1498,7 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
     const Value kept = json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75, "name": "route"})");
     // A region row compiled from the program itself, never kept.
     const Value derived = json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9, "name": "contact:region"})");
-    const Value choice = json(R"({"kind": "face", "faces": ["w0 X-"], "begin": 0, "end": 5, "sides": [[["X", 1, 0.25]]]})");
+    const Value choice = json(R"({"faces": ["w0 X-"], "begin": 0, "end": 5, "sides": [[["X", 1, 0.25]]]})");
     NodeCheck check;
     check.node_best = [&](std::int64_t) {
         return object({{"walls", array({json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25, "name": "avoidance"})"),
@@ -1515,11 +1520,6 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
     grounded.push_back(boolean(true));
     for (int i = 0; i < 10 - 5; ++i) grounded.push_back(boolean(false));
     put(profile, "grounded", array(std::move(grounded)));
-    Array region_choices;
-    for (int t : {3, 7})
-        region_choices.push_back(object({{"face", text("mid")}, {"offset", integer_value(t)},
-                                         {"options", json("[[]]")}}));
-    put(profile, "regionChoices", array(std::move(region_choices)));
     put(p, "profile", object(std::move(profile)));
     const Value result = check(object(std::move(p)));
     const Value walls = rows_of(key(result, "program"));
@@ -1527,8 +1527,6 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25})")));
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1})")));
     EXPECT_FALSE(contains_value(walls, json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9})")));
-    // Both region choices are up to the node: their rows are kept, so neither is offered again.
-    EXPECT_EQ(nullptr, get(fields(key(key(result, "program"), "profile")), "regionChoices"));
     // The faces its kept corners turn onto join the program's earlier ones.
     EXPECT_TRUE(json_eq(json(R"([{"corner": "w0 Z+", "face": "w0 X-"}, {"corner": "w0 X-", "face": "w0 Z+"}])"),
                         key(key(result, "program"), "turned")));

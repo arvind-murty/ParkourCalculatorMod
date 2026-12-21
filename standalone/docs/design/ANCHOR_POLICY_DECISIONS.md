@@ -124,10 +124,10 @@ progress-based pruning, slack work or constant FEASIBILITY objective is introduc
 A decision check, the relaxation screen of a child when it is created, and an anchor arrival optimize the program's
 own objective (`AnchorScene::program_objective`). It aims from the program's end set toward the next required
 anchor's guide set. The end set (`AnchorScene::end_set`) is the guide set of the contact the program ends on, placed
-toward that target by the rule the anchor guides use (`contact_set`): the part of the contact's region nearest the
-target, over the region's rectangles, each first clipped to the program's reach at the contact's tick. That contact is
+toward that target by the rule the anchor guides use (`contact_set`): the part of the contact's rectangle (its
+program's rows there) nearest the target, first clipped to the program's reach at the contact's tick. That contact is
 the ceiling contact when the program ends airborne after one, else its last landing contact. A stepping case is placed
-by the same rule on the face it puts the player on, over the reachable rectangles within every row at that tick
+by the same rule on the face it puts the player on, over the rectangle every row at that tick holds
 (`case_set` over `after_rows` or `landing_rows`; [stepping cases](STEPPING_CASES.md#where-a-case-puts-the-player)): a
 case visiting its higher top uses that top at the state after its input, a corner blip or corner blip-up its lower
 face at its landing input, in front of the X face where its own rows hold it (an anchor is a face, never the corner's
@@ -475,12 +475,11 @@ beyond-on-both-axes test (`walk_off_faces`, `constraints/contacts`).
 
 A move is backward for:
 
-- **an end region a landing rule fires on** (below): a landing's regions, a ceiling hit's
-  underside regions or a stepping case's position after, judged in `reachable_option`
-  (`movement/cases`), which every region-carrying generator calls: it splits an option's
-  reachable rectangles into the ones the rules pass and the ones they fire on, and the
-  generator builds the move once from each set (the second is the move's backward
-  variant, with its own region choices). A corner case's position after is the region its
+- **an end region a landing rule fires on** (below): a landing's rectangle, a ceiling hit's
+  underside rectangle or a stepping case's position after, judged in `reachable_option`
+  (`movement/cases`), which every rectangle-carrying generator calls: each reachable
+  rectangle is its own move, with its own verdict (one the rules fire on is a backward
+  move). A corner case's position after is the region its
   rows bound one tick after the step (`after_rows`: past the corner, beside the Z edge along
   its run), the far Z side closed by the reachable envelope there (`corner_after`,
   `movement/cases`; not judged without a known envelope). A

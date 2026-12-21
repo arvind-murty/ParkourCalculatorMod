@@ -58,26 +58,17 @@ std::vector<NumBox> reachable_set(const std::vector<Region>& regions, std::int64
 }
 
 // A stepping case's set on `face`: case_regions, nearest `next`; empty when its rows leave no rectangle there.
-std::vector<NumBox> case_set(const Profile& profile, const std::vector<ConstraintRow>& rows, std::int64_t state,
-                             const std::string& face, const std::vector<NumBox>& next, const Envelopes* reach) {
-    return reachable_set(case_regions(profile, rows, state, face), state, next, reach);
+std::vector<NumBox> case_set(const std::vector<ConstraintRow>& rows, std::int64_t state,
+                             const std::vector<NumBox>& next, const Envelopes* reach) {
+    return reachable_set(case_regions(rows), state, next, reach);
 }
 
 }  // namespace
 
-std::vector<Region> case_regions(const Profile& profile, const std::vector<ConstraintRow>& rows, std::int64_t state,
-                                 const std::string& face) {
+std::vector<Region> case_regions(const std::vector<ConstraintRow>& rows) {
     const Region bounds = rows_region(rows);
-    std::vector<Region> regions;
-    bool chosen = false;
-    for (const RegionChoice& choice : profile.region_choices.value_or(std::vector<RegionChoice>{}))
-        if (choice.offset == state && choice.face == face)
-            for (const auto& option : choice.options) {
-                chosen = true;
-                if (const std::optional<Region> part = within(rows_region(option), bounds)) regions.push_back(*part);
-            }
-    if (!chosen && bounds[0] <= bounds[2] && bounds[1] <= bounds[3]) regions.push_back(bounds);
-    return regions;
+    if (bounds[0] <= bounds[2] && bounds[1] <= bounds[3]) return {bounds};
+    return {};
 }
 
 AnchorScene::AnchorScene(Scene scene) : scene_(std::move(scene)), geometry_(scene_geometry(scene_)) {}
@@ -367,11 +358,11 @@ EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, con
     const auto& [last, source] = visited.back();
     const auto on_contact = [&](std::size_t i) {
         const ContactEvent& e = route.contact_events.at(i);
-        return EndSet{contact_set(e, target, reach), contact_region_offset(e), e.face};
+        return EndSet{contact_set(profile, e, target, reach), contact_region_offset(e), e.face};
     };
     // A case's face at `state`, within every row `rows` keeps there.
     const auto on_case = [&](const std::vector<ConstraintRow>& rows, std::int64_t state, const std::string& face) {
-        return EndSet{case_set(profile, rows, state, face, target, reach), state, face};
+        return EndSet{case_set(rows, state, target, reach), state, face};
     };
     if (!profile.grounded.back()) {
         // The latest ceiling contact or grind since the last visit: the program ends under it.
@@ -528,20 +519,19 @@ ProgramAim AnchorScene::program_objective(const Program& program, const GuidePla
 
 namespace pkc {
 
-std::vector<Region> contact_regions(const ContactEvent& event) {
-    const std::int64_t tick = contact_region_offset(event);
-    const int axis = event.axis == Axis::x ? 0 : event.axis == Axis::y ? 1 : 2;
-    std::vector<Region> regions;  // only the region rows bound each, horizontally
-    for (const Region& region : event.regions.value()) regions.push_back(rows_region(finite_rows(axis, region, tick)));
-    return regions;
+std::vector<Region> contact_regions(const Profile& profile, const ContactEvent& event) {
+    const std::optional<Region> r = contact_rectangle(profile.position_constraints, profile.case_events, event);
+    if (r) return {*r};
+    return {};
 }
 
-std::vector<NumBox> contact_set(const ContactEvent& event, const std::vector<NumBox>& next, const Envelopes* reach) {
-    return reachable_set(contact_regions(event), contact_region_offset(event), next, reach);
+std::vector<NumBox> contact_set(const Profile& profile, const ContactEvent& event, const std::vector<NumBox>& next,
+                                const Envelopes* reach) {
+    return reachable_set(contact_regions(profile, event), contact_region_offset(event), next, reach);
 }
 
-GuidePoint contact_point(const ContactEvent& event, const GuidePoint& next) {
-    return nearest(contact_set(event, {point_box(next)}, nullptr), next);
+GuidePoint contact_point(const Profile& profile, const ContactEvent& event, const GuidePoint& next) {
+    return nearest(contact_set(profile, event, {point_box(next)}, nullptr), next);
 }
 
 namespace {

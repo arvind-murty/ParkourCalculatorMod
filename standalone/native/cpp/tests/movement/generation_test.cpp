@@ -213,10 +213,9 @@ TEST(CeilingContactIntegrationTests, GeometryDiscoversBonkAndTheHitRouteSolves) 
 }
 
 // OpenCeilingTests.choices: the choices with contact events.
-std::vector<MovementChoice> choices(const Value& solids, bool region_items = false) {
+std::vector<MovementChoice> choices(const Value& solids) {
     Ceiling ceiling(solids);
-    GenerationContext c = ceiling.context();
-    c.region_items = region_items;
+    const GenerationContext c = ceiling.context();
     std::vector<MovementChoice> out;
     for (MovementChoice& choice : generate_choices(MovementType::ceiling, c))
         if (!choice.profile.contact_events.empty()) out.push_back(std::move(choice));
@@ -281,35 +280,34 @@ TEST(OpenCeilingTests, TouchingCoplanarCeilingsAreOneChoiceWithBothMembers) {
     const Value profile = to_value(found[0].profile);
     const Array& events = items(key(profile, "contactEvents"));
     ASSERT_EQ(1u, events.size());
-    EXPECT_EQ(1u, items(key(events[0], "regions")).size());
+    EXPECT_FALSE(get(fields(events[0]), "regions"));
     EXPECT_TRUE(json_eq(text("c0+c1 under"), key(events[0], "face")));
+    // The merged underside is one rectangle: the choice's own rows hold it at the hit.
+    const Profile& p = found[0].profile;
+    EXPECT_TRUE(contact_rectangle(p.position_constraints, p.case_events, p.contact_events.at(0)));
 }
 
-TEST(OpenCeilingTests, LShapedCeilingIsARegionItemOnlyInsideTheWalk) {
+// A ceiling clipped by a pillar is an L underside of two rectangles: one hit per rectangle, each choice's own rows
+// holding its rectangle at the hit's state.
+TEST(OpenCeilingTests, AnLShapedCeilingIsOneHitPerRectangle) {
     const Value ceiling = json("[0, 3, 0, 2, 4, 2]"), pillar = json("[2, 0, 1, 3, 6, 2]");
-    const std::vector<MovementChoice> walks = choices(array({ceiling, pillar}), true);
-    ASSERT_EQ(1u, walks.size());
-    const Value walk = to_value(walks[0].profile);
-    const Array& events = items(key(walk, "contactEvents"));
-    ASSERT_EQ(1u, events.size());
-    const Value& event = events[0];
-    EXPECT_TRUE(json_eq(array({text("c0 under"), integer_value(2)}),
-                      array({key(event, "face"), integer_value(static_cast<std::int64_t>(items(key(event, "regions")).size()))})));
-    const Array& entries = items(key(walk, "regionChoices"));
-    ASSERT_EQ(1u, entries.size());
-    const Value& entry = entries[0];
-    EXPECT_TRUE(json_eq(array({key(event, "offset"), text("c0 under")}), array({key(entry, "offset"), key(entry, "face")})));
-    EXPECT_EQ(2u, items(key(entry, "options")).size());
-    bool all = true;
-    for (const Value& rows : items(key(entry, "options")))
-        for (const Value& r : items(rows))
-            all = all && json_equal(key(r, "t1"), key(event, "offset"));
-    EXPECT_TRUE(all);
-    const std::vector<MovementChoice> legacies = choices(array({ceiling, pillar}));
-    ASSERT_EQ(1u, legacies.size());
-    const Value legacy = to_value(legacies[0].profile);
-    EXPECT_FALSE(get(fields(legacy), "regionChoices"));
-    EXPECT_TRUE(json_eq(key(walk, "contactEvents"), key(legacy, "contactEvents")));
+    const std::vector<MovementChoice> hits = choices(array({ceiling, pillar}));
+    ASSERT_EQ(2u, hits.size());
+    std::set<Region> held;
+    for (const MovementChoice& hit : hits) {
+        const Profile& p = hit.profile;
+        ASSERT_EQ(1u, p.contact_events.size());
+        const ContactEvent& event = p.contact_events[0];
+        EXPECT_EQ(std::optional<std::string>("c0 under"), event.face);
+        EXPECT_FALSE(event.regions);
+        const std::optional<Region> rectangle = contact_rectangle(p.position_constraints, p.case_events, event);
+        ASSERT_TRUE(rectangle);
+        EXPECT_TRUE(json_eq(to_value(finite_rows(1, *rectangle, event.offset)), to_value(p.position_constraints)));
+        held.insert(*rectangle);
+    }
+    const Ceiling scene(array({ceiling, pillar}));
+    const std::vector<Rect>& regions = scene_geometry(scene.scene->scene).face("c0 under").regions;
+    EXPECT_EQ(std::set<Region>(regions.begin(), regions.end()), held);
 }
 
 // The rows that hold a program's walk-off state off its launch face `face`.
@@ -381,32 +379,19 @@ TEST(GroundedStateTests, EveryGroundedMoveStartsOverItsTop) {
         std::int64_t grounded = 0;
         for (const Program& program : programs) {
             const Profile& profile = program.profile;
-            std::vector<ConstraintRow> rows = profile.position_constraints;
-            for (const ContactEvent& e : profile.contact_events)
-                if (e.regions)
-                    for (ConstraintRow& r : contact_region_rows(e)) rows.push_back(std::move(r));
             for (std::int64_t s = 1; s < profile.duration; ++s) {
                 if (!profile.grounded.at(static_cast<std::size_t>(s + 1))) continue;
                 SCOPED_TRACE(s);
                 ++grounded;
-                // Each region choice option at this state, or none.
-                std::vector<std::vector<ConstraintRow>> options;
-                for (const RegionChoice& c : profile.region_choices.value_or(std::vector<RegionChoice>{}))
-                    for (const std::vector<ConstraintRow>& option : c.options)
-                        if (!option.empty() && option[0].t1 == s) options.push_back(option);
-                if (options.empty()) options.emplace_back();
-                for (const std::vector<ConstraintRow>& option : options) {
-                    std::vector<ConstraintRow> with = rows;
-                    with.insert(with.end(), option.begin(), option.end());
-                    const Region r = rows_region(tick_rows(with, s));
-                    const double feet = profile.position.at(static_cast<std::size_t>(s + 1));
-                    bool held = false;
-                    for (const Face& top : geometry.faces(1, 1))
-                        if (std::abs(top.plane - feet) < 1e-9)
-                            for (const Rect& c : top.cover)
-                                held = held || (c[0] <= r[0] && c[1] <= r[1] && r[2] <= c[2] && r[3] <= c[3]);
-                    EXPECT_TRUE(held) << "rows hold [" << r[0] << ", " << r[1] << ", " << r[2] << ", " << r[3] << "]";
-                }
+                // The program's own rows at this state (a landing's rectangle among them) hold it over one rectangle.
+                const Region r = rows_region(tick_rows(profile.position_constraints, s));
+                const double feet = profile.position.at(static_cast<std::size_t>(s + 1));
+                bool held = false;
+                for (const Face& top : geometry.faces(1, 1))
+                    if (std::abs(top.plane - feet) < 1e-9)
+                        for (const Rect& c : top.cover)
+                            held = held || (c[0] <= r[0] && c[1] <= r[1] && r[2] <= c[2] && r[3] <= c[3]);
+                EXPECT_TRUE(held) << "rows hold [" << r[0] << ", " << r[1] << ", " << r[2] << ", " << r[3] << "]";
             }
         }
         EXPECT_LT(0, grounded);
@@ -431,11 +416,13 @@ WalkOffs walk_offs(const Scene& scene, InteractionGate& gate, const std::string&
         }
     const std::shared_ptr<const Envelopes> envelope = gate.approach(test::context(out.parent, gate), 1, false);
     for (Program& p : test::children(scene, out.parent, false, landing, &gate, 60)) {
-        std::vector<Region> regions;
+        std::optional<Region> rectangle;
         for (const ContactEvent& e : p.profile.contact_events)
-            if (e.role == ContactRole::landing && e.face == landing && e.regions) regions = *e.regions;
+            if (e.role == ContactRole::landing && e.face == landing)
+                rectangle = contact_rectangle(p.profile.position_constraints, p.profile.case_events, e);
         const std::optional<WalkOffFaces> faces = walk_off_faces(scene, scene_geometry(scene), out.parent,
-                                                                 out.parent.profile.duration, *envelope, regions);
+                                                                 out.parent.profile.duration, *envelope,
+                                                                 rectangle.value());
         out.sides.push_back(faces ? faces->options : std::vector<ConstraintRow>{});
         out.programs.push_back(std::move(p));
     }

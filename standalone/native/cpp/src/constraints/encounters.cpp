@@ -17,6 +17,7 @@
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/heuristics/stepping.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "../value_ops.hpp"
 #include "variant_state.hpp"
 
@@ -154,31 +155,33 @@ bool ends_stretch(const ContactEvent& e) {
     return e.axis == Axis::y && e.direction == -1 && (e.role == ContactRole::landing || e.role == ContactRole::step);
 }
 
-// A state at which the program stands on a face, and that face's regions.
+// A state at which the program stands on a face, and the rectangle of it the program's rows hold the player in.
 struct Standing {
     std::int64_t state = 0;
     std::string face;
-    const std::vector<Region>* regions = nullptr;
+    Region rectangle{};
 };
 
 // Every state by `through` at which the program stands on a face, in state order (a contact's first when two share a
-// state). A landing or step contact holds the state after its input on its regions. A stepping case
-// (heuristics/stepping) whose position after is on its higher top stands there. One that ends past the higher face's
-// corner has no region of its own, so it stands where it landed: a corner blip's or corner blip-up's lower landing.
-// A corner jump cancel (no landing) or grind (under a ceiling) stands on no face of its own.
-std::vector<Standing> standings(const VariantProfile& profile, const SceneGeometry& geometry, std::int64_t through) {
+// state), each on the rectangle generation chose for it (its program's rows; the repair only reads it). A landing or
+// step contact holds the state after its input on its rectangle (contact_rectangle). A stepping case
+// (heuristics/stepping) whose position after is on its higher top stands on that rectangle. One that ends past the
+// higher face's corner has no rectangle of its own, so it stands where it landed: a corner blip's or corner blip-up's
+// lower landing rectangle. A corner jump cancel (no landing) or grind (under a ceiling) stands on no face of its own.
+std::vector<Standing> standings(const VariantProfile& profile, std::int64_t through) {
+    const std::vector<ConstraintRow>& rows = profile.position_constraints;
     std::vector<Standing> out;
-    const auto on = [&](std::int64_t at, const std::string& name, const std::vector<Region>& regions) {
-        if (at <= through && !regions.empty()) out.push_back({at, name, &regions});
+    const auto on = [&](std::int64_t at, const std::string& name, const std::optional<Region>& rectangle) {
+        if (at <= through && rectangle) out.push_back({at, name, *rectangle});
     };
     for (const ContactEvent& e : profile.contact_events)
-        if (ends_stretch(e) && e.regions) on(e.offset + 1, e.face.value_or(""), *e.regions);
+        if (ends_stretch(e)) on(e.offset + 1, e.face.value_or(""), contact_rectangle(rows, profile.case_events, e));
     for (const CaseEvent& c : profile.case_events) {
         const Stepping s = stepping(c);
         if (s.after == After::top && s.face)
-            on(s.state, *s.face, geometry.face(*s.face).regions);
+            on(s.state, *s.face, named_rectangle(rows, s.state, region_rows(After::top)));
         else if (s.after == After::corner && s.landing)
-            on(s.landing->input, s.landing->face, geometry.face(s.landing->face).regions);
+            on(s.landing->input, s.landing->face, named_rectangle(rows, s.landing->input, kLandingRows));
     }
     std::stable_sort(out.begin(), out.end(), [](const Standing& a, const Standing& b) { return a.state < b.state; });
     out.erase(std::unique(out.begin(), out.end(), [](const Standing& a, const Standing& b) { return a.state == b.state; }),
@@ -198,11 +201,6 @@ const Region& holding(const std::vector<Region>& regions, const std::array<doubl
         }
     }
     return *out;
-}
-
-// The region a standing targets: the one holding the position there.
-const Region& targeted(const Standing& standing, const std::vector<std::array<double, 2>>& positions) {
-    return holding(*standing.regions, positions.at(static_cast<std::size_t>(standing.state)));
 }
 
 // A side face's span along its horizontal tangent where feet at height `y` meet it: its cover rectangles at that
@@ -371,17 +369,11 @@ EncounterSide vertical_side(const std::vector<Piece>& pieces, double y_lo) {
 // pin at tick+1 (post-contact travel envelopes can extend beyond the support's footprint).
 SpaceBox support_region(const VariantProfile& profile, const Envelopes& envelopes, std::int64_t tick) {
     for (const ContactEvent& e : profile.contact_events) {
-        if (e.axis != Axis::y || e.direction != -1 || e.offset + 1 != tick || !e.regions) continue;
-        const std::vector<Region>& regions = *e.regions;
-        double x0 = regions[0][0], z0 = regions[0][1], x1 = regions[0][2], z1 = regions[0][3];
-        for (const Region& r : regions) {
-            x0 = std::min(x0, r[0]);
-            z0 = std::min(z0, r[1]);
-            x1 = std::max(x1, r[2]);
-            z1 = std::max(z1, r[3]);
-        }
+        if (e.axis != Axis::y || e.direction != -1 || e.offset + 1 != tick) continue;
+        const std::optional<Region> r = contact_rectangle(profile.position_constraints, profile.case_events, e);
+        if (!r) continue;
         const double top = e.plane.value();  // the landing's support height
-        return SpaceBox{{x0, x1}, {top, top}, {z0, z1}};
+        return SpaceBox{{(*r)[0], (*r)[2]}, {top, top}, {(*r)[1], (*r)[3]}};
     }
     return envelopes.states.at(tick);
 }
@@ -423,8 +415,7 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
 }
 
 VariantProfile variant_profile(const Profile& profile) {
-    return {profile.grounded, profile.contact_events, profile.case_events, profile.region_choices,
-            profile.position_constraints};
+    return {profile.grounded, profile.contact_events, profile.case_events, profile.position_constraints};
 }
 
 SwitchWindow switch_window(const Face& face, const VariantProfile& profile, const SceneGeometry& geometry,
@@ -440,7 +431,7 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
             if (sb == b) return se;
         return std::nullopt;
     };
-    const std::vector<Standing> standing = standings(profile, geometry, through);
+    const std::vector<Standing> standing = standings(profile, through);
     const auto standing_at = [&](std::int64_t state) {
         return std::find_if(standing.begin(), standing.end(), [&](const Standing& s) { return s.state == state; });
     };
@@ -484,7 +475,7 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
             w.past_end = cut(end);
             return w;
         }
-        const Placement p = placement(face, targeted(*at_end, positions), span);
+        const Placement p = placement(face, at_end->rectangle, span);
         const std::optional<std::int64_t> next = stretch_end(end);
         w.past_end = p != Placement::beyond && (!next || cut(*next));
         if (p == Placement::before) {
@@ -507,18 +498,22 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
     const Stepping s = stepping(*step);
     const std::int64_t L = step->input, c = stretches[own].first;
     const bool ground = !s.landing;
+    // The program's own rectangles (generation chose them); before any standing, the start face's rectangle holding
+    // the position (the start is no choice).
+    const std::vector<ConstraintRow>& rows = profile.position_constraints;
     Region from{};
     if (ground) {
-        const std::string* launch = &start_face;
+        const Standing* launch = nullptr;
         for (const Standing& st : standing)
-            if (st.state <= L) launch = &st.face;
-        from = holding(geometry.face(*launch).regions, positions.at(static_cast<std::size_t>(L)));
+            if (st.state <= L) launch = &st;
+        from = launch ? launch->rectangle
+                      : holding(geometry.face(start_face).regions, positions.at(static_cast<std::size_t>(L)));
     } else {
-        from = holding(geometry.face(s.landing->face).regions, positions.at(static_cast<std::size_t>(L)));
+        from = named_rectangle(rows, L, kLandingRows).value();
     }
     Region after{};
     if (s.after == After::top) {
-        after = holding(geometry.face(*s.face).regions, positions.at(static_cast<std::size_t>(L + 1)));
+        after = named_rectangle(rows, L + 1, region_rows(After::top)).value();
     } else {
         after = rows_region(after_rows(*step, profile.position_constraints),
                             envelopes.states.at(static_cast<std::size_t>(L + 1)));
@@ -995,15 +990,9 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             const std::int64_t a = phases[*target].at;
             const Region& footprint = *item.footprint;
             std::optional<Region> landing;
-            for (const ContactEvent& e : owner.profile().contact_events) {
-                if (landing || e.role != ContactRole::landing || e.offset < hit || !e.regions) continue;
-                landing = Region{kInf, kInf, -kInf, -kInf};
-                for (const Region& r : *e.regions)
-                    for (std::size_t k = 0; k < 2; ++k) {
-                        (*landing)[k] = std::min((*landing)[k], r[k]);
-                        (*landing)[k + 2] = std::max((*landing)[k + 2], r[k + 2]);
-                    }
-            }
+            for (const ContactEvent& e : owner.profile().contact_events)
+                if (!landing && e.role == ContactRole::landing && e.offset >= hit)
+                    landing = contact_rectangle(owner.profile().position_constraints, owner.profile().case_events, e);
             // Overlapping: every face, nearest the move's start first (as the walk-off orders its rows).
             const SpaceBox& state = envelopes.states.at(a / 3);
             const double centre[2] = {(state.x[0] + state.x[1]) / 2, (state.z[0] + state.z[1]) / 2};

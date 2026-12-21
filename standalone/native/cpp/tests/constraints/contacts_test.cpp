@@ -123,33 +123,35 @@ TEST(ExposedTopTests, AMergedFaceGetsOneLandingPerApproach) {
     EXPECT_TRUE(all);
 }
 
-TEST(ExposedTopTests, LandingNextToATallerNeighbourIsTheClippedL) {
+// The floor next to the taller pillar is an L of two rectangles: each landing on it is one choice per rectangle, whose
+// own rows hold that rectangle at the landing's state and whose event carries no regions.
+TEST(ExposedTopTests, ALandingOnTheClippedLIsOneChoicePerRectangle) {
     const Scene scene = l_scene();
-    GenerationContext c = landing_context(scene);
-    c.region_items = true;
-    const std::vector<MovementChoice> walk = floor_landings(c);
+    const Face& floor = scene_geometry(scene).face("floor");
+    ASSERT_EQ(2u, floor.regions.size());
+    const std::vector<MovementChoice> walk = landings(scene);
     EXPECT_FALSE(walk.empty());
+    std::set<Region> held;
     for (const MovementChoice& choice : walk) {
-        const Value profile = to_value(choice.profile);
-        const Array& events = items(key(profile, "contactEvents"));
-        ASSERT_EQ(1u, events.size());
-        EXPECT_TRUE(json_eq(json(R"(["floor", "landing"])"), array({key(events[0], "face"), key(events[0], "role")})));
-        EXPECT_EQ(2u, items(key(events[0], "regions")).size());
-        const Array& entries = items(key(profile, "regionChoices"));
-        ASSERT_EQ(1u, entries.size());
-        EXPECT_TRUE(json_eq(json(R"(["floor", 2])"),
-                          array({key(entries[0], "face"),
-                                 integer_value(static_cast<std::int64_t>(items(key(entries[0], "options")).size()))})));
-        EXPECT_TRUE(json_eq(json("[]"), key(profile, "positionConstraints")));
+        const Profile& profile = choice.profile;
+        ASSERT_EQ(1u, profile.contact_events.size());
+        const ContactEvent& event = profile.contact_events[0];
+        EXPECT_TRUE(json_eq(json(R"(["floor", "landing"])"),
+                            array({key(to_value(event), "face"), key(to_value(event), "role")})));
+        EXPECT_FALSE(event.regions);
+        const std::optional<Region> rectangle =
+            contact_rectangle(profile.position_constraints, profile.case_events, event);
+        ASSERT_TRUE(rectangle);
+        EXPECT_TRUE(json_eq(to_value(finite_rows(1, *rectangle, contact_region_offset(event))),
+                            to_value(profile.position_constraints)));
+        held.insert(*rectangle);
     }
-    bool none = true;
-    for (const MovementChoice& choice : landings(scene)) none = none && !choice.profile.region_choices.has_value();
-    EXPECT_TRUE(none);
+    EXPECT_EQ(std::set<Region>(floor.regions.begin(), floor.regions.end()), held);
 }
 
 TEST(ExposedTopTests, ALandingBehindAnOrdinaryDecisionIsNotHeldForItsPosition) {
     // The leg runs +Z; the L's short rectangle ends at z 0.7, 0.8 behind a decision point at z 1.5, and at z 3 the
-    // whole face is behind. With the landing rules off nothing is backward: each landing keeps both rectangles, a hop
+    // whole face is behind. With the landing rules off nothing is backward: each rectangle's landing is kept, a hop
     // back onto the launch face included (O11's fit, not O10, governs those).
     const Scene scene = l_scene();
     const std::vector<MovementChoice> plain = landings(scene);
@@ -163,7 +165,6 @@ TEST(ExposedTopTests, ALandingBehindAnOrdinaryDecisionIsNotHeldForItsPosition) {
             ASSERT_EQ(plain.size(), found.size());
             for (std::size_t i = 0; i < found.size(); ++i) {
                 EXPECT_FALSE(found[i].backward_verdict.has_value());
-                EXPECT_EQ(2u, found[i].profile.contact_events.at(0).regions->size());
                 EXPECT_TRUE(json_eq(to_value(plain[i].profile), to_value(found[i].profile)));
             }
         }
@@ -178,7 +179,10 @@ GenerationContext rule_context(const Scene& scene, std::array<double, 2> d, std:
     return c;
 }
 
-Region floor_region(const MovementChoice& choice) { return choice.profile.contact_events.at(0).regions->at(0); }
+Region floor_region(const MovementChoice& choice) {
+    const Profile& p = choice.profile;
+    return contact_rectangle(p.position_constraints, p.case_events, p.contact_events.at(0)).value();
+}
 
 TEST(ExposedTopTests, LandingRulesMeasureAgainstTheTargetAndReserveOnlyWhenOn) {
     const Scene scene = box_scene(json("[[0, 0, 0, 2, 1, 2]]"), {{"floor", integer_value(1)}});
@@ -278,32 +282,25 @@ GenerationContext program_context(const Program& program, InteractionGate* gate,
 TEST(ExposedTopTests, Real11RunTickLandingKeepsAWholeRectanglePartlyInReach) {
     // b1's top is an L of two rectangles: a band from x 741.7 and an arm from x 742.3, overlapping. The run-tick landing
     // cannot reach x below 742.3, but the band reaches past it, so the gate keeps both whole rectangles: one choice
-    // among them, not the arm alone.
+    // each, not the arm alone.
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
     const Program program = empty_program(to_value(scene.initial));
     auto b1 = [&](InteractionGate* gate) {
         GenerationContext c = program_context(program, gate, scene, 8);
-        c.region_items = true;
-        std::vector<MovementChoice> found;
-        for (MovementChoice& choice : generate_choices(MovementType::normal, c))
-            if (choice.terminal_support == std::string("b1")) found.push_back(std::move(choice));
-        if (found.size() != 1) throw std::invalid_argument("expected one b1 landing");
-        const Value profile = to_value(found[0].profile);
-        const Array& events = items(key(profile, "contactEvents"));
-        if (events.size() != 1) throw std::invalid_argument("expected one contact event");
-        const Value* given = get(fields(profile), "regionChoices");
-        return std::make_pair(key(events[0], "regions"), given ? *given : array({}));
+        std::set<Region> held;
+        for (const MovementChoice& choice : generate_choices(MovementType::normal, c)) {
+            if (choice.terminal_support != std::string("b1")) continue;
+            const Profile& p = choice.profile;
+            if (p.contact_events.size() != 1) throw std::invalid_argument("expected one contact event");
+            held.insert(contact_rectangle(p.position_constraints, p.case_events, p.contact_events[0]).value());
+        }
+        return held;
     };
-    const auto [regions, first_items] = b1(nullptr);
-    EXPECT_TRUE(json_eq(json("[2, 1]"), array({integer_value(static_cast<std::int64_t>(items(regions).size())),
-                                             integer_value(static_cast<std::int64_t>(items(first_items).size()))})));
-    double lowest = INFINITY;
-    for (const Value& r : items(regions)) lowest = std::min(lowest, num(items(r).at(0)));
-    EXPECT_LT(lowest, 742.3);
+    const std::set<Region> rectangles = b1(nullptr);
+    ASSERT_EQ(2u, rectangles.size());
+    EXPECT_LT(rectangles.begin()->at(0), 742.3);
     InteractionGate gate(scene);
-    const auto [reached, reached_items] = b1(&gate);
-    EXPECT_TRUE(json_eq(regions, reached));
-    EXPECT_EQ(1u, items(reached_items).size());
+    EXPECT_EQ(rectangles, b1(&gate));
 }
 
 TEST(ExposedTopTests, TheApproachRunsUntilItFallsThroughTheLaunchFacesLowestLandingTop) {
@@ -450,8 +447,8 @@ struct Faces {
 };
 
 // walk_off_faces at tick 1 after landing on `start`'s top face (plane 1) at tick 0, under a box envelope at state 1,
-// toward `landing`'s top face; `blocks` follow start and goal in order. The program has only the fields walk_off_faces
-// reads.
+// toward the first rectangle of `landing`'s top face (one program per rectangle); `blocks` follow start and goal in
+// order. The program has only the fields walk_off_faces reads.
 std::optional<Faces> faces(const std::string& landing, const Named& blocks, std::pair<double, double> x = {-9., 9.},
                            std::pair<double, double> z = {-9., 9.}) {
     Named all{{"start", json("[0, 0, 0, 2, 1, 2]")}, {"goal", json("[8, -1, 8, 9, 0, 9]")}};
@@ -475,7 +472,7 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
     envelopes.states = {state, state};
     envelopes.phases = {{state, unknown, unknown}, {state, unknown, unknown}};
     const std::optional<WalkOffFaces> found =
-        walk_off_faces(scene, geometry, program, 1, envelopes, geometry.block_top(landing).regions);
+        walk_off_faces(scene, geometry, program, 1, envelopes, geometry.block_top(landing).regions.at(0));
     if (!found) return std::nullopt;
     Faces out{*found, {}, found->face};
     for (const ConstraintRow& r : found->options) out.faces.emplace_back(as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)));
@@ -516,9 +513,11 @@ TEST(WalkOffFaceTests, FacesFollowTheLandingDirectionAndSkipBlockedOnes) {
     EXPECT_EQ(Rows{}, faces("low", with_blocks(with_blocks({{"west", json("[-1, 0, -1, 0, 3, 3]")}}, walls), beyond)).value().faces);
     const Named diagonal{{"low", json("[3, -1, 3, 5, 0, 5]")}};
     EXPECT_EQ((Rows{{"X", "GE"}, {"Z", "GE"}}), faces("low", diagonal).value().faces);
-    EXPECT_EQ((Rows{{"X", "LE"}, {"Z", "LE"}}),
+    // The walls clip low's top into two rectangles; the landing is one of them (faces lands on its first).
+    EXPECT_EQ((Rows{{"Z", "LE"}, {"X", "LE"}}),
               faces("low", with_blocks({walls[0], walls[1]}, diagonal)).value().faces);
-    EXPECT_EQ((Rows{{"Z", "LE"}, {"X", "GE"}, {"X", "LE"}, {"Z", "GE"}}),
+    // The start and goal clip floor's top into several rectangles; the landing is its first.
+    EXPECT_EQ((Rows{{"X", "LE"}, {"Z", "GE"}, {"Z", "LE"}}),
               faces("floor", {{"floor", json("[-2, -1, -2, 4, 0, 4]")}}, {-1., 3.2}, {-1., 2.6}).value().faces);
     EXPECT_EQ(Rows{}, faces("low", beyond, {.5, 1.5}, {.5, 1.5}).value().faces);
 }

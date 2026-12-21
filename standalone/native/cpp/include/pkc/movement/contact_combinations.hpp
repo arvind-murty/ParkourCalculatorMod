@@ -2,6 +2,8 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "pkc/program.hpp"
@@ -24,9 +26,19 @@ Region expanded_face(const Box& box, int axis, double clearance);
 std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int64_t t1);
 // The state a route contact event's region rows bind: the event's tick, one later for a Z contact or a step.
 std::int64_t contact_region_offset(const ContactEvent& event);
-// The region rows ('contact:region') of a route contact event: its finite region on the tangent X and Z axes, at
-// contact_region_offset.
+// The region rows ('contact:region') of a contact event that carries its regions (ladder geometry and authored route
+// input): their bounding rectangle on the tangent X and Z axes, at contact_region_offset. None for a generated
+// contact, whose program's rows hold its rectangle.
 std::vector<ConstraintRow> contact_region_rows(const ContactEvent& event);
+// The rectangle [x0, z0, x1, z1] rows named `name` hold the player in at `state`; none when no such row is there.
+std::optional<Region> named_rectangle(const std::vector<ConstraintRow>& rows, std::int64_t state,
+                                      const std::string& name);
+// The rectangle a generated landing or ceiling contact holds the player in, read from its program's position `rows`:
+// its 'contact:region' rows at contact_region_offset; else, for a slab boost's landing (one interaction with its
+// position after, which alone writes rows), the position after's rows of a case in `cases` ending on the contact's
+// face at that state. None for an event without either (ladder geometry, authored input).
+std::optional<Region> contact_rectangle(const std::vector<ConstraintRow>& rows, const std::vector<CaseEvent>& cases,
+                                        const ContactEvent& event);
 struct CompiledContacts {
     std::vector<ConstraintRow> rows;
     std::vector<HorizontalContact> horizontal;

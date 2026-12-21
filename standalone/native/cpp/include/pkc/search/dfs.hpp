@@ -20,8 +20,7 @@
 namespace pkc {
 
 // The program with `best` committed as its arrival; `source_program` may be null (the program itself).
-Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program,
-                       bool keep_region_choices);
+Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program);
 
 // The node solve's services, started once the check has begun.
 struct NodeSolve {

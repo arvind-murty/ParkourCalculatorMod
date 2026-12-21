@@ -255,22 +255,15 @@ option is never dropped because a weaker one was returned: options leave moves
 free, so a weaker option's solution can run into the face where a stricter one's
 would not. Guide preferences and timeouts never establish exclusions.
 
-## Contact regions
+## Contact rectangles
 
 A finite contact on a face of several rectangles (a merged ceiling, a top split by a
-taller neighbour) is one generator choice with a `regionChoices` entry in its
-profile. Its rectangles are the face's `regions`, its largest rectangles (they may
-overlap; [scene surfaces](SCENE_SURFACES.md)). Inside the DFS the generator first drops every rectangle the shared
-`InteractionGate` approach envelope cannot reach at the contact tick
-(`reachable_option`, `movement/cases`); a choice left with one rectangle has no
-entry, and one left with none is not generated. The root generator adds one `contact_region` item per entry up to
-the generator's horizon (`through`, the program's ticks) and walks it first.
-Each rectangle is its own family, so the switch climb never mixes them, and a
-rectangle is screened jointly with every later item. A repair node keeps the rectangle
-its path chose: it starts from the path's rows (`VariantInputs::fixed`) and builds only
-its hit face's item.
+taller neighbour) is one program per rectangle, made by generation before any solve: the face's `regions`, its
+largest rectangles (they may overlap; [scene surfaces](SCENE_SURFACES.md)), each reachable at the contact tick
+(`reachable_option`, `movement/cases`), with its four rows in the program's profile at that tick. The repair never
+chooses a rectangle: its items are hit faces only, and it reads the program's rectangle from its rows
+(`contact_rectangle`, `movement/contact_combinations`) where it needs where the player stands.
 
-Independent rectangles are screened as an ordered batch against one approach.
 Encounter preparation likewise batches active-member checks and then candidate
 face-row checks within each phase. Full proofs, exclusion order and the existing
 phase-level budget checks are preserved; conditioning between decisions still
@@ -440,17 +433,14 @@ check climbs every side family's switch timings at the node objective, keeps the
 best point as the branch's intermediate choice, and queues the other top points beside it.
 `ConstraintVariants` `branch_choice` defines what an accepted variant chooses:
 
-- a face item chooses its side family `{kind: face, faces, begin, end, sides}` (the same side keys the climb's `family` uses); a repair node's variant
-  carries its path's choices before its own;
-- a `contact_region` item chooses its exact rows (`kind='region'`, `face`,
-  `offset`).
+- a face item chooses its side family `{faces, begin, end, sides}` (the same side keys the climb's `family` uses); a
+  repair node's variant carries its path's choices before its own.
 
 Each variant carries `branchChoices` (those choices, canonically sorted) and
 `branchKey`. The decision check (`search/dfs` node evaluation) keeps every row
-the witness's repair chose (avoidance and contact-region rows) as retained
+the witness's repair chose (its avoidance rows) as retained
 position constraints, as a group-end arrival does
-(`commit_arrival`), and drops the `regionChoices` up to the node, whose rows are now
-kept. A node ending mid-air keeps the rows of the jump it ends in too: a clip on that
+(`commit_arrival`). A node ending mid-air keeps the rows of the jump it ends in too: a clip on that
 jump whose window reached past the program's end was deferred without a row
 ([deferred clips](#deferred-clips)), and one in front of the target
 landing was repaired toward it. `append_choice` copies the rows into every child. A

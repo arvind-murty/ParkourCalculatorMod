@@ -73,17 +73,9 @@ bool entry_possible(const Profile& profile, const std::array<double, 4>& bounds)
         if (cmp == Comparison::greater_equal || cmp == Comparison::equal) interval[0] = std::max(interval[0], rhs);
         if (cmp == Comparison::less_equal || cmp == Comparison::equal) interval[1] = std::min(interval[1], rhs);
     };
+    // A contact's rectangle at the first state is among these rows (its program's own).
     for (const auto& r : profile.position_constraints)
         if (r.t1 == 0) apply(r.mode, r.cmp, r.rhs);
-    for (const auto& e : profile.contact_events) {
-        if (!e.regions || e.regions->empty()) continue;
-        const std::int64_t offset =
-            e.offset + (e.axis == Axis::z || (e.axis == Axis::y && e.role == ContactRole::step));
-        if (offset != 0) continue;
-        for (const ConstraintRow& r :
-             finite_rows(e.axis == Axis::x ? 0 : e.axis == Axis::y ? 1 : 2, bounding_region(*e.regions), offset))
-            apply(r.mode, r.cmp, r.rhs);
-    }
     return x[0] <= x[1] && z[0] <= z[1];
 }
 
@@ -353,7 +345,6 @@ GenerationContext expansion_context(const NodeSearch& search, const std::shared_
     context.frame_id = f.frame_id;
     context.decision_point = decision.notes.decision_point;
     context.deferred_side = decision.notes.deferred_side;
-    context.region_items = true;
     context.launch = search.anchors->launch_of(*program);
     context.feet_allowed_fn = feet_allowed_fn(*search.anchors, f.anchors, f.group_end, f.task_face, *program);
     if (!decision.notes.decision_turnaround.value_or(false))
@@ -437,7 +428,7 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
         RegionCheck before{e.input, std::nullopt, {}, i, false, owner};
         if (s.landing) {
             before.face = s.landing->face;
-            before.regions = case_regions(profile, landing_rows(e, rows), s.landing->input, s.landing->face);
+            before.regions = case_regions(landing_rows(e, rows));
         } else {  // the band (the launch support is a state earlier, so it never cuts it)
             before.face = support;
             before.regions = {before_region(before_rows(*local, own))};
@@ -446,7 +437,7 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
         RegionCheck after{s.state, std::nullopt, {}, i, true, owner};
         if (s.after == After::top) {
             after.face = s.face.value();
-            after.regions = case_regions(profile, after_rows(e, rows), s.state, *s.face);
+            after.regions = case_regions(after_rows(e, rows));
         } else {  // past a corner: open on its far Z side until the reach closes it
             after.regions = {rows_region(after_rows(*local, own))};
         }
@@ -459,10 +450,10 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
             return c.after && c.state == state && (c.face == e.face || !c.face);
         });
         if (same == out.end()) {
-            out.push_back({state, e.face, contact_regions(e), std::nullopt, false, contact_owner(e, state)});
+            out.push_back({state, e.face, contact_regions(profile, e), std::nullopt, false, contact_owner(e, state)});
         } else if (!same->face) {  // a corner's area where the landing's rows bind: that landing's face
             same->face = e.face;
-            same->regions = contact_regions(e);
+            same->regions = contact_regions(profile, e);
         }
     }
     for (RegionCheck& c : out) {

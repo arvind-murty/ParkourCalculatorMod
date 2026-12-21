@@ -28,26 +28,23 @@ std::vector<Corner> convex_corners(const Face& face, std::int64_t x_direction, s
 std::vector<ConstraintRow> corner_rows(const Corner& corner, std::int64_t first, std::int64_t second,
                                        std::int64_t x_direction);
 
-// The rows and region choices holding the player on one part of reachable_option (`backward` its verdict, `measures`
-// its regions' R1 and R3 measures when asked for).
+// The rows holding the player on one reachable rectangle of a face (`backward` its verdict, `measures` its R1 and R3
+// measures when asked for).
 struct TopChoice {
     std::vector<ConstraintRow> rows;
-    std::vector<RegionChoice> regions;
     std::optional<BackwardVerdict> backward;
     std::vector<BackwardMeasures> measures;
 };
-// The rows holding the player within the bounding rectangle of `regions` of `face` at `state`, named `name`, and with
-// more than one region and the context's region items the choice among them (no verdict or measures).
-TopChoice top_choice(const GenerationContext& context, const Face& face, const std::vector<Region>& regions,
-                     std::int64_t state, const std::string& name);
-// A TopChoice per part of the reachable regions of `face` (a top, or a grind's underside) at `state`, its rows named
-// `name`: the passed regions first, then the backward ones. `rules` as reachable_option's.
+// The rows holding the player within `rectangle` of a top or underside at `state`, named `name`.
+std::vector<ConstraintRow> rectangle_rows(const Region& rectangle, std::int64_t state, const std::string& name);
+// A TopChoice per reachable rectangle of `face` (a top, or a grind's underside) at `state` (reachable_option), its rows
+// named `name`. `rules` as reachable_option's.
 std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
                                    const std::string& name, bool jumping, bool rules = false);
-// The reachable parts of a stepping case's position after (heuristics/stepping): its top's or underside's rectangles at
-// the case's state, judged with R1 and R3 unless on the launch face (its hops are the take-off search's) or the
-// decision's anchor. A corner's position after is bounded by its own rows, built per corner: one empty choice, judged
-// by corner_after.
+// The reachable rectangles of a stepping case's position after (heuristics/stepping): its top's or underside's at the
+// case's state, judged with R1 and R3 unless on the launch face (its hops are the take-off search's) or the decision's
+// anchor. A corner's position after is bounded by its own rows, built per corner: one empty choice, judged by
+// corner_after.
 std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping);
 // A corner case's position after, judged at an ordinary decision: the region its `rows` bound at the case's state
 // (after_rows: past the corner, beside the Z edge along its run), its far Z side closed by the approach reach there.
@@ -59,20 +56,20 @@ TopChoice corner_after(const GenerationContext& context, const CaseEvent& event,
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
                                                            bool jumping);
 
-// The contact with `option` at `offset`, named by `block_id` when given.
+// The contact with `option` at `offset`, named by `block_id` when given. It carries no regions: its program's rows hold
+// its rectangle (ladder geometry adds its own).
 ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction, std::int64_t offset, ContactRole role,
                            std::optional<std::string> block_id = std::nullopt);
-std::vector<RegionChoice> region_choices(const GenerationContext& context, const ContactEvent& event);
-// One part of an option's reachable regions: those the landing rules pass, or those they call backward at an
-// ordinary decision, with the verdict of the one that needs least (heuristics/backward.hpp).
+// One reachable rectangle of an option, with its R1 and R3 measures (when asked for and not all off) and the landing
+// rules' verdict when they call it backward at an ordinary decision (heuristics/backward.hpp).
 struct ReachedOption {
-    Face face;
-    std::vector<BackwardMeasures> measures;  // each region's R1 and R3 measures, when asked for and not all off
+    Region rectangle;
+    std::vector<BackwardMeasures> measures;
     std::optional<BackwardVerdict> backward;
 };
-// The option's regions reachable at `tick`, in at most two parts: the passed ones first, then the backward ones (O10).
-// Only with `rules` do R1 and R3 judge its regions (a landing, a ceiling hit, a stepping case's position after, never
-// on the launch face or the anchor's face); without, every reachable region passes.
+// Each of the option's rectangles reachable at `tick`, in face order, each its own choice (O10 judges each). Only with
+// `rules` do R1 and R3 judge them (a landing, a ceiling hit, a stepping case's position after, never on the launch face
+// or the anchor's face); without, every reachable rectangle passes.
 std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
                                             bool jumping, const GateLabel& label, bool rules = false);
 // Whether the approach reach leaves room for a move's `rows`: at each state they constrain, the region of the

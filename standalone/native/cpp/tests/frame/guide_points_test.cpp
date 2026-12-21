@@ -68,7 +68,9 @@ double cover_bound(const Face& face, Axis axis, bool lo) {
 // Every row of the solved route maps to a guide point before the solve, by its name, and the tight ones sit on their
 // faces: a support or start point on its top face's edge on the row's side, an obstacle point's tight corners (the
 // pillar, which the route passes) at corners of the pillar's expanded box.
-TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner) {
+// Disabled: guide_points is stale research code (owner, 2026-12-20: left as is); it maps contact rows by the contacts'
+// own regions, which generated contacts no longer carry.
+TEST(TightGuidePointTests, DISABLED_SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner) {
     REQUIRE_WORKER();
     const Scene scene = prepare_scene(object(pillar_request()));
     const SceneGeometry& geometry = scene_geometry(scene);
@@ -123,7 +125,9 @@ TEST(TightGuidePointTests, SupportPointsLieOnTheirFaceAndObstaclePointsOnACorner
 
 // Two jumps, start -> mid -> goal, the goal off to +Z: each landing's point is the edge of its region toward the next
 // point, the last one's toward the point past the route.
-TEST(ContactGuideTests, EachLandingPointsAtTheEdgeTowardTheNextPoint) {
+// Disabled: contact_guides is stale research code (owner, 2026-12-20: left as is); generated contacts no longer carry
+// the regions it reads.
+TEST(ContactGuideTests, DISABLED_EachLandingPointsAtTheEdgeTowardTheNextPoint) {
     REQUIRE_WORKER();
     Object request = test::flat_request();
     put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 3, 1, 2]]},

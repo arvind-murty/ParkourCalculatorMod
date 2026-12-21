@@ -24,8 +24,10 @@ std::vector<std::int64_t> all_members(const std::vector<Box>& solids) {
     return members;
 }
 
-// A ladder geometry option's contact event with its collision solids (it has no face table).
+// A ladder geometry option's contact event with its collision solids and regions (it has no face table, so no program
+// rows hold its rectangle).
 ContactEvent with_boxes(ContactEvent event, const std::vector<Box>& solids, const Face& option) {
+    event.regions = option.regions;
     event.boxes.emplace();
     for (const std::int64_t i : option.members) event.boxes->push_back(solids.at(static_cast<std::size_t>(i)));
     return event;

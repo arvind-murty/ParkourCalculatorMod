@@ -9,13 +9,6 @@
 namespace pkc::codec {
 
 template <>
-struct EnumNames<BranchKind> {
-    inline static constexpr std::array<std::pair<BranchKind, std::string_view>, 2> values{{
-        {BranchKind::face, "face"},
-        {BranchKind::region, "region"}}};
-};
-
-template <>
 struct EnumNames<WayPastKind> {
     inline static constexpr std::array<std::pair<WayPastKind, std::string_view>, 1> values{{
         {WayPastKind::corner, "corner"}}};
@@ -35,15 +28,11 @@ void describe(R& f, V& v, WayPastFamily*) {
 
 template <class R, class V>
 void describe(R& b, V& v, BranchChoice*) {
-    v.req("kind", b.kind);
     v.opt("faces", b.faces);
     v.opt("begin", b.begin);
     v.opt("end", b.end);
     v.opt("sides", b.sides);
     v.opt("family", b.family);
-    v.opt("face", b.face);
-    v.opt("offset", b.offset);
-    v.opt("rows", b.rows);
 }
 
 template <class R, class V>

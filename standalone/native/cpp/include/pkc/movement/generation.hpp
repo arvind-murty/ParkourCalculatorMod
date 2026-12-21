@@ -49,7 +49,6 @@ struct GenerationContext {
     std::optional<std::vector<double>> decision_point;
     std::optional<std::string> deferred_side;  // SearchNotes::deferred_side of the decision
     std::optional<std::int64_t> frame_id;  // the expanding frame's
-    bool region_items = false;
     InteractionGate* gate = nullptr;  // null: no reachability gate
     std::shared_ptr<const GenerationScene> scene;  // read when there is no gate (a gate has its own)
     mutable std::optional<std::string> prefix_key;  // the gate's prefix key digest, computed once

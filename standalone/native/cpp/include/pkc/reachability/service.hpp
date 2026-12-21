@@ -88,10 +88,9 @@ public:
     std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
                                          const Objective& objective);
 
-    // The rows a no-jump run-off can leave its launch face by toward a landing (its regions, player space), at the
+    // The rows a no-jump run-off can leave its launch face by toward a landing (its rectangle, player space), at the
     // context's end state: walk_off_faces' options; nullopt without a side analysis. No row logs the exclusion.
-    std::optional<std::vector<ConstraintRow>> walk_off(const GenerationContext& context,
-                                                       const std::vector<Region>& landing_regions,
+    std::optional<std::vector<ConstraintRow>> walk_off(const GenerationContext& context, const Region& landing,
                                                        const GateLabel& label);
 
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
@@ -153,8 +152,7 @@ std::optional<SpaceBox> approach_state(const GenerationContext& context, std::in
 std::optional<Region> reachable_part(const GenerationContext& context, const Region& region, std::int64_t tick,
                                      bool jumping);
 // The gate's walk_off; nullopt without a gate.
-std::optional<std::vector<ConstraintRow>> walk_off_sides(const GenerationContext& context,
-                                                         const std::vector<Region>& landing_regions,
+std::optional<std::vector<ConstraintRow>> walk_off_sides(const GenerationContext& context, const Region& landing,
                                                          const GateLabel& label);
 
 }  // namespace pkc

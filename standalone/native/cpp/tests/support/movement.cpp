@@ -95,8 +95,16 @@ Program stepping_program(const std::string& name, Scene& scene, bool reachable) 
          generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context))
         if (std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
                         [&](const CaseEvent& e) { return e.movement_case == kind; }))
-            if (std::optional<Program> appended = append_choice(program, c)) return *appended;
+            if (std::optional<Program> appended = append_choice(program, c); appended && in_reach(scene, *appended))
+                return *appended;
     throw std::out_of_range("no " + name + " choice");
+}
+
+bool in_reach(const Scene& scene, const Program& program) {
+    InteractionGate screen(scene);
+    const auto shared = std::make_shared<const Program>(program);
+    const auto analysis = screen.analysis(shared);
+    return analysis && !analysis->envelopes.contradiction && !screen.required(shared);
 }
 
 std::vector<Program> landing_programs(const Scene& scene, MovementType kind, const std::string& goal,
