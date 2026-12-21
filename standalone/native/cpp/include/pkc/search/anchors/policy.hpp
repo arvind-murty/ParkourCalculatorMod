@@ -189,8 +189,8 @@ public:
                                          const std::string& target, bool complete, bool until_arrival) const;
     // Where the program ends, as a guide set toward `target`: when it ends airborne after a ceiling contact or a grind,
     // the later one's set; else its last visit's: a landing contact's set, or a stepping case's face set (the higher
-    // top, or a corner case's lower face), or the start's guide set (the exact start point); a terminal support on
-    // another face gives that face's cover part nearest `target` at the program's end. A case's face set is a
+    // top, or a corner case's lower face), or the start's guide set (the exact start point); a terminal support
+    // always repeats the last visit's face. A case's face set is a
     // landing's rule on every row at its tick. Every face set is clipped to `reach` at its state, and empty when
     // nothing is left. `route` is the gate's preparation of the program (its validated contact events) and `reach`
     // its envelopes, or null.
