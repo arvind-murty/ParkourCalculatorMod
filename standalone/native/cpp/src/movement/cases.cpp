@@ -222,7 +222,8 @@ bool rows_reachable(const GenerationContext& context, const std::vector<Constrai
                                  {MovementPhase::state})[0])
             return false;
     }
-    return true;
+    // Each state's rows reach; whether they reach together.
+    return held.size() < 2 || context.gate->rows_together(context, rows, jumping, label);
 }
 
 bool corner_crossing_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows,

@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <set>
 
 #include "../codec.hpp"
 #include "../coefficient_records.hpp"
@@ -251,6 +252,30 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
         index = end;
     }
     return proofs;
+}
+
+bool InteractionGate::rows_together(const GenerationContext& context, const std::vector<ConstraintRow>& rows,
+                                    bool jumping, const GateLabel& label) {
+    std::set<std::int64_t> held;  // the states the rows constrain
+    for (const ConstraintRow& r : rows)
+        if ((r.mode == ConstraintMode::x || r.mode == ConstraintMode::z) && r.t1 && !r.t2) held.insert(*r.t1);
+    if (held.size() < 2) return true;
+    if (answer_query)
+        if (std::optional<ReachVerdict> proof = answer_query(label, jumping)) return !proof->ruled_out;
+    const std::int64_t cut = context.program->profile.duration;
+    const std::shared_ptr<const Envelopes> envelope = approach(context, *held.rbegin(), jumping);
+    ++checked;
+    const std::optional<ReachContradiction> found = held_contradiction(*envelope, cut, rows);
+    if (!found) return true;
+    // The contradicted state's rows, closed by its reach, as a query logs its box.
+    std::vector<ConstraintRow> at;
+    for (const ConstraintRow& r : rows)
+        if ((r.mode == ConstraintMode::x || r.mode == ConstraintMode::z) && r.t1 == found->state - cut && !r.t2)
+            at.push_back(r);
+    exclusions.push_back({label.owner, label.role, {context.frame_id},
+                          rows_region(at, envelope->states.at(static_cast<std::size_t>(found->state))), found->state,
+                          contradiction_verdict(*found)});
+    return false;
 }
 
 std::optional<std::vector<ConstraintRow>> InteractionGate::walk_off(const GenerationContext& context,

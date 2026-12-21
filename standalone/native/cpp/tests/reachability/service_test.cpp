@@ -435,7 +435,7 @@ TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
 // The adapter's view context sets feetAllowed (feet_allowed_fn over the adapter's scene, the policy's anchors, the
 // cursor's group end and the task block) and the gate's context sets interactionGate; open_stepping_choices is
 // generate_choices('stepping'), compiling with compile_coefficients.
-TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsAtTheChildScreen) {
+TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionIsDroppedInGeneration) {
     const Value data = current_events(test::fixture("regression/anchor-contexts.json.gz"));
     const Value saved = key(key(data, "contexts"), "b3->b4");
     const Program p = test::at_vertical_threshold(program_from_value(key(saved, "parent")));
@@ -462,22 +462,16 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionRejectsAtTheChildScre
     context.observe_corner_rows = [&corner_calls] { ++corner_calls; };
     InteractionGate gate(scene);
     context.gate = &gate;
-    // The sides and corners whose own rows reach are named; each child's screen rejects the lower landing and higher
-    // face together, before any numerical solve.
+    // The sides and corners whose own rows reach are named; generation drops each, its lower landing and higher face out
+    // of each other's reach (rows_together), so no child reaches the screen.
     const std::vector<MovementChoice> choices = generate_choices(MovementType::stepping, context);
-    ASSERT_FALSE(choices.empty());
+    EXPECT_TRUE(choices.empty());
     EXPECT_GT(corner_calls, 0);
-    std::int64_t composed = 0;
-    for (const MovementChoice& choice : choices) {
-        std::optional<Program> child = append_choice(p, choice);
-        if (!child) continue;  // not a child, so nothing to screen
-        ++composed;
-        const std::optional<ProgramProof> proof =
-            gate.check_program(std::make_shared<const Program>(std::move(*child)), std::nullopt);
-        ASSERT_TRUE(proof.has_value());
-        EXPECT_EQ(ProofReason::required_interaction_unreachable, proof->reason);
-    }
-    EXPECT_GT(composed, 0);
+    std::int64_t together = 0;
+    for (const GateExclusion& x : gate.exclusions)
+        together += x.proof.reason == ProofReason::interval_reach_contradiction ||
+                    x.proof.reason == ProofReason::norm_reach_contradiction;
+    EXPECT_GT(together, 0);
 }
 
 // On its stepping tick an air stepping case or a grind moves at the height where its case stops the move, so its phases
