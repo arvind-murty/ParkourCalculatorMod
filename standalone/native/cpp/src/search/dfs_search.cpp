@@ -356,12 +356,10 @@ Objective DfsSearch::program_objective(const Program& program) {
     // analysis, so its node solve's first relaxed call reuses the screen's.
     const auto [prepared, analysis] = gate_->analyzed(std::make_shared<const Program>(program));
     if (!prepared) return options_.scene.objective;  // the solve stops at its vertical schedule first
-    // Its screen excluded a program the reach leaves no end, or one whose envelopes contradict; a frame-end program
-    // drops only repair rows, so its envelopes are at least as wide.
-    const ProgramAim aim = anchors_->program_objective(program, options_.guide_plan, anchor_names_,
-                                                       prepared->result.route, &analysis->envelopes);
-    if (std::holds_alternative<EndSet>(aim)) fail("A solved program's end set is out of its reach");
-    return std::get<Objective>(aim);
+    // Its screen excluded a program whose envelopes contradict; a frame-end program drops only repair rows, so its
+    // envelopes are at least as wide.
+    return anchors_->program_objective(program, options_.guide_plan, anchor_names_, prepared->result.route,
+                                       &analysis->envelopes);
 }
 
 std::pair<std::int64_t, std::int64_t> DfsSearch::span_info(Frame& f) {

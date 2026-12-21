@@ -6,6 +6,7 @@
 #include <cmath>
 #include <limits>
 #include <tuple>
+#include <variant>
 
 #include "../../angles.hpp"
 #include "../../schema.hpp"
@@ -39,9 +40,17 @@ NumBox cover_bounds(const Face& top) {
     return out;
 }
 
+// The part of `region` within the reach box `at`; where that leaves none, within `at` widened by kIntervalTolerance,
+// since the envelopes keep an interval inverted by that much without a contradiction.
+std::optional<Region> within_reach(const Region& region, const SpaceBox& at) {
+    if (std::optional<Region> part = within(region, at)) return part;
+    constexpr double t = kIntervalTolerance;
+    return within(region, Region{at.x[0] - t, at.z[0] - t, at.x[1] + t, at.z[1] + t});
+}
+
 // The part of `regions` ([x0, z0, x1, z1], height unbounded) nearest `next`, each region first clipped to `reach` at
-// `tick`; empty when the clip leaves none (the program can't end there). A landing's, a ceiling's, a stepping case's
-// and a terminal support's face set.
+// `tick` (within_reach); empty when the clip leaves none. A landing's, a ceiling's, a stepping case's and a terminal
+// support's face set.
 std::vector<NumBox> reachable_set(const std::vector<Region>& regions, std::int64_t tick,
                                   const std::vector<NumBox>& next, const Envelopes* reach) {
     constexpr double inf = std::numeric_limits<double>::infinity();
@@ -51,7 +60,7 @@ std::vector<NumBox> reachable_set(const std::vector<Region>& regions, std::int64
     std::vector<NumBox> boxes;
     for (const Region& r : regions)
         if (const std::optional<Region> part =
-                reach ? within(r, reach->states[static_cast<std::size_t>(tick)]) : std::optional<Region>(r))
+                reach ? within_reach(r, reach->states[static_cast<std::size_t>(tick)]) : std::optional<Region>(r))
             boxes.push_back({(*part)[0], -inf, (*part)[1], (*part)[2], inf, (*part)[3]});
     if (boxes.empty()) return {};
     return nearest_set(boxes, next);
@@ -485,7 +494,7 @@ Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Obj
 }
 
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
-ProgramAim AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
+Objective AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
                                           const std::vector<std::string>& anchors, const Route& route,
                                           const Envelopes* reach) const {
     const Objective& fallback = scene_.objective;
@@ -502,8 +511,9 @@ ProgramAim AnchorScene::program_objective(const Program& program, const GuidePla
         return end_set(program, guides, route, reach, guides.sets[static_cast<std::size_t>(target)]);
     };
     const EndSet end = place(first);
-    // Out of reach toward any target: the part of a non-empty set nearest a target is never empty.
-    if (end.boxes.empty()) return end;
+    // The part of a non-empty set nearest a target is never empty, so an empty one is empty toward every target.
+    if (end.boxes.empty()) fail("A program's end set is empty: its rows hold no rectangle at state " +
+                                std::to_string(end.state));
     GuidePoint point = nearest(end.boxes, from);
     const std::optional<std::int64_t> i = decision_index(guides, reached, point);
     if (!i) return coast(fallback);

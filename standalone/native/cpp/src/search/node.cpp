@@ -280,19 +280,9 @@ std::optional<ScreenProof> NodeSearch::screen(Program& program, NodeEffects& eff
     const auto [prepared, analysis] = gate->analyzed(shared);
     // A program whose envelopes contradict aims nowhere: they stop at the contradiction, and check_program proves it.
     Objective objective = f.scene.objective;
-    if (prepared && !analysis->envelopes.contradiction) {
-        const ProgramAim aim = anchors->program_objective(program, f.guide_plan, f.anchors, prepared->result.route,
-                                                          &analysis->envelopes);
-        if (const EndSet* end = std::get_if<EndSet>(&aim)) {
-            // The reach leaves no part of where the program ends (user: a clip that leaves nothing prunes).
-            ProgramProof unreachable;
-            unreachable.reason = ProofReason::guide_set_unreachable;
-            unreachable.input = end->state;
-            unreachable.face = end->face;
-            return unreachable;
-        }
-        objective = std::get<Objective>(aim);
-    }
+    if (prepared && !analysis->envelopes.contradiction)
+        objective = anchors->program_objective(program, f.guide_plan, f.anchors, prepared->result.route,
+                                               &analysis->envelopes);
     if (std::optional<ProgramProof> proof = gate->check_program(shared, objective)) return *proof;
     return std::nullopt;
 }

@@ -133,8 +133,9 @@ case visiting its higher top uses that top at the state after its input, a corne
 face at its landing input, in front of the X face where its own rows hold it (an anchor is a face, never the corner's
 open region), and a program ending airborne after a grind uses the underside at the state after its input, like a
 ceiling contact. A terminal support always repeats the last visit's face: every choice that names one lands or
-steps onto it at its own tick. No set falls back to an unclipped one: rows that leave no rectangle there, or a reach that leaves
-none of the set, mean the program can't end there, and the screen excludes it (`guide_set_unreachable`). A corner
+steps onto it at its own tick. No set falls back to an unclipped one. The clip accepts a reach interval inverted by up
+to the envelopes' own tolerance (`kIntervalTolerance`), so a program whose envelopes don't contradict always keeps
+part of its rectangle: an empty set is an error (an event without rectangle rows). A corner
 jump cancel stands on no face,
 so its launch face's set stays; before any landing the end set is the scene's initial point, unclipped (the player's
 exact start). An end edge's tie is broken at the decision point the program carries (below): the end set's

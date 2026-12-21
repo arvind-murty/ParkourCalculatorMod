@@ -23,10 +23,10 @@
   of the contact or face the program ends on (`AnchorScene::end_set`): the part of that contact's region nearest the
   target, each region rectangle clipped to the program's reach at that tick (`contact_set`). A stepping case ends on a
   face by the same rule, over the rectangles its own rows hold it over: the higher top, a corner blip's lower face, a
-  grind's underside; an anchor is never placed in a corner's open region. Nothing falls back to an unclipped set: when the
-  reach leaves no part of the end set, the program can't end there and the screen excludes it
-  (`guide_set_unreachable`). Before any landing the end set is the scene's initial point, the player's exact start,
-  which reach doesn't bound. A program whose envelopes contradict builds no objective: they stop at the
+  grind's underside; an anchor is never placed in a corner's open region. Nothing falls back to an unclipped set; the
+  clip accepts what the envelopes accept (an interval inverted by at most `kIntervalTolerance`), so a reach that does
+  not contradict always leaves part of the program's rectangle. Before any landing the end set is the scene's initial
+  point, the player's exact start, which reach doesn't bound. A program whose envelopes contradict builds no objective: they stop at the
   contradiction, and the screen's reach proof rejects it. Its point nearest the program's decision point is the end
   point. When that point is inside the anchor's turnaround the end set is placed again
   toward the anchor after it, and aims there. The aim runs from the end point to the target's point nearest it, a

@@ -3359,9 +3359,8 @@ struct ScreenedLandings {
 
 TEST(NodeScreenTests, ALandingHeldInTheNotchContradictsItsRectangle) {
     // On an L-shaped face each landing is its own program whose rows hold one rectangle, so its reach can't lie in the
-    // notch, off both rectangles, without contradicting them: the screen proves it by reach, never with an end set
-    // left empty. Test data, not movement: two rows at each landing's state hold the player 0.3 into the notch on both
-    // axes.
+    // notch, off both rectangles, without contradicting them: the screen proves it by reach. Test data, not movement:
+    // two rows at each landing's state hold the player 0.3 into the notch on both axes.
     ScreenedLandings s(l_start());
     ASSERT_FALSE(s.landed.empty());
     const std::vector<Region>& cover = s.run.gate.geometry().face(s.start).cover;
@@ -3386,8 +3385,7 @@ TEST(NodeScreenTests, ALandingHeldInTheNotchContradictsItsRectangle) {
         EXPECT_TRUE(s.run.gate.analysis(std::make_shared<const Program>(program))->envelopes.contradiction);
         NodeEffects effects;
         const std::optional<ScreenProof> proof = s.search.screen(program, effects);
-        ASSERT_TRUE(proof);
-        EXPECT_NE(ProofReason::guide_set_unreachable, std::get<ProgramProof>(*proof).reason);
+        EXPECT_TRUE(proof);
     }
 }
 

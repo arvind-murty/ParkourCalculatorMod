@@ -314,7 +314,7 @@ struct GuideView {
         Program decided = p;
         if (!decided.notes.decision_point)
             decided.notes.decision_point = std::vector<double>{source.initial.position[0], source.initial.position[2]};
-        return to_value(std::get<Objective>(scene->program_objective(decided, guide_plan, anchors, route, nullptr)));
+        return to_value(scene->program_objective(decided, guide_plan, anchors, route, nullptr));
     }
 };
 
@@ -659,6 +659,24 @@ TEST(AnchorPolicyTests, AnEndPointOnTheGoalsEdgeOffTheGoalKeepsTheSceneDirection
     Program p = history(s, {"start", "mid"});
     set_rectangle(p, 1, {far[0] - .1, far[2] - .1, far[0] + .1, far[2]});
     EXPECT_TRUE(json_eq(coasting(direction_objective(0., 1.)), view.program_objective(p, contact_route(s, p))));  // MAX Z
+}
+
+TEST(AnchorPolicyTests, AContactSetAcceptsAReachIntervalTheEnvelopesAccept) {
+    // Test data: a reach pinched to the middle of the landing's rectangle, its x interval inverted by `inverted`.
+    const Scene s = scene();
+    const Program p = history(s, {"start"});
+    const ContactEvent& e = p.profile.contact_events.at(0);
+    const Region r = contact_regions(p.profile, e).at(0);
+    const double x = (r[0] + r[2]) / 2, z = (r[1] + r[3]) / 2;
+    Envelopes reach;
+    reach.states.resize(static_cast<std::size_t>(contact_region_offset(e)) + 1);
+    const auto set = [&](double inverted) {
+        reach.states.back().x = {x, x - inverted};
+        reach.states.back().z = {z, z};
+        return contact_set(p.profile, e, {NumBox{x, 0., z, x, 0., z}}, &reach);
+    };
+    EXPECT_FALSE(set(kIntervalTolerance / 2).empty());  // no contradiction for the envelopes, so not for the set
+    EXPECT_TRUE(set(10 * kIntervalTolerance).empty());
 }
 
 // Faces lined up along +Z: every guide is an edge, the heading and the objective go straight.

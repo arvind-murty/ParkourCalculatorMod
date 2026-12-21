@@ -161,7 +161,7 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
                 }
             for (std::size_t t = 0; t < count; ++t)
                 for (int i = 0; i < 2; ++i)
-                    if (states[t][i][0] > states[t][i][1] + 1e-7)
+                    if (states[t][i][0] > states[t][i][1] + kIntervalTolerance)
                         contradiction =
                             reason(static_cast<std::int64_t>(t), i, ProofReason::interval_reach_contradiction);
         }
