@@ -109,7 +109,7 @@ def item_label(item):
         return item.get('owner'), [item['begin'],item['end']]
     rows = [r for option in item.get('rows',[]) for r in option]
     ticks = [r['t1'] for r in rows]
-    name = dict(contact_region=' region',walk_off=' walk-off')[item['role']]
+    name = dict(contact_region=' region')[item['role']]
     return item['face']+name, [min(ticks),max(ticks)] if ticks else None
 
 
