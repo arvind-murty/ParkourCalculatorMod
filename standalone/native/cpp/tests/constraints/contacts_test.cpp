@@ -275,7 +275,10 @@ GenerationContext program_context(const Program& program, InteractionGate* gate,
     return c;
 }
 
-TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
+TEST(ExposedTopTests, Real11RunTickLandingKeepsAWholeRectanglePartlyInReach) {
+    // b1's top is an L of two rectangles: a band from x 741.7 and an arm from x 742.3, overlapping. The run-tick landing
+    // cannot reach x below 742.3, but the band reaches past it, so the gate keeps both whole rectangles: one choice
+    // among them, not the arm alone.
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
     const Program program = empty_program(to_value(scene.initial));
     auto b1 = [&](InteractionGate* gate) {
@@ -294,12 +297,13 @@ TEST(ExposedTopTests, Real11RunTickLandingDropsTheRectangleItCannotReach) {
     const auto [regions, first_items] = b1(nullptr);
     EXPECT_TRUE(json_eq(json("[2, 1]"), array({integer_value(static_cast<std::int64_t>(items(regions).size())),
                                              integer_value(static_cast<std::int64_t>(items(first_items).size()))})));
+    double lowest = INFINITY;
+    for (const Value& r : items(regions)) lowest = std::min(lowest, num(items(r).at(0)));
+    EXPECT_LT(lowest, 742.3);
     InteractionGate gate(scene);
     const auto [reached, reached_items] = b1(&gate);
-    EXPECT_TRUE(json_eq(json("[]"), reached_items));
-    EXPECT_EQ(1u, items(reached).size());
-    EXPECT_TRUE(contains(items(regions), items(reached).at(0)));
-    EXPECT_GE(num(items(items(reached).at(0)).at(0)), 742.3);
+    EXPECT_TRUE(json_eq(regions, reached));
+    EXPECT_EQ(1u, items(reached_items).size());
 }
 
 TEST(ExposedTopTests, TheApproachRunsUntilItFallsThroughTheLaunchFacesLowestLandingTop) {

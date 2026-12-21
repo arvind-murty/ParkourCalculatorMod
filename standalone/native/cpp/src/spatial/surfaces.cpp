@@ -139,13 +139,16 @@ std::vector<Rect> maximal_rectangles(const std::vector<Rect>& cover_rects) {
     return result;
 }
 
+// The maximal rectangles of the cover shrunk by `shrink`, sorted: each is one of the cover's maximal rectangles shrunk (a
+// rectangle inside the shrunk cover grows back to one inside the cover), so they are the largest placement options and
+// may overlap. A piece thin on either side is dropped, as the strips of a canonical cover are.
 std::vector<Rect> erode(const std::vector<Rect>& cover_rects, const std::array<double, 2>& shrink) {
     std::vector<Rect> pieces;
     for (const auto& r : maximal_rectangles(cover_rects)) {
         Rect piece{r[0] + shrink[0], r[1] + shrink[1], r[2] - shrink[0], r[3] - shrink[1]};
-        if (piece[0] < piece[2] && piece[1] < piece[3]) pieces.push_back(piece);
+        if (!thin(piece[2] - piece[0]) && !thin(piece[3] - piece[1])) pieces.push_back(piece);
     }
-    return cover(pieces);
+    return sorted_set(pieces);
 }
 
 Value rect_value(const Rect& r) { return array({value(r[0]), value(r[1]), value(r[2]), value(r[3])}); }
@@ -257,7 +260,7 @@ struct Component {
     std::string id;
     double plane{};
     std::vector<std::int64_t> members;  // sorted
-    std::vector<Rect> cover, regions;   // cover: maximal rectangles; regions: disjoint strips, may be empty
+    std::vector<Rect> cover, regions;   // cover: maximal rectangles; regions: those shrunk (erode), may be empty
     std::vector<std::array<bool, 4>> closed;  // each cover rectangle's [u0, v0, u1, v1] edge: whether it is closed
 };
 

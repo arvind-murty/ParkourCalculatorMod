@@ -161,18 +161,17 @@ TEST(FaceSideTests, ASideFacesSidesAreItsOwnItsEndsAndEachGapInTheCoverGiven) {
     EXPECT_EQ((Sides{{"X >= 1.3000"}, {"Z <= -0.3000"}, {"Z <= 2.7000", "Z >= 1.3000"}, {"Z >= 4.3000"}}), sides(1.42));
 }
 
-// A cover's union as disjoint strips, cut as the table cuts its regions (canonical_cover).
-std::vector<Rect> strips(const std::vector<Rect>& cover) {
-    std::vector<NumBox> boxes;
-    for (const Rect& c : cover) boxes.push_back({c[0], 0., c[1], c[2], 0., c[3]});
+// A face's cover rectangles shrunk by the solver clearance on a top's tangents, sorted.
+std::vector<Rect> shrunk(const std::vector<Rect>& cover) {
     std::vector<Rect> out;
-    for (const NumBox& b : canonical_cover(boxes)) out.push_back({b[0], b[2], b[3], b[5]});
+    for (const Rect& c : cover)
+        out.push_back({c[0] + kSolverMargin, c[1] + kSolverMargin, c[2] - kSolverMargin, c[3] - kSolverMargin});
+    std::sort(out.begin(), out.end());
     return out;
 }
 
 // The table is contact_options over every solid: its faces with regions are the rows at the solver clearance, and every
-// face's cover (its maximal rectangles) has the union of the row at clearance 0 (disjoint strips); two instances name
-// alike.
+// face's cover (its maximal rectangles), sorted, is the row at clearance 0; two instances name alike.
 void expect_table_matches_contact_options(const std::vector<Box>& solids, const std::vector<std::string>& ids) {
     const SceneGeometry geometry(solids, ids), again(solids, ids);
     Ids all(solids.size());
@@ -193,7 +192,9 @@ void expect_table_matches_contact_options(const std::vector<Box>& solids, const 
             ASSERT_EQ(exact.size(), faces.size());
             for (std::size_t k = 0; k < faces.size(); ++k) {
                 EXPECT_EQ(exact[k].surface, faces[k].id);
-                EXPECT_EQ(exact[k].regions, strips(faces[k].cover));
+                std::vector<Rect> cover = faces[k].cover;
+                std::sort(cover.begin(), cover.end());
+                EXPECT_EQ(exact[k].regions, cover);
                 EXPECT_EQ(faces[k].name, again.faces(axis, sign)[k].name);
             }
         }
@@ -216,6 +217,29 @@ TEST(FaceTableTests, TheTableIsContactOptionsOverEverySolid) {
         const SceneGeometry& geometry = scene_geometry(scene);
         for (const Face& f : geometry.all_faces()) EXPECT_EQ(&geometry.face(f.name), geometry.face_by_id(f.id));
     }
+}
+
+TEST(FaceTableTests, AnLShapedTopsRegionsAreItsTwoWholeArms) {
+    // b0 along x and b1 along z share one L-shaped top. Its placement options are its two maximal rectangles shrunk,
+    // overlapping in the corner, not a strip cut of their union: the strip cut would keep one arm whole and the other's
+    // part past it.
+    const SceneGeometry geometry = named(json("[[0, 0, 0, 3, 1, 1], [0, 0, 1, 1, 1, 3]]"));
+    const std::vector<const Face*> tops = faces_of(geometry, 0, 1, 1);
+    ASSERT_EQ(1u, tops.size());
+    const Face& top = *tops[0];
+    ASSERT_EQ(2u, top.cover.size());
+    EXPECT_EQ(shrunk(top.cover), top.regions);
+    const Rect &a = top.regions[0], &b = top.regions[1];
+    EXPECT_TRUE(std::max(a[0], b[0]) < std::min(a[2], b[2]) && std::max(a[1], b[1]) < std::min(a[3], b[3]));
+    // A rectangular top is unchanged: its one rectangle shrunk, which is also its strip cut.
+    const SceneGeometry flat = named(json("[[0, 0, 0, 3, 1, 1]]"));
+    const Face& one = *faces_of(flat, 0, 1, 1).at(0);
+    ASSERT_EQ(1u, one.regions.size());
+    EXPECT_EQ(shrunk(one.cover), one.regions);
+    const Rect& r = one.regions[0];
+    const std::vector<NumBox> strip = canonical_cover({{r[0], 0., r[1], r[2], 0., r[3]}});
+    ASSERT_EQ(1u, strip.size());
+    EXPECT_EQ((Rect{strip[0][0], strip[0][2], strip[0][3], strip[0][5]}), r);
 }
 
 // ---- Edges, sides and walls of a face

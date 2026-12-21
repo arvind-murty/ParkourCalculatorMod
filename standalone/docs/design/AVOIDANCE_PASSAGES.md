@@ -259,7 +259,8 @@ would not. Guide preferences and timeouts never establish exclusions.
 
 A finite contact on a face of several rectangles (a merged ceiling, a top split by a
 taller neighbour) is one generator choice with a `regionChoices` entry in its
-profile. Inside the DFS the generator first drops every rectangle the shared
+profile. Its rectangles are the face's `regions`, its largest rectangles (they may
+overlap; [scene surfaces](SCENE_SURFACES.md)). Inside the DFS the generator first drops every rectangle the shared
 `InteractionGate` approach envelope cannot reach at the contact tick
 (`reachable_option`, `movement/cases`); a choice left with one rectangle has no
 entry, and one left with none is not generated. The root generator adds one `contact_region` item per entry up to
