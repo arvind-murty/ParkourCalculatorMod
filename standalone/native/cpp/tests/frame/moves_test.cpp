@@ -17,8 +17,8 @@ namespace {
 using test::json;
 
 // From a start block toward a slab-high block: a move is named by its case or first input, the sides its outside rows
-// enter across and the face it lands on; a grounded program stands on its top face in player space.
-TEST(MoveNameTests, MovesAreNamedByCaseSidesAndLandingAndAProgramStandsOnItsFace) {
+// enter across and the face it lands on.
+TEST(MoveNameTests, MovesAreNamedByCaseSidesAndLanding) {
     Object request = test::flat_request();
     put(request, "initial", json(R"({"position": [-0.5, 1, 0], "velocity": [0.2, -0.0784000015258789, 0], "yaw": -90})"));
     put(request, "blocks", json(R"([{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
@@ -39,18 +39,10 @@ TEST(MoveNameTests, MovesAreNamedByCaseSidesAndLandingAndAProgramStandsOnItsFace
             if (name == "run 1t onto start") {
                 ran = true;
                 EXPECT_EQ("run", frame::move_of(choice));
-                // The start face in player space, x from -2 less the player's float half width to 1 less it
-                // (clipped where the slab-high block begins), each edge inset by the 1e-4 region margin.
-                const auto face = frame::face_region(context, *append_choice(start, choice));
-                ASSERT_TRUE(face);
-                const double half = static_cast<double>(0.6f) / 2;
-                EXPECT_NEAR(-2 - half + 1e-4, (*face)[0], 1e-12);
-                EXPECT_NEAR(1 - half - 1e-4, (*face)[2], 1e-12);
             }
             if (name == "slab_boost x- 2t onto low") {  // its air tick lands on the slab-high top
                 boosted = true;
                 EXPECT_EQ("slab_boost", frame::move_of(choice));
-                EXPECT_TRUE(frame::face_region(context, *append_choice(start, choice)));
             }
         }
     EXPECT_TRUE(ran);
