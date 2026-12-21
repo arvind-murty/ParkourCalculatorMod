@@ -268,12 +268,9 @@ bool InteractionGate::rows_together(const GenerationContext& context, const std:
     const std::optional<ReachContradiction> found = held_contradiction(*envelope, cut, rows);
     if (!found) return true;
     // The contradicted state's rows, closed by its reach, as a query logs its box.
-    std::vector<ConstraintRow> at;
-    for (const ConstraintRow& r : rows)
-        if ((r.mode == ConstraintMode::x || r.mode == ConstraintMode::z) && r.t1 == found->state - cut && !r.t2)
-            at.push_back(r);
-    exclusions.push_back({label.owner, label.role, {context.frame_id},
-                          rows_region(at, envelope->states.at(static_cast<std::size_t>(found->state))), found->state,
+    const Region region = rows_region(tick_rows(rows, found->state - cut),
+                                      envelope->states.at(static_cast<std::size_t>(found->state)));
+    exclusions.push_back({label.owner, label.role, {context.frame_id}, region, found->state,
                           contradiction_verdict(*found)});
     return false;
 }
