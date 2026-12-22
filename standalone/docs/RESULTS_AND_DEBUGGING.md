@@ -101,7 +101,7 @@ Each partial route in `report.md` and `routes.json` has:
 - the avoidance alternative accepted for it. Routes from one movement program share
   a single repair run, kept on the first route of that program;
 - on that route: every prepared obstacle encounter (possible phases, already-clear
-  phases, the sides ruled out at each phase, vertical-clear and uncertain phases);
+  phases, the sides ruled out at each phase, vertical-clear phases);
   the decisions to make (the sides to keep around each obstacle in reach, and which
   rectangle of a contacted face of several rectangles to touch or land on); every option rejected
   before solving, with its decision, rows, the check

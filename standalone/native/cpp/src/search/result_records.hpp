@@ -55,8 +55,8 @@ struct EnumNames<AttemptStatus> {
 
 template <>
 struct EnumNames<BranchCause> {
-    inline static constexpr std::array<std::pair<BranchCause, std::string_view>, 2> values{{
-        {BranchCause::solver_error, "solver_error"}, {BranchCause::uncertain_interactions, "uncertain_interactions"}}};
+    inline static constexpr std::array<std::pair<BranchCause, std::string_view>, 1> values{{
+        {BranchCause::solver_error, "solver_error"}}};
 };
 
 template <>

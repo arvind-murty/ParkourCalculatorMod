@@ -78,9 +78,8 @@ Z face, Y for a top or underside). The options (`build_options`):
   A move of the run wholly past the plane (`pastAt`), or one where H's row is ruled
   out (each row bounds its own state, so the player must be past) or H is not offered
   while nothing is proved, leaves no stay back: within the run any way past is a
-  corner. A move with a stepping case belongs to the run by its height (exact in the
-  envelopes) but gets no row and never drops stay back (an uncertain interaction,
-  deferred item S31).
+  corner. A stepping case's move is read like any other: the envelopes move it at the
+  case's own start and end heights, and it carries rows and can drop stay back.
 - **Go past one corner** at tick k: where tick k's A move starts, the player is both
   in front of the face (H) and past one of its ends or in a gap (an edge side E: a
   side touching H's half-plane without lying inside it). The ends are the face's real
@@ -223,8 +222,7 @@ excludes a side the approach cannot reach then; it builds side requirements only
 there (one row per side bound and phase state), and preserves known vertical-clear
 windows, where the face is not at the player's height. Entry and exit faces use the
 same pieces. A known entry remains geometry metadata when its inequalities are
-already entailed. Named step/grind probe uncertainty is preserved; endpoint Y is not
-a probe model.
+already entailed.
 
 `ConstraintVariants` operates as follows:
 
@@ -365,13 +363,6 @@ ignored safely. Partial combinations are screened by intervals only, because eve
 branch is solved and the solve is the relaxation check. Up-front enumeration of every
 obstacle was slower for equal best relaxed objectives
 ([evidence](../../research/encounter-groups/README.md)).
-
-## Unknown probes and shared collision repair
-
-Named step/grind phases come from both the profile and shared model metadata.
-Their internal Y probes remain uncertain. Keep the selected prerequisites and
-let the existing named-case scene replay judge them; rejected uncertain repair
-work remains unresolved rather than acquiring an absence certificate.
 
 ## Budgets, continuation and compatibility
 

@@ -1450,15 +1450,6 @@ SolveResult RepairLoop::run() {
             if (!variant) {
                 const std::shared_ptr<const ConstraintVariants::State>& state = node_->state;
                 if (state) metrics_update(completed_node_metrics_, state->metrics);
-                if (state && !state->uncertain_interactions.empty()) {
-                    RepairBranch unknown{record.score, record.rows, Yaw{record.warm_yaw}, record.meta,
-                                         BranchCause::uncertain_interactions, {}};
-                    const std::string key = branch_key(unknown.rows);
-                    if (std::none_of(unresolved_.begin(), unresolved_.end(), [&](const RepairBranch& b) {
-                            return branch_key(b.rows) == key;
-                        }))
-                        unresolved_.push_back(std::move(unknown));
-                }
                 node_.reset();
                 advance_all();
                 continue;

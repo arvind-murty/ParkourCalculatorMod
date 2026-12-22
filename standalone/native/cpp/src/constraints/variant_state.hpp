@@ -53,7 +53,6 @@ struct VariantItem {
     std::optional<std::vector<EncounterPhase>> corner_moves;
     std::optional<std::vector<std::array<std::int64_t, 2>>> vertical_clear;  // [phase, vertical side]
     std::optional<std::vector<std::tuple<std::int64_t, std::vector<std::int64_t>>>> covered_phases;  // [phase, sides]
-    std::optional<std::vector<std::int64_t>> uncertain;
     std::optional<std::vector<std::array<std::int64_t, 2>>> excluded_faces;  // [phase, side]
     std::optional<std::vector<std::int64_t>> entry_faces, exit_faces;
     std::optional<RequiredStates> required;
@@ -142,13 +141,6 @@ struct ScreenExclusion {
     std::optional<Passage> passage;
 };
 
-// An encounter whose preparation left phases uncertain: the hit face, the stretch it sweeps and the phases.
-struct UncertainInteraction {
-    std::vector<std::string> faces;
-    std::array<std::int64_t, 2> segment{};
-    std::vector<std::int64_t> phases;
-};
-
 // One prepared encounter as the generation log records it.
 struct EncounterLogEntry {
     std::vector<std::string> faces;
@@ -162,7 +154,6 @@ struct EncounterLogEntry {
     std::vector<std::tuple<std::int64_t, MovementPhase>> possible_phases;
     std::vector<std::tuple<std::int64_t, std::vector<std::int64_t>>> covered_phases;
     std::vector<std::array<std::int64_t, 2>> excluded_faces, vertical_clear;
-    std::vector<std::int64_t> uncertain;
 };
 
 enum class DropReason { dominated, duplicate };
@@ -188,7 +179,6 @@ struct ConstraintVariants::State {
     std::int64_t preparation_steps = 0, duplicate_variants = 0;
     Obstacles obstacles;
     OrderedMap<std::int64_t> metrics;
-    std::vector<UncertainInteraction> uncertain_interactions;
     VariantTimings timings;
     std::vector<EncounterLogEntry> encounter_log;
     std::vector<DroppedOption> dropped_options;
@@ -233,7 +223,6 @@ PKC_RECORD(VariantCursor);
 PKC_RECORD(VariantNode);
 PKC_RECORD(VariantTimings);
 PKC_RECORD(ScreenExclusion);
-PKC_RECORD(UncertainInteraction);
 PKC_RECORD(EncounterLogEntry);
 PKC_RECORD(DroppedOption);
 PKC_RECORD(ConstraintVariants::State);
@@ -296,7 +285,6 @@ void describe(R& i, V& v, VariantItem*) {
     v.opt("cornerMoves", i.corner_moves);
     v.opt("verticalClear", i.vertical_clear);
     v.opt("coveredPhases", i.covered_phases);
-    v.opt("uncertain", i.uncertain);
     v.opt("excludedFaces", i.excluded_faces);
     v.opt("entryFaces", i.entry_faces);
     v.opt("exitFaces", i.exit_faces);
@@ -368,13 +356,6 @@ void describe(R& e, V& v, ScreenExclusion*) {
 }
 
 template <class R, class V>
-void describe(R& u, V& v, UncertainInteraction*) {
-    v.req("faces", u.faces);
-    v.req("segment", u.segment);
-    v.req("phases", u.phases);
-}
-
-template <class R, class V>
 void describe(R& e, V& v, EncounterLogEntry*) {
     v.req("faces", e.faces);
     v.req("owner", e.owner);
@@ -388,7 +369,6 @@ void describe(R& e, V& v, EncounterLogEntry*) {
     v.req("coveredPhases", e.covered_phases);
     v.req("excludedFaces", e.excluded_faces);
     v.req("verticalClear", e.vertical_clear);
-    v.req("uncertain", e.uncertain);
 }
 
 template <class R, class V>
@@ -415,7 +395,6 @@ void describe(R& s, V& v, ConstraintVariants::State*) {
     v.req("duplicateVariants", s.duplicate_variants);
     v.req("obstacles", s.obstacles);
     v.req("metrics", s.metrics);
-    v.req("uncertainInteractions", s.uncertain_interactions);
     v.req("timings", s.timings);
     v.req("encounterLog", s.encounter_log);
     v.req("droppedOptions", s.dropped_options);

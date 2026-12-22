@@ -97,7 +97,7 @@ class TraceTests(unittest.TestCase):
                       constraintGeneration=dict(items=[dict(owner='b6', faces=['b6'], begin=0, end=2)],
                           metrics=dict(excludedFaces=2), encounterLog=[dict(faces=['b6'], owner='b6',
                               segment=[0, 2], possiblePhases=[[1, 'X']], sides=[side('X', -1, 0.), side('X', 1, 1.)],
-                              coveredPhases=[[3, [0]]], excludedFaces=[[4, 1]], verticalClear=[], uncertain=[])],
+                              coveredPhases=[[3, [0]]], excludedFaces=[[4, 1]], verticalClear=[])],
                           droppedOptions=[dict(faces=['b6'], segment=[0, 2], reason='duplicate', rows=[avoid])],
                           screenExclusions=[dict(rowsHash='r', proof=dict(ruledOut=True, state=2, axis=1,
                               reason='interval_reach_contradiction'), item=0, optionRows=[avoid])]))
@@ -140,7 +140,7 @@ class TraceTests(unittest.TestCase):
         self.assertIn('Solver time for this movement: 0.25 s over 1 request.', markdown)
         self.assertIn('| B6: Z- then X- | input 2 (#1: -2.000); input 3 (#2: -2.100) | input 2 (#1: -2.000) | 1 |', markdown)
         self.assertIn('Kept: alternative #1.', markdown)
-        self.assertIn('| b6 | 0-2 | 1X | 1 | X+ at 1X | none | none |', markdown)
+        self.assertIn('| b6 | 0-2 | 1X | 1 | X+ at 1X | none |', markdown)
         from tools.profiling.trace import rows_text
         self.assertEqual(rows_text([dict(mode='X', t1=1, cmp='GE', rhs=1.000001)], [('B6', 'X', 'GE', 1.), ('B7', 'X', 'GE', 1.)]),
                          'B6/B7: X ≥ 1.000 at t1')
@@ -218,7 +218,7 @@ class TraceTests(unittest.TestCase):
         repair = dict(incumbent=dict(rows=[]),
                       interactionChoices={branch_key([]): [dict(owner='b3 X-', segment=[0, 4], faces=[under, beside])]},
                       constraintGeneration=dict(encounterLog=[dict(owner='b3 X-', faces=['b3 X-'], segment=[0, 4],
-                          possiblePhases=[], sides=[], coveredPhases=[], excludedFaces=[], verticalClear=[], uncertain=[])]))
+                          possiblePhases=[], sides=[], coveredPhases=[], excludedFaces=[], verticalClear=[])]))
         node = dict(status='feasible', parent='root', depth=1, repairState=repair,
                     program=dict(movementUnits=[dict(end=5)], profile=dict(jump=[True]+[False]*4, contactEvents=[],
                                                                            caseEvents=[], positionConstraints=[])))

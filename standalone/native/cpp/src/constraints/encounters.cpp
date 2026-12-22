@@ -581,7 +581,6 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     std::vector<EncounterPhase> phases;
     std::vector<std::array<std::int64_t, 2>> vertical_clear, excluded_faces;
     std::vector<std::tuple<std::int64_t, std::vector<std::int64_t>>> covered;
-    std::vector<std::int64_t> uncertain_at;
 
     auto index = [&](EncounterSide side) -> std::int64_t {
         for (std::size_t i = 0; i < sides.size(); ++i)
@@ -611,11 +610,6 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     };
     const auto entry = boundary(*item.begin);
     const auto exit = boundary(*item.end);
-    std::set<std::int64_t> uncertain;
-    for (const CaseEvent& e : profile.case_events) uncertain.insert(e.input);
-    if (envelopes.model && envelopes.model->vertical)
-        for (const VerticalContact& c : envelopes.model->vertical->contacts)
-            if (c.movement_case) uncertain.insert(c.state - 1);
     // The switch window, where corners may sit (switch_window). Without a reference path (some tests' generators) it
     // reads none: only a stretch that ends on nothing needs none.
     const std::int64_t begin = *item.begin, end = *item.end, hit = *item.hit_tick;
@@ -626,11 +620,11 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     const std::int64_t lo = window.lo, hi = window.hi, start = window.start;
     const bool forward = window.forward;
     const int along = face.axis == 0 ? 1 : 2;  // the move crossing a side face, as a phase index
-    // Every scanned move, in order, for stay back's run: at the face's height, reachable, uncertain, and (unreachable at
-    // the face's height) wholly past its plane.
+    // Every scanned move, in order, for stay back's run: at the face's height, reachable, and (unreachable at the face's
+    // height) wholly past its plane.
     struct Scanned {
         std::int64_t at;
-        bool at_height, reachable, uncertain, past;
+        bool at_height, reachable, past;
     };
     std::vector<Scanned> scanned;
     std::set<std::int64_t> required_x, required_z;
@@ -647,7 +641,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             const SpaceBox& bounds = phase == MovementPhase::y ? boxes.y : phase == MovementPhase::x ? boxes.x : boxes.z;
             const auto [y_lo, y_hi] = range_of(bounds, ConstraintMode::y);
             const auto at_height = active(face, pieces, phase, y_lo, y_hi);
-            if (at_height.empty()) scanned.push_back({at_phase, false, false, false, false});
+            if (at_height.empty()) scanned.push_back({at_phase, false, false, false});
             if (at_height.empty() && extra) continue;
             if (at_height.empty()) {
                 const std::int64_t vertical = index(vertical_side(pieces, y_lo));
@@ -679,8 +673,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             const std::vector<ReachVerdict> checks = interaction_reachability_many(envelopes, queries);
             for (std::size_t n = reachable.size(); n-- > 0;)
                 if (checks[n].ruled_out) reachable.erase(reachable.begin() + static_cast<std::ptrdiff_t>(n));
-            scanned.push_back({at_phase, true, !reachable.empty(), uncertain.count(tick) > 0,
-                               reachable.empty() && wholly_past(face, bounds)});
+            scanned.push_back({at_phase, true, !reachable.empty(), reachable.empty() && wholly_past(face, bounds)});
             if (reachable.empty() && extra) continue;
             if (reachable.empty()) {
                 std::vector<std::int64_t> certain;
@@ -688,14 +681,6 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
                     if (satisfied(sides[i], bounds)) certain.push_back(i);
                 covered.emplace_back(at_phase, certain);
                 owner.metric("excludedPhases");
-                continue;
-            }
-            if (uncertain.count(tick)) {
-                // Named cases have extra internal probes that neither realized endpoints nor sweep rows specify:
-                // keep the unknown for the named-case scene replay to judge.
-                if (extra) continue;
-                uncertain_at.push_back(at_phase);
-                owner.metric("uncertainPhases");
                 continue;
             }
             const auto states_x = phase_states(tick, phase, Axis::x), states_z = phase_states(tick, phase, Axis::z);
@@ -737,7 +722,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     // Stay back's run (a side face): the unbroken scanned moves at the face's height holding the hit's move, from the
     // first that can reach the face. Only it carries stay back's rows and drop: between runs the player is above or below
     // the face, where crossing its plane is going over or under, and within the run any way past is a corner. The drop
-    // (`past_at`) is the run's first move at the face's height wholly past the plane, an uncertain one excepted.
+    // (`past_at`) is the run's first move at the face's height wholly past the plane.
     std::optional<std::array<std::int64_t, 2>> run;
     std::optional<std::int64_t> past_at;
     const auto hit_move = std::find_if(scanned.begin(), scanned.end(),
@@ -749,7 +734,7 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
         const auto from = std::find_if(first, last, [](const Scanned& m) { return m.reachable; });
         if (from != last) {
             run = std::array<std::int64_t, 2>{from->at, std::prev(last)->at};
-            const auto past = std::find_if(from, last, [](const Scanned& m) { return m.past && !m.uncertain; });
+            const auto past = std::find_if(from, last, [](const Scanned& m) { return m.past; });
             if (past != last) past_at = past->at;
         }
     }
@@ -763,7 +748,6 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
             return along == 1 ? envelopes.phases.at(tick).x : envelopes.phases.at(tick).z;
         };
         for (std::int64_t tick = lo; tick <= hi; ++tick) {
-            if (uncertain.count(tick)) continue;
             owner.check();
             const auto [a_lo, a_hi] = range_of(along_move(tick), face.axis == 0 ? ConstraintMode::x : ConstraintMode::z);
             if (face.plane < a_lo || face.plane > a_hi) continue;
@@ -793,7 +777,6 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     result.phases = phases;
     result.vertical_clear = vertical_clear;
     result.covered_phases = covered;
-    result.uncertain = uncertain_at;
     result.excluded_faces = excluded_faces;
     result.entry_faces = entry;
     result.exit_faces = exit;
@@ -807,16 +790,8 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
     result.past_at = past_at;
     auto& state = owner.mutable_state();
     const std::array<std::int64_t, 2> segment{begin, end};
-    if (!uncertain_at.empty()) {
-        const UncertainInteraction record{*item.faces, segment, uncertain_at};
-        if (std::none_of(state.uncertain_interactions.begin(), state.uncertain_interactions.end(),
-                         [&](const UncertainInteraction& u) {
-                             return u.faces == record.faces && u.segment == record.segment && u.phases == record.phases;
-                         }))
-            state.uncertain_interactions.push_back(record);
-    }
     state.encounter_log.push_back({*item.faces, *item.owner, hit, {lo, hi}, start, forward, segment, sides,
-                                   possible, covered, excluded_faces, vertical_clear, uncertain_at});
+                                   possible, covered, excluded_faces, vertical_clear});
     owner.metric("preparedEncounters");
     return result;
 }

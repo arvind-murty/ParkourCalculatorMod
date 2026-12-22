@@ -886,7 +886,7 @@ TEST(AnchorPolicyTests, EmptyExhaustedConstraintDomainBacktracksWithoutSolverRej
                             codec::encode(outcome(test::solve_result(unfinished), "empty-node", policy).status)));
     }
     const Value unresolved = with_field(result, "repairState", with_field(key(result, "repairState"), "unresolved",
-        array({to_value(RepairBranch{{}, {}, {}, {}, BranchCause::uncertain_interactions, {}})})));
+        array({to_value(RepairBranch{{}, {}, {}, {}, BranchCause::solver_error, {}})})));
     EXPECT_TRUE(json_eq(json(R"("oracle_rejected")"),
                         codec::encode(outcome(test::solve_result(unresolved), "empty-node", policy).status)));
     const Value no_evidence = json(R"({"status": "unknown", "best": null, "repairState": {"completed": []}})");

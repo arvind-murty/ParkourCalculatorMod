@@ -232,7 +232,7 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
 }
 
 
-TEST(InteractionNormalizationTests, ContextAndProbeUncertaintyInvalidateProofs) {
+TEST(InteractionNormalizationTests, AWidenedContextInvalidatesProofs) {
     const InteractionQuery request = codec::from_value<InteractionQuery>(
         json(R"({"box": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0], "role": "approach_prerequisite",
                  "windows": [{"tick": 0, "phase": "X"}]})"),
