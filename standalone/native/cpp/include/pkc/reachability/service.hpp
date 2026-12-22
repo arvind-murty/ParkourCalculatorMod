@@ -76,14 +76,18 @@ public:
     // The approach envelopes holding approach state `state` (the question's last: a motion phase of input t needs t + 1).
     // A state past the horizon, the approach's last state, or an approach that can't be built, is an error.
     std::shared_ptr<const Envelopes> approach(const GenerationContext& context, std::int64_t state, bool jumping);
+    // The analysis whose envelopes approach() returns.
+    std::shared_ptr<const GateAnalysis> approach_analysis(const GenerationContext& context, std::int64_t state,
+                                                          bool jumping);
     // One verdict per box of `bounds` at `tick`.
     std::vector<ReachVerdict> query_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                          std::int64_t tick, const GateLabel& label, bool jumping,
                                          const std::vector<MovementPhase>& phases);
 
-    // Whether a move's `rows` (relative to the context's end) can all hold on one path of the approach: false, with the
-    // exclusion logged, when held_contradiction finds two of their states out of each other's reach.
-    bool rows_together(const GenerationContext& context, const std::vector<ConstraintRow>& rows, bool jumping,
+    // Whether a built move's rows can all hold on one path: false, with the exclusion logged, when held_contradiction
+    // finds two of their states out of each other's reach, from the approach's reach at the context's end with the
+    // move's own push and friction (only its ticks compiled, continuing the approach's compile).
+    bool rows_together(const GenerationContext& context, const MovementChoice& choice, bool jumping,
                        const GateLabel& label);
 
     // The program's rejection proof, if any. A null objective is the scene's.

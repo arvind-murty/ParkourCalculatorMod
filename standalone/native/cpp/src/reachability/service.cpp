@@ -154,10 +154,16 @@ const T& InteractionGate::remember(const std::string& key, const std::function<T
 
 std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationContext& context, std::int64_t state,
                                                            bool jumping) {
+    const std::shared_ptr<const GateAnalysis> analysis = approach_analysis(context, state, jumping);
+    return {analysis, &analysis->envelopes};  // shares the analysis's lifetime
+}
+
+std::shared_ptr<const GateAnalysis> InteractionGate::approach_analysis(const GenerationContext& context,
+                                                                       std::int64_t state, bool jumping) {
     if (!context.prefix_key)
         context.prefix_key = program_physics_key(*context.program) + "/" + float_text(context.threshold);
     const std::string prefix = *context.prefix_key + (jumping ? "/jump/" : "/run/");
-    using Approach = std::shared_ptr<const Envelopes>;
+    using Approach = std::shared_ptr<const GateAnalysis>;
     auto approach_at = [&](std::int64_t inputs) {
         return remember<Approach>(prefix + std::to_string(inputs), [&]() -> Approach {
             count("approachBuilds");
@@ -167,8 +173,7 @@ std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationConte
             if (!choice) return nullptr;
             auto child = append_choice(*context.program, *choice);
             if (!child) return nullptr;
-            auto analysis = this->analysis(std::make_shared<const Program>(std::move(*child)));
-            return analysis ? Approach(analysis, &analysis->envelopes) : nullptr;  // shares the analysis's lifetime
+            return this->analysis(std::make_shared<const Program>(std::move(*child)));
         });
     };
     // Generation asks only about the faces of the approach's landing set (candidate_faces), so the approach runs until
@@ -202,9 +207,9 @@ std::shared_ptr<const Envelopes> InteractionGate::approach(const GenerationConte
                ", horizon " + std::to_string(horizon) + ")";
     };
     if (state > horizon) fail("An approach question is past the approach's horizon" + at());
-    Approach envelope = approach_at(horizon);
-    if (!envelope) fail("The approach to the horizon can't be built" + at());
-    return envelope;
+    Approach built = approach_at(horizon);
+    if (!built) fail("The approach to the horizon can't be built" + at());
+    return built;
 }
 
 std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& context, const std::vector<Box>& bounds,
@@ -254,22 +259,37 @@ std::vector<ReachVerdict> InteractionGate::query_many(const GenerationContext& c
     return proofs;
 }
 
-bool InteractionGate::rows_together(const GenerationContext& context, const std::vector<ConstraintRow>& rows,
-                                    bool jumping, const GateLabel& label) {
+bool InteractionGate::rows_together(const GenerationContext& context, const MovementChoice& choice, bool jumping,
+                                    const GateLabel& label) {
+    const std::vector<ConstraintRow>& rows = choice.profile.position_constraints;
     std::set<std::int64_t> held;  // the states the rows constrain
     for (const ConstraintRow& r : rows)
         if ((r.mode == ConstraintMode::x || r.mode == ConstraintMode::z) && r.t1 && !r.t2) held.insert(*r.t1);
     if (held.size() < 2) return true;
     if (answer_query)
         if (std::optional<ReachVerdict> proof = answer_query(label, jumping)) return !proof->ruled_out;
-    const std::int64_t cut = context.program->profile.duration;
-    const std::shared_ptr<const Envelopes> envelope = approach(context, *held.rbegin(), jumping);
+    const Profile &parent = context.program->profile, &move = choice.profile;
+    const std::int64_t cut = parent.duration;
+    const std::shared_ptr<const GateAnalysis> approach = approach_analysis(context, *held.rbegin(), jumping);
     ++checked;
-    const std::optional<ReachContradiction> found = held_contradiction(*envelope, cut, rows);
+    // The move's ticks compiled on from the approach's compile, which runs the program's ticks before them. Its program's
+    // schedule: the program's ticks then the move's (the move's first state is the program's last).
+    CoefficientRequest request{{}, parent.jump, scene_.inputs, true, {}, parent.sneak, false};
+    request.grounded.assign(parent.grounded.begin(), parent.grounded.begin() + cut);
+    request.grounded.insert(request.grounded.end(), move.grounded.begin(), move.grounded.begin() + move.duration);
+    request.jump.insert(request.jump.end(), move.jump.begin(), move.jump.end());
+    request.sneak->insert(request.sneak->end(), move.sneak.begin(), move.sneak.end());
+    const auto continued = continued_request(request, approach->coefficients.movement.value(), cut);
+    const Coefficients own = compiled(coefficient_compiler, continued.first);
+    const auto tail = [&](const std::vector<double>& values) {
+        return std::vector<double>(values.begin() + (cut - continued.second), values.end());
+    };
+    const std::optional<ReachContradiction> found =
+        held_contradiction(approach->envelopes, cut, rows, tail(own.magnitude), tail(own.friction));
     if (!found) return true;
     // The contradicted state's rows, closed by its reach, as a query logs its box.
     const Region region = rows_region(tick_rows(rows, found->state - cut),
-                                      envelope->states.at(static_cast<std::size_t>(found->state)));
+                                      approach->envelopes.states.at(static_cast<std::size_t>(found->state)));
     exclusions.push_back({label.owner, label.role, {context.frame_id}, region, found->state,
                           contradiction_verdict(*found)});
     return false;
