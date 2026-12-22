@@ -172,7 +172,7 @@ TEST(WaysOffTests, AConvexTopHasItsFourSides) {
     const SceneGeometry geometry = named(json("[[0, 0, 0, 1, 1, 1]]"));
     const Face& top = geometry.face("b0");
     const Ways expected = sorted({{"X <= -0.3000"}, {"X >= 1.3000"}, {"Z <= -0.3000"}, {"Z >= 1.3000"}});
-    EXPECT_EQ(expected, way_texts(ways_off(top, top.plane)));
+    EXPECT_EQ(expected, way_texts(ways_off(top)));
     EXPECT_EQ(expected, way_texts(face_sides(top, top.cover)));
 }
 
@@ -182,46 +182,43 @@ TEST(WaysOffTests, ANotchIsOneWayBoundedOnEverySide) {
     const Face& ell = l.face("b0+b1");
     EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"X >= 3.3000"}, {"Z >= 3.3000"},
                       {"X >= 1.3000", "Z >= 1.3000"}}),
-              way_texts(ways_off(ell, ell.plane)));
+              way_texts(ways_off(ell)));
     // U with a one-block gap: arms x -.3..1.3 and 1.7..3.3; the 0.4-wide notch is bounded on both sides.
     const SceneGeometry u = named(json("[[0, 0, 0, 3, 1, 1], [0, 0, 1, 1, 1, 3], [2, 0, 1, 3, 1, 3]]"));
     const Face& you = u.face("b0+b1+b2");
     EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"X >= 3.3000"}, {"Z >= 3.3000"},
                       {"X <= 1.7000", "X >= 1.3000", "Z >= 1.3000"}}),
-              way_texts(ways_off(you, you.plane)));
+              way_texts(ways_off(you)));
 }
 
-TEST(WaysOffTests, AnEdgeWalledAtTheFeetIsNoWay) {
-    // A taller neighbour clips a corner (cover less x >= .7, z <= .8): both clipped edges are walled at the feet.
+TEST(WaysOffTests, AClosedEdgeIsNoWay) {
+    // A taller neighbour clips a corner (cover less x >= .7, z <= .8): both clipped edges are closed at the plane.
     const SceneGeometry corner = named(json("[[0, 0, 0, 1, 1, 1], [1, 0, 0, 2, 3, 0.5]]"));
     const Face& low = corner.face("b0");
     EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"X >= 1.3000"}, {"Z >= 1.3000"}}),
-              way_texts(ways_off(low, low.plane)));
-    // Feet above the neighbour: nothing is walled, so the clipped corner is a way too.
-    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"X >= 1.3000"}, {"Z >= 1.3000"},
-                      {"X >= 0.7000", "Z <= 0.8000"}}),
-              way_texts(ways_off(low, 3.5)));
+              way_texts(ways_off(low)));
     // A whole side clipped (cover x -.3..0.7): no way past it.
     const SceneGeometry side = named(json("[[0, 0, 0, 1, 1, 1], [1, 0, -1, 2, 3, 2]]"));
     const Face& clipped = side.face("b0");
-    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"Z >= 1.3000"}}),
-              way_texts(ways_off(clipped, clipped.plane)));
+    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"Z >= 1.3000"}}), way_texts(ways_off(clipped)));
 }
 
 TEST(WaysOffTests, AWayEndsWhereAWallBeginsAlongItsEdge) {
+    // A taller block a player's width past the top's +x side (touching it in player space, not clipping it) for z .5..2
+    // closes the +x edge for z .2..1.3 at the top's plane: the +x way ends at z .2.
+    const SceneGeometry beside = named(json("[[0, 0, 0, 1, 1, 1], [1.6, 0, 0.5, 2.6, 3, 2]]"));
+    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"Z >= 1.3000"}, {"X >= 1.3000", "Z <= 0.2000"}}),
+              way_texts(ways_off(beside.face("b0"))));
     // A ceiling (block y 3..4; its underside, cover x -.3..1.7 by z -.3..2.3 once clipped) with a pillar under its +x
-    // edge for z -.3..1.3 and a block beside it (y 2..3) clipping the rest without reaching feet at y 0: the +x way
-    // starts at z 1.3. With the feet at the ceiling (the hit height) both walls are at the feet: no +x way.
+    // edge for z -.3..1.3 and a block beside it (y 2..3) clipping the rest: both stand at the ceiling's plane, so no +x
+    // way.
     const SceneGeometry pillar = named(json("[[0, 3, 0, 2, 4, 2], [2, 0, 0, 3, 4, 1], [2, 2, 1, 3, 3, 2]]"));
     const Face& ceiling = pillar.face("b0 under");
-    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"Z >= 2.3000"}, {"X >= 1.7000", "Z >= 1.3000"}}),
-              way_texts(ways_off(ceiling, 0.)));
-    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"Z >= 2.3000"}}),
-              way_texts(ways_off(ceiling, ceiling.plane)));
+    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"Z >= 2.3000"}}), way_texts(ways_off(ceiling)));
     // The pillar along the whole edge: no way past it.
     const SceneGeometry full = named(json("[[0, 3, 0, 2, 4, 2], [2, 0, 0, 3, 4, 2]]"));
     const Face& walled = full.face("b0 under");
-    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"Z >= 2.3000"}}), way_texts(ways_off(walled, 0.)));
+    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"Z >= 2.3000"}}), way_texts(ways_off(walled)));
 }
 
 TEST(WaysOffTests, EveryWayIsOffTheFaceAndEveryOpenEdgeHasAWay) {
@@ -241,9 +238,10 @@ TEST(WaysOffTests, EveryWayIsOffTheFaceAndEveryOpenEdgeHasAWay) {
         return out;
     };
     std::size_t samples = 0, walled = 0;
-    auto check = [&](const std::string& solids, const Face& face, double y) {
-        const std::string at = solids + " " + face.name + " y " + std::to_string(y);
-        const std::vector<FaceSide> ways = ways_off(face, y);
+    auto check = [&](const std::string& solids, const Face& face) {
+        const std::string at = solids + " " + face.name;
+        const double y = face.plane;
+        const std::vector<FaceSide> ways = ways_off(face);
         Rect span = face.cover.at(0);
         for (const Rect& r : face.cover)
             span = {std::min(span[0], r[0]), std::min(span[1], r[1]), std::max(span[2], r[2]), std::max(span[3], r[3])};
@@ -278,26 +276,25 @@ TEST(WaysOffTests, EveryWayIsOffTheFaceAndEveryOpenEdgeHasAWay) {
                             })) << at << " walled at " << p[0] << ", " << p[1];
                         }
     };
-    // Tops: cells empty, low (top 1) or tall (top 3); each low top with feet on it.
+    // Tops: cells empty, low (top 1) or tall (top 3); each low top.
     std::size_t tops = 0;
     for (const std::string& solids : test::grid_layouts({{0, 1}, {0, 3}})) {
         const SceneGeometry geometry = named(json(solids));
         for (const Face& face : geometry.faces(1, 1))
             if (face.plane == 1.) {
                 ++tops;
-                check(solids, face, face.plane);
+                check(solids, face);
             }
     }
-    // Ceilings: cells empty, ceiling (y 3..4), pillar (y 0..4: clips a ceiling, at every feet height) or beam
-    // (y 2..3: clips a ceiling, not at feet y 0); each ceiling's underside with feet at the hit height and at y 0.
+    // Ceilings: cells empty, ceiling (y 3..4), pillar (y 0..4) or beam (y 2..3), both clipping a ceiling; each
+    // ceiling's underside.
     std::size_t ceilings = 0;
     for (const std::string& solids : test::grid_layouts({{3, 4}, {0, 4}, {2, 3}})) {
         const SceneGeometry geometry = named(json(solids));
         for (const Face& face : geometry.faces(1, -1))
             if (face.plane > 1. && face.plane < 1.5) {
                 ++ceilings;
-                check(solids, face, face.plane);
-                check(solids, face, 0.);
+                check(solids, face);
             }
     }
     EXPECT_GE(tops, 665u);  // every layout with a low cell (729 - 2^6 without one) has a low top
@@ -307,16 +304,13 @@ TEST(WaysOffTests, EveryWayIsOffTheFaceAndEveryOpenEdgeHasAWay) {
 }
 
 TEST(WaysOffTests, ANotchWalledOnOneEdgeIsEnteredByTheOther) {
-    // A ceiling (cover x, z -.3..4.3) with a beam (y 2..3) clipping its corner x >= 2.7, z >= 1.7, and a pillar under
-    // the notch's x 2.7 edge for z 3.7..4.3. Feet at y 0: the pillar walls that stretch only, and the notch stays one
-    // way, entered by its z 1.7 edge. At the hit height the beam is at the feet too: no notch way.
-    const SceneGeometry geometry = named(json("[[0, 3, 0, 4, 4, 4], [3, 2, 2, 5, 3, 5], [3, 0, 4, 4, 4, 5]]"));
-    const Face& ceiling = geometry.face("b0 under");
-    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"X >= 4.3000"}, {"Z >= 4.3000"},
-                      {"X >= 2.7000", "Z >= 1.7000"}}),
-              way_texts(ways_off(ceiling, 0.)));
-    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"X >= 4.3000"}, {"Z >= 4.3000"}}),
-              way_texts(ways_off(ceiling, ceiling.plane)));
+    // An L top (cover x -.3..3.3 by z -.3..1.3 and x -.3..1.3 by z -.3..3.3; notch x >= 1.3, z >= 1.3) with a taller
+    // block in the notch touching both its edges (x 1.3..2.7 by z 1.3..3.3 in player space): the notch's x edge is closed
+    // end to end, its z edge for x 1.3..2.7, so the notch stays one way, entered by the z edge's open part x 2.7..3.3.
+    const SceneGeometry geometry = named(json("[[0, 0, 0, 3, 1, 1], [0, 0, 1, 1, 1, 3], [1.6, 0, 1.6, 2.4, 3, 3]]"));
+    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"X >= 3.3000"}, {"Z >= 3.3000"},
+                      {"X >= 2.7000", "Z >= 1.3000"}}),
+              way_texts(ways_off(geometry.face("b0+b1"))));
 }
 
 // A face's cover rectangles shrunk by the solver clearance on a top's tangents, sorted.

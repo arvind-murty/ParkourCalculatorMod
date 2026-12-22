@@ -65,14 +65,14 @@ The table stores each face's properties once, when it is built, and they point i
 - `Edge::walls` and `blocked(edge, y)`: the side faces facing back across the edge on its line, and the parts of the
   edge they wall off for feet at `y` (a cover rectangle at that height, `at_height`: a closed height edge counts, so a
   block resting on a top walls its edge); `open_parts(edge, y)` is the rest of the edge. `ways_off` reads it.
-- `ways_off(face, y)`: the ways to leave a top or underside with feet at `y`: the free rectangles around its whole cover
-  (`face_sides`) that touch an edge (`touched_edges`) where it is open at `y`, each cut back along that edge where its
-  open part ends at a wall. A notch touched by several edges is one way. A neighbour that clips a top stands at the feet
-  along the whole clipped edge, so on a top a clipped edge is no way; under an underside a neighbour may clip it without
-  reaching the feet, and only the part with a wall at the feet is closed. Other faces inside a way are not checked: a
-  hit there is repaired. `leave_sets(face, ways, next, midpoint)` (constraints/contacts) orders them toward the region
-  the player must reach next; the run-off walk-off leaves its launch face this way, and the repair a hit top or
-  underside (feet at its plane, where a wall always runs the whole clipped edge).
+- `ways_off(face)`: the ways to leave a top or underside: the free rectangles around its whole cover (`face_sides`)
+  that touch an edge (`touched_edges`) where it is open at the face's plane (its edges are there), each cut back along
+  that edge where its open part ends at a wall. A notch touched by several edges is one way. A neighbour that clips the
+  face stands at its plane along the whole clipped edge, so a clipped edge is no way; a wall ends part-way along an edge
+  only where a neighbour touches the face without clipping it. Other faces inside a way are not checked: a hit there is
+  repaired. `leave_sets(face, ways, next, midpoint)` (constraints/contacts) orders them toward the region the player
+  must reach next, `open_ways` keeps every way of the first set with one in reach, and `way_rows` gives a way's rows;
+  the run-off walk-off leaves its launch face this way, and the repair a hit top or underside.
 - `Face::touching`: faces whose covers touch in player space (encounter groups grow through them).
 - `contact_region(face, rectangle)`: a cover rectangle as the feet positions whose body reaches the plane.
 - `overlaps(face, region)`: whether a region of tangent coordinates (a point, or a swept rectangle) touches the face:
