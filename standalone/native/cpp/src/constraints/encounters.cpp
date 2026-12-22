@@ -782,22 +782,12 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
         if (!p.extra) possible.emplace_back(p.at / 3, kPhases[p.at % 3]);
     VariantItem result = item;
     if (face.axis != 1) result.corner_moves = std::move(corner_moves);
-    // A top or underside's ways off it, as the walk-off leaves a footprint: past each edge of its cover's bounding box.
+    // A top or underside's ways off it at the hit's height (the feet are on its plane), as the walk-off leaves its launch
+    // face.
     if (face.axis == 1) {
-        Region edge{kInf, kInf, -kInf, -kInf};  // x0, z0, x1, z1
-        for (const Rect& r : face.cover)
-            for (std::size_t k = 0; k < 4; ++k)
-                if (k < 2 ? r[k] < edge[k] : r[k] > edge[k]) edge[k] = r[k];
-        OrderedMap<std::int64_t> leave;
-        for (const auto& [axis, direction, k] : {std::tuple<Axis, int, std::size_t>{Axis::x, -1, 0}, {Axis::x, 1, 2},
-                                                 {Axis::z, -1, 1}, {Axis::z, 1, 3}}) {
-            Rect bounds{-kInf, -kInf, kInf, kInf};
-            bounds[axis == Axis::x ? (direction < 0 ? 2 : 0) : (direction < 0 ? 3 : 1)] = edge[k];
-            const FaceSide side{{SideBound{axis, direction, edge[k]}}, bounds};
-            leave[std::string(axis == Axis::x ? "X" : "Z") + (direction < 0 ? "-" : "+")] = index(encounter_side(side));
-        }
+        std::vector<std::int64_t> leave;
+        for (const FaceSide& way : ways_off(face, face.plane)) leave.push_back(index(encounter_side(way)));
         result.leave_sides = std::move(leave);
-        result.footprint = edge;
     }
     result.sides = sides;
     result.phases = phases;
@@ -974,8 +964,8 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
         item.stay_back ? rehit_of(owner, hit_face, *item.hit_tick, *item.hit_position) : std::nullopt;
     if (!item.stay_back) {
         // A top or underside: beside it at the Y move that hit it (else the first one the envelope does not settle),
-        // leaving by the walk-off's faces toward the landing ending the hit's jump; a face whose row is unreachable is
-        // blocked.
+        // leaving by its ways off toward the landing ending the hit's jump, as the walk-off does; a way whose rows are
+        // unreachable is blocked.
         const std::int64_t hit = *item.hit_tick;
         std::optional<std::size_t> target;
         for (std::size_t i = 0; i < n && !target; ++i)
@@ -988,26 +978,19 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             add({}, {}, 0., 0, 0);
         } else {
             const std::int64_t a = phases[*target].at;
-            const Region& footprint = *item.footprint;
             std::optional<Region> landing;
             for (const ContactEvent& e : owner.profile().contact_events)
                 if (!landing && e.role == ContactRole::landing && e.offset >= hit)
                     landing = contact_rectangle(owner.profile().position_constraints, owner.profile().case_events, e);
-            // Overlapping: every face, nearest the move's start first (as the walk-off orders its rows).
+            const std::vector<std::int64_t>& leave = *item.leave_sides;
+            std::vector<FaceSide> ways;
+            for (std::int64_t side : leave) ways.push_back({side_at(item, side).bounds, region(side_at(item, side))});
             const SpaceBox& state = envelopes.states.at(a / 3);
-            const double centre[2] = {(state.x[0] + state.x[1]) / 2, (state.z[0] + state.z[1]) / 2};
-            std::vector<std::pair<double, LeaveFace>> near;
-            for (std::size_t k = 0; k < 4; ++k)
-                near.push_back({std::fabs(centre[k % 2] - footprint[k]), {k % 2 ? Axis::z : Axis::x, k < 2 ? -1 : 1}});
-            std::stable_sort(near.begin(), near.end(), [](const auto& x, const auto& y) { return x.first < y.first; });
-            std::vector<LeaveFace> overlap;
-            for (const auto& [_, face_dir] : near) overlap.push_back(face_dir);
-            const OrderedMap<std::int64_t>& leave = *item.leave_sides;
-            for (const auto& set : leave_sets(footprint, landing, overlap).sets) {
+            const std::array<double, 2> midpoint{(0. + state.x[0] + state.x[1]) / 2, (0. + state.z[0] + state.z[1]) / 2};
+            for (const std::vector<std::size_t>& set : leave_sets(hit_face, ways, landing, midpoint)) {
                 bool open = false;
-                for (const auto& [axis, direction] : set) {
-                    const std::int64_t side =
-                        *leave.find(std::string(axis == Axis::x ? "X" : "Z") + (direction < 0 ? "-" : "+"));
+                for (std::size_t i : set) {
+                    const std::int64_t side = leave.at(i);
                     const std::vector<ConstraintRow> rows = corner_rows(side, a / 3, MovementPhase::y);
                     if (!reachable(rows)) continue;
                     open = true;

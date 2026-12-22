@@ -1,4 +1,4 @@
-// Run-off faces.
+// Leave sets and run-off faces.
 #include "pkc/constraints/contacts.hpp"
 
 #include <algorithm>
@@ -82,33 +82,6 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
         if (!options.empty()) break;
     }
     return WalkOffFaces{launch->name, options};
-}
-
-LeaveSets leave_sets(const Region& footprint, const std::optional<Region>& landing,
-                     const std::vector<LeaveFace>& overlap) {
-    int beyond[2] = {0, 0};
-    double displacement[2] = {0., 0.};
-    if (landing)
-        for (int k = 0; k < 2; ++k) {
-            const double lo = (*landing)[k], hi = (*landing)[k + 2], low = footprint[k], high = footprint[k + 2];
-            beyond[k] = lo >= high ? 1 : hi <= low ? -1 : 0;
-            displacement[k] = (lo + hi) / 2 - (low + high) / 2;
-        }
-    const Axis xz[2] = {Axis::x, Axis::z};
-    LeaveSets out;
-    if (beyond[0] == 0 && beyond[1] == 0) {
-        out.sets = {overlap};
-    } else if (beyond[0] == 0 || beyond[1] == 0) {
-        const int k = beyond[0] ? 0 : 1;
-        const int toward = displacement[1 - k] > 0 ? 1 : -1;
-        out.sets = {{{xz[k], beyond[k]}, {xz[1 - k], toward}, {xz[1 - k], -toward}}, {{xz[k], -beyond[k]}}};
-    } else {
-        const int order[2] = {std::fabs(displacement[0]) >= std::fabs(displacement[1]) ? 0 : 1,
-                              std::fabs(displacement[0]) >= std::fabs(displacement[1]) ? 1 : 0};
-        out.sets = {{{xz[order[0]], beyond[order[0]]}, {xz[order[1]], beyond[order[1]]}},
-                    {{xz[order[0]], -beyond[order[0]]}, {xz[order[1]], -beyond[order[1]]}}};
-    }
-    return out;
 }
 
 std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::vector<FaceSide>& ways,
