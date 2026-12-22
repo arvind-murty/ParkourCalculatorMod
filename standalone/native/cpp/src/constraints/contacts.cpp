@@ -195,14 +195,10 @@ std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::ve
         std::stable_sort(set.begin(), set.end(), [&](std::size_t a, std::size_t b) { return distance(a) < distance(b); });
         return set;
     };
-    if (forward.empty()) {
-        std::vector<std::size_t> all(ways.size());
-        for (std::size_t i = 0; i < all.size(); ++i) all[i] = i;
-        return {ordered(all)};
-    }
     std::vector<std::size_t> first = ordered(forward);
     for (std::size_t i : ordered(side)) first.push_back(i);
-    std::vector<std::vector<std::size_t>> out{first};
+    std::vector<std::vector<std::size_t>> out;
+    if (!first.empty()) out.push_back(first);
     if (!backward.empty()) out.push_back(ordered(backward));
     return out;
 }
