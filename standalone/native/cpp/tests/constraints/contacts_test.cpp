@@ -602,6 +602,93 @@ TEST(LeaveSetsTests, OnlyWaysTheWholeFaceLiesBehindAreReserved) {
               way_sets(ceiling, 0., Region{4., 0., 5., 1.}));
 }
 
+TEST(LeaveSetsTests, EveryLayoutFollowsTheRule) {
+    // On every grid layout (WaysOffTests' tops and ceilings), each way's class is recomputed from the cover alone:
+    // backward when past one of its bounds `next` lies entirely past the cover's extent; else forward when one of its
+    // bounds borders a cover rectangle (the way is entered there) and `next` lies entirely past that line; else side.
+    std::size_t checked = 0, reserved = 0;
+    auto check = [&](const std::string& solids, const Face& face, double y) {
+        const std::vector<FaceSide> ways = ways_off(face, y);
+        Rect span = face.cover.at(0);
+        for (const Rect& r : face.cover)
+            span = {std::min(span[0], r[0]), std::min(span[1], r[1]), std::max(span[2], r[2]), std::max(span[3], r[3])};
+        std::vector<std::optional<Region>> nexts{std::nullopt};
+        const std::array<double, 2> xs[3] = {{span[0] - 3, span[0] - 2}, {span[0] + .1, span[2] - .1},
+                                             {span[2] + 2, span[2] + 3}};
+        const std::array<double, 2> zs[3] = {{span[1] - 3, span[1] - 2}, {span[1] + .1, span[3] - .1},
+                                             {span[3] + 2, span[3] + 3}};
+        for (const auto& x : xs)
+            for (const auto& z : zs) nexts.push_back(Region{x[0], z[0], x[1], z[1]});
+        for (const FaceSide& w : ways) {  // a small square inside each way, near the face
+            const double x = (std::max(w.region[0], span[0] - 1) + std::min(w.region[2], span[2] + 1)) / 2;
+            const double z = (std::max(w.region[1], span[1] - 1) + std::min(w.region[3], span[3] + 1)) / 2;
+            nexts.push_back(Region{x - .05, z - .05, x + .05, z + .05});
+        }
+        for (const std::optional<Region>& next : nexts) {
+            std::vector<std::size_t> forward, side, backward;
+            for (std::size_t i = 0; i < ways.size(); ++i) {
+                bool behind = false, ahead = false;
+                for (const SideBound& b : ways[i].bounds) {
+                    if (!next) break;
+                    const std::size_t k = b.axis == Axis::x ? 0 : 1, a = 1 - k;
+                    const Region& n = *next;
+                    behind = behind || (b.direction > 0 ? n[k + 2] <= span[k] : n[k] >= span[k + 2]);
+                    const bool borders = std::any_of(face.cover.begin(), face.cover.end(), [&](const Rect& r) {
+                        return std::fabs(r[b.direction > 0 ? k + 2 : k] - b.plane) <= kEdgeTolerance &&
+                               std::min(ways[i].region[a + 2], r[a + 2]) - std::max(ways[i].region[a], r[a]) >
+                                   kEdgeTolerance;
+                    });
+                    ahead = ahead || (borders && (b.direction > 0 ? n[k] >= b.plane : n[k + 2] <= b.plane));
+                }
+                (behind ? backward : ahead ? forward : side).push_back(i);
+            }
+            const std::vector<std::vector<std::size_t>> sets = leave_sets(face, ways, next, {span[0], span[1]});
+            const std::string at = solids + " " + face.name + " y " + std::to_string(y) +
+                                   (next ? " next " + std::to_string((*next)[0]) + " " + std::to_string((*next)[1])
+                                         : std::string(" no next"));
+            auto sorted_copy = [](std::vector<std::size_t> v) {
+                std::sort(v.begin(), v.end());
+                return v;
+            };
+            ++checked;
+            if (forward.empty()) {
+                std::vector<std::size_t> all(ways.size());
+                for (std::size_t i = 0; i < all.size(); ++i) all[i] = i;
+                ASSERT_EQ(1u, sets.size()) << at;
+                EXPECT_EQ(all, sorted_copy(sets[0])) << at;
+                continue;
+            }
+            std::vector<std::size_t> first = forward;
+            first.insert(first.end(), side.begin(), side.end());
+            ASSERT_EQ(backward.empty() ? 1u : 2u, sets.size()) << at;
+            EXPECT_EQ(sorted_copy(first), sorted_copy(sets[0])) << at;
+            EXPECT_EQ(sorted_copy(forward),
+                      sorted_copy(std::vector<std::size_t>(sets[0].begin(),
+                                                           sets[0].begin() + static_cast<std::ptrdiff_t>(forward.size()))))
+                << at;
+            if (!backward.empty()) {
+                ++reserved;
+                EXPECT_EQ(backward, sorted_copy(sets[1])) << at;
+            }
+        }
+    };
+    for (const std::string& solids : test::grid_layouts({{0, 1}, {0, 3}})) {
+        const SceneGeometry geometry = test::named(json(solids));
+        for (const Face& face : geometry.faces(1, 1))
+            if (face.plane == 1.) check(solids, face, face.plane);
+    }
+    for (const std::string& solids : test::grid_layouts({{3, 4}, {0, 4}, {2, 3}})) {
+        const SceneGeometry geometry = test::named(json(solids));
+        for (const Face& face : geometry.faces(1, -1))
+            if (face.plane > 1. && face.plane < 1.5) {
+                check(solids, face, face.plane);
+                check(solids, face, 0.);
+            }
+    }
+    EXPECT_GT(checked, 0u);
+    EXPECT_GT(reserved, 0u);
+}
+
 TEST(LeaveSetsTests, WithNoForwardWayTheWayNearestTheMidpointIsFirst) {
     // The repair's order (owner: any order would do; this one is kept so the order is fixed).
     const SceneGeometry geometry = test::named(json("[[0, 0, 0, 1, 1, 1]]"));

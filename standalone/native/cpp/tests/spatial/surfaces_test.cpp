@@ -225,55 +225,98 @@ TEST(WaysOffTests, AWayEndsWhereAWallBeginsAlongItsEdge) {
 }
 
 TEST(WaysOffTests, EveryWayIsOffTheFaceAndEveryOpenEdgeHasAWay) {
-    // Every layout of a 3 x 2 grid of cells, each empty, low (top 1) or tall (top 3); each low top with feet on it.
-    // Reads only the cover, `overlaps` and `open_parts`, not how the ways are built.
+    // Reads only the cover, `overlaps`, `blocked` and `open_parts`, not how the ways are built.
     const double margin = kSolverMargin;
     auto inside = [&](const Rect& r, double x, double z) {
         return x >= r[0] + margin && x <= r[2] - margin && z >= r[1] + margin && z <= r[3] - margin;
     };
-    std::size_t faces = 0, samples = 0;
-    for (int layout = 0; layout < 729; ++layout) {
-        std::string solids = "[";
-        for (int cell = 0, code = layout; cell < 6; ++cell, code /= 3) {
-            if (code % 3 == 0) continue;
-            const int x = cell % 3, z = cell / 3;
-            if (solids.size() > 1) solids += ", ";
-            solids += "[" + std::to_string(x) + ", 0, " + std::to_string(z) + ", " + std::to_string(x + 1) + ", " +
-                      (code % 3 == 1 ? "1" : "3") + ", " + std::to_string(z + 1) + "]";
+    // Centres just past an edge at `n` points along [lo, hi], ends inset.
+    auto past = [&](const Edge& e, double lo, double hi, int n) {
+        std::vector<std::array<double, 2>> out;
+        for (int i = 0; i < n; ++i) {
+            const double along = lo + 2 * margin + (hi - lo - 4 * margin) * i / (n - 1.);
+            const double across = e.coordinate + static_cast<double>(e.sign) * 2 * margin;
+            out.push_back(e.axis == 0 ? std::array<double, 2>{across, along} : std::array<double, 2>{along, across});
         }
-        if (solids.size() == 1) continue;
-        const SceneGeometry geometry = named(json(solids + "]"));
-        for (const Face& face : geometry.faces(1, 1)) {
-            if (face.plane != 1.) continue;
-            ++faces;
-            const std::vector<FaceSide> ways = ways_off(face, face.plane);
-            Rect span = face.cover.at(0);
-            for (const Rect& r : face.cover)
-                span = {std::min(span[0], r[0]), std::min(span[1], r[1]), std::max(span[2], r[2]),
-                        std::max(span[3], r[3])};
-            // Soundness: every centre inside a way (its rows, with the solver's clearance) is off the face.
-            for (double x = span[0] - 1.5 + .0137; x < span[2] + 1.5; x += .05)
-                for (double z = span[1] - 1.5 + .0137; z < span[3] + 1.5; z += .05)
-                    for (const FaceSide& way : ways)
-                        if (inside(way.region, x, z)) {
-                            ++samples;
-                            EXPECT_FALSE(overlaps(face, {x, z, x, z})) << solids << " " << face.name << " " << x << ", " << z;
-                        }
-            // Completeness: just past every open part of every edge lies in some way.
-            for (const Edge& e : face.edges)
-                for (const auto& [lo, hi] : open_parts(e, face.plane))
-                    for (int i = 0; i < 20; ++i) {
-                        const double along = lo + 2 * margin + (hi - lo - 4 * margin) * i / 19.;
-                        const double across = e.coordinate + static_cast<double>(e.sign) * 2 * margin;
-                        const double x = e.axis == 0 ? across : along, z = e.axis == 0 ? along : across;
-                        EXPECT_TRUE(std::any_of(ways.begin(), ways.end(),
-                                                [&](const FaceSide& w) { return inside(w.region, x, z); }))
-                            << solids << " " << face.name << " " << x << ", " << z;
+        return out;
+    };
+    std::size_t samples = 0, walled = 0;
+    auto check = [&](const std::string& solids, const Face& face, double y) {
+        const std::string at = solids + " " + face.name + " y " + std::to_string(y);
+        const std::vector<FaceSide> ways = ways_off(face, y);
+        Rect span = face.cover.at(0);
+        for (const Rect& r : face.cover)
+            span = {std::min(span[0], r[0]), std::min(span[1], r[1]), std::max(span[2], r[2]), std::max(span[3], r[3])};
+        // Soundness: every centre inside a way (its rows, with the solver's clearance) is off the face.
+        for (double x = span[0] - 1.5 + .0137; x < span[2] + 1.5; x += .05)
+            for (double z = span[1] - 1.5 + .0137; z < span[3] + 1.5; z += .05)
+                for (const FaceSide& way : ways)
+                    if (inside(way.region, x, z)) {
+                        ++samples;
+                        EXPECT_FALSE(overlaps(face, {x, z, x, z})) << at << " at " << x << ", " << z;
                     }
-        }
+        // Completeness: just past every open part of every edge lies in some way.
+        std::vector<std::pair<const Edge*, std::array<double, 2>>> open;
+        for (const Edge& e : face.edges)
+            for (const auto& [lo, hi] : open_parts(e, y))
+                for (const auto& p : past(e, lo, hi, 20)) {
+                    open.emplace_back(&e, p);
+                    EXPECT_TRUE(std::any_of(ways.begin(), ways.end(),
+                                            [&](const FaceSide& w) { return inside(w.region, p[0], p[1]); }))
+                        << at << " at " << p[0] << ", " << p[1];
+                }
+        // Walls: a way holding a centre just past a walled stretch also holds one just past an open part of
+        // another edge (it is entered there, as a notch with one walled side is).
+        for (const Edge& e : face.edges)
+            for (const auto& [lo, hi] : blocked(e, y))
+                for (const auto& p : past(e, lo, hi, 10))
+                    for (const FaceSide& way : ways)
+                        if (inside(way.region, p[0], p[1])) {
+                            ++walled;
+                            EXPECT_TRUE(std::any_of(open.begin(), open.end(), [&](const auto& o) {
+                                return o.first != &e && inside(way.region, o.second[0], o.second[1]);
+                            })) << at << " walled at " << p[0] << ", " << p[1];
+                        }
+    };
+    // Tops: cells empty, low (top 1) or tall (top 3); each low top with feet on it.
+    std::size_t tops = 0;
+    for (const std::string& solids : test::grid_layouts({{0, 1}, {0, 3}})) {
+        const SceneGeometry geometry = named(json(solids));
+        for (const Face& face : geometry.faces(1, 1))
+            if (face.plane == 1.) {
+                ++tops;
+                check(solids, face, face.plane);
+            }
     }
-    EXPECT_GT(faces, 700u);
+    // Ceilings: cells empty, ceiling (y 3..4), pillar (y 0..4: clips a ceiling, at every feet height) or beam
+    // (y 2..3: clips a ceiling, not at feet y 0); each ceiling's underside with feet at the hit height and at y 0.
+    std::size_t ceilings = 0;
+    for (const std::string& solids : test::grid_layouts({{3, 4}, {0, 4}, {2, 3}})) {
+        const SceneGeometry geometry = named(json(solids));
+        for (const Face& face : geometry.faces(1, -1))
+            if (face.plane > 1. && face.plane < 1.5) {
+                ++ceilings;
+                check(solids, face, face.plane);
+                check(solids, face, 0.);
+            }
+    }
+    EXPECT_GE(tops, 665u);  // every layout with a low cell (729 - 2^6 without one) has a low top
+    EXPECT_GE(ceilings, 3367u);  // likewise every layout with a ceiling cell (4096 - 3^6)
     EXPECT_GT(samples, 0u);
+    EXPECT_GT(walled, 0u);
+}
+
+TEST(WaysOffTests, ANotchWalledOnOneEdgeIsEnteredByTheOther) {
+    // A ceiling (cover x, z -.3..4.3) with a beam (y 2..3) clipping its corner x >= 2.7, z >= 1.7, and a pillar under
+    // the notch's x 2.7 edge for z 3.7..4.3. Feet at y 0: the pillar walls that stretch only, and the notch stays one
+    // way, entered by its z 1.7 edge. At the hit height the beam is at the feet too: no notch way.
+    const SceneGeometry geometry = named(json("[[0, 3, 0, 4, 4, 4], [3, 2, 2, 5, 3, 5], [3, 0, 4, 4, 4, 5]]"));
+    const Face& ceiling = geometry.face("b0 under");
+    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"X >= 4.3000"}, {"Z >= 4.3000"},
+                      {"X >= 2.7000", "Z >= 1.7000"}}),
+              way_texts(ways_off(ceiling, 0.)));
+    EXPECT_EQ(sorted({{"X <= -0.3000"}, {"Z <= -0.3000"}, {"X >= 4.3000"}, {"Z >= 4.3000"}}),
+              way_texts(ways_off(ceiling, ceiling.plane)));
 }
 
 // A face's cover rectangles shrunk by the solver clearance on a top's tangents, sorted.

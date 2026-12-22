@@ -77,4 +77,24 @@ std::vector<std::string> way_text(const FaceSide& way) {
     return bounds;
 }
 
+std::vector<std::string> grid_layouts(const std::vector<std::array<int, 2>>& kinds) {
+    const int choices = static_cast<int>(kinds.size()) + 1;
+    int count = 1;
+    for (int cell = 0; cell < 6; ++cell) count *= choices;
+    std::vector<std::string> out;
+    for (int layout = 1; layout < count; ++layout) {
+        std::string solids = "[";
+        for (int cell = 0, code = layout; cell < 6; ++cell, code /= choices) {
+            if (code % choices == 0) continue;
+            const std::array<int, 2>& y = kinds[static_cast<std::size_t>(code % choices - 1)];
+            const int x = cell % 3, z = cell / 3;
+            if (solids.size() > 1) solids += ", ";
+            solids += "[" + std::to_string(x) + ", " + std::to_string(y[0]) + ", " + std::to_string(z) + ", " +
+                      std::to_string(x + 1) + ", " + std::to_string(y[1]) + ", " + std::to_string(z + 1) + "]";
+        }
+        out.push_back(solids + "]");
+    }
+    return out;
+}
+
 }  // namespace pkc::test

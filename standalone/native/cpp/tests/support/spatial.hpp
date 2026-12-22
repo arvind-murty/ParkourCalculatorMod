@@ -27,5 +27,8 @@ SceneGeometry named(const Value& solids);
 std::string bound_text(const SideBound& b);
 // A way's bounds as text, sorted (their order is not a decision).
 std::vector<std::string> way_text(const FaceSide& way);
+// Every layout of a 3 x 2 grid of unit cells (x 0..3, z 0..2), each empty or one of `kinds` (a block's [y0, y1]), as
+// the solids' JSON rows; the empty layout is left out.
+std::vector<std::string> grid_layouts(const std::vector<std::array<int, 2>>& kinds);
 
 }  // namespace pkc::test
