@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <functional>
 #include <map>
 #include <ostream>
@@ -1666,6 +1667,62 @@ TEST(EncounterTests, AUGapOfAHitTopIsOneWay) {
     Source s = source(top_hit({{0., 0., 0., 3., 3., 1.}, {0., 0., 1., 1., 3., 3.}, {2., 0., 1., 3., 3., 3.}}, "b0+b1+b2",
                               {1.5, 1.5}, .3));
     EXPECT_EQ((std::multiset<std::string>{"X GE & X LE & Z GE"}), ways_of(options_of(s)));
+}
+
+TEST(EncounterTests, ACeilingAvoidLeavesLikeTheRepair) {
+    // One low ceiling and one region next: a normal step's take-off kept out from under the ceiling (ceiling avoid,
+    // landing on the target's top) and the repair of a jump that hits the same underside and lands next on that top give
+    // the same ways, each as its rows' "X GE 2.3001"-style forms (the rows' states differ: tick 0, the hit's).
+    auto form = [](bool x, bool ge, double rhs) {
+        char text[48];
+        std::snprintf(text, sizeof text, "%s %s %.4f", x ? "X" : "Z", ge ? "GE" : "LE", rhs);
+        return std::string(text);
+    };
+    struct Case {
+        std::string solids, ceiling;
+        Point position;  // under the ceiling
+        Region top;      // the target's top
+    };
+    const std::vector<Case> cases{
+        // The ceiling clipped by the target, its +x edge closed (ExposureTests.AStepOrSlabBoostTakesOffFromOutside...).
+        {"[[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]", "b2 under", {1.2, .5}, {1.7, -.3, 3.3, 2.3}},
+        // An L ceiling with a notch toward the target (ExposureTests.ALowLCeilingIsLeftByItsNotch).
+        {"[[-2, 0, -2, 3, 1, 4], [3, 0, 0, 4, 1.5, 2], [0, 3, -1, 2, 4, 0], [0, 3, 0, 1, 4, 1]]", "b2+b3 under",
+         {1., .5}, {2.7, -.3, 4.3, 2.3}}};
+    for (const Case& c : cases) {
+        SCOPED_TRACE(c.solids);
+        std::set<std::set<std::string>> avoid;
+        for (const std::vector<ConstraintRow>& rows : test::ceiling_clear_rows(json(c.solids), MovementCase::normal_step)) {
+            std::set<std::string> forms;
+            for (const ConstraintRow& r : rows)
+                forms.insert(form(r.mode == ConstraintMode::x, r.cmp == Comparison::greater_equal, r.rhs));
+            avoid.insert(forms);
+        }
+        Args a;
+        a.n = 3;
+        a.y = std::vector<double>{1., 1., 1.4, 1.4};  // rises through the ceiling's plane (1.2) in tick 1's y move
+        a.magnitude = 5.;
+        a.friction = 0.;
+        a.position = c.position;
+        a.boxes.clear();
+        const Value solids = json(c.solids);
+        for (const Value& box : items(solids)) {
+            const Array& v = items(box);
+            a.boxes.push_back({d(v[0]), d(v[1]), d(v[2]), d(v[3]), d(v[4]), d(v[5])});
+        }
+        a.obstacles = Obstacles{{0, c.ceiling}};
+        a.profile = landings({{2, "b1", c.top}});
+        Source s = source(a);
+        std::set<std::set<std::string>> repair;
+        for (const Value& option : options_of(s)) {
+            std::set<std::string> forms;
+            for (const Value& r : items(key(option, "rows")))
+                forms.insert(form(as_text(key(r, "mode")) == "X", as_text(key(r, "cmp")) == "GE", d(key(r, "rhs"))));
+            repair.insert(forms);
+        }
+        EXPECT_FALSE(avoid.empty());
+        EXPECT_EQ(repair, avoid);
+    }
 }
 
 TEST(EncounterTests, AnOpenStretchsFaceItemRecordsItsBranchChoice) {

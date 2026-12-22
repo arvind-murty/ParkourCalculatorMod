@@ -471,8 +471,8 @@ The allowed moves come from the heading's direction class (`leg_class`,
 Within 22.5° of an axis the heading is that axis and allows moving forward and both ways
 sideways, so only straight back is disallowed; otherwise it is its quadrant's diagonal
 and allows only its two forward axis directions. This is a heuristic for when the
-landing is not known; run-off avoidance, which knows its landing, keeps its own
-leave sets (`leave_sets`, `constraints/contacts`).
+landing is not known; run-off and take-off ceiling avoidance, which know the region the
+player reaches next, keep their own leave sets (`leave_sets`, `constraints/contacts`).
 
 A move is backward for:
 

@@ -40,6 +40,12 @@ Profile evidence_profile(const Value& profile);
 std::vector<Program> landing_programs(const Scene& scene, MovementType kind, const std::string& goal = "goal",
                                       const std::optional<std::set<MovementCase>>& cases = std::nullopt);
 
+// A scene of `solids` with one support per solid on its top, named b0, b1, ...
+Scene scene_of(const Value& solids);
+// Each `kind` stepping choice's ceiling avoid rows (`ceiling_clear:`) over `solids`, from the scalar rest state (no
+// gate), in generation order.
+std::vector<std::vector<ConstraintRow>> ceiling_clear_rows(const Value& solids, MovementCase kind);
+
 // `given` over `defaults`, objects merged key by key.
 Value merged(const Value& defaults, const Value& given);
 // A fixture's ladder schedule; the fields it leaves out take LadderSchedule's defaults.

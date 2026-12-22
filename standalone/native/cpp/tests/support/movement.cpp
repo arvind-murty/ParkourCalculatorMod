@@ -15,6 +15,7 @@
 #include "scene/records.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -24,6 +25,36 @@ const Value& rest_state() {
     static const Value state = object({{"position", real(1.)}, {"velocity", real(kRestCarry)}, {"onGround", boolean(true)},
                                        {"previousHorizontalCollision", boolean(false)}});
     return state;
+}
+
+Scene scene_of(const Value& solids) {
+    Scene scene;
+    scene.collision_scene.emplace().solids = boxes_of(solids);
+    for (std::size_t i = 0; i < scene.collision_scene->solids.size(); ++i) {
+        const Box& box = scene.collision_scene->solids[i];
+        const std::string id = "b" + std::to_string(i);
+        scene.blocks.push_back({id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
+    }
+    scene.geometry = build_scene_geometry(scene);
+    return scene;
+}
+
+std::vector<std::vector<ConstraintRow>> ceiling_clear_rows(const Value& solids, MovementCase kind) {
+    const double rest_carry = -kGravity * kYDrag;  // read after static initialization
+    const Scene scene = scene_of(solids);
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(scalar_program(rest_state()));
+    c.state = ScalarState{true, 1., false, rest_carry};
+    c.max_inputs = 10;
+    c.cases = std::set<MovementCase>{kind};
+    c.scene = std::make_shared<const GenerationScene>(scene);
+    std::vector<std::vector<ConstraintRow>> out;
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+        out.emplace_back();
+        for (const ConstraintRow& r : choice.profile.position_constraints)
+            if (r.name && r.name->rfind("ceiling_clear:", 0) == 0) out.back().push_back(r);
+    }
+    return out;
 }
 
 Program scalar_program(const Value& scalar) {

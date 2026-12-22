@@ -58,8 +58,8 @@ The solver reads a face's geometry from the table only (blocks are read in the s
 The table stores each face's properties once, when it is built, and they point into it:
 - `Face::edges`: a top's or underside's cover boundary as maximal straight edges facing ±x/±z (`edges(face)` builds
   them). A seam between flush members is no edge; a neighbour's cut is one.
-- `Edge::sides`: the side faces facing the edge's way on its line whose cover overlaps it. Steps, blips, grinds and
-  take-off ceilings test a side exposed at the feet (a cover rectangle spanning that height, just inside the face's
+- `Edge::sides`: the side faces facing the edge's way on its line whose cover overlaps it. Steps, blips and grinds
+  test a side exposed at the feet (a cover rectangle spanning that height, just inside the face's
   plane); a convex corner is an X edge and a Z edge meeting at a cover vertex, each with a side there at that height.
   A side's run (corner tangent rows) is its edge.
 - `Edge::walls` and `blocked(edge, y)`: the side faces facing back across the edge on its line, and the parts of the
@@ -72,7 +72,8 @@ The table stores each face's properties once, when it is built, and they point i
   only where a neighbour touches the face without clipping it. Other faces inside a way are not checked: a hit there is
   repaired. `leave_sets(face, ways, next, midpoint)` (constraints/contacts) orders them toward the region the player
   must reach next, `open_ways` keeps every way of the first set with one in reach, and `way_rows` gives a way's rows;
-  the run-off walk-off leaves its launch face this way, and the repair a hit top or underside.
+  the run-off walk-off leaves its launch face this way, a step's take-off each low ceiling over it, and the repair a
+  hit top or underside.
 - `Face::touching`: faces whose covers touch in player space (encounter groups grow through them).
 - `contact_region(face, rectangle)`: a cover rectangle as the feet positions whose body reaches the plane.
 - `overlaps(face, region)`: whether a region of tangent coordinates (a point, or a swept rectangle) touches the face:
