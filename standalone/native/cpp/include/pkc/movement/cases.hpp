@@ -52,9 +52,10 @@ std::vector<TopChoice> after_choices(const GenerationContext& context, const Cas
 TopChoice corner_after(const GenerationContext& context, const CaseEvent& event, const std::vector<ConstraintRow>& rows,
                        bool jumping);
 // Row sets keeping a step's, slab boost's or corner jump cancel's take-off from `feet` out from under every low
-// ceiling below `top` (one outside row per exposed edge per ceiling).
+// ceiling below `top`: per ceiling, one of its ways off (ways_off) from the first leave set toward `next` (the region
+// the move reaches next) with a way in reach, its rows at state 0; one way per ceiling in each set.
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
-                                                           bool jumping);
+                                                           bool jumping, const std::optional<Region>& next);
 
 // The contact with `option` at `offset`, named by `block_id` when given. It carries no regions: its program's rows hold
 // its rectangle (ladder geometry adds its own).

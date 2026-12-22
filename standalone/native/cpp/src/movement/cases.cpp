@@ -2,13 +2,15 @@
 #include "pkc/movement/cases.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <map>
 #include <optional>
-#include <set>
-#include <tuple>
+#include <string>
+#include <vector>
 
 #include "../schema.hpp"
+#include "pkc/constraints/contacts.hpp"
 #include "pkc/heuristics/backward.hpp"
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/reachability/service.hpp"
@@ -132,8 +134,12 @@ TopChoice corner_after(const GenerationContext& context, const CaseEvent& event,
 }
 
 std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
-                                                           bool jumping) {
-    std::vector<std::vector<ConstraintRow>> choices;
+                                                           bool jumping, const std::optional<Region>& next) {
+    // The take-off's reach centre orders the ways inside a set only; without a reach (no gate) any point does.
+    std::array<double, 2> midpoint{0., 0.};
+    if (const std::optional<SpaceBox> reach = approach_state(context, 0, jumping))
+        midpoint = {(0. + reach->x[0] + reach->x[1]) / 2, (0. + reach->z[0] + reach->z[1]) / 2};
+    std::vector<std::vector<std::vector<ConstraintRow>>> choices;  // per ceiling, its ways' rows
     for (const Face* listed : context_geometry(context).contact_faces(1, -1)) {
         const Face& option = *listed;
         if (!(feet <= option.plane && option.plane < top) ||
@@ -148,26 +154,28 @@ std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationConte
             }
         }
         if (!reachable) continue;
-        std::vector<ConstraintRow> rows;
-        std::set<std::tuple<int, std::int64_t, double>> sides;
-        for (const Edge& edge : option.edges)
-            if (exposed(option, edge, option.plane)) {
-                ConstraintRow row = outside_row(edge, 0, "ceiling_clear:" + option.name);
-                if (sides.insert({edge.axis, edge.sign, row.rhs}).second) rows.push_back(std::move(row));
-            }
+        // Its ways off toward `next`, as the walk-off and the repair leave a face: every way of the first leave set with
+        // one in reach alone at the take-off.
+        const std::vector<FaceSide> ways = ways_off(option);
+        const std::string name = "ceiling_clear:" + option.name;
+        std::vector<std::vector<ConstraintRow>> rows;
+        for (std::size_t i : open_ways(leave_sets(option, ways, next, midpoint), [&](std::size_t way) {
+                 return rows_reachable(context, way_rows(ways[way], 0, name), jumping, label);
+             }))
+            rows.push_back(way_rows(ways[i], 0, name));
         choices.push_back(std::move(rows));
     }
-    // The cartesian product of the choices: one row from each ceiling's set, the last ceiling varying fastest.
+    // The cartesian product of the choices: one way from each ceiling's set, the last ceiling varying fastest.
     std::vector<std::vector<ConstraintRow>> product{{}};
-    for (const auto& rows : choices) {
-        std::vector<std::vector<ConstraintRow>> next;
+    for (const auto& ways : choices) {
+        std::vector<std::vector<ConstraintRow>> extended;
         for (const auto& prefix : product)
-            for (const auto& row : rows) {
-                std::vector<ConstraintRow> extended = prefix;
-                extended.push_back(row);
-                next.push_back(std::move(extended));
+            for (const auto& way : ways) {
+                std::vector<ConstraintRow> rows = prefix;
+                rows.insert(rows.end(), way.begin(), way.end());
+                extended.push_back(std::move(rows));
             }
-        product = std::move(next);
+        product = std::move(extended);
     }
     return product;
 }
