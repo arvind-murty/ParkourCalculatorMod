@@ -2,6 +2,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -27,11 +28,21 @@ using LeaveFace = std::pair<Axis, int>;
 // in a set is blocked). Rectangles are [x0, z0, x1, z1]. A landing beyond one side: that face and the two side faces
 // (the one toward the landing first), then the opposite face. Beyond two (diagonal): the two facing faces (the larger
 // displacement first), then the two opposite. Overlapping, or no landing: `overlap`, in the caller's order.
+// Superseded by the per-way overload below; removed when its last caller, the repair's vertical avoid, moves to it.
 struct LeaveSets {
     std::vector<std::vector<LeaveFace>> sets;
 };
 LeaveSets leave_sets(const Region& footprint, const std::optional<Region>& landing,
                      const std::vector<LeaveFace>& overlap);
+
+// Which of `ways` (ways_off of `face`) to leave by toward `next`, as sets of indices tried in turn (the next one only
+// when no way in a set is reachable). Backward: past one of its bounds the whole face lies between it and `next`
+// (`next` entirely past the face's extent on that axis). Forward: otherwise, `next` entirely past the line of an edge
+// it touches. The rest are side ways. First set: forward, then side ways; second: backward ways. No `next` or no
+// forward way: one set, every way. Each set nearest `midpoint` (x, z) first.
+std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::vector<FaceSide>& ways,
+                                                 const std::optional<Region>& next,
+                                                 const std::array<double, 2>& midpoint);
 
 // The ways a program can walk off its launch face at a cut: the face, the bounding region of its cover, and the face
 // rows it can leave by: the open sides the envelopes reach at the cut, from the first leave set, in preference order,

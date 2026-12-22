@@ -497,6 +497,129 @@ TEST(WalkOffFaceTests, LeaveSetsFollowTheLandingDirection) {
     EXPECT_EQ((std::vector<std::vector<LeaveFace>>{mine}), leave_sets(footprint, Region{.2, .2, .8, .8}, mine).sets);
 }
 
+using WaySets = std::vector<std::vector<std::vector<std::string>>>;
+
+// Each set's ways sorted: the order within a set is not a decision.
+WaySets sorted_sets(WaySets sets) {
+    for (auto& set : sets) {
+        for (auto& way : set) std::sort(way.begin(), way.end());
+        std::sort(set.begin(), set.end());
+    }
+    return sets;
+}
+
+// The per-way leave sets of `face`'s ways off at feet `y` toward `next`, each way as its bounds' text.
+WaySets way_sets(const Face& face, double y, const std::optional<Region>& next) {
+    const std::vector<FaceSide> ways = ways_off(face, y);
+    WaySets out;
+    for (const std::vector<std::size_t>& set : leave_sets(face, ways, next, {0., 0.})) {
+        out.emplace_back();
+        for (std::size_t i : set) out.back().push_back(test::way_text(ways.at(i)));
+    }
+    return sorted_sets(out);
+}
+
+TEST(LeaveSetsTests, ConvexMatchesTheOldLeaveSets) {
+    // The oracle is the footprint leave sets (removed with their last caller, the repair's vertical avoid): on a
+    // rectangular top every way is one side, and the per-way sets must hold the same sides.
+    for (const char* solids : {"[[0, 0, 0, 1, 1, 1]]", "[[0, 0, 0, 2, 1, 1]]"}) {
+        const SceneGeometry geometry = test::named(json(solids));
+        const Face& top = geometry.face("b0");
+        ASSERT_EQ(1u, top.cover.size());
+        const Region footprint = top.cover[0];
+        const std::vector<FaceSide> ways = ways_off(top, top.plane);
+        ASSERT_EQ(4u, ways.size());
+        std::vector<LeaveFace> sides;
+        for (const FaceSide& w : ways) {
+            ASSERT_EQ(1u, w.bounds.size());
+            sides.push_back({w.bounds[0].axis, static_cast<int>(w.bounds[0].direction)});
+        }
+        // Per axis: below, touching lo, straddling lo, inside, straddling hi, touching hi, above, spanning both.
+        auto intervals = [](double lo, double hi) {
+            return std::vector<std::array<double, 2>>{{lo - 2, lo - 1}, {lo - 1, lo},     {lo - .5, lo + .2},
+                                                      {lo + .2, hi - .2}, {hi - .2, hi + .5}, {hi, hi + 1},
+                                                      {hi + 1, hi + 2}, {lo - 1, hi + 1}};
+        };
+        std::vector<std::optional<Region>> nexts{std::nullopt};
+        for (const auto& x : intervals(footprint[0], footprint[2]))
+            for (const auto& z : intervals(footprint[1], footprint[3])) nexts.push_back(Region{x[0], z[0], x[1], z[1]});
+        for (const std::optional<Region>& next : nexts) {
+            std::vector<std::vector<LeaveFace>> expected = leave_sets(footprint, next, sides).sets, got;
+            for (auto& set : expected) std::sort(set.begin(), set.end());
+            for (const std::vector<std::size_t>& set : leave_sets(top, ways, next, {0., 0.})) {
+                got.emplace_back();
+                for (std::size_t i : set) got.back().push_back(sides.at(i));
+                std::sort(got.back().begin(), got.back().end());
+            }
+            EXPECT_EQ(expected, got) << solids << " toward "
+                                     << (next ? std::to_string((*next)[0]) + " " + std::to_string((*next)[1]) + " " +
+                                                    std::to_string((*next)[2]) + " " + std::to_string((*next)[3])
+                                              : std::string("none"));
+        }
+    }
+}
+
+TEST(LeaveSetsTests, TheFootprintCasesHoldPerWay) {
+    // The cases of LeaveSetsFollowTheLandingDirection on a top x, z -.3..1.3, kept when the footprint sets go.
+    const SceneGeometry geometry = test::named(json("[[0, 0, 0, 1, 1, 1]]"));
+    const Face& top = geometry.face("b0");
+    EXPECT_EQ(sorted_sets({{{"Z >= 1.3000"}, {"X >= 1.3000"}, {"X <= -0.3000"}}, {{"Z <= -0.3000"}}}),
+              way_sets(top, top.plane, Region{.5, 2., 1.5, 3.}));
+    EXPECT_EQ(sorted_sets({{{"X >= 1.3000"}, {"Z >= 1.3000"}}, {{"X <= -0.3000"}, {"Z <= -0.3000"}}}),
+              way_sets(top, top.plane, Region{4., 1.5, 5., 2.5}));
+    const WaySets all = sorted_sets({{{"X <= -0.3000"}, {"X >= 1.3000"}, {"Z <= -0.3000"}, {"Z >= 1.3000"}}});
+    EXPECT_EQ(all, way_sets(top, top.plane, std::nullopt));
+    EXPECT_EQ(all, way_sets(top, top.plane, Region{.2, .2, .8, .8}));
+}
+
+TEST(LeaveSetsTests, OnlyWaysTheWholeFaceLiesBehindAreReserved) {
+    // L: cover x -.3..3.3 by z -.3..1.3 and x -.3..1.3 by z -.3..3.3; notch x >= 1.3, z >= 1.3.
+    const SceneGeometry l = test::named(json("[[0, 0, 0, 3, 1, 1], [0, 0, 1, 1, 1, 3]]"));
+    const Face& ell = l.face("b0+b1");
+    const std::vector<std::string> notch{"X >= 1.3000", "Z >= 1.3000"};
+    // Landing in the notch: nothing lies past the whole face, so every way is in the one set.
+    EXPECT_EQ(sorted_sets({{notch, {"X >= 3.3000"}, {"Z >= 3.3000"}, {"X <= -0.3000"}, {"Z <= -0.3000"}}}),
+              way_sets(ell, ell.plane, Region{1.5, 1.5, 2.5, 2.5}));
+    // Past -x beside the upright arm: -z and +z stay side ways; +x and the notch lie behind the face.
+    EXPECT_EQ(sorted_sets({{{"X <= -0.3000"}, {"Z <= -0.3000"}, {"Z >= 3.3000"}}, {{"X >= 3.3000"}, notch}}),
+              way_sets(ell, ell.plane, Region{-3., 1.5, -2., 2.5}));
+    // Past +x beyond the lower arm: the notch's +x edge is passed too.
+    EXPECT_EQ(sorted_sets({{{"X >= 3.3000"}, notch, {"Z <= -0.3000"}, {"Z >= 3.3000"}}, {{"X <= -0.3000"}}}),
+              way_sets(ell, ell.plane, Region{4., 0., 5., 1.}));
+    // U with a one-block gap (arms x -.3..1.3 and 1.7..3.3): beyond +x the right arm lies between the notch and the
+    // landing; beyond +z above the left arm the notch is not reserved.
+    const SceneGeometry u = test::named(json("[[0, 0, 0, 3, 1, 1], [0, 0, 1, 1, 1, 3], [2, 0, 1, 3, 1, 3]]"));
+    const Face& you = u.face("b0+b1+b2");
+    const std::vector<std::string> gap{"X <= 1.7000", "X >= 1.3000", "Z >= 1.3000"};
+    EXPECT_EQ(sorted_sets({{{"X >= 3.3000"}, {"Z <= -0.3000"}, {"Z >= 3.3000"}}, {{"X <= -0.3000"}, gap}}),
+              way_sets(you, you.plane, Region{4., 2., 5., 3.}));
+    EXPECT_EQ(sorted_sets({{{"Z >= 3.3000"}, gap, {"X <= -0.3000"}, {"X >= 3.3000"}}, {{"Z <= -0.3000"}}}),
+              way_sets(you, you.plane, Region{0., 4., 1., 5.}));
+    // Under a ceiling with a pillar under part of its +x edge (feet y 0; WaysOffTests): the cut way still leads past +x.
+    const SceneGeometry pillar = test::named(json("[[0, 3, 0, 2, 4, 2], [2, 0, 0, 3, 4, 1], [2, 2, 1, 3, 3, 2]]"));
+    const Face& ceiling = pillar.face("b0 under");
+    EXPECT_EQ(sorted_sets({{{"X >= 1.7000", "Z >= 1.3000"}, {"Z <= -0.3000"}, {"Z >= 2.3000"}}, {{"X <= -0.3000"}}}),
+              way_sets(ceiling, 0., Region{4., 0., 5., 1.}));
+}
+
+TEST(LeaveSetsTests, WithNoForwardWayTheWayNearestTheMidpointIsFirst) {
+    // The repair's order (owner: any order would do; this one is kept so the order is fixed).
+    const SceneGeometry geometry = test::named(json("[[0, 0, 0, 1, 1, 1]]"));
+    const Face& top = geometry.face("b0");
+    const std::vector<FaceSide> ways = ways_off(top, top.plane);
+    for (const std::array<double, 2>& midpoint :
+         {std::array<double, 2>{-.2, .5}, std::array<double, 2>{1.2, .5}, std::array<double, 2>{.5, 1.25}}) {
+        const std::vector<std::vector<std::size_t>> sets = leave_sets(top, ways, Region{.2, .2, .8, .8}, midpoint);
+        ASSERT_EQ(1u, sets.size());
+        ASSERT_EQ(4u, sets[0].size());
+        // The distance from the midpoint to a side's line (each way here is one side).
+        auto gap = [&](const FaceSide& w) {
+            return std::fabs(midpoint[w.bounds.at(0).axis == Axis::x ? 0 : 1] - w.bounds.at(0).plane);
+        };
+        for (const FaceSide& w : ways) EXPECT_LE(gap(ways.at(sets[0][0])), gap(w)) << midpoint[0] << ", " << midpoint[1];
+    }
+}
+
 TEST(WalkOffFaceTests, FacesFollowTheLandingDirectionAndSkipBlockedOnes) {
     const Named beyond{{"low", json("[4, -1, 1, 6, 0, 3]")}};
     auto with_blocks = [](Named first, const Named& rest) {

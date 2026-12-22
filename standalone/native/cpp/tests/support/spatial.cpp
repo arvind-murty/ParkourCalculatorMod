@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <variant>
@@ -54,6 +55,26 @@ std::vector<const Face*> faces_of(const SceneGeometry& geometry, std::int64_t so
     for (const Face& f : geometry.faces(axis, sign))
         if (std::binary_search(f.members.begin(), f.members.end(), solid)) out.push_back(&f);
     return out;
+}
+
+SceneGeometry named(const Value& solids) {
+    std::vector<std::string> ids;
+    for (std::size_t i = 0; i < items(solids).size(); ++i) ids.push_back("b" + std::to_string(i));
+    return SceneGeometry(boxes_of(solids), ids);
+}
+
+std::string bound_text(const SideBound& b) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%c %s %.4f", "XYZ"[static_cast<int>(b.axis)], b.direction > 0 ? ">=" : "<=",
+                  b.plane);
+    return text;
+}
+
+std::vector<std::string> way_text(const FaceSide& way) {
+    std::vector<std::string> bounds;
+    for (const SideBound& b : way.bounds) bounds.push_back(bound_text(b));
+    std::sort(bounds.begin(), bounds.end());
+    return bounds;
 }
 
 }  // namespace pkc::test
