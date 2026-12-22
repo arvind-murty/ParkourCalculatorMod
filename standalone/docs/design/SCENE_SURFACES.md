@@ -72,7 +72,7 @@ The table stores each face's properties once, when it is built, and they point i
   along the whole clipped edge, so on a top a clipped edge is no way; under an underside a neighbour may clip it without
   reaching the feet, and only the part with a wall at the feet is closed. Other faces inside a way are not checked: a
   hit there is repaired. `leave_sets(face, ways, next, midpoint)` (constraints/contacts) orders them toward the region
-  the player must reach next.
+  the player must reach next; the run-off walk-off leaves its launch face this way.
 - `Face::touching`: faces whose covers touch in player space (encounter groups grow through them).
 - `contact_region(face, rectangle)`: a cover rectangle as the feet positions whose body reaches the plane.
 - `overlaps(face, region)`: whether a region of tangent coordinates (a point, or a swept rectangle) touches the face:

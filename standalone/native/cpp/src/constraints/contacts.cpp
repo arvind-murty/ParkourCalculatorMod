@@ -3,8 +3,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <map>
-#include <set>
 #include <string>
 #include <utility>
 #include <vector>
@@ -25,38 +23,7 @@ bool ruled_out(const Envelopes& envelopes, const Face& face, std::int64_t tick,
     return true;
 }
 
-Region bounding(const std::vector<Region>& rs) {
-    Region out = rs[0];
-    for (const Region& r : rs) {  // keep the first of equal values
-        if (r[0] < out[0]) out[0] = r[0];
-        if (r[1] < out[1]) out[1] = r[1];
-        if (r[2] > out[2]) out[2] = r[2];
-        if (r[3] > out[3]) out[3] = r[3];
-    }
-    return out;
-}
-
-LeaveFace leave_face(const ConstraintRow& row) {
-    return {row.mode == ConstraintMode::x ? Axis::x : Axis::z, row.cmp == Comparison::greater_equal ? 1 : -1};
-}
-
 }  // namespace
-
-std::vector<ConstraintRow> avoid_contact_rows(std::int64_t tick, const std::string& reason, const std::string& face,
-                                              const Region& region, double x, double z) {
-    const double clearance = kSolverMargin;
-    std::vector<std::pair<double, ConstraintRow>> rows;
-    const std::tuple<ConstraintMode, double, double, double> axes[] = {{ConstraintMode::x, x, region[0], region[2]},
-                                                                    {ConstraintMode::z, z, region[1], region[3]}};
-    for (const auto& [axis, coordinate, lo, hi] : axes)
-        for (const auto& [cmp, edge] : {std::pair{Comparison::less_equal, lo - clearance},
-                                       {Comparison::greater_equal, hi + clearance}})
-            rows.emplace_back(std::fabs(coordinate - edge), ConstraintRow{cmp, axis, reason + ":" + face, edge, tick});
-    std::stable_sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
-    std::vector<ConstraintRow> out;
-    for (auto& [_, row] : rows) out.push_back(std::move(row));
-    return out;
-}
 
 std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
                                            std::int64_t cut, const Envelopes& envelopes, const Region& landing) {
@@ -78,7 +45,7 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
                 if (const Face* f = geometry.find_face(*e.face); f && underfoot(*f)) launch = f;
     } else if (const Face& start = geometry.start_face(scene); underfoot(start)) {
         // The start position cannot leave its face on the first tick.
-        return WalkOffFaces{start.name, bounding(start.cover), {}};
+        return WalkOffFaces{start.name, {}};
     }
     if (!launch) {
         // Landed earlier and walked: the one top face underfoot.
@@ -89,45 +56,32 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
             }
         if (!launch) return std::nullopt;
     }
-    const Region region = bounding(launch->cover);
-    const double r0 = region[0], r1 = region[1], r2 = region[2], r3 = region[3];
-    // Whether an edge of the cover lies on the region's boundary on its own side.
-    auto on_boundary = [&](const Edge& e) {
-        const double line = e.axis == 0 ? (e.sign > 0 ? r2 : r0) : (e.sign > 0 ? r3 : r1);
-        return std::fabs(e.coordinate - line) <= kEdgeTolerance;
+    // The ways off the launch face at the feet (walled parts of its edges are no way), each as its rows at `cut`: one per
+    // bound, `kSolverMargin` past it.
+    const std::vector<FaceSide> ways = ways_off(*launch, y0);
+    auto rows_of = [&](const FaceSide& way) {
+        std::vector<ConstraintRow> rows;
+        for (const SideBound& b : way.bounds)
+            rows.push_back(ConstraintRow{b.direction > 0 ? Comparison::greater_equal : Comparison::less_equal,
+                                         b.axis == Axis::x ? ConstraintMode::x : ConstraintMode::z,
+                                         "walk_off:" + launch->name,
+                                         b.plane + static_cast<double>(b.direction) * kSolverMargin, cut});
+        return rows;
     };
-    // A launch face that does not fill its bounding box leaves no single rectangle to step off; unless every edge of
-    // the cover inside the box is walled off at the feet (a taller face cut the cover there), there is no walk-off.
-    const std::vector<Edge>& launch_edges = launch->edges;
-    for (const Edge& e : launch_edges)
-        if (!on_boundary(e) && !open_parts(e, y0).empty()) return std::nullopt;
     const SpaceBox& state = envelopes.states.at(cut);
-    const std::vector<ConstraintRow> rows = avoid_contact_rows(cut, "walk_off", launch->name, region,
-                                                               (0. + state.x[0] + state.x[1]) / 2,
-                                                               (0. + state.z[0] + state.z[1]) / 2);
-    std::map<LeaveFace, ConstraintRow> face;
-    for (const auto& row : rows) face[leave_face(row)] = row;
-    std::vector<LeaveFace> all;
-    for (const auto& row : rows) {  // in the face's row order
-        const LeaveFace f = leave_face(row);
-        if (std::find(all.begin(), all.end(), f) == all.end()) all.push_back(f);
-    }
-    const LeaveSets leave = leave_sets(region, landing, all);
-    // A side of the region is open where an edge of the cover on it is not walled off at the feet.
-    std::set<LeaveFace> open_faces;
-    for (const Edge& e : launch_edges)
-        if (on_boundary(e) && !open_parts(e, y0).empty())
-            open_faces.insert({e.axis == 0 ? Axis::x : Axis::z, static_cast<int>(e.sign)});
-    // The first leave set with an open side the envelope reaches at `cut`: the order is a preference, so a set whose open
-    // sides are all out of reach gives way to the next.
-    std::vector<ConstraintRow> options;
-    for (const auto& faces : leave.sets) {
-        for (const auto& f : faces)
-            if (open_faces.count(f) && !interaction_reachability(envelopes, Interaction{{face.at(f)}, {}, {}}).ruled_out)
-                options.push_back(face.at(f));
+    const std::array<double, 2> midpoint{(0. + state.x[0] + state.x[1]) / 2, (0. + state.z[0] + state.z[1]) / 2};
+    // The first leave set with a way the envelope reaches at `cut`, every such way of it: the order is a preference, so
+    // a set whose ways are all out of reach gives way to the next.
+    std::vector<std::vector<ConstraintRow>> options;
+    for (const std::vector<std::size_t>& set : leave_sets(*launch, ways, landing, midpoint)) {
+        for (std::size_t i : set) {
+            std::vector<ConstraintRow> rows = rows_of(ways[i]);
+            if (!interaction_reachability(envelopes, Interaction{rows, {}, {}}).ruled_out)
+                options.push_back(std::move(rows));
+        }
         if (!options.empty()) break;
     }
-    return WalkOffFaces{launch->name, region, options};
+    return WalkOffFaces{launch->name, options};
 }
 
 LeaveSets leave_sets(const Region& footprint, const std::optional<Region>& landing,

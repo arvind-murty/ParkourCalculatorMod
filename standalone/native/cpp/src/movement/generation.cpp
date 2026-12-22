@@ -59,18 +59,16 @@ std::vector<T> concat(std::vector<T> a, const std::vector<T>& b) {
 bool enabled(const GenerationContext& context, MovementCase c) { return !context.cases || context.cases->count(c); }
 
 // The rows of each variant of a move onto `plane`: a no-jump move from the ground onto a lower face walks off its launch
-// face, once per side it can leave by (that side's row, at the move's first state); a move with no side analysis, or
-// no walk-off, is one variant without rows; none when no side can be left by.
+// face, once per way off it it can leave by (that way's rows, at the move's first state); a move with no launch face,
+// or no walk-off, is one variant without rows; none when no way can be left by.
 std::vector<Rows> walk_off_variants(const GenerationContext& context, bool jumping, double plane, const Region& landing,
                                     const GateLabel& gate_label) {
     if (!context.state.on_ground || jumping || plane >= context.state.position) return {Rows{}};
-    const std::optional<Rows> sides = walk_off_sides(context, landing, gate_label);
-    if (!sides) return {Rows{}};
-    std::vector<Rows> out;
-    for (ConstraintRow row : *sides) {
-        *row.t1 -= context.program->profile.duration;
-        out.push_back({std::move(row)});
-    }
+    const std::optional<std::vector<Rows>> ways = walk_off_sides(context, landing, gate_label);
+    if (!ways) return {Rows{}};
+    std::vector<Rows> out = *ways;
+    for (Rows& rows : out)
+        for (ConstraintRow& row : rows) *row.t1 -= context.program->profile.duration;
     return out;
 }
 
@@ -139,7 +137,7 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
                     parts.constraints = concat(finite_rows(1, option.rectangle, contact_region_offset(event)), sides);
                     parts.support = name;
                     parts.landing_phase = LandingPhase::pre;
-                    // The rectangle and the sides each reach (reachable_option, walk_off_variants), and together.
+                    // The rectangle and the ways off each reach (reachable_option, walk_off_variants), and together.
                     if (auto choice = event_choice(context, MovementType::normal, context.state, *t + 1, jumping,
                                                    std::move(parts));
                         choice && choice_reachable(context, *choice, jumping, label(name, "landing"))) {
@@ -229,13 +227,13 @@ void side_variants(const GenerationContext& context, std::vector<Found>& found, 
 }
 
 // The flight cases landing on `rectangle` of `lower` (reachable alone at `landing`) and rising onto `faces`, each with
-// `walk_off`, the side row of the walk-off onto `lower` (none when it is no walk-off or has no side analysis).
+// `walk_off`, the rows of the walk-off's way off its launch face (none when it is no walk-off or has no launch face).
 void flight_cases(const GenerationContext& context, bool jumping, const std::vector<const Face*>& faces,
                   const Face& lower, const Region& rectangle, std::int64_t landing, double y, const Rows& walk_off,
                   std::vector<MovementChoice>& out) {
     // The rows holding the player on the lower rectangle on the landing tick.
     const Rows lower_part = rectangle_rows(rectangle, landing, kLandingRows);
-    // The walk-off's side and the lower rectangle's rows: the rows each case's sides share.
+    // The walk-off's way and the lower rectangle's rows: the rows each case's sides share.
     const Rows lower_rows = concat(walk_off, lower_part);
     // R7: each option below meets the lower rectangle on the landing tick, its reach checked with lower_part; the built
     // move, with the walk-off side's row, must reach together.

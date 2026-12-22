@@ -102,9 +102,9 @@ Z face, Y for a top or underside). The options (`build_options`):
   the whole move. A corner past one part's end while under or over another part is
   built without checking that part: a hit on it is repaired like any hit.
 - **A top or underside** (no H): beside it at the Y move that hit it (else the first
-  Y move crossing it that the envelope does not settle), leaving by the walk-off's
-  faces of its cover's bounding box toward the landing ending the hit's jump
-  (`leave_sets`, shared with the walk-off): one row past an edge per option. A face
+  Y move crossing it that the envelope does not settle), leaving by the faces of
+  its cover's bounding box toward the landing ending the hit's jump
+  (the footprint `leave_sets`): one row past an edge per option. A face
   whose row is ruled out is blocked, and the next set is tried.
 
 **Kept corners.** A corner on face G that the path keeps rounds one edge of G, where face
@@ -271,10 +271,10 @@ rebuilds the bounds before downstream batches.
 
 ## Run-off walk-off sides
 
-Generation makes a run-off once per side of its launch face it can leave by, that
-side's row (`avoid_contact_rows`, named `walk_off:<face>`) in the program's profile
+Generation makes a run-off once per way off its launch face it can leave by, that
+way's rows (one per bound, named `walk_off:<face>`) in the program's profile
 ([obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). `ConstraintVariants`
-has no walk-off item: the row is one of the route's rows like any other.
+has no walk-off item: the rows are the route's rows like any other.
 
 Nothing else avoids a contact before a solve. A contact the program does not plan (an
 earlier floor, an unplanned step, a ceiling or a side face) is found only by the scene

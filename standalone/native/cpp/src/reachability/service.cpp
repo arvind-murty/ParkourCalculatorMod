@@ -295,11 +295,12 @@ bool InteractionGate::rows_together(const GenerationContext& context, const Move
     return false;
 }
 
-std::optional<std::vector<ConstraintRow>> InteractionGate::walk_off(const GenerationContext& context,
-                                                                    const Region& landing, const GateLabel& label) {
+std::optional<std::vector<std::vector<ConstraintRow>>> InteractionGate::walk_off(const GenerationContext& context,
+                                                                                 const Region& landing,
+                                                                                 const GateLabel& label) {
     if (answer_query)
         if (std::optional<ReachVerdict> proof = answer_query(label, false)) {
-            if (proof->ruled_out) return std::vector<ConstraintRow>{};
+            if (proof->ruled_out) return std::vector<std::vector<ConstraintRow>>{};
             return std::nullopt;
         }
     const std::shared_ptr<const Envelopes> envelope = approach(context, 1, false);  // the walk-off input's phases
@@ -313,8 +314,10 @@ std::optional<std::vector<ConstraintRow>> InteractionGate::walk_off(const Genera
     proof.reason = ProofReason::launch_support_not_left;
     proof.tick = cut;
     proof.face = faces->face;
-    exclusions.push_back({label.owner, label.role, {context.frame_id}, faces->region, cut, proof});
-    return std::vector<ConstraintRow>{};
+    // Logged at the reach of the walk-off state: no way off the face meets it.
+    exclusions.push_back({label.owner, label.role, {context.frame_id},
+                          rows_region({}, envelope->states.at(static_cast<std::size_t>(cut))), cut, proof});
+    return std::vector<std::vector<ConstraintRow>>{};
 }
 
 std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
@@ -405,8 +408,8 @@ std::optional<Region> reachable_part(const GenerationContext& context, const Reg
     return within(region, *reach);
 }
 
-std::optional<std::vector<ConstraintRow>> walk_off_sides(const GenerationContext& context, const Region& landing,
-                                                         const GateLabel& label) {
+std::optional<std::vector<std::vector<ConstraintRow>>> walk_off_sides(const GenerationContext& context,
+                                                                      const Region& landing, const GateLabel& label) {
     InteractionGate* gate = context.gate;
     if (!gate) return std::nullopt;
     return gate->walk_off(context, landing, label);
