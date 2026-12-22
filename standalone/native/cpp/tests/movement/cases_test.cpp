@@ -767,6 +767,42 @@ TEST(ExposureTests, ALowLCeilingIsLeftByItsNotch) {
     }
 }
 
+TEST(ExposureTests, ACeilingAvoidKeepsOnlyTheWaysInReach) {
+    // The L ceiling of ALowLCeilingIsLeftByItsNotch with the target moved to touch it (top x 2.3..4.3), through a real
+    // gate after one run tick from (2, .45) at the notch's mouth: the take-off's reach meets the ceiling and the notch
+    // but no other way of the first leave set, so only the notch way is offered; without the gate every way of it is.
+    // (The step's joint reach check would drop the other ways too: a way's own check only decides whether the leave
+    // sets fall back to the backward ways.)
+    const Value solids = json("[[-2, 0, -2, 3, 1, 4], [2.6, 0, 0, 4, 1.5, 2], [0, 3, -1, 2, 4, 0], [0, 3, 0, 1, 4, 1]]");
+    Scene scene = scene_of(solids);
+    scene.start_block = "b0";
+    scene.goal_block = "b1";
+    scene.initial.position = {2., 1., .45};
+    scene.initial.on_ground = true;
+    const Program program = test::generated(scene, {{false, "b0"}});
+    const Side notch{Row{"X", "GE", 1.3001}, Row{"Z", "GE", .3001}};
+    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
+        SCOPED_TRACE(std::string(codec::enum_name(kind)));
+        InteractionGate gate(scene);
+        GenerationContext c = test::context(program, gate);
+        c.max_inputs = 10;
+        c.cases = std::set<MovementCase>{kind};
+        std::set<Side> offered;
+        for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+            Side rows;
+            for (const ConstraintRow& r : choice.profile.position_constraints)
+                if (r.name && r.name->rfind("ceiling_clear:", 0) == 0)
+                    rows.emplace_back(r.mode == ConstraintMode::x ? "X" : "Z",
+                                      r.cmp == Comparison::greater_equal ? "GE" : "LE", round6(r.rhs));
+            std::sort(rows.begin(), rows.end());
+            offered.insert(rows);
+        }
+        EXPECT_EQ(std::set<Side>{notch}, offered);
+        const std::vector<Side> ungated = clears(solids, kind);
+        EXPECT_GT(std::set<Side>(ungated.begin(), ungated.end()).size(), 1u);
+    }
+}
+
 TEST(ExposureTests, ASideFlushAgainstANeighbourOffersNoStep) {
     // wall is flush with target's Z+ side at its height: one merged face, whose seam is no side.
     const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]"), wall = json("[2, 0, 2, 3, 1.5, 3]");
