@@ -102,10 +102,11 @@ Z face, Y for a top or underside). The options (`build_options`):
   the whole move. A corner past one part's end while under or over another part is
   built without checking that part: a hit on it is repaired like any hit.
 - **A top or underside** (no H): beside it at the Y move that hit it (else the first
-  Y move crossing it that the envelope does not settle), leaving by the faces of
-  its cover's bounding box toward the landing ending the hit's jump
-  (the footprint `leave_sets`): one row past an edge per option. A face
-  whose row is ruled out is blocked, and the next set is tried.
+  Y move crossing it that the envelope does not settle), leaving by its ways off
+  at its plane (`ways_off`: a walled part of an edge is no way, a notch is one) in
+  the leave sets toward the landing ending the hit's jump (`leave_sets`, as the
+  run-off walk-off): one option per way, a row per bound. A way whose rows are
+  ruled out is blocked, and the next set is tried only when the first has none.
 
 **Kept corners.** A corner on face G that the path keeps rounds one edge of G, where face
 F turns off it (`TurnedSide{G, F}`, below): the opening's bound in the corner's direction

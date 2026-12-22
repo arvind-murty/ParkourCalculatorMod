@@ -23,6 +23,7 @@
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/static_collision.hpp"
+#include "pkc/vertical.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
 #include "pkc/program.hpp"
@@ -1576,6 +1577,80 @@ TEST(EncounterTests, AHitTopFaceGoesPastOneSide) {
         ASSERT_EQ(1u, rows.size());
         EXPECT_EQ(1, as_int(key(rows[0], "t1")));
     }
+}
+
+// A top hit while dropping through its plane (3) in tick 1's y move, as AHitTopFaceGoesPastOneSide.
+Args top_hit(const std::vector<Box6>& boxes, const std::string& face, Point position, double magnitude) {
+    Args a;
+    a.n = 3;
+    a.y = std::vector<double>{4., 4., 2., 2.};
+    a.magnitude = magnitude;
+    a.friction = 0.;
+    a.position = position;
+    a.boxes = boxes;
+    a.obstacles = Obstacles{{0, face}};
+    return a;
+}
+
+// Each option as its rows' "X GE"-style forms, sorted and joined by " & ", every row at state 1 (where tick 1's y move
+// starts); the options as a multiset (the repair sorts them itself).
+std::multiset<std::string> ways_of(const std::vector<Value>& options) {
+    std::multiset<std::string> out;
+    for (const Value& option : options) {
+        std::vector<std::string> forms;
+        for (const Value& r : items(key(option, "rows"))) {
+            EXPECT_EQ(1, as_int(key(r, "t1")));
+            forms.push_back(as_text(key(r, "mode")) + " " + as_text(key(r, "cmp")));
+        }
+        std::sort(forms.begin(), forms.end());
+        std::string text;
+        for (const std::string& f : forms) text += (text.empty() ? "" : " & ") + f;
+        out.insert(text);
+    }
+    return out;
+}
+
+TEST(EncounterTests, AHitLTopIsLeftByItsNotch) {
+    // The L of WalkOffFaceTests.TheSupportIsTheLaunchComponent at height 3 (x -.3..3.3 by z -.3..1.3 and x -.3..2.3 by
+    // z -.3..2.3; notch x >= 2.3, z >= 1.3), every way in reach: the repair leaves it by its ways off, as the walk-off
+    // does, the notch one option of two rows.
+    const Args a = top_hit({{0., 0., 0., 2., 3., 2.}, {2., 0., 0., 3., 3., 1.}}, "b0+b1", {1.5, 1.}, 5.);
+    Source s = source(a);
+    const std::vector<Value> options = options_of(s);
+    EXPECT_EQ((std::multiset<std::string>{"X GE & Z GE", "X GE", "X LE", "Z GE", "Z LE"}), ways_of(options));
+    const double half = f32(0.6) / 2;
+    bool notch = false;
+    for (const Value& option : options) {
+        const Array& rows = items(key(option, "rows"));
+        if (rows.size() != 2) continue;
+        notch = true;
+        std::set<std::pair<std::string, double>> bounds;
+        for (const Value& r : rows) bounds.insert({as_text(key(r, "mode")), d(key(r, "rhs"))});
+        EXPECT_EQ((std::set<std::pair<std::string, double>>{{"X", 2 + half + kSolverMargin}, {"Z", 1 + half + kSolverMargin}}),
+                  bounds);
+    }
+    EXPECT_TRUE(notch);
+    // Landing past +z (x -.3..2.3, z 2.7..5.3, the walk-off test's): the notch and +z forward, -x and +x side; -z, with
+    // the whole face between it and the landing, is held back.
+    Args toward = a;
+    toward.profile = landings({{2, "low", Region{-.3, 2.7, 2.3, 5.3}}});
+    Source t = source(toward);
+    EXPECT_EQ((std::multiset<std::string>{"X GE & Z GE", "X GE", "X LE", "Z GE"}), ways_of(options_of(t)));
+}
+
+TEST(EncounterTests, AWalledSideOfAHitTopIsNoWay) {
+    // A taller block along the top's +x side clips it at x 1.7 and stands there at the hit's height: past that edge is
+    // inside the taller block, so the repair offers only -x, -z and +z.
+    Source s = source(top_hit({{0., 0., 0., 2., 3., 2.}, {2., 0., 0., 3., 5., 2.}}, "b0", {1., 1.}, 5.));
+    EXPECT_EQ((std::multiset<std::string>{"X LE", "Z GE", "Z LE"}), ways_of(options_of(s)));
+}
+
+TEST(EncounterTests, AUGapOfAHitTopIsOneWay) {
+    // The U of WalkOffFaceTests.AUGapIsOneWayWithThreeBounds at height 3 (gap x 1.3..1.7, z >= 1.3), the reach x and z
+    // 1.2..1.8 (over the face, so the hit is not already avoided): the gap is the one way in reach, three rows.
+    Source s = source(top_hit({{0., 0., 0., 3., 3., 1.}, {0., 0., 1., 1., 3., 3.}, {2., 0., 1., 3., 3., 3.}}, "b0+b1+b2",
+                              {1.5, 1.5}, .3));
+    EXPECT_EQ((std::multiset<std::string>{"X GE & X LE & Z GE"}), ways_of(options_of(s)));
 }
 
 TEST(EncounterTests, AnOpenStretchsFaceItemRecordsItsBranchChoice) {

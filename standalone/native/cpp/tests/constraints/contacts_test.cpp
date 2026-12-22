@@ -491,22 +491,6 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
     return out;
 }
 
-TEST(WalkOffFaceTests, LeaveSetsFollowTheLandingDirection) {
-    // A footprint x 0..1, z 0..1. Beyond +z (overlapping in x, its centre at +x): +z, then toward the landing (+x)
-    // and away (-x); else -z. Diagonal, farther in x: +x and +z, else -x and -z. Overlapping or no landing: the
-    // caller's order.
-    const Region footprint{0., 0., 1., 1.};
-    const std::vector<LeaveFace> mine{{Axis::z, -1}, {Axis::x, 1}, {Axis::x, -1}, {Axis::z, 1}};
-    const LeaveSets ahead = leave_sets(footprint, Region{.5, 2., 1.5, 3.}, mine);
-    EXPECT_EQ((std::vector<std::vector<LeaveFace>>{{{Axis::z, 1}, {Axis::x, 1}, {Axis::x, -1}}, {{Axis::z, -1}}}),
-              ahead.sets);
-    const LeaveSets diagonal = leave_sets(footprint, Region{4., 1.5, 5., 2.5}, mine);
-    EXPECT_EQ((std::vector<std::vector<LeaveFace>>{{{Axis::x, 1}, {Axis::z, 1}}, {{Axis::x, -1}, {Axis::z, -1}}}),
-              diagonal.sets);
-    EXPECT_EQ((std::vector<std::vector<LeaveFace>>{mine}), leave_sets(footprint, std::nullopt, mine).sets);
-    EXPECT_EQ((std::vector<std::vector<LeaveFace>>{mine}), leave_sets(footprint, Region{.2, .2, .8, .8}, mine).sets);
-}
-
 using WaySets = std::vector<std::vector<std::vector<std::string>>>;
 
 // Each set's ways sorted: the order within a set is not a decision.
@@ -529,48 +513,8 @@ WaySets way_sets(const Face& face, double y, const std::optional<Region>& next) 
     return sorted_sets(out);
 }
 
-TEST(LeaveSetsTests, ConvexMatchesTheOldLeaveSets) {
-    // The oracle is the footprint leave sets (removed with their last caller, the repair's vertical avoid): on a
-    // rectangular top every way is one side, and the per-way sets must hold the same sides.
-    for (const char* solids : {"[[0, 0, 0, 1, 1, 1]]", "[[0, 0, 0, 2, 1, 1]]"}) {
-        const SceneGeometry geometry = test::named(json(solids));
-        const Face& top = geometry.face("b0");
-        ASSERT_EQ(1u, top.cover.size());
-        const Region footprint = top.cover[0];
-        const std::vector<FaceSide> ways = ways_off(top, top.plane);
-        ASSERT_EQ(4u, ways.size());
-        std::vector<LeaveFace> sides;
-        for (const FaceSide& w : ways) {
-            ASSERT_EQ(1u, w.bounds.size());
-            sides.push_back({w.bounds[0].axis, static_cast<int>(w.bounds[0].direction)});
-        }
-        // Per axis: below, touching lo, straddling lo, inside, straddling hi, touching hi, above, spanning both.
-        auto intervals = [](double lo, double hi) {
-            return std::vector<std::array<double, 2>>{{lo - 2, lo - 1}, {lo - 1, lo},     {lo - .5, lo + .2},
-                                                      {lo + .2, hi - .2}, {hi - .2, hi + .5}, {hi, hi + 1},
-                                                      {hi + 1, hi + 2}, {lo - 1, hi + 1}};
-        };
-        std::vector<std::optional<Region>> nexts{std::nullopt};
-        for (const auto& x : intervals(footprint[0], footprint[2]))
-            for (const auto& z : intervals(footprint[1], footprint[3])) nexts.push_back(Region{x[0], z[0], x[1], z[1]});
-        for (const std::optional<Region>& next : nexts) {
-            std::vector<std::vector<LeaveFace>> expected = leave_sets(footprint, next, sides).sets, got;
-            for (auto& set : expected) std::sort(set.begin(), set.end());
-            for (const std::vector<std::size_t>& set : leave_sets(top, ways, next, {0., 0.})) {
-                got.emplace_back();
-                for (std::size_t i : set) got.back().push_back(sides.at(i));
-                std::sort(got.back().begin(), got.back().end());
-            }
-            EXPECT_EQ(expected, got) << solids << " toward "
-                                     << (next ? std::to_string((*next)[0]) + " " + std::to_string((*next)[1]) + " " +
-                                                    std::to_string((*next)[2]) + " " + std::to_string((*next)[3])
-                                              : std::string("none"));
-        }
-    }
-}
-
-TEST(LeaveSetsTests, TheFootprintCasesHoldPerWay) {
-    // The cases of LeaveSetsFollowTheLandingDirection on a top x, z -.3..1.3, kept when the footprint sets go.
+TEST(LeaveSetsTests, AConvexTopFollowsTheLandingDirection) {
+    // A top x, z -.3..1.3 and a landing ahead (+z), diagonal (+x, +z), none or overlapping.
     const SceneGeometry geometry = test::named(json("[[0, 0, 0, 1, 1, 1]]"));
     const Face& top = geometry.face("b0");
     EXPECT_EQ(sorted_sets({{{"Z >= 1.3000"}, {"X >= 1.3000"}, {"X <= -0.3000"}}, {{"Z <= -0.3000"}}}),

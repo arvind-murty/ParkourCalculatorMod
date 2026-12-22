@@ -58,9 +58,8 @@ struct VariantItem {
     std::optional<std::vector<std::int64_t>> entry_faces, exit_faces;
     std::optional<RequiredStates> required;
     std::optional<std::vector<std::tuple<std::int64_t, MovementPhase>>> possible_phases;  // [tick, phase]
-    // A top or underside: the sides past each edge of its cover's bounding box ("X-", "X+", "Z-", "Z+") and that box.
-    std::optional<OrderedMap<std::int64_t>> leave_sides;
-    std::optional<Region> footprint;
+    // A top or underside: its ways off at its plane (ways_off), as side indices in that order.
+    std::optional<std::vector<std::int64_t>> leave_sides;
     // The switch window [lo, hi] where corners may sit, the tick corners start at and whether they climb forward only.
     std::optional<std::array<std::int64_t, 2>> window;
     std::optional<std::int64_t> start;
@@ -304,7 +303,6 @@ void describe(R& i, V& v, VariantItem*) {
     v.opt("required", i.required);
     v.opt("possiblePhases", i.possible_phases);
     v.opt("leaveSides", i.leave_sides);
-    v.opt("footprint", i.footprint);
     v.opt("window", i.window);
     v.opt("start", i.start);
     v.opt("forward", i.forward);

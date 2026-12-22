@@ -478,8 +478,8 @@ TEST(FaceEdgeTests, WallsAtTheFeetBlockAnEdge) {
     EXPECT_TRUE(blocked(edge_of(high.face("A").edges, 0, 1, 1.3), 1.).empty());
     const SceneGeometry lone = named(json("[[0, 0, 0, 1, 1, 1]]"));
     EXPECT_TRUE(blocked(edge_of(lone.face("b0").edges, 0, 1, 1.3), 1.).empty());
-    // Physical-anchors' b7 top, cut at a corner by the taller b6: both edges of the cut are walled at its plane, so the
-    // top fills its bounding box for a walk-off.
+    // Physical-anchors' b7 top, cut at a corner by the taller b6: both edges of the cut are walled at its plane, so
+    // neither is a way off it.
     const SceneGeometry real(test::boxes_of(json("[[730, 0, -1095, 731, 20, -1094], [729, 0, -1095, 730, 7, -1093]]")),
                              {"b6", "b7"});
     const Face& b7 = real.face("b7");
