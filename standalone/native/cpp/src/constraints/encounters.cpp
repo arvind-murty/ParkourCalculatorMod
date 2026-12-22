@@ -766,11 +766,10 @@ VariantItem prepare_encounter(ConstraintVariants& owner, const VariantItem& item
         if (!p.extra) possible.emplace_back(p.at / 3, kPhases[p.at % 3]);
     VariantItem result = item;
     if (face.axis != 1) result.corner_moves = std::move(corner_moves);
-    // A top or underside's ways off it at the hit's height (the feet are on its plane), as the walk-off leaves its launch
-    // face.
+    // A top or underside's ways off it, as the walk-off leaves its launch face.
     if (face.axis == 1) {
         std::vector<std::int64_t> leave;
-        for (const FaceSide& way : ways_off(face, face.plane)) leave.push_back(index(encounter_side(way)));
+        for (const FaceSide& way : ways_off(face)) leave.push_back(index(encounter_side(way)));
         result.leave_sides = std::move(leave);
     }
     result.sides = sides;
@@ -962,16 +961,11 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
             for (std::int64_t side : leave) ways.push_back({side_at(item, side).bounds, region(side_at(item, side))});
             const SpaceBox& state = envelopes.states.at(a / 3);
             const std::array<double, 2> midpoint{(0. + state.x[0] + state.x[1]) / 2, (0. + state.z[0] + state.z[1]) / 2};
-            for (const std::vector<std::size_t>& set : leave_sets(hit_face, ways, landing, midpoint)) {
-                bool open = false;
-                for (std::size_t i : set) {
-                    const std::int64_t side = leave.at(i);
-                    const std::vector<ConstraintRow> rows = corner_rows(side, a / 3, MovementPhase::y);
-                    if (!reachable(rows)) continue;
-                    open = true;
-                    add(rows, {{a, a, side}}, violation(owner, rows, envelopes), 1, a);
-                }
-                if (open) break;
+            for (std::size_t i : open_ways(leave_sets(hit_face, ways, landing, midpoint), [&](std::size_t way) {
+                     return reachable(corner_rows(leave.at(way), a / 3, MovementPhase::y));
+                 })) {
+                const std::vector<ConstraintRow> rows = corner_rows(leave.at(i), a / 3, MovementPhase::y);
+                add(rows, {{a, a, leave.at(i)}}, violation(owner, rows, envelopes), 1, a);
             }
         }
     } else if (rehit) {

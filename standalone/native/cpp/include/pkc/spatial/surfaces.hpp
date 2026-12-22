@@ -176,9 +176,10 @@ std::size_t cover_rectangle(const Face& face, double u, double v);
 std::vector<FaceSide> face_sides(const Face& face, const std::vector<Rect>& cover);
 // The edges of a top or underside on whose line `region` [x0, z0, x1, z1] lies outside the face, overlapping them.
 std::vector<const Edge*> touched_edges(const Face& face, const Rect& region);
-// The ways off a top or underside for feet at `y`: its free sides (face_sides of its whole cover) that touch an edge
-// where it is open at `y`, each cut back along that edge where its open part ends at a wall; a notch is one way.
-std::vector<FaceSide> ways_off(const Face& face, double y);
+// The ways off a top or underside: its free sides (face_sides of its whole cover) that touch an edge where it is open
+// at the face's plane (its edges are there), each cut back along that edge where its open part ends at a wall; a notch
+// is one way.
+std::vector<FaceSide> ways_off(const Face& face);
 
 class SceneGeometry {
 public:

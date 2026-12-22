@@ -1,8 +1,9 @@
-// Leave sets and run-off faces.
+// Leave sets, the drop rule, a way's rows and run-off faces.
 #include "pkc/constraints/contacts.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -56,32 +57,39 @@ std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeomet
             }
         if (!launch) return std::nullopt;
     }
-    // The ways off the launch face at the feet (walled parts of its edges are no way), each as its rows at `cut`: one per
-    // bound, `kSolverMargin` past it.
-    const std::vector<FaceSide> ways = ways_off(*launch, y0);
-    auto rows_of = [&](const FaceSide& way) {
-        std::vector<ConstraintRow> rows;
-        for (const SideBound& b : way.bounds)
-            rows.push_back(ConstraintRow{b.direction > 0 ? Comparison::greater_equal : Comparison::less_equal,
-                                         b.axis == Axis::x ? ConstraintMode::x : ConstraintMode::z,
-                                         "walk_off:" + launch->name,
-                                         b.plane + static_cast<double>(b.direction) * kSolverMargin, cut});
-        return rows;
-    };
+    // The ways off the launch face (walled parts of its edges are no way), each as its rows at `cut`.
+    const std::vector<FaceSide> ways = ways_off(*launch);
+    const std::string name = "walk_off:" + launch->name;
     const SpaceBox& state = envelopes.states.at(cut);
     const std::array<double, 2> midpoint{(0. + state.x[0] + state.x[1]) / 2, (0. + state.z[0] + state.z[1]) / 2};
     // The first leave set with a way the envelope reaches at `cut`, every such way of it: the order is a preference, so
     // a set whose ways are all out of reach gives way to the next.
     std::vector<std::vector<ConstraintRow>> options;
-    for (const std::vector<std::size_t>& set : leave_sets(*launch, ways, landing, midpoint)) {
-        for (std::size_t i : set) {
-            std::vector<ConstraintRow> rows = rows_of(ways[i]);
-            if (!interaction_reachability(envelopes, Interaction{rows, {}, {}}).ruled_out)
-                options.push_back(std::move(rows));
-        }
-        if (!options.empty()) break;
-    }
+    for (std::size_t i : open_ways(leave_sets(*launch, ways, landing, midpoint), [&](std::size_t way) {
+             return !interaction_reachability(envelopes, Interaction{way_rows(ways[way], cut, name), {}, {}}).ruled_out;
+         }))
+        options.push_back(way_rows(ways[i], cut, name));
     return WalkOffFaces{launch->name, options};
+}
+
+std::vector<std::size_t> open_ways(const std::vector<std::vector<std::size_t>>& sets,
+                                   const std::function<bool(std::size_t)>& open) {
+    for (const std::vector<std::size_t>& set : sets) {
+        std::vector<std::size_t> out;
+        for (std::size_t i : set)
+            if (open(i)) out.push_back(i);
+        if (!out.empty()) return out;
+    }
+    return {};
+}
+
+std::vector<ConstraintRow> way_rows(const FaceSide& way, std::int64_t state, const std::string& name) {
+    std::vector<ConstraintRow> rows;
+    for (const SideBound& b : way.bounds)
+        rows.push_back(ConstraintRow{b.direction > 0 ? Comparison::greater_equal : Comparison::less_equal,
+                                     b.axis == Axis::x ? ConstraintMode::x : ConstraintMode::z, name,
+                                     b.plane + static_cast<double>(b.direction) * kSolverMargin, state});
+    return rows;
 }
 
 std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::vector<FaceSide>& ways,

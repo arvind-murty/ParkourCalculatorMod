@@ -1,9 +1,11 @@
-// Leave sets over a face's ways off (the run-off walk-off and the repair) and the run-off's walk-off faces.
+// Leave sets over a face's ways off, a way's rows and the drop rule (the run-off walk-off and the repair), and the
+// run-off's walk-off faces.
 #pragma once
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -23,9 +25,15 @@ namespace pkc {
 std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::vector<FaceSide>& ways,
                                                  const std::optional<Region>& next,
                                                  const std::array<double, 2>& midpoint);
+// The drop rule: every way of the first of `sets` with a way `open` accepts, in set order (none: no set has one).
+// `open` is asked of every way of a set before the next set.
+std::vector<std::size_t> open_ways(const std::vector<std::vector<std::size_t>>& sets,
+                                   const std::function<bool(std::size_t)>& open);
+// A way's rows at `state`, named `name`: one per bound, kSolverMargin past it.
+std::vector<ConstraintRow> way_rows(const FaceSide& way, std::int64_t state, const std::string& name);
 
-// The ways a program can walk off its launch face at a cut: the face, and the rows of each way off it (ways_off at the
-// feet) the envelopes reach at the cut, from the first leave set that has any (none: no set has one), named
+// The ways a program can walk off its launch face at a cut: the face, and the rows of each way off it (ways_off) the
+// envelopes reach at the cut, from the first leave set that has any (none: no set has one), named
 // `walk_off:<face>`, one per bound. Generation makes one walk-off per way.
 struct WalkOffFaces {
     std::string face;

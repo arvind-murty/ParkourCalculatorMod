@@ -676,13 +676,13 @@ std::vector<const Edge*> touched_edges(const Face& face, const Rect& region) {
     return out;
 }
 
-std::vector<FaceSide> ways_off(const Face& face, double y) {
+std::vector<FaceSide> ways_off(const Face& face) {
     if (face.axis != 1) fail("Only a top or underside has ways off");
     std::vector<Rect> ways;
     for (const FaceSide& free : face_sides(face, face.cover))
         for (const Edge* e : touched_edges(face, free.region)) {
             const std::size_t along = e->axis == 0 ? 1 : 0;
-            for (const auto& [lo, hi] : open_parts(*e, y)) {
+            for (const auto& [lo, hi] : open_parts(*e, face.plane)) {
                 if (std::min(free.region[along + 2], hi) - std::max(free.region[along], lo) <= kEdgeTolerance) continue;
                 // Cut back along the edge where the open part ends at a wall rather than at the edge's own end.
                 Rect way = free.region;
