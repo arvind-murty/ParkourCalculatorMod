@@ -196,23 +196,31 @@ std::vector<Rect> free_rectangles(const std::vector<NumBox>& boxes) {
     return result;
 }
 
+namespace {
+
+SideBound bound(int axis, std::int64_t direction, double plane) {
+    return SideBound{static_cast<Axis>(axis), direction, plane};
+}
+
+// A free X/Z rectangle beside a top or underside with its finite sides as bounds.
+FaceSide free_side(const Rect& region) {
+    std::vector<SideBound> bounds;
+    if (!std::isinf(region[0])) bounds.push_back(bound(0, 1, region[0]));
+    if (!std::isinf(region[2])) bounds.push_back(bound(0, -1, region[2]));
+    if (!std::isinf(region[1])) bounds.push_back(bound(2, 1, region[1]));
+    if (!std::isinf(region[3])) bounds.push_back(bound(2, -1, region[3]));
+    return {std::move(bounds), region};
+}
+
+}  // namespace
+
 std::vector<FaceSide> face_sides(const Face& face, const std::vector<Rect>& cover) {
     const double low = -INFINITY, high = INFINITY;
-    auto bound = [](int axis, std::int64_t direction, double plane) {
-        return SideBound{static_cast<Axis>(axis), direction, plane};
-    };
     std::vector<FaceSide> out;
     if (face.axis == 1) {  // tangents X, Z
         std::vector<NumBox> boxes;
         for (const Rect& r : cover) boxes.push_back(embed(r));
-        for (const Rect& region : free_rectangles(boxes)) {
-            std::vector<SideBound> bounds;
-            if (!std::isinf(region[0])) bounds.push_back(bound(0, 1, region[0]));
-            if (!std::isinf(region[2])) bounds.push_back(bound(0, -1, region[2]));
-            if (!std::isinf(region[1])) bounds.push_back(bound(2, 1, region[1]));
-            if (!std::isinf(region[3])) bounds.push_back(bound(2, -1, region[3]));
-            out.push_back({std::move(bounds), region});
-        }
+        for (const Rect& region : free_rectangles(boxes)) out.push_back(free_side(region));
         return out;
     }
     Rect own{low, low, high, high};
@@ -642,6 +650,56 @@ std::vector<std::array<double, 2>> blocked(const Edge& edge, double y) {
             out.back()[1] = std::max(out.back()[1], p[1]);
         else
             out.push_back(p);
+    return out;
+}
+
+std::vector<std::array<double, 2>> open_parts(const Edge& edge, double y) {
+    std::vector<std::array<double, 2>> out;
+    double from = edge.lo;
+    for (const auto& [lo, hi] : blocked(edge, y)) {
+        if (lo - from > kEdgeTolerance) out.push_back({from, lo});
+        from = std::max(from, hi);
+    }
+    if (edge.hi - from > kEdgeTolerance) out.push_back({from, edge.hi});
+    return out;
+}
+
+std::vector<const Edge*> touched_edges(const Face& face, const Rect& region) {
+    std::vector<const Edge*> out;
+    for (const Edge& e : face.edges) {
+        const std::size_t side = e.axis == 0 ? (e.sign > 0 ? 0 : 2) : (e.sign > 0 ? 1 : 3);  // the side on its line
+        const std::size_t along = e.axis == 0 ? 1 : 0;
+        if (std::fabs(region[side] - e.coordinate) <= kEdgeTolerance &&
+            std::min(region[along + 2], e.hi) - std::max(region[along], e.lo) > kEdgeTolerance)
+            out.push_back(&e);
+    }
+    return out;
+}
+
+std::vector<FaceSide> ways_off(const Face& face, double y) {
+    if (face.axis != 1) fail("Only a top or underside has ways off");
+    std::vector<Rect> ways;
+    for (const FaceSide& free : face_sides(face, face.cover))
+        for (const Edge* e : touched_edges(face, free.region)) {
+            const std::size_t along = e->axis == 0 ? 1 : 0;
+            for (const auto& [lo, hi] : open_parts(*e, y)) {
+                if (std::min(free.region[along + 2], hi) - std::max(free.region[along], lo) <= kEdgeTolerance) continue;
+                // Cut back along the edge where the open part ends at a wall rather than at the edge's own end.
+                Rect way = free.region;
+                if (lo > e->lo) way[along] = max_of(way[along], lo);
+                if (hi < e->hi) way[along + 2] = min_of(way[along + 2], hi);
+                ways.push_back(way);
+            }
+        }
+    // One way per rectangle (a notch is touched by two or three edges), none inside another.
+    auto within = [](const Rect& a, const Rect& b) { return a[0] >= b[0] && a[1] >= b[1] && a[2] <= b[2] && a[3] <= b[3]; };
+    std::vector<FaceSide> out;
+    for (std::size_t i = 0; i < ways.size(); ++i) {
+        bool dropped = false;
+        for (std::size_t j = 0; j < ways.size() && !dropped; ++j)
+            dropped = j != i && within(ways[i], ways[j]) && (ways[i] != ways[j] || j < i);
+        if (!dropped) out.push_back(free_side(ways[i]));
+    }
     return out;
 }
 

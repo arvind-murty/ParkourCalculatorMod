@@ -148,6 +148,8 @@ std::vector<Edge> edges(const Face& face);
 // The parts of a table edge walled off for feet at `y`: its walls with a cover rectangle at that height (at_height),
 // as sorted disjoint [lo, hi] intervals along the edge.
 std::vector<std::array<double, 2>> blocked(const Edge& edge, double y);
+// The parts of an edge not walled off at feet height `y`, wider than kEdgeTolerance.
+std::vector<std::array<double, 2>> open_parts(const Edge& edge, double y);
 
 // Whether feet in [y_lo, y_hi] are at the height of a side face's cover rectangle: a closed edge counts (where another
 // block hides the face, feet exactly at the edge are at its height: a player on b5 moving into b6 above it), an open
@@ -172,6 +174,11 @@ std::size_t cover_rectangle(const Face& face, double u, double v);
 // unbounded). A side face has its own side (beyond its plane), a side past each end of the cover along its horizontal
 // tangent and one in each gap between the cover's pieces; a top or underside has the free rectangles around the cover.
 std::vector<FaceSide> face_sides(const Face& face, const std::vector<Rect>& cover);
+// The edges of a top or underside on whose line `region` [x0, z0, x1, z1] lies outside the face, overlapping them.
+std::vector<const Edge*> touched_edges(const Face& face, const Rect& region);
+// The ways off a top or underside for feet at `y`: its free sides (face_sides of its whole cover) that touch an edge
+// where it is open at `y`, each cut back along that edge where its open part ends at a wall; a notch is one way.
+std::vector<FaceSide> ways_off(const Face& face, double y);
 
 class SceneGeometry {
 public:

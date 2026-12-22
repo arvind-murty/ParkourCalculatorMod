@@ -36,18 +36,6 @@ Region bounding(const std::vector<Region>& rs) {
     return out;
 }
 
-// The parts of an edge not walled off at feet height `y`.
-std::vector<std::array<double, 2>> open_parts(const Edge& edge, double y) {
-    std::vector<std::array<double, 2>> out;
-    double from = edge.lo;
-    for (const auto& [lo, hi] : blocked(edge, y)) {
-        if (lo - from > kEdgeTolerance) out.push_back({from, lo});
-        from = std::max(from, hi);
-    }
-    if (edge.hi - from > kEdgeTolerance) out.push_back({from, edge.hi});
-    return out;
-}
-
 LeaveFace leave_face(const ConstraintRow& row) {
     return {row.mode == ConstraintMode::x ? Axis::x : Axis::z, row.cmp == Comparison::greater_equal ? 1 : -1};
 }
@@ -166,6 +154,56 @@ LeaveSets leave_sets(const Region& footprint, const std::optional<Region>& landi
         out.sets = {{{xz[order[0]], beyond[order[0]]}, {xz[order[1]], beyond[order[1]]}},
                     {{xz[order[0]], -beyond[order[0]]}, {xz[order[1]], -beyond[order[1]]}}};
     }
+    return out;
+}
+
+std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::vector<FaceSide>& ways,
+                                                 const std::optional<Region>& next,
+                                                 const std::array<double, 2>& midpoint) {
+    // The face's extent on X and Z: its least edge facing - and its greatest facing +.
+    double least[2] = {INFINITY, INFINITY}, greatest[2] = {-INFINITY, -INFINITY};
+    for (const Edge& e : face.edges) {
+        const int k = e.axis == 0 ? 0 : 1;
+        if (e.sign < 0)
+            least[k] = std::min(least[k], e.coordinate);
+        else
+            greatest[k] = std::max(greatest[k], e.coordinate);
+    }
+    std::vector<std::size_t> forward, side, backward;
+    for (std::size_t i = 0; i < ways.size(); ++i) {
+        bool behind = false, ahead = false;
+        if (next) {
+            const Region& n = *next;  // [x0, z0, x1, z1]
+            for (const SideBound& b : ways[i].bounds) {
+                const int k = b.axis == Axis::x ? 0 : 1;
+                behind = behind || (b.direction > 0 ? n[k + 2] <= least[k] : n[k] >= greatest[k]);
+            }
+            for (const Edge* e : touched_edges(face, ways[i].region)) {
+                const int k = e->axis == 0 ? 0 : 1;
+                ahead = ahead || (e->sign > 0 ? n[k] >= e->coordinate : n[k + 2] <= e->coordinate);
+            }
+        }
+        (behind ? backward : ahead ? forward : side).push_back(i);
+    }
+    // Nearest the midpoint first: its distance to the way's rectangle (the repair's order).
+    auto ordered = [&](std::vector<std::size_t> set) {
+        auto distance = [&](std::size_t i) {
+            const Rect& r = ways[i].region;
+            return std::hypot(std::max({0., r[0] - midpoint[0], midpoint[0] - r[2]}),
+                              std::max({0., r[1] - midpoint[1], midpoint[1] - r[3]}));
+        };
+        std::stable_sort(set.begin(), set.end(), [&](std::size_t a, std::size_t b) { return distance(a) < distance(b); });
+        return set;
+    };
+    if (forward.empty()) {
+        std::vector<std::size_t> all(ways.size());
+        for (std::size_t i = 0; i < all.size(); ++i) all[i] = i;
+        return {ordered(all)};
+    }
+    std::vector<std::size_t> first = ordered(forward);
+    for (std::size_t i : ordered(side)) first.push_back(i);
+    std::vector<std::vector<std::size_t>> out{first};
+    if (!backward.empty()) out.push_back(ordered(backward));
     return out;
 }
 
