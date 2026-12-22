@@ -112,11 +112,12 @@ TEST(EnvelopeTests, SteppingTicksMoveAtTheirCasesStoppingHeight) {
                  std::invalid_argument);
 }
 
-// A five-input straight model from rest at the origin, push 0.1 and friction 0.5 on every tick, with `walls`.
-Model rest_model(std::vector<ConstraintRow> walls) {
+// A five-input straight model from rest at the origin, friction 0.5 on every tick, with `walls` and each tick's `push`.
+Model rest_model(std::vector<ConstraintRow> walls, std::vector<double> push = {.1, .1, .1, .1, .1}) {
     Model model = test::model_of(json(R"({"ticks": 5, "position": [0.0, 0.0], "velocity": [0.0, 0.0],
         "magnitude": [0.1, 0.1, 0.1, 0.1, 0.1], "friction": [0.5, 0.5, 0.5, 0.5, 0.5]})"));
     model.walls = std::move(walls);
+    model.magnitude = std::move(push);
     return model;
 }
 
@@ -125,7 +126,8 @@ ConstraintRow held_row(ConstraintMode mode, Comparison cmp, double rhs, std::int
 }
 
 // A move's rows appended at state 1 of an unconstrained approach contradict one another exactly where the envelopes of
-// the approach's model with those rows do (the move's own analysis), on the states the rows constrain.
+// the move's own model with those rows do (the move's own analysis), on the states the rows constrain, with the move's
+// own push where it differs from the approach's.
 TEST(EnvelopeTests, HeldRowsContradictWhereTheMovesOwnEnvelopesDo) {
     using M = ConstraintMode;
     using C = Comparison;
@@ -137,11 +139,18 @@ TEST(EnvelopeTests, HeldRowsContradictWhereTheMovesOwnEnvelopesDo) {
         std::vector<ConstraintRow> rows;  // relative to the cut
         std::optional<ProofReason> reason;
         std::int64_t state = 0;
+        std::vector<double> push = {.1, .1, .1, .1, .1};  // the move's own model's
     };
     const std::vector<Case> cases{
         // Each in reach alone; one tick moves at most 0.175 back from x >= 0.2.
         {"back along x", {held_row(M::x, C::greater_equal, .2, 1), held_row(M::x, C::less_equal, -.2, 2)},
          ProofReason::interval_reach_contradiction, 3},
+        // The same rows with the move's own push of 0.5 on that tick (a grounded input, say): 0.575 back is in reach.
+        {"back along x, pushed harder",
+         {held_row(M::x, C::greater_equal, .2, 1), held_row(M::x, C::less_equal, -.2, 2)},
+         std::nullopt,
+         0,
+         {.1, .1, .5, .1, .1}},
         {"on along x", {held_row(M::x, C::greater_equal, .2, 1), held_row(M::x, C::greater_equal, .1, 2)}},
         // Within 0.175 on each axis, 0.226 apart.
         {"across the diagonal",
@@ -155,9 +164,13 @@ TEST(EnvelopeTests, HeldRowsContradictWhereTheMovesOwnEnvelopesDo) {
         SCOPED_TRACE(c.name);
         std::vector<ConstraintRow> absolute = c.rows;
         for (ConstraintRow& row : absolute) *row.t1 += cut;
-        const std::optional<ReachContradiction> own = reachable_envelopes(rest_model(absolute), std::nullopt, cut)
-                                                           .contradiction;
-        const std::optional<ReachContradiction> held = held_contradiction(approach, cut, c.rows);
+        const Model model = rest_model(absolute, c.push);
+        const std::optional<ReachContradiction> own = reachable_envelopes(model, std::nullopt, cut).contradiction;
+        const auto own_ticks = [&](const std::vector<double>& values) {
+            return std::vector<double>(values.begin() + cut, values.end());
+        };
+        const std::optional<ReachContradiction> held =
+            held_contradiction(approach, cut, c.rows, own_ticks(model.magnitude), own_ticks(model.friction));
         if (c.name == "one state") {  // 0.283 from the start, out of the 0.25 reach: not a relation between the rows
             EXPECT_TRUE(own);
             EXPECT_FALSE(held);

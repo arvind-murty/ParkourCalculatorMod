@@ -288,36 +288,50 @@ Envelopes reachable_envelopes(const Model& model, const std::optional<std::vecto
     return out;
 }
 
-std::optional<ReachContradiction> held_contradiction(const Envelopes& envelopes, std::int64_t cut,
-                                                     const std::vector<ConstraintRow>& rows) {
-    const std::map<std::pair<std::int64_t, int>, Interval> bounds = row_bounds(rows, cut);
+std::optional<ReachContradiction> held_contradiction(const Envelopes& approach, std::int64_t cut,
+                                                     const std::vector<ConstraintRow>& rows,
+                                                     const std::vector<double>& magnitudes,
+                                                     const std::vector<double>& frictions) {
+    // States counted from the cut: the move's state 0 is the program's state `cut`.
+    const std::map<std::pair<std::int64_t, int>, Interval> bounds = row_bounds(rows, 0);
     std::vector<std::int64_t> held;  // the constrained states, ascending
     for (const auto& [key, range] : bounds)
         if (held.empty() || held.back() != key.first) held.push_back(key.first);
-    if (held.size() < 2 || envelopes.contradiction || !envelopes.model || held.front() < cut ||
-        held.back() >= static_cast<std::int64_t>(envelopes.states.size()))
+    if (held.size() < 2 || approach.contradiction || !approach.model || held.front() < 0 ||
+        held.back() > static_cast<std::int64_t>(std::min(magnitudes.size(), frictions.size())) ||
+        cut >= static_cast<std::int64_t>(approach.states.size()))
         return std::nullopt;
-    // The envelopes' own passes over the move's states, from the reach and velocity bounds at the cut; the approach has
-    // no contacts past its program.
-    const Model& model = *envelopes.model;
-    const SpaceBox& at = envelopes.states[static_cast<std::size_t>(cut)];
-    const auto& velocity = envelopes.velocities[static_cast<std::size_t>(cut)];
-    Swept swept = forward_pass(cut, held.back(), {at.x[0], at.z[0]}, {at.x[1], at.z[1]}, velocity[0], velocity[1],
-                               bounds, {}, model.magnitude, model.friction, model.ladder_ticks, std::nullopt);
-    if (swept.contradiction) return swept.contradiction;
-    if (std::optional<ReachContradiction> found = tighten(swept.states, swept.movements, cut)) return found;
-    // The travel bound between each pair of held states (the envelopes' radii).
-    const auto box = [&](std::int64_t state) -> const StateBox& {
-        return swept.states[static_cast<std::size_t>(state - cut)];
-    };
-    for (std::size_t j = 1; j < held.size(); ++j)
-        for (std::size_t i = 0; i < j; ++i)
-            if (std::optional<ReachContradiction> found =
-                    travel_gap(box(held[i]), box(held[j]), held[i], held[j],
-                               envelopes.radii.at(static_cast<std::size_t>(held[j])) -
-                                   envelopes.radii.at(static_cast<std::size_t>(held[i]))))
-                return found;
-    return std::nullopt;
+    // The envelopes' own passes over the move's states, from the approach's reach and velocity bounds at the cut (the
+    // program's) with the move's push and friction; no contacts or ladder ticks (wall hits and ladders are not
+    // production).
+    const SpaceBox& at = approach.states[static_cast<std::size_t>(cut)];
+    const auto& velocity = approach.velocities[static_cast<std::size_t>(cut)];
+    Swept swept = forward_pass(0, held.back(), {at.x[0], at.z[0]}, {at.x[1], at.z[1]}, velocity[0], velocity[1],
+                               bounds, {}, magnitudes, frictions, std::nullopt, std::nullopt);
+    std::optional<ReachContradiction> found = swept.contradiction;
+    if (!found) found = tighten(swept.states, swept.movements, 0);
+    // The travel bound between each pair of held states: the radii continued from the approach's speed at the cut.
+    if (!found) {
+        const Model& model = *approach.model;
+        const double speed = cut == 0 ? start_speed(model)
+                                      : model.friction.at(static_cast<std::size_t>(cut - 1)) *
+                                            (approach.radii.at(static_cast<std::size_t>(cut)) -
+                                             approach.radii.at(static_cast<std::size_t>(cut - 1)));
+        const std::vector<double> radii = travel_radii(speed, magnitudes, frictions, kMovementPadding);
+        const auto box = [&](std::int64_t state) -> const StateBox& {
+            return swept.states[static_cast<std::size_t>(state)];
+        };
+        for (std::size_t j = 1; j < held.size() && !found; ++j)
+            for (std::size_t i = 0; i < j && !found; ++i)
+                found = travel_gap(box(held[i]), box(held[j]), held[i], held[j],
+                                   radii.at(static_cast<std::size_t>(held[j])) -
+                                       radii.at(static_cast<std::size_t>(held[i])));
+    }
+    if (found) {
+        found->state += cut;
+        if (found->previous_state) *found->previous_state += cut;
+    }
+    return found;
 }
 
 ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interaction& interaction) {

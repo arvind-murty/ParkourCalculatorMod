@@ -138,12 +138,15 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
 std::vector<ReachVerdict> interaction_reachability_many(const Envelopes& envelopes,
                                                         const std::vector<Interaction>& interactions);
 
-// Whether the single-state X/Z `rows` of a move appended at state `cut` of `envelopes` (an unconstrained approach over
-// the move's ticks, with its model) contradict one another: their regions, each within its state's reach, out of reach
-// of each other by the ticks between. reachable_envelopes' own forward pass, interval passes and travel test over the
-// move's ticks alone, from the reach and velocity bounds at `cut` with the model's push and friction, testing travel
-// between the constrained states only; none when they constrain fewer than two states or the envelopes do not reach them.
-std::optional<ReachContradiction> held_contradiction(const Envelopes& envelopes, std::int64_t cut,
-                                                     const std::vector<ConstraintRow>& rows);
+// Whether the single-state X/Z `rows` of a move appended at state `cut` (relative to it) contradict one another: their
+// regions out of reach of each other by the ticks between. reachable_envelopes' own forward pass, interval passes and
+// travel test over the move's ticks alone, with the move's push and friction per tick (`magnitudes`, `frictions`, its
+// first tick first), from the reach, velocity bounds and travel speed of `approach` (envelopes with their model, over
+// the program the move is appended to) at `cut`, testing travel between the constrained states only. None when the rows
+// constrain fewer than two states or a state past the move's ticks.
+std::optional<ReachContradiction> held_contradiction(const Envelopes& approach, std::int64_t cut,
+                                                     const std::vector<ConstraintRow>& rows,
+                                                     const std::vector<double>& magnitudes,
+                                                     const std::vector<double>& frictions);
 
 }  // namespace pkc

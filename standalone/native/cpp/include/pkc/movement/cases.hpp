@@ -74,10 +74,13 @@ std::vector<ReachedOption> reachable_option(const GenerationContext& context, co
                                             bool jumping, const GateLabel& label, bool rules = false);
 // Whether the approach reach leaves room for a move's `rows`: at each state they constrain, the region of the
 // horizontal rows held there alone, open sides closed by the reach at that state, meets the reach; rows bounding no
-// region at a state never do; rows over two or more states must also reach together (InteractionGate::rows_together).
-// A face rectangle's check is this on its region's rows. True without a gate.
+// region at a state never do. A face rectangle's check is this on its region's rows. True without a gate.
 bool rows_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows, bool jumping,
                     const GateLabel& label);
+// Whether a built move's rows reach together, its constrained states within reach of each other with its own push and
+// friction (InteractionGate::rows_together); every generator asks it of each move it builds. True without a gate.
+bool choice_reachable(const GenerationContext& context, const MovementChoice& choice, bool jumping,
+                      const GateLabel& label);
 // A corner move's own extra check: in the X phase of its `first` tick the player is at the next state's x and still at
 // state `first`'s z, which `rows` (the move's, with corner_rows over first and first + 1) put over the face. Both
 // per-state regions lie off the face, so rows_reachable never meets that point or its travel distance. Whether the

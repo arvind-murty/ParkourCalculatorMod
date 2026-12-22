@@ -199,9 +199,9 @@ each option's rows against the approach reach, state by state, under the case's 
 that bound no region at a state fail it outright: a blip or corner blip side whose entry rows lie
 off its lower landing's face at the landing state is no move. Each reachable lower rectangle is
 its own flight program, and each option is checked with that rectangle's rows at L; an option
-that fails is no move there. The states that pass alone must then reach together (`rows_together`,
+that fails is no move there. The built move's states must then reach together (`choice_reachable`,
 [obstacle relevance](OBSTACLE_RELEVANCE.md)): an edge or position after out of reach of a lower
-rectangle, or of a walk-off's side, is no move. A state's distance from the states before the
+rectangle, or of a walk-off's side, with the move's own push, is no move. A state's distance from the states before the
 move is left to the screen's reach analysis, which rejects such a move before any solve. A
 corner case also checks its crossing (`corner_crossing_reachable`): in its first tick's X phase
 the player is at the next state's x and still at the first state's z, over the face. Its rows put

@@ -24,6 +24,7 @@
 #include "pkc/heuristics/sides.hpp"
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/normal.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/numerics/solver.hpp"
 #include "pkc/program.hpp"
@@ -1509,9 +1510,8 @@ TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
             return out;
         };
         const GenerationContext c = context(program, gate);
-        // Two states: one query each, then whether they reach together (rows_together), which the seam answers too.
         EXPECT_TRUE(rows_reachable(c, {row(ConstraintMode::x, 0., 0), row(ConstraintMode::z, 0., 1)}, false, label));
-        EXPECT_EQ(3, calls);
+        EXPECT_EQ(2, calls);
         calls = 0;
         EXPECT_TRUE(rows_reachable(c, {row(ConstraintMode::x, 0., 1), row(ConstraintMode::z, 0., 1)}, false, label));
         EXPECT_EQ(1, calls);
@@ -1541,9 +1541,9 @@ TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
         ASSERT_FALSE(gate.exclusions.empty());
         EXPECT_EQ((Region{x0, reach->z[0], reach->x[1], reach->z[1]}), gate.exclusions.back().horizontal);
     }
-    {  // Each state's rows within its reach alone, the far +x end at state 1 and the far -x end at state 2: one input
-       // cannot move back across, so they are ruled out together, logged at state 2 like a query, its box closed by the
-       // reach there.
+    {  // A two-input move's rows within their reach alone, the far +x end at state 1 and the far -x end at state 2: one
+       // input cannot move back across, so the built move is ruled out, logged at state 2 like a query, its box closed
+       // by the reach there.
         InteractionGate gate(scene);
         const GenerationContext c = context(program, gate);
         const std::optional<SpaceBox> one = approach_state(c, 1, false), two = approach_state(c, 2, false);
@@ -1551,10 +1551,17 @@ TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
         ConstraintRow back = row(ConstraintMode::x, two->x[0] + 1e-3, 2);
         back.cmp = Comparison::less_equal;
         const std::vector<ConstraintRow> rows{row(ConstraintMode::x, one->x[1] - 1e-3, 1), back};
-        EXPECT_TRUE(rows_reachable(c, {rows[0]}, false, label));
-        EXPECT_TRUE(rows_reachable(c, {rows[1]}, false, label));
+        EXPECT_TRUE(rows_reachable(c, rows, false, label));
         EXPECT_TRUE(gate.exclusions.empty());
-        EXPECT_FALSE(rows_reachable(c, rows, false, label));
+        auto move = [&](std::vector<ConstraintRow> constraints) {
+            ChoiceParts parts;
+            parts.constraints = std::move(constraints);
+            std::optional<MovementChoice> choice = event_choice(c, MovementType::normal, c.state, 2, false, parts);
+            if (!choice) throw std::logic_error("no two-input move");
+            return *choice;
+        };
+        EXPECT_TRUE(choice_reachable(c, move({rows[0]}), false, label));
+        EXPECT_FALSE(choice_reachable(c, move(rows), false, label));
         ASSERT_EQ(1u, gate.exclusions.size());
         const GateExclusion& x = gate.exclusions.back();
         EXPECT_EQ("face", x.owner);

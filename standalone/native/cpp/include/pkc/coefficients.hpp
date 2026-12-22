@@ -1,8 +1,10 @@
 // The movement coefficients of a plan's ticks, from the generated coefficient tables.
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "pkc/program.hpp"
@@ -47,5 +49,12 @@ struct Coefficients {
 
 // Throws std::invalid_argument for a request the coefficient tables do not cover.
 Coefficients compile_coefficients(const CoefficientRequest& request);
+
+// A shared-movement `request`'s ticks from `first` on, as a request of their own, and the tick it starts at: the first
+// of the jump ticks running up to `first` (the jump cooldown is zero after a tick without jump, as at a compile's
+// start), entered with the sprint and wall hit `head` compiled there. `head` is the compiled movement of a schedule
+// that agrees with `request` up to that tick; its compile equals `request`'s on those ticks.
+std::pair<CoefficientRequest, std::int64_t> continued_request(const CoefficientRequest& request,
+                                                             const CompiledMovement& head, std::int64_t first);
 
 }  // namespace pkc

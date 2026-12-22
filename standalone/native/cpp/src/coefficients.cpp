@@ -132,4 +132,23 @@ Coefficients compile_coefficients(const CoefficientRequest& request) {
     return request.shared_movement ? shared(request) : legacy(request);
 }
 
+std::pair<CoefficientRequest, std::int64_t> continued_request(const CoefficientRequest& request,
+                                                             const CompiledMovement& head, std::int64_t first) {
+    check_schedule(request);
+    if (!request.shared_movement || first < 0 || first >= static_cast<std::int64_t>(request.jump.size()))
+        fail("Invalid continued schedule");
+    std::int64_t start = first;
+    while (start > 0 && request.jump[static_cast<std::size_t>(start - 1)]) --start;
+    const auto from = [&](const std::vector<bool>& flags) {
+        return std::vector<bool>(flags.begin() + start, flags.end());
+    };
+    CoefficientRequest out{from(request.grounded), from(request.jump), request.inputs, true, {}, {}, false};
+    out.inputs.incoming_sprint = head.air_sprinting.at(static_cast<std::size_t>(start));
+    out.previous_horizontal_collision = head.horizontal_collision.at(static_cast<std::size_t>(start));
+    for (const ContactState& contact : request.contacts)
+        if (contact.state > start) out.contacts.push_back({contact.state - start, contact.axis});
+    if (request.sneak) out.sneak = from(*request.sneak);
+    return {std::move(out), start};
+}
+
 }  // namespace pkc

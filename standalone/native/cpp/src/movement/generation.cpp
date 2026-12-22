@@ -137,14 +137,12 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
                     parts.vertical = {landing};
                     parts.finite = {event};
                     parts.constraints = concat(finite_rows(1, option.rectangle, contact_region_offset(event)), sides);
-                    // The rectangle and the sides each reach (reachable_option, walk_off_variants); together?
-                    if (context.gate &&
-                        !context.gate->rows_together(context, parts.constraints, jumping, label(name, "landing")))
-                        continue;
                     parts.support = name;
                     parts.landing_phase = LandingPhase::pre;
+                    // The rectangle and the sides each reach (reachable_option, walk_off_variants), and together.
                     if (auto choice = event_choice(context, MovementType::normal, context.state, *t + 1, jumping,
-                                                   std::move(parts))) {
+                                                   std::move(parts));
+                        choice && choice_reachable(context, *choice, jumping, label(name, "landing"))) {
                         choice->backward = option.measures;
                         choice->backward_verdict = option.backward;
                         out.push_back(std::move(*choice));
@@ -239,11 +237,8 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
     const Rows lower_part = rectangle_rows(rectangle, landing, kLandingRows);
     // The walk-off's side and the lower rectangle's rows: the rows each case's sides share.
     const Rows lower_rows = concat(walk_off, lower_part);
-    // R7: each option below meets the lower rectangle on the landing tick, its reach checked with lower_part.
-    // The walk-off side's row is checked alone (walk_off_variants); whether a case's rows reach with it.
-    auto walked_off_together = [&](const Rows& rows, const GateLabel& gate_label) {
-        return walk_off.empty() || !context.gate || context.gate->rows_together(context, rows, jumping, gate_label);
-    };
+    // R7: each option below meets the lower rectangle on the landing tick, its reach checked with lower_part; the built
+    // move, with the walk-off side's row, must reach together.
     for (const Face* listed : faces) {
         const Face& higher = *listed;  // named references, not structured bindings: the lambdas below capture them
         const std::string& name = higher.name;
@@ -291,10 +286,9 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                     continue;
                 for (const Rows& rows : options) {
                     if (!made.insert({MovementCase::blip, concat(rows, top)}).second) continue;
-                    if (!walked_off_together(concat(concat(lower_rows, rows), top), label(name, MovementCase::blip)))
-                        continue;
                     if (auto choice = named(context, MovementType::stepping, event_of(MovementCase::blip, higher.plane),
-                                            jumping, concat(concat(lower_rows, rows), top), name)) {
+                                            jumping, concat(concat(lower_rows, rows), top), name);
+                        choice && choice_reachable(context, *choice, jumping, label(name, MovementCase::blip))) {
                         choice->backward = top_measures;
                         choice->backward_verdict = top_backward;
                         found.push_back({std::move(*choice), concat(lower_rows, top), MovementCase::blip, rows[0]});
@@ -348,9 +342,9 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             for (const TopChoice& option : reached) {
                 const auto& [constraint, backward, measures] = option;
                 if (!made.insert({c, constraint}).second) continue;
-                if (!walked_off_together(concat(lower_rows, constraint), label(name, c))) continue;
                 if (auto choice = named(context, MovementType::stepping, event_of(c, y), jumping,
-                                        concat(lower_rows, constraint), std::nullopt)) {
+                                        concat(lower_rows, constraint), std::nullopt);
+                    choice && choice_reachable(context, *choice, jumping, label(name, c))) {
                     choice->backward = measures;
                     choice->backward_verdict = backward;
                     // A blip-up's sides share its top; a corner case's corners are the sides of one move.
@@ -420,7 +414,8 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                     std::vector<ContactEvent> finite;
                                     if (lands) finite.push_back(contact_event(face, Axis::y, -1, 1, ContactRole::landing));
                                     if (auto choice = named(context, MovementType::stepping, event, jumping, rows, name,
-                                                            std::move(finite), lands)) {
+                                                            std::move(finite), lands);
+                                        choice && choice_reachable(context, *choice, jumping, label(name, c))) {
                                         choice->backward = top_measures;
                                         choice->backward_verdict = top_backward;
                                         found.push_back({std::move(*choice), concat(clear, top), c, rows[0]});
@@ -451,7 +446,8 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                                 event.higher_height = face.plane;
                                 TopChoice after = corner_after(context, event, rows, true);
                                 if (auto choice = named(context, MovementType::stepping, std::move(event), true,
-                                                        rows, std::nullopt)) {
+                                                        rows, std::nullopt);
+                                    choice && choice_reachable(context, *choice, true, reach_label)) {
                                     choice->backward = std::move(after.measures);
                                     choice->backward_verdict = std::move(after.backward);
                                     // The corners are the sides of one move; the X edge's row is the entry.
@@ -513,7 +509,8 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
                 parts.constraints = finite_rows(1, reached.rectangle, contact_region_offset(event));
                 parts.finite = {std::move(event)};
                 if (auto choice = event_choice(context, MovementType::ceiling, context.state, *hit + 1, jumping,
-                                               std::move(parts))) {
+                                               std::move(parts));
+                    choice && choice_reachable(context, *choice, jumping, label(owner, "ceiling"))) {
                     choice->backward = std::move(reached.measures);
                     choice->backward_verdict = std::move(reached.backward);
                     out.push_back(std::move(*choice));
@@ -543,7 +540,8 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
                         if (!sides.insert({edge.axis, edge.sign, row.rhs}).second ||
                             !rows_reachable(context, rows, true, label(owner, "grind")))
                             continue;
-                        if (auto choice = named(context, MovementType::ceiling, event, true, rows, std::nullopt)) {
+                        if (auto choice = named(context, MovementType::ceiling, event, true, rows, std::nullopt);
+                            choice && choice_reachable(context, *choice, true, label(owner, "grind"))) {
                             choice->backward = part.measures;
                             choice->backward_verdict = part.backward;
                             found.push_back({std::move(*choice), part.rows, MovementCase::grind, row});
