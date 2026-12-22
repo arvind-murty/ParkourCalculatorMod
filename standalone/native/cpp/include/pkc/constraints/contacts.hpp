@@ -16,11 +16,6 @@
 
 namespace pkc {
 
-// The rows that keep the player outside `region` at `tick`, one per side, named `<reason>:<face>`, nearest side to the
-// position (x, z) first.
-std::vector<ConstraintRow> avoid_contact_rows(std::int64_t tick, const std::string& reason, const std::string& face,
-                                              const Region& region, double x, double z);
-
 // One way to leave a footprint: an axis (X or Z) and a direction (-1 or 1) along it.
 using LeaveFace = std::pair<Axis, int>;
 
@@ -44,13 +39,12 @@ std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::ve
                                                  const std::optional<Region>& next,
                                                  const std::array<double, 2>& midpoint);
 
-// The ways a program can walk off its launch face at a cut: the face, the bounding region of its cover, and the face
-// rows it can leave by: the open sides the envelopes reach at the cut, from the first leave set, in preference order,
-// that has any (none: no set has one). Generation makes one walk-off per row.
+// The ways a program can walk off its launch face at a cut: the face, and the rows of each way off it (ways_off at the
+// feet) the envelopes reach at the cut, from the first leave set that has any (none: no set has one), named
+// `walk_off:<face>`, one per bound. Generation makes one walk-off per way.
 struct WalkOffFaces {
     std::string face;
-    Region region{};
-    std::vector<ConstraintRow> options;
+    std::vector<std::vector<ConstraintRow>> options;
 };
 
 // The ways the program can walk off its launch face at `cut`, or nullopt when there are none; `landing` is the

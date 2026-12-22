@@ -318,20 +318,14 @@ std::vector<ConstraintRow> side_rows(const Program& program, const std::string& 
     return out;
 }
 
-// Whether `row` keeps every point it allows out of `region` (player space).
-bool outside(const ConstraintRow& row, const Region& region) {
-    const bool x = row.mode == ConstraintMode::x;
-    return row.cmp == Comparison::greater_equal ? row.rhs >= region[x ? 2 : 3] : row.rhs <= region[x ? 0 : 1];
-}
-
 // A move ends grounded when its Y phase, from the state before it, meets a top. For every such move of a generated
 // program after the start's (a fixed position), the program's rows with its compiled contact rows hold that state
 // inside a cover rectangle of the top it lands on (with each of its region choices there, when it has some), so no solve
 // can plan a grounded move that finds no support: an unplanned walk-off cannot arise. Every choice the gated generator
 // gives for up to two runs, then a jump or a walk-off onto a lower goal or nothing, from a rectangular start and from an
-// L-shaped one (its goal a player width clear of it, so the L does not notch the goal's top). A walk-off from the
-// rectangular start has one side row at its walk-off state, holding that state off the start's cover; one from the
-// L-shaped start has none, since a launch face that does not fill its bounding box has no side analysis (P18).
+// L-shaped one (its goal a player width clear of it, so the L does not notch the goal's top). A walk-off from either
+// start has the rows of one way off it at its walk-off state (one row for a side, two for the L's notch), which together
+// hold that state off every rectangle of the start's cover.
 TEST(GroundedStateTests, EveryGroundedMoveStartsOverItsTop) {
     for (const bool rectangle : {true, false}) {
         SCOPED_TRACE(rectangle ? "rectangular start" : "L-shaped start");
@@ -365,13 +359,14 @@ TEST(GroundedStateTests, EveryGroundedMoveStartsOverItsTop) {
                         SCOPED_TRACE("walk-off at state " + std::to_string(parent.profile.duration));
                         ++walk_offs;
                         const std::vector<ConstraintRow> sides = side_rows(end, start.name);
-                        if (rectangle) {
-                            ASSERT_EQ(1u, sides.size());
-                            EXPECT_EQ(parent.profile.duration, sides[0].t1.value());
-                            EXPECT_TRUE(outside(sides[0], start.cover.at(0)));
-                        } else {
-                            EXPECT_TRUE(sides.empty());
-                        }
+                        ASSERT_FALSE(sides.empty());
+                        if (rectangle) EXPECT_EQ(1u, sides.size());
+                        for (const ConstraintRow& side : sides)
+                            EXPECT_EQ(parent.profile.duration, side.t1.value());
+                        const Region off = rows_region(sides);
+                        for (const Rect& c : start.cover)
+                            EXPECT_TRUE(std::min(off[2], c[2]) <= std::max(off[0], c[0]) ||
+                                        std::min(off[3], c[3]) <= std::max(off[1], c[1]));
                     }
                     programs.push_back(std::move(end));
                 }
@@ -423,7 +418,12 @@ WalkOffs walk_offs(const Scene& scene, InteractionGate& gate, const std::string&
         const std::optional<WalkOffFaces> faces = walk_off_faces(scene, scene_geometry(scene), out.parent,
                                                                  out.parent.profile.duration, *envelope,
                                                                  rectangle.value());
-        out.sides.push_back(faces ? faces->options : std::vector<ConstraintRow>{});
+        std::vector<ConstraintRow> sides;  // start is a rectangle: each way off it is one side, one row
+        for (const std::vector<ConstraintRow>& way : faces ? faces->options : std::vector<std::vector<ConstraintRow>>{}) {
+            EXPECT_EQ(1u, way.size());
+            sides.insert(sides.end(), way.begin(), way.end());
+        }
+        out.sides.push_back(sides);
         out.programs.push_back(std::move(p));
     }
     return out;

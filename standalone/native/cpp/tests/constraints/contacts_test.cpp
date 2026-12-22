@@ -440,9 +440,13 @@ TEST(ExposedTopTests, ExactHeightSlotKeepsItsFloor) {
 
 using test::boxes_request;
 
+// Each way off as its rows' "X GE"-style forms, sorted and joined by " & "; the ways as a multiset (the order within a
+// leave set is not a decision).
+using Ways = std::multiset<std::string>;
+
 struct Faces {
     WalkOffFaces result;
-    std::vector<std::pair<std::string, std::string>> faces;
+    Ways ways;
     std::string launch;  // the launch face
 };
 
@@ -475,11 +479,17 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
         walk_off_faces(scene, geometry, program, 1, envelopes, geometry.block_top(landing).regions.at(0));
     if (!found) return std::nullopt;
     Faces out{*found, {}, found->face};
-    for (const ConstraintRow& r : found->options) out.faces.emplace_back(as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)));
+    for (const std::vector<ConstraintRow>& way : found->options) {
+        std::vector<std::string> forms;
+        for (const ConstraintRow& r : way)
+            forms.push_back(as_text(codec::encode(r.mode)) + " " + as_text(codec::encode(r.cmp)));
+        std::sort(forms.begin(), forms.end());
+        std::string text;
+        for (const std::string& f : forms) text += (text.empty() ? "" : " & ") + f;
+        out.ways.insert(text);
+    }
     return out;
 }
-
-using Rows = std::vector<std::pair<std::string, std::string>>;
 
 TEST(WalkOffFaceTests, LeaveSetsFollowTheLandingDirection) {
     // A footprint x 0..1, z 0..1. Beyond +z (overlapping in x, its centre at +x): +z, then toward the landing (+x)
@@ -719,40 +729,86 @@ TEST(WalkOffFaceTests, FacesFollowTheLandingDirectionAndSkipBlockedOnes) {
         first.insert(first.end(), rest.begin(), rest.end());
         return first;
     };
-    EXPECT_EQ((Rows{{"X", "GE"}, {"Z", "GE"}, {"Z", "LE"}}), faces("low", beyond).value().faces);
-    EXPECT_EQ((Rows{{"Z", "GE"}, {"Z", "LE"}}), faces("low", with_blocks({{"wall", json("[2, 0, 0, 3, 3, 2]")}}, beyond)).value().faces);
-    EXPECT_EQ((Rows{{"X", "GE"}, {"Z", "GE"}, {"Z", "LE"}}),
-              faces("low", with_blocks({{"wall", json("[2, 0, 0, 3, 3, 1]")}}, beyond)).value().faces);
+    EXPECT_EQ((Ways{"X GE", "Z GE", "Z LE"}), faces("low", beyond).value().ways);
+    // A taller block along all of +x: no way toward the landing, and -x stays reserved behind the z sides.
+    EXPECT_EQ((Ways{"Z GE", "Z LE"}), faces("low", with_blocks({{"wall", json("[2, 0, 0, 3, 3, 2]")}}, beyond)).value().ways);
+    EXPECT_EQ((Ways{"X GE", "Z GE", "Z LE"}),
+              faces("low", with_blocks({{"wall", json("[2, 0, 0, 3, 3, 1]")}}, beyond)).value().ways);
     const Named walls{{"east", json("[2, 0, -1, 3, 3, 3]")}, {"north", json("[-1, 0, 2, 3, 3, 3]")},
                       {"south", json("[-1, 0, -1, 3, 3, 0]")}};
-    EXPECT_EQ((Rows{{"X", "LE"}}), faces("low", with_blocks(walls, beyond)).value().faces);
-    EXPECT_EQ(Rows{}, faces("low", with_blocks(with_blocks({{"west", json("[-1, 0, -1, 0, 3, 3]")}}, walls), beyond)).value().faces);
+    EXPECT_EQ((Ways{"X LE"}), faces("low", with_blocks(walls, beyond)).value().ways);
+    EXPECT_EQ(Ways{}, faces("low", with_blocks(with_blocks({{"west", json("[-1, 0, -1, 0, 3, 3]")}}, walls), beyond)).value().ways);
     const Named diagonal{{"low", json("[3, -1, 3, 5, 0, 5]")}};
-    EXPECT_EQ((Rows{{"X", "GE"}, {"Z", "GE"}}), faces("low", diagonal).value().faces);
+    EXPECT_EQ((Ways{"X GE", "Z GE"}), faces("low", diagonal).value().ways);
     // The walls clip low's top into two rectangles; the landing is one of them (faces lands on its first).
-    EXPECT_EQ((Rows{{"Z", "LE"}, {"X", "LE"}}),
-              faces("low", with_blocks({walls[0], walls[1]}, diagonal)).value().faces);
+    EXPECT_EQ((Ways{"Z LE", "X LE"}), faces("low", with_blocks({walls[0], walls[1]}, diagonal)).value().ways);
     // The start and goal clip floor's top into several rectangles; the landing is its first.
-    EXPECT_EQ((Rows{{"X", "LE"}, {"Z", "GE"}, {"Z", "LE"}}),
-              faces("floor", {{"floor", json("[-2, -1, -2, 4, 0, 4]")}}, {-1., 3.2}, {-1., 2.6}).value().faces);
-    EXPECT_EQ(Rows{}, faces("low", beyond, {.5, 1.5}, {.5, 1.5}).value().faces);
+    EXPECT_EQ((Ways{"X LE", "Z GE", "Z LE"}),
+              faces("floor", {{"floor", json("[-2, -1, -2, 4, 0, 4]")}}, {-1., 3.2}, {-1., 2.6}).value().ways);
+    EXPECT_EQ(Ways{}, faces("low", beyond, {.5, 1.5}, {.5, 1.5}).value().ways);
 }
 
 TEST(WalkOffFaceTests, ALaterLeaveSetIsTakenWhenThePreferredSidesAreOutOfReach) {
     // Start's player-space top is x, z -.3..2.3. From x -1..0, z .5..1.5 a landing beyond +x prefers +x and the z sides,
     // all out of reach, so the walk-off leaves by -x. Diagonal beyond +x+z from x .5..1.5, z -1..0: +x and +z, then -x
     // and -z, of which only -z is in reach.
-    EXPECT_EQ((Rows{{"X", "LE"}}), faces("low", {{"low", json("[4, -1, 1, 6, 0, 3]")}}, {-1., 0.}, {.5, 1.5}).value().faces);
-    EXPECT_EQ((Rows{{"Z", "LE"}}), faces("low", {{"low", json("[3, -1, 3, 5, 0, 5]")}}, {.5, 1.5}, {-1., 0.}).value().faces);
+    EXPECT_EQ((Ways{"X LE"}), faces("low", {{"low", json("[4, -1, 1, 6, 0, 3]")}}, {-1., 0.}, {.5, 1.5}).value().ways);
+    EXPECT_EQ((Ways{"Z LE"}), faces("low", {{"low", json("[3, -1, 3, 5, 0, 5]")}}, {.5, 1.5}, {-1., 0.}).value().ways);
 }
 
-TEST(WalkOffFaceTests, TheSupportIsTheLaunchComponentAndMustTileARectangle) {
+TEST(WalkOffFaceTests, TheSupportIsTheLaunchComponent) {
     const Value north = json("[0, -1, 3, 2, 0, 5]");
     EXPECT_EQ("start", faces("low", {{"far", json("[3, 0, 0, 4, 1, 2]")}, {"low", north}}).value().launch);
+    // ext merges into start's top (x -.3..3.3); its +x way's row lies past x 3.3.
     const Faces f = faces("low", {{"ext", json("[2, 0, 0, 3, 1, 2]")}, {"low", north}}).value();
-    EXPECT_TRUE(json_eq(array({text("ext+start"), real(3 + kHalfWidth)}),
-                      array({text(f.launch), value(f.result.region.at(2))})));
-    EXPECT_FALSE(faces("low", {{"ext", json("[2, 0, 0, 3, 1, 1]")}, {"low", north}}).has_value());
+    EXPECT_EQ("ext+start", f.launch);
+    EXPECT_EQ((Ways{"X GE", "X LE", "Z GE"}), f.ways);
+    for (const std::vector<ConstraintRow>& way : f.result.options)
+        if (way.at(0).mode == ConstraintMode::x && way.at(0).cmp == Comparison::greater_equal)
+            EXPECT_EQ(3 + kHalfWidth + kSolverMargin, way.at(0).rhs);
+    // A shorter ext makes an L (notch x >= 2.3, z >= 1.3). Landing past +z: +z and the notch (past its z 1.3 edge) are
+    // forward, +x and -x side; -z lies behind the whole face.
+    EXPECT_EQ((Ways{"X GE & Z GE", "Z GE", "X GE", "X LE"}),
+              faces("low", {{"ext", json("[2, 0, 0, 3, 1, 1]")}, {"low", north}}).value().ways);
+}
+
+TEST(WalkOffFaceTests, AnLLaunchLeavesByItsNotch) {
+    // start + ext: x -.3..3.3 by z -.3..1.3 and x -.3..2.3 by z -.3..2.3; notch x >= 2.3, z >= 1.3.
+    const Named ext{{"ext", json("[2, 0, 0, 3, 1, 1]")}};
+    auto with = [&](const char* low) {
+        Named out = ext;
+        out.emplace_back("low", json(low));
+        return out;
+    };
+    // Landing toward the notch (x 2.7..5.3, z 1.7..4.3): the notch is forward, every other way side.
+    const char* notch = "[3, -1, 2, 5, 0, 4]";
+    EXPECT_EQ((Ways{"X GE & Z GE", "X GE", "X LE", "Z GE", "Z LE"}), faces("low", with(notch)).value().ways);
+    // Reach only near the inner corner: the notch alone, its two rows past its two edges at the walk-off state.
+    const Faces corner = faces("low", with(notch), {2., 3.}, {1., 2.}).value();
+    EXPECT_EQ((Ways{"X GE & Z GE"}), corner.ways);
+    std::set<std::pair<ConstraintMode, double>> rows;
+    for (const ConstraintRow& r : corner.result.options.at(0)) {
+        EXPECT_EQ("walk_off:ext+start", r.name);
+        EXPECT_EQ(1, r.t1.value());
+        EXPECT_EQ(Comparison::greater_equal, r.cmp);
+        rows.insert({r.mode, r.rhs});
+    }
+    EXPECT_EQ((std::set<std::pair<ConstraintMode, double>>{{ConstraintMode::x, 2 + kHalfWidth + kSolverMargin},
+                                                           {ConstraintMode::z, 1 + kHalfWidth + kSolverMargin}}),
+              rows);
+    // Past +x and +z: the notch, +x and +z; -x and -z only when none of those is in reach.
+    const char* far = "[5, -1, 5, 7, 0, 7]";
+    EXPECT_EQ((Ways{"X GE & Z GE", "X GE", "Z GE"}), faces("low", with(far)).value().ways);
+    EXPECT_EQ((Ways{"X LE", "Z LE"}), faces("low", with(far), {-1., 0.}, {-1., 0.}).value().ways);
+}
+
+TEST(WalkOffFaceTests, AUGapIsOneWayWithThreeBounds) {
+    // start (x, z -.3..2.3) with arms up +z: left x -.3..1.3, right x 1.7..3.3, both to z 4.3; the gap between them,
+    // x 1.3..1.7 past z 2.3, is one way bounded on three sides. A landing below the gap, reach over the left arm and gap.
+    const Faces u = faces("low", {{"left", json("[0, 0, 2, 1, 1, 4]")}, {"right", json("[2, 0, 1, 3, 1, 4]")},
+                                  {"low", json("[1, -3, 3, 2, -2, 5]")}},
+                          {1.2, 1.6}, {2.5, 3.}).value();
+    EXPECT_EQ((Ways{"X GE & X LE & Z GE"}), u.ways);
 }
 
 // The gate's proof for the program.
@@ -814,7 +870,7 @@ TEST(WalkOffFaceTests, RunoffSceneWalksOffOnceTheEdgeIsReachable) {
 }
 
 TEST(WalkOffFaceTests, InputZeroCannotLeaveAnInitialSupportOfAnyShape) {
-    // Standing on start and ext, an L whose sides walk_off_faces cannot analyse; state 0 is still on it.
+    // Standing on start and ext, an L: state 0 is the initial position, still on it, whatever ways off it has.
     const Scene scene = prepare_scene(boxes_request(json("[0.5, 1, 1.9]"), json("[0.25, -0.0784000015258789, 0]"), -90,
                                                     {{"start", json("[-2, 0, -2, 1, 1, 2]")}, {"ext", json("[0, 0, 2, 1, 1, 3]")},
                                                      {"middle", json("[1, -1, -2, 4, 0, 2]")}, {"goal", json("[6, -1, -1, 7, 0, 1]")}}));
@@ -898,6 +954,49 @@ TEST(WalkOffFaceTests, ARunOffLeavesByAReachableSideAwayFromItsLanding) {
     const Value proof = check_program(gate, runoff);
     EXPECT_TRUE(is_null(proof)) << dumps(proof, true, false);
     EXPECT_TRUE(json_eq(json(R"([["Z", "LE", 1]])"), walk_off_rows(runoff, "start")));
+}
+
+TEST(WalkOffFaceTests, ARunOffLeavesAnLByItsNotch) {
+    // start + arm, an L (x -2.3..1.3 by z -2.3..0.3 and x -2.3..-.7 by z -.3..2.3; notch x >= -.7, z >= .3), with `deep`
+    // far below the notch. The player runs +z, .1 from the notch: a walk-off on input 1 leaves by the notch, its two rows
+    // at one state, and the screen passes it.
+    Object request = fields(boxes_request(json("[0.5, 1, 0.2]"), json("[0, -0.0784000015258789, 0.25]"), 0,
+                                          {{"start", json("[-2, 0, -2, 1, 1, 0]")}, {"arm", json("[-2, 0, 0, -1, 1, 2]")},
+                                           {"deep", json("[0, -31, 1, 8, -30, 12]")},
+                                           {"goal", json("[12, -31, 8, 13, -30, 9]")}}));
+    put(request, "geometryBounds", json("[-10, -32, -10, 20, 12, 14]"));
+    const Scene scene = prepare_scene(object(request));
+    const std::string launch = scene_geometry(scene).block_top("start").name;
+    InteractionGate gate(scene);
+    auto choices = [&](const Program& from, InteractionGate* g, const std::string& support) {
+        std::vector<MovementChoice> out;
+        for (MovementChoice& c : generate_choices(MovementType::normal, program_context(from, g, scene, 60)))
+            if (c.terminal_support == support && !c.profile.jump.at(0)) out.push_back(std::move(c));
+        return out;
+    };
+    Program program = empty_program(to_value(scene.initial));
+    // One grounded tick on the L, in the rectangle holding the player (input 0 cannot leave the initial support).
+    std::optional<Program> stay;
+    for (const MovementChoice& c : choices(program, nullptr, launch))
+        if (c.profile.duration == 1)
+            if (std::optional<Program> p = append_choice(program, c); p && is_null(check_program(gate, *p))) {
+                stay = std::move(p);
+                break;
+            }
+    program = stay.value();
+    std::vector<Program> notched;
+    for (const MovementChoice& c : choices(program, &gate, "deep")) {
+        const Program runoff = append_choice(program, c).value();
+        if (json_eq(json(R"([["X", "GE", 1], ["Z", "GE", 1]])"), walk_off_rows(runoff, launch)) ||
+            json_eq(json(R"([["Z", "GE", 1], ["X", "GE", 1]])"), walk_off_rows(runoff, launch)))
+            notched.push_back(runoff);
+    }
+    ASSERT_FALSE(notched.empty());
+    EXPECT_TRUE(excluded_inputs(gate).empty());
+    for (const Program& runoff : notched) {
+        const Value proof = check_program(gate, runoff);
+        EXPECT_TRUE(is_null(proof)) << dumps(proof, true, false);
+    }
 }
 
 // The names of the faces of the given blocks in one direction, or in all six without `axis`.

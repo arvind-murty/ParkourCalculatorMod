@@ -472,7 +472,7 @@ Within 22.5° of an axis the heading is that axis and allows moving forward and 
 sideways, so only straight back is disallowed; otherwise it is its quadrant's diagonal
 and allows only its two forward axis directions. This is a heuristic for when the
 landing is not known; run-off avoidance, which knows its landing, keeps its own
-beyond-on-both-axes test (`walk_off_faces`, `constraints/contacts`).
+leave sets (`leave_sets`, `constraints/contacts`).
 
 A move is backward for:
 

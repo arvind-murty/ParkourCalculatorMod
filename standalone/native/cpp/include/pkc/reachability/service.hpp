@@ -97,10 +97,11 @@ public:
     std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
                                          const Objective& objective);
 
-    // The rows a no-jump run-off can leave its launch face by toward a landing (its rectangle, player space), at the
-    // context's end state: walk_off_faces' options; nullopt without a side analysis. No row logs the exclusion.
-    std::optional<std::vector<ConstraintRow>> walk_off(const GenerationContext& context, const Region& landing,
-                                                       const GateLabel& label);
+    // The ways a no-jump run-off can leave its launch face by toward a landing (its rectangle, player space), each as its
+    // rows at the context's end state: walk_off_faces' options; nullopt without a launch face. None logs the exclusion,
+    // its region the reach at that state.
+    std::optional<std::vector<std::vector<ConstraintRow>>> walk_off(const GenerationContext& context,
+                                                                    const Region& landing, const GateLabel& label);
 
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.
@@ -115,7 +116,7 @@ public:
     std::function<std::optional<MovementChoice>(const GenerationContext& context, std::int64_t inputs, bool jumping)>
         approach_choice;
     // Test seam: given a query_many or walk_off call's label and jumping flag, a verdict answers every box of it in
-    // place of the real check (for walk_off: ruled out, no row; else no side analysis); empty, or nullopt, runs the
+    // place of the real check (for walk_off: ruled out, no way; else no launch face); empty, or nullopt, runs the
     // real check.
     std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
     // Test seam: compiles a preparation's coefficient request in place of compile_coefficients; empty calls
@@ -161,7 +162,7 @@ std::optional<SpaceBox> approach_state(const GenerationContext& context, std::in
 std::optional<Region> reachable_part(const GenerationContext& context, const Region& region, std::int64_t tick,
                                      bool jumping);
 // The gate's walk_off; nullopt without a gate.
-std::optional<std::vector<ConstraintRow>> walk_off_sides(const GenerationContext& context, const Region& landing,
-                                                         const GateLabel& label);
+std::optional<std::vector<std::vector<ConstraintRow>>> walk_off_sides(const GenerationContext& context,
+                                                                      const Region& landing, const GateLabel& label);
 
 }  // namespace pkc
