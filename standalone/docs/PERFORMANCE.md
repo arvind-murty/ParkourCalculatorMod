@@ -81,8 +81,8 @@ No profile of where the C++ solver spends its time is recorded; take one before 
    objective and coefficients, plus the caller's solve intent, node query and
    assembly context. Different `stopOnFeasible` or oracle behavior never share an
    exact repair result.
-4. Reachability proofs are scoped to role, windows, phases, rows, contact context
-   and named-probe uncertainty. A conditioned row set cannot poison the
+4. Reachability proofs are scoped to role, windows, phases, rows and contact
+   context. A conditioned row set cannot poison the
    unconditioned analysis.
 5. Never cache a mutable object by identity across mutations or saves, unless it is behind
    a freeze boundary: a built program's content (profile, trace, movement units, ladder events

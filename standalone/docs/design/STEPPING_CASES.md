@@ -207,8 +207,8 @@ corner case also checks its crossing (`corner_crossing_reachable`): in its first
 the player is at the next state's x and still at the first state's z, over the face. Its rows put
 it off the face at both states, so only that check meets the crossing and its travel distance.
 Exposure never rejects a step trigger. A stepping tick's envelope phases move at the height where the case stops
-the move ([obstacle relevance](OBSTACLE_RELEVANCE.md#procedure)); the avoidance tree still leaves that tick's hits to
-the named-case scene replay (deferred item S31, [deferred work](../DEFERRED_WORK.md)).
+the move ([obstacle relevance](OBSTACLE_RELEVANCE.md#procedure)), and the avoidance tree reads that tick like any other
+([stay back or go past](AVOIDANCE_PASSAGES.md#stay-back-or-go-past)).
 
 Every stepping case's sides of one move (same face and shared rows; a corner case's corners)
 are judged by the side rule: a side whose entry row the decision point already satisfies

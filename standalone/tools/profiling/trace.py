@@ -100,8 +100,7 @@ def encounter_trace(entry):
                 coveredPhases=[dict(phase=phase(at),certainFaces=[face(i) for i in certain])
                                for at,certain in entry['coveredPhases']],
                 excludedFaces=[dict(phase=phase(at),face=face(i)) for at,i in entry['excludedFaces']],
-                verticalClear=[dict(phase=phase(at),face=face(i)) for at,i in entry['verticalClear']],
-                uncertain=[phase(at) for at in entry['uncertain']])
+                verticalClear=[dict(phase=phase(at),face=face(i)) for at,i in entry['verticalClear']])
 
 
 def item_label(item):
@@ -607,21 +606,16 @@ def repair_lines(repair, goal, request_index):
     """A repaired movement's obstacle checks, decisions, rejected options, solved alternatives and kept choice."""
     lines = []
     prepared = repair['preparedEncounters']
-    # Uncertain phases sit at a named case's tick; avoidance leaves them to the scene replay.
-    interacting = [e for e in prepared if e['possiblePhases'] or e['uncertain']]
-    deferred = sum(1 for e in interacting if not e['possiblePhases'])
+    interacting = [e for e in prepared if e['possiblePhases']]
     lines += [f'Obstacle checks: {len(prepared)}; {len(prepared)-len(interacting)} cannot touch the player anywhere in '
-              f'their segment'+(f'; {deferred} can touch it only at a named step or grind tick, left to scene replay'
-                                if deferred else '')+
-              '. A check is repeated when the rows chosen so far change what is reachable.','']
-    lines += table(['Obstacle','Segment ticks','Possible phases','Already clear','Faces ruled out','Vertical clear','Uncertain'],
-        [[e['owner'],f'{e["segment"][0]}-{e["segment"][1]}',phases_text(e['possiblePhases']) or 'none',
+              'their segment. A check is repeated when the rows chosen so far change what is reachable.','']
+    lines += table(['Obstacle','Segment ticks','Possible phases','Already clear','Faces ruled out','Vertical clear'],
+        [[e['owner'],f'{e["segment"][0]}-{e["segment"][1]}',phases_text(e['possiblePhases']),
           len(e['coveredPhases']),
           '; '.join(f'{f} at {phases_text([x["phase"] for x in e["excludedFaces"] if x["face"] == f])}'
                     for f in sorted({x['face'] for x in e['excludedFaces']})) or 'none',
-          phases_text([x['phase'] for x in e['verticalClear']]) or 'none',
-          phases_text(e['uncertain']) or 'none'] for e in interacting])
-    decisions = sorted({(e['owner'],e['segment'][0],e['segment'][1]) for e in interacting if e['possiblePhases']})
+          phases_text([x['phase'] for x in e['verticalClear']]) or 'none'] for e in interacting])
+    decisions = sorted({(e['owner'],e['segment'][0],e['segment'][1]) for e in interacting})
     if decisions:
         lines += ['Decisions:','']+[f'- which sides of {face_text(o)} to keep (segment t{a}-{b})' for o,a,b in decisions]+['']
     rejected = repair['screenRejections']
@@ -882,8 +876,7 @@ def render(report, requests, routes, stop, trees):
               'collisions per sweep, so `56X` is the X sweep of input 56.',
               '- **Already clear**: phases where the player\'s reach box cannot touch the obstacle. **Possible phases**: '
               'where it can, so a side must be chosen. **Faces ruled out**: sides the player cannot be on at that phase. '
-              '**Vertical clear**: phases where the player is certainly above or below it. **Uncertain**: phases decided '
-              'by a named step or grind contact the model cannot settle, left to replay.',
+              '**Vertical clear**: phases where the player is certainly above or below it.',
               '- **Sides** (`X+`, `Z-`, a corner such as `X+Z+`, `over`, `under`) are the largest free rectangles around '
               'an obstacle at the player\'s height. A side never runs through a neighbouring block, and a face two flush '
               'blocks share is one side. Sides change when the player rises above or drops below one of the blocks.',

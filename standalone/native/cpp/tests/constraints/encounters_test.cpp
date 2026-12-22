@@ -711,15 +711,15 @@ TEST(EncounterTests, ALandingPastAPerpendicularWallsEndIsBeyondIt) {
     EXPECT_FALSE(is_truthy(key(item, "forward")));
 }
 
-TEST(EncounterTests, NamedProbeIsRetainedAsUnknownWithExactCaseTickPhases) {
+TEST(EncounterTests, AGrindTickIsScanned) {
     Args a;
     a.n = 2;
     CaseEvent grind;  // a grind case at input 0
     grind.movement_case = MovementCase::grind;
     a.profile.case_events = {grind};
     a.y = std::vector<double>(3, 1.);
-    // The owner is built over envelopes of the model with a vertical grind probe (its constructor reads envelopes only
-    // for the context digest).
+    // The owner is built over envelopes of the model with a vertical grind contact (its constructor reads envelopes only
+    // for the context digest); the grind's tick 0 is scanned like any other.
     a.model_extra = {{"vertical", json(R"({"profile": "minecraft-1.8.9", "position": 1.0, "velocity": 0.0, "onGround": true,
                                            "previousHorizontalCollision": false, "threshold": 0.005,
                                            "jumpVelocity": [0.42, null], "sneak": [false, false],
@@ -727,10 +727,10 @@ TEST(EncounterTests, NamedProbeIsRetainedAsUnknownWithExactCaseTickPhases) {
                                                          "clearance": 0.2}]})")}};
     Source s = source(a);
     const Value item = to_value(s.owner->prepare_item(s.owner->mutable_state().items.at(0)));
-    EXPECT_TRUE(is_truthy(key(item, "uncertain")));
-    bool none_at_zero = true;
-    for (const Value& p : items(key(item, "phases"))) none_at_zero = none_at_zero && std::get<std::int64_t>(key(p, "at").data) / 3 != 0;
-    EXPECT_TRUE(none_at_zero);
+    EXPECT_FALSE(has(item, "uncertain"));
+    bool at_zero = false;
+    for (const Value& p : items(key(item, "phases"))) at_zero = at_zero || std::get<std::int64_t>(key(p, "at").data) / 3 == 0;
+    EXPECT_TRUE(at_zero);
     // The jump rises to the underside, 0.2 up, and moves under it there; the stepping code ends it at 1.
     const PhaseBoxes& tick = s.envelopes.phases.at(0);
     EXPECT_EQ((Interval{1., 1.2}), tick.y.y);
@@ -1454,19 +1454,34 @@ TEST(EncounterTests, BeingPastThePlaneInTheHitsRunLeavesNoStayBack) {
     EXPECT_EQ("past", as_text(key(stops[0], "reason")));
 }
 
-TEST(EncounterTests, AnUncertainTickJoinsTheRunByItsHeightWithoutARow) {
-    // The hit on the descent at tick 4, a stepping case's input: tick 4's moves start the run by their height, but no
-    // row binds the state only they read (4); tick 5's moves hold the rows.
+// The hit on the descent at tick 4, a stepping case's input: a case's tick is scanned like any other, so tick 4's moves
+// hold rows too (an X face: tick 4 reads states 4 and 5, tick 5 reads 5 and 6).
+Args hit_at_a_case_tick(bool with_case) {
     Args a = jump_over_low_box();
-    CaseEvent step;
-    step.input = 4;
-    a.profile.case_events = {step};
+    if (with_case) {
+        CaseEvent step;
+        step.input = 4;
+        a.profile.case_events = {step};
+    }
     a.obstacles = Obstacles{{0, "b0 X-", 4, {-.3, .3, 0.}}};
-    Source s = source(a);
+    return a;
+}
+
+TEST(EncounterTests, ACaseTickCarriesStayBacksRows) {
+    Source s = source(hit_at_a_case_tick(true));
     const StayBack stay = stay_back_of(s);
     EXPECT_EQ((std::array<std::int64_t, 2>{12, 17}), stay.run);
     ASSERT_TRUE(stay.states);
-    EXPECT_EQ((std::set<std::int64_t>{5, 6}), *stay.states);
+    EXPECT_EQ((std::set<std::int64_t>{4, 5, 6}), *stay.states);
+}
+
+TEST(EncounterTests, ACaseTickPreparesLikeAnyOtherTick) {
+    // A bare case event (no face, no rows) changes no standing and no switch window here (one stretch, [0, 6)), so the
+    // prepared item is the same with and without it.
+    Source with = source(hit_at_a_case_tick(true)), without = source(hit_at_a_case_tick(false));
+    const Value a = to_value(with.owner->prepare_item(clustered_item(*with.owner)));
+    const Value b = to_value(without.owner->prepare_item(clustered_item(*without.owner)));
+    EXPECT_TRUE(json_eq(a, b));
 }
 
 TEST(EncounterTests, ALandingInFrontKeepsStayingBackThroughTheNextJump) {
