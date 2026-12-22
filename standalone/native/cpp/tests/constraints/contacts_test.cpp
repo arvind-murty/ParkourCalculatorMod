@@ -602,11 +602,20 @@ TEST(LeaveSetsTests, OnlyWaysTheWholeFaceLiesBehindAreReserved) {
               way_sets(ceiling, 0., Region{4., 0., 5., 1.}));
 }
 
+TEST(LeaveSetsTests, AWalledForwardSideKeepsTheBackwardOneReserved) {
+    // A taller block along the whole +x side (top x -.3..1.7, z -.3..2.3) leaves no way toward a landing past +x;
+    // -x still lies behind the face, so it stays last.
+    const SceneGeometry geometry = test::named(json("[[0, 0, 0, 2, 1, 2], [2, 0, 0, 3, 3, 2]]"));
+    const Face& top = geometry.face("b0");
+    EXPECT_EQ(sorted_sets({{{"Z <= -0.3000"}, {"Z >= 2.3000"}}, {{"X <= -0.3000"}}}),
+              way_sets(top, top.plane, Region{3.7, .7, 6.3, 3.3}));
+}
+
 TEST(LeaveSetsTests, EveryLayoutFollowsTheRule) {
     // On every grid layout (WaysOffTests' tops and ceilings), each way's class is recomputed from the cover alone:
     // backward when past one of its bounds `next` lies entirely past the cover's extent; else forward when one of its
     // bounds borders a cover rectangle (the way is entered there) and `next` lies entirely past that line; else side.
-    std::size_t checked = 0, reserved = 0;
+    std::size_t checked = 0, reserved = 0, unforwarded = 0;
     auto check = [&](const std::string& solids, const Face& face, double y) {
         const std::vector<FaceSide> ways = ways_off(face, y);
         Rect span = face.cover.at(0);
@@ -651,25 +660,21 @@ TEST(LeaveSetsTests, EveryLayoutFollowsTheRule) {
                 return v;
             };
             ++checked;
-            if (forward.empty()) {
-                std::vector<std::size_t> all(ways.size());
-                for (std::size_t i = 0; i < all.size(); ++i) all[i] = i;
-                ASSERT_EQ(1u, sets.size()) << at;
-                EXPECT_EQ(all, sorted_copy(sets[0])) << at;
-                continue;
-            }
+            // Forward then side ways, then backward ones, an empty set left out.
             std::vector<std::size_t> first = forward;
             first.insert(first.end(), side.begin(), side.end());
-            ASSERT_EQ(backward.empty() ? 1u : 2u, sets.size()) << at;
-            EXPECT_EQ(sorted_copy(first), sorted_copy(sets[0])) << at;
-            EXPECT_EQ(sorted_copy(forward),
-                      sorted_copy(std::vector<std::size_t>(sets[0].begin(),
-                                                           sets[0].begin() + static_cast<std::ptrdiff_t>(forward.size()))))
-                << at;
-            if (!backward.empty()) {
-                ++reserved;
-                EXPECT_EQ(backward, sorted_copy(sets[1])) << at;
-            }
+            std::vector<std::vector<std::size_t>> expected;
+            if (!first.empty()) expected.push_back(sorted_copy(first));
+            if (!backward.empty()) expected.push_back(backward);
+            ASSERT_EQ(expected.size(), sets.size()) << at;
+            for (std::size_t s = 0; s < sets.size(); ++s) EXPECT_EQ(expected[s], sorted_copy(sets[s])) << at;
+            if (!first.empty())
+                EXPECT_EQ(sorted_copy(forward),
+                          sorted_copy(std::vector<std::size_t>(
+                              sets[0].begin(), sets[0].begin() + static_cast<std::ptrdiff_t>(forward.size()))))
+                    << at;
+            if (!backward.empty()) ++reserved;
+            if (!backward.empty() && forward.empty()) ++unforwarded;  // a wall closes every way toward `next`
         }
     };
     for (const std::string& solids : test::grid_layouts({{0, 1}, {0, 3}})) {
@@ -687,6 +692,7 @@ TEST(LeaveSetsTests, EveryLayoutFollowsTheRule) {
     }
     EXPECT_GT(checked, 0u);
     EXPECT_GT(reserved, 0u);
+    EXPECT_GT(unforwarded, 0u);
 }
 
 TEST(LeaveSetsTests, WithNoForwardWayTheWayNearestTheMidpointIsFirst) {

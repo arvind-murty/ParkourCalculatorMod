@@ -38,8 +38,8 @@ LeaveSets leave_sets(const Region& footprint, const std::optional<Region>& landi
 // Which of `ways` (ways_off of `face`) to leave by toward `next`, as sets of indices tried in turn (the next one only
 // when no way in a set is reachable). Backward: past one of its bounds the whole face lies between it and `next`
 // (`next` entirely past the face's extent on that axis). Forward: otherwise, `next` entirely past the line of an edge
-// it touches. The rest are side ways. First set: forward, then side ways; second: backward ways. No `next` or no
-// forward way: one set, every way. Each set nearest `midpoint` (x, z) first.
+// it touches. The rest are side ways. First set: forward, then side ways; second: backward ways; an empty set is
+// left out, so backward ways stay last even when a wall leaves no forward way. Each set nearest `midpoint` (x, z) first.
 std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::vector<FaceSide>& ways,
                                                  const std::optional<Region>& next,
                                                  const std::array<double, 2>& midpoint);
