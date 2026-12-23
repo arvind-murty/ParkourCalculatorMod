@@ -35,7 +35,7 @@ One canonical JSON object per line (`canonical_json`), streamed as the search ru
 `{"event": "header", "version": 1, "implementation": "native", "case": <digest of the case>, "workOnly": ...}`; a
 `--resume` run appends `{"event": "resume"}` and continues (work an interruption undid may repeat, so compare
 uninterrupted runs). Every other event has `event`, `frame` and `candidate`, the candidate id: the program key
-(`program_key`, a digest of everything but the repair state), the id the search's reserves and exclusions use. A candidate's
+(`program_key`, a digest of the whole program but the fields it leaves out, among them the repair state), the id the search's reserves and exclusions use. A candidate's
 final fate is its last event.
 
 ### `candidate`: one per checked proposal, in check order
@@ -43,6 +43,7 @@ final fate is its last event.
 | Field | Meaning |
 | --- | --- |
 | `candidate` | The checked program's candidate id (also its exclusions' id); null for a proposal that built no program. |
+| `sibling` | The checked program's sibling key (`sibling_key`): equal for candidates that differ only in variant and repair rows, the variants of one move; null exactly when `candidate` is. |
 | `parentNode`, `parentTicks` | The decision node and duration of the program the move is composed onto: the expanded program, or for a faster take-off its run-tick base. `frameStart` at a frame's root. |
 | `node` | The child's decision node once linked, else null. |
 | `source`, `rule` | `expansion` with `{type, ordinal}`, or `faster_takeoffs` with `{role, level[, entry]}`: `role` `base` (a run-tick base), `move` (an entry's move, `entry` its key) or `scan` (a scanned landing); `level` counts the run-tick bases below it. |

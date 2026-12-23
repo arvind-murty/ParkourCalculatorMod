@@ -198,6 +198,7 @@ PKC_RECORD(ContactEvent);
 PKC_RECORD(CaseEvent);
 PKC_RECORD(MovementUnit);
 PKC_RECORD(TurnedSide);
+PKC_RECORD(ChainAnchor);
 PKC_RECORD(Profile);
 
 template <>
@@ -480,7 +481,18 @@ void describe(R& t, V& v, Trace*) {
 }
 
 template <class R, class V>
-void describe(R& p, V& v, Program*) {
+void describe(R& a, V& v, ChainAnchor*) {
+    v.req("tick", a.tick);
+    v.req("physics", a.physics);
+    v.req("shared", a.shared);
+    v.req("variant", a.variant);
+    v.req("repair", a.repair);
+}
+
+// Every program field but the search notes. The program key walks this list (program_key), so a field added here is
+// part of the program's identity unless the key names it as left out.
+template <class R, class V>
+void describe_movement(R& p, V& v) {
     v.req("initial", p.initial);
     v.req("profile", p.profile);
     v.req("movementUnits", p.movement_units);
@@ -494,6 +506,11 @@ void describe(R& p, V& v, Program*) {
     v.opt("repairState", p.repair_state);
     v.opt("parentTicks", p.parent_ticks);
     v.opt("prefixChain", p.prefix_chain);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, Program*) {
+    describe_movement(p, v);
     // The notes follow the order the search sets them in.
     auto& n = p.notes;
     v.opt("decisionPoint", n.decision_point);

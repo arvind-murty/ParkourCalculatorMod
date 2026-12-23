@@ -29,6 +29,7 @@ void SearchRecords::write(const SearchEvent& event) {
             v.req("event", std::string("candidate"));
             v.req("frame", e.frame);
             v.req("candidate", e.candidate);
+            v.req("sibling", e.sibling);
             v.req("parentNode", e.parent_node);
             v.req("parentTicks", e.parent_ticks);
             v.req("node", e.node);

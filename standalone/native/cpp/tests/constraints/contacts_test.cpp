@@ -148,6 +148,15 @@ TEST(ExposedTopTests, ALandingOnTheClippedLIsOneChoicePerRectangle) {
         held.insert(*rectangle);
     }
     EXPECT_EQ(std::set<Region>(floor.regions.begin(), floor.regions.end()), held);
+    // The rectangles of one landing (same inputs) are variants of one move: one sibling key, one program each.
+    const Program start = *landing_context(scene).program;
+    std::map<std::string, std::set<std::string>> landings;  // sibling key -> program keys
+    for (const MovementChoice& choice : walk) {
+        const std::optional<Program> program = append_choice(start, choice);
+        ASSERT_TRUE(program);
+        landings[sibling_key(*program)].insert(program_key(*program));
+    }
+    EXPECT_TRUE(std::any_of(landings.begin(), landings.end(), [](const auto& l) { return l.second.size() == 2; }));
 }
 
 TEST(ExposedTopTests, ALandingBehindAnOrdinaryDecisionIsNotHeldForItsPosition) {

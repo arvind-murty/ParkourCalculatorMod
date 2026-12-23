@@ -431,8 +431,13 @@ struct SearchNotes {
     std::optional<BackwardVerdict> held_backward;
 };
 
-// A program's hash chain over its states through `state`: [state, hex sha256].
-using ChainAnchor = std::tuple<std::int64_t, std::string>;
+// A program's hash chains over its states through `tick`, hex sha256 each: the physics chain (every row) and the
+// program key's three parts (shared, variant and repair rows). A child resumes them so it hashes only its own ticks;
+// the keys are the same as hashed from tick 0.
+struct ChainAnchor {
+    std::int64_t tick = 0;
+    std::string physics, shared, variant, repair;
+};
 
 // The vertical inertia threshold every search program and vertical replay uses (owner): a program's `threshold`, absent
 // at this value. Horizontal movement has none for now.
@@ -508,8 +513,13 @@ std::optional<Program> append_choice(const Program& program, const MovementChoic
 // The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);
 
-// The program's identity: a digest of its physics key, constraint owners, commitment and corner turns; everything
-// but the repair loop's progress, which never identifies a program.
+// The program key's shared part: everything about the program from tick 0 but its variant and repair rows and its
+// corner turns. Two programs share it exactly when they differ only in those, so siblings (variants and repairs of one
+// move) share it, and so do their children that append the same move. Read only by search records until siblings are
+// scheduled together.
+std::string sibling_key(const Program& program);
+
+// The program's identity: a digest of its shared, variant and repair parts, over the whole program from tick 0.
 std::string program_key(const Program& program);
 
 // The move `child` appends to `parent`, as text: the child's jump inputs and grounded ticks, its case and contact

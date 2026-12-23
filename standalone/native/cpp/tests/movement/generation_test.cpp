@@ -310,6 +310,12 @@ TEST(OpenCeilingTests, AnLShapedCeilingIsOneHitPerRectangle) {
     const Ceiling scene(array({ceiling, pillar}));
     const std::vector<Rect>& regions = scene_geometry(scene.scene->scene).face("c0 under").regions;
     EXPECT_EQ(std::set<Region>(regions.begin(), regions.end()), held);
+    // The two rectangles are variants of one hit: siblings.
+    const Program start = *scene.context().program;
+    const std::optional<Program> first = append_choice(start, hits[0]), second = append_choice(start, hits[1]);
+    ASSERT_TRUE(first && second);
+    EXPECT_EQ(sibling_key(*first), sibling_key(*second));
+    EXPECT_NE(program_key(*first), program_key(*second));
 }
 
 // The rows that hold a program's walk-off state off its launch face `face`.
@@ -471,6 +477,71 @@ TEST(WalkOffSideTests, EachSideOfAWalkOffIsItsOwnProgram) {
     }
     EXPECT_EQ(2u, physics.size());
     EXPECT_EQ(2u, search.size());
+    // The two sides are variants of one move: siblings.
+    EXPECT_EQ(sibling_key(found.programs[0]), sibling_key(found.programs[1]));
+    // The same next move on both keeps them siblings, two moves down; on a parent that is not their sibling (another
+    // contact face at one of the parent's own ticks) it is not a sibling: the parent's part is in the child's key.
+    Program other = found.programs[0];
+    other.profile.contact_events.at(0).face = "goal";
+    other.prefix_chain.reset();
+    const auto siblings_after = [&](const Program& a, const Program& b, int depth, const auto& self) -> int {
+        int pairs = 0;
+        for (const MovementChoice& choice : generate_choices(MovementType::normal, test::context(a, gate))) {
+            const std::optional<Program> after_a = append_choice(a, choice), after_b = append_choice(b, choice);
+            if (!after_a || !after_b) continue;
+            ++pairs;
+            EXPECT_EQ(sibling_key(*after_a), sibling_key(*after_b));
+            EXPECT_NE(program_key(*after_a), program_key(*after_b));
+            if (depth == 0) {
+                const std::optional<Program> after_other = append_choice(other, choice);
+                if (!after_other) {
+                    ADD_FAILURE() << "the move does not append to the other parent";
+                    continue;
+                }
+                EXPECT_NE(sibling_key(*after_a), sibling_key(*after_other));
+                EXPECT_NE(program_key(*after_a), program_key(*after_other));
+                if (pairs == 1) EXPECT_GT(self(*after_a, *after_b, 1, self), 0);
+            }
+        }
+        return pairs;
+    };
+    EXPECT_GT(siblings_after(found.programs[0], found.programs[1], 0, siblings_after), 0);
+    const std::vector<std::string> disagreements = test::key_disagreements(found.programs);
+    EXPECT_TRUE(disagreements.empty()) << disagreements.front();
+}
+
+// The ways off an L launch (walk_off_faces, WalkOffFaceTests.AnLLaunchLeavesByItsNotch) are variants of one move: the
+// walk-off's programs that leave by different ways are siblings.
+TEST(WalkOffSideTests, TheWaysOffAnLLaunchAreSiblings) {
+    // EachSideOfAWalkOffIsItsOwnProgram's scene with `ext` beside start along +x for z -2..0: start + ext is an L with a
+    // notch at x >= 1.3, z >= 0.3 in player space; one way off is past both of the notch's edges.
+    Object request = fields(test::boxes_request(json("[1.1, 1, 2.2]"), json("[0.25, -0.0784000015258789, 0]"), -90,
+                                                {{"start", json("[-2, 0, -2, 1, 1, 2]")},
+                                                 {"ext", json("[1, 0, -2, 2, 1, 0]")},
+                                                 {"low", json("[3, -31, -1, 6, -30, 1]")},
+                                                 {"goal", json("[12, -31, 8, 13, -30, 9]")}}));
+    put(request, "geometryBounds", json("[-10, -32, -10, 20, 12, 20]"));
+    const Scene scene = prepare_scene(object(request));
+    InteractionGate gate(scene);
+    Program parent = empty_program(scene.initial, kVerticalThreshold);
+    for (const Program& run : test::children(scene, parent, false, "ext+start"))
+        if (run.profile.duration == 1) {
+            parent = run;
+            break;
+        }
+    ASSERT_EQ(1, parent.profile.duration);
+    const std::vector<Program> programs = test::children(scene, parent, false, "low", &gate, 60);
+    ASSERT_EQ(2u, programs.size());
+    std::map<std::string, std::set<std::string>> ways;  // sibling key -> its programs' ways off the launch
+    for (const Program& p : programs) {
+        Array rows;
+        for (const ConstraintRow& r : p.profile.position_constraints)
+            if (r.name == std::optional<std::string>("walk_off:ext+start")) rows.push_back(to_value(r));
+        ways[sibling_key(p)].insert(canonical_json(array(std::move(rows))));
+    }
+    EXPECT_TRUE(std::any_of(ways.begin(), ways.end(), [](const auto& w) { return w.second.size() > 1; }));
+    const std::vector<std::string> disagreements = test::key_disagreements(programs);
+    EXPECT_TRUE(disagreements.empty()) << disagreements.front();
 }
 
 // The sides are today's rule: the reachable open sides of the first leave set that has any, each its own program in set
