@@ -45,7 +45,6 @@ using test::faces_of;
 using test::json;
 using test::key;
 using test::json_eq;
-using test::current_events;
 using test::empty_program;
 using test::generated;
 using test::nodes;

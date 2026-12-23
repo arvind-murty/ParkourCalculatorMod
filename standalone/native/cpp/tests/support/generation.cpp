@@ -5,15 +5,14 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "pkc/io/store.hpp"
 #include "pkc/scene/normalize.hpp"
-#include "pkc/vertical.hpp"
 #include "support/movement.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -72,38 +71,11 @@ std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& g
     return result;
 }
 
-Program at_vertical_threshold(Program recorded) {
-    Profile& p = recorded.profile;
-    std::vector<bool> hit(static_cast<std::size_t>(p.duration), false);
-    for (const ContactEvent& e : p.contact_events)
-        if (e.axis != Axis::y && e.offset >= 0 && e.offset < p.duration) hit[static_cast<std::size_t>(e.offset)] = true;
-    const Trace trace = trace_ladder_schedule(recorded.initial, p.ladder_ticks, p.sneak, hit, jump_impulses(p.jump),
-                                              p.contacts, kVerticalThreshold);
-    if (trace.status == TraceStatus::invalid || trace.ticks != p.duration ||
-        trace.on_ground != p.grounded)
-        throw std::invalid_argument("the recorded program does not re-trace at the vertical threshold");
-    p.position = trace.position;
-    p.velocity = trace.velocity;
-    p.threshold.reset();
-    recorded.threshold.reset();
-    recorded.trace = trace;
-    return recorded;
-}
-
 std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs() {
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
-    const Value opening = fixture("linkcraft11-opening/clock64-orchestrator.json");
-    const Value ledger = fixture("orchestrator-fixes/candidate-ledger.json.gz");
-    std::optional<Value> original;
-    for (const Value& p : items(key(ledger, "programs")))
-        if (json_equal(key(p, "label"), text("P03"))) {
-            original = current_events(key(key(p, "record"), "decision_program"));
-            break;
-        }
-    const Scene opening_scene = prepare_scene(key(opening, "request"));
-    Program prefix = truncate_program(
-        at_vertical_threshold(program_from_value(with_event_faces(original.value(), to_value(opening_scene)))), 21);
-    prefix.terminal_support = "b2";
+    const Scene opening_scene = prepare_scene(key(fixture("linkcraft11-opening/clock64-orchestrator.json"), "request"));
+    // A 12-tick jump onto b1, then a 9-tick jump onto b2 that lands at tick 21.
+    const Program prefix = generated(opening_scene, {{true, "b1", 12}, {true, "b2", 9}});
     return {{scene, {empty_program(to_value(scene.initial))}}, {opening_scene, {prefix}}};
 }
 
