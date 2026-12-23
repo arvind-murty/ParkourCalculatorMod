@@ -1080,6 +1080,46 @@ TEST(ExposureTests, ANotchEntryIsOneWayOnTheRectangleItBorders) {
     }
 }
 
+TEST(ExposureTests, ANotchEntryThroughARealGateKeepsTheWaysInReach) {
+    // The split L through a real gate after one run tick from rest at (2.35, .35), in the notch at its inner corner: the
+    // take-off's reach meets only the notch way, so each rectangle keeps only the notch entry (into the tall rectangle
+    // over x 2.3, into the long one over z .3); without the gate every entry of both rectangles is offered.
+    const Scene scene = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": [2.35, 1, 0.35], "velocity": [0, -0.0784000015258789, 0], "yaw": 0},
+        "startBlock": "floor", "goalBlock": "tall", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "floor", "boxes": [[-3, 0, -3, 6, 1, 3]]}, {"id": "tall", "boxes": [[0, 1, -2, 2, 1.5, 2]]},
+                   {"id": "long", "boxes": [[2, 1, -2, 4, 1.5, 0]]}]})"));
+    // The run tick on the floor rectangle holding the start: each floor rectangle is its own run program.
+    std::optional<Program> run;
+    for (const Program& child : test::children(scene, empty_program(to_value(scene.initial)), false, "floor")) {
+        std::vector<ConstraintRow> support;
+        for (const ConstraintRow& r : child.profile.position_constraints)
+            if (r.name == std::string("contact:region")) support.push_back(r);
+        const Region on = rows_region(support);
+        if (on[0] <= 2.35 && 2.35 <= on[2] && on[1] <= .35 && .35 <= on[3]) run = child;
+    }
+    ASSERT_TRUE(run);
+    const Program& program = *run;
+    const std::vector<Row> notch{{"X", "GE", 2.3001}, {"Z", "GE", .3001}};
+    const Entries notch_only{{rectangle_bounds(-.2999, -2.2999, 2.2999, 2.2999), {notch}},
+                             {rectangle_bounds(-.2999, -2.2999, 4.2999, .2999), {notch}}};
+    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
+        SCOPED_TRACE(std::string(codec::enum_name(kind)));
+        InteractionGate gate(scene);
+        GenerationContext c = test::context(program, gate);
+        c.max_inputs = 10;
+        c.cases = std::set<MovementCase>{kind};
+        EXPECT_EQ(notch_only,
+                  entries_by_rectangle(generate_choices(MovementType::stepping, c), kind, "case:outside", "case:region"));
+        GenerationContext open = c;
+        open.gate = nullptr;
+        open.scene = std::make_shared<const GenerationScene>(scene);
+        EXPECT_EQ(split_l_entries(),
+                  entries_by_rectangle(generate_choices(MovementType::stepping, open), kind, "case:outside", "case:region"));
+    }
+}
+
 TEST(ExposureTests, AGrindEntersALNotchUnderTheRectangleItBorders) {
     const Scene scene = scene_of(json("[[-3, 0, -3, 6, 1, 3], [0, 2.9, -2, 2, 4, 2], [2, 2.9, -2, 4, 4, 0]]"));
     EXPECT_EQ(split_l_entries(), entries_by_rectangle(generate_choices(MovementType::ceiling, split_l_context(scene)),
@@ -2108,53 +2148,96 @@ void expect_none_faced(const SideProbe& probe) {
 const char* const kSteppingCaseNames[] = {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip",
                                           "corner_blip_up", "corner_jump_cancel", "grind"};
 
+// The split L's step and slab boost entries ranked at decision point (x, z) heading -x, the decision's witness having
+// hit and deferred `deferred` (a side face) if given: per case, each (rectangle, sorted entry rows) with its role
+// (forward, held, untagged or backward) and, for a side variant, its entered row.
+using Role = std::pair<std::string, std::optional<Row>>;
+using Roles = std::map<std::pair<std::set<Row>, std::vector<Row>>, Role>;
+std::map<MovementCase, Roles> split_l_roles(double x, double z, const std::optional<std::string>& deferred = {}) {
+    const Scene scene = scene_of(json("[[-3, 0, -3, 6, 1, 3], [0, 1, -2, 2, 1.5, 2], [2, 1, -2, 4, 1.5, 0]]"));
+    GenerationContext c = split_l_context(scene);
+    c.forward = Forward{{x, z}, leg_class(-1., 0.).allowed};
+    c.decision_point = std::vector<double>{x, z};
+    c.deferred_side = deferred;
+    const auto row_of = [](const ConstraintRow& r) {
+        return Row{as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), round6(r.rhs)};
+    };
+    std::map<MovementCase, Roles> out;
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+        const MovementCase kind = last_case(choice);
+        if (kind != MovementCase::normal_step && kind != MovementCase::slab_boost) continue;
+        std::vector<Row> entry;
+        std::set<Row> rectangle;
+        for (const ConstraintRow& r : choice.profile.position_constraints) {
+            if (r.name == std::string("case:outside")) entry.push_back(row_of(r));
+            else if (r.name == std::string("case:region")) rectangle.insert(row_of(r));
+        }
+        // The row of the edge entered comes first in the program (the profiling trace names the side by it).
+        if (choice.side_variant) EXPECT_EQ(row_of(choice.side_variant->row), entry.at(0));
+        std::sort(entry.begin(), entry.end());
+        Role role{"untagged", std::nullopt};
+        if (choice.backward_verdict) role = {"backward", std::nullopt};
+        else if (choice.side_variant)
+            role = {choice.side_variant->forward ? "forward" : "held", row_of(choice.side_variant->row)};
+        EXPECT_TRUE(out[kind].emplace(std::pair{rectangle, entry}, role).second);
+    }
+    return out;
+}
+
+const std::set<Row> kSplitLTall = rectangle_bounds(-.2999, -2.2999, 2.2999, 2.2999),
+                    kSplitLLong = rectangle_bounds(-.2999, -2.2999, 4.2999, .2999);
+const std::vector<Row> kSplitLNotch{{"X", "GE", 2.3001}, {"Z", "GE", .3001}};
+
 TEST(SideVariantTests, ANotchEntryIsRankedByTheEdgeItsRectangleBorders) {
     // The split L's entries from a decision point at (5, 0), past the long arm's +x end, heading -x. The notch entry is
     // entered over the edge it shares with its rectangle: over the short arm's +x edge, which the point faces, it is
     // forward; over the long arm's +z edge (z .3, the point at z 0), adjacent to the faced +x, it is held.
-    const Scene scene = scene_of(json("[[-3, 0, -3, 6, 1, 3], [0, 1, -2, 2, 1.5, 2], [2, 1, -2, 4, 1.5, 0]]"));
-    GenerationContext c = split_l_context(scene);
-    c.forward = Forward{{5., 0.}, leg_class(-1., 0.).allowed};
-    c.decision_point = std::vector<double>{5., 0.};
-    const std::vector<MovementChoice> choices = generate_choices(MovementType::stepping, c);
-    // Each (rectangle, entry rows): its role and, for a side variant, its entered row.
-    using Role = std::pair<std::string, std::optional<Row>>;
-    const auto row_of = [](const ConstraintRow& r) {
-        return Row{as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), round6(r.rhs)};
-    };
-    const std::set<Row> first = rectangle_bounds(-.2999, -2.2999, 2.2999, 2.2999),
-                        second = rectangle_bounds(-.2999, -2.2999, 4.2999, .2999);
-    const std::vector<Row> notch{{"X", "GE", 2.3001}, {"Z", "GE", .3001}};
     const Row x_minus{"X", "LE", -.3001}, z_minus{"Z", "LE", -2.3001}, z_plus{"Z", "GE", 2.3001},
         x_plus{"X", "GE", 4.3001};
-    const std::map<std::pair<std::set<Row>, std::vector<Row>>, Role> expected{
-        {{first, notch}, {"forward", notch[0]}},
-        {{first, {z_minus}}, {"held", z_minus}},
-        {{first, {z_plus}}, {"held", z_plus}},
-        {{first, {x_minus}}, {"backward", std::nullopt}},
-        {{second, {x_plus}}, {"forward", x_plus}},
-        {{second, notch}, {"held", notch[1]}},
-        {{second, {z_minus}}, {"held", z_minus}},
-        {{second, {x_minus}}, {"backward", std::nullopt}}};
+    const Roles expected{{{kSplitLTall, kSplitLNotch}, {"forward", kSplitLNotch[0]}},
+                         {{kSplitLTall, {z_minus}}, {"held", z_minus}},
+                         {{kSplitLTall, {z_plus}}, {"held", z_plus}},
+                         {{kSplitLTall, {x_minus}}, {"backward", std::nullopt}},
+                         {{kSplitLLong, {x_plus}}, {"forward", x_plus}},
+                         {{kSplitLLong, kSplitLNotch}, {"held", kSplitLNotch[1]}},
+                         {{kSplitLLong, {z_minus}}, {"held", z_minus}},
+                         {{kSplitLLong, {x_minus}}, {"backward", std::nullopt}}};
+    const std::map<MovementCase, Roles> roles = split_l_roles(5., 0.);
     for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
         SCOPED_TRACE(codec::enum_name(kind));
-        std::map<std::pair<std::set<Row>, std::vector<Row>>, Role> roles;
-        for (const MovementChoice& choice : choices) {
-            if (!has_case(choice.profile, kind)) continue;
-            std::vector<Row> entry;
-            std::set<Row> rectangle;
-            for (const ConstraintRow& r : choice.profile.position_constraints) {
-                if (r.name == std::string("case:outside")) entry.push_back(row_of(r));
-                else if (r.name == std::string("case:region")) rectangle.insert(row_of(r));
-            }
-            std::sort(entry.begin(), entry.end());
-            Role role{"untagged", std::nullopt};
-            if (choice.backward_verdict) role = {"backward", std::nullopt};
-            else if (choice.side_variant)
-                role = {choice.side_variant->forward ? "forward" : "held", row_of(choice.side_variant->row)};
-            EXPECT_TRUE(roles.emplace(std::pair{rectangle, entry}, role).second);
-        }
-        EXPECT_EQ(expected, roles);
+        EXPECT_EQ(expected, roles.at(kind));
+    }
+}
+
+TEST(SideVariantTests, ANotchEntryOverTheSideItsDecisionHitIsForward) {
+    // The decision's witness hit the short arm's +x side (the notch's x 2.3 edge) and deferred it; its point is 0.5
+    // inside that edge, on the face. That side is the one faced: the notch entry crossing it (into the tall rectangle)
+    // is forward, matched by its entered row; the notch entry into the long rectangle crosses the +z edge instead,
+    // adjacent, and the long rectangle's move has no forward side, so its sides are untagged. The -x sides oppose it.
+    const Scene scene = scene_of(json("[[-3, 0, -3, 6, 1, 3], [0, 1, -2, 2, 1.5, 2], [2, 1, -2, 4, 1.5, 0]]"));
+    const Face* top = nullptr;
+    for (const Face* face : scene_geometry(scene).contact_faces(1, 1))
+        if (face->plane == 1.5) top = face;
+    ASSERT_NE(nullptr, top);
+    const Edge* notch_x = nullptr;
+    for (const Edge& e : top->edges)
+        if (e.axis == 0 && e.sign > 0 && std::fabs(e.coordinate - 2.3) < 1e-6) notch_x = &e;
+    ASSERT_TRUE(notch_x && !notch_x->sides.empty());
+    const Row x_minus{"X", "LE", -.3001}, z_minus{"Z", "LE", -2.3001}, z_plus{"Z", "GE", 2.3001},
+        x_plus{"X", "GE", 4.3001};
+    const Roles expected{{{kSplitLTall, kSplitLNotch}, {"forward", kSplitLNotch[0]}},
+                         {{kSplitLTall, {z_minus}}, {"held", z_minus}},
+                         {{kSplitLTall, {z_plus}}, {"held", z_plus}},
+                         {{kSplitLTall, {x_minus}}, {"backward", std::nullopt}},
+                         {{kSplitLLong, {x_plus}}, {"untagged", std::nullopt}},
+                         {{kSplitLLong, kSplitLNotch}, {"untagged", std::nullopt}},
+                         {{kSplitLLong, {z_minus}}, {"untagged", std::nullopt}},
+                         {{kSplitLLong, {x_minus}}, {"backward", std::nullopt}}};
+    const std::map<MovementCase, Roles> roles =
+        split_l_roles(2.3 - .5, (notch_x->lo + notch_x->hi) / 2, notch_x->sides.front()->name);
+    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
+        SCOPED_TRACE(codec::enum_name(kind));
+        EXPECT_EQ(expected, roles.at(kind));
     }
 }
 
