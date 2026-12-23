@@ -144,6 +144,9 @@ bool compatible_repair_context(const RepairContext& previous, const RepairContex
     if (invariant_key(previous) != invariant_key(current)) return false;
     if (!subset(row_keys(previous.constraints), row_keys(current.constraints))) return false;
     if (comparison_key(previous.profile) == comparison_key(current.profile)) return true;
+    // A longer program whose start matches: kept from the corridor pilot's repairs resumed on extended prefixes. The
+    // search resumes a state only on the solve that saved it (invariant_key compares the scope, whose solve identity
+    // hashes the program), so it does not come here.
     const Profile &old = previous.profile.profile, &now = current.profile.profile;
     const std::int64_t n = old.duration;
     if (n > now.duration || !prefix_equal(old.position, now.position) || !prefix_equal(old.velocity, now.velocity) ||
