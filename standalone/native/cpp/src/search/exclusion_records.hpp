@@ -24,9 +24,8 @@ struct EnumNames<RecoveryReason> {
 
 template <>
 struct EnumNames<ExclusionScope> {
-    inline static constexpr std::array<std::pair<ExclusionScope, std::string_view>, 2> values{{
-        {ExclusionScope::owned_proposal, "owned_proposal"},
-        {ExclusionScope::unused_extension, "unused_extension"}}};
+    inline static constexpr std::array<std::pair<ExclusionScope, std::string_view>, 1> values{{
+        {ExclusionScope::owned_proposal, "owned_proposal"}}};
 };
 
 template <>

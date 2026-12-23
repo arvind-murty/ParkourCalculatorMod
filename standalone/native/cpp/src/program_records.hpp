@@ -504,7 +504,6 @@ void describe(R& p, V& v, Program*) {
     v.opt("deferredSide", n.deferred_side);
     v.opt("decisionTurnaround", n.decision_turnaround);
     v.opt("priorityTurnaround", n.priority_turnaround);
-    v.opt("ownedEndpoint", n.owned_endpoint);
     v.opt("comparisonCacheToken", n.comparison_cache_token);
     v.opt("comparisonDecision", n.comparison_decision);
     v.opt("decisionDepth", n.decision_depth);

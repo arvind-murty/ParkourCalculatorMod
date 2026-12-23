@@ -379,57 +379,6 @@ TEST(ProposalAnalysisTests, CoefficientsAreCompiledOnceForEveryAnalysisOfThePrep
     EXPECT_EQ(ticks->friction, analysis->envelopes.model->friction);
 }
 
-// The expansion's proposal check (node.cpp): the owned program's screen, then the full program's when that passes.
-TEST(ProposalOwnershipTests, ValidOwnedArrivalSurvivesAnImpossibleUnusedTail) {
-    const Scene scene = test::flat_scene();
-    const Program arrival = program_from_value(test::flight(scene, 0));
-    const std::int64_t n = arrival.profile.duration;
-    GenerationContext context;  // at the arrival's boundary state, maxInputs 1, threshold 0, no gate
-    context.program = std::make_shared<const Program>(arrival);
-    context.state = boundary_state(arrival);
-    context.max_inputs = 1;
-    context.scene = std::make_shared<const GenerationScene>(scene);
-    std::optional<MovementChoice> hold;
-    for (const MovementChoice& c : generate_choices(MovementType::normal, context))
-        if (c.terminal_support == std::optional<std::string>("goal") && !c.profile.jump.at(0)) {
-            hold = c;
-            break;
-        }
-    ASSERT_TRUE(hold.has_value());
-    const std::optional<Program> appended = append_choice(arrival, *hold);
-    ASSERT_TRUE(appended.has_value());
-    Object full_value = fields(to_value(*appended));
-    Object profile = fields(at(full_value, "profile"));
-    Array rows = items(at(profile, "positionConstraints")), owners = items(at(profile, "constraintOwners"));
-    rows.push_back(object({{"mode", text("X")}, {"t1", integer_value(n + 1)}, {"cmp", text("GE")}, {"rhs", real(10000.)}}));
-    owners.push_back(integer_value(n + 1));
-    put(profile, "positionConstraints", array(rows));
-    put(profile, "constraintOwners", array(owners));
-    put(full_value, "profile", object(profile));
-    const Program full = program_from_value(object(full_value));
-    std::optional<Program> owned;  // the shortest
-    for (LandingPrefix& prefix : landing_prefixes(full, scene_geometry(scene).face("goal"), true))
-        if (!owned || prefix.program.profile.duration < owned->profile.duration) owned = std::move(prefix.program);
-    ASSERT_TRUE(owned.has_value());  // min of nothing raises
-    EXPECT_EQ(n, owned->profile.duration);
-    EXPECT_EQ(LandingPhase::pre, owned->profile.landing_phase);
-    EXPECT_EQ(std::optional<std::int64_t>(0),
-              comparison_label(*owned, 0, std::nullopt, "", ComparisonMode::ordinary).R);
-    bool tail_row = false;
-    for (const ConstraintRow& r : owned->profile.position_constraints) tail_row = tail_row || r.rhs == 10000.;
-    EXPECT_FALSE(tail_row);
-    InteractionGate gate(scene);
-    const CountingCompiler compiler;
-    gate.coefficient_compiler = compiler;
-    const Value proof = proof_value(gate.check_program(std::make_shared<const Program>(*owned), std::nullopt));
-    Value full_proof = kNull;  // the full program is screened when the owned one passes
-    if (is_null(proof))
-        full_proof = proof_value(gate.check_program(std::make_shared<const Program>(full), std::nullopt));
-    ASSERT_GT(*compiler.calls, 0);  // the stub compiled the screened models
-    EXPECT_TRUE(is_null(proof));
-    EXPECT_FALSE(is_null(full_proof));
-}
-
 // ---- Real11JointPrerequisiteTests
 
 // The adapter's view context sets feetAllowed (feet_allowed_fn over the adapter's scene, the policy's anchors, the

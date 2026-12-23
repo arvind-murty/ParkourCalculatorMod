@@ -51,8 +51,7 @@ def counters(frame_events):
         policyRejections=generation['policy_rejected'] + fates['policy_rejected_at_take'],
         expanded=fates['expanded'],
         emitted=fates['emitted'],
-        exclusions=generation['screened'] + generation['policy_rejected'] +
-        sum('unusedExtensionProof' in e for e in candidates))
+        exclusions=generation['screened'] + generation['policy_rejected'])
 
 
 def route_frames(dfs):

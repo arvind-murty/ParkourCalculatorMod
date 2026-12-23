@@ -218,9 +218,8 @@ struct RecordedFates {
             if (kind == "candidate") {
                 c.parent_ticks = as_int(at(event, "parentTicks"));
                 c.proof = get_or_null(event, "proof");
-                for (const char* key : {"moveKey", "fullMoveKey"})
-                    if (const Value* move = get(event, key); move && !is_null(*move))
-                        by_move[{as_int(at(event, "frame")), as_text(*move)}].push_back(id);
+                if (const Value* move = get(event, "moveKey"); move && !is_null(*move))
+                    by_move[{as_int(at(event, "frame")), as_text(*move)}].push_back(id);
             }
             if (const Value* fate = get(event, "fate"); fate && !is_null(*fate)) c.fate = as_text(*fate);
             // A node solve's verdict, or an arrival's anchor solve (`scored`).
