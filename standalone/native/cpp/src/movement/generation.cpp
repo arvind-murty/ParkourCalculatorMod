@@ -10,6 +10,7 @@
 #include "../schema.hpp"
 #include "../program_records.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/constraints/contacts.hpp"
 #include "pkc/heuristics/backward.hpp"
 #include "pkc/heuristics/sides.hpp"
 #include "pkc/heuristics/stepping.hpp"
@@ -152,11 +153,30 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
     return out;
 }
 
-// The edges of `face` facing (axis, sign) with a side exposed at feet height `y`.
-std::vector<Edge> exposed_edges(const Face& face, Axis axis, std::int64_t sign, double y) {
-    std::vector<Edge> out;
-    for (const Edge& e : face.edges)
-        if (e.axis == (axis == Axis::x ? 0 : 2) && e.sign == sign && exposed(face, e, y)) out.push_back(e);
+// The entries into `rectangle` (one of `face`'s regions) from off the face: per way off it (ways_off) sharing with the
+// rectangle an edge whose side is exposed at feet height `y`, the way's rows at `state` named `name`, the shared edge's
+// row first (the side entered, which side_variants reads). The edge and the rectangle are chosen together (user): a
+// way and a rectangle sharing no edge are no entry. A rectangle shares at most one edge line with a way (it is convex).
+std::vector<Rows> entries(const Face& face, const Region& rectangle, double y, std::int64_t state,
+                          const std::string& name) {
+    std::vector<Rows> out;
+    for (const FaceSide& way : ways_off(face))
+        for (const Edge* e : touched_edges(face, way.region)) {
+            if (e->axis == 1 || !exposed(face, *e, y)) continue;
+            const std::size_t k = e->axis == 0 ? 0 : 1, along = 1 - k;
+            // The rectangle's side facing the edge's way lies on the edge's line, and the three overlap along it.
+            if (std::fabs(rectangle[e->sign > 0 ? k + 2 : k] - e->coordinate) > kEdgeTolerance) continue;
+            const double lo = std::max({e->lo, way.region[along], rectangle[along]}),
+                         hi = std::min({e->hi, way.region[along + 2], rectangle[along + 2]});
+            if (hi - lo <= kEdgeTolerance) continue;
+            Rows rows = way_rows(way, state, name);
+            const ConstraintMode mode = k == 0 ? ConstraintMode::x : ConstraintMode::z;
+            const Comparison cmp = e->sign > 0 ? Comparison::greater_equal : Comparison::less_equal;
+            std::stable_partition(rows.begin(), rows.end(),
+                                  [&](const ConstraintRow& r) { return r.mode == mode && r.cmp == cmp; });
+            out.push_back(std::move(rows));
+            break;
+        }
     return out;
 }
 
@@ -268,17 +288,14 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
         if (enabled(context, MovementCase::blip) && 0 <= rise && rise <= f32(.6)) {
             for (const auto& [top, top_backward, top_measures] :
                  after_choices(context, event_of(MovementCase::blip, higher.plane), jumping)) {
-                // On the lower landing the player keeps clear of each exposed side of the higher face; a hit on it
-                // before the blip is a wall hit followed by a blip. The sides whose rows reach are named.
+                // On the lower landing the player keeps clear of the higher face, in one of its ways into this top
+                // rectangle; a hit on it before the blip is a wall hit followed by a blip. The ways whose rows reach
+                // are named.
                 std::vector<Rows> options;
-                for (Axis axis : {Axis::x, Axis::z})
-                    for (std::int64_t sign : {-1, 1})
-                        for (const Edge& edge : exposed_edges(higher, axis, sign, y)) {
-                            Rows rows{outside_row(edge, landing, "blip:wall_avoid")};
-                            if (rows_reachable(context, concat(concat(lower_part, rows), top), jumping,
-                                               label(name, MovementCase::blip)))
-                                options.push_back(std::move(rows));
-                        }
+                for (Rows& rows : entries(higher, rows_region(top), y, landing, "blip:wall_avoid"))
+                    if (rows_reachable(context, concat(concat(lower_part, rows), top), jumping,
+                                       label(name, MovementCase::blip)))
+                        options.push_back(std::move(rows));
                 if (options.empty() ||
                     !shared_choice_valid(event_of(MovementCase::blip, higher.plane), concat(lower_rows, top), name))
                     continue;
@@ -301,15 +318,18 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             if (!enabled(context, c) || !(above ? y > higher.plane : 0 <= rise && rise <= f32(.6))) continue;
             const CaseEvent shared = event_of(c, y);
             const std::vector<TopChoice> tops = after_choices(context, shared, jumping);
-            // Each option's rows (its entry row first), position after's verdict and measures.
-            std::vector<TopChoice> options;
+            // Each option: its rows (its entry's first), position after's verdict and measures, and the rows the sides
+            // of its move share (a blip-up's sides share its top; a corner case's corners are the sides of one move).
+            struct Option {
+                TopChoice choice;
+                Rows shared;
+            };
+            std::vector<Option> options;
             if (c == MovementCase::blip_up) {
-                for (Axis axis : {Axis::x, Axis::z})
-                    for (std::int64_t sign : {-1, 1})
-                        for (const Edge& edge : exposed_edges(higher, axis, sign, y))
-                            for (const TopChoice& top : tops)
-                                options.push_back({concat({outside_row(edge, landing, "blip_up:outside")}, top.rows),
-                                                   top.backward, top.measures});
+                for (const TopChoice& top : tops)
+                    for (const Rows& entry : entries(higher, rows_region(top.rows), y, landing, "blip_up:outside"))
+                        options.push_back({{concat(entry, top.rows), top.backward, top.measures},
+                                           concat(lower_rows, top.rows)});
             } else {
                 for (std::int64_t xdir : {-1, 1})
                     for (std::int64_t zdir : {-1, 1})
@@ -317,13 +337,14 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                             if (context.observe_corner_rows) context.observe_corner_rows();
                             Rows rows = corner_rows(corner, landing, landing + 1, xdir);  // the X edge's row first
                             TopChoice after = corner_after(context, shared, rows, jumping);
-                            options.push_back({std::move(rows), std::move(after.backward), std::move(after.measures)});
+                            options.push_back(
+                                {{std::move(rows), std::move(after.backward), std::move(after.measures)}, lower_rows});
                         }
             }
             // Each option's rows must reach, and a corner's crossing (its own check), on the lower rectangle.
-            std::vector<TopChoice> reached;
-            for (TopChoice& option : options) {
-                const Rows rows = concat(lower_part, option.rows);
+            std::vector<Option> reached;
+            for (Option& option : options) {
+                const Rows rows = concat(lower_part, option.choice.rows);
                 if (rows_reachable(context, rows, jumping, label(name, c)) &&
                     (c == MovementCase::blip_up ||
                      corner_crossing_reachable(context, rows, landing, jumping, label(name, c))))
@@ -337,19 +358,15 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                     break;
                 }
             if (!any) continue;
-            for (const TopChoice& option : reached) {
-                const auto& [constraint, backward, measures] = option;
+            for (const Option& option : reached) {
+                const auto& [constraint, backward, measures] = option.choice;
                 if (!made.insert({c, constraint}).second) continue;
                 if (auto choice = named(context, MovementType::stepping, event_of(c, y), jumping,
                                         concat(lower_rows, constraint), std::nullopt);
                     choice && choice_reachable(context, *choice, jumping, label(name, c))) {
                     choice->backward = measures;
                     choice->backward_verdict = backward;
-                    // A blip-up's sides share its top; a corner case's corners are the sides of one move.
-                    const Rows shared_rows = c == MovementCase::blip_up
-                                                 ? concat(lower_rows, Rows(constraint.begin() + 1, constraint.end()))
-                                                 : lower_rows;
-                    found.push_back({std::move(*choice), shared_rows, c, constraint.front()});
+                    found.push_back({std::move(*choice), option.shared, c, constraint.front()});
                 }
             }
         }
@@ -405,26 +422,25 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                     lands->direction = -1;
                     lands->plane = face.plane;
                 }
-                for (Axis axis : {Axis::x, Axis::z})
-                    for (std::int64_t direction : {-1, 1})
-                        for (const Edge& edge : exposed_edges(face, axis, -direction, y0))
-                            for (std::size_t t = 0; t < tops.size(); ++t)
-                                for (const auto& clear : clearances[t]) {
-                                    const auto& [top, top_backward, top_measures] = tops[t];
-                                    const auto rows = concat(concat({outside_row(edge, 0)}, clear), top);
-                                    if (!made.insert({c, rows}).second ||
-                                        !rows_reachable(context, rows, jumping, label(name, c)))
-                                        continue;
-                                    std::vector<ContactEvent> finite;
-                                    if (lands) finite.push_back(contact_event(face, Axis::y, -1, 1, ContactRole::landing));
-                                    if (auto choice = named(context, MovementType::stepping, event, jumping, rows, name,
-                                                            std::move(finite), lands);
-                                        choice && choice_reachable(context, *choice, jumping, label(name, c))) {
-                                        choice->backward = top_measures;
-                                        choice->backward_verdict = top_backward;
-                                        found.push_back({std::move(*choice), concat(clear, top), c, rows[0]});
-                                    }
-                                }
+                // Each top rectangle with each way into it (entries), and each take-off clearance toward it.
+                for (std::size_t t = 0; t < tops.size(); ++t) {
+                    const auto& [top, top_backward, top_measures] = tops[t];
+                    for (const Rows& entry : entries(face, rows_region(top), y0, 0, "case:outside"))
+                        for (const auto& clear : clearances[t]) {
+                            const auto rows = concat(concat(entry, clear), top);
+                            if (!made.insert({c, rows}).second || !rows_reachable(context, rows, jumping, label(name, c)))
+                                continue;
+                            std::vector<ContactEvent> finite;
+                            if (lands) finite.push_back(contact_event(face, Axis::y, -1, 1, ContactRole::landing));
+                            if (auto choice = named(context, MovementType::stepping, event, jumping, rows, name,
+                                                    std::move(finite), lands);
+                                choice && choice_reachable(context, *choice, jumping, label(name, c))) {
+                                choice->backward = top_measures;
+                                choice->backward_verdict = top_backward;
+                                found.push_back({std::move(*choice), concat(clear, top), c, rows[0]});
+                            }
+                        }
+                }
             }
             if (enabled(context, MovementCase::corner_jump_cancel) && f32(.42) < rise && rise <= f32(.6)) {
                 const GateLabel reach_label = label(name, MovementCase::corner_jump_cancel);
@@ -543,24 +559,18 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
         CaseEvent event = case_event(MovementCase::grind, 0, feet, owner, {{"beforeJump", 0}, {"jump", 1}});
         event.clearance = clearance;
         std::vector<Found> found;
-        for (const TopChoice& part : after_choices(context, event, true)) {
-            std::set<std::tuple<int, std::int64_t, double>> sides;
-            for (Axis axis : {Axis::x, Axis::z})
-                for (std::int64_t sign : {-1, 1})
-                    for (const Edge& edge : exposed_edges(underside, axis, sign, underside.plane)) {
-                        const ConstraintRow row = outside_row(edge, 0, "grind:outside");
-                        const Rows rows = concat({row}, part.rows);
-                        if (!sides.insert({edge.axis, edge.sign, row.rhs}).second ||
-                            !rows_reachable(context, rows, true, label(owner, "grind")))
-                            continue;
-                        if (auto choice = named(context, MovementType::ceiling, event, true, rows, std::nullopt);
-                            choice && choice_reachable(context, *choice, true, label(owner, "grind"))) {
-                            choice->backward = part.measures;
-                            choice->backward_verdict = part.backward;
-                            found.push_back({std::move(*choice), part.rows, MovementCase::grind, row});
-                        }
-                    }
-        }
+        // Each underside rectangle with each way into it from outside (entries; a way is one per side plane).
+        for (const TopChoice& part : after_choices(context, event, true))
+            for (const Rows& entry : entries(underside, rows_region(part.rows), underside.plane, 0, "grind:outside")) {
+                const Rows rows = concat(entry, part.rows);
+                if (!rows_reachable(context, rows, true, label(owner, "grind"))) continue;
+                if (auto choice = named(context, MovementType::ceiling, event, true, rows, std::nullopt);
+                    choice && choice_reachable(context, *choice, true, label(owner, "grind"))) {
+                    choice->backward = part.measures;
+                    choice->backward_verdict = part.backward;
+                    found.push_back({std::move(*choice), part.rows, MovementCase::grind, entry[0]});
+                }
+            }
         // A player already under the ceiling faces none of its sides (the guide leg's exception, heuristics/sides),
         // unless the decision hit one and deferred it.
         side_variants(context, found, underside, out);

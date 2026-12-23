@@ -585,8 +585,9 @@ earlier, once the run ticks spent below P reach its airtime, is deferred
 
 ## O12 — Other sides of a stepping move wait for the forward side
 
-Every stepping case is generated once per exposed side (a corner case once per corner, entered
-across its X side). The sides the decision point faces move forward over the face; an adjacent
+Every stepping case is generated once per side it enters by: per rectangle of the face, each way off it that shares
+an exposed edge with that rectangle, entered across that edge ([stepping cases](STEPPING_CASES.md)); a corner case
+once per corner, entered across its X side. The sides the decision point faces move forward over the face; an adjacent
 side needs going slightly out of the way, which pays when the forward side is limited; the
 side opposite a faced one needs moving past the face and back. So the forward sides are queued
 as usual, the adjacent ones are held until the forward is limited, and the opposite ones are
