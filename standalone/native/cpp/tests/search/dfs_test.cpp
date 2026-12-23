@@ -964,6 +964,41 @@ TEST(CommitArrivalTests, KeptRowsAreRepairRowsAndAKeptRowAlreadyThereKeepsItsPar
     EXPECT_EQ(std::optional<std::vector<std::int64_t>>(owners), committed.profile.constraint_owners);
 }
 
+// A repaired copy keeps only the stored chains that still match it: its own resume point when every row it adds ends in
+// its last move, never its source's chains for children (the source's first child already computed them). Every key of
+// the copy and of its child equals the key hashed from tick 0.
+TEST(CommitArrivalTests, ARepairedCopyKeepsOnlyTheChainsThatStillMatch) {
+    const Scene scene = test::flat_scene();
+    const Program source = test::generated(scene, {{false, "start"}, {false, "start"}});
+    ASSERT_TRUE(source.prefix_chain);
+    const std::int64_t resume = source.prefix_chain->tick, n = source.profile.duration;
+    ASSERT_LT(resume + 1, n);
+    InteractionGate gate(scene);
+    const std::vector<MovementChoice> choices = generate_choices(MovementType::normal, test::context(source, gate));
+    ASSERT_FALSE(choices.empty());
+    const std::optional<Program> source_child = append_choice(source, choices[0]);  // fills the source's cache
+    ASSERT_TRUE(source_child && source.children_chain);
+    const auto repaired = [&](std::int64_t tick) {
+        const ConstraintRow kept{Comparison::less_equal, ConstraintMode::z, "avoid:goal", 0.5, tick};
+        RouteBest best;
+        best.route = Route{};
+        best.route->constraints = {kept};
+        best.plan.walls = {kept};
+        return commit_arrival(source, best, nullptr);
+    };
+    const Program last_move = repaired(n), first_move = repaired(resume);
+    EXPECT_TRUE(last_move.prefix_chain);
+    EXPECT_FALSE(first_move.prefix_chain);
+    for (const Program* copy : {&last_move, &first_move}) {
+        EXPECT_FALSE(copy->children_chain);
+        const std::optional<Program> child = append_choice(*copy, choices[0]);
+        ASSERT_TRUE(child);
+        EXPECT_NE(program_key(*source_child), program_key(*child));
+        const std::vector<std::string> disagreements = test::key_disagreements({*copy, *child});
+        EXPECT_TRUE(disagreements.empty()) << disagreements.front();
+    }
+}
+
 Value solve(const Value& fixture, std::optional<double> seconds = std::nullopt, const Value& resume_state = kNull) {
     SolveCaseOptions options;
     options.worker = worker();
