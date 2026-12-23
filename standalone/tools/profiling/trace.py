@@ -164,7 +164,8 @@ def block_names(scene):
 
 
 # Rows putting the player beside a case's block before the case, as (row name, ticks after the case input, axes): the
-# side it enters from (a blip keeps clear of it on its landing tick), or a corner's X side then its Z side.
+# way it enters from (a blip keeps clear of it on its landing tick), the edge it crosses first and a notch's other bound
+# after it, or a corner's X side then its Z side.
 SIDE_ROWS = dict(grind=[('grind:outside',0,'XZ')], normal_step=[('case:outside',0,'XZ')], slab_boost=[('case:outside',0,'XZ')],
                  blip=[('blip:wall_avoid',0,'XZ')], blip_up=[('blip_up:outside',0,'XZ')],
                  corner_jump_cancel=[('case:outside',0,'X'),('case:outside',1,'Z')],
@@ -290,17 +291,20 @@ def wall_text(w):
 
 
 def case_text(c):
-    """A named case with its faces: the lower face a blip lands on, the side entered from or kept clear of, and the
-    corner a corner case passes (it ends beside the face, not on it)."""
+    """A named case with its faces: the lower face a blip lands on, the side entered from or kept clear of (and the way,
+    when it has several bounds: a notch), and the corner a corner case passes (it ends beside the face, not on it)."""
     # The verb names the side, so the face shows its blocks: a grind's face is an underside ("b3 under").
-    block, side = face_text(c.get('face','?').split(' ')[0]), '/'.join(c['entries'])
+    block, entries = face_text(c.get('face','?').split(' ')[0]), c['entries']
+    # The side entered is the way's first row (generation puts the edge crossed first).
+    side = (f' from its {entries[0]} side' + (f' by its {"".join(entries)} way' if len(entries) > 1 else '')
+            if entries else '')
     landing = f'lands on {face_text(c["lower"])} and ' if c.get('lower') else ''
     ceilings = ''.join(f', keeping to the {s} side of ceiling {face_text(owner)}' for owner,s in c.get('ceilings',[]))
     if c['case'] in ('corner_jump_cancel','corner_blip','corner_blip_up'):
         verb = dict(corner_jump_cancel='corner jump cancel',corner_blip='corner blips',corner_blip_up='corner blips up')[c['case']]
         return f'{landing}{verb} past {block}\'s {"".join(c["entries"]) or "?"} corner t{c["tick"]}{ceilings}'
     verb = dict(grind='grinds under', blip='blips onto', blip_up='blips up onto').get(c['case'],c['case'].replace('_',' ')+' onto')
-    return f'{landing}{verb} {block} t{c["tick"]}'+(f' from its {side} side' if side else '')+ceilings
+    return f'{landing}{verb} {block} t{c["tick"]}{side}{ceilings}'
 
 
 def node_trace(state, scene=None):

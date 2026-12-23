@@ -248,6 +248,9 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(text([slab], [row('case:outside', 1, 'X', 'GE')]), 'slab boost onto B13B t1 from its X+ side')
         self.assertEqual(text([slab], [row('case:outside', 1, 'X', 'GE'), row('ceiling_clear:b10+b9a', 1, 'X', 'GE')]),
                          'slab boost onto B13B t1 from its X+ side, keeping to the X+ side of ceiling B10+B9A')
+        # A notch way has two rows: the edge it crosses first, then the notch's other bound.
+        self.assertEqual(text([slab], [row('case:outside', 1, 'Z', 'GE'), row('case:outside', 1, 'X', 'GE')]),
+                         'slab boost onto B13B t1 from its Z+ side by its Z+X+ way')
         # A corner case passes the corner (X side before it, Z side after) and ends beside the block.
         corner = dict(case='corner_blip_up', input=2, face='b13b', lowerFace='b12')
         self.assertEqual(text([corner], [row('case:outside', 2, 'X', 'LE'), row('case:outside', 3, 'Z', 'LE'),
