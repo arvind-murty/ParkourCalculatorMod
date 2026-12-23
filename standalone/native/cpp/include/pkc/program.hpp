@@ -411,7 +411,6 @@ struct SearchNotes {
     // top faces that side, wherever the unclipped decision point stands (O12).
     std::optional<std::string> deferred_side;
     std::optional<bool> decision_turnaround, priority_turnaround;
-    std::optional<std::int64_t> owned_endpoint;  // the duration of the arrival this program owns
     // The deferral decision and what it was assessed under: frame, peer index and latch revisions, label id and mode.
     using ComparisonCacheToken = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::string, ComparisonMode>;
     std::optional<ComparisonCacheToken> comparison_cache_token;

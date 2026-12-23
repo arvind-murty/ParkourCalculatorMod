@@ -61,8 +61,6 @@ void SearchRecords::write(const SearchEvent& event) {
             v.req("moveKey", e.move_key);
             v.opt("proof", e.proof);
             v.opt("reserve", e.reserve);
-            v.opt("unusedExtensionProof", e.unused_extension_proof);
-            v.opt("fullMoveKey", e.full_move_key);
             v.opt("fit", e.fit);
             v.opt("backwardRules", e.backward_rules);
             v.opt("backward", e.backward);

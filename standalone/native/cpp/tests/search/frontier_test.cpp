@@ -36,6 +36,7 @@
 #include "schema.hpp"
 #include "search/application_internal.hpp"
 #include "search/exclusion_records.hpp"
+#include "support/movement.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 
@@ -526,48 +527,48 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     EXPECT_GE(resumed_calls, 1u);  // the resumed run evaluates the node in flight first
 }
 
-TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFutureRows) {
-    const Scene s = flat_scene();
-    Object root = fields(to_value(empty_program(s.initial, kVerticalThreshold)));
-    put(root, "terminalSupport", text("start"));
-    const Box& typed = s.collision_scene.value().solids.at(support_named(s, "goal").solid_index.value());
-    GenerationContext threshold;
-    ChoiceParts parts;
-    parts.vertical = {VerticalContact{12, -1, 1., std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
-    ContactEvent finite;
-    finite.offset = 11;
-    finite.axis = Axis::y;
-    finite.direction = -1;
-    finite.boxes = std::vector<Box>{typed};
-    finite.face = "goal";
-    parts.finite = {finite};
-    parts.constraints = {
-        ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::string("future-owned"), 100., 13}};
-    std::optional<MovementChoice> choice =
-        event_choice(threshold, MovementType::normal, boundary_state(program_from_value(object(root))),
-                     13, true, parts);
-    ASSERT_TRUE(choice.has_value());
-    // The future row belongs to a later event, not the achieved landing.
-    choice->profile.constraint_owners = std::vector<std::int64_t>{13};
+// A blip-up names no support of its own; onto the frame's goal it arrives naming the goal, as the program its move
+// appended (it keeps the ticks it was appended at).
+TEST(FrontierTests, ABlipUpOntoTheGoalArrivesAsTheProgramItsMoveAppended) {
+    const Scene s = prepare_scene(test::with_field(key(test::stepping_fixture("blip_up"), "request"), "goalBlock",
+                                                   text("higher")));
+    const std::string goal = scene_geometry(s).goal_face(s).name;
+    Program root = empty_program(s.initial, kVerticalThreshold);
+    GenerationContext context;
+    context.program = std::make_shared<const Program>(root);
+    context.state = boundary_state(root);
+    context.max_inputs = 40;
+    context.cases = std::set<MovementCase>{MovementCase::blip_up};
+    context.scene = std::make_shared<const GenerationScene>(s);
+    std::optional<MovementChoice> blip_up;
+    for (const MovementChoice& c : generate_choices(MovementType::stepping, context))
+        if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == MovementCase::blip_up &&
+            c.profile.case_events.back().face == goal) {
+            blip_up = c;
+            break;
+        }
+    ASSERT_TRUE(blip_up.has_value());
+    ASSERT_FALSE(blip_up->terminal_support.has_value());
+    root.terminal_support = scene_geometry(s).start_face(s).name;
     FrontierRun run(s);
-    bool generated = false;  // the generator yields `choice` once across every call
+    bool generated = false;  // the generator yields the blip-up once across every call
     run.choices = [&](MovementType, const GenerationContext&) {
         if (generated) return std::vector<MovementChoice>{};
         generated = true;
-        return std::vector<MovementChoice>{*choice};
+        return std::vector<MovementChoice>{*blip_up};
     };
     run.evaluate = [](Program&, OrderedMap<NodeEntry>&) -> NodeEvaluation {
         ADD_FAILURE() << "Arrival should use mandatory anchor solve";
         throw std::runtime_error("Arrival should use mandatory anchor solve");
     };
     Generation generation;
-    Frontier source = run.frontier(generation, movement_settings(s), {program_from_value(object(root))});
+    Frontier source = run.frontier(generation, movement_settings(s), {root});
     const std::optional<Program> p = source.next();
     source.close();
     ASSERT_TRUE(p.has_value());
-    EXPECT_EQ(12, p->profile.duration);
-    EXPECT_EQ(std::optional<std::string>("goal"), p->terminal_support);
-    EXPECT_TRUE(p->profile.position_constraints.empty());
+    EXPECT_EQ(blip_up->profile.duration, p->profile.duration);
+    EXPECT_EQ(std::optional<std::string>(goal), p->terminal_support);
+    EXPECT_EQ(std::optional<std::int64_t>(0), p->parent_ticks);
 }
 
 // The side a step or slab boost enters by, from its last keep-outside row (nullopt: none).

@@ -1067,8 +1067,9 @@ TEST(AnchorPolicyTests, ARetainedHeightStepLaunchesFromAPretendFaceAndEveryOther
 }
 
 TEST(AnchorPolicyTests, AnArrivalByABlipUpStartsTheNextLegFromItsPretendFace) {
-    // A frame's goal projection names the goal as a blip-up's support, for its completion. The next leg's root drops it,
-    // so the next flight launches from the pretend face, as from the unprojected arrival. A real landing keeps it.
+    // An arrival on a frame's goal names the goal as its support (a blip-up's too), for its completion. The next leg's
+    // root drops a blip-up's, so the next flight launches from the pretend face, as from the move itself. A real landing
+    // keeps it.
     bool blip_up = false;
     for (const auto& [name, _] : kLastVisit) {
         SCOPED_TRACE(name);
@@ -1076,23 +1077,22 @@ TEST(AnchorPolicyTests, AnArrivalByABlipUpStartsTheNextLegFromItsPretendFace) {
         const Program program = test::stepping_program(name, scene);
         const AnchorScene a(scene);
         const std::string face = a.launch(program)->second;
-        for (const LandingPrefix& prefix : landing_prefixes(program, scene_geometry(scene).face(face), true)) {
-            ASSERT_EQ(face, prefix.program.terminal_support);
-            const Program next = leg_start(prefix.program);
-            if (name != "blip_up") {
-                EXPECT_EQ(face, next.terminal_support);
-                continue;
-            }
-            ASSERT_EQ(program.profile.duration, prefix.program.profile.duration);
-            blip_up = true;
-            ASSERT_TRUE(a.takeoff_launch(prefix.program)->supported);  // the bug: the goal's plane table
-            EXPECT_FALSE(next.terminal_support);
-            const std::optional<Launch> pretend = a.takeoff_launch(next);
-            ASSERT_TRUE(pretend);
-            EXPECT_FALSE(pretend->supported);
-            EXPECT_EQ(a.takeoff_launch(program), pretend);
-            EXPECT_EQ(a.launch_of(program), a.launch_of(next));
+        if (!goal_arrival(program, scene_geometry(scene).face(face))) continue;
+        Program arrival = program;
+        arrival.terminal_support = face;
+        const Program next = leg_start(arrival);
+        if (name != "blip_up") {
+            EXPECT_EQ(face, next.terminal_support);
+            continue;
         }
+        blip_up = true;
+        ASSERT_TRUE(a.takeoff_launch(arrival)->supported);  // the bug: the goal's plane table
+        EXPECT_FALSE(next.terminal_support);
+        const std::optional<Launch> pretend = a.takeoff_launch(next);
+        ASSERT_TRUE(pretend);
+        EXPECT_FALSE(pretend->supported);
+        EXPECT_EQ(a.takeoff_launch(program), pretend);
+        EXPECT_EQ(a.launch_of(program), a.launch_of(next));
     }
     EXPECT_TRUE(blip_up);
 }
@@ -1156,7 +1156,7 @@ TEST(AnchorPolicyTests, EachSteppingCaseEndsOnItsFacesReachableRegion) {
 }
 
 TEST(AnchorPolicyTests, EachSteppingCaseReachesAGoalOnItsFaceWhenItEndsGroundedOnIt) {
-    // A program reaches a goal on the case's face (a landing prefix, and the frame solve's final check) when the case
+    // A program reaches a goal on the case's face (an arrival on it, and the frame solve's final check) when the case
     // ends grounded on that top: a normal step or a blip at its height, a blip-up above it, a slab boost at its landing
     // a tick after the case.
     const std::map<std::string, bool> reaches{
@@ -1173,17 +1173,12 @@ TEST(AnchorPolicyTests, EachSteppingCaseReachesAGoalOnItsFaceWhenItEndsGroundedO
         replay.on_ground = program.profile.grounded;
         replay.y = program.profile.position;
         EXPECT_EQ(reached, landing_satisfied(goal, program, replay));
-        const std::vector<LandingPrefix> prefixes = landing_prefixes(program, goal, false);
-        if (!reached) {
-            EXPECT_TRUE(prefixes.empty());
-            continue;
-        }
-        ASSERT_EQ(1u, prefixes.size());
-        // A slab boost's is its landing on the top, an ordinary landing's phase.
+        EXPECT_EQ(reached, goal_arrival(program, goal));
+        if (!reached) continue;
+        // The move ends at the arrival; a slab boost's is its landing on the top, an ordinary landing's phase.
         const bool boost = name == "slab_boost";
-        EXPECT_EQ(event.input + (boost ? 2 : 1), prefixes[0].program.profile.duration);
-        EXPECT_EQ(boost ? LandingPhase::pre : LandingPhase::post, prefixes[0].program.profile.landing_phase);
-        EXPECT_EQ(std::optional<std::string>(goal.name), prefixes[0].program.terminal_support);
+        EXPECT_EQ(event.input + (boost ? 2 : 1), program.profile.duration);
+        EXPECT_EQ(boost ? LandingPhase::pre : LandingPhase::post, program.profile.landing_phase);
     }
 }
 
@@ -1226,16 +1221,16 @@ TEST(AnchorPolicyTests, AMergedAnchorFaceIsReachedThroughEitherMember) {
     EXPECT_EQ(std::vector<std::string>{"A+B"}, groups.at(0).anchors);
 }
 
-// Landing on any member of a merged goal face is a landing prefix on that face.
+// Landing on any member of a merged goal face is an arrival on that face.
 TEST(AnchorPolicyTests, ALandingOnAMergedGoalMemberEndsOnTheGoalFace) {
     const Scene s = flush_scene(block_json("pad", "[7, 0, 0, 8, 1, 1]"));
     const SceneGeometry& geometry = scene_geometry(s);
     const Face& goal = geometry.goal_face(s);
     ASSERT_EQ("goal+pad", goal.name);
-    const std::vector<LandingPrefix> prefixes = landing_prefixes(history(s, {"start", "pad"}), goal, false);
-    ASSERT_EQ(1u, prefixes.size());
-    EXPECT_EQ(2, prefixes[0].program.profile.duration);
-    EXPECT_EQ(std::optional<std::string>("goal+pad"), prefixes[0].program.terminal_support);
+    const Program landed = history(s, {"start", "pad"});
+    EXPECT_EQ(2, landed.profile.duration);
+    EXPECT_EQ(std::optional<std::string>("goal+pad"), landed.terminal_support);
+    EXPECT_TRUE(goal_arrival(landed, goal));
 }
 
 // A notch cut into the goal's far edge leaves the terminal anchor guide point on the face, at its far edge.

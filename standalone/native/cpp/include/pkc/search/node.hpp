@@ -65,13 +65,12 @@ struct NodeEffects {
     bool comparison_context_used = false;  // tick_label read the frame's comparisonContextId
 };
 
-enum class ExclusionScope { owned_proposal, unused_extension };
+enum class ExclusionScope { owned_proposal };
 enum class TakeoffOutcome { kept, dominated, unreached, held };
 enum class ProposalOutcome { screened, rejected, seen, queued, held, held_backward };
 
-// A proposal the frontier excluded: its key's digest, its ticks, where the screen ran (owned_proposal or
-// unused_extension; none for a policy rejection) and the proof, and the decision node whose expansion made it once
-// the frontier commits it.
+// A proposal the frontier excluded: its key's digest, its ticks, where the screen ran (owned_proposal; none for a
+// policy rejection) and the proof, and the decision node whose expansion made it once the frontier commits it.
 struct FrontierExclusion {
     std::string id;
     std::int64_t ticks = 0;

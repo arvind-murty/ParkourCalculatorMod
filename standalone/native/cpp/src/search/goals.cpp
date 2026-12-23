@@ -1,9 +1,8 @@
-// Goal specs and keys, landing checks and landing prefixes.
+// Goal specs and keys, landing checks and goal arrivals.
 #include "pkc/search/goals.hpp"
 
 #include <algorithm>
 #include <cmath>
-#include <set>
 
 #include "../schema.hpp"
 #include "anchors/adapter_records.hpp"
@@ -47,42 +46,20 @@ bool landing_satisfied(const Face& goal, const Program& program, const VerticalC
                                          blip_up_onto(program.profile, goal.name, program.profile.duration));
 }
 
-std::vector<LandingPrefix> landing_prefixes(const Program& program, const Face& goal, bool reuse_full) {
-    const double top = goal.plane;
+bool goal_arrival(const Program& program, const Face& goal) {
     const Profile& p = program.profile;
-    const bool supported = program.terminal_support && *program.terminal_support == goal.name;
-    // Ticks where a downward contact or a step, blip or blip-up onto the goal face ends.
-    auto onto = [&](const CaseEvent& e) {
-        return e.face == goal.name && (e.movement_case == MovementCase::normal_step ||
-                                       e.movement_case == MovementCase::blip || e.movement_case == MovementCase::blip_up);
-    };
-    std::set<std::int64_t> times;
+    const std::int64_t end = p.duration;
+    if (end <= 0 || !p.grounded[end] ||
+        (std::fabs(p.position[end] - goal.plane) > 1e-7 && !blip_up_onto(p, goal.name, end)))
+        return false;
+    if (program.terminal_support == goal.name) return true;
     for (const auto& e : p.contact_events)
-        if (e.face == goal.name && e.axis == Axis::y && e.direction == -1) times.insert(e.offset + 1);
-    for (const auto& e : p.case_events)
-        if (onto(e)) times.insert(e.input + 1);
-    if (supported) times.insert(p.duration);
-    std::vector<LandingPrefix> out;
-    for (auto tick : times) {
-        if (!(0 < tick && tick <= p.duration) || !p.grounded[tick] ||
-            (std::fabs(p.position[tick] - top) > 1e-7 && !blip_up_onto(p, goal.name, tick)))
-            continue;
-        const bool reused = reuse_full && tick == p.duration && supported;
-        LandingPrefix candidate{reused ? program : truncate_program(program, tick), reused};
-        candidate.program.terminal_support = goal.name;
-        bool step = false, landing = false;
-        for (const auto& e : p.contact_events)
-            if (e.face == goal.name && e.offset == tick - 1 && e.axis == Axis::y && e.direction == -1) landing = true;
-        for (const auto& e : p.case_events)
-            if (onto(e) && e.input == tick - 1) step = true;
-        if (step) {
-            candidate.program.profile.landing_phase = LandingPhase::post;
-        } else if (landing) {
-            candidate.program.profile.landing_phase = LandingPhase::pre;
-        }
-        out.push_back(std::move(candidate));
-    }
-    return out;
+        if (e.face == goal.name && e.axis == Axis::y && e.direction == -1 && e.offset + 1 == end) return true;
+    return std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) {
+        return e.face == goal.name && e.input + 1 == end &&
+               (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::blip ||
+                e.movement_case == MovementCase::blip_up);
+    });
 }
 
 Program leg_start(Program arrival) {
