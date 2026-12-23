@@ -41,7 +41,6 @@
 namespace pkc {
 namespace {
 
-using test::current_events;
 using test::expected;
 using test::identical;
 using test::json;
@@ -385,13 +384,11 @@ TEST(ProposalAnalysisTests, CoefficientsAreCompiledOnceForEveryAnalysisOfThePrep
 // cursor's group end and the task block) and the gate's context sets interactionGate; open_stepping_choices is
 // generate_choices('stepping'), compiling with compile_coefficients.
 TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionIsDroppedInGeneration) {
-    const Value data = current_events(test::fixture("regression/anchor-contexts.json.gz"));
-    const Value saved = key(key(data, "contexts"), "b3->b4");
-    const Program p = test::at_vertical_threshold(program_from_value(key(saved, "parent")));
-    const Scene scene = prepare_scene(key(data, "request"));
-    const AnchorPolicy policy = codec::from_value<AnchorPolicy>(key(data, "policy"), "policy");
-    const FaceGoal task = goal_spec(
-        scene, object({{"kind", text("landing")}, {"block", key(key(key(data, "domain"), "task"), "block")}}));
+    const test::Real11Anchors real11 = test::real11_anchors();
+    const Scene& scene = real11.scene;
+    const AnchorPolicy& policy = real11.policy;
+    const FaceGoal& task = real11.task;
+    const Program p = test::real11_onto_b3(scene);
     GuidePlan plan = build_guides(scene, task, policy);
     plan.groups = encounter_groups(plan.anchors, scene_geometry(scene));
     const auto anchor_scene = std::make_shared<AnchorScene>(scene);
@@ -400,8 +397,9 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionIsDroppedInGeneration
     context.program = std::make_shared<const Program>(p);
     context.state = boundary_state(p);
     context.max_inputs = 200 - p.profile.duration;
-    // The recorded cursor predates encounter groups; b3->b4 is a one-pair group.
-    const std::int64_t anchor_index = as_int(key(key(saved, "cursor"), "anchorIndex"));
+    // The cursor is at the parent's support b3; b3->b4 is a one-pair group.
+    const std::int64_t anchor_index =
+        std::find(plan.anchors.begin(), plan.anchors.end(), "b3") - plan.anchors.begin();
     const std::int64_t group_end = adapter.group_end(anchor_index);
     EXPECT_EQ(anchor_index, group_end);
     const std::vector<std::string>& anchors = policy.anchors;

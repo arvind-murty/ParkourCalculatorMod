@@ -42,6 +42,7 @@
 #include "search/dfs_state_records.hpp"
 #include "search/exclusion_records.hpp"
 #include "support/repair.hpp"
+#include "support/search.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 
@@ -177,9 +178,6 @@ std::vector<std::string> strings(const Value& list) {
     for (const Value& v : items(list)) out.push_back(as_text(v));
     return out;
 }
-
-using test::current_events;
-using test::with_event_faces;
 
 // ---- EncounterGroupTests
 
@@ -1628,9 +1626,8 @@ TEST(AnchorPolicyTests, SourceContactAtTargetArrivalIsPartOfTheSameTransfer) {
 TEST(AnchorPolicyTests, Real11Initial0SetupAndTransferAreDistinct) {
     const Value fixture = read_json(std::string(PKC_TEST_FIXTURES) + "/anchor-feasibility/real11-anchors.json");
     const Scene s = prepare_scene(key(fixture, "request"));
-    const Value saved = current_events(read_json(std::string(PKC_TEST_FIXTURES) + "/virtual-finish/initial0-cold.json.gz"));
-    const Program program =
-        program_from_value(with_event_faces(key(key(key(saved, "result"), "best"), "movementProgram"), to_value(s)));
+    // A 12-tick jump onto b1, then a 9-tick jump onto b2.
+    const Program program = test::generated(s, {{true, "b1", 12}, {true, "b2", 9}});
     const Program setup = truncate_program(program, 12);
     EXPECT_TRUE(valid(transfer(s, setup, 0, "b1", "b2")));
     const Program landing = truncate_program(program, 21);

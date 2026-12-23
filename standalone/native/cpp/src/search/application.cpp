@@ -88,9 +88,6 @@ Program empty_program(const SceneInitial& initial, double threshold) {
     return program;
 }
 
-namespace {
-
-// The scene's motion bound, from a sampled coefficient compile.
 MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds) {
     CoefficientRequest request{{true, true, false}, {false, true, false}, scene.inputs, true, {}, std::nullopt, false};
     const Coefficients sample = compiler.compile(request, seconds);
@@ -105,6 +102,8 @@ MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds)
     const double speed = std::max(std::hypot(velocity[0], velocity[2]), carried);
     return {speed + 1e-8, speed + largest + 1e-8, magnitude.at(0)};
 }
+
+namespace {
 
 // An ordinary jump's landed flight: its duration, per-state Y position, carry and ground flag,
 // and the target contact.

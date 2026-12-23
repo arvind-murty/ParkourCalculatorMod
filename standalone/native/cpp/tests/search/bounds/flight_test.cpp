@@ -29,8 +29,6 @@
 namespace pkc {
 namespace {
 
-using test::with_event_faces;
-
 using test::json;
 using test::key;
 using test::json_eq;
@@ -38,17 +36,11 @@ using test::json_eq;
 const double kRestCarry = -kGravity * kYDrag;  // the vertical carry at rest
 
 using test::with_field;
-using test::current_events;
-
-// setUpClass: the regression fixture, read once.
-const Value& data() {
-    static const Value d = current_events(test::fixture("regression/anchor-contexts.json.gz"));
-    return d;
-}
 
 struct Real11 {
     Scene s;
     GuidePlan g;
+    MotionBound motion;
     TransferBounds table;
     std::set<std::string> latches() const {  // every pair latched
         std::set<std::string> out;
@@ -58,17 +50,16 @@ struct Real11 {
 };
 
 // TransferTimeBoundTests.real11: the native transfer_bounds builds its own gate over its own compiler, so the test
-// counts compiles through transfer_bound instead.
+// counts compiles through transfer_bound instead. The motion bound is the solve's own, from a fresh compiler.
 Real11 real11() {
-    const Value& x = data();
-    Scene s = prepare_scene(key(x, "request"));
+    test::Real11Anchors x = test::real11_anchors();
+    Scene& s = x.scene;
     s.movement_search.value().types =
         std::vector<MovementType>{MovementType::normal, MovementType::ceiling, MovementType::stepping};
-    const AnchorPolicy policy = codec::from_value<AnchorPolicy>(key(x, "policy"), "policy");
-    const FaceGoal task =
-        goal_spec(s, object({{"kind", text("landing")}, {"block", key(key(key(x, "domain"), "task"), "block")}}));
-    const GuidePlan g = build_guides(s, task, policy);
-    return {s, g, transfer_bounds(s, g, test::motion(key(x, "motion")))};
+    const GuidePlan g = build_guides(s, x.task, x.policy);
+    Compiler compiler(false);
+    const MotionBound motion = motion_bound(s, compiler, 30);
+    return {s, g, motion, transfer_bounds(s, g, motion)};
 }
 
 // A partial program with only the fields remaining_bound reads.
@@ -99,14 +90,14 @@ TEST(TransferTimeBoundTests, Real11VerticalClocksNeedNoSteppingAbsenceOrNumerica
     Gate gate(std::make_shared<InteractionGate>(r.s), cache, compiler, 1);
     const std::vector<std::string>& anchors = r.g.anchors;
     for (std::size_t i = 0; i + 1 < anchors.size(); ++i)
-        transfer_bound(r.s, r.g, anchors[i], anchors[i + 1], test::motion(key(data(), "motion")), gate, {});
+        transfer_bound(r.s, r.g, anchors[i], anchors[i + 1], r.motion, gate, {});
     const std::int64_t* calls = compiler.summary().calls.find("compile");
     EXPECT_EQ(0, calls ? *calls : 0) << "No ceiling has a height window in this pillar scene";
 }
 
 TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAndRequiresLatches) {
     const Real11 r = real11();
-    const MotionBound m = test::motion(key(data(), "motion"));
+    const MotionBound& m = r.motion;
     Program p = partial("b3", 7.);
     const RemainingBound b = remaining_bound(r.g, 2, p, m, r.table, r.latches());
     EXPECT_EQ(34, b.vertical_ticks);
@@ -120,8 +111,7 @@ TEST(TransferTimeBoundTests, SumRemainingFlightsCombinesWithHorizontalUsingMaxAn
 
 TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezingAWitness) {
     const Real11 r = real11();
-    const Program parent =
-        program_from_value(with_event_faces(key(key(key(data(), "contexts"), "b3->b4"), "parent"), to_value(r.s)));
+    const Program parent = test::real11_onto_b3(r.s);
     GenerationContext ctx;  // maxInputs 3, threshold 0 (event_choice reads it)
     ctx.program = std::make_shared<const Program>(parent);
     ctx.state = boundary_state(parent);
@@ -130,7 +120,7 @@ TEST(TransferTimeBoundTests, AirborneClockSubtractsPaidLaunchInputsWithoutFreezi
     ASSERT_TRUE(flight.has_value());
     std::optional<Program> p = append_choice(parent, *flight);
     ASSERT_TRUE(p.has_value());
-    const MotionBound motion = test::motion(key(data(), "motion"));
+    const MotionBound& motion = r.motion;
     const RemainingBound b = remaining_bound(r.g, 2, *p, motion, r.table, r.latches());
     EXPECT_EQ(31, p->profile.duration);
     EXPECT_EQ(31, b.vertical_ticks);  // 7 paid-flight residual + 15 + 9.

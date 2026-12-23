@@ -150,52 +150,6 @@ Value boxes_request(const Value& initial, const Value& velocity, std::int64_t ya
     return object(request);
 }
 
-namespace {
-
-// The face of `geometry` on (axis, sign) whose members hold every solid of `boxes`.
-std::string face_of_boxes(const SceneGeometry& geometry, const Value& scene, const Value& boxes, int axis,
-                          std::int64_t sign) {
-    const Array& solids = items(at(fields(at(fields(scene), "collisionScene")), "solids"));
-    std::vector<std::int64_t> found;
-    for (const Value& box : items(boxes))
-        for (std::size_t i = 0; i < solids.size(); ++i)
-            if (json_equal(solids[i], box)) found.push_back(static_cast<std::int64_t>(i));
-    std::sort(found.begin(), found.end());
-    std::vector<std::string> names;
-    for (const Face& f : geometry.faces(axis, sign))
-        if (!found.empty() && std::includes(f.members.begin(), f.members.end(), found.begin(), found.end()))
-            names.push_back(f.name);
-    if (names.size() != 1) throw std::invalid_argument("archived event boxes are on " + std::to_string(names.size()) + " faces");
-    return names.front();
-}
-
-Value named_events(const Value& node, const SceneGeometry& geometry, const Value& scene) {
-    if (is_list(node)) {
-        Array out;
-        for (const Value& item : items(node)) out.push_back(named_events(item, geometry, scene));
-        return array(out);
-    }
-    if (!is_object(node)) return node;
-    Object o = fields(node);
-    for (auto& [name, v] : o) v = named_events(v, geometry, scene);
-    if (get(o, "face") || !get(o, "boxes") || items(at(o, "boxes")).empty()) return object(o);
-    if (const Value* c = get(o, "case")) {
-        const bool grind = as_text(*c) == "grind";
-        put(o, "face", text(face_of_boxes(geometry, scene, at(o, "boxes"), 1, grind ? -1 : 1)));
-        if (const Value* lower = get(o, "lowerBoxes")) put(o, "lowerFace", text(face_of_boxes(geometry, scene, *lower, 1, 1)));
-    } else if (get(o, "axis") && get(o, "direction") && get(o, "offset")) {
-        const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
-        put(o, "face", text(face_of_boxes(geometry, scene, at(o, "boxes"), axis, -as_int(at(o, "direction")))));
-    }
-    return object(o);
-}
-
-}  // namespace
-
-Value with_event_faces(const Value& node, const Value& scene) {
-    return named_events(node, scene_geometry(scene_from_value(scene)), scene);
-}
-
 RouteFace route_face(const Value& face) {
     const Object& b = fields(face);
     const auto region = [&](const char* name) -> std::optional<Region> {
@@ -210,50 +164,6 @@ RouteFace route_face(const Value& face) {
     if (const Value* top = get(b, "top")) out.top = num(*top);
     out.derived_footprint = region("_derivedFootprint");
     return out;
-}
-
-Value current_events(const Value& node) {
-    if (is_list(node)) {
-        Array out;
-        for (const Value& item : items(node)) out.push_back(current_events(item));
-        return array(out);
-    }
-    if (!is_object(node)) return node;
-    Object o = fields(node);
-    if (get(o, "airtime") && !get(o, "postExitTicks")) {
-        const Value airtime = at(o, "airtime");
-        erase(o, "airtime");
-        put(o, "duration", airtime);
-    }
-    if (get(o, "box") && ((get(o, "axis") && get(o, "direction") && get(o, "offset")) || get(o, "case"))) {
-        const Value box = at(o, "box");
-        erase(o, "box");
-        put(o, "boxes", array({box}));
-        if (!get(o, "case")) {
-            const int axis = static_cast<int>(std::string("XYZ").find(as_text(at(o, "axis"))));
-            put(o, "regions", array({face_region(items(box), axis, kSolverMargin)}));
-        }
-    }
-    if (const Value* rows = get(o, "positionConstraints"); rows && is_list(*rows)) {
-        bool landing = false;
-        for (const Value& r : items(*rows))
-            landing = landing || (is_object(r) && json_equal(get_or_null(fields(r), "name"), text("normal:landing")));
-        if (landing) {
-            const Value* owner_list = get(o, "constraintOwners");
-            Array kept_rows, kept_owners;
-            for (std::size_t i = 0; i < items(*rows).size(); ++i) {
-                const Value& r = items(*rows)[i];
-                if (json_equal(get_or_null(fields(r), "name"), text("normal:landing"))) continue;
-                kept_rows.push_back(r);
-                kept_owners.push_back(owner_list ? items(*owner_list).at(i) : integer_value(0));
-            }
-            const bool owned = owner_list != nullptr;
-            put(o, "positionConstraints", array(kept_rows));
-            if (owned) put(o, "constraintOwners", array(kept_owners));
-        }
-    }
-    for (auto& [name, item] : o) item = current_events(item);
-    return object(std::move(o));
 }
 
 bool is(const Value& v, const char* expected) { return json_equal(v, text(expected)); }

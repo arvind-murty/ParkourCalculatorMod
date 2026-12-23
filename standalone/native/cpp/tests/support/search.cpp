@@ -158,7 +158,7 @@ std::vector<Program> children(const Scene& base, const Program& parent, bool jum
     return out;
 }
 
-Program generated(const Scene& base, const std::vector<std::pair<bool, std::string>>& moves) {
+Program generated(const Scene& base, const std::vector<GeneratedMove>& moves) {
     Program p = empty_program(base.initial, kVerticalThreshold);
     const double x = base.initial.position.at(0), z = base.initial.position.at(2);
     // Whether a run's support rectangle (its newest contact:region rows) holds the start's x and z.
@@ -172,8 +172,14 @@ Program generated(const Scene& base, const std::vector<std::pair<bool, std::stri
         const Region on = rows_region(support);
         return !support.empty() && on[0] <= x && x <= on[2] && on[1] <= z && z <= on[3];
     };
-    for (const auto& [jump, support] : moves) {
-        const std::vector<Program> found = children(base, p, jump, support);
+    for (const auto& [jump, support, ticks] : moves) {
+        std::vector<Program> found = children(base, p, jump, support);
+        if (ticks)
+            found.erase(std::remove_if(found.begin(), found.end(),
+                                       [&, ticks = *ticks](const Program& child) {
+                                           return child.profile.duration - p.profile.duration != ticks;
+                                       }),
+                        found.end());
         if (found.empty()) throw std::out_of_range("no " + support + " choice");
         // Each support rectangle is its own program: a run keeps to the one holding the start when there is one.
         const auto held = jump ? found.end() : std::find_if(found.begin(), found.end(), holds_start);
@@ -183,9 +189,28 @@ Program generated(const Scene& base, const std::vector<std::pair<bool, std::stri
 }
 
 Value flight(const Scene& base, std::int64_t runs) {
-    std::vector<std::pair<bool, std::string>> moves(static_cast<std::size_t>(runs), {false, "start"});
-    moves.emplace_back(true, "goal");
+    std::vector<GeneratedMove> moves(static_cast<std::size_t>(runs), {false, "start"});
+    moves.push_back({true, "goal"});
     return to_value(generated(base, moves));
+}
+
+Real11Anchors real11_anchors() {
+    const Value request = fixture("anchor-feasibility/real11-anchors.json");
+    Scene scene = prepare_scene(key(request, "request"));
+    // The case names the oracle by its old name; anchor_settings accepts only numerical_oracle (which nothing reads).
+    Object search = fields(key(request, "anchorSearch"));
+    put(search, "feasibilityPolicy", text("numerical_oracle"));
+    AnchorPolicy policy = anchor_settings(object(std::move(search)), scene);
+    FaceGoal task = goal_spec(scene, key(request, "terminalGoal"));
+    return {std::move(scene), std::move(policy), std::move(task)};
+}
+
+Program real11_onto_b3(const Scene& scene) {
+    std::vector<GeneratedMove> moves(8, {false, "b1"});
+    moves.push_back({true, "b2", 9});
+    moves.insert(moves.end(), 2, {false, "b2"});
+    moves.push_back({true, "b3", 9});
+    return generated(scene, moves);
 }
 
 ProgramSolve node_solve(const Scene& scene, Program program, const Objective& objective) {
