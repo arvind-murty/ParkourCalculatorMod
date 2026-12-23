@@ -63,6 +63,8 @@ struct ScalarState {  // program initial state, boundary_state()
 enum class Comparison { equal, greater_equal, less_equal };
 enum class RowOperation { minus, plus };
 enum class RouteRowPhase { departure, run };
+// The program-key part a row belongs to; a row with none is shared, the part siblings have in common.
+enum class RowPart { variant, repair };
 enum class Axis { x, y, z };
 using Move = std::pair<Axis, std::int64_t>;
 using SideKey = std::vector<std::tuple<Axis, std::int64_t, double>>;  // [axis, direction, plane] per bound
@@ -99,10 +101,15 @@ struct ConstraintRow {
     std::optional<RowOperation> op{};
     std::optional<std::int64_t> leg{}, offset{};
     std::optional<RouteRowPhase> phase{};
+    // Set by whoever writes the row: generation for a choice's rows, retain_prefix for the rows a solved node keeps.
+    // Not physics: comparison, the physics key and the solve's plan leave it out.
+    std::optional<RowPart> part{};
 };
-// Every field; rhs by value (0.0 == -0.0). The order is any fixed one, for sets and maps of rows.
+// Every field but the part; rhs by value (0.0 == -0.0). The order is any fixed one, for sets and maps of rows.
 bool operator==(const ConstraintRow& a, const ConstraintRow& b);
 bool operator<(const ConstraintRow& a, const ConstraintRow& b);
+// `rows`, each in `part`.
+std::vector<ConstraintRow> with_part(std::vector<ConstraintRow> rows, RowPart part);
 
 struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     std::int64_t state = 0, direction = 0;

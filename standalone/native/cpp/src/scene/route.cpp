@@ -255,7 +255,11 @@ Plan schedule(const Route& route) {
     CompiledHits hits = compile_hits(route);
     walls.insert(walls.end(), hits.rows.begin(), hits.rows.end());
     std::vector<SceneContact> scene_contacts = std::move(hits.scene_contacts);
-    walls.insert(walls.end(), profile.position_constraints.begin(), profile.position_constraints.end());
+    // The solve has no use for a row's key part: without it a cached plan cannot carry one program's parts to another.
+    for (ConstraintRow row : profile.position_constraints) {
+        row.part.reset();
+        walls.push_back(std::move(row));
+    }
     for (const CaseEvent& c : profile.case_events) {
         if (c.movement_case == MovementCase::normal_step || c.movement_case == MovementCase::slab_boost) {
             const auto owns = [&](const ContactEvent& e) {

@@ -479,6 +479,7 @@ std::pair<std::string, std::string> chain(const Profile& profile, std::int64_t t
         if (Owned* o = slot(t)) {
             ConstraintRow unnamed = row;
             unnamed.name.reset();
+            unnamed.part.reset();
             Value value = encode(unnamed);
             o->rows.emplace_back(canonical_json(value), std::move(value));
         }
@@ -663,6 +664,11 @@ bool operator==(const ConstraintRow& a, const ConstraintRow& b) {
 bool operator<(const ConstraintRow& a, const ConstraintRow& b) {
     return std::tie(a.cmp, a.mode, a.name, a.rhs, a.t1, a.t2, a.op, a.leg, a.offset, a.phase) <
            std::tie(b.cmp, b.mode, b.name, b.rhs, b.t1, b.t2, b.op, b.leg, b.offset, b.phase);
+}
+
+std::vector<ConstraintRow> with_part(std::vector<ConstraintRow> rows, RowPart part) {
+    for (ConstraintRow& row : rows) row.part = part;
+    return rows;
 }
 
 bool operator==(const EntryKey& a, const EntryKey& b) { return a.kind == b.kind && a.name == b.name; }

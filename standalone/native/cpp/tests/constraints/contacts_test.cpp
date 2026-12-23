@@ -141,8 +141,10 @@ TEST(ExposedTopTests, ALandingOnTheClippedLIsOneChoicePerRectangle) {
         const std::optional<Region> rectangle =
             contact_rectangle(profile.position_constraints, profile.case_events, event);
         ASSERT_TRUE(rectangle);
-        EXPECT_TRUE(json_eq(to_value(finite_rows(1, *rectangle, contact_region_offset(event))),
-                            to_value(profile.position_constraints)));
+        // The rectangle's rows, a choice's: variant rows.
+        EXPECT_TRUE(json_eq(
+            to_value(with_part(finite_rows(1, *rectangle, contact_region_offset(event)), RowPart::variant)),
+            to_value(profile.position_constraints)));
         held.insert(*rectangle);
     }
     EXPECT_EQ(std::set<Region>(floor.regions.begin(), floor.regions.end()), held);

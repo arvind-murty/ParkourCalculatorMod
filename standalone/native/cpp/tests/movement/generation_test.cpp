@@ -302,7 +302,9 @@ TEST(OpenCeilingTests, AnLShapedCeilingIsOneHitPerRectangle) {
         EXPECT_FALSE(event.regions);
         const std::optional<Region> rectangle = contact_rectangle(p.position_constraints, p.case_events, event);
         ASSERT_TRUE(rectangle);
-        EXPECT_TRUE(json_eq(to_value(finite_rows(1, *rectangle, event.offset)), to_value(p.position_constraints)));
+        // The rectangle's rows, a choice's: variant rows.
+        EXPECT_TRUE(json_eq(to_value(with_part(finite_rows(1, *rectangle, event.offset), RowPart::variant)),
+                            to_value(p.position_constraints)));
         held.insert(*rectangle);
     }
     const Ceiling scene(array({ceiling, pillar}));
@@ -462,6 +464,7 @@ TEST(WalkOffSideTests, EachSideOfAWalkOffIsItsOwnProgram) {
         ASSERT_EQ(1u, sides.size());
         EXPECT_EQ(found.parent.profile.duration, sides[0].t1.value());
         EXPECT_TRUE(found.sides[i].at(i) == sides[0]);
+        EXPECT_EQ(std::optional<RowPart>(RowPart::variant), sides[0].part);
         physics.insert(program_physics_key(p));
         search.insert(program_key(p));
         EXPECT_FALSE(gate.check_program(std::make_shared<const Program>(p), std::nullopt).has_value());

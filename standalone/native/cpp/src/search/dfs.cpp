@@ -31,8 +31,8 @@ using RowKey = std::tuple<ConstraintMode, std::optional<std::int64_t>, std::opti
                           std::optional<RowOperation>, Comparison, double>;
 RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row.op, row.cmp, row.rhs}; }
 
-// The program's prefix retained up to a best candidate with these plan walls and facings, each wall kept once.
-// Every other wall is compiled again from the program itself.
+// The program's prefix retained up to a best candidate with these plan walls and facings, each wall kept once, as a
+// repair row (a wall already in the program keeps its own part). Every other wall is compiled again from the program.
 Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& walls, const std::vector<double>& yaw) {
     Program result = program;
     result.repair_state.reset();
@@ -41,7 +41,8 @@ Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& 
     for (const ConstraintRow& row : walls) {
         if (row.mode == ConstraintMode::facing) fail("Checkpoint retention must not fix a facing");
         if (row.name.value_or("").rfind("checkpoint_probe:", 0) == 0) continue;
-        const ConstraintRow chosen{row.cmp, row.mode, row.name, row.rhs, row.t1, row.t2, row.op};
+        ConstraintRow chosen{row.cmp, row.mode, row.name, row.rhs, row.t1, row.t2, row.op};
+        chosen.part = RowPart::repair;
         if (std::find(retained.begin(), retained.end(), chosen) == retained.end()) retained.push_back(chosen);
     }
     result.guide_seed_yaw = yaw;

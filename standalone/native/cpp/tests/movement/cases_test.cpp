@@ -348,9 +348,11 @@ TEST(SteppingCaseTests, GeneratedUnitsCarryAllCaseControlsConstraintsAndSceneCon
             if (type == "stepping" || type == "ceiling") typed.push_back(key(u, "case"));
         }
         EXPECT_TRUE(json_eq(array({key(data, "case")}), array(typed)));
-        const Value* rows = get(fields(profile), "positionConstraints");
-        for (const Value& row : rows ? items(*rows) : Array{})
-            EXPECT_TRUE(contains(items(key(plan, "walls")), row)) << canonical_json(row);
+        // Every row reaches the solve, without its key part.
+        for (ConstraintRow row : program.profile.position_constraints) {
+            row.part.reset();
+            EXPECT_TRUE(contains(items(key(plan, "walls")), to_value(row))) << canonical_json(to_value(row));
+        }
         Object broken = fields(to_value(route));
         Object first = fields(at(broken, "profile"));
         Array units = items(at(first, "generatedUnits"));
@@ -701,14 +703,16 @@ TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
     EXPECT_TRUE(json_eq(json("1"), key(key(key(result, "best"), "plan"), "ticks")));
 }
 
-// Each stepping choice's ceiling_clear rows (no gate), sorted.
+// Each stepping choice's ceiling_clear rows (no gate), sorted; each a variant row.
 std::vector<Side> clears(const Value& solids, MovementCase kind) {
     std::vector<Side> found;
     for (const std::vector<ConstraintRow>& choice : test::ceiling_clear_rows(solids, kind)) {
         Side rows;
-        for (const ConstraintRow& r : choice)
+        for (const ConstraintRow& r : choice) {
+            EXPECT_EQ(std::optional<RowPart>(RowPart::variant), r.part);
             rows.emplace_back(r.mode == ConstraintMode::x ? "X" : "Z", r.cmp == Comparison::greater_equal ? "GE" : "LE",
                               round6(r.rhs));
+        }
         std::sort(rows.begin(), rows.end());
         found.push_back(rows);
     }
@@ -962,6 +966,41 @@ TEST(ExposureTests, FeetKeptToAFaceSetKeepEveryChoiceOnTheSet) {
         EXPECT_FALSE(expected.empty());
         EXPECT_EQ(expected.size(), found.size());
         EXPECT_TRUE(json_eq(array(expected), array(found)));
+    }
+}
+
+// Every row a stepping case generates is one of its choices (entry edge, corner, lower or position-after rectangle,
+// take-off ceiling avoid way): a variant row. Appending keeps the part; the solve's plan and the physics key drop it.
+TEST(RowPartTests, EveryRowAStepGeneratesIsAVariantRow) {
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        const Value data = fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+        const MovementType type = kind == MovementCase::grind ? MovementType::ceiling : MovementType::stepping;
+        InteractionGate gate(scene);
+        bool generated = false;
+        for (const MovementChoice& c : generate_choices(type, context(empty_program(to_value(scene.initial)), gate))) {
+            generated = generated || has_case(c.profile, kind);
+            for (const ConstraintRow& row : c.profile.position_constraints)
+                EXPECT_EQ(std::optional<RowPart>(RowPart::variant), row.part);
+        }
+        EXPECT_TRUE(generated);
+        const std::vector<std::pair<Program, Program>> programs = case_programs(scene, kind);
+        ASSERT_FALSE(programs.empty());
+        for (const auto& [move, program] : programs) {
+            ASSERT_FALSE(program.profile.position_constraints.empty());
+            Program bare = program;
+            for (ConstraintRow& row : bare.profile.position_constraints) {
+                EXPECT_EQ(std::optional<RowPart>(RowPart::variant), row.part);
+                row.part.reset();
+            }
+            EXPECT_EQ(program_physics_key(bare), program_physics_key(program));
+            const auto prepared = gate.prepared(std::make_shared<const Program>(program));
+            ASSERT_TRUE(prepared);
+            for (const ConstraintRow& wall : prepared->result.plan.walls) EXPECT_FALSE(wall.part);
+        }
     }
 }
 
