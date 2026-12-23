@@ -230,8 +230,7 @@ private:
     std::array<double, 4> initial_bounds_{};
     std::vector<MovementType> types_;
     std::string goal_face_;  // the scene's goalFace: the frame's goal
-    std::int64_t max_prefixes_ = 0, max_queued_prefixes_ = 0, max_choices_per_type_ = 0, max_inputs_ = 0,
-                 max_interactions_ = 0;
+    std::int64_t max_prefixes_ = 0, max_queued_prefixes_ = 0, max_choices_per_type_ = 0, max_inputs_ = 0;
     bool finished_ = false;
 };
 

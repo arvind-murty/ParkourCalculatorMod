@@ -440,7 +440,6 @@ struct Program {
     std::vector<LadderEvent> ladder_events;
     ProgramTerminal terminal = ProgramTerminal::open;
     std::optional<std::string> terminal_support;
-    std::int64_t interactions = 0;
     std::optional<Trace> trace;
     // Keys append_choice carries into a child.
     std::optional<double> threshold;
@@ -462,7 +461,6 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     Profile profile;
     std::vector<LadderEvent> ladder_events;
     std::optional<std::string> terminal_support;
-    bool interaction = false;
     // The side-variant tag on a normal step's or slab boost's side; append_choice ignores it.
     std::optional<SideVariant> side_variant;
     // The landing rules' measures on each landing region the choice keeps, none with every rule off; append_choice

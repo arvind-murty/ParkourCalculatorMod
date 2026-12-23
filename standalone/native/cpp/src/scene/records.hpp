@@ -77,7 +77,6 @@ void describe(R& s, V& v, MovementSearch*) {
     v.opt("maxPrefixes", s.max_prefixes);
     v.opt("maxQueuedPrefixes", s.max_queued_prefixes);
     v.opt("maxChoicesPerType", s.max_choices_per_type);
-    v.opt("maxInteractions", s.max_interactions);
     v.opt("maxEntryInputs", s.max_entry_inputs);
     v.opt("expansionsPerProposal", s.expansions_per_proposal);
     v.opt("types", s.types);

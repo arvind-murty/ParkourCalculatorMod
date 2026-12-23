@@ -66,7 +66,7 @@ Program scalar_program(const Value& scalar) {
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
     Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null})"));
+        "terminalSupport": null, "trace": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));

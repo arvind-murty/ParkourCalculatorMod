@@ -152,7 +152,6 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     max_queued_prefixes_ = settings.max_queued_prefixes;
     max_choices_per_type_ = settings.max_choices_per_type;
     max_inputs_ = settings.domain.max_inputs;
-    max_interactions_ = settings.domain.max_interactions;
 }
 
 bool Frontier::complete(const Program& p) const {
@@ -568,10 +567,9 @@ std::optional<Program> Frontier::run() {
                     s.ready.push_back(program);
                     continue;
                 }
-                if (program.profile.duration >= max_inputs_ || program.interactions >= max_interactions_) {
+                if (program.profile.duration >= max_inputs_) {
                     FateEvent event;
-                    event.limit = program.profile.duration >= max_inputs_ ? RecordLimit::inputs
-                                                                         : RecordLimit::interactions;
+                    event.limit = RecordLimit::inputs;
                     record(taken, SearchEventKind::limit_drop, std::move(event));
                     s.node_in_flight.reset();
                     settle_sides(node_id(program));

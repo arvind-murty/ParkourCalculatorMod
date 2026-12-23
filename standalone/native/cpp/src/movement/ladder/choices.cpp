@@ -62,7 +62,6 @@ std::optional<MovementChoice> ladder_choice(MovementType kind, const ScalarState
     choice.units = generated;
     choice.initial = initial;
     choice.ladder_events = std::move(ladder_events);
-    choice.interaction = kind != MovementType::normal;
     return choice;
 }
 

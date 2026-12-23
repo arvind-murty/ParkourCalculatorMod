@@ -557,7 +557,6 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     result.profile = std::move(profile);
     result.terminal = ProgramTerminal::open;
     result.terminal_support = choice.terminal_support;
-    result.interactions = program.interactions + (choice.interaction ? 1 : 0);
     result.trace = std::move(trace);
     result.parent_ticks = cut;
     result.threshold = program.threshold;
@@ -641,16 +640,14 @@ std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarSta
     choice.units = choice.profile.generated_units;
     choice.initial = initial;
     if (support) choice.terminal_support = std::move(support);
-    choice.interaction = kind != MovementType::normal;
     return choice;
 }
 
 std::string program_key(const Program& program) {
-    // The trailing null is the slot the repair state had, kept so the ids stay as they were.
     return digest(array({text(program_physics_key(program)),
                          encode(program.profile.constraint_owners.value_or(std::vector<std::int64_t>{})),
-                         integer_value(program.committed_through.value_or(0)), integer_value(program.interactions),
-                         program.turned ? encode(*program.turned) : kNull, kNull}));
+                         integer_value(program.committed_through.value_or(0)),
+                         program.turned ? encode(*program.turned) : kNull}));
 }
 
 bool operator==(const ConstraintRow& a, const ConstraintRow& b) {
@@ -732,8 +729,6 @@ Program truncate_program(const Program& program, std::int64_t ticks) {
     result.movement_units = profile.generated_units;
     result.terminal = ProgramTerminal::open;
     result.terminal_support.reset();
-    result.interactions = std::count_if(profile.generated_units.begin(), profile.generated_units.end(),
-                                        [](const MovementUnit& u) { return u.type != MovementType::normal; });
     Trace& trace = *result.trace;
     trace.position.resize(ticks + 1);
     trace.velocity.resize(ticks + 1);

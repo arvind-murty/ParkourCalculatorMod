@@ -56,8 +56,8 @@ struct EnumNames<TakeoffRole> {
 };
 template <>
 struct EnumNames<RecordLimit> {
-    inline static constexpr std::array<std::pair<RecordLimit, std::string_view>, 2> values{{
-        {RecordLimit::inputs, "inputs"}, {RecordLimit::interactions, "interactions"}}};
+    inline static constexpr std::array<std::pair<RecordLimit, std::string_view>, 1> values{{
+        {RecordLimit::inputs, "inputs"}}};
 };
 template <>
 struct EnumNames<SideSettlement> {
