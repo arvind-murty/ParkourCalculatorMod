@@ -25,8 +25,6 @@ struct ComparisonDecision;  // search/comparison.hpp
 enum class MovementType { ceiling, ladder_ceiling, ladder_climb, ladder_fall, normal, stepping };
 // How a comparison label counts tick cost: run ticks, or a turnaround's air ticks (search/comparison.hpp).
 enum class ComparisonMode { ordinary, turnaround };
-// Whether a program's end is still open or has landed (the frontier emits landed programs).
-enum class ProgramTerminal { landed, open };
 enum class ContactRole { ceiling, climb, contact, landing, reversal, step };
 enum class ContactEffect { ladder_ceiling };
 enum class MovementCase {
@@ -445,7 +443,6 @@ struct Program {
     Profile profile;
     std::vector<MovementUnit> movement_units;
     std::vector<LadderEvent> ladder_events;
-    ProgramTerminal terminal = ProgramTerminal::open;
     std::optional<std::string> terminal_support;
     std::optional<Trace> trace;
     // Keys append_choice carries into a child.

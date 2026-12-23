@@ -98,7 +98,6 @@ Program history(const Scene& s, const std::vector<std::string>& names) {
     p.initial.on_ground = ground ? std::get<bool>(ground->data) : true;
     const Value* hit = get(initial, "previousHorizontalCollision");
     p.initial.previous_horizontal_collision = hit ? std::get<bool>(hit->data) : false;
-    p.terminal = ProgramTerminal::open;
     const std::size_t n = names.size();
     Profile& f = p.profile;
     f.duration = static_cast<std::int64_t>(n);
