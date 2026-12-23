@@ -1,5 +1,6 @@
 #include "support/search.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iterator>
@@ -8,6 +9,7 @@
 #include <string>
 
 #include "pkc/canonical.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/io/search_records.hpp"
 #include "search/anchors/guide_records.hpp"
 #include "pkc/movement/settings.hpp"
@@ -158,10 +160,24 @@ std::vector<Program> children(const Scene& base, const Program& parent, bool jum
 
 Program generated(const Scene& base, const std::vector<std::pair<bool, std::string>>& moves) {
     Program p = empty_program(base.initial, kVerticalThreshold);
+    const double x = base.initial.position.at(0), z = base.initial.position.at(2);
+    // Whether a run's support rectangle (its newest contact:region rows) holds the start's x and z.
+    auto holds_start = [&](const Program& run) {
+        std::int64_t newest = -1;
+        for (const ConstraintRow& r : run.profile.position_constraints)
+            if (r.name == std::string("contact:region") && r.t1) newest = std::max(newest, *r.t1);
+        std::vector<ConstraintRow> support;
+        for (const ConstraintRow& r : run.profile.position_constraints)
+            if (r.name == std::string("contact:region") && r.t1 == newest) support.push_back(r);
+        const Region on = rows_region(support);
+        return !support.empty() && on[0] <= x && x <= on[2] && on[1] <= z && z <= on[3];
+    };
     for (const auto& [jump, support] : moves) {
         const std::vector<Program> found = children(base, p, jump, support);
         if (found.empty()) throw std::out_of_range("no " + support + " choice");
-        p = found.front();
+        // Each support rectangle is its own program: a run keeps to the one holding the start when there is one.
+        const auto held = jump ? found.end() : std::find_if(found.begin(), found.end(), holds_start);
+        p = held == found.end() ? found.front() : *held;
     }
     return p;
 }

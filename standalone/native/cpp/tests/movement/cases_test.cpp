@@ -1090,17 +1090,7 @@ TEST(ExposureTests, ANotchEntryThroughARealGateKeepsTheWaysInReach) {
         "startBlock": "floor", "goalBlock": "tall", "maxWallHits": 0, "maxContactCombinations": 0,
         "blocks": [{"id": "floor", "boxes": [[-3, 0, -3, 6, 1, 3]]}, {"id": "tall", "boxes": [[0, 1, -2, 2, 1.5, 2]]},
                    {"id": "long", "boxes": [[2, 1, -2, 4, 1.5, 0]]}]})"));
-    // The run tick on the floor rectangle holding the start: each floor rectangle is its own run program.
-    std::optional<Program> run;
-    for (const Program& child : test::children(scene, empty_program(to_value(scene.initial)), false, "floor")) {
-        std::vector<ConstraintRow> support;
-        for (const ConstraintRow& r : child.profile.position_constraints)
-            if (r.name == std::string("contact:region")) support.push_back(r);
-        const Region on = rows_region(support);
-        if (on[0] <= 2.35 && 2.35 <= on[2] && on[1] <= .35 && .35 <= on[3]) run = child;
-    }
-    ASSERT_TRUE(run);
-    const Program& program = *run;
+    const Program program = test::generated(scene, {{false, "floor"}});
     const std::vector<Row> notch{{"X", "GE", 2.3001}, {"Z", "GE", .3001}};
     const Entries notch_only{{rectangle_bounds(-.2999, -2.2999, 2.2999, 2.2999), {notch}},
                              {rectangle_bounds(-.2999, -2.2999, 4.2999, .2999), {notch}}};
