@@ -205,8 +205,7 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
                 choices.push_back(std::move(*c));
         for (const MovementChoice& choice : choices) {
             std::optional<Program> child = append_choice(program, choice, max_inputs);
-            if (!child) continue;
-            if (child->profile.duration > tick) child = truncate_program(*child, tick);
+            if (!child || child->profile.duration > tick) continue;
             if (!seen.insert(program_key(*child)).second) continue;
             (child->profile.duration == tick ? found : pending).push_back(*child);
         }
