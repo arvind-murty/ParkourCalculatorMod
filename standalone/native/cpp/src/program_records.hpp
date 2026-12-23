@@ -486,7 +486,6 @@ void describe(R& p, V& v, Program*) {
     v.req("ladderEvents", p.ladder_events);
     v.req("terminal", p.terminal);
     v.req("terminalSupport", p.terminal_support);
-    v.req("interactions", p.interactions);
     v.req("trace", p.trace);
     v.opt("threshold", p.threshold);
     v.opt("guideSeedYaw", p.guide_seed_yaw);
@@ -527,7 +526,6 @@ void describe(R& c, V& v, MovementChoice*) {
     v.req("profile", c.profile);
     v.req("ladderEvents", c.ladder_events);
     v.req("terminalSupport", c.terminal_support);
-    v.req("interaction", c.interaction);
     v.opt("sideVariant", c.side_variant);
     v.opt("backwardVerdict", c.backward_verdict);
 }

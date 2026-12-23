@@ -159,7 +159,7 @@ Scene prepare_scene(const Value& request) {
                      "shared movement compilation");
     if (const Value* search = get(scene, "movementSearch")) {
         static const char* const kKnown[] = {"maxInputs",        "maxPrefixes",           "maxQueuedPrefixes",
-                                             "maxChoicesPerType", "maxInteractions",      "maxEntryInputs",
+                                             "maxChoicesPerType", "maxEntryInputs",
                                              "expansionsPerProposal", "types"};
         if (!is_object(*search) || std::any_of(fields(*search).begin(), fields(*search).end(), [](const auto& f) {
                 return std::none_of(std::begin(kKnown), std::end(kKnown), [&](const char* k) { return f.first == k; });

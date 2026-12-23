@@ -27,7 +27,7 @@ enum class SearchEventKind {
     restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, side_settled
 };
 enum class TakeoffRole { base, move, scan };
-enum class RecordLimit { inputs, interactions };
+enum class RecordLimit { inputs };
 enum class SideSettlement { held, queued };
 
 // The gate's program proof, a bound's exclusion proof, or a dead airborne prefix.

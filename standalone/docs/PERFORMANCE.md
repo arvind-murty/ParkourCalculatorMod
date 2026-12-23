@@ -75,7 +75,7 @@ No profile of where the C++ solver spends its time is recorded; take one before 
    coordinate normalization, dropped ownership fields or constant-ID shortcuts. A
    pure cache or copy optimization needs no physical or search policy bump.
 2. Physical keys exclude descriptive metadata and key only solver caches; the program key
-   (`program_key`) adds constraint owners, the committed horizon, interactions and corner turns,
+   (`program_key`) adds constraint owners, the committed horizon and corner turns,
    never the repair state. Keep the contracts distinct.
 3. Solve identity covers initial state, the scene's geometry, input policy, program,
    objective and coefficients, plus the caller's solve intent, node query and
