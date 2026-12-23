@@ -4201,6 +4201,50 @@ TEST(MoveFitTests, EveryPositionIsBoundByEveryRowAtItsTick) {
     }
 }
 
+TEST(MoveFitTests, ANotchSlabBoostsBandIsClosedOnlyTowardItsRectangle) {
+    // A slab-high L on the floor (player space: tall x -.3..2.3 by z -2.3..2.3, long x -.3..4.3 by z -2.3..0.3; notch
+    // x >= 2.3, z >= .3), the start in the notch at (4, .6), the goal past +x. A slab boost from the notch enters by
+    // the notch way (rows x >= 2.3001 and z >= .3001), over the edge it shares with its rectangle. Its position before
+    // its input lies within a jump tick of the rectangle it boosts onto, so the band is closed only across that edge:
+    // along the notch's other bound it runs on past a jump tick. Each such position is measured as the plan's rows and
+    // the owner's reach give it; toward the goal the fit takes the band's far x end (4.9999 onto the long rectangle),
+    // which a band also closed a jump tick past x 2.3 (3.0001) would not reach.
+    FrontierRun run(prepare_scene(request(
+        "[-10, -5, -10, 20, 12, 10]",
+        R"({"position": [4.0, 1, 0.6], "velocity": [0, -0.0784000015258789, 0], "yaw": 90})",
+        {block("start", box({-4, 0, -3, 6, 1, 3})), block("tall", box({0, 1, -2, 2, 1.5, 2})),
+         block("long", box({2, 1, -2, 4, 1.5, 0})), block("goal", box({8, 0, -1, 9, 2, 1}))},
+        R"({"types": ["normal", "stepping"], "maxInputs": 40})")));
+    run.guide_points = start_to_goal(run.scene);
+    NodeSearch search = run.node_search();
+    production_guides(run, search);
+    Contexts contexts;
+    sample_contexts(search, contexts);
+    const std::vector<NumBox>& target = search.frame.guide_plan.sets.at(1);
+    const Program decision = start_on(run);
+    std::set<std::string> entered;  // the notch's edges crossed by a measured boost
+    for (const PreparedMoves& g : measured(search, decision))
+        for (const CompletedMove& m : g.moves) {
+            if (!m.fit || !has_case(m.first.profile, MovementCase::slab_boost)) continue;
+            SCOPED_TRACE(move_text(m.program));
+            const auto [prepared, analysis] = run.gate.analyzed(std::make_shared<const Program>(m.program));
+            ASSERT_TRUE(prepared && analysis);
+            const CaseFit& before = m.fit->cases.at(0);
+            ASSERT_FALSE(before.after);
+            const Region way = wall_region(*prepared, "case:outside", before.input);
+            if (!(std::fabs(way[0] - 2.3001) < 1e-6 && std::fabs(way[1] - .3001) < 1e-6)) continue;  // not the notch
+            const Region band = ground_band(*prepared, before.input), onto = tick_region(*prepared, before.input + 1);
+            // Onto the tall rectangle (x <= 2.2999) it crosses x 2.3: closed there, open past a jump tick along z.
+            const bool across_x = onto[2] < 2.3;
+            entered.insert(across_x ? "x" : "z");
+            EXPECT_NEAR((across_x ? onto[2] : onto[3]) + .7, band[across_x ? 2 : 3], 1e-9);
+            EXPECT_GT(band[across_x ? 3 : 2] - (across_x ? way[1] : way[0]), .7);
+            for (const CaseFit& c : m.fit->cases)
+                expect_position(*prepared, *analysis, contexts, decision, *g.base, m, c, target);
+        }
+    EXPECT_EQ((std::set<std::string>{"x", "z"}), entered) << "measured notch boosts by the edge they cross";
+}
+
 TEST(MoveFitTests, ACasesVerdictNeedsBothPositions) {
     const auto measure = [](std::int64_t state, std::optional<bool> fits, bool neutral = false) {
         FitMeasure m{state, std::nullopt, neutral};
