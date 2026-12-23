@@ -1604,6 +1604,10 @@ TEST(AnchorDFSTests, DecisionCheckQueuesItsOtherTopPointAsASibling) {
     EXPECT_TRUE(json_eq(get_or_null(fields(key(result, "program")), "decisionParent"),
                         get_or_null(fields(sibling), "decisionParent")));
     EXPECT_EQ(nullptr, get(fields(sibling), "needsNodeSolve"));
+    // Two repairs of one move: the same sibling key, two programs.
+    const Program solved = program_from_value(key(result, "program")), other = program_from_value(sibling);
+    EXPECT_EQ(sibling_key(solved), sibling_key(other));
+    EXPECT_NE(program_key(solved), program_key(other));
 }
 
 // The probe's program goes to evaluate_node directly (H-N).

@@ -56,6 +56,7 @@ struct RecordedMovement {
 struct CandidateEvent {
     std::int64_t frame = 0;
     std::optional<std::string> candidate, node;
+    std::optional<std::string> sibling;  // the checked program's sibling key, with its candidate id
     std::string parent_node;
     std::int64_t parent_ticks = 0;
     CandidateRule rule;

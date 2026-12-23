@@ -1004,6 +1004,58 @@ TEST(RowPartTests, EveryRowAStepGeneratesIsAVariantRow) {
     }
 }
 
+// A step's choices of one move (its entry edges, corners, lower and position-after rectangles) are variants: they share
+// a sibling key; and over every program, the keys follow the content.
+TEST(SiblingKeyTests, AStepsChoicesOfOneMoveAreSiblings) {
+    std::map<std::string, std::size_t> largest;
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        const Value data = fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        std::vector<Program> programs;
+        for (const auto& [move, program] :
+             case_programs(scene, codec::from_value<MovementCase>(key(data, "case"), "case")))
+            programs.push_back(program);
+        std::map<std::string, std::size_t> groups;
+        for (const Program& p : programs) largest[name] = std::max(largest[name], ++groups[sibling_key(p)]);
+        const std::vector<std::string> disagreements = test::key_disagreements(programs);
+        EXPECT_TRUE(disagreements.empty()) << disagreements.front();
+    }
+    // Entry edges (blip, blip-up) and corners (corner blip, corner blip-up) of one move; the other fixtures record one.
+    for (const char* name : {"blip", "blip_up", "corner_blip", "corner_blip_up"}) EXPECT_GE(largest[name], 2u) << name;
+    // A corner jump cancel's corners onto the open target (AFlushSeamIsNotACorner's scene).
+    const std::vector<Program> corners = test::stepping_case_programs(
+        array({json("[-2, 0, -2, 2, 1, 4]"), json("[2, 0, 0, 3, 1.5, 2]")}), MovementCase::corner_jump_cancel);
+    std::map<std::string, std::size_t> groups;
+    std::size_t corner_group = 0;
+    for (const Program& p : corners) corner_group = std::max(corner_group, ++groups[sibling_key(p)]);
+    EXPECT_GE(corner_group, 2u);
+    const std::vector<std::string> disagreements = test::key_disagreements(corners);
+    EXPECT_TRUE(disagreements.empty()) << disagreements.front();
+}
+
+// A take-off's ways round a low ceiling (its z sides, ExposureTests.AStepOrSlabBoostTakesOffFromOutsideALowCeiling) are
+// variants of one move: siblings.
+TEST(SiblingKeyTests, ATakeoffsWaysRoundALowCeilingAreSiblings) {
+    const Value solids = array({json("[-2, 0, -2, 2, 1, 4]"), json("[2, 0, 0, 3, 1.5, 2]"), json("[1, 3, 0, 2, 4, 1]")});
+    for (const MovementCase kind :
+         {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
+        SCOPED_TRACE(std::string(codec::enum_name(kind)));
+        const std::vector<Program> programs = test::stepping_case_programs(solids, kind);
+        std::map<std::string, std::set<std::string>> ways;  // sibling key -> its programs' ceiling avoid rows
+        for (const Program& p : programs) {
+            Array rows;
+            for (const ConstraintRow& r : p.profile.position_constraints)
+                if (r.name && r.name->rfind("ceiling_clear:", 0) == 0) rows.push_back(to_value(r));
+            ways[sibling_key(p)].insert(canonical_json(array(std::move(rows))));
+        }
+        EXPECT_TRUE(std::any_of(ways.begin(), ways.end(), [](const auto& w) { return w.second.size() > 1; }));
+        const std::vector<std::string> disagreements = test::key_disagreements(programs);
+        EXPECT_TRUE(disagreements.empty()) << disagreements.front();
+    }
+}
+
 TEST(ExposureTests, AFlushSeamIsNotACorner) {
     // wall is flush with target's Z+ side: the merged face's corners are its outline's, none at the seam.
     const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]"), wall = json("[2, 0, 2, 3, 1.5, 3]");

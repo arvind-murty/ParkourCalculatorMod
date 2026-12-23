@@ -39,15 +39,32 @@ Scene scene_of(const Value& solids) {
     return scene;
 }
 
-std::vector<std::vector<ConstraintRow>> ceiling_clear_rows(const Value& solids, MovementCase kind) {
+namespace {
+
+// The `kind` stepping context over `solids` from the scalar rest state (no gate).
+GenerationContext rest_context(const Value& solids, MovementCase kind) {
     const double rest_carry = -kGravity * kYDrag;  // read after static initialization
-    const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, rest_carry};
     c.max_inputs = 10;
     c.cases = std::set<MovementCase>{kind};
-    c.scene = std::make_shared<const GenerationScene>(scene);
+    c.scene = std::make_shared<const GenerationScene>(scene_of(solids));
+    return c;
+}
+
+}  // namespace
+
+std::vector<Program> stepping_case_programs(const Value& solids, MovementCase kind) {
+    const GenerationContext c = rest_context(solids, kind);
+    std::vector<Program> out;
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, c))
+        if (std::optional<Program> program = append_choice(*c.program, choice)) out.push_back(std::move(*program));
+    return out;
+}
+
+std::vector<std::vector<ConstraintRow>> ceiling_clear_rows(const Value& solids, MovementCase kind) {
+    const GenerationContext c = rest_context(solids, kind);
     std::vector<std::vector<ConstraintRow>> out;
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
         out.emplace_back();

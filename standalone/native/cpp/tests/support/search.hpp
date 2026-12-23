@@ -39,6 +39,14 @@ std::vector<Program> children(const Scene& base, const Program& parent, bool jum
                               InteractionGate* gate = nullptr, std::int64_t max_inputs = 20);
 // `runs` run choices that stay on start, then a jump onto the goal block.
 Value flight(const Scene& base, std::int64_t runs);
+// What a program's keys must follow, built from its fields directly (not the key's own field walk): the program without
+// the fields its keys leave out, its rows unnamed and sorted with their owners; for the sibling key (`sibling`), also
+// without its variant and repair rows and corner turns.
+Value key_content(const Program& program, bool sibling);
+// Every way the keys of `programs` disagree with their content, empty when none: equal sibling keys exactly when equal
+// sibling content, equal program keys exactly when equal content, equal physics keys for equal program keys, and each
+// key the same hashed from tick 0 (a program's stored parent chains only spare re-hashing).
+std::vector<std::string> key_disagreements(const std::vector<Program>& programs);
 // The Real11 anchor case (anchor-feasibility/real11-anchors.json): the scene, its anchor policy and its terminal goal.
 struct Real11Anchors {
     Scene scene;

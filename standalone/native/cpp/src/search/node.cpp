@@ -714,6 +714,7 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
     if (!choice.backward.empty()) event.backward_rules = choice.backward;
     if (program) {
         event.candidate = program_key(*program);
+        event.sibling = sibling_key(*program);
         event.node = node(*program);
         event.movement.target = program->terminal_support;
         event.move_key = move_key(parent, *program);

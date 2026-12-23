@@ -512,6 +512,15 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
         ASSERT_EQ(1u, labels.count(id)) << id;
         EXPECT_TRUE(json_eq(expected, labels[id])) << id;
     }
+    // A candidate carries its sibling key exactly when it has a program, the program's own.
+    std::map<std::string, std::string> siblings;
+    for (const Value& event : events)
+        if (as_text(key(event, "event")) == "candidate") {
+            EXPECT_EQ(is_null(key(event, "candidate")), is_null(key(event, "sibling")));
+            if (!is_null(key(event, "candidate")))
+                siblings[as_text(key(event, "candidate"))] = as_text(key(event, "sibling"));
+        }
+    for (const Program& p : on.state.pending) EXPECT_EQ(sibling_key(p), siblings[program_key(p)]);
 }
 
 TEST(FasterTakeoffTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {

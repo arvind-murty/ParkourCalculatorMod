@@ -45,6 +45,8 @@ Scene scene_of(const Value& solids);
 // Each `kind` stepping choice's ceiling avoid rows (`ceiling_clear:`) over `solids`, from the scalar rest state (no
 // gate), in generation order.
 std::vector<std::vector<ConstraintRow>> ceiling_clear_rows(const Value& solids, MovementCase kind);
+// Each `kind` stepping choice over `solids` appended to the scalar rest state's program (no gate), in generation order.
+std::vector<Program> stepping_case_programs(const Value& solids, MovementCase kind);
 
 // `given` over `defaults`, objects merged key by key.
 Value merged(const Value& defaults, const Value& given);
