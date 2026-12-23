@@ -61,7 +61,7 @@ No profile of where the C++ solver spends its time is recorded; take one before 
 | File | What to look at without changing behavior |
 | --- | --- |
 | `canonical`, `search/identity` | `digest` (owned by `canonical`; a replacement must keep its exact bytes, since search order breaks ties on it), `solve_identity`: repeated canonical serialization. |
-| `program`, `gate` | `program_search_key` (a digest over owners and the repair state), `compile_program`: repeated serialization of immutable content. `program_physics_key` resumes the parent's per-state chain. |
+| `program`, `gate` | `program_key` (a digest over the physics key and owners), `compile_program`: repeated serialization of immutable content. `program_physics_key` resumes the parent's per-state chain. |
 | `reachability/service`, `search/application_internal.hpp` | `Gate::prepare` key construction (scene and program physics key), which costs even on a cache hit. |
 | `search/engine` | `evaluate_prepared`: coefficients, replay, solve identity, variants, validation. |
 | `constraints/variants` | Repeated canonical row sets and cursor records. |
@@ -74,9 +74,9 @@ No profile of where the C++ solver spends its time is recorded; take one before 
 1. Canonical identity outputs stay identical for unchanged semantics: no rounding,
    coordinate normalization, dropped ownership fields or constant-ID shortcuts. A
    pure cache or copy optimization needs no physical or search policy bump.
-2. Physical keys exclude descriptive metadata; search keys keep constraint owners,
-   committed horizon, interactions and sometimes repair state.
-   `candidate_key` (`search/feasibility`) excludes repair state. Keep the contracts distinct.
+2. Physical keys exclude descriptive metadata and key only solver caches; the program key
+   (`program_key`) adds constraint owners, the committed horizon, interactions and corner turns,
+   never the repair state. Keep the contracts distinct.
 3. Solve identity covers initial state, the scene's geometry, input policy, program,
    objective and coefficients, plus the caller's solve intent, node query and
    assembly context. Different `stopOnFeasible` or oracle behavior never share an

@@ -172,7 +172,7 @@ struct CompletedMove {
 // `settings_max_inputs` the absolute input limit: a move ending past it is not completed, nothing is truncated to fit.
 // A plain run (one input staying on the base's named support, forming no decision node) is never a move; every other
 // grounded child is, a walk-off or a one-input crossing onto another face included. Results keep type,
-// choice and continuation order and the first of equal program_search_key; `budget` is called before each append and
+// choice and continuation order and the first of equal program_key; `budget` is called before each append and
 // may throw, and no search state changes (the gate caches as generation does).
 std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Program& base, const Program& decision,
                                           std::int64_t settings_max_inputs, const std::function<void()>& budget);
@@ -243,7 +243,7 @@ struct HeldTakeoff {
 using ReachedBy = std::tuple<std::optional<std::string>, std::optional<std::int64_t>>;
 
 // The expansion's faster take-offs without the frontier state changes: the frontier commits `exclusions` (one entry per
-// screened proposal, in order) and queues `queued` (search keys and whether each choice was meaningful), appends
+// screened proposal, in order) and queues `queued` (program keys and whether each choice was meaningful), appends
 // `log` to takeoffCandidates and holds each reserve; `effects` are the DFS state changes.
 // The expansion's `reached` and `landings` are absent for a held take-off search.
 struct FasterTakeoffs {
@@ -308,7 +308,7 @@ struct ProposalRecord {
 // The frontier's loop over the proposals of `kind` from `cursor` for an expansion of `parent`; an `ordinary` decision
 // also finds each accepted child's landings, a hop's natural fit (holding one that does not fit, screening one with a
 // position out of reach, fit_position_unreachable) and advantageous
-// targets for its faster take-offs. `seen` holds the queued search keys; `budget` is called per
+// targets for its faster take-offs. `seen` holds the queued program keys; `budget` is called per
 // proposal and may throw (nothing is returned then). It stops after a proposal that brings
 // the cursor to a multiple of `choices_per_type` while a complete program is ready, so the frontier can emit it;
 // `finished` says whether the type's proposals ran out instead.

@@ -194,7 +194,7 @@ struct Leg {  // one logged node solve
     Value options, program;
     std::int64_t frame;
     Value policy() const { return is_null(options) ? json(R"({"purpose": "node"})") : key(options, "policy"); }
-    std::string candidate() const { return candidate_key(program_from_value(program)); }
+    std::string candidate() const { return program_key(program_from_value(program)); }
 };
 
 struct TreeRun;
@@ -476,7 +476,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
 
 TreeRun resume_tree(const Tree& t, const TreeRun& previous) { return run_tree(t, round_trip(previous.dfs())); }
 
-// The logged calls as [support, ticks, candidate key] rows, for comparing dispatch orders.
+// The logged calls as [support, ticks, program key] rows, for comparing dispatch orders.
 Value dispatch_list(const std::vector<Leg>& legs) {
     Array out;
     for (const Leg& l : legs) out.push_back(array({text(l.support), integer_value(l.ticks), text(l.candidate())}));
@@ -562,7 +562,7 @@ std::function<double(const Value&, std::int64_t)> first_finish_rule() {
     auto first = std::make_shared<std::map<std::int64_t, std::string>>();
     return [first](const Value& p, std::int64_t frame) {
         if (support_of(p) != kFinish) return 0.;
-        const std::string key = candidate_key(program_from_value(p));
+        const std::string key = program_key(program_from_value(p));
         const auto [it, inserted] = first->emplace(frame, key);
         return inserted || it->second == key ? 0. : -1.;
     };
@@ -823,9 +823,9 @@ std::vector<Value> frames_from(const TreeRun& r, const std::string& support) {
     return out;
 }
 
-std::set<std::string> program_keys(const TreeRun& r) {  // the minimumRunExclusions programs' candidate keys
+std::set<std::string> program_keys(const TreeRun& r) {  // the minimumRunExclusions programs' keys
     std::set<std::string> out;
-    for (const Value& e : items(key(r.dfs(), "minimumRunExclusions"))) out.insert(candidate_key(program_from_value(key(e, "program"))));
+    for (const Value& e : items(key(r.dfs(), "minimumRunExclusions"))) out.insert(program_key(program_from_value(key(e, "program"))));
     return out;
 }
 
@@ -1394,7 +1394,7 @@ TEST(AnchorDFSTests, TimeBoundChecksOnlySelectedArrivalNotOtherQueuedRecords) {
     const LazyQueue r = check_lazy_queue_bound(false, false);
     const Scene s = prepare_scene(scene_f());
     ASSERT_EQ(1u, items(r.excluded).size());
-    EXPECT_EQ(candidate_key(program_from_value(extend(s, empty_history(s), kAnchor, r.q))),
+    EXPECT_EQ(program_key(program_from_value(extend(s, empty_history(s), kAnchor, r.q))),
               as_text(key(items(r.excluded)[0], "id")));
     EXPECT_EQ("candidate_exclusion", as_text(key(items(key(r.result.dfs(), "transitions")).back(), "kind")));
 }
@@ -1912,7 +1912,7 @@ TEST(AnchorDFSTests, ResumeRepeatsAnInterruptedFrameEndSolveAndReusesAConfirmedO
     Tree t;
     t.relaxed = true;
     t.final = [log, cancel = t.cancel](const Value& p, const Value&, const Value&) -> Value {
-        log->emplace_back(support_of(p), candidate_key(program_from_value(p)));
+        log->emplace_back(support_of(p), program_key(program_from_value(p)));
         const auto finishes = std::count_if(log->begin(), log->end(), [](const auto& e) { return e.first == kFinish; });
         if (support_of(p) == kFinish && finishes == 1) {
             *cancel = true;

@@ -13,7 +13,6 @@
 #include "exclusion_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
-#include "pkc/canonical.hpp"
 #include "pkc/heuristics/backward.hpp"
 #include "pkc/heuristics/held_ticks.hpp"
 #include "pkc/heuristics/stepping.hpp"
@@ -138,7 +137,7 @@ std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffect
     effects.comparison_context_used = true;
     f.comparison_context_set = true;
     const bool complete = supported_by(program, {f.goal_face}) && program.profile.grounded.back();
-    const std::string identity = candidate_key(program);
+    const std::string identity = program_key(program);
     const bool turnaround = program.notes.priority_turnaround.value_or(false);
     ComparisonLabel label = comparison_label(
         program, f.span_start, std::nullopt, identity,
@@ -173,7 +172,7 @@ std::optional<ExclusionProof> NodeSearch::run_bound(Program& program, NodeEffect
 
 void NodeSearch::reserve(const Program& program, const ExclusionProof& proof, NodeEffects& effects) const {
     const NodeFrame& f = frame;
-    const std::string identity = candidate_key(program);
+    const std::string identity = program_key(program);
     if (frame.excluded_runs.count(identity)) return;
     frame.excluded_runs.insert(identity);
     // At the node that reserved it: a linked program's own decision node, else (a proposal screened before it was
@@ -210,7 +209,7 @@ bool NodeSearch::eligible(Program& program, NodeEffects& effects) const { return
 
 std::optional<ExclusionProof> NodeSearch::ineligibility(Program& program, NodeEffects& effects) const {
     if (std::optional<ExclusionProof> proof = time_bound(program)) {
-        effects.time_bound_exclusions.push_back({candidate_key(program), *proof});
+        effects.time_bound_exclusions.push_back({program_key(program), *proof});
         return proof;
     }
     if (std::optional<ExclusionProof> latch = hard_bound(program)) return latch;
@@ -589,7 +588,7 @@ MovementType jump_generator(JumpKind kind) {
 }
 
 FrontierExclusion exclusion(const Program& program, ScreenProof proof, std::optional<ExclusionScope> scope) {
-    return {digest(text(program_physics_key(program))), program.profile.duration, scope, std::move(proof), {}};
+    return {program_key(program), program.profile.duration, scope, std::move(proof), {}};
 }
 
 // The proposal of `choice` on `parent`, with the decision notes it inherits. Every move ends at its arrival, and one on
@@ -665,12 +664,12 @@ Checked check(const NodeSearch& search, std::optional<Program>& proposal, const 
         out.policy_rejections = 1;
         ProgramProof refused_proof;
         refused_proof.reason = ProofReason::search_policy;
-        out.exclusions.push_back({digest(text(program_search_key(*proposal))), proposal->profile.duration,
+        out.exclusions.push_back({program_key(*proposal), proposal->profile.duration,
                                   std::nullopt, std::move(refused_proof), {}});
         out.outcome = CheckedOutcome::rejected;
         out.proof = std::move(*refused);
     } else {
-        const std::string key = program_search_key(*proposal);
+        const std::string key = program_key(*proposal);
         out.outcome = seen.count(key) || (queued && queued->count(key)) ? CheckedOutcome::seen
                                                                         : CheckedOutcome::accepted;
     }
@@ -714,8 +713,7 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
     if (choice.side_variant) event.movement.side = choice.side_variant->side;
     if (!choice.backward.empty()) event.backward_rules = choice.backward;
     if (program) {
-        event.candidate = candidate_key(*program);
-        event.physics_id = digest(text(program_physics_key(*program)));
+        event.candidate = program_key(*program);
         event.node = node(*program);
         event.movement.target = program->terminal_support;
         event.move_key = move_key(parent, *program);
@@ -827,7 +825,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
             record.meaningful = forms_node(*parent, choices[ordinal], child);
             link(search, *parent, record.meaningful, child, complete(child));
             child.notes.held_backward = backward;
-            seen.insert(program_search_key(child));
+            seen.insert(program_key(child));
             record.outcome = ProposalOutcome::held_backward;
             record.child = std::move(child);
         } else if (checked.outcome == CheckedOutcome::accepted) {
@@ -892,7 +890,7 @@ Expansion expand_type(const NodeSearch& search, const Program& parent_program, M
                 record.meaningful = forms_node(*parent, choices[ordinal], child);
                 record.side_variant = choices[ordinal].side_variant;
                 link(search, *parent, record.meaningful, child, complete(child));
-                seen.insert(program_search_key(child));
+                seen.insert(program_key(child));
                 const bool held = fit && !fit->fit.fits;
                 record.outcome = proposal_outcome(checked.outcome, held);
                 if (!held) ready = ready || complete(child);
@@ -996,7 +994,7 @@ std::vector<CompletedMove> complete_moves(const NodeSearch& search, const Progra
     std::set<std::string> keys;
     moves_from(search, std::make_shared<const Program>(base), decision, settings_max_inputs, budget, nullptr,
                [&](CompletedMove&& move) {
-                   if (keys.insert(program_search_key(move.program)).second) out.push_back(std::move(move));
+                   if (keys.insert(program_key(move.program)).second) out.push_back(std::move(move));
                });
     return out;
 }
@@ -1019,7 +1017,7 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
                 // A return lasts at least two inputs, so the first level's run is within the limit on a named face.
                 const bool within = limits ? runs < limits->runs : decision.terminal_support.has_value();
                 if (within && child.profile.duration < settings_max_inputs &&
-                    next_keys.insert(program_search_key(child)).second)
+                    next_keys.insert(program_key(child)).second)
                     next.emplace_back(std::make_shared<const Program>(std::move(child)), base);
             };
             PreparedMoves found{base, entry.second, {}, std::nullopt};
@@ -1030,7 +1028,7 @@ std::vector<PreparedMoves> moves_after_runs(const NodeSearch& search, const Prog
                 const std::int64_t inputs = move.program.profile.duration - decision.profile.duration;
                 if (runs == 0 && hop && (!shortest || inputs < *shortest)) shortest = inputs;
                 if (runs > 0 && hop && limits->pair && inputs >= *limits->pair) return;
-                if (keys.insert(program_search_key(move.program)).second) found.moves.push_back(std::move(move));
+                if (keys.insert(program_key(move.program)).second) found.moves.push_back(std::move(move));
             });
             if (!found.moves.empty()) out.push_back(std::move(found));
         }
@@ -1249,7 +1247,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                     if (forms_node(*item.base, item.choice, *item.proposal) || lands(*child) == upcoming) continue;
                     check_item(item, TakeoffRole::base, levels.size() - 1);
                     if (item.has_child) {
-                        const std::string key = program_search_key(*item.proposal);
+                        const std::string key = program_key(*item.proposal);
                         if (ids.insert(key).second) found.push_back(std::make_shared<const Program>(*item.proposal));
                     }
                 }
@@ -1272,7 +1270,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     };
     std::map<std::string, std::vector<std::pair<std::optional<std::string>, std::int64_t>>> peeked;
     auto landing = [&](const Program& child) -> const std::vector<std::pair<std::optional<std::string>, std::int64_t>>& {
-        const std::string key = program_search_key(child);
+        const std::string key = program_key(child);
         auto found = peeked.find(key);
         if (found == peeked.end()) {
             std::vector<std::pair<std::optional<std::string>, std::int64_t>> times;
@@ -1301,7 +1299,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
     using Kept = std::shared_ptr<std::vector<KeptRun>>;
     auto enqueue = [&](Item& item, const Landed& landed) {
         const Program& child = *item.proposal;
-        const std::string key = program_search_key(child);
+        const std::string key = program_key(child);
         const bool accepted = item.outcome == CheckedOutcome::accepted;
         if (accepted && !queued_ids.count(key)) {
             out.queued.push_back({child, forms_node(*item.base, item.choice, *item.proposal), key, item.base,

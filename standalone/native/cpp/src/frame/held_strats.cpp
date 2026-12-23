@@ -128,7 +128,7 @@ std::vector<HeldStrat> landings_on(const GenerationContext& unconfined, const He
     std::vector<HeldStrat> out;
     std::set<std::string> seen;
     auto keep = [&](const HeldStrat& strat, const std::string& face) {
-        if (seen.insert(program_search_key(strat.program)).second) out.push_back(arrive(from, strat, face));
+        if (seen.insert(program_key(strat.program)).second) out.push_back(arrive(from, strat, face));
     };
     for (const MovementChoice& choice : choices_from(base, from.program)) {
         const std::string* onto = lands_on(choice);

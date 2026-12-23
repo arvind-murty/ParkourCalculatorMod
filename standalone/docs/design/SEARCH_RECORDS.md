@@ -5,7 +5,7 @@
 - Records are opt-in (`--records`) and never change the search: a work-only run's report is identical with them on
   and off, apart from wall-time fields.
 - Every proposal the search checks gets one `candidate` event; later changes are `fate` events keyed by the candidate
-  id (`candidate_key`); a candidate's final fate is its last event.
+  id (`program_key`); a candidate's final fate is its last event.
 - Record values are the search's own, taken where it computed them; nothing is screened or solved for a record.
   Research reads quantities from records and reports instead of recomputing them.
 - Only some fates are physics verdicts; the rest are the search's pruning ([physics and policy
@@ -34,15 +34,15 @@ nullable fields preserve explicit nulls, including candidate ids for proposals t
 One canonical JSON object per line (`canonical_json`), streamed as the search runs, no timestamps. The first line is
 `{"event": "header", "version": 1, "implementation": "native", "case": <digest of the case>, "workOnly": ...}`; a
 `--resume` run appends `{"event": "resume"}` and continues (work an interruption undid may repeat, so compare
-uninterrupted runs). Every other event has `event`, `frame` and `candidate`, the candidate id: the search key
-without `repairState` (`candidate_key`, a digest), the id the search's reserves and time-bound exclusions use. A candidate's
+uninterrupted runs). Every other event has `event`, `frame` and `candidate`, the candidate id: the program key
+(`program_key`, a digest of everything but the repair state), the id the search's reserves and exclusions use. A candidate's
 final fate is its last event.
 
 ### `candidate`: one per checked proposal, in check order
 
 | Field | Meaning |
 | --- | --- |
-| `candidate`, `physicsId` | The checked program's candidate id and physics-key digest (the screen exclusions' id); null for a proposal that built no program. |
+| `candidate` | The checked program's candidate id (also its exclusions' id); null for a proposal that built no program. |
 | `parentNode`, `parentTicks` | The decision node and duration of the program the move is composed onto: the expanded program, or for a faster take-off its run-tick base. `frameStart` at a frame's root. |
 | `node` | The child's decision node once linked, else null. |
 | `source`, `rule` | `expansion` with `{type, ordinal}`, or `faster_takeoffs` with `{role, level[, entry]}`: `role` `base` (a run-tick base), `move` (an entry's move, `entry` its key) or `scan` (a scanned landing); `level` counts the run-tick bases below it. |

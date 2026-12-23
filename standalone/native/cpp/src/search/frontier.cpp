@@ -116,7 +116,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
     : options_(std::move(options)), hooks_(std::move(hooks)) {
     const MovementSettings& settings = options_.settings;
     Array roots;
-    for (const Program& p : options_.initial_programs) roots.push_back(text(program_search_key(p)));
+    for (const Program& p : options_.initial_programs) roots.push_back(text(program_key(p)));
     Object context_value{{"version", integer_value(3)},
                          {"comparisonPolicy", integer_value(options_.comparison_policy)},
                          {"proposalPolicy", integer_value(1)},
@@ -186,7 +186,7 @@ bool Frontier::restore() {
 
 void Frontier::record(const Program& program, SearchEventKind fate, FateEvent event) const {
     if (!hooks_.record) return;
-    event.candidate = candidate_key(program);
+    event.candidate = program_key(program);
     event.node = node_id(program);
     event.fate = fate;
     hooks_.record(std::move(event));
@@ -289,7 +289,7 @@ void Frontier::hold_backward(ExpansionState& e, const Program& child) {
         std::optional<std::string>{node && !node->empty() ? *node : std::string(kFrameStart)}};
     alternative.depth = e.program.notes.decision_depth.value_or(0);
     alternative.backward = true;
-    (*state_->alternatives)[digest(array({node_value(node), text("backward"), text(program_search_key(child))}))] =
+    (*state_->alternatives)[digest(array({node_value(node), text("backward"), text(program_key(child))}))] =
         std::move(alternative);
 }
 
@@ -302,7 +302,7 @@ void Frontier::queue_child(ExpansionState& e, const Program& parent, const std::
         *placed.row.t1 += parent.profile.duration;
         child.notes.side_variant = std::move(placed);
         if (!e.sides) e.sides.emplace();
-        const std::string parent_key = program_search_key(parent);
+        const std::string parent_key = program_key(parent);
         auto found = std::find_if(e.sides->begin(), e.sides->end(),
                                   [&](const SideMove& m) { return m.parent == parent_key && m.move == tag->key; });
         if (found == e.sides->end()) {
@@ -436,7 +436,7 @@ void Frontier::expand(ExpansionState& e) {
             child = *record.child;
             if (record.meaningful)
                 (*state_->decision_parents)[node_id(child).value()] = *child.notes.decision_parent;
-            const std::string identity = program_search_key(*record.child);
+            const std::string identity = program_key(*record.child);
             seen_.insert(identity);
             state_->seen.push_back(identity);
         }
@@ -591,7 +591,7 @@ std::optional<Program> Frontier::run() {
                         event.status = status;
                         event.alternatives.emplace();
                         for (const Program& h : result.siblings)
-                            event.alternatives->push_back({candidate_key(h), node_id(h)});
+                            event.alternatives->push_back({program_key(h), node_id(h)});
                         // The node table's query keeps the solve's own verdict (an unknown is not an infeasible).
                         event.query.emplace();
                         const std::optional<std::string> solved = node_id(program);

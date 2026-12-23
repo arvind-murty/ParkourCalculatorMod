@@ -55,7 +55,7 @@ struct RecordedMovement {
 
 struct CandidateEvent {
     std::int64_t frame = 0;
-    std::optional<std::string> candidate, physics_id, node;
+    std::optional<std::string> candidate, node;
     std::string parent_node;
     std::int64_t parent_ticks = 0;
     CandidateRule rule;

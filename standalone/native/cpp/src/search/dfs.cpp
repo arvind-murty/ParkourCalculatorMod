@@ -217,12 +217,12 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         const Program updated = branch_program(*best);
         // The repair's other top points are queued beside this branch (user, 2026-12-07).
         record_repair = result.repair_state;
-        std::vector<std::string> known{candidate_key(updated)};
+        std::vector<std::string> known{program_key(updated)};
         const Route& solved = best->route.value();
         const ObjectiveSense sense = solved.guide_objective.value_or(solved.objective).sense;
         for (const AcceptedVariant& variant : node_alternatives(repair, sense)) {
             Program other = branch_program(variant.best);
-            std::string key = candidate_key(other);
+            std::string key = program_key(other);
             if (std::find(known.begin(), known.end(), key) != known.end()) continue;
             known.push_back(std::move(key));
             const auto index = static_cast<std::int64_t>(siblings.size());

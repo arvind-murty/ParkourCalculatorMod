@@ -19,8 +19,10 @@
 #include "pkc/scene/normalize.hpp"
 #include "program_internal.hpp"
 #include "program_records.hpp"
+#include "pkc/search/repair.hpp"
 #include "search/application_internal.hpp"
 #include "support/generation.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 #include "codec.hpp"
 
@@ -296,6 +298,26 @@ TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
         variants[key.substr(0, key.find("|row:"))].insert(key);
     }
     EXPECT_TRUE(std::any_of(variants.begin(), variants.end(), [](const auto& v) { return v.second.size() > 1; }));
+}
+
+// A repair state is the repair loop's progress, scoped to its solve (as engine.cpp scopes it): it names no program,
+// and a child never inherits it, so the same move from a parent with or without one is one program.
+TEST(ProgramKeyTests, AChildIsOneProgramWhateverItsParentsRepairState) {
+    const Scene scene = test::flat_scene();
+    const Program parent = test::generated(scene, {{false, "start"}});
+    Program repairing = parent;
+    auto state = std::make_shared<RepairState>();
+    state->context.emplace().scope.scope.emplace().solve_identity = "solve";
+    repairing.repair_state = state;
+    EXPECT_EQ(program_key(parent), program_key(repairing));
+    const std::vector<Program> plain = test::children(scene, parent, false, "start");
+    const std::vector<Program> repaired = test::children(scene, repairing, false, "start");
+    ASSERT_FALSE(plain.empty());
+    ASSERT_EQ(plain.size(), repaired.size());
+    for (std::size_t i = 0; i < plain.size(); ++i) {
+        EXPECT_FALSE(repaired[i].repair_state);
+        EXPECT_EQ(program_key(plain[i]), program_key(repaired[i]));
+    }
 }
 
 TEST(InputHorizonTests, ProgramsComposeUpToTheInputHorizonMaximum) {
