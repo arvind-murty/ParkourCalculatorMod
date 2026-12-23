@@ -113,12 +113,6 @@ struct EnumNames<ComparisonMode> {
 };
 
 template <>
-struct EnumNames<ProgramTerminal> {
-    inline static constexpr std::array<std::pair<ProgramTerminal, std::string_view>, 2> values{{
-        {ProgramTerminal::landed, "landed"}, {ProgramTerminal::open, "open"}}};
-};
-
-template <>
 struct EnumNames<MovementType> {
     inline static constexpr std::array<std::pair<MovementType, std::string_view>, 6> values{{
         {MovementType::ceiling, "ceiling"}, {MovementType::ladder_ceiling, "ladder_ceiling"},
@@ -491,7 +485,6 @@ void describe(R& p, V& v, Program*) {
     v.req("profile", p.profile);
     v.req("movementUnits", p.movement_units);
     v.req("ladderEvents", p.ladder_events);
-    v.req("terminal", p.terminal);
     v.req("terminalSupport", p.terminal_support);
     v.req("trace", p.trace);
     v.opt("threshold", p.threshold);

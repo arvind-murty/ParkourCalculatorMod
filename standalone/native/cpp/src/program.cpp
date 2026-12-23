@@ -559,7 +559,6 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     result.initial = program.initial;
     result.movement_units = profile.generated_units;
     result.profile = std::move(profile);
-    result.terminal = ProgramTerminal::open;
     result.terminal_support = choice.terminal_support;
     result.trace = std::move(trace);
     result.parent_ticks = cut;

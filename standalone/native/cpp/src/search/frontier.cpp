@@ -523,7 +523,6 @@ std::optional<Program> Frontier::run() {
                 }
                 record(program, SearchEventKind::emitted);
                 ++s.emitted;
-                program.terminal = ProgramTerminal::landed;
                 update();
                 return program;
             }
