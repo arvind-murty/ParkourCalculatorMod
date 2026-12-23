@@ -74,7 +74,7 @@ No profile of where the C++ solver spends its time is recorded; take one before 
 1. Canonical identity outputs stay identical for unchanged semantics: no rounding,
    coordinate normalization, dropped ownership fields or constant-ID shortcuts. A
    pure cache or copy optimization needs no physical or search policy bump.
-2. Physical keys exclude descriptive metadata and key only solver caches; the program key
+2. Physical keys exclude descriptive metadata and key only solver caches and the solve identity; the program key
    (`program_key`) adds constraint owners, the committed horizon and corner turns,
    never the repair state. Keep the contracts distinct.
 3. Solve identity covers initial state, the scene's geometry, input policy, program,

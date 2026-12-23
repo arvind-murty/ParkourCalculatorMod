@@ -3,7 +3,8 @@
 Tools that build training data for a model that proposes, frame by frame, the few candidate strats worth solving.
 The bulk data comes from generated maps solved by the exhaustive anchor search (the oracle); real maps are for
 evaluation only. The C++ tools build on the native core (`native/cpp`), whose CMake project this one includes; the
-Python scripts read the solver's outputs.
+Python scripts read the solver's outputs. `frame_facts` is stale: it no longer builds against the current core and is not
+maintained.
 
 The pipeline: generate maps (IP and Launchpad tiers, the MAP-Elites archive), anchor them automatically
 (`auto_anchors`), solve each with the oracle in work-only mode with search records (`oracle_rerun.py`), label the

@@ -1,4 +1,5 @@
 // Facts about frames read off saved solves, for the learned-search prototype.
+// Stale: it no longer builds against the current native core (ProgramProof and GateAnalysis fields), not maintained.
 //
 // frame_facts tight REPORT OUT: one JSON line per feasible record with a witness: its problem rebuilt from the
 // witness as the independent replay rebuilds it, whether replaying the witness facings on it reproduces the witness

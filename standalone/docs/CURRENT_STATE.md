@@ -32,7 +32,7 @@ solver's own.
 
 - Learned search research: a learned per-frame move proposal model built from search records; branch
   `research/learned-search`, code under `research/learned-search`.
-- Minimum held ticks: the held-strat prototype (`pkc/frame/held_strats.hpp`, `frame_facts probe`) and the
+- Minimum held ticks: the held-strat prototype (`pkc/frame/held_strats.hpp`, `frame_facts probe`, stale: no longer builds) and the
   natural-fit test; the search's ladder (deferred S23) is kept on the local branch `archive/min-held-ticks-ladder` for
   backward momentum; branch `research/min-held-ticks`.
 
