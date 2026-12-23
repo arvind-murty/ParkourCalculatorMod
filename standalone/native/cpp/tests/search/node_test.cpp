@@ -3397,22 +3397,12 @@ TEST(NodeScreenTests, AContradictedProgramKeepsItsReachProofAndAimsNowhere) {
     }
 }
 
-// A ground case's position before its input, from the plan: the rows named `case:finite` there and one jump tick (0.7,
-// the user's speed limit) before the edge its `case:outside` row bounds; open where neither bounds.
+// A ground case's position before its input `state`, from the plan: every row there, within one jump tick (0.7, the
+// user's speed limit) of its position after (every row at the next state) on every side.
 Region ground_band(const GatePrepared& prepared, std::int64_t state) {
-    Region band = wall_region(prepared, "case:finite", state);
-    const Region edge = wall_region(prepared, "case:outside", state);
-    for (std::size_t axis = 0; axis < 2; ++axis) {
-        if (!std::isinf(edge[axis + 2])) {  // x <= edge: the player comes from below
-            band[axis + 2] = std::min(band[axis + 2], edge[axis + 2]);
-            band[axis] = std::max(band[axis], edge[axis + 2] - .7);
-        }
-        if (!std::isinf(edge[axis])) {
-            band[axis] = std::max(band[axis], edge[axis]);
-            band[axis + 2] = std::min(band[axis + 2], edge[axis] + .7);
-        }
-    }
-    return band;
+    Region after = tick_region(prepared, state + 1);
+    for (std::size_t axis = 0; axis < 2; ++axis) after[axis] -= .7, after[axis + 2] += .7;
+    return within(tick_region(prepared, state), after).value();
 }
 
 // A corner case's area past its corner at `state`, from the plan: every row there (its crossing, its Z edge's outside
@@ -3572,10 +3562,10 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
                     EXPECT_TRUE(fit.cases[0].measure.neutral && !fit.cases[0].measure.fit);
                     EXPECT_EQ(0, fit.cases[0].measure.state);
                 } else {
-                    // The band across x and the approach along z: start's own extent never cuts it.
+                    // The band within a jump tick of the top's rectangle on every side: start's own extent never
+                    // cuts it.
                     const Region band = ground_band(*l.prepared, runs);
-                    EXPECT_TRUE(std::isinf(band[1]) && std::isinf(band[3]) && !std::isinf(band[0]) &&
-                                !std::isinf(band[2]));
+                    EXPECT_TRUE(std::none_of(band.begin(), band.end(), [](double v) { return std::isinf(v); }));
                     EXPECT_TRUE(expect_owned_position(*l.prepared, *l.analysis, contexts, decision, *g->base, m,
                                                       fit.cases[0], target));
                 }
@@ -3596,8 +3586,9 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
     {
         // After eight and nine runs a boost crosses start's z+ edge: the last run's support rows bind start at p - 1,
         // the boost's outside row z >= 2.3001 at p (past start's z <= 2.2999: support is read before the motion) and
-        // its region rows slab at p + 1. Its lower position is the band past that edge, open along x, where the
-        // approach closes it: it fits after eight runs and misses after nine; open along x it would pass after nine.
+        // its region rows slab at p + 1. Its lower position is the band past that edge, within a jump tick of slab,
+        // which the approach narrows: it fits after eight runs and misses after nine; without the approach it would
+        // pass after nine.
         // The upper misses both times.
         SCOPED_TRACE("z+ boost, production guides");
         FrontierRun run(stepup2());
@@ -3635,7 +3626,7 @@ TEST(MoveFitTests, RunsAndASlabBoostAreMeasuredWhereTheirRowsBind) {
                 EXPECT_EQ(fits, fit.cases[0].measure.fit->fits);
                 EXPECT_TRUE(sliced_fit(decision, *l.analysis->envelopes.model, {ground_band(*l.prepared, runs)}, target,
                                        duration(decision), runs).fits)
-                    << "the band open along x";
+                    << "the band without the approach";
                 expect_measured(fit.cases[1].measure, runs + 1, decision, *l.analysis,
                                 in_reach({wall_region(*l.prepared, "case:region", runs + 1)},
                                          move_reach(contexts, *g->base, m, runs + 1, runs)),

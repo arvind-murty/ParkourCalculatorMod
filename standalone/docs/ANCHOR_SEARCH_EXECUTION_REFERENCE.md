@@ -183,7 +183,7 @@ never a miss, and a miss is not an infeasibility proof.
 | p > 0 runs (`run_fit` on the group) | the last plain run's support contact on L | its `contact_region_offset`; D itself (neutral) after one run |
 | Jump with an ordinary landing (a hop, a ceiling hit's or grind's descent included) | the landing contact's rectangle, its program's rows (`contact_regions`) | the landing's `contact_region_offset` |
 | Flight case (blip, blip-up, corner blip(-up)) | lower: the lower face's rectangles within its `landing_rows` (its `case:lower_landing` rows and its own side rows there); after: a top's `case:region` rows, or past a corner its crossing, Z edge outside and that edge's tangent rows | the landing input; input + 1 |
-| Ground case (slab boost, corner jump cancel) | before: its own band within one jump tick (0.7, `kJumpTick`) of the edge the input crosses, and for a corner its X side's tangent rows (`before_region`); after: as above | the case input; input + 1 |
+| Ground case (slab boost, corner jump cancel) | before: its band, within one jump tick (0.7, `kJumpTick`) of its position after on every side, cut by every row at the input; after: as above | the case input; input + 1 |
 | Ceiling hit or grind contact | none: an underside is no floor | — |
 | Walk-off, crossing, walking step, any move not jumping first | no transfer fit | — |
 
@@ -202,7 +202,7 @@ from the base it was appended to (`PreparedMoves::from`). The context is rebuilt
 same program and input limit, so the read is the approach generation already built; a
 state past its horizon is an error. A ground case's band and the area past a corner come
 from the rows of the choice that owns the case; the reach closes the sides those rows
-leave open (a slab boost's band along its edge, the far Z side past a corner). The
+leave open (the far Z side past a corner). The
 launch support is checked a state earlier (the last run's contact, or D's), so its face
 never cuts the band: a supported player can start the jump input past its edge.
 

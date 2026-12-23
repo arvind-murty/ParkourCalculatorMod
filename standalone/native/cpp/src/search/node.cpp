@@ -27,6 +27,7 @@
 #include "pkc/search/comparison.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/search/goals.hpp"
+#include "pkc/spatial/surfaces.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/vertical_profiles.hpp"
 #include "pkc/vertical.hpp"
@@ -371,9 +372,9 @@ struct RegionCheck {
 };
 
 // The regions bound in `program`'s move from its input `begin`, in state order: each stepping case's position before its
-// input (a flight case's lower landing rows, a ground case's band within a jump tick of its edge) and after it (its
-// top's region rows, or the area past a corner), and each landing contact's region rows. An underside (a grind, a
-// ceiling hit) binds none. A landing on a case's top, or where a corner's area is, at that case's position after is
+// input (a flight case's lower landing rows, a ground case's band within a jump tick of its position after) and after
+// it (its top's region rows, or the area past a corner), and each landing contact's region rows. An underside (a grind,
+// a ceiling hit) binds none. A landing on a case's top, or where a corner's area is, at that case's position after is
 // that position, counted once (a slab boost's; a corner jump cancel's flush landing). `owners` are the move's choices
 // in order (its first choice then its continuation, or a run's plain run): a case's or a landing's position is the
 // choice's whose own event it is, and a ground case's band and a corner's area come from that choice's own rows. Each
@@ -419,9 +420,13 @@ std::vector<RegionCheck> region_checks(const Program& program, std::int64_t begi
         if (s.landing) {
             before.face = s.landing->face;
             before.regions = case_regions(landing_rows(e, rows));
-        } else {  // the band (the launch support is a state earlier, so it never cuts it)
+        } else {
+            // The band: the input moves at most one jump tick, so the position before is within kJumpTick of the
+            // position after on every side (the launch support is a state earlier, so it never cuts it).
             before.face = support;
-            before.regions = {before_region(before_rows(*local, own))};
+            Region band = rows_region(after_rows(*local, own));
+            for (std::size_t k = 0; k < 2; ++k) band[k] -= kJumpTick, band[k + 2] += kJumpTick;
+            before.regions = {band};
         }
         out.push_back(std::move(before));
         RegionCheck after{s.state, std::nullopt, {}, i, true, owner};

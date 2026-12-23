@@ -54,18 +54,11 @@ std::vector<ConstraintRow> after_rows(const CaseEvent& event, const std::vector<
 // `blip_up:outside` side, a corner case's X edge `case:outside` and tangent `case:finite` rows); none for a case with
 // no landing.
 std::vector<ConstraintRow> landing_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows);
-// A ground case's (slab boost, corner jump cancel) rows among `rows` at its input that place its position before it:
-// its edge's `case:outside` row and a corner's X side tangent `case:finite` rows; none for a flight case. Like
-// after_rows, an earlier move's rows of those names at that state are picked too; they hold there, so they only narrow.
-std::vector<ConstraintRow> before_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows);
-// The region before_rows bound, the side opposite each `case:outside` edge closed one jump tick (kJumpTick) back from
-// it, since the case's input crosses that edge; infinite on a side neither bounds.
-Region before_region(const std::vector<ConstraintRow>& rows);
 // The region [x0, z0, x1, z1] that horizontal rows bound, infinite on a side none bounds.
 Region rows_region(const std::vector<ConstraintRow>& rows);
 // The same region with each side no row bounds taken from `reach` (its x and z), so it is finite.
 Region rows_region(const std::vector<ConstraintRow>& rows, const SpaceBox& reach);
-// `region` (rows_region's or before_region's) with each infinite side taken from `reach`; finite sides stay.
+// `region` (rows_region's) with each infinite side taken from `reach`; finite sides stay.
 Region closed_region(Region region, const SpaceBox& reach);
 // The part of `region` within `bounds`, side by side; none when they do not overlap.
 std::optional<Region> within(Region region, const Region& bounds);
