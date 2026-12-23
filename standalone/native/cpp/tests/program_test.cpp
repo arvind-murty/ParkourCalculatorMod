@@ -237,9 +237,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
     };
     std::vector<Program> level = {empty_program(scene.initial, kVerticalThreshold)};
     for (int depth = 0; depth < 3; ++depth) {
-        std::vector<Program> parents = level;
-        for (const Program& p : level)
-            if (p.profile.duration > 1) parents.push_back(truncate_program(p, p.profile.duration - 1));
+        const std::vector<Program> parents = level;
         level.clear();
         for (const Program& parent : parents) {
             const Value before = to_value(parent);

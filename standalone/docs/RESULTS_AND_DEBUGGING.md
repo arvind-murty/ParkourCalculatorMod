@@ -159,14 +159,13 @@ function of the saved search state, so regenerating it never changes a run.
 ## Failure investigation workflow
 
 1. Fix the claim and context: cold discovery, seeded control, prefix, terminal objective or actual replay? Record fixture revision, allowed choices and source hash.
-2. Trace one candidate from generator choice → append/truncate → profile/schedule → compiled coefficients → exact rows/contact alternatives → screen → dispatched request → scalar result → physical/corridor checks → retention/child program → final/resume state.
+2. Trace one candidate from generator choice → append → profile/schedule → compiled coefficients → exact rows/contact alternatives → screen → dispatched request → scalar result → physical/corridor checks → retention/child program → final/resume state.
 3. If no numerical request occurred, inspect source cursor, deadlines, duplicate counters and pre-dispatch proof. Raising IPOPT time cannot fix symbolic starvation.
 4. If the worker succeeded but the candidate was rejected, identify the exact check, phase and residual.
 5. For a suspicious block/tick, ask the **shared interaction query** with the actual compiled context. Inspect swept Y extent, X/Z envelopes and selected contacts. Endpoint height or a soft guide is not a reachability proof. Impossible required contact rejects the proposal; impossible unwanted contact creates no avoidance.
-6. For orphan constraints, retain the full proposal and owner event before projection. Compare untruncated and truncated checks. A discarded future event must not leave accidental hard approach rows.
-7. For repeated work, compare physical/context keys and exact effective rows; distinguish raw descriptions, unique models, dispatched calls and worker callbacks. Never infer that many duplicate descriptions mean every numerical call was duplicated.
-8. For active anchor pruning, inspect the shared verdict: same frame/incoming context, mode, milestone/phase, local J/R/A and validated peer; then distinguish recoverable deferral from strict optimistic-finish exclusion. Different schedules are not automatically incomparable at an anchor. Retention caps must not erase saved protected/deferred work.
-9. Add a minimal generic regression and a fixture-specific one. Then run only the checks needed to validate the hypothesis, before broadening.
+6. For repeated work, compare physical/context keys and exact effective rows; distinguish raw descriptions, unique models, dispatched calls and worker callbacks. Never infer that many duplicate descriptions mean every numerical call was duplicated.
+7. For active anchor pruning, inspect the shared verdict: same frame/incoming context, mode, milestone/phase, local J/R/A and validated peer; then distinguish recoverable deferral from strict optimistic-finish exclusion. Different schedules are not automatically incomparable at an anchor. Retention caps must not erase saved protected/deferred work.
+8. Add a minimal generic regression and a fixture-specific one. Then run only the checks needed to validate the hypothesis, before broadening.
 
 ## Profiling and evidence
 

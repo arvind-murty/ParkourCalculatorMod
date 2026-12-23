@@ -58,14 +58,10 @@ std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& g
     std::vector<Program> result;
     for (const Program& root : roots) {
         result.push_back(root);
-        const std::int64_t start = root.profile.duration;
         for (const auto& kind : generated(root, gate, std::nullopt))
             for (std::size_t i = 0; i < std::min<std::size_t>(3, kind.size()); ++i) {
                 std::optional<Program> child = append_choice(root, kind[i]);
-                if (!child) continue;
-                result.push_back(*child);
-                const std::int64_t ticks = child->profile.duration;
-                if (ticks >= start + 4) result.push_back(truncate_program(*child, start + (ticks - start) / 2));
+                if (child) result.push_back(std::move(*child));
             }
     }
     return result;

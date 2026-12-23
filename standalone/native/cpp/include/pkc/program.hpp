@@ -508,9 +508,6 @@ std::string program_physics_key(const Program& program);
 // but the repair loop's progress, which never identifies a program.
 std::string program_key(const Program& program);
 
-// The program's prefix ending at state `ticks`.
-Program truncate_program(const Program& program, std::int64_t ticks);
-
 // The move `child` appends to `parent`, as text: the child's jump inputs and grounded ticks, its case and contact
 // events, and the position rows it adds. Variants of one move (a step entering a face from different sides) differ only
 // in those rows. Search records and the learned search's dataset join on it.

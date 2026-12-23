@@ -410,7 +410,12 @@ TEST(SteppingCaseTests, ElevatedGroundsSceneContactNamesTheSearchsPretendFace) {
                 contact = retained_launch(*c.movement_case, c.face, c.lower_face, c.plane);
         ASSERT_TRUE(contact);
         EXPECT_FALSE(contact->supported);
-        EXPECT_EQ(AnchorScene(scene).launch_of(truncate_program(program, *grounded)), contact);
+        // The case's own move, as generation ends it, before the landing that follows it.
+        std::optional<Program> move;
+        for (const auto& [c, p] : case_programs(scene, codec::from_value<MovementCase>(key(fixture(name), "case"), "case")))
+            if (program_key(p) == program_key(program)) move = c;
+        ASSERT_TRUE(move);
+        EXPECT_EQ(AnchorScene(scene).launch_of(*move), contact);
     }
 }
 

@@ -1626,11 +1626,10 @@ TEST(AnchorPolicyTests, SourceContactAtTargetArrivalIsPartOfTheSameTransfer) {
 TEST(AnchorPolicyTests, Real11Initial0SetupAndTransferAreDistinct) {
     const Value fixture = read_json(std::string(PKC_TEST_FIXTURES) + "/anchor-feasibility/real11-anchors.json");
     const Scene s = prepare_scene(key(fixture, "request"));
-    // A 12-tick jump onto b1, then a 9-tick jump onto b2.
-    const Program program = test::generated(s, {{true, "b1", 12}, {true, "b2", 9}});
-    const Program setup = truncate_program(program, 12);
+    // A 12-tick jump onto b1, then a 9-tick jump onto b2 that lands at tick 21.
+    const Program setup = test::generated(s, {{true, "b1", 12}});
     EXPECT_TRUE(valid(transfer(s, setup, 0, "b1", "b2")));
-    const Program landing = truncate_program(program, 21);
+    const Program landing = test::generated(s, {{true, "b1", 12}, {true, "b2", 9}});
     const Value result = transfer(s, landing, 0, "b1", "b2", true);
     EXPECT_TRUE(valid(result));
     EXPECT_TRUE(json_eq(json("[0]"), key(result, "preparationJumps")));
