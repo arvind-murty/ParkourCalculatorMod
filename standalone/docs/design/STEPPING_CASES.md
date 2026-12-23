@@ -187,13 +187,17 @@ the face above it), corner cases only at convex corners whose two side faces are
 exposed at the corner (a flush seam is not a corner), and target, lower and higher
 regions are merged top faces ([scene surfaces](SCENE_SURFACES.md)), keeping only the
 rectangles the approach can reach at that state. Sides and corners are the face's edges
-and their side faces ([edges, sides and walls](SCENE_SURFACES.md#edges-sides-and-walls)); an
-outside row sits kSolverMargin past its edge's line, and corner tangent rows run along the
+and their side faces ([edges, sides and walls](SCENE_SURFACES.md#edges-sides-and-walls)). A side entry (a step's,
+slab boost's, blip's, blip-up's or grind's) comes in by a way off the face (`ways_off`, open at the face's plane) into
+one rectangle of it: the way must share with the rectangle an edge whose side is exposed at the feet, and that edge is
+the side entered, its row first. The edge and the rectangle are chosen together: a way and a rectangle that share no
+edge are no entry. A notch is one way of two rows, entered over the edge its rectangle borders; an edge closed at the
+face's plane is no way. Every row sits kSolverMargin past its line, and corner tangent rows run along the
 edges (a neighbour's cut shortens them). An event names its face (`face`; a flight case its
 lower landing's `lowerFace`), which the scene check replays against
 ([collision on faces](SCENE_SURFACES.md#collision-on-faces)); a choice that repeats another's
 rows is dropped. Grind uses each low merged
-underside, with outside rows on its exposed edges, each side plane once. Generation checks
+underside, entered from outside by its ways the same way, one per side plane. Generation checks
 each option's rows against the approach reach, state by state, under the case's own role
 (`rows_reachable`, `movement/cases`; a face's region rectangles go through the same check). Rows
 that bound no region at a state fail it outright: a blip or corner blip side whose entry rows lie
@@ -211,14 +215,14 @@ the move ([obstacle relevance](OBSTACLE_RELEVANCE.md#procedure)), and the avoida
 ([stay back or go past](AVOIDANCE_PASSAGES.md#stay-back-or-go-past)).
 
 Every stepping case's sides of one move (same face and shared rows; a corner case's corners)
-are judged by the side rule: a side whose entry row the decision point already satisfies
+are judged by the side rule, on the row of the edge each entry crosses: a side whose entry row the decision point already satisfies
 (within 0.001) is forward, the sides adjacent to it wait for it in the frontier, and the side opposite it is a
 backward variant; a side the decision's witness hit and deferred is the one faced; with no
 side faced (a grind under its ceiling), the heading decides
 ([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)).
 
 On L a blip's higher block is an ordinary finite obstacle: one outside-face alternative per
-exposed side (`blip:wall_avoid`). Blip-up also
+way into the rectangle it blips onto (`blip:wall_avoid`). Blip-up also
 requires being outside the higher block on L, otherwise the Y-first resolver lands on it.
 Corner cases share X-approach and next-state Z-escape constraints.
 
