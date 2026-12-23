@@ -937,6 +937,33 @@ TEST(CommitArrivalTests, AWitnessThatDeferredASideHitNamesItsSideFace) {
     EXPECT_FALSE(committed(std::nullopt).notes.deferred_side.has_value());
 }
 
+// The rows a solved node keeps are repair rows, each once: one the program already has (here a variant row the repair's
+// route also names) is not added again and keeps its own part.
+TEST(CommitArrivalTests, KeptRowsAreRepairRowsAndAKeptRowAlreadyThereKeepsItsPart) {
+    Program program =
+        empty_program(prepare_scene(key(test::fixture("movement/side-variants/corridor-diagonal.json"), "request")).initial,
+                      0.);
+    ConstraintRow variant{Comparison::greater_equal, ConstraintMode::x, "walk_off:b1", 1.5, 0};
+    variant.part = RowPart::variant;
+    program.profile.position_constraints = {variant};
+    const ConstraintRow kept{Comparison::less_equal, ConstraintMode::z, "avoid:b2", -0.5, 0};
+    ConstraintRow named = variant;
+    named.part.reset();
+    RouteBest best;
+    best.route = Route{};
+    best.route->constraints = {kept, named};
+    best.plan.walls = {kept, named};
+    const Program committed = commit_arrival(program, best, nullptr);
+    const std::vector<ConstraintRow>& rows = committed.profile.position_constraints;
+    ASSERT_EQ(2u, rows.size());
+    EXPECT_TRUE(rows[0] == variant);
+    EXPECT_EQ(std::optional<RowPart>(RowPart::variant), rows[0].part);
+    EXPECT_TRUE(rows[1] == kept);
+    EXPECT_EQ(std::optional<RowPart>(RowPart::repair), rows[1].part);
+    const std::vector<std::int64_t> owners(2, 0);  // the variant row's (none given) and the kept row's
+    EXPECT_EQ(std::optional<std::vector<std::int64_t>>(owners), committed.profile.constraint_owners);
+}
+
 Value solve(const Value& fixture, std::optional<double> seconds = std::nullopt, const Value& resume_state = kNull) {
     SolveCaseOptions options;
     options.worker = worker();
@@ -1667,9 +1694,10 @@ TEST(AnchorDFSTests, GroupEndArrivalKeepsAvoidanceRows) {
     ASSERT_FALSE(is_null(key(r.result, "best")));
     const Value program = key(key(r.result, "best"), "movementProgram");
     const std::int64_t n = duration_of(program);
+    // Kept by the solved node: a repair row.
     EXPECT_TRUE(contains_value(key(key(program, "profile"), "positionConstraints"),
                                object({{"mode", text("X")}, {"t1", integer_value(n - 2)}, {"cmp", text("GE")},
-                                       {"rhs", real(.25)}, {"name", text("avoidance")}})));
+                                       {"rhs", real(.25)}, {"name", text("avoidance")}, {"part", text("repair")}})));
 }
 
 // The frame end re-solves the witness's rows on a fixed branch, whose answer names no corners: the faces the

@@ -318,6 +318,22 @@ TEST(ProgramKeyTests, AChildIsOneProgramWhateverItsParentsRepairState) {
     }
 }
 
+// A row's part says which part of the program key it belongs to, not what it constrains: records keep it, comparison
+// does not, and a row without one is written as before.
+TEST(ConstraintRowTests, ThePartIsRecordedButNotCompared) {
+    const ConstraintRow shared{Comparison::greater_equal, ConstraintMode::x, "row", 1.5, 3};
+    EXPECT_TRUE(is_null(get_or_null(fields(codec::encode(shared)), "part")));
+    EXPECT_FALSE(codec::from_value<ConstraintRow>(codec::encode(shared), "row").part);
+    for (const RowPart part : {RowPart::variant, RowPart::repair}) {
+        ConstraintRow tagged = shared;
+        tagged.part = part;
+        EXPECT_EQ(std::optional<RowPart>(part), codec::from_value<ConstraintRow>(codec::encode(tagged), "row").part);
+        EXPECT_TRUE(tagged == shared);
+        EXPECT_FALSE(tagged < shared || shared < tagged);
+        EXPECT_EQ(1u, (std::set<ConstraintRow>{shared, tagged}.size()));
+    }
+}
+
 TEST(InputHorizonTests, ProgramsComposeUpToTheInputHorizonMaximum) {
     Object request = fields(boxes_request(json("[0.5, 1, 0.5]"), json("[0, -0.0784000015258789, 0]"), 0,
                                           {{"start", json("[-5, 0, -5, 5, 1, 5]")}, {"goal", json("[10, 0, 0, 11, 1, 1]")}}));

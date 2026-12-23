@@ -69,7 +69,10 @@ std::vector<Rows> walk_off_variants(const GenerationContext& context, bool jumpi
     if (!ways) return {Rows{}};
     std::vector<Rows> out = *ways;
     for (Rows& rows : out)
-        for (ConstraintRow& row : rows) *row.t1 -= context.program->profile.duration;
+        for (ConstraintRow& row : rows) {
+            *row.t1 -= context.program->profile.duration;
+            row.part = RowPart::variant;
+        }
     return out;
 }
 
@@ -135,7 +138,9 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
                     landing.plane = face.plane;
                     parts.vertical = {landing};
                     parts.finite = {event};
-                    parts.constraints = concat(finite_rows(1, option.rectangle, contact_region_offset(event)), sides);
+                    parts.constraints = concat(
+                        with_part(finite_rows(1, option.rectangle, contact_region_offset(event)), RowPart::variant),
+                        sides);
                     parts.support = name;
                     parts.landing_phase = LandingPhase::pre;
                     // The rectangle and the ways off each reach (reachable_option, walk_off_variants), and together.
@@ -169,7 +174,7 @@ std::vector<Rows> entries(const Face& face, const Region& rectangle, double y, s
             const double lo = std::max({e->lo, way.region[along], rectangle[along]}),
                          hi = std::min({e->hi, way.region[along + 2], rectangle[along + 2]});
             if (hi - lo <= kEdgeTolerance) continue;
-            Rows rows = way_rows(way, state, name);
+            Rows rows = with_part(way_rows(way, state, name), RowPart::variant);
             const ConstraintMode mode = k == 0 ? ConstraintMode::x : ConstraintMode::z;
             const Comparison cmp = e->sign > 0 ? Comparison::greater_equal : Comparison::less_equal;
             std::stable_partition(rows.begin(), rows.end(),
@@ -252,7 +257,7 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                   const Face& lower, const Region& rectangle, std::int64_t landing, double y, const Rows& walk_off,
                   std::vector<MovementChoice>& out) {
     // The rows holding the player on the lower rectangle on the landing tick.
-    const Rows lower_part = rectangle_rows(rectangle, landing, kLandingRows);
+    const Rows lower_part = with_part(rectangle_rows(rectangle, landing, kLandingRows), RowPart::variant);
     // The walk-off's way and the lower rectangle's rows: the rows each case's sides share.
     const Rows lower_rows = concat(walk_off, lower_part);
     // R7: each option below meets the lower rectangle on the landing tick, its reach checked with lower_part; the built
@@ -335,7 +340,8 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                     for (std::int64_t zdir : {-1, 1})
                         for (const Corner& corner : convex_corners(higher, xdir, zdir, y)) {
                             if (context.observe_corner_rows) context.observe_corner_rows();
-                            Rows rows = corner_rows(corner, landing, landing + 1, xdir);  // the X edge's row first
+                            // The X edge's row first.
+                            Rows rows = with_part(corner_rows(corner, landing, landing + 1, xdir), RowPart::variant);
                             TopChoice after = corner_after(context, shared, rows, jumping);
                             options.push_back(
                                 {{std::move(rows), std::move(after.backward), std::move(after.measures)}, lower_rows});
@@ -456,7 +462,7 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                         // in the air after its jump tick, so it needs nothing under that tick: its landing is the next
                         // move's.
                         for (const Corner& corner : convex_corners(face, xdir, zdir, y0)) {
-                            const Rows entry = corner_rows(corner, 0, 1, xdir);
+                            const Rows entry = with_part(corner_rows(corner, 0, 1, xdir), RowPart::variant);
                             const Rows past = after_rows(corner_event, entry);
                             // Its zero rise is the step's, so a low ceiling over the take-off stops it as it stops a
                             // slab boost: its take-off keeps out from under each, toward the position after.
@@ -535,7 +541,8 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
                 contact.plane = option.plane;
                 contact.direction = 1;
                 parts.vertical = {contact};
-                parts.constraints = finite_rows(1, reached.rectangle, contact_region_offset(event));
+                parts.constraints =
+                    with_part(finite_rows(1, reached.rectangle, contact_region_offset(event)), RowPart::variant);
                 parts.finite = {std::move(event)};
                 if (auto choice = event_choice(context, MovementType::ceiling, context.state, *hit + 1, jumping,
                                                std::move(parts));

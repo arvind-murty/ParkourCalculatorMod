@@ -104,7 +104,8 @@ std::vector<TopChoice> top_choices(const GenerationContext& context, const Face&
     // The gate role: a grind's underside, else a top.
     const std::string role = name == region_rows(After::underside) ? "grind" : "top";
     for (ReachedOption& part : reachable_option(context, face, state, jumping, {face.name, role}, rules))
-        out.push_back({rectangle_rows(part.rectangle, state, name), std::move(part.backward), std::move(part.measures)});
+        out.push_back({with_part(rectangle_rows(part.rectangle, state, name), RowPart::variant),
+                       std::move(part.backward), std::move(part.measures)});
     return out;
 }
 
@@ -162,7 +163,7 @@ std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationConte
         for (std::size_t i : open_ways(leave_sets(option, ways, next, midpoint), [&](std::size_t way) {
                  return rows_reachable(context, way_rows(ways[way], 0, name), jumping, label);
              }))
-            rows.push_back(way_rows(ways[i], 0, name));
+            rows.push_back(with_part(way_rows(ways[i], 0, name), RowPart::variant));
         choices.push_back(std::move(rows));
     }
     // The cartesian product of the choices: one way from each ceiling's set, the last ceiling varying fastest.

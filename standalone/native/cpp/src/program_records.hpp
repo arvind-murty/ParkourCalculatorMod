@@ -101,6 +101,12 @@ struct EnumNames<RouteRowPhase> {
 };
 
 template <>
+struct EnumNames<RowPart> {
+    inline static constexpr std::array<std::pair<RowPart, std::string_view>, 2> values{{
+        {RowPart::variant, "variant"}, {RowPart::repair, "repair"}}};
+};
+
+template <>
 struct EnumNames<ComparisonMode> {
     inline static constexpr std::array<std::pair<ComparisonMode, std::string_view>, 2> values{{
         {ComparisonMode::ordinary, "ordinary"}, {ComparisonMode::turnaround, "turnaround"}}};
@@ -331,6 +337,7 @@ void describe(R& c, V& v, ConstraintRow*) {
     v.opt("leg", c.leg);
     v.opt("offset", c.offset);
     v.opt("phase", c.phase);
+    v.opt("part", c.part);
 }
 
 template <class R, class V>
