@@ -207,7 +207,7 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
             std::optional<Program> child = append_choice(program, choice, max_inputs);
             if (!child) continue;
             if (child->profile.duration > tick) child = truncate_program(*child, tick);
-            if (!seen.insert(program_search_key(*child)).second) continue;
+            if (!seen.insert(program_key(*child)).second) continue;
             (child->profile.duration == tick ? found : pending).push_back(*child);
         }
         std::stable_sort(pending.begin(), pending.end(),
@@ -411,7 +411,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     const std::vector<Program> initial{program_from_value(object(root))};
     const auto recording = [](std::vector<std::string>& screened) {
         return [&screened](Program& p) {
-            screened.push_back(program_search_key(p));
+            screened.push_back(program_key(p));
             return Value{nullptr};
         };
     };
@@ -429,7 +429,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     Generation report;
     {
         Frontier source = persistent_programs(report, scene, cfg, gate, anchors, {}, [&interrupted_screened](Program& p) -> Value {
-            interrupted_screened.push_back(program_search_key(p));
+            interrupted_screened.push_back(program_key(p));
             throw Timeout(Termination::deadline, "screen_deadline");
         }, initial);
         drain(source);
@@ -464,7 +464,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     EXPECT_TRUE(std::equal(reference_screened.begin(), reference_screened.end(), resumed_screened.begin()));
     ASSERT_LE(reference_values.size(), values.size());
     for (std::size_t i = 0; i < reference_values.size(); ++i)
-        EXPECT_EQ(program_search_key(reference_values[i]), program_search_key(values[i]));
+        EXPECT_EQ(program_key(reference_values[i]), program_key(values[i]));
 }
 
 std::vector<Value> take(ConstraintVariants& source, std::size_t n) {  // up to n variants

@@ -501,7 +501,7 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
             labels[as_text(key(event, "candidate"))] = key(event, "label");
     EXPECT_FALSE(on.state.pending.empty());
     for (const Program& p : on.state.pending) {
-        const std::string id = candidate_key(p);
+        const std::string id = program_key(p);
         const ComparisonLabel l = comparison_label(p, 0, std::nullopt, id,
                                                    p.notes.priority_turnaround.value_or(false)
                                                        ? ComparisonMode::turnaround : ComparisonMode::ordinary);
@@ -718,9 +718,9 @@ TEST(FasterTakeoffTests, NoRunOptionOrReservePastTheCap) {
     EXPECT_TRUE(json_eq(array({array({integer_value(cap)}), json("[]")}), array({runs(r.emitted), reserves(r.state)})));
 }
 
-Value search_keys(const std::vector<Program>& programs) {  // the programs' search keys, sorted
+Value program_keys(const std::vector<Program>& programs) {  // the programs' keys, sorted
     std::vector<std::string> keys;
-    for (const Program& p : programs) keys.push_back(program_search_key(p));
+    for (const Program& p : programs) keys.push_back(program_key(p));
     std::sort(keys.begin(), keys.end());
     Array out;
     for (const std::string& k : keys) out.push_back(text(k));
@@ -740,8 +740,8 @@ TEST(FasterTakeoffTests, TurnaroundDecisionGeneratesRunTicksAsBefore) {
     // of start's three rectangles).
     EXPECT_TRUE(json_eq(json("[0, 0, 0]"), runs(frontier(s).state.pending)));
     EXPECT_TRUE(json_eq(json("[0, 0, 0, 1]"), runs(plain.state.pending)));
-    EXPECT_TRUE(json_eq(array({search_keys(plain.emitted), search_keys(plain.state.pending)}),
-                      array({search_keys(turned.emitted), search_keys(turned.state.pending)})));
+    EXPECT_TRUE(json_eq(array({program_keys(plain.emitted), program_keys(plain.state.pending)}),
+                      array({program_keys(turned.emitted), program_keys(turned.state.pending)})));
     ASSERT_TRUE(turned.state.alternatives.has_value());
     EXPECT_TRUE(turned.state.alternatives->items.empty());
 }
@@ -1083,7 +1083,7 @@ TEST(FasterTakeoffTests, DeadlineInsideTheFasterTakeoffStepRedoesItOnResume) {
     std::vector<Program> first_jumps;
     for (const Program& p : rest.emitted)
         if (local_counts(p).J == 1) first_jumps.push_back(p);
-    EXPECT_TRUE(json_eq(search_keys(whole.emitted), search_keys(first_jumps)));
+    EXPECT_TRUE(json_eq(program_keys(whole.emitted), program_keys(first_jumps)));
     EXPECT_TRUE(json_eq(reserves(whole.state), reserves(rest.state)));
     const auto root = [](const Continuation& state) {
         Array out;
@@ -1340,7 +1340,7 @@ using MoveId = std::tuple<std::string, std::string, std::string, std::string>;  
 std::set<MoveId> move_ids(const std::vector<CompletedMove>& moves) {
     std::set<MoveId> out;
     for (const CompletedMove& m : moves)
-        out.emplace(m.last_visited_face, program_search_key(m.program), side_text(&m.first),
+        out.emplace(m.last_visited_face, program_key(m.program), side_text(&m.first),
                     side_text(m.continuation ? &*m.continuation : nullptr));
     return out;
 }
@@ -1348,14 +1348,14 @@ std::set<MoveId> move_ids(const std::vector<CompletedMove>& moves) {
 std::set<MoveId> move_ids(FrontierRun& run, const std::vector<ReferenceMove>& moves) {
     std::set<MoveId> out;
     for (const ReferenceMove& m : moves)
-        out.emplace(run.anchors.launch(m.program).value().second, program_search_key(m.program), side_text(&m.first),
+        out.emplace(run.anchors.launch(m.program).value().second, program_key(m.program), side_text(&m.first),
                     side_text(m.continuation ? &*m.continuation : nullptr));
     return out;
 }
 
 std::vector<std::string> move_keys(const std::vector<CompletedMove>& moves) {  // in order
     std::vector<std::string> out;
-    for (const CompletedMove& m : moves) out.push_back(program_search_key(m.program));
+    for (const CompletedMove& m : moves) out.push_back(program_key(m.program));
     return out;
 }
 
@@ -1389,7 +1389,7 @@ bool hits_ceiling(const MovementChoice& choice) {
 
 // The key of the program `first` builds on `base`: an airborne prefix's identity, shared by its landings.
 std::string prefix_key(const Program& base, const MovementChoice& first, std::int64_t limit) {
-    return program_search_key(append_choice(base, first, limit).value());
+    return program_key(append_choice(base, first, limit).value());
 }
 
 void expect_same_side(const std::optional<SideVariant>& expected, const std::optional<SideVariant>& actual) {
@@ -1441,7 +1441,7 @@ TEST(CompleteMoveTests, DirectMovesAreHopsJumpsStepsAndBoostsButNotARunTick) {
     NodeSearch normal = search;  // stepping off: its cases go, the hop stays
     normal.frame.types = {MovementType::normal};
     const std::vector<CompletedMove> plain = checked_moves(run, normal, root, root, limit);
-    EXPECT_TRUE(has_key(move_keys(plain), program_search_key(hop->program)));
+    EXPECT_TRUE(has_key(move_keys(plain), program_key(hop->program)));
     for (const CompletedMove& m : plain) EXPECT_TRUE(m.program.profile.case_events.empty());
 }
 
@@ -1469,7 +1469,7 @@ TEST(CompleteMoveTests, AOneInputCrossingOntoAnotherFaceIsAMoveNotARun) {
         EXPECT_EQ(std::optional<std::string>("goal"), events[0].face);
         // Standing on start is the run, never a move.
         const Program next = after_runs(run, search, base, root, limit, 1);
-        EXPECT_FALSE(has_key(move_keys(moves), program_search_key(next)));
+        EXPECT_FALSE(has_key(move_keys(moves), program_key(next)));
     }
 }
 
@@ -1532,11 +1532,11 @@ TEST(CompleteMoveTests, AFlightLandsEverywhereItsAirbornePrefixCan) {
                 EXPECT_TRUE(m.continuation);
                 EXPECT_TRUE(grounded_end(m.program));
                 ASSERT_TRUE(m.prefix);
-                completed.insert(program_search_key(*m.prefix));
+                completed.insert(program_key(*m.prefix));
             }
         std::set<std::string> prefixes;  // the case's airborne prefixes, generated directly
         for (const auto& [choice, child] : appended(run, search, root, root, limit))
-            if (has_case(choice.profile, kind) && !grounded_end(child)) prefixes.insert(program_search_key(child));
+            if (has_case(choice.profile, kind) && !grounded_end(child)) prefixes.insert(program_key(child));
         EXPECT_FALSE(prefixes.empty());
         EXPECT_EQ(prefixes, completed);
     }
@@ -1550,7 +1550,7 @@ TEST(CompleteMoveTests, AFlightLandsEverywhereItsAirbornePrefixCan) {
         if (has_case(m.first.profile, MovementCase::corner_jump_cancel) && m.continuation &&
             has_case(m.continuation->profile, MovementCase::blip))
             blips[{prefix_key(root, m.first, limit), support(m.program), duration(m.program)}].insert(
-                program_search_key(m.program));
+                program_key(m.program));
     const auto twin = std::find_if(blips.begin(), blips.end(), [](const auto& b) { return b.second.size() >= 2; });
     ASSERT_NE(blips.end(), twin) << "no two blips after one corner jump cancel";
     const std::vector<std::string> keys = move_keys(complete_moves(search, root, root, limit, kNoBudget));
@@ -1600,7 +1600,7 @@ TEST(CompleteMoveTests, EachSteppingCaseEndsGroundedWithItsSupportAndLastVisit) 
             EXPECT_EQ(kind == MovementCase::blip_up ? e.face.value() : e.lower_face.value(), m.last_visited_face);
             // The same end as the direct generator's: height, vertical velocity and rows (its rectangles among them).
             const auto same = std::find_if(reference.begin(), reference.end(), [&](const ReferenceMove& r) {
-                return program_search_key(r.program) == program_search_key(m.program);
+                return program_key(r.program) == program_key(m.program);
             });
             ASSERT_NE(reference.end(), same);
             const Profile &a = same->program.profile, &b = m.program.profile;
@@ -1686,7 +1686,7 @@ TEST(CompleteMoveTests, ARunOffAfterRunsCountsItsInputsWithinTheAbsoluteLimit) {
     ASSERT_NE(moves.end(), run_off);
     EXPECT_FALSE(run_off->continuation);
     const Program reference = append_choice(base, run_off->first, limit).value();
-    EXPECT_EQ(program_search_key(reference), program_search_key(run_off->program));
+    EXPECT_EQ(program_key(reference), program_key(run_off->program));
     EXPECT_EQ(duration(reference) - 4, duration(run_off->program) - duration(base));
     EXPECT_EQ(run_off->first.profile.duration, duration(run_off->program) - duration(base));
     for (std::size_t t = 0; t < 4; ++t) {  // the runs before it stay as they were
@@ -1695,7 +1695,7 @@ TEST(CompleteMoveTests, ARunOffAfterRunsCountsItsInputsWithinTheAbsoluteLimit) {
     }
     for (std::size_t t = 0; t <= 4; ++t) EXPECT_EQ(base.profile.position.at(t), run_off->program.profile.position.at(t));
     // The absolute limit: kept at its end tick, gone a tick earlier, nothing once the base reaches it.
-    const std::string k = program_search_key(run_off->program);
+    const std::string k = program_key(run_off->program);
     const std::int64_t end = duration(run_off->program);
     EXPECT_TRUE(has_key(move_keys(complete_moves(search, base, root, end, kNoBudget)), k));
     EXPECT_FALSE(has_key(move_keys(complete_moves(search, base, root, end - 1, kNoBudget)), k));
@@ -1724,7 +1724,7 @@ TEST(CompleteMoveTests, AMoveCanEndAtTheInputLimit) {
         SCOPED_TRACE("limit " + std::to_string(end));
         std::vector<CompletedMove> found;
         ASSERT_NO_THROW(found = complete_moves(search, root, root, end, kNoBudget));
-        EXPECT_TRUE(has_key(move_keys(found), program_search_key(move->program)));
+        EXPECT_TRUE(has_key(move_keys(found), program_key(move->program)));
         for (const CompletedMove& m : found) EXPECT_LE(duration(m.program), end);
     }
     // The ordinary frontier at that limit keeps the step.
@@ -1733,9 +1733,9 @@ TEST(CompleteMoveTests, AMoveCanEndAtTheInputLimit) {
     std::optional<Outcome> r;
     ASSERT_NO_THROW(r = frontier(scene));
     std::set<std::string> keys;
-    for (const Program& p : r->taken) keys.insert(program_search_key(p));
-    for (const Program& p : r->state.pending) keys.insert(program_search_key(p));
-    EXPECT_TRUE(keys.count(program_search_key(step->program)));
+    for (const Program& p : r->taken) keys.insert(program_key(p));
+    for (const Program& p : r->state.pending) keys.insert(program_key(p));
+    EXPECT_TRUE(keys.count(program_key(step->program)));
 }
 
 TEST(CompleteMoveTests, AFlightsLandingNeedsItsWholeFlightWithinTheLimit) {
@@ -1748,16 +1748,16 @@ TEST(CompleteMoveTests, AFlightsLandingNeedsItsWholeFlightWithinTheLimit) {
         return hits_ceiling(m.first) && m.continuation;
     });
     ASSERT_NE(moves.end(), landing);
-    const std::string k = program_search_key(landing->program);
+    const std::string k = program_key(landing->program);
     const Program prefix = append_choice(root, landing->first, limit).value();
-    const std::string from = program_search_key(prefix);
+    const std::string from = program_key(prefix);
     const auto check = [&](std::int64_t at, bool kept) {
         SCOPED_TRACE("limit " + std::to_string(at));
         const std::vector<CompletedMove> found = checked_moves(run, search, root, root, at);
         EXPECT_EQ(kept, has_key(move_keys(found), k));
         for (const CompletedMove& m : found) {  // never the airborne prefix itself
             EXPECT_TRUE(grounded_end(m.program));
-            EXPECT_NE(from, program_search_key(m.program));
+            EXPECT_NE(from, program_key(m.program));
             EXPECT_LE(duration(m.program), at);
         }
         return found;
@@ -1766,7 +1766,7 @@ TEST(CompleteMoveTests, AFlightsLandingNeedsItsWholeFlightWithinTheLimit) {
     check(duration(landing->program) - 1, false);
     // A limit at the contact leaves the prefix no landing.
     for (const CompletedMove& m : check(duration(prefix), false))
-        if (m.prefix) EXPECT_NE(from, program_search_key(*m.prefix));
+        if (m.prefix) EXPECT_NE(from, program_key(*m.prefix));
 }
 
 TEST(CompleteMoveTests, EachMoveIsItsChoicesAppendedToTheBaseWithTheirMetadata) {
@@ -1786,15 +1786,15 @@ TEST(CompleteMoveTests, EachMoveIsItsChoicesAppendedToTheBaseWithTheirMetadata) 
             // A flight's prefix is the first choice appended to the base; a direct move has none.
             ASSERT_EQ(m.continuation.has_value(), m.prefix != nullptr);
             if (m.prefix) {
-                EXPECT_EQ(program_search_key(*rebuilt), program_search_key(*m.prefix));
+                EXPECT_EQ(program_key(*rebuilt), program_key(*m.prefix));
                 EXPECT_EQ(duration(*rebuilt), duration(*m.prefix));
                 EXPECT_EQ(rebuilt->terminal_support, m.prefix->terminal_support);
-                flights[program_search_key(*m.prefix)].insert(m.prefix.get());
+                flights[program_key(*m.prefix)].insert(m.prefix.get());
             }
             if (m.continuation) rebuilt = append_choice(*rebuilt, *m.continuation, limit);
             ASSERT_TRUE(rebuilt);
-            const std::string k = program_search_key(m.program);
-            EXPECT_EQ(k, program_search_key(*rebuilt));
+            const std::string k = program_key(m.program);
+            EXPECT_EQ(k, program_key(*rebuilt));
             EXPECT_EQ(duration(*rebuilt), duration(m.program));
             EXPECT_EQ(rebuilt->terminal_support, m.program.terminal_support);
             EXPECT_EQ(rebuilt->profile.landing_phase, m.program.profile.landing_phase);
@@ -1802,7 +1802,7 @@ TEST(CompleteMoveTests, EachMoveIsItsChoicesAppendedToTheBaseWithTheirMetadata) 
                                         codec::encode(m.program.profile.contact_events)));
             // The originating choices: their side tags and relative rows.
             const auto same = std::find_if(reference.begin(), reference.end(), [&](const ReferenceMove& r) {
-                return program_search_key(r.program) == k;
+                return program_key(r.program) == k;
             });
             ASSERT_NE(reference.end(), same);
             expect_same_side(same->first.side_variant, m.first.side_variant);
@@ -1862,7 +1862,7 @@ TEST(CompleteMoveTests, ASideTagSurvivesAndABackwardVariantIsNoMove) {
         for (MovementChoice& choice : out) {
             const std::optional<Program> end = append_choice(*c.program, choice, limit);
             if (marked || choice.backward_verdict || !end || !grounded_end(*end)) continue;
-            marked = program_search_key(*end);
+            marked = program_key(*end);
             choice.backward_verdict =
                 BackwardVerdict{BackwardReason::closer, std::nullopt, .25, .01, BackwardMeasures{.25, std::nullopt}};
         }
@@ -1871,7 +1871,7 @@ TEST(CompleteMoveTests, ASideTagSurvivesAndABackwardVariantIsNoMove) {
     const std::vector<CompletedMove> moves = complete_moves(run.node_search(), root, root, limit, kNoBudget);
     ASSERT_TRUE(marked);
     std::set<std::string> expected;
-    for (const ReferenceMove& m : flight->second) expected.insert(program_search_key(m.program));
+    for (const ReferenceMove& m : flight->second) expected.insert(program_key(m.program));
     expected.erase(*marked);
     EXPECT_FALSE(expected.empty());
     const std::vector<std::string> keys = move_keys(moves);
@@ -1999,13 +1999,13 @@ ReferencePrepared reference_prepared(FrontierRun& run, const NodeSearch& search,
             for (ReferenceMove& m : reference_moves(run, search, base, decision, limit)) {
                 const bool back = m.first.profile.jump.at(0) && m.program.terminal_support == decision.terminal_support;
                 if (runs > 0 && back && limits.two && duration(m.program) - duration(decision) >= *limits.two) continue;
-                if (keys.insert(program_search_key(m.program)).second) group.moves.push_back(std::move(m));
+                if (keys.insert(program_key(m.program)).second) group.moves.push_back(std::move(m));
             }
             if (!group.moves.empty()) out.groups.push_back(std::move(group));
             if (runs < limits.runs)
                 for (const auto& [choice, child] : appended(run, search, base, decision, limit))
                     if (run_tick(base, choice, child) && duration(child) < limit &&
-                        next_keys.insert(program_search_key(child)).second)
+                        next_keys.insert(program_key(child)).second)
                         next.push_back(child);
         }
         out.levels.push_back(std::move(level));
@@ -2025,8 +2025,8 @@ std::vector<PreparedId> prepared_ids(const Program& decision, const std::vector<
     std::vector<PreparedId> out;
     for (const PreparedMoves& g : groups)
         for (const CompletedMove& m : g.moves)
-            out.emplace_back(duration(*g.base) - duration(decision), program_search_key(*g.base),
-                             program_search_key(m.program), support(m.program), m.last_visited_face,
+            out.emplace_back(duration(*g.base) - duration(decision), program_key(*g.base),
+                             program_key(m.program), support(m.program), m.last_visited_face,
                              side_text(&m.first), continuation_text(m.continuation));
     return out;
 }
@@ -2035,7 +2035,7 @@ std::vector<PreparedId> prepared_ids(FrontierRun& run, const ReferencePrepared& 
     std::vector<PreparedId> out;
     for (const ReferenceGroup& g : reference.groups)
         for (const ReferenceMove& m : g.moves)
-            out.emplace_back(g.runs, program_search_key(g.base), program_search_key(m.program), support(m.program),
+            out.emplace_back(g.runs, program_key(g.base), program_key(m.program), support(m.program),
                              run.anchors.launch(m.program).value().second, side_text(&m.first),
                              continuation_text(m.continuation));
     return out;
@@ -2068,14 +2068,14 @@ std::vector<PreparedMoves> checked_prepared(FrontierRun& run, const NodeSearch& 
                 continue;
             }
             if (m.prefix) {
-                EXPECT_EQ(program_search_key(*rebuilt), program_search_key(*m.prefix));
-                const auto flight = flights.emplace(m.prefix.get(), program_search_key(*g.base)).first;
-                EXPECT_EQ(program_search_key(*g.base), flight->second) << "a prefix shared across bases";
+                EXPECT_EQ(program_key(*rebuilt), program_key(*m.prefix));
+                const auto flight = flights.emplace(m.prefix.get(), program_key(*g.base)).first;
+                EXPECT_EQ(program_key(*g.base), flight->second) << "a prefix shared across bases";
                 rebuilt = append_choice(*rebuilt, *m.continuation, limit);
             } else {
                 EXPECT_FALSE(run_tick(*g.base, m.first, *rebuilt)) << "a run as a move";
             }
-            EXPECT_TRUE(rebuilt && program_search_key(*rebuilt) == program_search_key(m.program));
+            EXPECT_TRUE(rebuilt && program_key(*rebuilt) == program_key(m.program));
         }
     }
     return groups;
@@ -2115,7 +2115,7 @@ TEST(PreparedMoveTests, AOneInputCrossingEndsTheTransferAndSeedsNoRuns) {
     };
     const auto seeds = [](const std::vector<PreparedMoves>& groups, const CompletedMove& move) {
         return std::any_of(groups.begin(), groups.end(), [&](const PreparedMoves& g) {
-            return program_search_key(*g.base) == program_search_key(move.program);
+            return program_key(*g.base) == program_key(move.program);
         });
     };
     {
@@ -2144,7 +2144,7 @@ TEST(PreparedMoveTests, AOneInputCrossingEndsTheTransferAndSeedsNoRuns) {
     ASSERT_TRUE(found);
     EXPECT_FALSE(seeds(groups, *found));
     const Program base = after_runs(run, normal, root, root, limit, 2);
-    EXPECT_TRUE(has_key(move_keys(checked_moves(run, normal, base, root, limit)), program_search_key(found->program)));
+    EXPECT_TRUE(has_key(move_keys(checked_moves(run, normal, base, root, limit)), program_key(found->program)));
 }
 
 TEST(PreparedMoveTests, WalkOffsAndWalkingStepsAreMovesAfterEveryAllowedRunCount) {
@@ -2314,7 +2314,7 @@ TEST(PreparedMoveTests, AGroundedEndWithoutASupportExpandsOnlyItself) {
     decision.notes.decision_point = root.notes.decision_point;
     const std::vector<PreparedMoves> groups = checked_prepared(run, search, decision, limit);
     ASSERT_EQ(1u, groups.size());
-    EXPECT_EQ(program_search_key(decision), program_search_key(*groups[0].base));
+    EXPECT_EQ(program_key(decision), program_key(*groups[0].base));
     EXPECT_EQ(move_ids(complete_moves(search, decision, decision, limit, kNoBudget)), move_ids(groups[0].moves));
 }
 
@@ -2327,11 +2327,11 @@ TEST(PreparedMoveTests, EachRunBaseIsExpandedOnce) {
     ASSERT_EQ(12u, reference.levels.size());  // no runs through 11
     std::map<std::string, int> expected;      // each base, expanded once for normal
     for (const auto& level : reference.levels)
-        for (const Program& base : level) expected[program_search_key(base)] = 1;
+        for (const Program& base : level) expected[program_key(base)] = 1;
     std::map<std::string, int> calls;  // the generation requests at each grounded program
     std::function<void(std::vector<MovementChoice>&, const Program&)> alter;
     search.choices_fn = [&](MovementType kind, const GenerationContext& c) {
-        if (c.state.on_ground) ++calls[program_search_key(*c.program)];
+        if (c.state.on_ground) ++calls[program_key(*c.program)];
         std::vector<MovementChoice> out = generate_choices(kind, c);
         if (alter) alter(out, *c.program);
         return out;
@@ -2365,7 +2365,7 @@ TEST(PreparedMoveTests, EachRunBaseIsExpandedOnce) {
     for (const PreparedId& id : ids)
         if (std::get<0>(id) == 0) immediate.push_back(id);
     EXPECT_EQ(immediate, prepared_ids(root, moves_after_runs(search, root, limit, kNoBudget)));
-    EXPECT_EQ((std::map<std::string, int>{{program_search_key(root), 1}}), calls);
+    EXPECT_EQ((std::map<std::string, int>{{program_key(root), 1}}), calls);
 }
 
 TEST(PreparedMoveTests, EveryBaseAndFlightKeepsTheDecisionsContext) {
@@ -2445,20 +2445,20 @@ TEST(PreparedMoveTests, MovesFromAPriorLandingStayWithinTheAbsoluteHorizon) {
                 landing = &m;
             }
     ASSERT_TRUE(landing);
-    const std::string k = program_search_key(landing->program);
+    const std::string k = program_key(landing->program);
     const auto keys_within = [&](std::int64_t at) {
         std::vector<std::string> out;
         for (const PreparedMoves& g : checked_prepared(run, search, decision, at))
-            for (const CompletedMove& m : g.moves) out.push_back(program_search_key(m.program));
+            for (const CompletedMove& m : g.moves) out.push_back(program_key(m.program));
         return out;
     };
     // Kept at its landing's tick, gone one input earlier; a limit at the contact leaves its flight no landing.
     EXPECT_TRUE(has_key(keys_within(duration(landing->program)), k));
     EXPECT_FALSE(has_key(keys_within(duration(landing->program) - 1), k));
-    const std::string flight = program_search_key(*landing->prefix);
+    const std::string flight = program_key(*landing->prefix);
     for (const PreparedMoves& g : checked_prepared(run, search, decision, duration(*landing->prefix)))
         for (const CompletedMove& m : g.moves)
-            if (m.prefix) EXPECT_NE(flight, program_search_key(*m.prefix));
+            if (m.prefix) EXPECT_NE(flight, program_key(*m.prefix));
     EXPECT_TRUE(moves_after_runs(search, decision, duration(decision), kNoBudget).empty());
     EXPECT_GT(duration(*prepared->base), duration(decision));
     // A deadline once a prepared base is expanding leaves no result; the next call gives the whole one.
@@ -2557,9 +2557,9 @@ TEST(PreparedMoveTests, RunsStayBelowTheShortestReturnAndAPreparedReturnBelowTwo
         EXPECT_TRUE(prepared.count(3));
         EXPECT_FALSE(prepared.count(4));
         std::vector<std::string> keys;
-        for (const CompletedMove* m : after_one) keys.push_back(program_search_key(m->program));
-        EXPECT_FALSE(has_key(keys, program_search_key(tie->program)));
-        EXPECT_TRUE(has_key(keys, program_search_key(sibling->program)));
+        for (const CompletedMove* m : after_one) keys.push_back(program_key(m->program));
+        EXPECT_FALSE(has_key(keys, program_key(tie->program)));
+        EXPECT_TRUE(has_key(keys, program_key(sibling->program)));
     }
     SCOPED_TRACE("stepup2");  // a slab boost lands sooner, but elsewhere: the 12-input return sets the runs
     FrontierRun run(stepup2());
@@ -3085,14 +3085,14 @@ void expect_hold_matches_prepared_fit(FrontierRun& run, const NodeSearch& search
                 if (child.profile.jump.at(start) && r.ordinary->landed) ++paths.others;
                 continue;
             }
-            const std::string key = program_search_key(child);
+            const std::string key = program_key(child);
             ASSERT_TRUE(now);
             std::vector<const CompletedMove*> same;
             for (const CompletedMove& m : now->moves) {
                 const Program* program = airborne ? m.prefix.get() : &m.program;
                 if (jumps_first(m) && support(m.program) == face &&
                     duration(m.program) == start + *r.ordinary->landed && program &&
-                    program_search_key(*program) == key)
+                    program_key(*program) == key)
                     same.push_back(&m);
             }
             ASSERT_EQ(1u, same.size());

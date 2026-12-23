@@ -506,9 +506,11 @@ std::optional<Program> append_choice(const Program& program, const MovementChoic
 // The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);
 
-// The program's search identity (a digest of its physics key, constraint owners, commitment and repair state),
-// and its prefix ending at state `ticks`.
-std::string program_search_key(const Program& program);
+// The program's identity: a digest of its physics key, constraint owners, commitment and corner turns; everything
+// but the repair loop's progress, which never identifies a program.
+std::string program_key(const Program& program);
+
+// The program's prefix ending at state `ticks`.
 Program truncate_program(const Program& program, std::int64_t ticks);
 
 // The move `child` appends to `parent`, as text: the child's jump inputs and grounded ticks, its case and contact

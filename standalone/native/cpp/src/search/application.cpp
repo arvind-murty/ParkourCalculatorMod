@@ -506,7 +506,7 @@ GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>&
     for (const Program& p : roots)
         if (!within_caps(s.caps, p)) throw std::invalid_argument("DFS roots violate the decision domain");
     Array root_keys;
-    for (const Program& p : roots) root_keys.push_back(text(program_search_key(p)));
+    for (const Program& p : roots) root_keys.push_back(text(program_key(p)));
     const std::string context = digest(object({
         {"version", integer_value(8)},
         {"kind", text("ordered_goal_dfs")},

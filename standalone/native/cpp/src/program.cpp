@@ -645,12 +645,12 @@ std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarSta
     return choice;
 }
 
-std::string program_search_key(const Program& program) {
+std::string program_key(const Program& program) {
+    // The trailing null is the slot the repair state had, kept so the ids stay as they were.
     return digest(array({text(program_physics_key(program)),
                          encode(program.profile.constraint_owners.value_or(std::vector<std::int64_t>{})),
                          integer_value(program.committed_through.value_or(0)), integer_value(program.interactions),
-                         program.turned ? encode(*program.turned) : kNull,
-                         program.repair_state ? to_value(*program.repair_state) : kNull}));
+                         program.turned ? encode(*program.turned) : kNull, kNull}));
 }
 
 bool operator==(const ConstraintRow& a, const ConstraintRow& b) {

@@ -225,7 +225,7 @@ void DfsSearch::record(const Frame& f, const std::string& candidate, SearchEvent
 
 DebugSink DfsSearch::debug_sink(const Frame& f, const Program& program, const std::optional<std::string>& node) const {
     if (!options_.records || !options_.debug) return {};
-    return [records = options_.records, frame = f.id, candidate = candidate_key(program), node](const char* kind,
+    return [records = options_.records, frame = f.id, candidate = program_key(program), node](const char* kind,
                                                                                                Object fields) {
         Object event{{"event", text("debug")},
                      {"kind", text(kind)},
@@ -269,7 +269,7 @@ DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Progr
                                      const std::optional<AnchorCursor>& cursor_in) {
     const AnchorCursor cursor = cursor_in ? *cursor_in : adapter_->initial_cursor(parents);
     Array keys;
-    for (const Program& p : parents) keys.push_back(text(candidate_key(p)));
+    for (const Program& p : parents) keys.push_back(text(program_key(p)));
     const std::string owner = digest(object({{"parents", array(std::move(keys))},
                                              {"cursor", codec::encode(cursor)},
                                              {"physics", codec::encode(options_.motion)},
@@ -312,7 +312,7 @@ DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<
     f->semantic_cursor = semantic_cursor;
     f->owner = owner;
     ++state_.next_frame;
-    for (const Program& p : parents) record(*f, candidate_key(p), SearchEventKind::frame_root);
+    for (const Program& p : parents) record(*f, program_key(p), SearchEventKind::frame_root);
     return f;
 }
 
@@ -432,7 +432,7 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id,
         n.comparison_context_id = *f.comparison_context_id;
     } else {
         Array roots;
-        for (const Program& p : f.parents) roots.push_back(text(candidate_key(p)));
+        for (const Program& p : f.parents) roots.push_back(text(program_key(p)));
         n.comparison_context_id = digest(object({{"roots", array(std::move(roots))}, {"span", integer_value(span)},
                                                  {"start", integer_value(start)}, {"goal", codec::encode(f.goal)},
                                                  {"score", text(view.score_context)}}));
@@ -495,7 +495,7 @@ std::optional<ExclusionProof> DfsSearch::hard_bound(const Program& program, Fram
 }
 
 std::string DfsSearch::score_key(const Program& program, Frame& f) {
-    return digest(array({text(candidate_key(program)), text(stage(f).score_context)}));
+    return digest(array({text(program_key(program)), text(stage(f).score_context)}));
 }
 
 std::optional<ExclusionProof> DfsSearch::time_bound(const Program& program, Frame& f) {
@@ -515,14 +515,14 @@ ComparisonLabel DfsSearch::tick_label(const Program& program, Frame& f, const st
     const auto [span, start] = span_info(f);
     if (!f.comparison_context_id) {
         Array roots;
-        for (const Program& p : f.parents) roots.push_back(text(candidate_key(p)));
+        for (const Program& p : f.parents) roots.push_back(text(program_key(p)));
         f.comparison_context_id = digest(object({{"roots", array(std::move(roots))}, {"span", integer_value(span)},
                                                  {"start", integer_value(start)}, {"goal", codec::encode(f.goal)},
                                                  {"score", text(stage(f).score_context)}}));
     }
     const bool complete = lands_in(program, f.goal) && program.profile.grounded.back();
     ComparisonLabel label = comparison_label(
-        program, start, std::nullopt, identity.empty() ? candidate_key(program) : identity,
+        program, start, std::nullopt, identity.empty() ? program_key(program) : identity,
         program.notes.priority_turnaround.value_or(false) ? ComparisonMode::turnaround : ComparisonMode::ordinary);
     label.comparison_context = *f.comparison_context_id;
     label.basis = complete ? ComparisonBasis::anchor_arrival : ComparisonBasis::open_prefix;
@@ -567,7 +567,7 @@ std::optional<ExclusionProof> DfsSearch::reserve_slower(const SharedProgram& pro
 
 std::optional<ExclusionProof> DfsSearch::reject_time(const Program& program, Frame& f) {
     std::optional<ExclusionProof> proof = time_bound(program, f);
-    if (proof) state_.time_bound_exclusions.push_back(TimeBoundExclusion{candidate_key(program), *proof});
+    if (proof) state_.time_bound_exclusions.push_back(TimeBoundExclusion{program_key(program), *proof});
     return proof;
 }
 
@@ -656,7 +656,7 @@ void DfsSearch::generate(Frame& f) {
         };
     std::set<std::string> seen;
     for (const RecordPtr& r : f.records) seen.insert(r->candidate_key.empty() ? r->id : r->candidate_key);
-    for (const SharedProgram& p : f.ready) seen.insert(candidate_key(*p));
+    for (const SharedProgram& p : f.ready) seen.insert(program_key(*p));
     std::optional<Frontier> frontier;
     DfsHooks::ProgramSource next;
     if (hooks_.frame_source) {
@@ -676,7 +676,7 @@ void DfsSearch::generate(Frame& f) {
                 f.source_exhausted = continuation && continuation->exhausted;
                 break;
             }
-            const std::string identity = candidate_key(*p);
+            const std::string identity = program_key(*p);
             if (!seen.count(identity)) {
                 f.ready.push_back(std::make_shared<Program>(*p));
                 seen.insert(identity);
@@ -787,7 +787,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     dispatched.goal = f.goal;
     dispatched.inputs = program->profile.duration;
     TransitionRecordExtras recorded;
-    if (options_.records) recorded.candidate = candidate_key(*program);
+    if (options_.records) recorded.candidate = program_key(*program);
     transition(SearchEventKind::dispatch, f, std::move(dispatched), std::move(recorded));
     const Stage& active = stage(f);
     begin_repair(RepairTargets{0, false, program_paths(f.in_flight->program), {}}, f.in_flight->program);
@@ -857,7 +857,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
             if (result.contact_attempts) record->contact_attempts = *result.contact_attempts;
         }
     }
-    record->candidate_key = candidate_key(*program);
+    record->candidate_key = program_key(*program);
     if (notes.restored_run && notes.restored_run->frame == f.id &&
         record->node_feasibility && record->node_feasibility->status == NodeStatus::oracle_rejected)
         f.recovery_failure = Recovery{RecoveryReason::restored_preparation_oracle_rejected, identity, {}, {}, {}};
@@ -884,7 +884,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         record->arrival = old->arrival;
         record->value = old->value;
     }
-    if (old && old->child && record->child && candidate_key(**old->child) != candidate_key(**record->child))
+    if (old && old->child && record->child && program_key(**old->child) != program_key(**record->child))
         record->tried = false;
     if (old) {
         record->refinement_session = old->refinement_session;
@@ -995,9 +995,9 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     child.notes.decision_point_tick = at_tick;
     child.notes.decision_point_source = "validated_anchor";
     child.notes.last_solved_depth = source_program.notes.decision_depth.value_or(0);
-    const std::string key = candidate_key(child);
+    const std::string key = program_key(child);
     for (const RecordPtr& r : f.records)
-        if (r->child && candidate_key(**r->child) == key) return nullptr;
+        if (r->child && program_key(**r->child) == key) return nullptr;
     auto alternate = std::make_shared<Record>(record);
     alternate->id = digest(array({text(record.id), text(key)}));
     alternate->program = std::make_shared<Program>(child);
@@ -1055,7 +1055,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
         saved.recovery = released;
         RecordPtr prior;
         for (const RecordPtr& r : f.records)
-            if (r->witness && candidate_key(r->child ? **r->child : *r->program) == saved.candidate) {
+            if (r->witness && program_key(r->child ? **r->child : *r->program) == saved.candidate) {
                 prior = r;
                 break;
             }
@@ -1172,7 +1172,7 @@ bool DfsSearch::restore_alternatives(Frame& f) {
     for (std::size_t i = before; i < continuation->pending.size(); ++i) {
         FateEvent event;
         event.node = node_of(continuation->pending[i]);
-        record(f, candidate_key(continuation->pending[i]), SearchEventKind::released, std::move(event));
+        record(f, program_key(continuation->pending[i]), SearchEventKind::released, std::move(event));
     }
     continuation->exhausted = false;
     f.source_exhausted = false;
@@ -1525,7 +1525,7 @@ Ending DfsSearch::run() {
                         program = f->ready.front();
                         hooks_.check();
                         f->ready.erase(std::find(f->ready.begin(), f->ready.end(), program));
-                        const std::string key = candidate_key(*program);
+                        const std::string key = program_key(*program);
                         previous = first_record(*f, [&](const Record& r) {
                             return (r.candidate_key.empty() ? r.id : r.candidate_key) == key;
                         });
@@ -1533,7 +1533,7 @@ Ending DfsSearch::run() {
                     if (const std::optional<ExclusionProof> proof = ineligibility(program, *f)) {
                         f->in_flight.reset();
                         Transition excluded;
-                        excluded.candidate = candidate_key(*program);
+                        excluded.candidate = program_key(*program);
                         TransitionRecordExtras recorded;
                         recorded.proof = proof;
                         transition(SearchEventKind::candidate_exclusion, *f, std::move(excluded), std::move(recorded));
@@ -1626,7 +1626,7 @@ Ending DfsSearch::run() {
                     window.candidates.push_back(std::move(copy));
                 }
                 for (const RecordPtr& r : options) window.retained.push_back(r->id);
-                for (const SharedProgram& p : f->ready) window.deferred.push_back(candidate_key(*p));
+                for (const SharedProgram& p : f->ready) window.deferred.push_back(program_key(*p));
                 window.scored = static_cast<std::int64_t>(options.size());
                 for (const RecordPtr& r : f->records) window.unknown += !r->witness;
                 window.heuristic_drops = 0;

@@ -42,7 +42,7 @@ struct NodeEvaluation {
 using SideForward = std::tuple<std::optional<std::string>, AxisSide>;  // [decision node, side]
 
 struct SideMove {  // one step's or slab boost's sides queued by this expansion (queue_child)
-    std::string parent, move;  // the parent's search key and the side variants' move key
+    std::string parent, move;  // the parent's program key and the side variants' move key
     std::vector<SideForward> forwards;  // each forward side that waits for a node solve
     std::vector<Program> held;    // the other sides' children
     bool complete = false;        // a forward side is a complete program, which no node solve settles

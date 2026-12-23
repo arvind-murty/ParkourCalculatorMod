@@ -92,7 +92,7 @@ is one of its moves). A blip-up that completes a frame's goal gets the goal as i
 support on the completion record, and the next frame's root drops it again
 (`leg_start`, `search/goals`). `last_visited_face` (the
 `AnchorScene::launch` visit) is history: a blip-up's upper face, a corner case's lower
-face. Moves are distinct by `program_search_key`, never by destination or tick, and
+face. Moves are distinct by `program_key`, never by destination or tick, and
 keep type, choice and continuation order.
 
 These are raw physical proposals: nothing is screened, checked, linked, fitted or
@@ -148,7 +148,7 @@ example a ceiling over only the far part of L. A run limit is not an infeasibili
 certificate. A walking step after 11 runs lands at relative tick 12, so the
 comparison's run count R (every grounded non-jump input, `search/comparison`) can be
 12. Groups come in p order and then in discovery order, and only bases with moves are
-listed. A move's `program_search_key` is kept at its first admission in the call.
+listed. A move's `program_key` is kept at its first admission in the call.
 
 The live search does not call `moves_after_runs`. Its take-off search keeps its own
 policy: a target classification, a limiting landing N, a step after at most one run,

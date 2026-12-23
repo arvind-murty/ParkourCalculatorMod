@@ -451,7 +451,7 @@ int moves(const std::string& report_path, const std::string& out_path, const std
                 if (node.program) add_solved(*node.program);
         for (const auto& record : frame->records)
             if (record->status == NumericalStatus::feasible) add_solved(*record->program);
-        // The search's saved exclusions in this frame, by the id it gives them (the digest of the child's physics key):
+        // The search's saved exclusions in this frame, by the id it gives them (the child's program key):
         // the screened and relaxed-infeasible candidates it checked, with the reason.
         std::map<std::string, Value> excluded;
         if (continuation)
@@ -459,7 +459,7 @@ int moves(const std::string& report_path, const std::string& out_path, const std
                 if (!exclusion.id.empty())
                     excluded.emplace(exclusion.id, get_or_null(fields(encoded(exclusion.proof)), "reason"));
         auto saved_exclusion = [&](const Program& child) {
-            const auto found = excluded.find(digest(text(program_physics_key(child))));
+            const auto found = excluded.find(program_key(child));
             return found == excluded.end() ? kNull : found->second;
         };
         auto tried = [&](const Program& parent, const Program& child) {
