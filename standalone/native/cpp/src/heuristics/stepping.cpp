@@ -5,7 +5,6 @@
 #include <limits>
 
 #include "../value_ops.hpp"
-#include "pkc/spatial/surfaces.hpp"
 
 namespace pkc {
 namespace {
@@ -23,16 +22,6 @@ After after_of(MovementCase movement_case) {
         case MovementCase::ceiling_hit: return After::underside;
     }
     return After::top;  // unreachable: every case is listed
-}
-
-// The horizontal rows among `rows` held at `state` alone whose name `named` accepts.
-template <class Named>
-std::vector<ConstraintRow> rows_at(const std::vector<ConstraintRow>& rows, std::int64_t state, Named named) {
-    std::vector<ConstraintRow> out;
-    for (const ConstraintRow& r : rows)
-        if (r.t1 == state && (!r.t2 || *r.t2 == state) && r.mode != ConstraintMode::y && r.name && named(*r.name))
-            out.push_back(r);
-    return out;
 }
 
 }  // namespace
@@ -72,24 +61,6 @@ std::vector<ConstraintRow> landing_rows(const CaseEvent& event, const std::vecto
     const Stepping s = stepping(event);
     if (!s.landing) return {};
     return tick_rows(rows, s.landing->input);
-}
-
-std::vector<ConstraintRow> before_rows(const CaseEvent& event, const std::vector<ConstraintRow>& rows) {
-    if (stepping(event).landing) return {};
-    return rows_at(rows, event.input, [](const std::string& name) {
-        return name == "case:outside" || name == "case:finite";
-    });
-}
-
-Region before_region(const std::vector<ConstraintRow>& rows) {
-    Region out = rows_region(rows);
-    for (const ConstraintRow& r : rows) {
-        if (r.name != "case:outside") continue;
-        const std::size_t axis = r.mode == ConstraintMode::x ? 0 : 1;
-        if (r.cmp == Comparison::less_equal) out[axis] = std::max(out[axis], r.rhs - kJumpTick);
-        else out[axis + 2] = std::min(out[axis + 2], r.rhs + kJumpTick);
-    }
-    return out;
 }
 
 Region rows_region(const std::vector<ConstraintRow>& rows) {

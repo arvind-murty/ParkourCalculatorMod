@@ -133,10 +133,10 @@ rows over the lower face and its own (a blip's `blip:wall_avoid` side, a blip-up
 case's X edge `case:outside` and tangent `case:finite` rows, in front of the X face within its Z run).
 `case_regions` is the rectangle those rows bound (a move's position after and lower landing are each one rectangle of
 its face, its own program), none when they leave none. `rows_region` is the region rows bound (given a reach box, its open sides closed by it; `closed_region`
-closes an already computed region, such as a ground case's `before_region` band, the same way). A ground case's
-position before its input is `before_rows`: its edge's `case:outside` and a corner's X side tangent `case:finite`
-rows, the side opposite the edge closed a jump tick back (`before_region`); the launch support binds a state earlier,
-so its face does not cut it. Prepared fit reads a ground case's band and a corner's position after on the owning
+closes an already computed region the same way). A ground case's position before its input is its band: the input
+moves at most one jump tick (`kJumpTick`, 0.7), so it lies within that of the position after on every side, cut by
+every row at the input (its entry rows) and by the reach; the launch support binds a state earlier, so its face does
+not cut it. Prepared fit reads a ground case's band and a corner's position after on the owning
 choice's own rows within every row at that tick and within the approach reach that choice's generation read there,
 every side
 ([natural fit of prepared moves](../ANCHOR_SEARCH_EXECUTION_REFERENCE.md#natural-fit-of-prepared-moves)).
