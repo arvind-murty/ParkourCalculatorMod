@@ -21,8 +21,9 @@ namespace pkc::test {
 Value route();               // an unprepared route of one 12-tick jump between two equal faces 2 apart
 Object flat_request();       // flat_scene's request, unprepared
 Scene flat_scene();
-// The program of `moves` from the start, each the first normal choice (no gate) that jumps or not as asked and ends on
-// its support (a face name).
+// The program of `moves` from the start, each a normal choice (no gate) that jumps or not as asked and ends on its
+// support (a face name): a run's on the support rectangle holding the start's x and z when one does, else (and a
+// jump's) the first generated.
 Program generated(const Scene& base, const std::vector<std::pair<bool, std::string>>& moves);
 // Every program `parent` gets from the normal choices that jump or not as asked and end on `support`, in generation
 // order, with `gate` when given.
