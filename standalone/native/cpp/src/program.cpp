@@ -413,7 +413,10 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     return std::pair{std::move(profile), std::move(trace)};
 }
 
-bool skip_repair_state(const RepairState& state) {  // a repair state scoped to a solve identity is not inherited
+// A repair state scoped to a solve identity is not inherited. The search scopes every one (engine.cpp), so no production
+// child carries one; the unscoped copy is kept for resuming a repair on an extended program (from the corridor pilot),
+// and using it breaks program_key, which ignores the repair state.
+bool skip_repair_state(const RepairState& state) {
     return state.context && state.context->scope.scope &&
            !state.context->scope.scope->solve_identity.empty();
 }
@@ -561,6 +564,7 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     result.parent_ticks = cut;
     result.threshold = program.threshold;
     result.guide_seed_yaw = program.guide_seed_yaw;
+    // Never in production: see skip_repair_state.
     if (program.repair_state && !skip_repair_state(*program.repair_state)) result.repair_state = program.repair_state;
     result.committed_through = program.committed_through;
     result.turned = program.turned;
@@ -644,6 +648,7 @@ std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarSta
 }
 
 std::string program_key(const Program& program) {
+    // No repair state: no production child carries one (skip_repair_state). If children ever do, it belongs here again.
     return digest(array({text(program_physics_key(program)),
                          encode(program.profile.constraint_owners.value_or(std::vector<std::int64_t>{})),
                          integer_value(program.committed_through.value_or(0)),
