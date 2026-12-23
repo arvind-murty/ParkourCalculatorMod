@@ -36,15 +36,24 @@ RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row
 Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& walls, const std::vector<double>& yaw) {
     Program result = program;
     result.repair_state.reset();
-    result.prefix_chain.reset();
+    // The copy gains rows at its own ticks, so its children cannot resume the source's chains.
+    result.children_chain.reset();
     std::vector<ConstraintRow>& retained = result.profile.position_constraints;
+    // It only adds rows and keeps the existing rows' owners, so its own resume point still holds when every added row
+    // ends after it (a row hashes at its last tick, as the chain slots it); a row before it needs the chains from 0.
+    bool after_resume = true;
     for (const ConstraintRow& row : walls) {
         if (row.mode == ConstraintMode::facing) fail("Checkpoint retention must not fix a facing");
         if (row.name.value_or("").rfind("checkpoint_probe:", 0) == 0) continue;
         ConstraintRow chosen{row.cmp, row.mode, row.name, row.rhs, row.t1, row.t2, row.op};
         chosen.part = RowPart::repair;
-        if (std::find(retained.begin(), retained.end(), chosen) == retained.end()) retained.push_back(chosen);
+        if (std::find(retained.begin(), retained.end(), chosen) != retained.end()) continue;
+        retained.push_back(chosen);
+        const std::int64_t last = !chosen.t2 || *chosen.t2 < *chosen.t1 ? *chosen.t1 : *chosen.t2;
+        if (result.prefix_chain && std::min(last, program.profile.duration) <= result.prefix_chain->tick)
+            after_resume = false;
     }
+    if (!after_resume) result.prefix_chain.reset();
     result.guide_seed_yaw = yaw;
     return result;
 }

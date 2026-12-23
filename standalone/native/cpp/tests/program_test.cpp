@@ -327,21 +327,25 @@ TEST(ProgramKeyTests, EveryFieldIsInItsPart) {
     const std::vector<Program> jumps = test::children(scene, parent, true, "goal");
     ASSERT_FALSE(jumps.empty());
     Program base = jumps[0];
-    // Edited at its parent's ticks too, so hashed from tick 0, as retain_prefix leaves a program it edits.
+    // Edited at its parent's ticks too, so hashed from tick 0, as retain_prefix leaves a copy with rows at those ticks.
     base.prefix_chain.reset();
     const std::int64_t n = base.profile.duration;
     std::vector<ConstraintRow>& rows = base.profile.position_constraints;
     std::vector<std::int64_t>& owners = *base.profile.constraint_owners;
     ASSERT_EQ(rows.size(), owners.size());
     ASSERT_FALSE(rows.empty());
-    ASSERT_EQ(std::optional<RowPart>(RowPart::variant), rows[0].part);
+    const auto first_variant = std::find_if(rows.begin(), rows.end(), [](const ConstraintRow& r) {
+        return r.part == std::optional<RowPart>(RowPart::variant);
+    });
+    ASSERT_NE(rows.end(), first_variant);
+    const std::size_t variant = static_cast<std::size_t>(first_variant - rows.begin());
     ConstraintRow repair{Comparison::greater_equal, ConstraintMode::z, "kept", -.5, n};
     repair.part = RowPart::repair;
     rows.push_back(repair);
     owners.push_back(0);
     rows.push_back(ConstraintRow{Comparison::less_equal, ConstraintMode::x, "shared", 9., n});
     owners.push_back(0);
-    const std::size_t variant = 0, kept = rows.size() - 2, shared = rows.size() - 1;
+    const std::size_t kept = rows.size() - 2, shared = rows.size() - 1;
     ASSERT_FALSE(base.profile.contact_events.empty());
     enum class Changes { both, program, neither };
     const auto check = [&](const char* what, Changes changes, const std::function<void(Program&)>& change) {

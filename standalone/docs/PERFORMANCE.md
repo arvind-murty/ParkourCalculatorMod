@@ -86,8 +86,10 @@ No profile of where the C++ solver spends its time is recorded; take one before 
    unconditioned analysis.
 5. Never cache a mutable object by identity across mutations or saves, unless it is behind
    a freeze boundary: a built program's content (profile, trace, movement units, ladder events
-   and their elements) never changes, so children share it. A timeout during construction
-   commits no partial result and consumes no raw ordinal.
+   and their elements) never changes, so children share it. A value cached on a program and
+   derived from its content (`children_chain`) is cleared wherever a copy changes that content
+   (`retain_prefix`). A timeout during construction commits no partial result and consumes no
+   raw ordinal.
 6. Caller mutations must not alter cached canonical values. Performance caches are
    disposable: rebuild them on external resume and never serialize them per node.
 7. Ordering and deferral verdicts are not physical facts; incumbent, latch and peer

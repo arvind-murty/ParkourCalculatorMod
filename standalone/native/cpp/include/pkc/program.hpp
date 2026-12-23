@@ -461,6 +461,11 @@ struct Program {
     std::optional<std::int64_t> parent_ticks;
     std::optional<ChainAnchor> prefix_chain;
     SearchNotes notes;
+    // The chains this program's children resume (prefix_chain), computed by its first child and shared by the rest.
+    // Derived from the program's content, so neither saved nor keyed; a builder that copies a program and changes its
+    // content clears it (retain_prefix). Filled on a built program, which is safe only while the search is single
+    // threaded: a parallel search must guard it.
+    mutable std::shared_ptr<const ChainAnchor> children_chain;
 };
 
 struct MovementChoice {  // movement_choice() output, consumed by append_choice

@@ -561,12 +561,16 @@ const ChainAnchor* anchor_of(const Program& program) {
 }
 
 // prefix_chain: the chains over a program's states before its last (a child rewrites the last state's velocity); null
-// for an empty one.
+// for an empty one. Computed once per program, for all its children (Program::children_chain).
 std::optional<ChainAnchor> prefix_chain(const Program& program) {
     const std::int64_t n = program.profile.duration;
     if (!n) return {};
-    const Chains c = chain(program.profile, n - 1, anchor_of(program), kAllChains);
-    return ChainAnchor{n - 1, hex_of(c.physics), hex_of(c.shared), hex_of(c.variant), hex_of(c.repair)};
+    if (!program.children_chain) {
+        const Chains c = chain(program.profile, n - 1, anchor_of(program), kAllChains);
+        program.children_chain = std::make_shared<const ChainAnchor>(
+            ChainAnchor{n - 1, hex_of(c.physics), hex_of(c.shared), hex_of(c.variant), hex_of(c.repair)});
+    }
+    return *program.children_chain;
 }
 
 std::optional<Program> append(const Program& program, const MovementChoice& choice, std::int64_t max_inputs,
