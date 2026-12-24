@@ -941,15 +941,17 @@ SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate,
                                    double seconds) {
     SceneCheck checked = check_geometry(scene(), *o_.geometry, plan, candidate, vertical, hooks_, seconds);
     if (checked.feasible || !o_.defer_last_movement || !checked.face || !checked.tick || !source_) return checked;
-    // A clip waits for the next movement when its switch window reaches a jump with no landing by the program's end, a
-    // top or underside's when its jump ends at the program's end (user, 2026-12-10): the next frame re-solves the
-    // program from t0 and repairs it knowing where the route goes on. The window reads the program's reach, which the
-    // repair node's own (conditioned on its path's rows) lies inside, so the node never wants a window deferral cut.
+    // A side-face clip waits for the next movement when its switch window reaches a jump with no landing by the
+    // program's end: the next frame re-solves the program from t0 and repairs it knowing where the route goes on. A
+    // top or underside is always repaired now (user, 2026-12-23: "we should not defer any vertical repair"). The
+    // window reads the program's reach, which the repair node's own (conditioned on its path's rows) lies inside, so
+    // the node never wants a window deferral cut.
     const Face& face = scene().face(*checked.face);
+    if (face.axis == 1) return checked;
     const SwitchWindow window =
         switch_window(face, variant_profile(profile_.profile), scene(), source_->envelopes(), candidate.positions,
                       plan.ticks, *checked.tick, checked.position.value(), source_->inputs().start_face);
-    if (face.axis == 1 ? window.last_jump : window.past_end) {
+    if (window.past_end) {
         checked.feasible = true;
         checked.deferred = window.after;
     }

@@ -249,7 +249,7 @@ A program's `decisionPoint` and `decisionVelocity` are the position and stored v
 The witness's scene check can defer a side-face clip to the next movement
 ([deferred clips](AVOIDANCE_PASSAGES.md#deferred-clips)); the replay stopped there but the decision point is the
 unclipped end state, which can stand past the side. `commit_arrival` (`search/dfs.cpp`), which every validated source above calls,
-records that side face as `deferredSide` (none for a deferred top or underside clip), and O12 reads it.
+records that side face as `deferredSide`, and O12 reads it.
 
 Children inherit their decision's annotations (`search/node.cpp`). The turnaround classifier (O5), the backward-move
 filter (O10) and the launch-face fit (O11) read them. The velocity is the kept witness's, from a

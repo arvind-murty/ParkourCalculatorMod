@@ -426,6 +426,7 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
     std::size_t k = 0;  // the hit's stretch
     while (k + 1 < stretches.size() && stretches[k].second <= hit) ++k;
     const std::int64_t begin = stretches.at(k).first, end = stretches.at(k).second;
+    if (face.axis == 1) return {begin, end - 1, hit, false, false, {}};  // a top or underside: the hit's stretch
     const auto stretch_end = [&](std::int64_t b) -> std::optional<std::int64_t> {  // of the stretch starting at b
         for (const auto& [sb, se] : stretches)
             if (sb == b) return se;
@@ -456,14 +457,13 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
                });
     };
     const std::int64_t jump_end = step ? step->input + 1 : end;  // where the hit's jump ends
-    SwitchWindow w{begin, end - 1, hit, false, jump_end == through, false, start_face};
+    SwitchWindow w{begin, end - 1, hit, false, false, start_face};
     if (step) {
         w.after = *stepping(*step).face;
     } else {
         for (const Standing& s : standing)
             if (s.state <= jump_end) w.after = s.face;
     }
-    if (face.axis == 1) return w;  // a top or underside: the hit's stretch
     const auto span = span_at(face, at[1]);
     if (!step) {
         // A landing: its rectangle beyond the face, the hit's stretch from the hit both ways; before it, the next
@@ -523,10 +523,9 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
     const std::optional<std::int64_t> jump_after = stretch_end(L + 1);
     const std::int64_t next_lo = ground ? c : L, next_hi = jump_after ? *jump_after - 1 : L;
     const bool past = !jump_after || cut(*jump_after);  // the next jump has no landing by the program's end
-    if (a == Placement::beyond && b == Placement::beyond) return {this_lo, L, hit, false, w.last_jump, false, w.after};
-    if (a == Placement::before && b == Placement::before)
-        return {next_lo, next_hi, next_lo, true, w.last_jump, past, w.after};
-    return {this_lo, next_hi, hit, false, w.last_jump, past, w.after};
+    if (a == Placement::beyond && b == Placement::beyond) return {this_lo, L, hit, false, false, w.after};
+    if (a == Placement::before && b == Placement::before) return {next_lo, next_hi, next_lo, true, past, w.after};
+    return {this_lo, next_hi, hit, false, past, w.after};
 }
 
 std::vector<ConstraintRow> canonical_rows(const std::vector<ConstraintRow>& rows) {
