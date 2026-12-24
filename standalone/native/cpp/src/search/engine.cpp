@@ -44,7 +44,7 @@ WorkCounts numerical_counts(const std::vector<RouteAttempt>& attempts) {
                 bump("confirmations", 1);
                 // A pipeline confirmation counts its own IPOPT calls (none when cached); an IPOPT one is one call.
                 bump("confirmationIpoptCalls", c.ipopt_calls ? *c.ipopt_calls : !c.cached);
-                bump("confirmationClarabelSolves", c.clarabel_solves.value_or(0));
+                bump("confirmationTickSolves", c.tick_solves.value_or(0));
                 bump("materialGaps", c.material);
             }
             if (d.fallback) {

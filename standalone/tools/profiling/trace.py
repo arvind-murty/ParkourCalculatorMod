@@ -454,11 +454,11 @@ def ticks_text(ticks):
 
 
 def solver(request):
-    return 'Clarabel' if request.get('backend') == 'clarabel' else 'IPOPT'
+    return 'tick solver' if request.get('backend') == 'tick_solver' else 'IPOPT'
 
 
 def counted_as(request):
-    if request.get('backend') == 'clarabel' and request.get('status') == 'unknown':
+    if request.get('backend') == 'tick_solver' and request.get('status') == 'unknown':
         return 'infeasible (disk relaxation)'
     return 'infeasible (IPOPT local)' if request.get('workerStatus') == 'Infeasible_Problem_Detected' else None
 
@@ -482,7 +482,7 @@ def alternative_outcome(alternative, request_index):
     if alternative['oracleRejected']:
         rows = [request_index[s['problemHash']] for s in alternative['solves']
                 if request_index.get(s['problemHash'], {}).get('workerStatus')]
-        if rows and all(r.get('backend') == 'clarabel' for r in rows):
+        if rows and all(r.get('backend') == 'tick_solver' for r in rows):
             return 'infeasible (disk relaxation)'
         statuses = sorted({r['workerStatus'] for r in rows})
         return 'infeasible (IPOPT local)' if statuses == ['Infeasible_Problem_Detected'] else 'rejected (IPOPT '+', '.join(statuses)+')'

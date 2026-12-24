@@ -467,7 +467,7 @@ Value calls_value(const std::vector<bool>& calls) {
 TEST(DispatchTests, ARelaxedCandidateIsPublishedOnceWithoutAWorker) {
     const Problem p = request(3, .2, {{"walls", json(R"([{"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.1}])")}});
     const auto [result, calls, incumbents] = dispatch(p);
-    EXPECT_TRUE(json_eq(json(R"(["feasible", "clarabel", "disk_finished", false])"),
+    EXPECT_TRUE(json_eq(json(R"(["feasible", "tick_solver", "disk_finished", false])"),
                       seq({key(result, "status"), key(result, "backend"), key(result, "termination"),
                              key(result, "workerLaunched")})));
     EXPECT_TRUE(calls.empty());
@@ -484,7 +484,7 @@ Problem analytic(const std::string& name);
 TEST(DispatchTests, TheLoopSolveReturnsAnAlarmedOptimumRelaxed) {
     // The repair loop's confirmation walk, not the dispatch, decides whether to confirm it.
     const auto [result, calls, incumbents] = dispatch(analytic("true-gap"));
-    EXPECT_TRUE(json_eq(json(R"(["clarabel", "relaxed_disk", []])"),
+    EXPECT_TRUE(json_eq(json(R"(["tick_solver", "relaxed_disk", []])"),
                       seq({key(result, "backend"), key(key(result, "candidate"), "model"), calls_value(calls)})));
     EXPECT_TRUE(json_eq(json("[0]"), key(key(result, "disk"), "alarmTicks")));
     EXPECT_FALSE(has(result, "confirmation"));
@@ -513,7 +513,7 @@ TEST(DispatchTests, IpoptDecidesOnlyUnsupportedRequests) {
         const auto [result, calls, incumbents] =
             dispatch(request(2, .1), false,
                      [&](const DiskSpec&) { return codec::from_value<DiskDecision>(outside, "outside"); });
-        EXPECT_TRUE(json_eq(json(R"(["unknown", "clarabel", "disk_rejected", null, []])"),
+        EXPECT_TRUE(json_eq(json(R"(["unknown", "tick_solver", "disk_rejected", null, []])"),
                           seq({key(result, "status"), key(result, "backend"), key(result, "termination"),
                                  key(result, "candidate"), calls_value(calls)})));
     }
@@ -622,7 +622,7 @@ TEST(ConfirmationTests, AGenuineGapIsConfirmedAndLaterRequestsStayRelaxed) {
     EXPECT_TRUE(is_truthy(key(confirmation, "material")));
     // A gap only describes its own request: the next one is solved relaxed and alarms on its own.
     result = c.confirmed(analytic("no-alarm"));
-    EXPECT_TRUE(json_eq(json(R"(["clarabel", "relaxed_disk"])"),
+    EXPECT_TRUE(json_eq(json(R"(["tick_solver", "relaxed_disk"])"),
                       seq({key(result, "backend"), key(key(result, "candidate"), "model")})));
 }
 
@@ -642,7 +642,7 @@ TEST(ConfirmationTests, FullStrengthOptimaAndFeasibilityRequestsNeverCallIpopt) 
     {
         Confirming c;
         const Value result = c.confirmed(analytic("no-alarm"));
-        EXPECT_TRUE(json_eq(json(R"(["clarabel", []])"), seq({key(result, "backend"), calls_value(c.calls)})));
+        EXPECT_TRUE(json_eq(json(R"(["tick_solver", []])"), seq({key(result, "backend"), calls_value(c.calls)})));
     }
     {
         // Without a jump the same shortfall is not an alarm.
@@ -651,13 +651,13 @@ TEST(ConfirmationTests, FullStrengthOptimaAndFeasibilityRequestsNeverCallIpopt) 
         Confirming c;
         const Value result = c.confirmed(walking);
         EXPECT_GT(number(key(key(result, "disk"), "peakRelativeDeficit")), kAlarmFraction);
-        EXPECT_TRUE(json_eq(json(R"(["clarabel", [], []])"),
+        EXPECT_TRUE(json_eq(json(R"(["tick_solver", [], []])"),
                           seq({key(result, "backend"), key(key(result, "disk"), "alarmTicks"), calls_value(c.calls)})));
     }
     {
         Confirming c;
         const Value result = c.confirmed(analytic("true-gap"), true);
-        EXPECT_TRUE(json_eq(json(R"(["clarabel", "relaxed_disk", []])"),
+        EXPECT_TRUE(json_eq(json(R"(["tick_solver", "relaxed_disk", []])"),
                           seq({key(result, "backend"), key(key(result, "candidate"), "model"), calls_value(c.calls)})));
         EXPECT_GT(number(key(key(result, "disk"), "peakRelativeDeficit")), kAlarmFraction);
     }
@@ -731,7 +731,7 @@ TEST(FrameEndTests, AFullStrengthOptimumAnswersDirectlyAndIsPolishedFromItsExact
     const Value result = f.full_strength(p);
     const Value& record = key(result, "frameEnd");
     EXPECT_TRUE(json_eq(json(R"(["feasible", "direct", 0, 1])"),
-                      seq({key(result, "status"), key(record, "method"), key(record, "clarabelSolves"),
+                      seq({key(result, "status"), key(record, "method"), key(record, "tickSolves"),
                              key(record, "ipoptCalls")})));
     const Value point = relaxed(p).second;
     Array yaw;
@@ -756,10 +756,10 @@ TEST(FrameEndTests, AShortPointIsPushedToFullStrengthThenPolished) {
     const Value& record = key(result, "frameEnd");
     EXPECT_TRUE(json_eq(json(R"(["feasible", "push", 1])"),
                       seq({key(result, "status"), key(record, "method"), key(record, "ipoptCalls")})));
-    EXPECT_GT(number(key(record, "clarabelSolves")), 0);
+    EXPECT_GT(number(key(record, "tickSolves")), 0);
     // The polish did not beat the push, which is kept, and it started from the push answer's facings.
     ASSERT_FALSE(f.requests.empty());
-    EXPECT_TRUE(json_eq(seq({text("clarabel"), key(key(result, "candidate"), "yaw")}),
+    EXPECT_TRUE(json_eq(seq({text("tick_solver"), key(key(result, "candidate"), "yaw")}),
                       seq({key(result, "backend"), key(f.requests[0], "yaw")})));
     assert_kept(p, result);
 }
@@ -813,9 +813,9 @@ TEST(FrameEndTests, ADecidedAnswerIsCached) {
     const Value again = f.full_strength(analytic("no-alarm"));
     EXPECT_TRUE(json_eq(seq({key(first, "candidate"), json("[]")}), seq({key(again, "candidate"), array(f.requests)})));
     const Value& record = key(again, "frameEnd");
-    EXPECT_TRUE(json_eq(json(R"({"cached": true, "ipoptCalls": 0, "clarabelSolves": 0})"),
+    EXPECT_TRUE(json_eq(json(R"({"cached": true, "ipoptCalls": 0, "tickSolves": 0})"),
                       object({{"cached", key(record, "cached")}, {"ipoptCalls", key(record, "ipoptCalls")},
-                              {"clarabelSolves", key(record, "clarabelSolves")}})));
+                              {"tickSolves", key(record, "tickSolves")}})));
 }
 
 // ---- RejectedConfirmationTests

@@ -432,7 +432,7 @@ NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_
     confirmation.raced = pipeline.raced;
     confirmation.quadrant = std::optional<QuadrantVerdict>{pipeline.quadrant_verdict};
     confirmation.ipopt_calls = 0;
-    confirmation.clarabel_solves = pipeline.solves;
+    confirmation.tick_solves = pipeline.solves;
     if (found) {
         const double gap = pipeline.sense * (objective_of(relaxed_candidate) - objective_of(*found));
         confirmation.ipopt_objective = found->objective;

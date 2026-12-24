@@ -7,10 +7,9 @@ paths:
 ---
 Numerical solver contracts: `docs/reference/NUMERICAL_SOLVER.md#contract`. Read it before changing a solve.
 
-- The Clarabel disk relaxation (`|a| <= magnitude`) is a relaxation: its infeasible verdict excludes the full
+- The disk relaxation (`|a| <= magnitude`), solved by the tick solver, is a relaxation: its infeasible verdict excludes the full
   request, but a relaxed point is not a full-strength witness. A jump tick more than 10% short alarms the point.
-- Clarabel never leaves a request undecided: `Solved`/`AlmostSolved` is feasible, a limit is retried once, everything
-  else is infeasible.
+- No relaxed request is left undecided: what the tick solver can't decide counts as infeasible.
 - The parent validator replays every returned witness; never trust returned positions or success flags.
 - The objective type defaults to `POSITION`: solves maximize position, not speed
   (`docs/design/SEARCH_OBJECTIVE.md#contract`).

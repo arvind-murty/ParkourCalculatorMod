@@ -76,7 +76,7 @@ std::pair<Value, std::vector<Value>> confirm(const Problem& p, double seconds = 
 void assert_answer(const Problem& p, const Value& result, const std::string& method, const std::string& termination,
                    double reference, double delta) {
     const Value& confirmation = key(result, "confirmation");
-    EXPECT_TRUE(json_eq(seq({text("feasible"), text(termination), text(method), text("clarabel")}),
+    EXPECT_TRUE(json_eq(seq({text("feasible"), text(termination), text(method), text("tick_solver")}),
                       seq({key(result, "status"), key(result, "termination"), key(confirmation, "method"),
                            key(result, "backend")})));
     EXPECT_NEAR(number(key(key(result, "candidate"), "objective")), reference, delta);
@@ -99,13 +99,13 @@ TEST(PipelineTests, APushAnswerIsConfirmedOnceAndCached) {
     const auto [result, incumbents] = confirm(p, gate);
     const Value again = confirm(p, gate).first;
     assert_answer(p, result, "push", "post_alarm_push", kStudy.at("push"), kG);
-    EXPECT_GT(number(key(key(result, "confirmation"), "clarabelSolves")), 0);
+    EXPECT_GT(number(key(key(result, "confirmation"), "tickSolves")), 0);
     EXPECT_TRUE(json_eq(array({key(result, "candidate")}), array(incumbents)));
     EXPECT_TRUE(json_eq(key(result, "candidate"), key(again, "candidate")));
     const Value& c = key(again, "confirmation");
-    EXPECT_TRUE(json_eq(json(R"({"cached": true, "ipoptCalls": 0, "clarabelSolves": 0})"),
+    EXPECT_TRUE(json_eq(json(R"({"cached": true, "ipoptCalls": 0, "tickSolves": 0})"),
                       object({{"cached", key(c, "cached")}, {"ipoptCalls", key(c, "ipoptCalls")},
-                              {"clarabelSolves", key(c, "clarabelSolves")}})));
+                              {"tickSolves", key(c, "tickSolves")}})));
 }
 
 TEST(PipelineTests, AnAnswerFarBelowTheBoundIsImprovedByObjectiveCutProbes) {

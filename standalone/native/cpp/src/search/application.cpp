@@ -61,7 +61,7 @@ double rest_carry() { return -kGravity * kYDrag; }
 
 // The numerical counters the event search reports.
 const char* const kNumericalCounts[] = {"workerLaunches", "feasibleSeedReturns", "conicCandidates", "relaxedFallbacks",
-                                        "confirmations", "confirmationIpoptCalls", "confirmationClarabelSolves",
+                                        "confirmations", "confirmationIpoptCalls", "confirmationTickSolves",
                                         "materialGaps", "frameEnds", "frameEndRejections", "frameEndIpoptCalls"};
 // Settings no longer used, dropped from a task's settings.
 const char* const kRetiredSettings[] = {"fair_parents", "beam_width", "unknown_slots", "objective_gap", "score_seconds",

@@ -144,12 +144,12 @@ TEST(RelaxedAutomaticSearchTests, AlarmsAreTheOnlyInterimIpoptAndThePublishedRou
     EXPECT_TRUE(replays(result));
 }
 
-TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithClarabel) {
+TEST(RelaxedAutomaticSearchTests, ThePostAlarmPipelineAnswersAlarmsWithTheTickSolver) {
     REQUIRE_WORKER();
     const Value result = search();
     const Value work = key(result, "work");
     EXPECT_GT(number(key(work, "confirmations")), 0);
-    EXPECT_GT(number(key(work, "confirmationClarabelSolves")), 0);
+    EXPECT_GT(number(key(work, "confirmationTickSolves")), 0);
     EXPECT_TRUE(json_eq(json("[0, 0]"), array({key(work, "confirmationIpoptCalls"), key(work, "workerLaunches")})));
     EXPECT_EQ(nullptr, get(fields(key(key(result, "best"), "candidate")), "model"));
     EXPECT_TRUE(replays(result));

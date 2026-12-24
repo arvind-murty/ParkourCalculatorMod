@@ -583,7 +583,7 @@ NumericalResult decided_result(const Problem& problem, double started, Numerical
     result.termination = termination;
     result.worker_status = solver_status;
     result.tolerance = kReplayTolerance;
-    result.backend = DiagnosticBackend::clarabel;
+    result.backend = DiagnosticBackend::tick_solver;
     result.disk = relaxed;
     return result;
 }
@@ -605,7 +605,7 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
         if (cached) {
             result = *stored;
             result.confirmation->cached = true;
-            result.confirmation->clarabel_solves = 0;
+            result.confirmation->tick_solves = 0;
         } else {
             result = post_alarm_run(problem, relaxed_candidate, relaxed, seconds, services);
             // Decided: an answer, a sector certificate, or no answer after every step; a deadline is not.
@@ -669,7 +669,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
         NumericalResult pushed = post_alarm_run(problem, relaxed_point, relaxed,
                                                 std::max(.001, started + seconds - seconds_now()), services);
         record.method = pushed.confirmation->method.value();
-        record.clarabel_solves = pushed.confirmation->clarabel_solves.value();
+        record.tick_solves = pushed.confirmation->tick_solves.value();
         if (pushed.status == NumericalStatus::cancelled ||
             pushed.termination == NumericalTermination::quadrant_infeasible) {
             pushed.frame_end = std::move(record);
@@ -715,7 +715,7 @@ NumericalResult frame_end(const Problem& problem, const Candidate& relaxed_candi
         result.worker_launched = false;
         result.frame_end->cached = true;
         result.frame_end->ipopt_calls = 0;
-        result.frame_end->clarabel_solves = 0;
+        result.frame_end->tick_solves = 0;
     } else {
         result = full_strength(problem, relaxed_candidate, relaxed, started, seconds, services);
         if (feasible(result) || result.termination == NumericalTermination::quadrant_infeasible ||

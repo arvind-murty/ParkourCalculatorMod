@@ -35,7 +35,7 @@ struct EnumNames<ProofReason> {
 template <>
 struct EnumNames<DiagnosticBackend> {
     inline static constexpr std::array<std::pair<DiagnosticBackend, std::string_view>, 2> values{{
-        {DiagnosticBackend::clarabel, "clarabel"}, {DiagnosticBackend::ipopt, "ipopt"}}};
+        {DiagnosticBackend::tick_solver, "tick_solver"}, {DiagnosticBackend::ipopt, "ipopt"}}};
 };
 
 template <>
@@ -264,7 +264,7 @@ void describe(R& c, V& v, Confirmation*) {
     v.opt("raced", c.raced);
     v.opt("quadrant", c.quadrant);
     v.opt("ipoptCalls", c.ipopt_calls);
-    v.opt("clarabelSolves", c.clarabel_solves);
+    v.opt("tickSolves", c.tick_solves);
 }
 
 template <class R, class V>
@@ -273,7 +273,7 @@ void describe(R& f, V& v, FrameEndRecord*) {
     v.req("pushObjective", f.push_objective);
     v.req("ipoptObjective", f.ipopt_objective);
     v.req("ipoptCalls", f.ipopt_calls);
-    v.req("clarabelSolves", f.clarabel_solves);
+    v.req("tickSolves", f.tick_solves);
     v.req("cached", f.cached);
 }
 

@@ -62,7 +62,7 @@ attempts, and the DFS transitions log `frame_end_confirmed` and
 `frame_end_rejected`. In `work`, `workerLaunches` and
 `feasibleSeedReturns` count interim IPOPT only; `conicCandidates`,
 `relaxedFallbacks` (and `relaxedFallback:unsupported`) describe relaxed requests,
-`confirmations`, `confirmationIpoptCalls` and `confirmationClarabelSolves` the
+`confirmations`, `confirmationIpoptCalls` and `confirmationTickSolves` the
 answers to alarms, and `frameEnds`, `frameEndRejections` and
 `frameEndIpoptCalls` the frame-end re-solves. The solve report labels each
 request's status with its solver and adds a `Frame-end re-solves` row.

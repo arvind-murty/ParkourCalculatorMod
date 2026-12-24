@@ -4,8 +4,8 @@
 
 - Every solve the search runs is the relaxed pipeline: the disk relaxation (`|a| <= magnitude`, convex) on the tick solver
   and, for an alarmed point, the post-alarm pipeline, which reaches full strength on the same solver. A relaxed
-  infeasible verdict excludes the full request. `backend: clarabel` names this pipeline and `clarabelSolves` counts its
-  solves, though the search no longer calls Clarabel.
+  infeasible verdict excludes the full request. `backend: tick_solver` names this pipeline and `tickSolves` counts its
+  solves.
 - IPOPT, the worker on the full model and a local optimizer, is the final solve: it polishes a chosen witness's
   frame-end re-solve, answers requests the disk relaxation cannot express (inertia thresholds or patterns, ladder ticks,
   rows other than X/Z), answers alarmed points instead of the pipeline when the case sets `post_alarm: ipopt`, and backs
@@ -59,7 +59,7 @@ tick's relative acceleration shortfall.
 shape and is what the anchor search hands `find_route`. A feasible relaxed point
 that passes `validate_controls` returns `status: feasible` with the candidate
 (`model: relaxed_disk`, `controls`, derived facings as a seed), `backend:
-clarabel`, `termination: disk_finished` and `workerLaunched: false`; an infeasible
+tick_solver`, `termination: disk_finished` and `workerLaunched: false`; an infeasible
 request returns `unknown` with the relaxed solve's status in `workerStatus`, and so does
 a relaxed point the validator rejects (`termination: disk_rejected`; the replay
 only fails a solved point by numerical error). IPOPT answers, with
@@ -171,13 +171,13 @@ answer ends the search; later steps run only without one.
    first full-strength one (at a fixed 0.3 the objective can hold ticks short
    indefinitely). Its answer gets no probes.
 
-The result has `solve`'s shape with `backend` `clarabel`: `feasible` with the
+The result has `solve`'s shape with `backend` `tick_solver`: `feasible` with the
 accepted candidate, `unknown` (`quadrant_infeasible`, `post_alarm_none`,
 `time_limit`) or `cancelled`; `termination` names the step that answered
 (`post_alarm_push`, `_probe`, `_race`, `_decay`). `confirmation` keeps the IPOPT
 confirmation's fields (`ipoptObjective` is the answer's objective, `ipoptCalls`
 is 0) and adds `method`, `pushSteps`, `probes`,
-`reversalTick`, `raced`, `quadrant` and `clarabelSolves`. Answers, certificates
+`reversalTick`, `raced`, `quadrant` and `tickSolves`. Answers, certificates
 and `post_alarm_none` are cached like confirmations; a cache hit reports 0 solves.
 The problem field `warmYaw` is a hint: validated by `prepare`, left out of
 `fingerprint`, and read only by the pipeline.
@@ -201,9 +201,9 @@ infeasible or validator-rejected point is `unknown` as in `solve`):
    the request's `fallbackYaw`.
 
 The result has `solve`'s shape: `backend` is `ipopt` when IPOPT's point is kept,
-else `clarabel` (with `workerLaunched` when the polish ran). `frameEnd` records
+else `tick_solver` (with `workerLaunched` when the polish ran). `frameEnd` records
 `method` (`direct`, the pipeline's method, or `none`), `pushObjective`,
-`ipoptObjective`, `ipoptCalls`, `clarabelSolves` and `cached`. Answers,
+`ipoptObjective`, `ipoptCalls`, `tickSolves` and `cached`. Answers,
 certificates and IPOPT's `worker_finished` verdicts are cached per run under the
 problem fingerprint; a cache hit reports 0 calls and 0 solves.
 

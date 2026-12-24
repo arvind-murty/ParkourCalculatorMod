@@ -294,7 +294,7 @@ join the top points), or after 3 examined candidates (`kWalkLimit`).
 With none confirmed it keeps walking, and if nothing confirms the check has no point: a decision check is
 `oracle_rejected`, or `exhausted` when another branch failed differently, and both drop the branch. Walk-rejected
 points are never held as alternatives, and confirmed ones are held with their confirmed point. A walk cut off by the budget leaves its candidate in flight, so a resume repeats only the walk (`work`:
-`confirmations`, `confirmationIpoptCalls`, `confirmationClarabelSolves`, `materialGaps`). The anchor
+`confirmations`, `confirmationIpoptCalls`, `confirmationTickSolves`, `materialGaps`). The anchor
 `feasibilityPolicy` has one value, `numerical_oracle`: the numerical backend's infeasibility verdict (IPOPT
 `Infeasible_Problem_Detected` or an infeasible disk relaxation) rejects the node.
 
