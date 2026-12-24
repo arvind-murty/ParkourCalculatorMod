@@ -95,9 +95,10 @@ std::optional<EndingVariant> paired(const Face& from, const std::vector<Variant>
     EndingVariant out{ending.rows, {}, {}, {}};
     for (std::size_t i = 0; i < starts.size(); ++i) {
         if (!rows_bound_regions(joined(starts[i].rows, ending.rows))) continue;
-        const LeaveClass c = starts[i].way    ? way_class(from, *starts[i].way, *ending.first)
-                             : starts[i].line ? leave_class(from, {*starts[i].line}, {*starts[i].line}, *ending.first)
-                                              : LeaveClass::side;
+        const LeaveClass c =
+            starts[i].way    ? way_class(from, *starts[i].way, ending.first.value())
+            : starts[i].line ? leave_class(from, {*starts[i].line}, {*starts[i].line}, ending.first.value())
+                             : LeaveClass::side;
         (c == LeaveClass::forward ? out.forward : c == LeaveClass::side ? out.side : out.backward).push_back(i);
     }
     if (out.forward.empty() && out.side.empty() && out.backward.empty()) return std::nullopt;
