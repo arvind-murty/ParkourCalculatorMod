@@ -43,7 +43,6 @@ public:
     void size(int n) {
         n_ = n;
         inverse.resize(n);
-        cross.resize(n);
         gain.resize(n);
         first.resize(n);
     }
@@ -69,7 +68,6 @@ public:
                 inverse[t] = {ixx, ixz, izz};
                 // d2/d(push)d(px, vx, pz, vz)
                 const std::array<double, 4> X{b, c, j, k}, Z{i, k, e, g};
-                cross[t] = {X[0], X[1], X[2], X[3], Z[0], Z[1], Z[2], Z[3]};
                 std::array<double, 8>& G = gain[t];
                 for (int s = 0; s < 4; ++s) {
                     G[s] = ixx * X[s] + ixz * Z[s];
@@ -102,13 +100,12 @@ public:
             if (free[t]) {
                 const double rx = g[t][0] + vx, rz = g[t][1] + vz;
                 const auto& I = inverse[t];
-                const double kx = I[0] * rx + I[1] * rz, kz = I[1] * rx + I[2] * rz;
-                first[t] = {kx, kz};
-                const auto& S = cross[t];
-                px -= S[0] * kx + S[4] * kz;
-                vx -= S[1] * kx + S[5] * kz;
-                pz -= S[2] * kx + S[6] * kz;
-                vz -= S[3] * kx + S[7] * kz;
+                first[t] = {I[0] * rx + I[1] * rz, I[1] * rx + I[2] * rz};
+                const auto& G = gain[t];
+                px -= G[0] * rx + G[4] * rz;
+                vx -= G[1] * rx + G[5] * rz;
+                pz -= G[2] * rx + G[6] * rz;
+                vz -= G[3] * rx + G[7] * rz;
             }
             px += d[0][t];
             pz += d[1][t];
@@ -118,8 +115,8 @@ public:
             double ax = 0, az = 0;
             if (free[t]) {
                 const auto& G = gain[t];
-                ax = -first[t][0] - G[0] * x - G[1] * u - G[2] * z - G[3] * w;
-                az = -first[t][1] - G[4] * x - G[5] * u - G[6] * z - G[7] * w;
+                ax = -first[t][0] - ((G[0] * x + G[1] * u) + (G[2] * z + G[3] * w));
+                az = -first[t][1] - ((G[4] * x + G[5] * u) + (G[6] * z + G[7] * w));
             }
             push[t] = {ax, az};
             const double mx = u + ax, mz = w + az;
@@ -133,7 +130,7 @@ public:
 private:
     int n_ = 0;
     std::vector<std::array<double, 3>> inverse;
-    std::vector<std::array<double, 8>> cross, gain;
+    std::vector<std::array<double, 8>> gain;
     std::vector<std::array<double, 2>> first;
 };
 
@@ -246,7 +243,7 @@ private:
             if (!std::isfinite(gap)) break;
             if (tightest >= -kTickLimitTolerance) return accept(out);
             for (int t = 0; t < n; ++t)
-                if (free_[t]) none += task.radius[t] * std::hypot(Z_[t][1], Z_[t][2]);
+                if (free_[t]) none += task.radius[t] * length(Z_[t][1], Z_[t][2]);
             if (none < -kSure * weight) return refuse(out, weights());
 
             // Rounding ends the progress of a problem whose most room is within 1e-7 of zero.
@@ -256,9 +253,12 @@ private:
             auto after = [&](double in, double part) {  // the product after a step
                 double sum = (top + in * dtop_) * (topz + part * dtopz_);
                 for (int i = 0; i < m; ++i) sum += (s_[i] + in * ds_[i]) * (z_[i] + part * dz_[i]);
-                for (int t = 0; t < n; ++t)
-                    if (free_[t])
-                        for (int k = 0; k < 3; ++k) sum += (S_[t][k] + in * dS_[t][k]) * (Z_[t][k] + part * dZ_[t][k]);
+                for (int t = 0; t < n; ++t) {
+                    if (!free_[t]) continue;
+                    const Vec &s = S_[t], &ds = dS_[t], &z = Z_[t], &dz = dZ_[t];
+                    sum += inner({s[0] + in * ds[0], s[1] + in * ds[1], s[2] + in * ds[2]},
+                                 {z[0] + part * dz[0], z[1] + part * dz[1], z[2] + part * dz[2]});
+                }
                 return sum;
             };
             scale(task);
@@ -275,9 +275,25 @@ private:
             positions(task, x1_, {});
             z1_ = gx_;
             for (int i = 0; i < m; ++i) steep += q_[i] * z1_[i];
-            // One Newton step; rz_, topq and Q_ hold what each weight, and each disk's slack, should move toward.
+            // The Newton step toward zero products: its loads cancel, so the pushes move along x1_ alone.
+            auto plain = [&] {
+                const double dr = 1 / steep;
+                for (int t = 0; t < n; ++t) {
+                    if (!free_[t]) continue;
+                    dS_[t] = {0, dr * x1_[t][0], dr * x1_[t][1]};
+                    const Vec y = inverse_square(t, dS_[t]);
+                    for (int k = 0; k < 3; ++k) dZ_[t][k] = -Z_[t][k] - y[k];
+                }
+                for (int i = 0; i < m; ++i) {
+                    ds_[i] = -dr * z1_[i] - dr;
+                    dz_[i] = -z_[i] - q_[i] * ds_[i];
+                }
+                dtop_ = -dr;
+                dtopz_ = -topz - topz / top * dtop_;
+            };
+            // The corrected step; rz_, topq and Q_ hold what each weight, and each disk's slack, should move toward.
             double topq = 0;
-            auto direction = [&] {
+            auto corrected = [&] {
                 clear_loads();
                 double lift = 1 - topq;
                 for (int i = 0; i < m; ++i) {
@@ -307,30 +323,18 @@ private:
                 dtopz_ = topq - topz - topz / top * dtop_;
                 return dr;
             };
-            // The largest steps that keep the slacks, and the weights, positive.
-            auto reach = [&](double v, double dv, const std::vector<double>& a, const std::vector<double>& da,
-                             const std::vector<Vec>& A, const std::vector<Vec>& dA) {
-                double most = dv < 0 ? -v / dv : 1e10;
-                for (int i = 0; i < m; ++i)
-                    if (da[i] < 0) most = std::min(most, -a[i] / da[i]);
-                for (int t = 0; t < n; ++t)
-                    if (free_[t]) most = std::min(most, room(A[t], dA[t]));
-                return most;
-            };
-            std::fill(rz_.begin(), rz_.end(), 0.);
-            Q_ = S_;
-            direction();
-            double in = std::min(1., reach(top, dtop_, s_, ds_, S_, dS_));
-            double part = std::min(1., reach(topz, dtopz_, z_, dz_, Z_, dZ_));
+            plain();
+            double in = std::min(1., slack_step(top, dtop_));
+            double part = std::min(1., weight_step(topz, dtopz_));
             const double share = std::max(0., after(in, part) / gap), target = gap / cones * share * share;
             const double close = .95 + .049 * std::min(in, part);
             for (int i = 0; i < m; ++i) rz_[i] = (target - ds_[i] * dz_[i]) / s_[i];
             topq = (target - dtop_ * dtopz_) / top;
             for (int t = 0; t < n; ++t)
                 if (free_[t]) Q_[t] = corrector(t, target);
-            const double dr = direction();
-            in = std::min(1., close * reach(top, dtop_, s_, ds_, S_, dS_));
-            part = std::min(1., close * reach(topz, dtopz_, z_, dz_, Z_, dZ_));
+            const double dr = corrected();
+            in = std::min(1., close * slack_step(top, dtop_));
+            part = std::min(1., close * weight_step(topz, dtopz_));
             if (!(in >= 0) || !(part >= 0) || std::max(in, part) < 1e-10) break;
 
             r += in * dr;
@@ -384,8 +388,7 @@ private:
         double sum = top * topz;
         for (std::size_t i = 0; i < limits_.size(); ++i) sum += s_[i] * z_[i];
         for (std::size_t t = 0; t < S_.size(); ++t)
-            if (free_[t])
-                for (int k = 0; k < 3; ++k) sum += S_[t][k] * Z_[t][k];
+            if (free_[t]) sum += inner(S_[t], Z_[t]);
         return sum;
     }
 
@@ -422,8 +425,9 @@ private:
         for (auto* v : {&dx_, &x1_, &x2_, &xr_, &rx_, &g_}) v->assign(n, {0, 0});
         for (auto* v : {&s_, &z_, &ds_, &dz_, &z1_, &z2_, &zr_, &rz_, &q_, &gx_}) v->assign(m, 0);
         for (auto* v : {&S_, &Z_, &dS_, &dZ_, &Z1_, &Z2_, &Zr_, &Rz_, &Q_}) v->assign(n, {0, 0, 0});
-        H_.assign(n, {0, 0, 0}), w_.assign(n, {1, 0, 0}), eta2_.assign(n, 1);
-        for (int axis = 0; axis < 2; ++axis) D_[axis].assign(n + 1, 0), d_[axis].assign(n + 1, 0);
+        H_.assign(n, {0, 0, 0}), w_.assign(n, {1, 0, 0});
+        for (auto* v : {&eta2_, &s_minor_, &z_minor_}) v->assign(n, 1);
+        for (int axis = 0; axis < 2; ++axis) D_[axis].assign(n + 1, 0), d_[axis].assign(n + 1, 0), place_[axis].assign(n + 1, 0);
         return true;
     }
 
@@ -470,8 +474,8 @@ private:
             bound = none;
             for (int t = 0; t < n; ++t) {
                 if (!free_[t]) continue;
-                none += task.radius[t] * std::hypot(g_[t][0] + Z_[t][1], g_[t][1] + Z_[t][2]);
-                bound += task.radius[t] * std::hypot(rx_[t][0] + Z_[t][1], rx_[t][1] + Z_[t][2]);
+                none += task.radius[t] * length(g_[t][0] + Z_[t][1], g_[t][1] + Z_[t][2]);
+                bound += task.radius[t] * length(rx_[t][0] + Z_[t][1], rx_[t][1] + Z_[t][2]);
             }
             const bool found = out.verdict == TickVerdict::feasible;
             if (!found && none < -kSure * weight) return refuse(out, weights());
@@ -573,27 +577,22 @@ private:
 
     // Each limit's sign * position under the pushes alone, and the end cost.
     double positions(const Task& task, const std::vector<std::array<double, 2>>& push, const std::array<double, 4>& cost) {
-        double end[2][2];
-        for (int axis = 0; axis < 2; ++axis) {
-            place_[axis].resize(task.n + 1);
-            double p = 0, v = 0;
-            place_[axis][0] = 0;
-            for (int t = 0; t < task.n; ++t) {
-                const double move = v + push[t][axis];
-                p += move;
-                v = task.friction[t] * move;
-                place_[axis][t + 1] = p;
-            }
-            end[axis][0] = p, end[axis][1] = v;
+        // Both axes in one pass: each is a chain of dependent operations, and the two overlap.
+        double x = 0, u = 0, z = 0, w = 0;
+        for (int t = 0; t < task.n; ++t) {
+            const double mx = u + push[t][0], mz = w + push[t][1], f = task.friction[t];
+            x += mx, z += mz;
+            u = f * mx, w = f * mz;
+            place_[0][t + 1] = x, place_[1][t + 1] = z;
         }
         for (std::size_t i = 0; i < limits_.size(); ++i)
             switch (const Limit& l = limits_[i]; l.kind) {
             case TickLimit::position: gx_[i] = l.sign * place_[l.axis][l.state]; break;
             case TickLimit::cut: gx_[i] = l.along[0] * push[l.state][0] + l.along[1] * push[l.state][1]; break;
             case TickLimit::level:
-                gx_[i] = l.along[0] * end[0][0] + l.along[1] * end[0][1] + l.along[2] * end[1][0] + l.along[3] * end[1][1];
+                gx_[i] = l.along[0] * x + l.along[1] * u + l.along[2] * z + l.along[3] * w;
             }
-        double out = cost[0] * end[0][0] + cost[1] * end[0][1] + cost[2] * end[1][0] + cost[3] * end[1][1];
+        double out = cost[0] * x + cost[1] * u + cost[2] * z + cost[3] * w;
         for (std::size_t t = 0; t < task.pull.size(); ++t)
             out -= task.pull[t][0] * push[t][0] + task.pull[t][1] * push[t][1];
         return out;
@@ -623,14 +622,12 @@ private:
         for (std::size_t i = 0; i < limits_.size(); ++i) load(limits_[i], z[i]);
         for (std::size_t t = 0; t < task.pull.size(); ++t)
             for (int k = 0; k < 2; ++k) on_push_[t][k] -= scale * task.pull[t][k];
-        for (int axis = 0; axis < 2; ++axis) {
-            double p = scale * cost[2 * axis] + on_end_[2 * axis] + d_[axis][task.n];
-            double v = scale * cost[2 * axis + 1] + on_end_[2 * axis + 1];
-            for (int t = task.n - 1; t >= 0; --t) {
-                v = p + task.friction[t] * v;
-                out[t][axis] = v + on_push_[t][axis] - (free_[t] ? Z[t][1 + axis] : 0.);
-                p += d_[axis][t];
-            }
+        double px = scale * cost[0] + on_end_[0] + d_[0][task.n], vx = scale * cost[1] + on_end_[1];
+        double pz = scale * cost[2] + on_end_[2] + d_[1][task.n], vz = scale * cost[3] + on_end_[3];
+        for (int t = task.n - 1; t >= 0; --t) {
+            vx = px + task.friction[t] * vx, vz = pz + task.friction[t] * vz;
+            out[t] = {vx + on_push_[t][0] - (free_[t] ? Z[t][1] : 0.), vz + on_push_[t][1] - (free_[t] ? Z[t][2] : 0.)};
+            px += d_[0][t], pz += d_[1][t];
         }
     }
 
@@ -647,12 +644,13 @@ private:
         for (int t = 0; t < task.n; ++t) {
             if (!free_[t]) continue;
             const Vec &s = S_[t], &z = Z_[t];
-            const double sj = std::sqrt(minor(s)), zj = std::sqrt(minor(z));
-            const double g = std::sqrt((1 + (s[0] * z[0] + s[1] * z[1] + s[2] * z[2]) / (sj * zj)) / 2);
-            const double x = 1 / (2 * g);
-            w_[t] = {x * (s[0] / sj + z[0] / zj), x * (s[1] / sj - z[1] / zj), x * (s[2] / sj - z[2] / zj)};
-            eta2_[t] = sj / zj;
-            const double e = 1 / eta2_[t], a = w_[t][1], b = w_[t][2];
+            s_minor_[t] = minor(s), z_minor_[t] = minor(z);
+            const double sj = std::sqrt(s_minor_[t]), zj = std::sqrt(z_minor_[t]);
+            const double si = 1 / sj, zi = 1 / zj;
+            const double x = 1 / std::sqrt(2 * (1 + inner(s, z) * si * zi));
+            w_[t] = {x * (s[0] * si + z[0] * zi), x * (s[1] * si - z[1] * zi), x * (s[2] * si - z[2] * zi)};
+            eta2_[t] = sj * zi;
+            const double e = zj * si, a = w_[t][1], b = w_[t][2];
             H_[t] = {e * (1 + 2 * a * a), e * 2 * a * b, e * (1 + 2 * b * b)};
         }
         for (std::size_t i = 0; i < limits_.size(); ++i) {
@@ -665,8 +663,12 @@ private:
         }
     }
 
+    static double inner(const Vec& a, const Vec& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+
+    static double length(double x, double z) { return std::sqrt(x * x + z * z); }
+
     static double minor(const Vec& v) {
-        const double r = std::sqrt(v[1] * v[1] + v[2] * v[2]);
+        const double r = length(v[1], v[2]);
         return std::max((v[0] - r) * (v[0] + r), 1e-300);
     }
 
@@ -751,29 +753,28 @@ private:
         return out;
     }
 
-    static double room(const Vec& v, const Vec& d) {  // the largest step keeping v + step d in the cone
-        const double a = d[0] * d[0] - d[1] * d[1] - d[2] * d[2], b = v[0] * d[0] - v[1] * d[1] - v[2] * d[2];
-        const double c = minor(v);
-        double out = d[0] < 0 ? -v[0] / d[0] : 1e10;
-        const double disc = b * b - a * c;
-        if (disc < 0 || (a > 0 && b > 0)) return out;
-        const double r = std::sqrt(disc), q = b >= 0 ? -(b + r) : -b + r;
-        for (double root : {a != 0 ? q / a : 1e10, q != 0 ? c / q : 1e10})
-            if (root > 0) out = std::min(out, root);
-        return out;
+    // The largest steps that keep every slack, or every weight, and the extra v + step dv in its cone; after `scale`.
+    double slack_step(double v, double dv) const { return reach(v, dv, s_, ds_, S_, dS_, s_minor_); }
+    double weight_step(double v, double dv) const { return reach(v, dv, z_, dz_, Z_, dZ_, z_minor_); }
+
+    // Works on 1 / step, so no sign needs a branch: which value limits the step is unpredictable. For a disk that is
+    // the root of c / step^2 + 2 b / step + a = 0, written so that nothing cancels.
+    double reach(double v, double dv, const std::vector<double>& a, const std::vector<double>& da,
+                 const std::vector<Vec>& A, const std::vector<Vec>& dA, const std::vector<double>& minors) const {
+        double most = std::max(1e-10, -dv / v);
+        for (std::size_t i = 0; i < a.size(); ++i) most = std::max(most, -da[i] / a[i]);
+        for (std::size_t t = 0; t < A.size(); ++t) {
+            if (!free_[t]) continue;
+            const Vec &p = A[t], &d = dA[t];
+            const double aa = d[0] * d[0] - d[1] * d[1] - d[2] * d[2], b = p[0] * d[0] - p[1] * d[1] - p[2] * d[2];
+            const double c = minors[t], r = std::sqrt(std::max(0., b * b - aa * c));
+            most = std::max(most, (b > 0 ? -aa : r - b) / (b > 0 ? b + r : c));
+        }
+        return 1 / most;
     }
 
     double step(double tau, double dt, double kappa, double dk) const {
-        double out = 1e10;
-        if (dt < 0) out = std::min(out, -tau / dt);
-        if (dk < 0) out = std::min(out, -kappa / dk);
-        for (std::size_t i = 0; i < s_.size(); ++i) {
-            if (ds_[i] < 0) out = std::min(out, -s_[i] / ds_[i]);
-            if (dz_[i] < 0) out = std::min(out, -z_[i] / dz_[i]);
-        }
-        for (std::size_t t = 0; t < S_.size(); ++t)
-            if (free_[t]) out = std::min({out, room(S_[t], dS_[t]), room(Z_[t], dZ_[t])});
-        return std::min(out, 1.);
+        return std::min({1., slack_step(tau, dt), weight_step(kappa, dk)});
     }
 
     bool refine_ = false;
@@ -784,7 +785,7 @@ private:
     std::vector<std::array<double, 2>> x_, dx_, x1_, x2_, xr_, rx_, g_, linear0_;
     std::vector<double> s_, z_, ds_, dz_, z1_, z2_, zr_, rz_, q_, q0_, gx_;
     std::vector<Vec> S_, Z_, dS_, dZ_, Z1_, Z2_, Zr_, Rz_, Q_, Q0_, w_;
-    std::vector<double> eta2_;
+    std::vector<double> eta2_, s_minor_, z_minor_;
     std::vector<std::array<double, 3>> H_;
     std::array<std::vector<double>, 2> D_, d_, place_;
     std::vector<std::array<double, 2>> on_push_;
