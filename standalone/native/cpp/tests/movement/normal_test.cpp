@@ -579,9 +579,10 @@ TEST(GenericNumericalTests, AnchorSearchFindsTheGrindThenBlipOntoTheRaisedFloor)
     const Value fixture = object({{"request", request}, {"settings", json(R"({"seconds": 60})")}});
     const SearchTask task = prepare_search_task(fixture);
     const Settings settings = prepare_search_settings(fixture, options, task);
-    const Value result = to_value(find_checkpoint_route(run, task, settings, {}), settings);
+    const CaseSearchResult found = find_checkpoint_route(run, task, settings, {});
+    const Value result = to_value(found, settings);
     EXPECT_TRUE(json_eq(json(R"("exhausted")"), key(result, "termination")));
-    const Value frames = key(key(key(result, "searchState"), "dfs"), "frames");
+    const Value frames = key(to_value(std::get<EventSearchResult>(found).state.dfs.value()), "frames");
     ASSERT_EQ(1u, items(frames).size());  // (frame,) = ...
     const Value records = key(items(frames)[0], "records");
     const Value* grind_blip = nullptr;

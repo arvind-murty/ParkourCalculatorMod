@@ -724,7 +724,7 @@ Value event_report(const EventSearchResult& search, const Settings& settings) {
     put(report, "termination", codec::encode(totals.ending.termination));
     if (totals.ending.message) put(report, "message", text(*totals.ending.message));
     put(report, "best", codec::encode(state.best));
-    put(report, "searchState", codec::encode(state));
+    put(report, "searchState", kNull);  // the caller has the state (SolvedCase)
     put(report, "task", codec::encode(state.task));
     put(report, "faces", codec::encode(scene_geometry(state.task.scene).all_faces()));  // reports name faces from it
     WorkCounts work;
@@ -1176,7 +1176,13 @@ ProgramSolve solve_program(const Scene& scene, const Program& program, const Sol
     return out;
 }
 
-Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
+Value to_value(const SolvedCase& solved) {
+    Value result = solved.result;
+    if (solved.state) result = object(with(fields(result), "searchState", codec::encode(*solved.state)));
+    return object({{"result", std::move(result)}, {"validation", solved.validation}});
+}
+
+SolvedCase solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
     const Object& fixture = fields(fixture_value);
     if (get(fixture, "spatialSettings"))
         throw std::invalid_argument("Legacy spatialSettings is not event discovery; use discoverySettings version1");
@@ -1191,9 +1197,9 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
                                              {"workOnly", boolean(settings.work_only)}})
                                    : object({{"event", text("resume")}}));
     Run run{options};
-    const CaseSearchResult result = find_checkpoint_route(run, task, settings, {identity});
+    CaseSearchResult result = find_checkpoint_route(run, task, settings, {identity});
     std::vector<WitnessReplay> validation;
-    const auto* search = std::get_if<EventSearchResult>(&result);
+    auto* search = std::get_if<EventSearchResult>(&result);
     if (search && search->state.best) {
         const WorkOnlyMode mode(settings.work_only);  // the run's mode, which its search restored
         const WitnessReplay checked = replay_witness(search->state.task.scene, search->state.best->witness);
@@ -1201,13 +1207,13 @@ Value solve_case(const Value& fixture_value, const SolveCaseOptions& options) {
         if (!checked.passed)
             throw std::runtime_error("Automatic route incumbent failed independent physical replay");
     }
-    const Value result_value = to_value(result, settings);
-    const Value validation_value = codec::encode(validation);
+    SolvedCase solved{to_value(result, settings), std::nullopt, codec::encode(validation)};
+    if (search) solved.state = std::move(search->state);
     if (options.make_saver) {
         const auto saver = options.make_saver(EventSearchSnapshot{}, run.windows);
-        saver->finish(result_value, validation_value);
+        saver->finish(solved.result, solved.state ? &*solved.state : nullptr, solved.validation);
     }
-    return object({{"result", result_value}, {"validation", validation_value}});
+    return solved;
 }
 
 }  // namespace pkc

@@ -87,8 +87,17 @@ struct SolveCaseOptions {
     SearchPublicationObserver observe_publication;
 };
 
-// Solves the task `fixture` describes: {result, validation}. An invalid task throws std::invalid_argument.
-Value solve_case(const Value& fixture, const SolveCaseOptions& options);
+struct SolvedCase {
+    Value result;  // the report's result, its searchState entry null
+    std::optional<EventSearchState> state;  // what that entry stands for; empty when the search stopped before keeping one
+    Value validation;
+};
+// {result, validation} with the state's JSON in place, which is several times the state's size (io/state_pieces.hpp
+// saves it without building it).
+Value to_value(const SolvedCase& solved);
+
+// Solves the task `fixture` describes. An invalid task throws std::invalid_argument.
+SolvedCase solve_case(const Value& fixture, const SolveCaseOptions& options);
 
 // An incumbent's independent replay on its scene: it passes when the scalar replay is feasible, reproduces the
 // incumbent's horizontal motion exactly, keeps its support checks and passes the scene geometry check. A replay whose

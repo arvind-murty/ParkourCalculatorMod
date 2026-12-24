@@ -98,9 +98,9 @@ int main(int argc, char** argv) {
         const auto store = std::make_shared<pkc::CheckpointStore>(*output);
         options.make_saver = pkc::search_saver_factory(
             store, pkc::object({{"fixture", fixture}, {"bridge", pkc::object({{"bridge", pkc::text("native")}})}}));
-        const pkc::Value solved = pkc::solve_case(fixture, options);
+        const pkc::SolvedCase solved = pkc::solve_case(fixture, options);
         store->close();
-        const pkc::Object& r = pkc::fields(pkc::at(pkc::fields(solved), "result"));
+        const pkc::Object& r = pkc::fields(solved.result);
         const pkc::Value& best = pkc::at(r, "best");
         const pkc::Value& generation = pkc::get_or_null(r, "routeGeneration");
         const pkc::Value* routes = pkc::is_null(generation) ? nullptr : pkc::get(pkc::fields(generation), "routes");
@@ -112,7 +112,7 @@ int main(int argc, char** argv) {
              {"ticks", pkc::is_null(best) ? pkc::kNull : pkc::at(pkc::fields(pkc::at(pkc::fields(best), "plan")), "ticks")},
              {"objective",
               pkc::is_null(best) ? pkc::kNull : pkc::at(pkc::fields(pkc::at(pkc::fields(best), "candidate")), "objective")},
-             {"validation", pkc::at(pkc::fields(solved), "validation")}});
+             {"validation", solved.validation}});
         std::cout << pkc::dumps(summary, false, false) << std::endl;
     } catch (const std::exception& error) {
         std::cerr << "pkc_solve: " << error.what() << "\n";

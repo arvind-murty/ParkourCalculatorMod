@@ -300,7 +300,7 @@ struct InterruptedSearchResult {
 };
 
 using CaseSearchResult = std::variant<EventSearchResult, InterruptedSearchResult>;
-Value to_value(const CaseSearchResult& result, const Settings& settings);
+Value to_value(const CaseSearchResult& result, const Settings& settings);  // its searchState entry null
 
 // The empty program at a scene's vector initial state.
 Program empty_program(const SceneInitial& initial, double threshold);

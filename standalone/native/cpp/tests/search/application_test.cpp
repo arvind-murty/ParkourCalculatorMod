@@ -78,7 +78,7 @@ Value run_case(const Value& fixture, const Value& resume_state = kNull, const Va
         return codec::from_value<EventSearchState>(resume_state, "state");
     };
     options.observe_variants = observe_variants;
-    return solve_case(fixture, options);
+    return to_value(solve_case(fixture, options));
 }
 
 // The report's incumbent witness.
@@ -174,11 +174,11 @@ TEST(RelaxedAutomaticSearchTests, ExplicitTaskCapsSurviveResumeWithoutAcquiringS
         SolveCaseOptions options;
         options.worker = worker();
         options.max_solver_calls = 1;
-        const Value partial = solve_case(object(fixture), options);
+        const Value partial = to_value(solve_case(object(fixture), options));
         const Value saved = key(key(partial, "result"), "searchState");
         options.load_resume_state = [saved] { return codec::from_value<EventSearchState>(saved, "state"); };
         options.max_solver_calls = 1024;
-        const Value resumed = solve_case(object(fixture), options);
+        const Value resumed = to_value(solve_case(object(fixture), options));
         const SearchTask task = codec::from_value<SearchTask>(key(key(resumed, "result"), "task"), "task");
         EXPECT_EQ(4, task.scene.max_jumps);
         EXPECT_EQ(explicit_cap, task.caps.max_jumps.has_value());
@@ -205,8 +205,8 @@ TEST(RelaxedAutomaticSearchTests, ReusingAResumeLoaderKeepsItsRunsIndependent) {
         loaded_frames.push_back(state.dfs->stack.front());
         return state;
     };
-    const Value first = solve_case(fixture, options);
-    const Value second = solve_case(fixture, options);
+    const Value first = to_value(solve_case(fixture, options));
+    const Value second = to_value(solve_case(fixture, options));
     ASSERT_EQ(2, loads);
     ASSERT_EQ(2u, loaded_frames.size());
     EXPECT_NE(loaded_frames[0], loaded_frames[1]);
@@ -296,7 +296,7 @@ TEST(RelaxedAutomaticSearchTests, SearchRunsOnTheRelaxationAndPublishesFrameEndA
     };
     // Without the alarm every witness stays relaxed until its frame-end re-solve.
     options.alarm_fraction = 1.0;
-    const Value result = key(solve_case(search_fixture(), options), "result");
+    const Value result = key(to_value(solve_case(search_fixture(), options)), "result");
     std::vector<const Repair*> frame_ends;
     std::vector<Value> finishes;
     for (const Repair& r : repairs) {
@@ -517,7 +517,7 @@ TEST(RelaxedAutomaticSearchTests, ACancelledFrameEndSolveIsRepeatedOnResumeAndNo
         };
         options.cancelled = [cancel] { return *cancel; };
         options.request_observer = observed;
-        return solve_case(fixture, options);
+        return to_value(solve_case(fixture, options));
     };
     const Value interrupted = key(session(kNull, true), "result");
     const Value rerun_run = session(key(interrupted, "searchState"));

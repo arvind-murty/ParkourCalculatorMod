@@ -30,10 +30,10 @@ TEST(DfsStateTests, APublishedDfsStateRoundTrips) {
     SolveCaseOptions options;
     options.worker = test::worker();
     options.max_solver_calls = 60;
-    const Value solved = solve_case(
+    const Value solved = to_value(solve_case(
         object(with(fields(fixture), "settings", object(with(fields(key(fixture, "settings")), "work_only",
                                                              boolean(true))))),
-        options);
+        options));
     const Value& state = key(key(key(solved, "result"), "searchState"), "dfs");
     bool generations = false;
     for (const Value& frame : items(key(state, "frames"))) generations = generations || is_truthy(key(frame, "generation"));

@@ -44,7 +44,13 @@ public:
     explicit CheckpointEncoder(std::function<void(const std::string& key, const std::string& data)> store,
                                EncodeCache* cache = nullptr);
 
+    // Whether `value` is a short scalar or a container of at most 16 of them. A container of only flat items is encoded
+    // as one JSON text, any other as a list or object of its items' encodings.
+    static bool flat(const Value& value);
+
     std::string encode(const Value& value);  // a value's encoding; a reference once it reaches CHUNK_BYTES
+    // The same encoding for a value that is dropped afterwards: neither it nor its parts are kept or looked up.
+    std::string encode_once(const Value& value);
     std::string remember(const std::string& data);  // stores `data`; its key
     std::string reference(const std::string& key) const;  // ['r', key]
     // The object with its `key` entry replaced by references to objects already in the store.
@@ -53,9 +59,12 @@ public:
     std::string references(const std::vector<std::string>& stored);
     // An object whose values are already encoded and are not all flat (a saved document's levels).
     std::string entries(const std::vector<std::pair<std::string, std::string>>& encoded);
+    std::string list(const std::vector<std::string>& encoded);  // the same for a list
     std::string chunk(std::string data);  // a reference once `data` reaches CHUNK_BYTES
 
 private:
+    std::string encode(const Value& value, bool keep);
+
     std::function<void(const std::string&, const std::string&)> store_;
     EncodeCache* cache_ = nullptr;
     // Containers already encoded in this archive, each held so a temporary's address is never reused while it is named.

@@ -67,11 +67,17 @@ The CLI binds the output store and report metadata through `search_saver_factory
 raw fixture metadata nor the store separately. An empty factory writes no report, while `save_progress` controls
 transition and repair publications. The final report is saved whenever the factory is present.
 
+`solve_case` returns the result with a null `searchState` beside the typed state (`SolvedCase`). The final save writes
+that state in pieces: it walks the state's outer records field by field and turns one program, solved node or held
+alternative at a time into JSON, which it encodes, stores and drops. The stored objects are the ones the whole JSON tree
+would give, and that tree, several times the size of the search, is never in memory. Progress saves still build it.
+
 | File | Responsibility |
 | --- | --- |
 | [store.hpp](../native/cpp/include/pkc/io/store.hpp) | The store: the manifest and its SQLite companion database, objects keyed by the SHA-256 of their uncompressed encoding and compressed with zlib, transactional commits before the manifest is replaced, patch roots, final compaction, and `read_report`, which reads manifests and plain JSON reports. |
 | [checkpoint_store.hpp](../native/cpp/include/pkc/io/checkpoint_store.hpp) | Lossless object encoding of a value tree: tagged objects and content keys, containers the tree shares stored once, and an encode cache across saves that turns an unchanged frame's programs, attempts or frozen domain into a lookup. |
-| [search_checkpoint.hpp](../native/cpp/include/pkc/io/search_checkpoint.hpp) | The search's saver: full saves at transitions (windows archived once) and repair patches against the last full save, each naming where the active program and its extra targets sit. The final save encodes the result's state. |
+| [search_checkpoint.hpp](../native/cpp/include/pkc/io/search_checkpoint.hpp) | The search's saver: full saves at transitions (windows archived once) and repair patches against the last full save, each naming where the active program and its extra targets sit, and the final save of the result with its typed state. |
+| [state_pieces.hpp](../native/cpp/src/io/state_pieces.hpp) | The final save's encoding of the typed search state, one piece at a time. |
 | [dfs_search.hpp](../native/cpp/include/pkc/search/dfs_search.hpp) | Publishes a frozen snapshot at each transition and, during evaluation, repair progress for the saver to patch. With no saver the repair loop publishes nothing and the search takes the final repair state from the result. |
 | [store_test.cpp](../native/cpp/tests/io/store_test.cpp), [search_checkpoint_test.cpp](../native/cpp/tests/io/search_checkpoint_test.cpp) | Storage equality, mutation isolation, interruption/atomicity, plain-JSON reading, compaction, pending repair restore, completed-call dedup, and the saver's repair publications checked against the live search state after every save and patch. |
 

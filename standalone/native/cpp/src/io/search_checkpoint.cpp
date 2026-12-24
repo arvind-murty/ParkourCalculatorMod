@@ -8,6 +8,7 @@
 #include "../value_ops.hpp"
 #include "../codec.hpp"
 #include "../search/application_records.hpp"
+#include "state_pieces.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/search/dfs_state.hpp"
 
@@ -73,12 +74,11 @@ SearchSaverFactory search_saver_factory(std::shared_ptr<CheckpointStore> store, 
     };
 }
 
-void SearchSaver::store_windows(const Value& dfs) {
+void SearchSaver::store_windows(std::size_t count, const std::function<Value(std::size_t)>& window) {
     // Audit windows are immutable: each is stored once, and the saves name it.
-    const Array& windows = items(at(fields(dfs), "windows"));
-    if (windows.size() < windows_.size()) fail("Checkpoint audit windows cannot shrink");
-    for (std::size_t i = windows_.size(); i < windows.size(); ++i)
-        windows_.push_back(store_->archive([&](CheckpointEncoder& e) { return e.encode(windows[i]); }).root);
+    if (count < windows_.size()) fail("Checkpoint audit windows cannot shrink");
+    for (std::size_t i = windows_.size(); i < count; ++i)
+        windows_.push_back(store_->archive([&](CheckpointEncoder& e) { return e.encode(window(i)); }).root);
 }
 
 std::string SearchSaver::search_state(CheckpointEncoder& e, const Value& outer, const Value& dfs) const {
@@ -114,7 +114,8 @@ void SearchSaver::save(const DfsSnapshot& snapshot) {
     const RepairTargets& repair = snapshot.repair;
     Timer timer{seconds, max_seconds};
     ++saves;
-    store_windows(state);
+    const Array& windows = items(at(fields(state), "windows"));
+    store_windows(windows.size(), [&](std::size_t i) { return windows[i]; });
     // The metadata with windows and searchState (the outer state with the stored dfs): existing keys keep their place.
     const std::string root = store_->archive([&](CheckpointEncoder& e) {
         return document(e, {{"windows", e.references(windows_)}, {"searchState", search_state(e, outer_, state)}});
@@ -132,23 +133,22 @@ void SearchSaver::save(const DfsSnapshot& snapshot) {
     }
 }
 
-void SearchSaver::finish(const Value& result, const Value& validation) {
-    const Object& r = fields(result);
-    const Value* state = get(r, "searchState");
-    const Value* dfs = state && is_object(*state) ? get(fields(*state), "dfs") : nullptr;
-    const bool stored = dfs && !is_null(*dfs);
+void SearchSaver::finish(const Value& result, const EventSearchState* state, const Value& validation) {
     const bool superseding = store_->size() > 0;  // earlier saves may have left objects this one does not reach
-    if (stored) store_windows(*dfs);
+    if (state && state->dfs) {
+        const std::vector<Window>& windows = state->dfs->windows;
+        store_windows(windows.size(), [&](std::size_t i) { return codec::encode(windows[i]); });
+    }
     const std::string root = store_->archive([&](CheckpointEncoder& e) {
         const std::string references = e.references(windows_);
         std::vector<std::pair<std::string, std::string>> entries;
         bool windows = false;
-        for (const auto& [key, value] : r) {
+        for (const auto& [key, value] : fields(result)) {
             windows = windows || key == "windows";
             if (key == "windows")
                 entries.emplace_back(key, references);
-            else if (key == "searchState" && stored)
-                entries.emplace_back(key, search_state(e, object(with(fields(*state), "dfs", kNull)), *dfs));
+            else if (key == "searchState" && state)
+                entries.emplace_back(key, StatePieces(e, windows_).encode(*state));
             else
                 entries.emplace_back(key, e.encode(value));
         }
