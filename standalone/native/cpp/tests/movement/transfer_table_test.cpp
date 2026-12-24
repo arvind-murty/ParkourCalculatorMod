@@ -838,6 +838,108 @@ TEST(TransferTableTests, OnePathsVariantsAreOneSiblingGroup) {
     EXPECT_GT(groups_of_two, 0u);
 }
 
+// A scene of `blocks` (JSON block objects) with the player at `position` on start, its goal `goal`.
+Scene scene_of(const std::string& position, const std::string& goal, const std::string& blocks) {
+    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": )" + position + R"(, "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "start", "goalBlock": ")" + goal + R"(", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [)" + blocks + "]}"));
+}
+
+// The underside face at `plane`.
+const Face& underside_at(const SceneGeometry& geometry, double plane) {
+    std::string planes;
+    for (const Face* f : geometry.contact_faces(1, -1)) {
+        if (std::fabs(f->plane - plane) < 1e-6) return *f;
+        planes += " " + f->name + "@" + std::to_string(f->plane);
+    }
+    throw std::logic_error("no underside at " + std::to_string(plane) + ":" + planes);
+}
+
+TEST(TransferTableTests, AMoveGenerationCannotBuildIsNotListed) {
+    // Each move below is in the face table's sets and passes the table's formula, but has no variant: no way off the
+    // launch face, or no way into the face it rises onto or grinds under. Generation builds none of them, so the table
+    // lists none.
+    {
+        // Start walled on every side by taller tops (3): no way off it, so no walk-off onto low beyond the east wall.
+        const Scene s = scene_of("[1.5, 2, 1.5]", "low", R"({"id": "start", "boxes": [[0, 1, 0, 3, 2, 3]]},
+            {"id": "west", "boxes": [[-1, 1, -1, 0, 3, 4]]}, {"id": "east", "boxes": [[3, 1, -1, 4, 3, 4]]},
+            {"id": "north", "boxes": [[0, 1, 3, 3, 3, 4]]}, {"id": "south", "boxes": [[0, 1, -1, 3, 3, 0]]},
+            {"id": "low", "boxes": [[4, 0, 0, 5, 1.5, 3]]})");
+        InteractionGate gate(s);
+        const Launch launch = AnchorScene(s).launch_of(on_start(s)).value();
+        ASSERT_TRUE(ways_off(gate.geometry().face(launch.face)).empty());
+        ASSERT_TRUE(gate.geometry().reachable(launch).walk_off.count("low"));  // the face table lists the walk-off
+        for (const AirborneStart& start : gate.transfers(launch).starts) EXPECT_NE(StartKind::walk_off, start.kind);
+        EXPECT_FALSE(expect_generated_in_table(s, on_start(s), 8).count("walk_off"));  // nor does generation
+    }
+    {
+        // Pad (top 2.5) sits on collar (top 2.2), wider on every side: pad's sides start above the feet (2), so no
+        // way into pad's top; collar's sides are open. A step and slab boost onto collar, none onto pad.
+        const Scene s = scene_of("[0.5, 2, 1]", "pad", R"({"id": "start", "boxes": [[0, 1, 0, 2, 2, 2]]},
+            {"id": "collar", "boxes": [[2, 1, -1, 5, 2.2, 3]]}, {"id": "pad", "boxes": [[3, 2.2, 0, 4, 2.5, 2]]})");
+        InteractionGate gate(s);
+        const Launch launch = AnchorScene(s).launch_of(on_start(s)).value();
+        const Face& from = gate.geometry().face(launch.face);
+        ASSERT_TRUE(std::any_of(from.step_neighbours.begin(), from.step_neighbours.end(),
+                                [](const Face* f) { return f->name == "pad"; }));
+        std::set<std::pair<GroundKind, std::string>> ground;
+        for (const GroundMove& move : gate.transfers(launch).ground) ground.insert({move.kind, move.target.face});
+        EXPECT_FALSE(ground.count({GroundKind::slab_boost, "pad"}));
+        EXPECT_FALSE(ground.count({GroundKind::step, "pad"}));
+        EXPECT_TRUE(ground.count({GroundKind::step, "collar"}));
+        EXPECT_TRUE(expect_generated_in_table(s, on_start(s), 8).count("step"));
+    }
+    {
+        // Lid (player-space underside 2.3, its box's 4.1 less the player's height) is ringed by blocks whose underside
+        // is 2.25: lid's sides are covered just above its underside, so no way under it from outside; the ring's
+        // outer sides are open. A grind under the ring only.
+        const Scene s = scene_of("[2, 2, 2]", "ring_e", R"({"id": "start", "boxes": [[0, 1, 0, 4, 2, 4]]},
+            {"id": "lid", "boxes": [[1, 4.1, 1, 3, 5, 3]]}, {"id": "ring_s", "boxes": [[0, 4.05, 0, 4, 5, 1]]},
+            {"id": "ring_n", "boxes": [[0, 4.05, 3, 4, 5, 4]]}, {"id": "ring_w", "boxes": [[0, 4.05, 1, 1, 5, 3]]},
+            {"id": "ring_e", "boxes": [[3, 4.05, 1, 4, 5, 3]]})");
+        InteractionGate gate(s);
+        const Launch launch = AnchorScene(s).launch_of(on_start(s)).value();
+        const Face& lid = underside_at(gate.geometry(), 2.3);
+        const Face& ring = underside_at(gate.geometry(), 2.25);
+        ASSERT_TRUE(gate.geometry().reachable(launch).ceiling.count(lid.name));
+        std::set<std::pair<StartKind, std::optional<std::string>>> starts;
+        for (const AirborneStart& start : gate.transfers(launch).starts) starts.insert({start.kind, start.via});
+        EXPECT_FALSE(starts.count({StartKind::grind, lid.name}));
+        EXPECT_TRUE(starts.count({StartKind::grind, ring.name}));
+        EXPECT_TRUE(starts.count({StartKind::ceiling, lid.name}));  // its rectangles are hit like any underside's
+    }
+}
+
+TEST(TransferTableTests, EveryWayOffTheTableListsIsOneGenerationWrites) {
+    // Start with a lower face past each side: each landing has its ways forward and to the side, so generation's
+    // walk-offs, over every landing and run, leave by every way off start. Their ways are exactly the table's
+    // walk-off variants (the gated tests check the reverse, each generated way in the table).
+    const Scene s = scene_of("[0.5, 2, 0.5]", "low_e", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]},
+        {"id": "low_e", "boxes": [[1.6, 0.5, 0, 2.6, 1.5, 1]]},
+        {"id": "low_w", "boxes": [[-1.6, 0.5, 0, -0.6, 1.5, 1]]},
+        {"id": "low_n", "boxes": [[0, 0.5, 1.6, 1, 1.5, 2.6]]},
+        {"id": "low_s", "boxes": [[0, 0.5, -1.6, 1, 1.5, -0.6]]})");
+    std::set<Rows> generated;
+    for (const Generated& g : generated_ends(s, on_start(s), 8)) {
+        if (g.path.start != "walk_off") continue;
+        Rows way;  // the transfer's start block: its way off start
+        for (const ConstraintRow& r : g.rows) {
+            if (r.name != "walk_off:start") break;
+            way.push_back(r);
+        }
+        EXPECT_FALSE(way.empty());
+        generated.insert(way);
+    }
+    InteractionGate gate(s);
+    std::set<Rows> listed;
+    for (const AirborneStart& start : gate.transfers(Launch{"start", 2., true}).starts)
+        if (start.kind == StartKind::walk_off) listed.insert(start.variants.begin(), start.variants.end());
+    EXPECT_EQ(4u, listed.size());
+    EXPECT_TRUE(generated == listed) << generated.size() << " generated ways, " << listed.size() << " listed";
+}
+
 TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
     // With no gate generation checks no reach, so it builds every variant of every move it lists: on every path both
     // list, its moves' rows are exactly the table's combinations. Its walk-offs write no way rows (the ways come from
