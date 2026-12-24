@@ -850,9 +850,13 @@ Program stepped(const Scene& scene, const Program& parent, MovementCase kind, co
 }
 
 // A step up +x onto the goal (top 1.5, its X- side at x 2.7 in player space) after a run along +x, under a low narrow
-// ceiling over the run's straight line (underside plane 1.2, cover x .2..2.7 by z -.4...4, the goal clipping it at
+// ceiling over the run's straight line (underside plane 1.2, cover x .2..2.7 by z -.35...35, the goal clipping it at
 // its X- side): generation no longer keeps the take-off out from under it, the solve's straight take-off lies under
 // it, and the take-off check (not the replay, which blames another face) finds it at the case's input.
+// Fragile by construction: nothing in the program puts the take-off under the ceiling (the repair must be free to
+// move it out); the first solve's own choice does, from this start (1.4, .05), four run ticks and this ceiling. If
+// the solver's take-off lands beside the ceiling, the check never fires and the test fails with "no replay
+// rejection": re-tune the scene before suspecting the take-off check or the repair.
 TEST(UnplannedContactTests, AStepTakingOffUnderALowCeilingIsRepaired) {
     REQUIRE_WORKER();
     const Scene scene = unplanned_scene(R"([{"id": "goal", "boxes": [[3, 0, -2, 5, 1.5, 2]]},
@@ -878,6 +882,11 @@ TEST(UnplannedContactTests, AStepTakingOffUnderALowCeilingIsRepaired) {
 // X- side as the corner's rows hold it, with its rows at the take-off. Two ceiling heights: underside plane 1.2,
 // inside the case tick's Y range (take-off height 1 up to the jump's 1.42), so the scan meets it there; and plane
 // 1.45, above that range and below the top, so the scan meets it on no move and only the hit's tick places the rows.
+// Fragile by construction, as AStepTakingOffUnderALowCeilingIsRepaired: the first solve's own take-off (near the
+// corner, z about .73, from this start (2.1, .5) and four run ticks) is what puts it under the ceiling, and the
+// ceiling must leave the strip's -z part open for a way to reach. A take-off beside the ceiling fails the test with
+// "no replay rejection"; one under a ceiling covering the whole strip fails it with an exhausted node: either way,
+// re-tune the scene before suspecting the take-off check or the repair.
 TEST(UnplannedContactTests, ACornerJumpCancelTakingOffUnderALowCeilingIsRepaired) {
     REQUIRE_WORKER();
     for (const char* bottom : {"3", "3.25"}) {
