@@ -2063,6 +2063,8 @@ struct SideProbe {
     std::string deferred;  // a side face on the side's edge
     std::map<std::string, std::set<std::string>> outcomes;  // by entered side: forward, held, untagged or the reason
     std::size_t queued = 0;                                  // choices not held as backward
+    GenerationContext context;                               // the decision's
+    std::vector<MovementChoice> tagged;                      // the case's choices with a side tag
 };
 
 SideProbe side_probe(const std::string& name, double inside, bool deferred = false) {
@@ -2098,6 +2100,7 @@ SideProbe side_probe(const std::string& name, double inside, bool deferred = fal
     c.forward = Forward{point, (axis == 0 ? leg_class(heading, 0.) : leg_class(0., heading)).allowed};
     c.decision_point = std::vector<double>{point[0], point[1]};
     if (deferred) c.deferred_side = out.deferred;
+    out.context = c;
     for (const MovementChoice& choice : generate_choices(type, c)) {
         if (!has_case(choice.profile, kind) || choice.profile.case_events.back().face != face_name) continue;
         std::string outcome = "untagged";
@@ -2105,6 +2108,7 @@ SideProbe side_probe(const std::string& name, double inside, bool deferred = fal
         else if (choice.side_variant) outcome = choice.side_variant->forward ? "forward" : "held";
         out.outcomes[entry_side(choice)].insert(outcome);
         if (!choice.backward_verdict) ++out.queued;
+        if (choice.side_variant) out.tagged.push_back(choice);
     }
     return out;
 }
@@ -2240,6 +2244,79 @@ TEST(SideVariantTests, EachSteppingCaseFacesTheSideItsDecisionHitAndDeferred) {
         SCOPED_TRACE(name);
         expect_faced(side_probe(name, .008, true));
         expect_faced(side_probe(name, .5, true));
+    }
+}
+
+TEST(SideVariantTests, EachSideTagIsItsWayInsFirstRowAndItsMovesOtherRows) {
+    // Every side tag of a case built from the ground, against the helpers that write its way in, rebuilt from the
+    // choice's own case event: entries into its position after's rectangle at the height it enters at (the feet's, a
+    // grind's underside, a flight case's landing tick's), or a convex corner of the face crossed over its tick and the
+    // next. The tag's row is that way's first row; its key is the case and the choice's other rows (the rows its sides
+    // share); its role is side_role's at the decision point. A flight case's way in sits after its lower rectangle's
+    // rows, so this checks where its crossing lies in the move.
+    for (const std::string name : kSteppingCaseNames) {
+        SCOPED_TRACE(name);
+        const SideProbe probe = side_probe(name, .0005);
+        const GenerationContext& c = probe.context;
+        std::set<bool> roles;
+        for (const MovementChoice& choice : probe.tagged) {
+            const SideVariant& tag = *choice.side_variant;
+            const CaseEvent& e = choice.profile.case_events.back();
+            const MovementCase kind = e.movement_case;
+            const Face& face = context_geometry(c).face(e.face.value());
+            const std::vector<ConstraintRow>& rows = choice.profile.position_constraints;
+            const bool flight = kind == MovementCase::blip || kind == MovementCase::blip_up ||
+                                kind == MovementCase::corner_blip || kind == MovementCase::corner_blip_up;
+            const std::int64_t at = flight ? e.input : 0;  // the tick the way in is crossed on
+            const double y = kind == MovementCase::grind ? face.plane : choice.profile.position.at(at);
+            std::vector<std::vector<ConstraintRow>> ways;
+            if (kind == MovementCase::corner_blip || kind == MovementCase::corner_blip_up ||
+                kind == MovementCase::corner_jump_cancel) {
+                for (std::int64_t xdir : {-1, 1})
+                    for (std::int64_t zdir : {-1, 1})
+                        for (const Corner& corner : convex_corners(face, xdir, zdir, y))
+                            ways.push_back(with_part(corner_rows(corner, at, at + 1, xdir), RowPart::variant));
+            } else {
+                const Stepping s = stepping(e);
+                const std::optional<Region> after = named_rectangle(rows, s.state, region_rows(s.after));
+                ASSERT_TRUE(after.has_value());
+                const std::string entry = kind == MovementCase::grind     ? "grind:outside"
+                                          : kind == MovementCase::blip    ? "blip:wall_avoid"
+                                          : kind == MovementCase::blip_up ? "blip_up:outside"
+                                                                          : "case:outside";
+                for (const EdgeEntry& way : entries(face, *after, y, at, entry)) ways.push_back(way.rows);
+            }
+            // The one way whose rows the choice holds, in order.
+            std::vector<std::vector<ConstraintRow>::const_iterator> held;
+            for (const std::vector<ConstraintRow>& way : ways)
+                if (auto it = std::search(rows.begin(), rows.end(), way.begin(), way.end()); it != rows.end())
+                    held.push_back(it);
+            ASSERT_EQ(1u, held.size());
+            const std::vector<ConstraintRow>* way = nullptr;
+            for (const std::vector<ConstraintRow>& w : ways)
+                if (std::search(rows.begin(), rows.end(), w.begin(), w.end()) == held[0]) way = &w;
+            std::vector<ConstraintRow> others(rows.begin(), held[0]);
+            others.insert(others.end(), held[0] + static_cast<std::ptrdiff_t>(way->size()), rows.end());
+            EXPECT_EQ(way->front(), tag.row);
+            EXPECT_EQ(digest(array({codec::encode(kind), to_value(others)})).substr(0, 16), tag.key);
+            EXPECT_EQ(kind, tag.movement_case);
+            EXPECT_EQ(face.name, tag.face);
+            EXPECT_EQ(axis_side(tag.row.mode == ConstraintMode::x ? Axis::x : Axis::z,
+                                tag.row.cmp == Comparison::less_equal ? -1 : 1),
+                      tag.side);
+            std::vector<ConstraintRow> edges;
+            for (const Edge& edge : face.edges)
+                if (edge.axis != 1) edges.push_back(outside_row(edge, 0));
+            EXPECT_EQ(side_role(tag.row, edges, *c.decision_point, &c.forward->allowed) == SideRole::forward,
+                      tag.forward);
+            roles.insert(tag.forward);
+        }
+        // Every case is covered with its faced side, and an entry case with a held side too (a corner case enters by
+        // its X edge only: the corners off the faced side are behind, not held).
+        EXPECT_TRUE(roles.count(true));
+        const bool corner_case = name == std::string("corner_blip") || name == std::string("corner_blip_up") ||
+                                 name == std::string("corner_jump_cancel");
+        EXPECT_EQ(!corner_case, roles.count(false) > 0);
     }
 }
 
