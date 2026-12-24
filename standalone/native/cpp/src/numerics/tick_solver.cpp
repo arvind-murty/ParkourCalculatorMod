@@ -158,13 +158,21 @@ double coast_value(const Task& task, const std::array<std::vector<double>, 2>& p
     return out;
 }
 
-// A homogeneous self-dual interior-point method with Nesterov-Todd scaling and Mehrotra's corrector: the method and
-// the certificates of a general conic solver such as Clarabel, its linear systems solved by the sweep.
+// Two interior-point methods with Nesterov-Todd scaling and Mehrotra's corrector, their linear systems solved by the
+// sweep. With a goal, `best`: a homogeneous self-dual method, with the certificates of a general conic solver such as
+// Clarabel. Without one, `most_room`.
 class InteriorPoint {
 public:
+    TickAnswer solve(const Task& task) {
+        TickAnswer out;
+        if (!gather(task, out)) return out;
+        return task.aim[0] != 0. || task.aim[1] != 0. ? best(task) : most_room(task);
+    }
+
+private:
     // Near impossible limits the scaling spans so many magnitudes that rounding stalls the rounds. Those few problems
     // are solved again with every linear solve refined, which costs 40% more.
-    TickAnswer solve(const Task& task) {
+    TickAnswer best(const Task& task) {
         refine_ = false;
         TickAnswer plain = rounds(task);
         if (plain.verdict == TickVerdict::infeasible ||
@@ -180,22 +188,208 @@ public:
         return std::move(out);
     }
 
-private:
-    TickAnswer rounds(const Task& task) {
+    // Whether some push inside the disks meets every limit, decided by the sign of the most room every limit can keep:
+    // maximize r with sign * p + r <= bound for every limit, and r <= kMostRoom so that a best r exists. Any pushes
+    // inside the disks with a small enough r are inside this problem and any weights summing to 1 are inside its dual,
+    // so it starts from a valid point of both, stays valid after every step and needs no homogeneous embedding. Method:
+    // upstream's PlanEdgeCone (research/upstream-plan-search/README.md).
+    TickAnswer most_room(const Task& task) {
         TickAnswer out;
+        const int n = task.n, m = static_cast<int>(limits_.size());
+        x_.assign(n, {0, 0});
+        if (m == 0) return accept(out);
+        // Each push starts at half its disk, in the direction that helps the limits an unpushed path is closest to.
+        open_room();
+        pull(task);
+        for (int t = 0; t < n; ++t) {
+            const double size = std::hypot(Z_[t][1], Z_[t][2]);
+            if (!free_[t] || size == 0) continue;
+            for (int k = 0; k < 2; ++k) x_[t][k] = -.5 * task.radius[t] / size * Z_[t][1 + k];
+        }
+        positions(task, x_, {});
+        double r = open_room();
+        pull(task);
+        double top = kMostRoom - r, topz = 1;  // the slack and weight of r <= kMostRoom
+        for (int i = 0; i < m; ++i) topz -= z_[i];
+        const double even = top * topz;
+        for (int t = 0; t < n; ++t) {
+            S_[t] = {task.radius[t], x_[t][0], x_[t][1]};
+            if (free_[t]) Z_[t][0] = std::max(even / task.radius[t], 1.1 * std::hypot(Z_[t][1], Z_[t][2]));
+        }
+        int cones = m + 1, stuck = 0;
+        for (int t = 0; t < n; ++t) cones += free_[t];
+        double least = kOpen;  // the smallest product so far
+
+        for (int round = 0; round < kMostRounds; ++round) {
+            out.rounds = round;
+            double tightest = kOpen, none = 0, weight = 0;
+            for (int i = 0; i < m; ++i) {
+                tightest = std::min(tightest, limits_[i].bound - gx_[i]);
+                none += limits_[i].bound * z_[i];
+                weight += (1 + std::abs(limits_[i].bound)) * z_[i];
+            }
+            const double gap = product(top, topz);
+            if (!std::isfinite(gap)) break;
+            if (tightest >= -kTickLimitTolerance) return accept(out);
+            for (int t = 0; t < n; ++t)
+                if (free_[t]) none += task.radius[t] * std::hypot(Z_[t][1], Z_[t][2]);
+            if (none < -kSure * weight) return refuse(out, weights());
+
+            // Rounding ends the progress of a problem whose most room is within 1e-7 of zero.
+            stuck = gap < least ? 0 : stuck + 1;
+            least = std::min(least, gap);
+            if (stuck == 4 || !(gap > 0)) break;
+            auto after = [&](double in, double part) {  // the product after a step
+                double sum = (top + in * dtop_) * (topz + part * dtopz_);
+                for (int i = 0; i < m; ++i) sum += (s_[i] + in * ds_[i]) * (z_[i] + part * dz_[i]);
+                for (int t = 0; t < n; ++t)
+                    if (free_[t])
+                        for (int k = 0; k < 3; ++k) sum += (S_[t][k] + in * dS_[t][k]) * (Z_[t][k] + part * dZ_[t][k]);
+                return sum;
+            };
+            scale(task);
+            sweep_.factor(task.friction, H_, D_, free_);
+            // The pushes' response to one unit of r, which every direction uses.
+            for (int axis = 0; axis < 2; ++axis) std::fill(d_[axis].begin(), d_[axis].end(), 0.);
+            double steep = topz / top;
+            for (int i = 0; i < m; ++i) {
+                q_[i] = z_[i] / s_[i];
+                d_[limits_[i].axis][limits_[i].state] += limits_[i].sign * q_[i];
+                steep += q_[i];
+            }
+            for (auto& g : g_) g = {0, 0};
+            sweep_.solve(task.friction, g_, d_, {}, free_, x1_);
+            positions(task, x1_, {});
+            z1_ = gx_;
+            for (int i = 0; i < m; ++i) steep += q_[i] * z1_[i];
+            // One Newton step; rz_, topq and Q_ hold what each weight, and each disk's slack, should move toward.
+            double topq = 0;
+            auto direction = [&] {
+                for (int axis = 0; axis < 2; ++axis) std::fill(d_[axis].begin(), d_[axis].end(), 0.);
+                double lift = 1 - topq;
+                for (int i = 0; i < m; ++i) {
+                    d_[limits_[i].axis][limits_[i].state] += limits_[i].sign * rz_[i];
+                    lift -= rz_[i];
+                }
+                for (int t = 0; t < n; ++t) {
+                    if (!free_[t]) continue;
+                    const Vec y = inverse_square(t, Q_[t]);
+                    g_[t] = {y[1] - Z_[t][1], y[2] - Z_[t][2]};
+                }
+                sweep_.solve(task.friction, g_, d_, {}, free_, dx_);
+                positions(task, dx_, {});
+                for (int i = 0; i < m; ++i) lift -= q_[i] * gx_[i];
+                const double dr = lift / steep;
+                for (int t = 0; t < n; ++t) {
+                    for (int k = 0; k < 2; ++k) dx_[t][k] += dr * x1_[t][k];
+                    if (!free_[t]) continue;
+                    dS_[t] = {0, dx_[t][0], dx_[t][1]};
+                    dZ_[t] = inverse_square(t, {-Q_[t][0], -Q_[t][1] - dx_[t][0], -Q_[t][2] - dx_[t][1]});
+                }
+                for (int i = 0; i < m; ++i) {
+                    ds_[i] = -gx_[i] - dr * z1_[i] - dr;
+                    dz_[i] = rz_[i] - z_[i] - q_[i] * ds_[i];
+                }
+                dtop_ = -dr;
+                dtopz_ = topq - topz - topz / top * dtop_;
+                return dr;
+            };
+            // The largest steps that keep the slacks, and the weights, positive.
+            auto reach = [&](double v, double dv, const std::vector<double>& a, const std::vector<double>& da,
+                             const std::vector<Vec>& A, const std::vector<Vec>& dA) {
+                double most = dv < 0 ? -v / dv : 1e10;
+                for (int i = 0; i < m; ++i)
+                    if (da[i] < 0) most = std::min(most, -a[i] / da[i]);
+                for (int t = 0; t < n; ++t)
+                    if (free_[t]) most = std::min(most, room(A[t], dA[t]));
+                return most;
+            };
+            std::fill(rz_.begin(), rz_.end(), 0.);
+            Q_ = S_;
+            direction();
+            double in = std::min(1., reach(top, dtop_, s_, ds_, S_, dS_));
+            double part = std::min(1., reach(topz, dtopz_, z_, dz_, Z_, dZ_));
+            const double share = std::max(0., after(in, part) / gap), target = gap / cones * share * share;
+            const double close = .95 + .049 * std::min(in, part);
+            for (int i = 0; i < m; ++i) rz_[i] = (target - ds_[i] * dz_[i]) / s_[i];
+            topq = (target - dtop_ * dtopz_) / top;
+            for (int t = 0; t < n; ++t)
+                if (free_[t]) Q_[t] = corrector(t, target);
+            const double dr = direction();
+            in = std::min(1., close * reach(top, dtop_, s_, ds_, S_, dS_));
+            part = std::min(1., close * reach(topz, dtopz_, z_, dz_, Z_, dZ_));
+            if (!(in >= 0) || !(part >= 0) || std::max(in, part) < 1e-10) break;
+
+            r += in * dr;
+            top = kMostRoom - r;
+            topz += part * dtopz_;
+            for (int t = 0; t < n; ++t) {
+                for (int k = 0; k < 2; ++k) x_[t][k] += in * dx_[t][k];
+                S_[t] = {task.radius[t], x_[t][0], x_[t][1]};
+                Z_[t][0] += part * dZ_[t][0];
+            }
+            positions(task, x_, {});
+            for (int i = 0; i < m; ++i) {
+                s_[i] = std::max(1e-16, limits_[i].bound - gx_[i] - r);
+                z_[i] += part * dz_[i];
+            }
+            pull(task);
+            // Rounding, or a push close to its disk's edge, may leave a disk's weight too close to its own edge.
+            const double centred = .3 * product(top, topz) / cones;
+            for (int t = 0; t < n; ++t) {
+                if (!free_[t]) continue;
+                const double size = Z_[t][1] * Z_[t][1] + Z_[t][2] * Z_[t][2];
+                Z_[t][0] = std::max(Z_[t][0], std::sqrt(size + centred * centred / minor(S_[t])) * (1 + 1e-14));
+            }
+        }
+        return out;
+    }
+
+    // Each limit's slack over an r below every limit's own room, which it returns, and weights in inverse proportion.
+    double open_room() {
+        double r = kMostRoom;
+        for (std::size_t i = 0; i < limits_.size(); ++i) r = std::min(r, limits_[i].bound - gx_[i]);
+        r -= .3;
+        double sum = 1 / (kMostRoom - r);
+        for (std::size_t i = 0; i < limits_.size(); ++i) {
+            s_[i] = limits_[i].bound - gx_[i] - r;
+            sum += 1 / s_[i];
+        }
+        for (std::size_t i = 0; i < limits_.size(); ++i) z_[i] = 1 / (sum * s_[i]);
+        return r;
+    }
+
+    // Each disk's direction from the limits' weights: how much the weighted limits grow with that tick's push.
+    void pull(const Task& task) {
+        for (Vec& v : Z_) v[1] = v[2] = 0;
+        adjoint(task, z_, Z_, {}, 0., rx_);
+        for (int t = 0; t < task.n; ++t) Z_[t][1] = rx_[t][0], Z_[t][2] = rx_[t][1];
+    }
+
+    // Every slack times its weight: zero at the most room.
+    double product(double top, double topz) const {
+        double sum = top * topz;
+        for (std::size_t i = 0; i < limits_.size(); ++i) sum += s_[i] * z_[i];
+        for (std::size_t t = 0; t < S_.size(); ++t)
+            if (free_[t])
+                for (int k = 0; k < 3; ++k) sum += S_[t][k] * Z_[t][k];
+        return sum;
+    }
+
+    // The task's limits and buffers, or false with a refusal when the limits contradict each other or the start.
+    bool gather(const Task& task, TickAnswer& out) {
         const int n = task.n;
-        const bool goal = task.aim[0] != 0. || task.aim[1] != 0.;
         const auto path = coast_path(task);
         limits_.clear();
         for (int axis = 0; axis < 2; ++axis)
             for (int t = 0; t <= n; ++t) {
                 const double lo = task.low[axis][t], hi = task.high[axis][t];
                 if (t == 0) {
-                    if (lo > kTickLimitTolerance) return refuse(out, {{axis, 0, -1., 1.}});
-                    if (hi < -kTickLimitTolerance) return refuse(out, {{axis, 0, 1., 1.}});
+                    if (lo > kTickLimitTolerance) return refuse(out, {{axis, 0, -1., 1.}}), false;
+                    if (hi < -kTickLimitTolerance) return refuse(out, {{axis, 0, 1., 1.}}), false;
                     continue;
                 }
-                if (lo > hi + kTickLimitTolerance) return refuse(out, {{axis, t, 1., 1.}, {axis, t, -1., 1.}});
+                if (lo > hi + kTickLimitTolerance) return refuse(out, {{axis, t, 1., 1.}, {axis, t, -1., 1.}}), false;
                 if (hi < kOpen) limits_.push_back({axis, t, 1., hi - path[axis][t]});
                 if (lo > -kOpen) limits_.push_back({axis, t, -1., path[axis][t] - lo});
             }
@@ -203,19 +397,26 @@ private:
         free_.assign(n, 1);
         for (int t = 0; t < n; ++t) free_[t] = task.radius[t] > 1e-12;
         sweep_.size(n);
-        x_.assign(n, {0, 0}), s_.assign(m, 1), z_.assign(m, 1);
-        S_.assign(n, {1, 0, 0}), Z_.assign(n, {1, 0, 0});
         for (auto* v : {&dx_, &x1_, &x2_, &xr_, &rx_, &g_}) v->assign(n, {0, 0});
-        for (auto* v : {&ds_, &dz_, &z1_, &z2_, &zr_, &rz_, &q_, &gx_}) v->assign(m, 0);
-        for (auto* v : {&dS_, &dZ_, &Z1_, &Z2_, &Zr_, &Rz_, &Q_}) v->assign(n, {0, 0, 0});
+        for (auto* v : {&s_, &z_, &ds_, &dz_, &z1_, &z2_, &zr_, &rz_, &q_, &gx_}) v->assign(m, 0);
+        for (auto* v : {&S_, &Z_, &dS_, &dZ_, &Z1_, &Z2_, &Zr_, &Rz_, &Q_}) v->assign(n, {0, 0, 0});
         H_.assign(n, {0, 0, 0}), w_.assign(n, {1, 0, 0}), eta2_.assign(n, 1);
         for (int axis = 0; axis < 2; ++axis) D_[axis].assign(n + 1, 0), d_[axis].assign(n + 1, 0);
+        return true;
+    }
+
+    TickAnswer rounds(const Task& task) {
+        TickAnswer out;
+        const int n = task.n;
+        const int m = static_cast<int>(limits_.size());
+        x_.assign(n, {0, 0}), s_.assign(m, 1), z_.assign(m, 1);
+        S_.assign(n, {1, 0, 0}), Z_.assign(n, {1, 0, 0});
         const std::array<double, 4> cost{-task.aim[0], -task.aim[0] * task.coast, -task.aim[1],
                                          -task.aim[1] * task.coast};  // minimized
         double tau = 1, kappa = 1;
         int cones = m + 1;
         for (int t = 0; t < n; ++t) cones += free_[t];
-        const double base = coast_value(task, path);
+        const double base = coast_value(task, coast_path(task));
 
         for (int round = 0; round < kMostRounds; ++round) {
             out.rounds = round;
@@ -251,19 +452,12 @@ private:
                 bound += task.radius[t] * std::hypot(rx_[t][0] + Z_[t][1], rx_[t][1] + Z_[t][2]);
             }
             const bool found = out.verdict == TickVerdict::feasible;
-            if (!found && none < -kSure * weight) {
-                std::vector<TickProofTerm> proof;
-                for (int i = 0; i < m; ++i)
-                    if (z_[i] > 0) proof.push_back({limits_[i].axis, limits_[i].state, limits_[i].sign, z_[i]});
-                return refuse(out, std::move(proof));
-            }
+            if (!found && none < -kSure * weight) return refuse(out, weights());
             const double rt = kappa + cx + hz;
-            const double gap = goal ? (bound + cx) / tau : 0.;  // minimum >= -bound / tau
+            const double gap = (bound + cx) / tau;  // minimum >= -bound / tau
             // The point proven closest to the best so far; the answer if the rounds stall short of kTickGapWanted.
             if (std::isfinite(cx) && broken < kTickLimitTolerance * tau && (!found || gap < out.gap)) {
-                out.verdict = TickVerdict::feasible;
-                out.pushes.resize(n);
-                for (int t = 0; t < n; ++t) out.pushes[t] = {x_[t][0] / tau, x_[t][1] / tau};
+                accept(out, tau);
                 out.value = base - cx / tau;
                 out.gap = gap;
                 if (gap < kTickGapWanted) return out;
@@ -332,9 +526,25 @@ private:
     using Vec = std::array<double, 3>;
     static constexpr double kSure = 1e-10;  // a proof of no answer clears rounding by this share of its terms
 
-    static TickAnswer refuse(TickAnswer& out, std::vector<TickProofTerm> proof) {
+    static constexpr double kMostRoom = .05;
+
+    static TickAnswer& refuse(TickAnswer& out, std::vector<TickProofTerm> proof) {
         out.verdict = TickVerdict::infeasible;
         out.proof = std::move(proof);
+        return out;
+    }
+
+    TickAnswer& accept(TickAnswer& out, double tau = 1.) const {  // the pushes x_ / tau
+        out.verdict = TickVerdict::feasible;
+        out.pushes.resize(x_.size());
+        for (std::size_t t = 0; t < x_.size(); ++t) out.pushes[t] = {x_[t][0] / tau, x_[t][1] / tau};
+        return out;
+    }
+
+    std::vector<TickProofTerm> weights() const {
+        std::vector<TickProofTerm> out;
+        for (std::size_t i = 0; i < limits_.size(); ++i)
+            if (z_[i] > 0) out.push_back({limits_[i].axis, limits_[i].state, limits_[i].sign, z_[i]});
         return out;
     }
 
@@ -498,6 +708,7 @@ private:
     }
 
     bool refine_ = false;
+    double dtop_ = 0, dtopz_ = 0;
     Sweep sweep_;
     std::vector<Limit> limits_;
     std::vector<char> free_;

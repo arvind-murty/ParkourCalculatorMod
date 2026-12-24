@@ -97,16 +97,25 @@ the resume tests record them. Search's use of it is in the
 ### Tick solver
 
 `solve_ticks` (`numerics/tick_solver.hpp`) solves the disk relaxation tick by tick: position limits per tick, one push disk
-per tick, and an optional goal on the last position plus `coast` times the last velocity. It is an interior-point method of
-Clarabel's kind (homogeneous self-dual, NT scaling, Mehrotra's corrector), but each tick only touches the next one, so one
-backward and one forward pass over the ticks replace the general matrix factorization.
+per tick, and an optional goal on the last position plus `coast` times the last velocity. Both methods below are
+interior-point methods (NT scaling, Mehrotra's corrector). Each tick only touches the next one, so one backward and one
+forward pass over the ticks replace the general matrix factorization.
+
+- **With a goal** (node and repair solves): Clarabel's method, a homogeneous self-dual one.
+- **Without a goal** (screens): it asks for the most room `r` that every limit can keep at once, at most 0.05, as
+  [upstream's plan search](../../research/upstream-plan-search/README.md) does. Any pushes inside the disks are a valid start, with a
+  negative `r` if needed. It stops as soon as the sign of the best `r` is known: a point keeps every limit, or the weights
+  prove that none can. Its point is only the first one that fits, not the one with the most room.
+
+The answers:
 
 - **Feasible:** a point that breaks no limit or disk by more than 1e-9. With a goal it stops once weak duality proves the value
   within 1e-6 of the best; if rounding stalls it first, it returns the point with the smallest proven gap (`gap`).
 - **Infeasible:** only with a proof. The answer lists the limits and weights whose sum no pushes inside the disks can meet,
   so a caller can recompute it.
-- **Undecided:** neither, after 60 rounds, solved once more with every linear solve refined. It happens only to problems that
-  become impossible when every limit and disk tightens by 1e-7 blocks (and to some that fix a position exactly).
+- **Undecided:** neither. With a goal, after 60 rounds and a second solve with every linear solve refined; without one, once
+  rounding ends the progress. It happens only to problems that become impossible when every limit and disk tightens by 1e-7
+  blocks (and, with a goal, to some that fix a position exactly).
 - It reads no clock, so an answer never depends on the machine's load.
 
 `tests/numerics/tick_solver_test.cpp` checks each yes by replaying it, each no by recomputing its proof, and both against

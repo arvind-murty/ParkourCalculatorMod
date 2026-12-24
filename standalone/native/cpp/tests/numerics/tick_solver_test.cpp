@@ -237,7 +237,7 @@ TEST(TickSolverTests, AStartOutsideItsLimitsAndLimitsThatCrossAreInfeasible) {
 // A yes is checked by replaying its pushes and a no by its proof, so neither relies on another solver.
 TEST(TickSolverTests, RandomAnswersHoldAndTheGoalDoesNotChangeTheVerdict) {
     Random random(20261224);
-    int feasible = 0, infeasible = 0, undecided = 0;
+    int feasible = 0, infeasible = 0, undecided = 0, undecided_without = 0;
     for (int i = 0; i < 4000; ++i) {
         SCOPED_TRACE(i);
         TickProblem p = random_problem(random);
@@ -248,6 +248,7 @@ TEST(TickSolverTests, RandomAnswersHoldAndTheGoalDoesNotChangeTheVerdict) {
         ASSERT_NO_FATAL_FAILURE(expect_holds(p, any));
         if (best.verdict != TickVerdict::undecided && any.verdict != TickVerdict::undecided)
             EXPECT_EQ(best.verdict, any.verdict);
+        undecided_without += any.verdict == TickVerdict::undecided;
         undecided += best.verdict == TickVerdict::undecided;
         feasible += best.verdict == TickVerdict::feasible;
         infeasible += best.verdict == TickVerdict::infeasible;
@@ -255,6 +256,25 @@ TEST(TickSolverTests, RandomAnswersHoldAndTheGoalDoesNotChangeTheVerdict) {
     EXPECT_GT(feasible, 2000);
     EXPECT_GT(infeasible, 800);
     EXPECT_LT(undecided, 80);  // the next test says which
+    EXPECT_LT(undecided_without, 8);
+}
+
+// A radius of almost nothing (a tick's magnitude may be zero, and every radius has kDiskAllowance on top).
+TEST(TickSolverTests, TicksThatBarelyPushAreDecided) {
+    for (const double radius : {0., kDiskAllowance}) {
+        TickProblem p = open_problem(4, .1);
+        p.radius[0] = p.radius[2] = radius;
+        p.velocity = {.1, 0.};
+        p.low[0][4] = p.high[0][4] = .1;
+        p.low[1][2] = .09;
+        const TickAnswer answer = solve_ticks(p);
+        ASSERT_EQ(TickVerdict::feasible, answer.verdict);
+        expect_answer_holds(p, answer);
+        p.low[1][2] = .11;
+        const TickAnswer refused = solve_ticks(p);
+        ASSERT_EQ(TickVerdict::infeasible, refused.verdict);
+        expect_proof_holds(p, refused);
+    }
 }
 
 // Clarabel answers within its own tolerance, so it brackets each problem: solved with every limit and disk a little
@@ -268,9 +288,18 @@ TEST(TickSolverTests, RandomAnswersLieBetweenClarabelsOnTighterAndLooserLimits) 
         SCOPED_TRACE(i);
         const TickProblem p = random_problem(random);
         const TickAnswer answer = solve_ticks(p);
+        TickProblem without_goal = p;
+        without_goal.goal.reset();
+        const TickVerdict any = solve_ticks(without_goal).verdict;
         const Reference tighter = clarabel(p, -kMoved), looser = clarabel(p, kMoved);
-        if (tighter.feasible) EXPECT_EQ(TickVerdict::feasible, answer.verdict);
-        if (!looser.feasible) EXPECT_EQ(TickVerdict::infeasible, answer.verdict);
+        if (tighter.feasible) {
+            EXPECT_EQ(TickVerdict::feasible, answer.verdict);
+            EXPECT_EQ(TickVerdict::feasible, any);
+        }
+        if (!looser.feasible) {
+            EXPECT_EQ(TickVerdict::infeasible, answer.verdict);
+            EXPECT_EQ(TickVerdict::infeasible, any);
+        }
         decided += tighter.feasible || !looser.feasible;
         if (tighter.feasible && looser.feasible && answer.verdict == TickVerdict::feasible) {
             EXPECT_GE(answer.value, tighter.value - std::max(answer.gap, kTickGapWanted));
