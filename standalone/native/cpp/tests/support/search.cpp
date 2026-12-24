@@ -151,6 +151,7 @@ std::vector<Program> children(const Scene& base, const Program& parent, bool jum
     context.max_inputs = max_inputs;
     context.gate = gate;
     if (!gate) context.scene = std::make_shared<const GenerationScene>(base);
+    context.launch = AnchorScene(base).launch_of(parent);
     std::vector<Program> out;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
         if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support && *c.terminal_support == support)

@@ -131,13 +131,30 @@ std::vector<TopChoice> top_choices(const GenerationContext& context, const Face&
     return out;
 }
 
+namespace {
+
+// Whether the landing rules judge a position after on `face`: never on the launch face or the decision's target face.
+bool after_rules(const GenerationContext& context, const std::string& face) {
+    return !(context.launch && context.launch->face == face) &&
+           !(context.forward && context.forward->target_face == face);
+}
+
+}  // namespace
+
 std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping) {
     const Stepping s = stepping(event);
     if (s.after == After::corner) return {TopChoice{}};
     const std::string& face = *s.face;
-    const bool rules = !(context.launch && context.launch->face == face) &&
-                       !(context.forward && context.forward->target_face == face);
-    return top_choices(context, context_geometry(context).face(face), s.state, region_rows(s.after), jumping, rules);
+    return top_choices(context, context_geometry(context).face(face), s.state, region_rows(s.after), jumping,
+                       after_rules(context, face));
+}
+
+std::optional<ReachedOption> after_rectangle(const GenerationContext& context, const CaseEvent& event,
+                                             const Region& rectangle, bool jumping) {
+    const Stepping s = stepping(event);
+    const std::string& face = *s.face;
+    return reachable_rectangle(context, rectangle, s.state, jumping,
+                               {face, s.after == After::underside ? "grind" : "top"}, after_rules(context, face));
 }
 
 TopChoice corner_after(const GenerationContext& context, const CaseEvent& event, const std::vector<ConstraintRow>& rows,
@@ -170,19 +187,26 @@ ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction
     return event;
 }
 
+std::optional<ReachedOption> reachable_rectangle(const GenerationContext& context, const Region& rectangle,
+                                                 std::int64_t tick, bool jumping, const GateLabel& label, bool rules) {
+    // Its reachability, then the landing rules.
+    if (!rows_reachable(context, finite_rows(1, rectangle, tick), jumping, label)) return std::nullopt;
+    ReachedOption reached{rectangle, {}, std::nullopt};
+    if (!context.forward || !rules) return reached;
+    const std::optional<BackwardMeasures> measured =
+        backward_measures(*context.forward, reachable_part(context, rectangle, tick, jumping));
+    if (!measured) return reached;
+    reached.measures.push_back(*measured);
+    reached.backward = judge_region(*context.forward, *measured);
+    return reached;
+}
+
 std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
                                             bool jumping, const GateLabel& label, bool rules) {
     std::vector<ReachedOption> out;
-    for (const Region& r : option.regions) {  // each rectangle's reachability, then the landing rules
-        if (!rows_reachable(context, finite_rows(1, r, tick), jumping, label)) continue;
-        ReachedOption& reached = out.emplace_back(ReachedOption{r, {}, std::nullopt});
-        if (!context.forward || !rules) continue;
-        const std::optional<BackwardMeasures> measured =
-            backward_measures(*context.forward, reachable_part(context, r, tick, jumping));
-        if (!measured) continue;
-        reached.measures.push_back(*measured);
-        reached.backward = judge_region(*context.forward, *measured);
-    }
+    for (const Region& r : option.regions)
+        if (std::optional<ReachedOption> reached = reachable_rectangle(context, r, tick, jumping, label, rules))
+            out.push_back(std::move(*reached));
     return out;
 }
 

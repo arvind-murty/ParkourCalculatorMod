@@ -249,6 +249,7 @@ TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnIt
         context.max_inputs = 40;
         context.cases = std::set<MovementCase>{kind_case};
         context.scene = std::make_shared<const GenerationScene>(scene);
+        context.launch = AnchorScene(scene).launch_of(program);
         std::optional<MovementChoice> choice;
         for (const MovementChoice& c :
              generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context)) {
@@ -290,6 +291,7 @@ TEST(GenericOpenGenerationTests, AProgramWithNoInputsLeftHasNoChoices) {
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = max_inputs;
+        context.launch = AnchorScene(scene).launch_of(program);
         return context;
     };
     std::optional<Program> airborne;
@@ -508,6 +510,7 @@ Program select(const Program& program, const Scene& scene, MovementType kind,
     context.state = boundary_state(program);
     context.max_inputs = 100 - program.profile.duration;
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.launch = AnchorScene(scene).launch_of(program);
     for (const MovementChoice& choice : generate_choices(kind, context)) {
         if (!predicate(to_value(choice))) continue;
         const std::optional<Program> combined = append_choice(program, choice);

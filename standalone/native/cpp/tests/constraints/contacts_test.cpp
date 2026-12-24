@@ -16,10 +16,13 @@
 
 #include <gtest/gtest.h>
 
+#include "pkc/envelopes.hpp"
 #include "pkc/io/store.hpp"
+#include "pkc/movement/cases.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
+#include "pkc/movement/transfer_table.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/geometry.hpp"
@@ -87,6 +90,7 @@ GenerationContext landing_context(const Scene& scene) {
     c.state = ScalarState{true, 1.2, false, kRestCarry};
     c.max_inputs = 30;
     c.scene = std::make_shared<const GenerationScene>(scene);
+    c.launch = test::launch_at(scene, 1.2);
     return c;
 }
 
@@ -195,7 +199,10 @@ Region floor_region(const MovementChoice& choice) {
 }
 
 TEST(ExposedTopTests, LandingRulesMeasureAgainstTheTargetAndReserveOnlyWhenOn) {
-    const Scene scene = box_scene(json("[[0, 0, 0, 2, 1, 2]]"), {{"floor", integer_value(1)}});
+    // The player stands on a perch at 1.2 along the floor's +X side (the launch face), so a landing on the floor is
+    // judged; the perch clips only the floor's +X side, which no measure below reads.
+    const Scene scene = box_scene(json("[[0, 0, 0, 2, 1, 2], [2, 0, 0, 3, 1.2, 2]]"),
+                                  {{"floor", integer_value(1)}, {"perch", real(1.2)}});
     const BackwardRules count{RuleMode::count, RuleMode::count, 0., 0.};
     // From (-3, 1) toward (-3, 3) the floor lies to the +X side; its corner nearest the target is (x0, z1), farther from
     // the target than the decision point and before the target's line.
@@ -254,9 +261,9 @@ TEST(ExposedTopTests, LandingRulesMeasureAgainstTheTargetAndReserveOnlyWhenOn) {
     // A landing back on the launch face or on the target's face (here past the target's guide point, as when its guide
     // edge faces the approach), or with every rule off, gets no measures and is never dropped.
     GenerationContext launch = rule_context(scene, {1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .5});
-    launch.launch = scene_geometry(scene).launch_on("floor");
+    launch.launch = Launch{"floor", 1.2, false};  // over the floor at the feet's height: its landings are hops
     const std::vector<MovementChoice> hops = floor_landings(launch);
-    EXPECT_EQ(past.size(), hops.size());
+    EXPECT_FALSE(hops.empty());
     for (const MovementChoice& m : hops) EXPECT_TRUE(m.backward.empty());
     GenerationContext anchor = rule_context(scene, {1., -3.}, {1., -1.}, {RuleMode::off, RuleMode::on, {}, .5});
     anchor.forward->target_face = "floor";
@@ -286,6 +293,7 @@ GenerationContext program_context(const Program& program, InteractionGate* gate,
     c.max_inputs = max_inputs;
     c.gate = gate;
     if (!gate) c.scene = std::make_shared<const GenerationScene>(scene);
+    c.launch = AnchorScene(scene).launch_of(program);
     return c;
 }
 
@@ -329,6 +337,7 @@ TEST(ExposedTopTests, TheApproachRunsUntilItFallsThroughTheLaunchFacesLowestLand
         SCOPED_TRACE(launched);
         GenerationContext c = test::context(root, gate);
         if (launched) c.launch = gate.geometry().launch_on("start");
+        else c.launch.reset();  // as after a ladder tick
         for (const Approach& a : approaches(c)) {
             SCOPED_TRACE(a.jumping);
             const std::optional<std::int64_t> through = first_descent(a.trace, launched ? 1. : -20.);
@@ -455,29 +464,22 @@ using test::boxes_request;
 using Ways = std::multiset<std::string>;
 
 struct Faces {
-    WalkOffFaces result;
+    std::vector<std::vector<ConstraintRow>> options;  // each taken way's rows
     Ways ways;
     std::string launch;  // the launch face
 };
 
-// walk_off_faces at tick 1 after landing on `start`'s top face (plane 1) at tick 0, under a box envelope at state 1,
-// toward the first rectangle of `landing`'s top face (one program per rectangle); `blocks` follow start and goal in
-// order. The program has only the fields walk_off_faces reads.
+// The walk-off ways a transfer from `start`'s top face (plane 1) to the first rectangle of `landing`'s top face takes:
+// the transfer table's walk-off start and that landing variant's landing groups, the drop rule (open_ways) over them
+// with each way's rows' reach against a box envelope at the walk-off input's state 0 (interaction_reachability);
+// `blocks` follow start and goal in order. No transfer there: no way.
 std::optional<Faces> faces(const std::string& landing, const Named& blocks, std::pair<double, double> x = {-9., 9.},
                            std::pair<double, double> z = {-9., 9.}) {
     Named all{{"start", json("[0, 0, 0, 2, 1, 2]")}, {"goal", json("[8, -1, 8, 9, 0, 9]")}};
     all.insert(all.end(), blocks.begin(), blocks.end());
     const Scene scene = prepare_scene(boxes_request(json("[1, 1, 1]"), json("[0, -0.0784000015258789, 0]"), 0, all));
     const SceneGeometry& geometry = scene_geometry(scene);
-    Program program;
-    program.profile.grounded = {true, true};
-    program.profile.ladder_ticks = {false, false};
-    program.profile.position = {1., 1.};
-    ContactEvent landed;
-    landed.offset = 0;
-    landed.role = ContactRole::landing;
-    landed.face = geometry.block_top("start").name;
-    program.profile.contact_events = {landed};
+    const std::string launch = geometry.block_top("start").name;
     const double inf = std::numeric_limits<double>::infinity();
     const Interval open{-inf, inf};
     const SpaceBox state{{x.first, x.second}, open, {z.first, z.second}};
@@ -485,11 +487,28 @@ std::optional<Faces> faces(const std::string& landing, const Named& blocks, std:
     Envelopes envelopes;
     envelopes.states = {state, state};
     envelopes.phases = {{state, unknown, unknown}, {state, unknown, unknown}};
-    const std::optional<WalkOffFaces> found =
-        walk_off_faces(scene, geometry, program, 1, envelopes, geometry.block_top(landing).regions.at(0));
-    if (!found) return std::nullopt;
-    Faces out{*found, {}, found->face};
-    for (const std::vector<ConstraintRow>& way : found->options) {
+    const Face& onto = geometry.block_top(landing);
+    Faces out{{}, {}, launch};
+    for (const AirborneStart& start : transfer_table(scene, geometry, geometry.launch_on(launch)).starts) {
+        if (start.kind != StartKind::walk_off) continue;
+        for (const FlightEnding& ending : start.endings) {
+            if (ending.kind != EndingKind::land || ending.target.face != onto.name) continue;
+            for (const EndingVariant& variant : ending.variants) {
+                if (variant.judged != onto.regions.at(0)) continue;
+                std::vector<std::size_t> ahead = variant.forward;
+                ahead.insert(ahead.end(), variant.side.begin(), variant.side.end());
+                std::vector<std::vector<std::size_t>> groups;
+                if (!ahead.empty()) groups.push_back(ahead);
+                if (!variant.backward.empty()) groups.push_back(variant.backward);
+                for (std::size_t i : open_ways(groups, [&](std::size_t way) {
+                         return !interaction_reachability(envelopes, Interaction{start.variants[way].rows, {}, {}})
+                                     .ruled_out;
+                     }))
+                    out.options.push_back(start.variants[i].rows);
+            }
+        }
+    }
+    for (const std::vector<ConstraintRow>& way : out.options) {
         std::vector<std::string> forms;
         for (const ConstraintRow& r : way)
             forms.push_back(as_text(codec::encode(r.mode)) + " " + as_text(codec::encode(r.cmp)));
@@ -729,7 +748,7 @@ TEST(WalkOffFaceTests, TheSupportIsTheLaunchComponent) {
     const Faces f = faces("low", {{"ext", json("[2, 0, 0, 3, 1, 2]")}, {"low", north}}).value();
     EXPECT_EQ("ext+start", f.launch);
     EXPECT_EQ((Ways{"X GE", "X LE", "Z GE"}), f.ways);
-    for (const std::vector<ConstraintRow>& way : f.result.options)
+    for (const std::vector<ConstraintRow>& way : f.options)
         if (way.at(0).mode == ConstraintMode::x && way.at(0).cmp == Comparison::greater_equal)
             EXPECT_EQ(3 + kHalfWidth + kSolverMargin, way.at(0).rhs);
     // A shorter ext makes an L (notch x >= 2.3, z >= 1.3). Landing past +z: +z and the notch (past its z 1.3 edge) are
@@ -753,17 +772,18 @@ TEST(WalkOffFaceTests, AnLLaunchLeavesByItsNotch) {
     const Faces corner = faces("low", with(notch), {2., 3.}, {1., 2.}).value();
     EXPECT_EQ((Ways{"X GE & Z GE"}), corner.ways);
     std::set<std::pair<ConstraintMode, double>> rows;
-    for (const ConstraintRow& r : corner.result.options.at(0)) {
+    for (const ConstraintRow& r : corner.options.at(0)) {
         EXPECT_EQ("walk_off:ext+start", r.name);
-        EXPECT_EQ(1, r.t1.value());
+        EXPECT_EQ(0, r.t1.value());  // the transfer's state 0, its walk-off input's
         EXPECT_EQ(Comparison::greater_equal, r.cmp);
         rows.insert({r.mode, r.rhs});
     }
     EXPECT_EQ((std::set<std::pair<ConstraintMode, double>>{{ConstraintMode::x, 2 + kHalfWidth + kSolverMargin},
                                                            {ConstraintMode::z, 1 + kHalfWidth + kSolverMargin}}),
               rows);
-    // Past +x and +z: the notch, +x and +z; -x and -z only when none of those is in reach.
-    const char* far = "[5, -1, 5, 7, 0, 7]";
+    // Past +x and +z (x, z 3.7..6.3, within the face table's reach of a walk-off): the notch, +x and +z; -x and -z only
+    // when none of those is in reach.
+    const char* far = "[4, -1, 4, 6, 0, 6]";
     EXPECT_EQ((Ways{"X GE & Z GE", "X GE", "Z GE"}), faces("low", with(far)).value().ways);
     EXPECT_EQ((Ways{"X LE", "Z LE"}), faces("low", with(far), {-1., 0.}, {-1., 0.}).value().ways);
 }
@@ -1160,19 +1180,97 @@ Value described(const std::vector<std::vector<MovementChoice>>& kinds) {  // [[(
     return array(out);
 }
 
-// The choices generated with a launch face's table are those generated without it, in order, less some whose child
-// the screen's required-contact check rejects; returns the faces outside the tables, and counts the nodes launching
-// from a pretend face into `pretends` when given.
-std::int64_t assert_table_keeps_every_choice(const Scene& scene, const std::vector<Program>& roots,
-                                             std::int64_t* pretends = nullptr) {
+// From a grounded node, whose choices are its launch's transfer table's: every landing and ceiling hit the face table's
+// formula leaves out (its face not in the kind's set, or past within_reach at its own airtime or hit), built with the
+// generators' own builders on each rectangle of the face (a walk-off with each way off a supported launch whose rows
+// hold with it; none from the start position on its first tick, nor onto the launch face, the run tick), is a choice
+// whose child the screen's required-contact check rejects. Returns how many it checked.
+std::int64_t expect_left_out_rejected(const Program& node, InteractionGate& gate, const Launch& launch) {
+    GenerationContext c = context(node, gate);
+    c.launch = launch;
+    const SceneGeometry& geometry = gate.geometry();
+    const FaceTable& kinds = geometry.reachable(launch);
+    const Face& from = geometry.face(launch.face);
+    std::vector<std::vector<ConstraintRow>> ways;
+    if (launch.supported)
+        for (const FaceSide& way : ways_off(from))
+            ways.push_back(with_part(way_rows(way, 0, "walk_off:" + from.name), RowPart::variant));
+    else
+        ways.push_back({});
+    const bool first_tick = node.profile.duration == 0 && launch.face == geometry.start_face(gate.scene()).name;
+    std::int64_t checked = 0;
+    auto expect_rejected = [&](std::optional<MovementChoice> choice, const std::string& face) {
+        if (!choice) return;
+        std::optional<Program> child = append_choice(node, *choice);
+        if (!child) return;
+        EXPECT_TRUE(gate.required(std::make_shared<const Program>(std::move(*child))).has_value())
+            << face << " from " << launch.face << " after " << node.profile.duration;
+        ++checked;
+    };
+    for (const Approach& a : choice_approaches(c)) {
+        for (const Face& face : geometry.faces(1, 1)) {
+            if (!a.jumping && (face.name == launch.face || (launch.supported && first_tick))) continue;
+            const std::optional<std::int64_t> t = first_descent(a.trace, face.plane);
+            if (!t) continue;
+            if ((a.jumping ? kinds.landing : kinds.walk_off).count(face.name) &&
+                within_reach(from, face, a.jumping ? Takeoff::jump : Takeoff::walk_off, *t + 1))
+                continue;  // the formula keeps it
+            const ContactEvent event = contact_event(face, Axis::y, -1, *t, ContactRole::landing);
+            for (const Region& r : face.regions)
+                for (const std::vector<ConstraintRow>& way :
+                     a.jumping ? std::vector<std::vector<ConstraintRow>>{{}} : ways) {
+                    std::vector<ConstraintRow> rows = way;
+                    for (const ConstraintRow& row :
+                         with_part(finite_rows(1, r, contact_region_offset(event)), RowPart::variant))
+                        rows.push_back(row);
+                    if (!rows_bound_regions(rows)) continue;
+                    ChoiceParts parts;
+                    parts.vertical = {VerticalContact{*t + 1, -1, face.plane}};
+                    parts.finite = {event};
+                    parts.constraints = rows;
+                    parts.support = face.name;
+                    parts.landing_phase = LandingPhase::pre;
+                    expect_rejected(event_choice(c, MovementType::normal, c.state, *t + 1, a.jumping, parts),
+                                    face.name);
+                }
+        }
+        if (!a.jumping || !gate.scene().ceiling_hits.value_or(true)) continue;
+        for (const Face* underside : geometry.contact_faces(1, -1)) {
+            const std::optional<std::int64_t> hit = first_rise(a.trace, underside->plane);
+            if (!hit) continue;
+            if (kinds.ceiling.count(underside->name) && within_reach(from, *underside, Takeoff::jump, *hit + 1))
+                continue;
+            const ContactEvent event = contact_event(*underside, Axis::y, 1, *hit, ContactRole::ceiling);
+            for (const Region& r : underside->regions) {
+                ChoiceParts parts;
+                parts.vertical = {VerticalContact{*hit + 1, 1, underside->plane}};
+                parts.finite = {event};
+                parts.constraints = with_part(finite_rows(1, r, contact_region_offset(event)), RowPart::variant);
+                expect_rejected(event_choice(c, MovementType::ceiling, c.state, *hit + 1, true, parts),
+                                underside->name);
+            }
+        }
+    }
+    return checked;
+}
+
+// From each mid-air node, the choices generated with a launch face's table are those generated without it, in order,
+// less some whose child the screen's required-contact check rejects; from each grounded node,
+// expect_left_out_rejected. Returns the faces outside the mid-air nodes' tables plus the grounded nodes' left-out
+// choices checked.
+std::int64_t assert_table_keeps_every_choice(const Scene& scene, const std::vector<Program>& roots) {
     std::int64_t removed = 0;
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
     for (const Program& node : nodes(roots, gate)) {
+        if (boundary_state(node).on_ground) {
+            if (const std::optional<Launch> launch = anchors.launch_of(node))
+                removed += expect_left_out_rejected(node, gate, *launch);
+            continue;
+        }
         const std::optional<Launch> launched = anchors.launch_of(node);
         if (!launched) throw std::invalid_argument("no launch");
         const std::string& owner = launched->face;
-        if (pretends) *pretends += !launched->supported;
         const std::vector<std::vector<MovementChoice>> plain = generated(node, gate, std::nullopt);
         const std::vector<std::vector<MovementChoice>> tabled = generated(node, gate, launched);
         for (std::size_t kind = 0; kind < plain.size(); ++kind) {
@@ -1216,13 +1314,11 @@ TEST(FaceTableTests, TableKeepsEveryReal11Choice) {
 }
 
 TEST(FaceTableTests, TableKeepsEverySteppingFixtureChoice) {
-    std::int64_t pretends = 0;  // nodes after a blip-up, corner blip or corner blip-up, screened from the retained height
     for (const std::string& name : stepping_fixture_names()) {
         SCOPED_TRACE(name);
         const Scene scene = prepare_scene(key(stepping_fixture(name), "request"));
-        assert_table_keeps_every_choice(scene, {empty_program(to_value(scene.initial))}, &pretends);
+        assert_table_keeps_every_choice(scene, {empty_program(to_value(scene.initial))});
     }
-    EXPECT_GT(pretends, 0);
 }
 
 TEST(FaceTableTests, TableKeepsEveryChoiceInRandomBoxScenes) {

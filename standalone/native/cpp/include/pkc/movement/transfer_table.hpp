@@ -3,11 +3,11 @@
 // airtimes; moves that rise from the launch without an airborne start are listed apart. It holds geometry only: it
 // takes the face reachability table's faces (SceneGeometry::reachable) and keeps each landing only where the face
 // table's reach formula (within_reach) reaches the face at the landing's own airtime; reach from an actual arrival is
-// generation's. The faster take-off search reads it
-// through InteractionGate::transfers, which keeps one table per launch.
+// generation's. Generation builds every choice from a grounded state from it (movement/generation), and the faster
+// take-off search reads it, through InteractionGate::transfers, which keeps one table per launch.
 //
 // Every node lists its variants (a rectangle, a way off or into a face, a corner, or a combination of them), each as
-// the rows generation writes for that choice (every row's part variant), with ticks counted from the transfer's state
+// that choice's rows, which generation copies (every row's part variant), with ticks counted from the transfer's state
 // 0 (the start's first input) and in generation's order: an entry's crossed edge's row first (side_variants reads it),
 // a corner's X edge's row first. A whole transfer's rows are a start variant's, then an ending variant's. A node
 // without rows has one empty variant (a jump; a pretend launch's walk-off); a node generation can build no variant of
@@ -29,13 +29,15 @@ namespace pkc {
 
 // One variant: its rows, the rectangle generation's landing rules and backward verdict judge (a landing's or ceiling
 // hit's rectangle, or the rectangle a grind, step, slab boost, blip or blip-up ends in; none for a walk-off way, a
-// corner, which corner_after judges from its rows, or an empty variant), and the span [crossing_begin, crossing_end)
+// corner, which corner_after judges from its rows, or an empty variant), the span [crossing_begin, crossing_end)
 // of its rows that is its way in or corner: side_variants reads the span's first row as the side's entry and every
-// other row as what the move's sides share (empty for a variant without a way in or corner).
+// other row as what the move's sides share (empty for a variant without a way in or corner), and a walk-off way's
+// side off the launch face (its landing group's order reads its region).
 struct TransferVariant {
     std::vector<ConstraintRow> rows;
     std::optional<Region> judged;
     std::size_t crossing_begin = 0, crossing_end = 0;
+    std::optional<FaceSide> way;
 };
 
 // How a transfer leaves the launch into the air: a normal jump; a jump hitting the underside `via` (ceiling) or
@@ -66,23 +68,27 @@ struct EndingVariant : TransferVariant {
 // at its plane, standing on it, or a blip-up's or corner case's pretend face, retained_launch) and the fastest airtime
 // there: every input from the start's first input (the jump input, or a walk-off's walk-off input, grounded with its Y
 // phase already falling) through the landing input (reach_radius). A blip-family ending lands on its grounded tick as
-// a landing on `via` would, so it has that landing's airtime.
+// a landing on `via` would, so it has that landing's airtime. `height` is the feet's height on the landing tick
+// (airtime - 1), where a blip-family case's event meets its faces.
 struct FlightEnding {
     EndingKind kind = EndingKind::land;
     std::optional<std::string> via, higher;  // a blip-family ending's lower face and step neighbour
     Launch target;
     std::int64_t airtime = 0;
+    double height = 0;
     std::vector<EndingVariant> variants;
 };
 
 // One airborne start and its endings, ordered by kind, via, higher, then target. Its variants: a ceiling hit's
 // rectangle of the underside; a grind's way into the underside with the rectangle it borders; a corner jump cancel's
-// corner; a walk-off's way off the launch face.
+// corner; a walk-off's way off the launch face. A ceiling hit's `hit` is the input it meets the underside on (its
+// contact on the next state).
 struct AirborneStart {
     StartKind kind = StartKind::jump;
     std::optional<std::string> via;
     std::vector<FlightEnding> endings;
     std::vector<TransferVariant> variants;
+    std::optional<std::int64_t> hit;
 };
 
 // One ground move onto its target's face (a step neighbour of the launch's face), with its airtime: 2 for a slab boost,

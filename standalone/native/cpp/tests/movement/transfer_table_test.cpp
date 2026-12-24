@@ -1,6 +1,7 @@
 #include "pkc/movement/transfer_table.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <optional>
 #include <set>
@@ -16,6 +17,7 @@
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/cases.hpp"
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/normal.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
@@ -63,6 +65,7 @@ TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingT
         c.state = boundary_state(p);
         c.max_inputs = 40;
         c.scene = std::make_shared<const GenerationScene>(s);  // no gate
+        c.launch = AnchorScene(s).launch_of(p);
         std::vector<std::pair<MovementChoice, Program>> out;
         for (const MovementType kind : types)
             for (const MovementChoice& choice : generate_choices(kind, c))
@@ -723,6 +726,89 @@ TEST(TransferTableTests, EachVariantKeepsItsJudgedRectangleAndItsCrossing) {
         EXPECT_TRUE(seen.count(kind)) << kind;
 }
 
+TEST(TransferTableTests, EachStoredTickIsTheApproachsOwn) {
+    // The ticks generation builds its events from, against the approach replay from the grounded state
+    // (choice_approaches): a ceiling start's hit input is its first rise through the underside; an ending's landing
+    // tick (airtime - 1) is its first descent through the face it lands on (a blip family's lower face), and its
+    // height the feet's there.
+    std::size_t hits = 0, flights = 0, landings = 0;
+    for (const Scene& s : {course(), blip_course(1.7, 2, ""), blip_course(1.9, 2, "")}) {
+        InteractionGate gate(s);
+        const GenerationContext c = test::context(on_start(s), gate);
+        std::map<bool, Trace> approach;
+        for (const Approach& a : approaches(c)) approach.emplace(a.jumping, a.trace);
+        for (const AirborneStart& start : gate.transfers(c.launch).starts) {
+            const Trace& trace = approach.at(start.kind != StartKind::walk_off);
+            if (start.kind == StartKind::ceiling) {
+                EXPECT_EQ(first_rise(trace, gate.geometry().face(start.via.value()).plane), start.hit);
+                ++hits;
+            }
+            for (const FlightEnding& ending : start.endings) {
+                if (ending.airtime > c.max_inputs) continue;  // past the approach's horizon
+                if (start.kind == StartKind::ceiling || start.kind == StartKind::grind ||
+                    start.kind == StartKind::corner_jump_cancel)
+                    continue;  // their flights continue from the mid-air state (the approach has no contact)
+                const Face& face = gate.geometry().face(ending.kind == EndingKind::land ? ending.target.face
+                                                                                        : ending.via.value());
+                const std::optional<std::int64_t> landing = first_descent(trace, face.plane);
+                ASSERT_TRUE(landing.has_value());
+                EXPECT_EQ(*landing, ending.airtime - 1);
+                EXPECT_EQ(trace.position.at(static_cast<std::size_t>(*landing)), ending.height);
+                ++(ending.kind == EndingKind::land ? landings : flights);
+            }
+        }
+    }
+    EXPECT_GT(hits, 0u);
+    EXPECT_GT(flights, 0u);
+    EXPECT_GT(landings, 0u);
+}
+
+TEST(TransferTableTests, AChoiceEndsWithinTheInputLimit) {
+    // A landing is built only when its landing state (its airtime) is within the inputs left, as the approach replay's
+    // horizon held it: with its airtime left it is, with one input fewer it is not; a ceiling hit likewise by its
+    // contact state (its hit input + 1). Checked on the ones built with every input left.
+    const Scene s = course();
+    InteractionGate gate(s);
+    const GenerationContext c = test::context(on_start(s), gate);
+    auto built = [&](MovementType type, std::int64_t inputs, const std::function<bool(const MovementChoice&)>& is) {
+        GenerationContext limited = c;
+        limited.max_inputs = inputs;
+        const std::vector<MovementChoice> all = generate_choices(type, limited);
+        return std::any_of(all.begin(), all.end(), is);
+    };
+    std::size_t landings = 0, hits = 0;
+    for (const AirborneStart& start : gate.transfers(c.launch).starts) {
+        if (start.kind == StartKind::jump)
+            for (const FlightEnding& ending : start.endings) {
+                if (ending.kind != EndingKind::land) continue;
+                auto lands = [&](const MovementChoice& choice) {
+                    return choice.profile.jump.at(0) && choice.terminal_support == ending.target.face &&
+                           choice.profile.duration == ending.airtime && choice.profile.case_events.empty();
+                };
+                if (!built(MovementType::normal, c.max_inputs, lands)) continue;
+                EXPECT_TRUE(built(MovementType::normal, ending.airtime, lands)) << ending.target.face;
+                EXPECT_FALSE(built(MovementType::normal, ending.airtime - 1, lands)) << ending.target.face;
+                ++landings;
+            }
+        if (start.kind == StartKind::ceiling) {
+            const std::int64_t state = start.hit.value() + 1;
+            auto meets = [&](const MovementChoice& choice) {
+                const std::vector<ContactEvent>& events = choice.profile.contact_events;
+                const bool hit = std::any_of(events.begin(), events.end(), [&](const ContactEvent& e) {
+                    return e.role == ContactRole::ceiling && e.face == start.via;
+                });
+                return choice.profile.duration == state && hit;
+            };
+            if (!built(MovementType::ceiling, c.max_inputs, meets)) continue;
+            EXPECT_TRUE(built(MovementType::ceiling, state, meets)) << *start.via;
+            EXPECT_FALSE(built(MovementType::ceiling, state - 1, meets)) << *start.via;
+            ++hits;
+        }
+    }
+    EXPECT_GT(landings, 0u);
+    EXPECT_GT(hits, 0u);
+}
+
 TEST(TransferTableTests, APretendFacesBlipFamilyEndingsAreTheGeneratorsToo) {
     // From each pretend face a blip-up or corner case ends on (over a top with nothing under the feet), every move the
     // generator builds is in that pretend launch's own table, blip-family endings included.
@@ -856,6 +942,7 @@ TEST(TransferTableTests, APretendFacesJumpsAndWalkOffsAreTheGeneratorsLandingsFr
         c.state = boundary_state(program);
         c.max_inputs = 40;
         c.scene = std::make_shared<const GenerationScene>(scene);  // no gate
+        c.launch = AnchorScene(scene).launch_of(program);
         std::set<StartKind> compared;
         for (const MovementChoice& choice : generate_choices(MovementType::normal, c)) {
             if (!choice.terminal_support || !choice.profile.grounded.back()) continue;
@@ -1121,9 +1208,11 @@ TEST(TransferTableTests, EveryWayOffTheTableListsIsOneGenerationWrites) {
 
 TEST(TransferTableTests, AContradictoryCombinationIsNoEntry) {
     // A start variant and an ending variant whose rows bound a shared state to areas that do not meet are no
-    // combination; what pairs with nothing is left out. Generation with no gate builds each dropped combination (with
-    // rows that contradict); gated generation builds none of them (every move it builds is in the table). The flush
-    // walk-off's case is AFlushCrossingIsAWalkOffWithItsWays.
+    // combination; what pairs with nothing is left out. Generation builds every choice from the ground from the table,
+    // so with or without a gate it offers no start the table leaves out (the cancels past slab's corners). A start
+    // that ends in the air (a grind) gets its endings from the mid-air generator, which with no gate checks nothing
+    // and so still builds the combinations that contradict; gated generation builds none of them (every move it builds
+    // is in the table). The flush walk-off's case is AFlushCrossingIsAWalkOffWithItsWays.
     auto no_gate_built = [](const Scene& s, const std::string& start, const std::string& face) {
         std::size_t built = 0;
         for (const Generated& g : generated_ends(s, on_start(s), 0, false))
@@ -1149,7 +1238,7 @@ TEST(TransferTableTests, AContradictoryCombinationIsNoEntry) {
         InteractionGate gate(s);
         for (const AirborneStart& start : gate.transfers(Launch{"start", 1., true}).starts)
             if (start.kind == StartKind::corner_jump_cancel) EXPECT_FALSE(lands(start, "start"));
-        EXPECT_GT(no_gate_built(s, "corner_jump_cancel", "start"), 0u);
+        EXPECT_EQ(0u, no_gate_built(s, "corner_jump_cancel", "start"));
         expect_generated_in_table(s, on_start(s), 8);
     }
     {
@@ -1390,10 +1479,11 @@ TEST(TransferTableTests, LandingGroupsPutBackwardCrossingsLast) {
 
 TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
     // With no gate generation checks no reach, so it builds every variant of every move it lists: on every path both
-    // list, its moves' rows are exactly the table's combinations. Its walk-offs write no way rows (the ways come from
-    // the gate's walk-off check), so a walk-off path is compared on its ending variants alone; the gated tests compare
-    // the ways. From the supported launches of the scenes above, the stepping fixtures, and the pretend faces gated
-    // generation ends on (entries and corners there are at the pretend feet, not the face's plane).
+    // list, its moves' rows are exactly the table's combinations. A walk-off takes only its landing group's first group
+    // of ways, so a walk-off path's moves are each one of the table's combinations and are compared on their ending
+    // variants; the gated tests compare the ways. From the supported launches of the scenes above, the stepping
+    // fixtures, and the pretend faces gated generation ends on (entries and corners there are at the pretend feet, not
+    // the face's plane).
     struct Case {
         Scene scene;
         Program root;
@@ -1427,8 +1517,24 @@ TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
         const std::map<Path, std::set<Rows>> whole = table_rows(table), endings = table_rows(table, true);
         std::map<Path, std::set<Rows>> generated;
         std::map<Path, std::int64_t> airtime;  // the generator's fastest on each path
+        const AirborneStart* walk_offs = nullptr;
+        for (const AirborneStart& start : table.starts)
+            if (start.kind == StartKind::walk_off) walk_offs = &start;
         for (const Generated& g : generated_ends(c.scene, c.root, 0, false)) {
-            generated[g.path].insert(g.rows);
+            // A walk-off's rows are a table way's, then its ending's: one of the table's combinations, compared on
+            // its ending's rows below.
+            Rows rows = g.rows;
+            if (g.path.start == "walk_off" && walk_offs) {
+                const auto listed = whole.find(g.path);
+                EXPECT_TRUE(listed != whole.end() && listed->second.count(g.rows)) << trace_of(g.path);
+                for (const TransferVariant& way : walk_offs->variants)
+                    if (!way.rows.empty() && way.rows.size() <= rows.size() &&
+                        std::equal(way.rows.begin(), way.rows.end(), rows.begin())) {
+                        rows.erase(rows.begin(), rows.begin() + static_cast<std::ptrdiff_t>(way.rows.size()));
+                        break;
+                    }
+            }
+            generated[g.path].insert(rows);
             const auto [it, inserted] = airtime.emplace(g.path, g.airtime);
             if (!inserted) it->second = std::min(it->second, g.airtime);
         }

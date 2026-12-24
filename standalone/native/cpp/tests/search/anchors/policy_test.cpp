@@ -1394,6 +1394,7 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
         c.state = boundary_state(p);
         c.max_inputs = 40;
         c.scene = std::make_shared<const GenerationScene>(s);  // no gate
+        c.launch = AnchorScene(s).launch_of(p);
         std::vector<MovementChoice> out;
         for (const auto& kind : kinds)
             for (MovementChoice& choice : generate_choices(kind, c)) out.push_back(std::move(choice));

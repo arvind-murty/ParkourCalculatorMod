@@ -1,5 +1,5 @@
-// Leave classes and leave sets over a face's ways off, a way's rows and the drop rule (the run-off walk-off, the
-// repair and the transfer table's landing groups), and the run-off's walk-off faces.
+// Leave classes and leave sets over a face's ways off, a way's rows and the drop rule (the walk-off generation builds
+// from the transfer table's landing groups, the repair and the table itself).
 #pragma once
 
 #include <array>
@@ -10,9 +10,7 @@
 #include <string>
 #include <vector>
 
-#include "pkc/envelopes.hpp"
 #include "pkc/program.hpp"
-#include "pkc/scene/scene.hpp"
 #include "pkc/spatial/surfaces.hpp"
 
 namespace pkc {
@@ -43,20 +41,11 @@ std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::ve
 // `open` is asked of every way of a set before the next set.
 std::vector<std::size_t> open_ways(const std::vector<std::vector<std::size_t>>& sets,
                                    const std::function<bool(std::size_t)>& open);
+// The ways `set` (indices into `regions`, each way's rectangle) nearest `midpoint` (x, z) first: its distance to the
+// way's rectangle (the repair's order, and a walk-off landing group's).
+std::vector<std::size_t> nearest_first(const std::vector<Rect>& regions, std::vector<std::size_t> set,
+                                       const std::array<double, 2>& midpoint);
 // A way's rows at `state`, named `name`: one per bound, kSolverMargin past it.
 std::vector<ConstraintRow> way_rows(const FaceSide& way, std::int64_t state, const std::string& name);
-
-// The ways a program can walk off its launch face at a cut: the face, and the rows of each way off it (ways_off) the
-// envelopes reach at the cut, from the first leave set that has any (none: no set has one), named
-// `walk_off:<face>`, one per bound. Generation makes one walk-off per way.
-struct WalkOffFaces {
-    std::string face;
-    std::vector<std::vector<ConstraintRow>> options;
-};
-
-// The ways the program can walk off its launch face at `cut`, or nullopt when there are none; `landing` is the
-// rectangle it lands in (player space).
-std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
-                                           std::int64_t cut, const Envelopes& envelopes, const Region& landing);
 
 }  // namespace pkc

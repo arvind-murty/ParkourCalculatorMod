@@ -253,6 +253,7 @@ TEST(ProposalOwnershipTests, ResumeSkipsCompositionForConsumedRawOrdinals) {
     context.state = boundary_state(root);
     context.max_inputs = 20;
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.launch = AnchorScene(scene).launch_of(root);
     std::vector<MovementChoice> good;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context))
         if (good.size() < 2 && append_choice(root, c)) good.push_back(c);
@@ -405,20 +406,22 @@ TEST(Real11JointPrerequisiteTests, B3LowerHigherConjunctionIsDroppedInGeneration
     const std::vector<std::string>& anchors = policy.anchors;
     context.feet_allowed_fn = feet_allowed_fn(*anchor_scene, anchors, group_end,
                                               task.face, p);
-    std::int64_t corner_calls = 0;
-    context.observe_corner_rows = [&corner_calls] { ++corner_calls; };
+    context.launch = anchor_scene->launch_of(p);
     InteractionGate gate(scene);
     context.gate = &gate;
-    // The sides and corners whose own rows reach are named; generation drops each, its lower landing and higher face out
-    // of each other's reach (rows_together), so no child reaches the screen.
+    // Every flight case the launch's transfer table lists lands or rises on a face the group's feet rule leaves out, so
+    // no child reaches the screen and the gate is asked nothing.
+    std::size_t flights = 0;
+    for (const AirborneStart& start : gate.transfers(context.launch).starts)
+        for (const FlightEnding& ending : start.endings)
+            if (ending.kind != EndingKind::land) {
+                ++flights;
+                EXPECT_FALSE(context.feet_allowed(*ending.via) && context.feet_allowed(*ending.higher));
+            }
+    EXPECT_GT(flights, 0u);
     const std::vector<MovementChoice> choices = generate_choices(MovementType::stepping, context);
     EXPECT_TRUE(choices.empty());
-    EXPECT_GT(corner_calls, 0);
-    std::int64_t together = 0;
-    for (const GateExclusion& x : gate.exclusions)
-        together += x.proof.reason == ProofReason::interval_reach_contradiction ||
-                    x.proof.reason == ProofReason::norm_reach_contradiction;
-    EXPECT_GT(together, 0);
+    EXPECT_TRUE(gate.exclusions.empty());
 }
 
 // On its stepping tick an air stepping case or a grind moves at the height where its case stops the move, so its phases

@@ -1722,8 +1722,10 @@ TEST(EncounterTests, ATakeoffUnderALowCeilingLeavesItTowardTheStep) {
     // step has no landing contact: without its top it would keep -x), and a corner jump cancel's toward its region
     // past the corner. Together, the two z ways. A corner jump cancel's own move keeps the take-off height, so the scan
     // meets the ceiling on no move; its rows still sit at the take-off, the hit's tick, as they do when the envelope's
-    // Y range reaches the jump height (1.42, above the ceiling's plane).
-    const Value solids = json("[[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]");
+    // Y range reaches the jump height (1.42, above the ceiling's plane). A pit's floor (top -5) lies far below, so a
+    // cancel past a corner over nothing still lands (a start with no landing is no transfer).
+    const Value solids =
+        json("[[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1], [-6, -6, -6, 8, -5, 8]]");
     for (const MovementCase kind :
          {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
         SCOPED_TRACE(std::string(codec::enum_name(kind)));
@@ -1746,8 +1748,9 @@ TEST(EncounterTests, ATakeoffsWaysMustBeReachableWithItsOwnRows) {
     // set can, the backward set is tried. The step's top is two rectangles (the ceiling covers it up to x 2.3 over
     // z -.3..1.3): A x 1.7..3.3 by z 1.3..2.3, beside the ceiling's +z side, and B x 2.3..3.3 by z -.3..2.3. Each
     // program by its take-off's entry row and its top rectangle (a step) or the Z edge row it passes at J (a corner
-    // jump cancel).
-    const Value solids = json("[[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]");
+    // jump cancel). The pit below is that test's.
+    const Value solids =
+        json("[[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1], [-6, -6, -6, 8, -5, 8]]");
     const Way plus{"Z GE 1.3001"}, minus{"Z LE -0.3001"};
     // Toward A only +z is forward, -z and -x lie behind the ceiling. Toward B both z ways are side ways: a take-off
     // entering across the step's Z- side (z <= -.3) cannot also be at z >= 1.3, nor one across its Z+ side at

@@ -197,6 +197,7 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
         context.state = boundary_state(program);
         context.max_inputs = max_inputs - program.profile.duration;
         context.scene = generation_scene;
+        context.launch = AnchorScene(scene).launch_of(program);
         std::vector<MovementChoice> choices;
         for (MovementType kind : domain.types)
             for (MovementChoice& c : generate_choices(kind, context)) choices.push_back(std::move(c));

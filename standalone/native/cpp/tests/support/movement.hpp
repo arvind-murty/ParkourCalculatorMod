@@ -42,6 +42,9 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
 
 // A scene of `solids` with one support per solid on its top, named b0, b1, ...
 Scene scene_of(const Value& solids);
+// The launch of a scalar context standing at `feet` in a scene with no start block (scene_of's): the first top face at
+// that height, else a pretend launch at `feet` over the highest top face below it (retained_launch's form).
+std::optional<Launch> launch_at(const Scene& scene, double feet = 1.);
 // Each `kind` stepping choice over `solids` appended to the scalar rest state's program (no gate), in generation order.
 std::vector<Program> stepping_case_programs(const Value& solids, MovementCase kind);
 

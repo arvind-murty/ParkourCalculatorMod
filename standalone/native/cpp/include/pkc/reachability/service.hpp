@@ -97,12 +97,6 @@ public:
     std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
                                          const Objective& objective);
 
-    // The ways a no-jump run-off can leave its launch face by toward a landing (its rectangle, player space), each as its
-    // rows at the context's end state: walk_off_faces' options; nullopt without a launch face. None logs the exclusion,
-    // its region the reach at that state.
-    std::optional<std::vector<std::vector<ConstraintRow>>> walk_off(const GenerationContext& context,
-                                                                    const Region& landing, const GateLabel& label);
-
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.
     const NumericalResult* answer(const std::string& kind, const std::string& fingerprint) const;
@@ -161,8 +155,5 @@ std::optional<SpaceBox> approach_state(const GenerationContext& context, std::in
 // known reach, none when it is out of reach. heuristics/backward.hpp measures this part.
 std::optional<Region> reachable_part(const GenerationContext& context, const Region& region, std::int64_t tick,
                                      bool jumping);
-// The gate's walk_off; nullopt without a gate.
-std::optional<std::vector<std::vector<ConstraintRow>>> walk_off_sides(const GenerationContext& context,
-                                                                      const Region& landing, const GateLabel& label);
 
 }  // namespace pkc

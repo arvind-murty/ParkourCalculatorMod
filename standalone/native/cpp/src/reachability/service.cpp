@@ -296,31 +296,6 @@ bool InteractionGate::rows_together(const GenerationContext& context, const Move
     return false;
 }
 
-std::optional<std::vector<std::vector<ConstraintRow>>> InteractionGate::walk_off(const GenerationContext& context,
-                                                                                 const Region& landing,
-                                                                                 const GateLabel& label) {
-    if (answer_query)
-        if (std::optional<ReachVerdict> proof = answer_query(label, false)) {
-            if (proof->ruled_out) return std::vector<std::vector<ConstraintRow>>{};
-            return std::nullopt;
-        }
-    const std::shared_ptr<const Envelopes> envelope = approach(context, 1, false);  // the walk-off input's phases
-    const std::int64_t cut = context.program->profile.duration;
-    auto faces = walk_off_faces(scene_, geometry_, *context.program, cut, *envelope, landing);
-    ++checked;
-    if (!faces) return std::nullopt;
-    if (!faces->options.empty()) return faces->options;
-    ReachVerdict proof;
-    proof.ruled_out = true;
-    proof.reason = ProofReason::launch_support_not_left;
-    proof.tick = cut;
-    proof.face = faces->face;
-    // Logged at the reach of the walk-off state: no way off the face meets it.
-    exclusions.push_back({label.owner, label.role, {context.frame_id},
-                          rows_region({}, envelope->states.at(static_cast<std::size_t>(cut))), cut, proof});
-    return std::vector<std::vector<ConstraintRow>>{};
-}
-
 std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
                                                       const GateAnalysis& analysis, const Objective& objective) {
     auto prepared = this->prepared(program);
@@ -407,13 +382,6 @@ std::optional<Region> reachable_part(const GenerationContext& context, const Reg
     const std::optional<SpaceBox> reach = approach_state(context, tick, jumping);
     if (!reach) return region;  // no gate
     return within(region, *reach);
-}
-
-std::optional<std::vector<std::vector<ConstraintRow>>> walk_off_sides(const GenerationContext& context,
-                                                                      const Region& landing, const GateLabel& label) {
-    InteractionGate* gate = context.gate;
-    if (!gate) return std::nullopt;
-    return gate->walk_off(context, landing, label);
 }
 
 }  // namespace pkc

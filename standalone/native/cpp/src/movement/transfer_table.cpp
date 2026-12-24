@@ -26,11 +26,10 @@ Rows joined(Rows a, const Rows& b) {
 }
 
 // A variant as the table lists it and, while the table is built, what its landing groups are judged by: a start
-// variant's crossing (a walk-off's way off the launch face, or the one line a grind entry or corner jump cancel
+// variant's crossing (a walk-off's way off the launch face, `way`, or the one line a grind entry or corner jump cancel
 // crosses, moving in its direction; neither for a start with no crossing) and an ending variant's first rectangle (the
 // landing rectangle, a blip family's lower rectangle).
 struct Variant : TransferVariant {
-    std::optional<FaceSide> way;
     std::optional<SideBound> line;
     std::optional<Region> first;
 };
@@ -52,8 +51,8 @@ std::vector<Variant> distinct(const std::vector<Variant>& all) {
 std::vector<Variant> contact_rectangles(const Face& face, std::int64_t state) {
     std::vector<Variant> out;
     for (const Region& r : face.regions)
-        out.push_back(
-            Variant{{with_part(finite_rows(1, r, state), RowPart::variant), r}, std::nullopt, std::nullopt, r});
+        out.push_back(Variant{{with_part(finite_rows(1, r, state), RowPart::variant), r, 0, 0, std::nullopt},
+                              std::nullopt, r});
     return distinct(out);
 }
 
@@ -65,7 +64,7 @@ std::vector<Variant> entered(const Face& face, double y, std::int64_t state, con
     for (const Region& r : face.regions) {
         const Rows rectangle = with_part(rectangle_rows(r, state + 1, region_rows(after)), RowPart::variant);
         for (const EdgeEntry& entry : entries(face, r, y, state, name))
-            out.push_back(Variant{{joined(entry.rows, rectangle), r, 0, entry.rows.size()}, std::nullopt,
+            out.push_back(Variant{{joined(entry.rows, rectangle), r, 0, entry.rows.size(), std::nullopt},
                                   SideBound{entry.edge.axis == 0 ? Axis::x : Axis::z, -entry.edge.sign,
                                             entry.edge.coordinate},
                                   std::nullopt});
@@ -83,7 +82,7 @@ std::vector<Variant> cornered_rows(const Face& face, double y, std::int64_t firs
             for (const Corner& corner : convex_corners(face, xdir, zdir, y)) {
                 Rows rows = with_part(corner_rows(corner, first, first + 1, xdir), RowPart::variant);
                 const std::size_t n = rows.size();
-                out.push_back(Variant{{std::move(rows), std::nullopt, 0, n}, std::nullopt,
+                out.push_back(Variant{{std::move(rows), std::nullopt, 0, n, std::nullopt},
                                       SideBound{Axis::x, xdir, corner.x.coordinate}, std::nullopt});
             }
     return distinct(out);
@@ -193,14 +192,15 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
     else
         for (const FaceSide& way : ways_off(from))
             ways.push_back(Variant{{with_part(way_rows(way, 0, "walk_off:" + from.name), RowPart::variant),
-                                    std::nullopt, 0, 0},
-                                   way, std::nullopt, std::nullopt});
+                                    std::nullopt, 0, 0, way},
+                                   std::nullopt, std::nullopt});
     ways = distinct(ways);
     for (const std::string& face : kinds.walk_off)
         if (face != launch.face || !launch.supported)
             add(StartKind::walk_off, std::nullopt, face, fall, landing(*fall, tops.at(face)));
     const std::vector<const Face*> undersides =
         scene.ceiling_hits.value_or(true) ? geometry.contact_faces(1, -1) : std::vector<const Face*>{};
+    std::map<std::string, std::int64_t> hits;  // each underside's hit input
     for (const Face* underside : undersides) {
         if (!kinds.ceiling.count(underside->name)) continue;
         const double plane = underside->plane;
@@ -216,6 +216,7 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
             add(StartKind::ceiling, underside->name, face, bounced, landing(*bounced, tops.at(face)));
         // Each rectangle of the underside, held on the hit's tick (no crossing).
         start_variants[{StartKind::ceiling, underside->name}] = contact_rectangles(*underside, *hit);
+        hits[underside->name] = *hit;
         const double clearance = plane - top;
         if (!(0 <= clearance && clearance < f32(.42))) continue;
         // Each way into each underside rectangle on the jump input, then that rectangle on the next state.
@@ -275,8 +276,8 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         std::vector<Variant> lowers;
         for (const Region& a : lower.regions)
             lowers.push_back(Variant{{with_part(rectangle_rows(a, L, kLandingRows), RowPart::variant), std::nullopt,
-                                      0, 0},
-                                     std::nullopt, std::nullopt, a});
+                                      0, 0, std::nullopt},
+                                     std::nullopt, a});
         // Each lower rectangle, then each of `onto`; its first rectangle is the lower one, its judged rectangle and
         // span `onto`'s (the span after the lower rectangle's rows).
         auto after_lower = [&](const std::vector<Variant>& onto) {
@@ -285,8 +286,8 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
                 for (const Variant& v : onto) {
                     const std::size_t n = lower_part.rows.size();
                     out.push_back(Variant{{joined(lower_part.rows, v.rows), v.judged, n + v.crossing_begin,
-                                           n + v.crossing_end},
-                                          std::nullopt, std::nullopt, lower_part.first});
+                                           n + v.crossing_end, std::nullopt},
+                                          std::nullopt, lower_part.first});
                 }
             return distinct(out);
         };
@@ -324,7 +325,7 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
                 const Launch target = c == MovementCase::blip
                                           ? on_top(higher->name)
                                           : retained_launch(c, higher->name, lower.name, y).value();
-                endings.push_back(FlightEnding{kind, lower.name, higher->name, target, landed.airtime, listed});
+                endings.push_back(FlightEnding{kind, lower.name, higher->name, target, landed.airtime, y, listed});
             }
         }
     };
@@ -334,15 +335,17 @@ TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, 
         // is one generation never builds.
         const std::vector<Variant>& variants = start_variants.at(key);
         if (onto.empty() || variants.empty()) continue;
-        AirborneStart start{key.first, key.second, {}, {}};
+        AirborneStart start{key.first, key.second, {}, {}, std::nullopt};
+        if (key.first == StartKind::ceiling) start.hit = hits.at(*key.second);
         for (const auto& [face, landed] : onto) {
             // Each rectangle of the face, held on the landing tick, that some start variant pairs with.
             std::vector<EndingVariant> rectangles;
             for (const Variant& v : contact_rectangles(geometry.face(face), landed.airtime - 1))
                 if (std::optional<EndingVariant> e = paired(from, variants, v)) rectangles.push_back(std::move(*e));
             if (!rectangles.empty())
-                start.endings.push_back(FlightEnding{EndingKind::land, std::nullopt, std::nullopt, on_top(face),
-                                                     landed.airtime, rectangles});
+                start.endings.push_back(
+                    FlightEnding{EndingKind::land, std::nullopt, std::nullopt, on_top(face), landed.airtime,
+                                 landed.trace->position.at(static_cast<std::size_t>(landed.airtime - 1)), rectangles});
             blips(face, landed, variants, start.endings);
         }
         if (start.endings.empty()) continue;  // every combination contradicts

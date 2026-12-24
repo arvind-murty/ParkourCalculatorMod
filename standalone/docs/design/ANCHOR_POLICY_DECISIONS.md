@@ -423,16 +423,15 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
   Run-offs and step-ups take no part in beating and hold no reserve. The first run
   count whose children pass the frontier's screens keeps a candidate; the landing
   block's own expansion then finds the jumps after it.
-- **Walk-off faces.** A run-off's player centre must be off its launch block's
-  exposed top at the walk-off tick (the Y sweep of that input starts from the
-  previous state's X/Z). The launch block's faces are tried by where the landing
-  block lies: beyond one face, that face and the two side faces (the one toward
-  the landing block first), the opposite face only when those three are blocked;
-  diagonal, the two facing faces, the two opposite only when both are blocked;
-  overlapping, all four, nearest first. A face is blocked when a neighbouring
-  solid covers it entirely (`SceneGeometry::sides`, as for obstacle sides). The
-  generators drop a run-off that cannot reach any open face and otherwise make it
-  once per reachable open face of the first set that has one, with that face's row
+- **Walk-off ways.** A run-off's player centre must be off its launch face at the
+  walk-off tick (the Y sweep of that input starts from the previous state's X/Z).
+  The launch face's ways off (a walled part of an edge is no way) are tried by
+  where the landing lies, the transfer table's landing groups: beyond one side,
+  that side and the two side ways (nearest the reach first), the opposite only
+  when none of those three reaches; diagonal, the two facing ways, the two
+  opposite only when neither reaches; overlapping, all four. Generation drops a
+  run-off that reaches no way and otherwise makes it once per reachable way of the
+  first group that has one, with that way's rows
   ([obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)).
 - **Reserves** (advantageous jumps only) are held in the frontier's `alternatives`
   with the options they wait on (`watch`), restored when every watched option's
@@ -472,7 +471,8 @@ Within 22.5° of an axis the heading is that axis and allows moving forward and 
 sideways, so only straight back is disallowed; otherwise it is its quadrant's diagonal
 and allows only its two forward axis directions. This is a heuristic for when the
 landing is not known; the run-off walk-off, which knows the region the player reaches
-next, keeps its own leave sets (`leave_sets`, `constraints/contacts`).
+next, keeps its own leave classes (the transfer table's landing groups, `way_class`,
+`constraints/contacts`).
 
 A move is backward for:
 

@@ -49,7 +49,7 @@ TEST(ProgramModelTests, Real11ProgramsAndChoicesRoundTrip) {
             const Value encoded = to_value(program);
             EXPECT_TRUE(identical(encoded, to_value(program_from_value(encoded))));
             ++programs;
-            for (const auto& kind : test::generated(program, gate, std::nullopt))
+            for (const auto& kind : test::generated(program, gate, AnchorScene(scene).launch_of(program)))
                 for (const MovementChoice& choice : kind) {
                     const Value c = to_value(choice);
                     EXPECT_TRUE(identical(c, to_value(choice_from_value(c))));
@@ -108,7 +108,7 @@ TEST(ProgramModelTests, AChildKeepsTheFacesItsParentsCornersTurnedOnto) {
     InteractionGate gate(scene);
     Program parent = roots.at(0);
     parent.turned = std::vector<TurnedSide>{{"b1 Z-", "b1 X+"}};
-    for (const auto& kind : test::generated(parent, gate, std::nullopt))
+    for (const auto& kind : test::generated(parent, gate, AnchorScene(scene).launch_of(parent)))
         for (const MovementChoice& choice : kind)
             if (const std::optional<Program> child = append_choice(parent, choice)) {
                 EXPECT_EQ(parent.turned, child->turned);
@@ -230,6 +230,7 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
         context.state = boundary_state(program);
         context.max_inputs = 30;
         context.scene = generation_scene;
+        context.launch = AnchorScene(generation_scene->scene).launch_of(program);
         const std::vector<MovementChoice> normal = generate_choices(MovementType::normal, context);
         const std::vector<MovementChoice> stepping = generate_choices(MovementType::stepping, context);
         std::vector<MovementChoice> out;
@@ -287,6 +288,7 @@ TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
     context.state = boundary_state(start);
     context.max_inputs = 30;
     context.scene = std::make_shared<const GenerationScene>(scene);
+    context.launch = AnchorScene(scene).launch_of(start);
     std::map<std::string, std::set<std::string>> variants;  // the key without its rows -> the full keys
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, context)) {
         const std::optional<Program> child = append_choice(start, choice);

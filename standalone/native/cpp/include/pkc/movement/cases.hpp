@@ -79,6 +79,13 @@ struct ReachedOption {
 // or the anchor's face); without, every reachable rectangle passes.
 std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
                                             bool jumping, const GateLabel& label, bool rules = false);
+// One of them: `rectangle` when reachable at `tick` (its finite rows' reach, under `label`), judged as above.
+std::optional<ReachedOption> reachable_rectangle(const GenerationContext& context, const Region& rectangle,
+                                                 std::int64_t tick, bool jumping, const GateLabel& label, bool rules);
+// One rectangle of a stepping case's position after (not a corner's), checked and judged as after_choices does its
+// face's.
+std::optional<ReachedOption> after_rectangle(const GenerationContext& context, const CaseEvent& event,
+                                             const Region& rectangle, bool jumping);
 // Whether `rows` can all hold: at every state, the horizontal rows held there alone bound a region, not an inverted
 // box. Geometry only; travel between states is the reach's.
 bool rows_bound_regions(const std::vector<ConstraintRow>& rows);

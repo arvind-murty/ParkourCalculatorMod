@@ -1,4 +1,4 @@
-// Leave classes and sets, the drop rule, a way's rows and run-off faces.
+// Leave classes and sets, the drop rule and a way's rows.
 #include "pkc/constraints/contacts.hpp"
 
 #include <algorithm>
@@ -9,68 +9,8 @@
 #include <vector>
 
 #include "../schema.hpp"
-#include "pkc/envelopes.hpp"
 
 namespace pkc {
-namespace {
-
-// Whether the envelopes rule out every cover rectangle of a top face (its contact region) at `tick` in `phases`.
-bool ruled_out(const Envelopes& envelopes, const Face& face, std::int64_t tick,
-               const std::vector<MovementPhase>& phases) {
-    for (std::size_t k = 0; k < face.cover.size(); ++k)
-        if (!interaction_reachability(envelopes, phase_alternatives(tick, contact_region(face, k), phases, false))
-                 .ruled_out)
-            return false;
-    return true;
-}
-
-}  // namespace
-
-std::optional<WalkOffFaces> walk_off_faces(const Scene& scene, const SceneGeometry& geometry, const Program& program,
-                                           std::int64_t cut, const Envelopes& envelopes, const Region& landing) {
-    const Profile& profile = program.profile;
-    if (!profile.grounded.at(cut) || profile.ladder_ticks.at(cut)) return std::nullopt;
-    // A pretend face (a retained-height case's grounded state) has no support to leave.
-    for (const CaseEvent& e : profile.case_events)
-        if (e.input + 1 == cut && retained_launch(e.movement_case, e.face, e.lower_face, e.plane)) return std::nullopt;
-    const double y0 = profile.position.at(cut);
-    // The launch face: the feet's top face the envelopes do not rule out at `cut`.
-    auto underfoot = [&](const Face& f) {
-        return std::fabs(f.plane - y0) < 1e-7 && !ruled_out(envelopes, f, cut, {MovementPhase::y});
-    };
-    const Face* launch = nullptr;
-    if (cut) {
-        // The landing or step that brought the player onto it.
-        for (const auto& e : profile.contact_events)
-            if (e.offset == cut - 1 && (e.role == ContactRole::landing || e.role == ContactRole::step) && e.face)
-                if (const Face* f = geometry.find_face(*e.face); f && underfoot(*f)) launch = f;
-    } else if (const Face& start = geometry.start_face(scene); underfoot(start)) {
-        // The start position cannot leave its face on the first tick.
-        return WalkOffFaces{start.name, {}};
-    }
-    if (!launch) {
-        // Landed earlier and walked: the one top face underfoot.
-        for (const Face& f : geometry.faces(1, 1))
-            if (underfoot(f)) {
-                if (launch) return std::nullopt;
-                launch = &f;
-            }
-        if (!launch) return std::nullopt;
-    }
-    // The ways off the launch face (walled parts of its edges are no way), each as its rows at `cut`.
-    const std::vector<FaceSide> ways = ways_off(*launch);
-    const std::string name = "walk_off:" + launch->name;
-    const SpaceBox& state = envelopes.states.at(cut);
-    const std::array<double, 2> midpoint{(0. + state.x[0] + state.x[1]) / 2, (0. + state.z[0] + state.z[1]) / 2};
-    // The first leave set with a way the envelope reaches at `cut`, every such way of it: the order is a preference, so
-    // a set whose ways are all out of reach gives way to the next.
-    std::vector<std::vector<ConstraintRow>> options;
-    for (std::size_t i : open_ways(leave_sets(*launch, ways, landing, midpoint), [&](std::size_t way) {
-             return !interaction_reachability(envelopes, Interaction{way_rows(ways[way], cut, name), {}, {}}).ruled_out;
-         }))
-        options.push_back(way_rows(ways[i], cut, name));
-    return WalkOffFaces{launch->name, options};
-}
 
 std::vector<std::size_t> open_ways(const std::vector<std::vector<std::size_t>>& sets,
                                    const std::function<bool(std::size_t)>& open) {
@@ -131,22 +71,25 @@ std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::ve
         const LeaveClass c = next ? way_class(face, ways[i], *next) : LeaveClass::side;
         (c == LeaveClass::backward ? backward : c == LeaveClass::forward ? forward : side).push_back(i);
     }
-    // Nearest the midpoint first: its distance to the way's rectangle (the repair's order).
-    auto ordered = [&](std::vector<std::size_t> set) {
-        auto distance = [&](std::size_t i) {
-            const Rect& r = ways[i].region;
-            return std::hypot(std::max({0., r[0] - midpoint[0], midpoint[0] - r[2]}),
-                              std::max({0., r[1] - midpoint[1], midpoint[1] - r[3]}));
-        };
-        std::stable_sort(set.begin(), set.end(), [&](std::size_t a, std::size_t b) { return distance(a) < distance(b); });
-        return set;
-    };
-    std::vector<std::size_t> first = ordered(forward);
-    for (std::size_t i : ordered(side)) first.push_back(i);
+    std::vector<Rect> regions;
+    for (const FaceSide& way : ways) regions.push_back(way.region);
+    std::vector<std::size_t> first = nearest_first(regions, forward, midpoint);
+    for (std::size_t i : nearest_first(regions, side, midpoint)) first.push_back(i);
     std::vector<std::vector<std::size_t>> out;
     if (!first.empty()) out.push_back(first);
-    if (!backward.empty()) out.push_back(ordered(backward));
+    if (!backward.empty()) out.push_back(nearest_first(regions, backward, midpoint));
     return out;
+}
+
+std::vector<std::size_t> nearest_first(const std::vector<Rect>& regions, std::vector<std::size_t> set,
+                                       const std::array<double, 2>& midpoint) {
+    auto distance = [&](std::size_t i) {
+        const Rect& r = regions.at(i);
+        return std::hypot(std::max({0., r[0] - midpoint[0], midpoint[0] - r[2]}),
+                          std::max({0., r[1] - midpoint[1], midpoint[1] - r[3]}));
+    };
+    std::stable_sort(set.begin(), set.end(), [&](std::size_t a, std::size_t b) { return distance(a) < distance(b); });
+    return set;
 }
 
 }  // namespace pkc

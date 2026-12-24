@@ -347,6 +347,7 @@ std::map<std::string, std::int64_t> landings(const Scene& s, const Program& prog
     context.state = boundary_state(program);
     context.max_inputs = max_inputs - program.profile.duration;
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.launch = AnchorScene(s).launch_of(program);
     std::map<std::string, std::int64_t> found;
     for (MovementType kind : domain.types)
         for (const MovementChoice& choice : generate_choices(kind, context)) {
@@ -418,6 +419,7 @@ TEST(FasterTakeoffTests, AJumpNowLandingOnTheLaunchFaceSetsNoN) {
     context.state = boundary_state(root);
     context.max_inputs = 40;
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.launch = AnchorScene(s).launch_of(root);
     std::optional<Program> decision;
     for (const MovementChoice& c : generate_choices(MovementType::normal, context)) {
         const std::optional<Program> child = append_choice(root, c, 40);
@@ -1205,7 +1207,8 @@ std::vector<GuidePoint> start_to_goal(const Scene& scene) {
 
 TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
     // Every node solve fails and no arrival is kept: the frame start's own moves (decision depth 1), node-solved or
-    // emitted (move_text), in the order the search takes them, until the search is exhausted. A move onto a face of
+    // emitted (move_text), until the search is exhausted, compared as a multiset: among moves of equal priority the
+    // search takes them in generation order, which is the transfer table's, not a contract. A move onto a face of
     // several rectangles is one program per rectangle in reach whose rows reach together.
     const std::map<std::string, std::string> expected{
         {"blip", R"(["|jump|goal@10", "blip|jump|goal@12", "blip|jump|goal@12", "slab_boost|jump|goal@8",
@@ -1255,10 +1258,12 @@ TEST(FasterTakeoffTests, EachSteppingFixturesFrameStartAfterEveryNodeFails) {
         o.evaluate = [](const Program&) { return NodeStatus::oracle_rejected; };
         const Outcome out = frontier(scene, o);
         EXPECT_EQ(Termination::exhausted, out.termination);
-        Array found;
+        std::multiset<std::string> found, wanted;
         for (const Program& p : out.taken)
-            if (p.notes.decision_depth.value_or(0) == 1) found.push_back(text(move_text(p)));
-        EXPECT_TRUE(json_eq(json(moves), array(found))) << dumps(array(found), false, true);
+            if (p.notes.decision_depth.value_or(0) == 1) found.insert(move_text(p));
+        const Value listed = json(moves);
+        for (const Value& m : items(listed)) wanted.insert(as_text(m));
+        EXPECT_EQ(wanted, found);
     }
 }
 

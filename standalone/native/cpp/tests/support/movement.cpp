@@ -39,6 +39,17 @@ Scene scene_of(const Value& solids) {
     return scene;
 }
 
+std::optional<Launch> launch_at(const Scene& scene, double feet) {
+    const SceneGeometry& geometry = scene_geometry(scene);
+    const Face* under = nullptr;
+    for (const Face& face : geometry.faces(1, 1)) {
+        if (face.plane == feet) return geometry.launch_on(face.name);
+        if (face.plane < feet && (!under || face.plane > under->plane)) under = &face;
+    }
+    if (!under) return std::nullopt;
+    return Launch{under->name, feet, false};
+}
+
 namespace {
 
 // The `kind` stepping context over `solids` from the scalar rest state (no gate).
@@ -50,6 +61,7 @@ GenerationContext rest_context(const Value& solids, MovementCase kind) {
     c.max_inputs = 10;
     c.cases = std::set<MovementCase>{kind};
     c.scene = std::make_shared<const GenerationScene>(scene_of(solids));
+    c.launch = launch_at(c.scene->scene);
     return c;
 }
 
@@ -84,6 +96,7 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     c.state = boundary_state(program);
     c.max_inputs = 40;
     c.gate = &gate;
+    c.launch = AnchorScene(gate.scene()).launch_of(program);  // as the search sets it
     return c;
 }
 
@@ -124,10 +137,8 @@ Program stepping_program(const std::string& name, Scene& scene, bool reachable) 
     context.max_inputs = 40;
     context.cases = std::set<MovementCase>{kind};
     context.scene = std::make_shared<const GenerationScene>(scene);
-    if (gate) {
-        context.gate = &*gate;
-        context.launch = AnchorScene(scene).launch_of(program);
-    }
+    context.launch = AnchorScene(scene).launch_of(program);
+    if (gate) context.gate = &*gate;
     for (const MovementChoice& c :
          generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context))
         if (std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
@@ -153,6 +164,7 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
         c.state = boundary_state(program);
         c.max_inputs = 40;
         c.scene = generation_scene;
+        c.launch = AnchorScene(scene).launch_of(program);
         return c;
     };
     const auto landed = [&](const std::optional<Program>& p) {

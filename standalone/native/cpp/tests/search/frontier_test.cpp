@@ -540,6 +540,7 @@ TEST(FrontierTests, ABlipUpOntoTheGoalArrivesAsTheProgramItsMoveAppended) {
     context.max_inputs = 40;
     context.cases = std::set<MovementCase>{MovementCase::blip_up};
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.launch = AnchorScene(s).launch_of(root);
     std::optional<MovementChoice> blip_up;
     for (const MovementChoice& c : generate_choices(MovementType::stepping, context))
         if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == MovementCase::blip_up &&
@@ -655,6 +656,7 @@ SideRun side_frontier(const SideOptions& o) {
     context.state = boundary_state(start);
     context.max_inputs = 40;
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.launch = AnchorScene(s).launch_of(start);
     std::optional<Program> root;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         if (choice.profile.duration != 1 || std::find(choice.profile.jump.begin(), choice.profile.jump.end(), true) != choice.profile.jump.end())

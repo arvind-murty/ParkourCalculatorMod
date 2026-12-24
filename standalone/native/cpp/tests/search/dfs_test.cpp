@@ -610,6 +610,7 @@ Value setup_arrival(const Scene& prepared) {
         context.state = boundary_state(parent);
         context.max_inputs = 30;
         context.scene = scene;
+        context.launch = AnchorScene(scene->scene).launch_of(parent);
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
             if (c.terminal_support && *c.terminal_support == support && !c.profile.jump.empty() &&
                 c.profile.jump[0]) {
@@ -1173,6 +1174,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     context.state = boundary_state(rp);
     context.max_inputs = 20;
     context.scene = std::make_shared<const GenerationScene>(s);
+    context.launch = AnchorScene(s).launch_of(rp);
     std::optional<Program> hop;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
         auto child = append_choice(rp, choice, 20);
@@ -2155,6 +2157,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         c.state = boundary_state(p);
         c.max_inputs = 40;
         c.scene = generation_scene;
+        c.launch = AnchorScene(generation_scene->scene).launch_of(p);
         c.decision_point = decision_point;
         return c;
     };

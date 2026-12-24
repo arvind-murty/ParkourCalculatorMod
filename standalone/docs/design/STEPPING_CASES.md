@@ -173,8 +173,10 @@ face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases'
 | ceiling | grind | Ground/jump into J | Outside before J, under low ceiling on J, zero rise; ordinary air follows |
 
 Owners: `movement/cases` builds named case constraints on `movement/vertical_profiles`;
-`movement/generation` proposes support and corner cases; `movement/generation`
-proposes ceiling and grind cases (at an ordinary decision, those whose position after the landing rules flag, or
+the transfer table (`movement/transfer_table`) writes every case's rows from a grounded state, once per launch, with
+the same helpers; `movement/generation` proposes support and corner cases (from a grounded state the table's, from
+mid-air its own); `movement/generation` proposes ceiling and grind cases (at an ordinary decision, those whose position
+after the landing rules flag, or
 entered across a backward side, are held as backward
 variants: [O10](ANCHOR_POLICY_DECISIONS.md#o10--backward-moves-at-ordinary-decisions-are-held-in-reserve));
 `movement/contact_profiles` holds shared underside and

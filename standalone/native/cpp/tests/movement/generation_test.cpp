@@ -20,8 +20,10 @@
 #include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/heuristics/stepping.hpp"
+#include "pkc/movement/cases.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/numerics/solver.hpp"
+#include "pkc/reachability/service.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/geometry.hpp"
 #include "pkc/scene/normalize.hpp"
@@ -67,18 +69,21 @@ Program empty_program(const Value& scalar) {
     return program_from_value(object(program));
 }
 
-// The open ceiling choices (maxInputs 20, threshold 0, no gate): a context with no gate reads its own scene.
+// The open ceiling choices (maxInputs 20, threshold 0, no gate) from rest on a floor (top 1) under `solids` (c0, c1,
+// ...): a context with no gate reads its own scene. A ceiling hit or grind is a transfer's start, so the floor gives it
+// its landing.
 struct Ceiling {
     std::shared_ptr<const GenerationScene> scene;
     explicit Ceiling(const Value& solids) : scene(std::make_shared<const GenerationScene>(scene_of(solids))) {}
     static Scene scene_of(const Value& solids) {
         Scene scene;
         CollisionScene& collision = scene.collision_scene.emplace();
-        for (std::size_t i = 0; i < items(solids).size(); ++i) {
-            const Box box = test::box_of(items(solids)[i]);
+        for (std::size_t i = 0; i <= items(solids).size(); ++i) {
+            const bool floor = i == items(solids).size();
+            const Box box = test::box_of(floor ? json("[-4, 0, -4, 5, 1, 5]") : items(solids)[i]);
             collision.solids.push_back(box);
-            scene.blocks.push_back(
-                {"c" + std::to_string(i), static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
+            scene.blocks.push_back({floor ? "floor" : "c" + std::to_string(i), static_cast<std::int64_t>(i),
+                                    {box[0], box[3], box[2], box[5]}, box[4]});
         }
         scene.ceiling_hits = true;
         scene.geometry = build_scene_geometry(scene);
@@ -90,6 +95,7 @@ struct Ceiling {
         c.state = ScalarState{true, 1., false, kRestCarry};
         c.max_inputs = 20;
         c.scene = scene;
+        c.launch = test::launch_at(scene->scene);
         return c;
     }
 };
@@ -402,8 +408,10 @@ TEST(GroundedStateTests, EveryGroundedMoveStartsOverItsTop) {
 }
 
 // The walk-off programs the gated normal generator gives onto `landing` after one grounded run on start (input 0 cannot
-// leave the start position), and for each the sides walk_off_faces gives that walk-off with the generator's approach
-// envelope and the program's landing regions.
+// leave the start position), and for each the sides the walk-off rule gives toward the program's landing rectangle,
+// rebuilt from the repair's helpers: the leave sets of the launch face's ways off (nearest the approach's reach
+// midpoint at the walk-off state first), the drop rule over them with each way's rows' reach (rows_reachable), each
+// way's rows at the walk-off state.
 struct WalkOffs {
     Program parent;
     std::vector<Program> programs;
@@ -417,17 +425,23 @@ WalkOffs walk_offs(const Scene& scene, InteractionGate& gate, const std::string&
             out.parent = run;
             break;
         }
-    const std::shared_ptr<const Envelopes> envelope = gate.approach(test::context(out.parent, gate), 1, false);
+    const GenerationContext context = test::context(out.parent, gate);
+    const Face& launch = scene_geometry(scene).face(context.launch.value().face);
+    const std::vector<FaceSide> ways = ways_off(launch);
+    const SpaceBox reach = approach_state(context, 0, false).value();
+    const std::array<double, 2> midpoint{(0. + reach.x[0] + reach.x[1]) / 2, (0. + reach.z[0] + reach.z[1]) / 2};
+    const std::string name = "walk_off:" + launch.name;
     for (Program& p : test::children(scene, out.parent, false, landing, &gate, 60)) {
         std::optional<Region> rectangle;
         for (const ContactEvent& e : p.profile.contact_events)
             if (e.role == ContactRole::landing && e.face == landing)
                 rectangle = contact_rectangle(p.profile.position_constraints, p.profile.case_events, e);
-        const std::optional<WalkOffFaces> faces = walk_off_faces(scene, scene_geometry(scene), out.parent,
-                                                                 out.parent.profile.duration, *envelope,
-                                                                 rectangle.value());
         std::vector<ConstraintRow> sides;  // start is a rectangle: each way off it is one side, one row
-        for (const std::vector<ConstraintRow>& way : faces ? faces->options : std::vector<std::vector<ConstraintRow>>{}) {
+        for (std::size_t i : open_ways(leave_sets(launch, ways, rectangle.value(), midpoint), [&](std::size_t way) {
+                 return rows_reachable(context, way_rows(ways[way], 0, name), false, {landing, "landing"});
+             })) {
+            const std::vector<ConstraintRow> way =
+                with_part(way_rows(ways[i], out.parent.profile.duration, name), RowPart::variant);
             EXPECT_EQ(1u, way.size());
             sides.insert(sides.end(), way.begin(), way.end());
         }
