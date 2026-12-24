@@ -442,9 +442,9 @@ const char* const kLowLid = R"(, {"id": "lid", "boxes": [[1, 4, 0, 2, 5, 1]]})";
 
 TEST(TransferTableTests, EveryAirborneStartTakesEveryBlipFamilyEnding) {
     // Each airborne start followed by each blip-family case, built by the generator with the gate and found in the
-    // table with its airtime. A higher top below the landing tick gives a blip-up and corner blip-up, one above it a blip and
-    // corner blip (blip_course after a walk-off, a grind or a ceiling hit; cancel_course after a corner jump cancel);
-    // course() and the blip-up fixture give the jump's.
+    // table with its airtime. A higher top below the landing tick gives a blip-up and corner blip-up, one above it a
+    // blip and corner blip (blip_course after a walk-off, a grind or a ceiling hit; cancel_course after a corner jump
+    // cancel); course() and the blip-up fixture give the jump's.
     struct Case {
         Scene scene;
         Program root;
