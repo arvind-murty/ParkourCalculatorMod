@@ -121,7 +121,7 @@ arrivals at equal ticks, scored on each arrival's own witness path (`DfsSearch::
 program whose end point is its target (below). Physical landing constraints remain independent. No waypoint equality,
 progress-based pruning, slack work or constant FEASIBILITY objective is introduced.
 
-A decision check, the relaxation screen of a child when it is created, and an anchor arrival optimize the program's
+A decision check and an anchor arrival optimize the program's
 own objective (`AnchorScene::program_objective`). It aims from the program's end set toward the next required
 anchor's guide set. The end set (`AnchorScene::end_set`) is the guide set of the contact the program ends on, placed
 toward that target by the rule the anchor guides use (`contact_set`): the part of the contact's rectangle (its
@@ -257,7 +257,7 @@ solve that scores speed only through its free tick past the end, not an optimize
 ([search objective](SEARCH_OBJECTIVE.md#contract)).
 
 The decision objective (`AnchorScene::program_objective`) reads `decisionPoint` only to break an end edge's tie: before
-a node's own solve that is its parent's point, so the creation screen and the node solve build the same objective.
+a node's own solve that is its parent's point.
 
 ### Required observability for this preliminary rule
 

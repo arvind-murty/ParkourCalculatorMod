@@ -158,10 +158,9 @@ struct DiskScreen {
     std::optional<DiskRelaxationProof> proof;
 };
 
-// The disk screen of a problem with extra rows, nullopt outside the disk class or with nothing to screen. It screens
-// against the problem's own objective, as disk_spec.
-std::optional<DiskScreen> disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
-                                      const Objective* objective);
+// The disk screen of a model with extra rows, nullopt outside the disk class or with nothing to screen. It asks only
+// whether any controls meet the rows: no objective, a problem's own included.
+std::optional<DiskScreen> disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows);
 
 // Each tick's relative shortfall of its control below the disk, the peak, and the first tick at the peak (nullopt
 // without ticks).

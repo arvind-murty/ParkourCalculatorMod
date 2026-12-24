@@ -321,29 +321,25 @@ std::optional<std::vector<std::vector<ConstraintRow>>> InteractionGate::walk_off
 }
 
 std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<const Program>& program,
-                                                      const GateAnalysis& analysis, const Objective& objective) {
+                                                      const GateAnalysis& analysis) {
     auto prepared = this->prepared(program);
     Route route = prepared->result.route;
-    route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
-    route.guide_objective = objective;
     // derive_footprints with the table compiler: its footprints are route_footprints'.
     const std::vector<Region> footprints = route_footprints(route.faces);
     for (std::size_t i = 0; i < route.faces.size(); ++i) route.faces[i].derived_footprint = footprints.at(i);
     Plan plan = schedule(route);
     plan.vertical = prepared->result.plan.vertical;
-    return disk_screen(numerical_problem(route, plan, analysis.coefficients, nullptr), {}, nullptr);
+    return disk_screen(numerical_problem(route, plan, analysis.coefficients, nullptr), {});
 }
 
-std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr<const Program>& program,
-                                                           const std::optional<Objective>& given_objective) {
+std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr<const Program>& program) {
     auto analysis = this->analysis(program);
     if (!analysis) {
         ProgramProof out;
         out.reason = ProofReason::vertical_schedule;
         return out;
     }
-    const Objective objective = given_objective.value_or(scene_.objective);
-    const std::string key = "screen:" + digest(array({text(analysis->key), to_value(objective)}));
+    const std::string key = "screen:" + analysis->key;
     const bool wall_hits = scene_.max_wall_hits.value_or(0) != 0;
     using Verdict = std::optional<ProgramProof>;
     auto verdict = cached<Verdict>(key, "screen", [&]() -> std::shared_ptr<const Verdict> {
@@ -351,7 +347,7 @@ std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr
         if (wall_hits) return std::make_shared<const Verdict>();
         // The disk relaxation's proof when the screen is infeasible.
         count("relaxationChecks");
-        const std::optional<DiskScreen> screen = relaxation(program, *analysis, objective);
+        const std::optional<DiskScreen> screen = relaxation(program, *analysis);
         if (!screen || !screen->proof) return std::make_shared<const Verdict>();
         ProgramProof proof;
         proof.reason = screen->proof->reason;

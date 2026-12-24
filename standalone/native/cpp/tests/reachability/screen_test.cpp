@@ -339,7 +339,7 @@ std::int64_t disk_count(const std::string& kind, const std::string& counter) {
 TEST(DiskScreenTests, AnUnreachableRowIsProvenInfeasibleAndEveryScreenIsCounted) {
     const std::int64_t solved = disk_count("screen", "solved"), infeasible = disk_count("screen", "infeasible"),
                        undecided = disk_count("screen", "undecided");
-    const std::optional<DiskScreen> checked = disk_screen(disk_problem(1.7), {}, nullptr);
+    const std::optional<DiskScreen> checked = disk_screen(disk_problem(1.7), {});
     ASSERT_TRUE(checked && checked->proof);
     EXPECT_EQ(DiskOutcome::infeasible, checked->outcome);
     EXPECT_EQ("PrimalInfeasible", checked->status);
@@ -349,7 +349,15 @@ TEST(DiskScreenTests, AnUnreachableRowIsProvenInfeasibleAndEveryScreenIsCounted)
     EXPECT_EQ(undecided, disk_count("screen", "undecided"));
 }
 
-TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElseTheSuppliedOne) {
+// disk_problem's configured objective is before its last tick, which a solve optimizing it rejects by name.
+TEST(DiskScreenTests, AScreenIgnoresTheProblemsObjective) {
+    Problem problem = disk_problem(1.7);
+    problem.objective_mode = ObjectiveMode::configured;
+    EXPECT_THROW(disk_solve(disk_spec(problem, {}, nullptr, false).value(), "screen"), std::invalid_argument);
+    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(problem, {}).value().outcome);
+}
+
+TEST(DiskScreenTests, ASpecsObjectiveIsTheProblemsUnlessConstantZeroElseTheSuppliedOne) {
     const Objective supplied{Axis::z, ObjectiveSense::minimize, std::nullopt};
     Problem problem = disk_problem(1.6);
     const std::vector<ConstraintRow> none;
@@ -367,14 +375,14 @@ TEST(DiskScreenTests, ScreensDropRowsTheRelaxationCannotExpress) {
     problem.walls.push_back(ConstraintRow{Comparison::equal, ConstraintMode::facing, std::nullopt, 90., 0});
     const std::vector<ConstraintRow> none;
     EXPECT_FALSE(disk_spec(problem, none, nullptr, true).has_value());
-    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(problem, none, nullptr).value().outcome);
+    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(problem, none).value().outcome);
     Problem open = problem;
     open.walls.clear();
     open.contacts.clear();
-    EXPECT_FALSE(disk_screen(open, none, nullptr));
+    EXPECT_FALSE(disk_screen(open, none));
     Problem inertial = problem;
     inertial.threshold = .005;
-    EXPECT_FALSE(disk_screen(inertial, none, nullptr));
+    EXPECT_FALSE(disk_screen(inertial, none));
 }
 
 }  // namespace

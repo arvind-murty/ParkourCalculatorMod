@@ -119,7 +119,7 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, Movem
     root.terminal_support = scene.start_block;
     auto landed = [&](const Program& p) {
         if (!p.profile.grounded.back() || p.terminal_support != goal) return false;
-        return !gate.check_program(std::make_shared<const Program>(p), std::nullopt);
+        return !gate.check_program(std::make_shared<const Program>(p));
     };
     std::vector<std::pair<Program, Program>> result;
     GenerationContext first = context(root, gate);

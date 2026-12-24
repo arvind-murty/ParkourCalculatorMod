@@ -764,7 +764,7 @@ TEST(WalkOffFaceTests, AUGapIsOneWayWithThreeBounds) {
 
 // The gate's proof for the program.
 Value check_program(InteractionGate& gate, const Program& program) {
-    const std::optional<ProgramProof> proof = gate.check_program(std::make_shared<const Program>(program), std::nullopt);
+    const std::optional<ProgramProof> proof = gate.check_program(std::make_shared<const Program>(program));
     return proof ? codec::encode(*proof) : kNull;
 }
 

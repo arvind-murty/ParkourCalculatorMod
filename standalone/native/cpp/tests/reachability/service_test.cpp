@@ -99,7 +99,7 @@ TEST(InteractionGateTests, DISABLED_ScreensAsRecorded) {
                 ASSERT_TRUE(analysis);
                 EXPECT_TRUE(identical(key(node, "analysis"), analysis_value(*analysis)));
             }
-            const std::optional<ProgramProof> proof = gate.check_program(program, std::nullopt);
+            const std::optional<ProgramProof> proof = gate.check_program(program);
             EXPECT_TRUE(identical(key(node, "check"), proof_value(proof)));
             EXPECT_TRUE(identical(key(node, "checkedProgram"), key(node, "program")));
             ++checked;
@@ -183,8 +183,8 @@ TEST(ProposalAnalysisTests, CompatibilityScreenReusesTheExactProposalAndReportsR
     put(p, "profile", object(profile));
     InteractionGate gate(scene);
     const auto program = std::make_shared<const Program>(program_from_value(object(p)));
-    const Value first = proof_value(gate.check_program(program, std::nullopt));
-    const Value second = proof_value(gate.check_program(program, std::nullopt));
+    const Value first = proof_value(gate.check_program(program));
+    const Value second = proof_value(gate.check_program(program));
     EXPECT_TRUE(json_eq(first, second));
     EXPECT_TRUE(json_eq(json("1"), key(key(first, "proof"), "state")));
     EXPECT_TRUE(json_eq(json(R"("interval_reach_contradiction")"), key(key(first, "proof"), "reason")));

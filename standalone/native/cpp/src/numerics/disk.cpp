@@ -535,9 +535,8 @@ DiskDecision disk_solve(const DiskSpec& content, const std::string& kind) {
 
 DiskStats disk_stats() { return stats(); }
 
-namespace {
-
-std::optional<DiskScreen> screen(const std::optional<DiskSpec>& content) {
+std::optional<DiskScreen> disk_screen(const Model& model, const std::vector<ConstraintRow>& extra_rows) {
+    const std::optional<DiskSpec> content = disk_spec(model, extra_rows, nullptr, false);
     if (!content || (content->rows.empty() && content->contacts.empty())) return std::nullopt;
     const DiskDecision result = disk_solve(*content, "screen");
     DiskScreen checked{result.outcome, result.status, std::nullopt};
@@ -546,13 +545,6 @@ std::optional<DiskScreen> screen(const std::optional<DiskSpec>& content) {
         checked.proof->status = result.status;
     }
     return checked;
-}
-
-}  // namespace
-
-std::optional<DiskScreen> disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
-                                      const Objective* objective) {
-    return screen(disk_spec(problem, extra_rows, objective, false));
 }
 
 NumericalResult decided_result(const Problem& problem, double started, NumericalStatus status,

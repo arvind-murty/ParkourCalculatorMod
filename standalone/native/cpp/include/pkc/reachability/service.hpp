@@ -90,12 +90,10 @@ public:
     bool rows_together(const GenerationContext& context, const MovementChoice& choice, bool jumping,
                        const GateLabel& label);
 
-    // The program's rejection proof, if any. A null objective is the scene's.
-    std::optional<ProgramProof> check_program(const std::shared_ptr<const Program>& program,
-                                              const std::optional<Objective>& objective);
+    // The program's rejection proof, if any.
+    std::optional<ProgramProof> check_program(const std::shared_ptr<const Program>& program);
     // The disk screen's verdict (numerics/disk.hpp), or nullopt outside its class.
-    std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
-                                         const Objective& objective);
+    std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis);
 
     // The ways a no-jump run-off can leave its launch face by toward a landing (its rectangle, player space), each as its
     // rows at the context's end state: walk_off_faces' options; nullopt without a launch face. None logs the exclusion,

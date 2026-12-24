@@ -473,7 +473,7 @@ TEST(WalkOffSideTests, EachSideOfAWalkOffIsItsOwnProgram) {
         EXPECT_EQ(std::optional<RowPart>(RowPart::variant), sides[0].part);
         physics.insert(program_physics_key(p));
         search.insert(program_key(p));
-        EXPECT_FALSE(gate.check_program(std::make_shared<const Program>(p), std::nullopt).has_value());
+        EXPECT_FALSE(gate.check_program(std::make_shared<const Program>(p)).has_value());
     }
     EXPECT_EQ(2u, physics.size());
     EXPECT_EQ(2u, search.size());
