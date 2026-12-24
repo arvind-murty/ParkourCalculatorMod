@@ -5,13 +5,23 @@
 // table's reach formula (within_reach) reaches the face at the landing's own airtime; reach from an actual arrival is
 // generation's. The faster take-off search reads it
 // through InteractionGate::transfers, which keeps one table per launch.
+//
+// Every node lists its variants (a rectangle, a way off or into a face, a corner, or a combination of them), each as
+// the rows generation writes for that choice (every row's part variant), with ticks counted from the transfer's state
+// 0 (the start's first input) and in generation's order: an entry's crossed edge's row first (side_variants reads it),
+// a corner's X edge's row first. A whole transfer's rows are a start variant's, then an ending variant's. A node
+// without rows has one empty variant (a jump; a pretend launch's walk-off); a node generation can build no variant of
+// is not listed. Expansion keeps everything that needs the arrival: reach, the walk-off's drop rule and the order
+// inside its leave sets, side tagging and backward verdicts.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
+#include "pkc/program.hpp"
 #include "pkc/spatial/surfaces.hpp"
 
 namespace pkc {
@@ -29,6 +39,14 @@ enum class EndingKind { land, blip, blip_up, corner_blip, corner_blip_up };
 // A move that rises from the launch onto a step neighbour with no airborne start: a slab boost or a normal step.
 enum class GroundKind { slab_boost, step };
 
+// One variant of an ending: its rows (a landing rectangle; a blip family's lower rectangle, then its way into the
+// higher top and that top's rectangle, or its corner) and the variants of its start it pairs with, by index, in groups
+// tried in turn: every start variant, in one group.
+struct EndingVariant {
+    std::vector<ConstraintRow> rows;
+    std::vector<std::vector<std::size_t>> starts;
+};
+
 // One ending of an airborne start: where the player ends (`target`, the launch its next move leaves from: a top's face
 // at its plane, standing on it, or a blip-up's or corner case's pretend face, retained_launch) and the fastest airtime
 // there: every input from the start's first input (the jump input, or a walk-off's walk-off input, grounded with its Y
@@ -39,21 +57,26 @@ struct FlightEnding {
     std::optional<std::string> via, higher;  // a blip-family ending's lower face and step neighbour
     Launch target;
     std::int64_t airtime = 0;
+    std::vector<EndingVariant> variants;
 };
 
-// One airborne start and its endings, ordered by kind, via, higher, then target.
+// One airborne start and its endings, ordered by kind, via, higher, then target. Its variants: a ceiling hit's
+// rectangle of the underside; a grind's way into the underside with the rectangle it borders; a corner jump cancel's
+// corner; a walk-off's way off the launch face.
 struct AirborneStart {
     StartKind kind = StartKind::jump;
     std::optional<std::string> via;
     std::vector<FlightEnding> endings;
+    std::vector<std::vector<ConstraintRow>> variants;
 };
 
 // One ground move onto its target's face (a step neighbour of the launch's face), with its airtime: 2 for a slab boost,
-// 1 for a normal step (its one grounded input).
+// 1 for a normal step (its one grounded input). Its variants: a way into the target with the top rectangle it borders.
 struct GroundMove {
     GroundKind kind = GroundKind::slab_boost;
     Launch target;
     std::int64_t airtime = 0;
+    std::vector<std::vector<ConstraintRow>> variants;
 };
 
 // The starts, ordered by kind then via (a start with no ending is left out), and the ground moves, by kind then target.
