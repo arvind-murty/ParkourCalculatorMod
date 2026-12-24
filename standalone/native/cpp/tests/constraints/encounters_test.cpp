@@ -1671,10 +1671,11 @@ std::vector<Box6> boxes_of(const Value& solids) {
 
 // The repair's ways for a hit on `ceiling` at the take-off of `program` (generation's, its case at input 0; the
 // take-off check's hit: tick 1, phase Y) from `under`, the program moved one run tick later so the take-off has a
-// reach: its profile and feet over a straight-line reach wide enough for every way. `rise` replaces the feet after
-// the take-off (the envelope's Y range on a corner jump cancel's case tick reaches the take-off height + the jump).
+// reach: its profile and feet over a straight-line reach wide enough for every way; with `walled`, that reach is held
+// by the program's own rows, as the repair's envelope is. `rise` replaces the feet after the take-off (the envelope's
+// Y range on a corner jump cancel's case tick reaches the take-off height + the jump).
 std::set<Way> repair_ways(const Value& solids, const Program& program, const std::string& ceiling, Point under,
-                          std::optional<double> rise = std::nullopt) {
+                          std::optional<double> rise = std::nullopt, bool walled = false) {
     constexpr std::int64_t k = 1;
     VariantProfile p = variant_profile(program.profile);
     p.grounded.insert(p.grounded.begin(), k, true);
@@ -1699,6 +1700,8 @@ std::set<Way> repair_ways(const Value& solids, const Program& program, const std
     a.boxes = boxes_of(solids);
     a.obstacles = Obstacles{{0, ceiling, k, {under[0], y[k], under[1]}}};
     a.profile = p;
+    if (walled)
+        for (const ConstraintRow& r : p.position_constraints) a.walls.push_back(to_value(r));
     Source s = source(a);
     std::set<Way> out;
     for (const Value& option : options_of(s)) {
@@ -1734,6 +1737,55 @@ TEST(EncounterTests, ATakeoffUnderALowCeilingLeavesItTowardTheStep) {
                 EXPECT_EQ(repaired, repair_ways(solids, program, "b2 under", {1.2, .5}, 1.42));
         }
         EXPECT_EQ((std::set<Way>{{"Z GE 1.3001"}, {"Z LE -0.3001"}}), all);
+    }
+}
+
+TEST(EncounterTests, ATakeoffsWaysMustBeReachableWithItsOwnRows) {
+    // The scene of ATakeoffUnderALowCeilingLeavesItTowardTheStep, the reach held by each program's own rows: a way is
+    // offered only where it can hold together with the program's take-off rows, and where no way of the first leave
+    // set can, the backward set is tried. The step's top is two rectangles (the ceiling covers it up to x 2.3 over
+    // z -.3..1.3): A x 1.7..3.3 by z 1.3..2.3, beside the ceiling's +z side, and B x 2.3..3.3 by z -.3..2.3. Each
+    // program by its take-off's entry row and its top rectangle (a step) or the Z edge row it passes at J (a corner
+    // jump cancel).
+    const Value solids = json("[[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]");
+    const Way plus{"Z GE 1.3001"}, minus{"Z LE -0.3001"};
+    // Toward A only +z is forward, -z and -x lie behind the ceiling. Toward B both z ways are side ways: a take-off
+    // entering across the step's Z- side (z <= -.3) cannot also be at z >= 1.3, nor one across its Z+ side at
+    // z <= -.3; one across its X+ side can be at either.
+    const std::map<std::pair<std::string, std::string>, std::set<Way>> steps{
+        {{"X LE 1.6999", "A"}, {plus}},  {{"Z GE 2.3001", "A"}, {plus}},  {{"X GE 3.3001", "A"}, {plus}},
+        {{"Z LE -0.3001", "B"}, {minus}}, {{"Z GE 2.3001", "B"}, {plus}}, {{"X GE 3.3001", "B"}, {plus, minus}}};
+    // Past the +z corner, +z is forward. Past the -z corner from the X+ side, -z is the forward way, but the corner
+    // holds the take-off at z >= -.3 in front of that side: no way of the first set can hold, so the backward +z is
+    // taken.
+    const std::map<std::pair<std::string, std::string>, std::set<Way>> corners{
+        {{"X GE 3.3001", "Z LE -0.3001"}, {plus}},
+        {{"X GE 3.3001", "Z GE 2.3001"}, {plus}},
+        {{"X LE 1.6999", "Z GE 2.3001"}, {plus}}};
+    const auto form = [](const ConstraintRow& r) {
+        return row_form(r.mode == ConstraintMode::x, r.cmp == Comparison::greater_equal, r.rhs);
+    };
+    for (const MovementCase kind :
+         {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
+        SCOPED_TRACE(std::string(codec::enum_name(kind)));
+        const bool corner = kind == MovementCase::corner_jump_cancel;
+        std::size_t seen = 0;
+        for (const Program& program : test::stepping_case_programs(solids, kind)) {
+            std::pair<std::string, std::string> which;
+            for (const ConstraintRow& r : program.profile.position_constraints) {
+                if (r.name == std::string("case:outside") && *r.t1 == 0) which.first = form(r);
+                if (corner && r.name == std::string("case:outside") && *r.t1 == 1) which.second = form(r);
+                if (!corner && r.name == std::string("case:region") && *r.t1 == 1 && r.mode == ConstraintMode::z &&
+                    r.cmp == Comparison::greater_equal)
+                    which.second = r.rhs > 1. ? "A" : "B";
+            }
+            SCOPED_TRACE(which.first + " / " + which.second);
+            const auto& expected = corner ? corners : steps;
+            ASSERT_TRUE(expected.count(which));
+            EXPECT_EQ(expected.at(which), repair_ways(solids, program, "b2 under", {1.2, .5}, std::nullopt, true));
+            ++seen;
+        }
+        EXPECT_EQ(corner ? corners.size() : steps.size(), seen);
     }
 }
 

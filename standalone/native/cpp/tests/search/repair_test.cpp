@@ -2026,6 +2026,58 @@ TEST(TakeoffCeilingTests, ALowCeilingOverAStepsTakeoffIsTheHit) {
     EXPECT_FALSE(takeoff_at(faces, MovementCase::blip, {1.2, .5}));
 }
 
+// The repair loop's scene check (RepairLoop::scene_check) on the plan's one point, with no generator: every position
+// at the origin, feet 1, under w2's underside (plane 1.2, cover x -.8...8 by z -.8...8); with `step`, a normal step at
+// input 1 onto w1 (plane 1.5) takes off there. The stubbed replay fails at `replay_tick` on w1's X- side (none:
+// passes). The check the attempt logged.
+Value logged_check(std::optional<std::int64_t> replay_tick, bool step = true) {
+    Sourced o;
+    o.geometry = solids_scene("[[-2, 0, -2, 2, 1, 2], [2, 0, -2, 3, 1.5, 2], [-0.5, 3, -0.5, 0.5, 4, 0.5]]");
+    o.vertical = checked_vertical();
+    if (step) {
+        CaseEvent event;
+        event.type = MovementType::stepping;
+        event.input = 1;
+        event.plane = 1.5;
+        event.face = "w1";
+        o.profile.profile.case_events = {event};
+    }
+    o.check_scene = [replay_tick](const SceneGeometry&, const CollisionScene&, const SceneCheckRequest&, double) {
+        SceneCheck check;
+        check.feasible = !replay_tick;
+        if (check.feasible) return check;
+        check.face = "w1 X-";
+        check.rectangle = 0;
+        check.tick = *replay_tick;
+        check.reason = SceneCheckReason::scene_collision;
+        check.axis = 0;
+        check.direction = 1;
+        check.position = std::array<double, 3>{1.7, 1., 0.};
+        return check;
+    };
+    const Value result = invoke_source(o, nullptr, [](const Value&, bool) { return outcome(); });
+    return key(first_of(key(result, "contactAttempts")), "geometryCheck");
+}
+
+TEST(TakeoffCeilingTests, TheTakeoffCheckReplacesTheReplayUnlessItFailedEarlier) {
+    // The replay passes, or fails at the step's input on another face (the step stopped, blamed elsewhere): the
+    // take-off check's ceiling at that input.
+    for (const std::optional<std::int64_t> replay : {std::optional<std::int64_t>{}, std::optional<std::int64_t>{1}}) {
+        const Value check = logged_check(replay);
+        EXPECT_FALSE(is_truthy(key(check, "feasible")));
+        EXPECT_EQ("takeoff_ceiling", as_text(key(check, "reason")));
+        EXPECT_EQ("w2 under", as_text(key(check, "face")));
+        EXPECT_EQ(1, as_int(key(check, "tick")));
+    }
+    // A replay failure before the take-off: the replay's.
+    const Value earlier = logged_check(0);
+    EXPECT_EQ("scene_collision", as_text(key(earlier, "reason")));
+    EXPECT_EQ("w1 X-", as_text(key(earlier, "face")));
+    EXPECT_EQ(0, as_int(key(earlier, "tick")));
+    // No step: the replay's pass stands.
+    EXPECT_TRUE(is_truthy(key(logged_check(std::nullopt, false), "feasible")));
+}
+
 TEST(TakeoffCeilingTests, TheFirstCaseTakingOffUnderACeilingIsTheHit) {
     // A normal step at input 0 beside the ceiling, then one at input 2 under it: the hit is the second's.
     const SceneGeometry faces = takeoff_scene();

@@ -873,33 +873,48 @@ TEST(UnplannedContactTests, AStepTakingOffUnderALowCeilingIsRepaired) {
 
 // A corner jump cancel past a narrow step's +z corner (top 1.5, X- side at x 3.4 over z -.8...8 in player space, a
 // gap past the start top's x 3.3 edge so that side stands at the take-off's height) after a run along +x, under a low
-// ceiling over the +z end of the strip in front of that side (underside plane 1.2, cover x 2..3.4 by z .55..1.3, off
-// the step's top): its take-off near the corner lies under it, and the repair takes it off on the ceiling's -z side,
-// still in front of the X- side as the corner's rows hold it.
+// ceiling over the +z end of the strip in front of that side (cover x 2..3.4 by z .55..1.3, off the step's top): its
+// take-off near the corner lies under it, and the repair takes it off on the ceiling's -z side, still in front of the
+// X- side as the corner's rows hold it, with its rows at the take-off. Two ceiling heights: underside plane 1.2,
+// inside the case tick's Y range (take-off height 1 up to the jump's 1.42), so the scan meets it there; and plane
+// 1.45, above that range and below the top, so the scan meets it on no move and only the hit's tick places the rows.
 TEST(UnplannedContactTests, ACornerJumpCancelTakingOffUnderALowCeilingIsRepaired) {
     REQUIRE_WORKER();
-    const Scene scene = unplanned_scene(R"([{"id": "goal", "boxes": [[3.7, 0, -0.5, 5.7, 1.5, 0.5]]},
-                                            {"id": "ceiling", "boxes": [[2.3, 3, 0.85, 3.1, 4, 1]]}])",
-                                        "[2.1, 1, 0.5]");
-    const std::string start = scene_geometry(scene).block_top("start").name;
-    const std::string goal = scene_geometry(scene).block_top("goal").name;
-    const Face& ceiling = block_face(scene, "ceiling", 1, -1);
-    const Program run = test::generated(scene, {{false, start}, {false, start}, {false, start}, {false, start}});
-    // The corner entered across the X- side (x <= 2.7 at the take-off) and passed beside the Z+ edge (z >= .8 at J).
-    const auto plus_z_corner = [](const Program& p) {
-        bool front = false, past = false;
-        const std::int64_t L = p.profile.case_events.back().input;
-        for (const ConstraintRow& r : p.profile.position_constraints) {
-            if (r.name != std::string("case:outside")) continue;
-            front = front || (*r.t1 == L && r.mode == ConstraintMode::x && r.cmp == Comparison::less_equal);
-            past = past || (*r.t1 == L + 1 && r.mode == ConstraintMode::z && r.cmp == Comparison::greater_equal);
-        }
-        return front && past;
-    };
-    const Program program = stepped(scene, run, MovementCase::corner_jump_cancel, goal, plus_z_corner);
-    const std::int64_t input = program.profile.case_events.back().input;
-    expect_repaired(scene, program, node_solve(scene, program), ceiling, SceneCheckReason::takeoff_ceiling,
-                    {input, input});
+    for (const char* bottom : {"3", "3.25"}) {
+        SCOPED_TRACE(bottom);
+        const std::string blocks = std::string(R"([{"id": "goal", "boxes": [[3.7, 0, -0.5, 5.7, 1.5, 0.5]]},
+                                                   {"id": "ceiling", "boxes": [[2.3, )") +
+                                   bottom + ", 0.85, 3.1, 4, 1]]}]";
+        const Scene scene = unplanned_scene(blocks.c_str(), "[2.1, 1, 0.5]");
+        const std::string start = scene_geometry(scene).block_top("start").name;
+        const std::string goal = scene_geometry(scene).block_top("goal").name;
+        const Face& ceiling = block_face(scene, "ceiling", 1, -1);
+        const Program run = test::generated(scene, {{false, start}, {false, start}, {false, start}, {false, start}});
+        // The corner entered across the X- side (x <= 3.4 at the take-off) and passed beside the Z+ edge (z >= .8 at
+        // J).
+        const auto plus_z_corner = [](const Program& p) {
+            bool front = false, past = false;
+            const std::int64_t L = p.profile.case_events.back().input;
+            for (const ConstraintRow& r : p.profile.position_constraints) {
+                if (r.name != std::string("case:outside")) continue;
+                front = front || (*r.t1 == L && r.mode == ConstraintMode::x && r.cmp == Comparison::less_equal);
+                past = past || (*r.t1 == L + 1 && r.mode == ConstraintMode::z && r.cmp == Comparison::greater_equal);
+            }
+            return front && past;
+        };
+        const Program program = stepped(scene, run, MovementCase::corner_jump_cancel, goal, plus_z_corner);
+        const std::int64_t input = program.profile.case_events.back().input;
+        const ProgramSolve solved = node_solve(scene, program);
+        expect_repaired(scene, program, solved, ceiling, SceneCheckReason::takeoff_ceiling, {input, input});
+        // The accepted branch's rows off the ceiling hold the take-off, the state the corner jump cancel leaves from.
+        ASSERT_TRUE(solved.repair_state && solved.repair_state->accepted_result &&
+                    solved.repair_state->accepted_result->best);
+        const std::optional<std::vector<ConstraintRow>>& rows =
+            solved.repair_state->accepted_result->best->alternative_rows;
+        ASSERT_TRUE(rows && !rows->empty());
+        for (const ConstraintRow& r : *rows)
+            EXPECT_EQ(std::optional<std::int64_t>(input), r.t1) << canonical_json(to_value(r));
+    }
 }
 
 }  // namespace
