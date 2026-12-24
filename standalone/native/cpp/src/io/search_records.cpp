@@ -29,19 +29,19 @@ void SearchRecords::write(const SearchEvent& event) {
             v.req("event", std::string("candidate"));
             v.req("frame", e.frame);
             v.req("candidate", e.candidate);
-            v.req("physicsId", e.physics_id);
+            v.req("sibling", e.sibling);
             v.req("parentNode", e.parent_node);
             v.req("parentTicks", e.parent_ticks);
             v.req("node", e.node);
             const bool expansion = std::holds_alternative<ExpansionRule>(e.rule);
-            v.req("source", std::string(expansion ? "expansion" : "minimum_runs"));
+            v.req("source", std::string(expansion ? "expansion" : "faster_takeoffs"));
             codec::Writer rule(3);
             if (expansion) {
                 const ExpansionRule& r = std::get<ExpansionRule>(e.rule);
                 rule.req("type", r.type);
                 rule.req("ordinal", r.ordinal);
             } else {
-                const MinimumRunRule& r = std::get<MinimumRunRule>(e.rule);
+                const TakeoffRule& r = std::get<TakeoffRule>(e.rule);
                 rule.req("role", r.role);
                 rule.req("level", r.level);
                 rule.opt("entry", r.entry);
@@ -61,9 +61,9 @@ void SearchRecords::write(const SearchEvent& event) {
             v.req("moveKey", e.move_key);
             v.opt("proof", e.proof);
             v.opt("reserve", e.reserve);
-            v.opt("unusedExtensionProof", e.unused_extension_proof);
-            v.opt("fullMoveKey", e.full_move_key);
             v.opt("fit", e.fit);
+            v.opt("backwardRules", e.backward_rules);
+            v.opt("backward", e.backward);
             if (e.label) {
                 codec::Writer label(7);
                 label.req("T", e.label->T);

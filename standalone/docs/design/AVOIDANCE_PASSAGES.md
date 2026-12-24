@@ -62,14 +62,24 @@ A face can only be crossed by a move along its own axis A (X for an X face, Z fo
 Z face, Y for a top or underside). The options (`build_options`):
 
 - **Stay back** (side faces): one option, H's rows (both ends of each move,
-  `phase_states`) on every move of the hit's stretch and the switch window where the
-  player can reach the face; a move whose side the rows so far already prove needs
-  none. A move wholly above or below the face, or one that cannot reach it, needs none
-  either: going over or under the face is staying back, and the solver picks when.
-  A move at the face's height wholly past its plane (`pastAt`), or one where H's row
-  is ruled out (each row bounds its own state, so the player must be past) or H is
-  not offered while nothing is proved, leaves no stay back. A move with a stepping case
-  gets no row (an uncertain interaction).
+  `phase_states`) on every move of the hit's run where the player can reach the face;
+  a move whose side the rows so far already prove needs none. The hit's run (`run`) is
+  the unbroken sequence of scanned moves (the hit's stretch and the switch window, in
+  order) at the face's height that holds the hit's A move, from its first move that
+  can reach the face. Moves outside it need none: around it the player is wholly above
+  or below the face, and going over or under the face is staying back, so being past
+  the plane in another run is no reason to drop it. A move that cannot reach the face
+  needs none either.
+  Nor does a move at whose height the face is open over the hit point: u_h (below)
+  lies in an opening of the face's whole cover there, by the same test that keeps
+  corners off that opening (`opening`, `Opening::holds_hit`), so the two always agree.
+  A taller part of the face elsewhere, still reachable, does not hold the player back
+  there; if the path then hits it, that is a fresh hit.
+  A move of the run wholly past the plane (`pastAt`), or one where H's row is ruled
+  out (each row bounds its own state, so the player must be past) or H is not offered
+  while nothing is proved, leaves no stay back: within the run any way past is a
+  corner. A stepping case's move is read like any other: the envelopes move it at the
+  case's own start and end heights, and it carries rows and can drop stay back.
 - **Go past one corner** at tick k: where tick k's A move starts, the player is both
   in front of the face (H) and past one of its ends or in a gap (an edge side E: a
   side touching H's half-plane without lying inside it). The ends are the face's real
@@ -86,15 +96,36 @@ Z face, Y for a top or underside). The options (`build_options`):
   nearest to u_h, the next, and so on. At each tick it sits past that opening at the
   height of that tick's A move, so an end that moves as the player rises over one of
   a merged face's blocks stays one family. An opening containing u_h belongs to no
-  direction (staying back covers going over or under it). A corner is built where its
+  direction (stay back leaves that move free, above). A corner is built where its
   own rows are reachable (`interaction_reachability`), whether or not H's rows hold for
   the whole move. A corner past one part's end while under or over another part is
   built without checking that part: a hit on it is repaired like any hit.
-- **A top or underside** (no H): beside it at the Y move that hit it (else the first
-  Y move crossing it that the envelope does not settle), leaving by the walk-off's
-  faces of its cover's bounding box toward the landing ending the hit's jump
-  (`leave_sets`, shared with the walk-off): one row past an edge per option. A face
-  whose row is ruled out is blocked, and the next set is tried.
+- **A top or underside** (no H): beside it at the Y move of the hit's tick, whether
+  or not the scan meets the face there (a take-off ceiling over a corner jump cancel
+  lies above its case tick's Y range); only when the envelope proves that move
+  settled, the first Y move crossing it that it does not settle. It leaves by its
+  ways off at its plane (`ways_off`: a walled part of an edge is no way, a notch is
+  one) in the leave sets (`leave_sets`, as the run-off walk-off) toward the first
+  place after the hit where the program holds the player (`sort_region`): a landing
+  contact's rectangle, or a stepping case's position after at the state after its
+  input, its higher top's rectangle or, for a corner case, the region past the
+  corner its rows bound, closed by the reach (the switch window's position after; a
+  corner blip's upper region, not its lower landing; a grind ends under its ceiling
+  and is passed over); none, and every way is one set. One option per way, a row per
+  bound. A way whose rows are ruled out is blocked, and the next set is tried only
+  when the first has none.
+
+**Take-off ceilings.** A normal step, slab boost or corner jump cancel rises from its
+take-off box, so a ceiling leaving less than a player's height over the higher top
+stops it ([stepping cases](STEPPING_CASES.md)). The replay catches that step but blames
+another face (the take-off top, the step's side) or a rise's swept box, so after the
+replay the repair runs the take-off check (`takeoff_ceiling`, `RepairLoop::scene_check`):
+for each such case event, in order, an underside whose plane lies from the take-off feet
+up to below the step face's plane and whose cover holds the solved take-off point
+(`overlaps`) is the hit, at the case's input (`SceneCheckReason::takeoff_ceiling`). It
+replaces the replay's result unless the replay failed at an earlier tick, and its ways
+off are placed at the take-off and sorted toward the step's top, or the region past a
+corner jump cancel's corner, as above. The whole-route validation keeps the plain replay.
 
 **Kept corners.** A corner on face G that the path keeps rounds one edge of G, where face
 F turns off it (`TurnedSide{G, F}`, below): the opening's bound in the corner's direction
@@ -117,24 +148,47 @@ when its axis and comparison match and its rhs is within `kEdgeTolerance` of the
 **Landing blocks.** The program stands on a face at each landing or step contact (the
 state after its input, on the contact's regions) and at each stepping case that ends
 on a face (normal step, blip and blip-up on the higher top at the hit, slab boost at
-the jump, corner blip and corner blip-up on the lower landing; a corner jump cancel or
-grind stands on no face of its own) (`standings`). A standing's rectangle is the region
+the jump, its air tick then landing on that top, corner blip and corner blip-up on the lower landing; a corner jump cancel or
+grind stands on no face of its own) (`standings`, reading
+[where a case puts the player](STEPPING_CASES.md#where-a-case-puts-the-player)). A standing's rectangle is the region
 holding the reference path's position there, else the nearest (`targeted`). The reference
 path (`VariantInputs::reference`) is, at a solve's root, the program run at its seed facings
 (the parent's solved facings on its committed ticks, then a straight heading), and in a
 repair node the solved path of the branch whose hit it repairs. It lies
-beyond a side face when wholly behind its plane, an edge on the plane included.
+beyond a side face when wholly behind its plane, an edge on the plane included, or wholly
+past an end of the face along it, where the face is the cover rectangles at the hit's feet
+height (`span_at`; an end included): a landing past a wall's end is reached round that end.
+It lies before the face when wholly in front of the plane and not past an end.
 
-**The switch window** decides where corners sit, from the landing ending the hit's
-stretch (`landing_side`, the standing at the stretch's end): its rectangle beyond the
-face, the hit's stretch, corners starting at the hit tick and climbing both ways; in
-front of it (before), the next stretch, starting at the landing tick (z-facing) or the
-one after it (x-facing) and climbing forward only; straddling the plane, the hit's
-stretch and the next one, from the hit tick both ways. With no landing ending the
-stretch, or the next stretch past the horizon, it is the hit's stretch alone. A family
-with no corner at its start starts at its first later corner and climbs forward only.
-Window moves outside the stretch are prepared along the face's axis only; stay back
-holds them as well as the hit's stretch.
+**The switch window** decides where corners sit (`switch_window`; a top or underside's
+is the hit's stretch). At a landing ending the hit's stretch (the standing at the
+stretch's end): its rectangle beyond the face, the hit's stretch, corners starting at
+the hit tick and climbing both ways; in front of it (before), the next stretch, starting
+at the landing tick (z-facing) or the one after it (x-facing) and climbing forward only;
+straddling the plane, the hit's stretch and the next one, from the hit tick both ways.
+With nothing standing at the stretch's end, or the next stretch past the horizon, it is
+the hit's stretch alone.
+
+At a [stepping case](STEPPING_CASES.md#where-a-case-puts-the-player) with input L
+ending the hit's stretch `[c, L + 1)` (every case at a program's end; inside a program
+only the flight cases, blip, blip-up, corner blip and corner blip-up, end a stretch; a
+slab boost's move goes on to its landing on the top, which ends its stretch, so its hit
+is judged as that landing's),
+or a ground case (normal step, slab boost, corner jump cancel, grind) ending the next
+stretch when the hit is in the stretch before it, the case is judged by two regions:
+where it starts (a flight case's lower face at L; a ground case's launch face, the last
+face stood on by L, else the scene's start face, `VariantInputs::start_face`) and its
+position after at L + 1 (the higher top; the corner or underside its rows bound,
+`rows_region` over `after_rows`, a side no row bounds closed by the reach at L + 1: past a
+corner only its far Z side). Both beyond the
+face: this jump, the jump before and the stepping move (a flight case's own stretch; a
+ground case's stretch and the one before it, the jump that landed on its launch face),
+from the hit both ways. Both before it: the next jump, the stepping move and the jump
+after it (from L for a flight case, whose input holds no corner, from c for a ground
+case, to the end of the stretch after L + 1), climbing forward only. Else both jumps,
+from the hit both ways. A family with no corner at its start starts at its first later
+corner and climbs forward only. Window moves outside the stretch are prepared along the
+face's axis only; stay back holds them as well as the hit's stretch.
 
 A second corner (going on round the block) is never part of an option: a solve that
 then runs into another face of the block hits that face, which gets its own repair
@@ -188,8 +242,7 @@ excludes a side the approach cannot reach then; it builds side requirements only
 there (one row per side bound and phase state), and preserves known vertical-clear
 windows, where the face is not at the player's height. Entry and exit faces use the
 same pieces. A known entry remains geometry metadata when its inequalities are
-already entailed. Named step/grind probe uncertainty is preserved; endpoint Y is not
-a probe model.
+already entailed.
 
 `ConstraintVariants` operates as follows:
 
@@ -207,7 +260,7 @@ a probe model.
    attempt is not a universal side incompatibility. A later C can invalidate A+B
    even when every pair passes.
 6. Dispatch only a complete joint alternative to the existing numerical solver,
-   support/contact checks and shared scene replay. Every solve still starts at
+   support checks and shared scene replay. Every solve still starts at
    the original state with earlier facings free.
 
 No unresolved-range propagation is required. For example, B6 gate61's exact rows
@@ -221,50 +274,37 @@ option is never dropped because a weaker one was returned: options leave moves
 free, so a weaker option's solution can run into the face where a stricter one's
 would not. Guide preferences and timeouts never establish exclusions.
 
-## Contact regions
+## Contact rectangles
 
 A finite contact on a face of several rectangles (a merged ceiling, a top split by a
-taller neighbour) is one generator choice with a `regionChoices` entry in its
-profile. Inside the DFS the generator first drops every rectangle the shared
-`InteractionGate` approach envelope cannot reach at the contact tick
-(`reachable_option`, `movement/generation`); a choice left with one rectangle has no
-entry, and one left with none is not generated. The root generator adds one `contact_region` item per entry up to
-the generator's horizon (`through`, the program's ticks) and walks it first.
-Each rectangle is its own family, so the switch climb never mixes them, and a
-rectangle is screened jointly with every later item. A repair node keeps the rectangle
-its path chose: it starts from the path's rows (`VariantInputs::fixed`) and builds only
-its hit face's item.
+taller neighbour) is one program per rectangle, made by generation before any solve: the face's `regions`, its
+largest rectangles (they may overlap; [scene surfaces](SCENE_SURFACES.md)), each reachable at the contact tick
+(`reachable_option`, `movement/cases`), with its four rows in the program's profile at that tick. The repair never
+chooses a rectangle: its items are hit faces only, and it reads the program's rectangle from its rows
+(`contact_rectangle`, `movement/contact_combinations`) where it needs where the player stands.
 
-Independent rectangles are screened as an ordered batch against one approach.
 Encounter preparation likewise batches active-member checks and then candidate
 face-row checks within each phase. Full proofs, exclusion order and the existing
 phase-level budget checks are preserved; conditioning between decisions still
 rebuilds the bounds before downstream batches.
 
-## Run-off walk-off items
+## Run-off walk-off sides
 
-A run-off's creation screen chooses which side of its launch face it leaves by and
-carries that choice on the program (`walkOffs` `{offset, face, options}`, [obstacle
-relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). The node solve does not treat
-leaving the launch face as a generic floor check: `search/engine` drops the floor checks
-on the selection's face at its tick, and `ConstraintVariants` adds one `walk_off` item
-per selection before `through`, with one option per carried side. One
-side is a fixed row in effect; a diagonal tie's two sides branch.
+Generation makes a run-off once per way off its launch face it can leave by, that
+way's rows (one per bound, named `walk_off:<face>`) in the program's profile
+([obstacle relevance](OBSTACLE_RELEVANCE.md#run-off-walk-off-faces)). `ConstraintVariants`
+has no walk-off item: the rows are the route's rows like any other.
 
-Floor checks (`constraints/contacts` `floor_checks`) are per top face: an
-`earlier_floor` check when a descending move crosses the face's plane unplanned, an
-`unplanned_stair` check when input 0 could step onto it, one `{offset, face, region,
-reason}` per cover rectangle. The root keeps every check; its rows (`avoid_contact_rows`) are named
-`<reason>:<face>`. These items never join the hit faces or the switch
-climb, and choose their exact rows (`kind='walk_off'`).
+Nothing else avoids a contact before a solve. A contact the program does not plan (an
+earlier floor, an unplanned step, a ceiling or a side face) is found only by the scene
+replay of a solved point, and repaired as a hit face below.
 
 ## The repair tree
 
 Every solve (decision check, anchor leg, final frame, frame-end re-solve) runs the
 same repair loop (`search/repair` `RepairLoop`), a depth-first tree of generators.
 The root is the caller's generator (`search/engine`) with no hit face, so contact
-checks, contact regions and walk-off choices are enumerated up front but faces are
-not. A first solve therefore runs without avoidance rows. A frame-end re-solve
+regions are enumerated up front but faces are not. A first solve therefore runs without avoidance rows. A frame-end re-solve
 (`RepairOptions::fixed_branch`) starts at the chosen witness's own branch route
 instead and never draws the root's variants, which the witness already chose among;
 its generator, built over the witness's route, only builds its hit nodes.
@@ -293,27 +333,31 @@ switch climb ranks a hit point by its own objective, as a clean one.
 
 A solve that a later movement follows (every node and leg solve but the route's final
 arrival: `RepairOptions::defer_last_movement`, set from the solve policy's purpose)
-leaves some clips to the next movement (`RepairLoop::scene_check`). `program_ending`
-(`constraints/encounters.cpp`) finds the program's final contact, the latest state it
-stands on a face: a landing or step contact's state after its input, or a
-[stepping case](STEPPING_CASES.md)'s own face (the higher top a normal step, slab boost,
-blip or blip-up ends on; the lower landing of a corner blip or corner blip-up, which
-end beside the higher face; a corner jump cancel or grind stands on no face of its own,
-so the landing it launched from stays final). The last movement is the stretch whose
-move reaches that state (from the previous cut), plus any inputs after it; the ending
-rectangle is that face's region holding the position there, else the nearest. `deferred_clip` defers a clip only in that last movement: on a side face when
-the rectangle is not wholly behind the face (an edge on the plane counts as behind), on
-a top or underside unless a plane separates its outline from the rectangle with the
-movement's start on the outline's side. A deferred check is feasible and keeps the clip
-with `deferred` naming the final contact's face; the replay stopped at the clip, so the
-next frame, which re-solves the program from t0, checks the rest and repairs the clip
-knowing where the route goes on. The report shows it under its route ("Deferred to the
-next movement: ...").
+leaves some clips to the next movement (`RepairLoop::scene_check`): it reads the clip's
+[switch window](#stay-back-or-go-past) (`switch_window`, on the solve's path and the
+program's reach, which every repair node's own reach lies inside, so a node never wants a
+window deferral let through). A side-face clip waits when its window's last jump has no
+landing by the program's end (`SwitchWindow::past_end`): the window wants the jump after
+the hit's (in front of the face, or both) and that jump is past the end or cut in the air
+there (a ceiling hit's), or the hit's own jump is cut there. A landing behind the face, or
+a stepping case with both its regions behind it, gives this jump and is repaired now (the
+target landing is a good guide). At most one stepping move and one jump wait, or the jump
+before a cut one. A top or underside clip never waits: it is repaired in the solve that
+meets it, sorted toward the program's own next standing (user, 2026-12-23). A solve with no generator (a test seam) defers nothing. A deferred
+check is feasible and keeps the clip with `deferred` naming the last face the program
+stands on at or before the end of the hit's jump (`SwitchWindow::after`); the replay
+stopped at the clip, so the next frame, which re-solves the program from t0, checks the
+rest and repairs the clip knowing where the route goes on. A kept witness's deferred
+side-face clip becomes its decision's `deferredSide` (`commit_arrival`): stepping onto that
+side's top faces that side ([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)),
+since the unclipped decision point can stand past it. The report shows it under its
+route ("Deferred to the next movement: ... (its switch window runs past the program's
+end, after <face>)").
 
 Expanding a hit point runs a **repair node**: `ConstraintVariants::child(hit, rows)`,
 the root's inputs measured against the hit point's own solved path (`HitPoint::positions`),
 building only that face's item, on top of the point's rows (which hold
-every rectangle, walk-off and contact check chosen on the path; `VariantInputs::fixed`).
+every rectangle and walk-off chosen on the path; `VariantInputs::fixed`).
 Its variants keep those rows and add the face's; its families are keyed
 with the node and climb like the root's. A further hit below opens a node below it,
 so a hit on a stretch a parent already passed is repaired the same way.
@@ -338,13 +382,6 @@ ignored safely. Partial combinations are screened by intervals only, because eve
 branch is solved and the solve is the relaxation check. Up-front enumeration of every
 obstacle was slower for equal best relaxed objectives
 ([evidence](../../research/encounter-groups/README.md)).
-
-## Unknown probes and shared collision repair
-
-Named step/grind phases come from both the profile and shared model metadata.
-Their internal Y probes remain uncertain. Keep the selected prerequisites and
-let the existing named-case scene replay judge them; rejected uncertain repair
-work remains unresolved rather than acquiring an absence certificate.
 
 ## Budgets, continuation and compatibility
 
@@ -407,19 +444,15 @@ check climbs every side family's switch timings at the node objective, keeps the
 best point as the branch's intermediate choice, and queues the other top points beside it.
 `ConstraintVariants` `branch_choice` defines what an accepted variant chooses:
 
-- a face item chooses its side family `{kind: face, faces, begin, end, sides}` (the same side keys the climb's `family` uses); a repair node's variant
-  carries its path's choices before its own;
-- a `contact_region` item chooses its exact rows (`kind='region'`, `face`,
-  `offset`); a contact check chooses its exact rows (`kind='contact'`, identified by
-  `face` and `offset`), and so does a walk-off item (`kind='walk_off'`, `face`, `offset`).
+- a face item chooses its side family `{faces, begin, end, sides}` (the same side keys the climb's `family` uses); a
+  repair node's variant carries its path's choices before its own.
 
 Each variant carries `branchChoices` (those choices, canonically sorted) and
 `branchKey`. The decision check (`search/dfs` node evaluation) keeps every row
-the witness's repair chose (avoidance, contact-region, contact-check and
-contact-repair rows) as retained position constraints, as a group-end arrival does
-(`commit_arrival`), and drops the `regionChoices` up to the node, whose rows are now
-kept. A node ending mid-air keeps the rows of the jump it ends in too: a clip on that
-jump on a face past its ending rectangle was deferred without a row
+the witness's repair chose (its avoidance rows) as retained
+position constraints, as a group-end arrival does
+(`commit_arrival`). A node ending mid-air keeps the rows of the jump it ends in too: a clip on that
+jump whose window reached past the program's end was deferred without a row
 ([deferred clips](#deferred-clips)), and one in front of the target
 landing was repaired toward it. `append_choice` copies the rows into every child. A
 later solve's scene validation still covers the earlier stretches: a re-solve can drift

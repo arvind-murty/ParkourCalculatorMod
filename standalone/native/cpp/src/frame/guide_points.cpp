@@ -8,6 +8,7 @@
 #include <tuple>
 
 #include "pkc/movement/contact_combinations.hpp"
+#include "pkc/search/anchors/policy.hpp"
 
 namespace pkc::frame {
 namespace {
@@ -46,7 +47,7 @@ std::optional<std::string> obstacle_face(const std::string& name) {
     const std::size_t colon = name.find(':');
     if (colon == std::string::npos) return std::nullopt;
     const std::string family = name.substr(0, colon);
-    if (family == "avoidance" || family == "walk_off" || family == "earlier_floor" || family == "unplanned_stair")
+    if (family == "avoidance" || family == "walk_off")
         return name.substr(colon + 1);
     return std::nullopt;
 }
@@ -119,7 +120,7 @@ std::vector<GuidePoint> guide_points(const Scene& scene, const SceneGeometry& ge
 std::vector<ContactGuide> contact_guides(const Route& route, const Point& beyond) {
     struct Guide {
         ContactGuide guide;
-        std::array<double, 4> bounds;  // x lo, z lo, x hi, z hi of the region rows at the contact's first tick
+        const ContactEvent* event;
     };
     std::vector<Guide> guides;
     for (const ContactEvent& event : route.contact_events) {
@@ -136,15 +137,15 @@ std::vector<ContactGuide> contact_guides(const Route& route, const Point& beyond
         ContactGuide guide{contact_kind(event), tick, {}, event.face, {}};
         for (std::size_t side = 0; side < 4; ++side)
             if (std::isfinite(bounds[side])) guide.region[side] = bounds[side];
-        guides.push_back({std::move(guide), bounds});
+        guides.push_back({std::move(guide), &event});
     }
     std::stable_sort(guides.begin(), guides.end(),
                      [](const Guide& a, const Guide& b) { return a.guide.tick < b.guide.tick; });
-    Point next = beyond;
+    // Backward from `beyond`: each contact's point nearest the next one, as the search places them (contact_point).
+    pkc::GuidePoint next{beyond[0], 0., beyond[1]};
     for (auto guide = guides.rbegin(); guide != guides.rend(); ++guide) {
-        for (int axis = 0; axis < 2; ++axis)
-            next[axis] = std::clamp(next[axis], guide->bounds[axis], guide->bounds[axis + 2]);
-        guide->guide.point = next;
+        next = contact_point(route.profile.profile, *guide->event, next);
+        guide->guide.point = {next[0], next[2]};
     }
     std::vector<ContactGuide> out;
     for (Guide& guide : guides) out.push_back(std::move(guide.guide));

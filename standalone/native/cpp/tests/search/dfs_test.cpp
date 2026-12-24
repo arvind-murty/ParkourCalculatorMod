@@ -82,7 +82,7 @@ Value solid_of(const Scene& s, const std::string& block) {
 
 // The empty program on the start block.
 Value empty_history(const Scene& s) {
-    Object p = fields(to_value(empty_program(s.initial, 0.)));
+    Object p = fields(to_value(empty_program(s.initial, kVerticalThreshold)));
     Object profile = fields(key(object(p), "profile"));
     put(profile, "duration", integer_value(0));
     put(profile, "position", filled(real(1.), 1));
@@ -118,6 +118,11 @@ Value extend(const Scene& s, const Value& parent, const std::string& target, std
     events.push_back(object({{"offset", integer_value(n - 1)}, {"axis", text("Y")}, {"direction", integer_value(-1)},
                              {"boxes", array({solid_of(s, target)})}}));
     put(profile, "contactEvents", array(events));
+    // The landing's rectangle rows, as generation writes them: every top here is one rectangle.
+    Array rows = items(key(key(parent, "profile"), "positionConstraints"));
+    for (const ConstraintRow& r : finite_rows(1, scene_geometry(s).block_top(target).cover.at(0), n - 1))
+        rows.push_back(codec::encode(r));
+    put(profile, "positionConstraints", array(std::move(rows)));
     put(p, "profile", object(profile));
     put(p, "terminalSupport", text(target));
     const Value* depth = get(fields(parent), "decisionDepth");
@@ -141,6 +146,15 @@ Value scene_f(const Value& finish_box = json("[8, 0, 0, 9, 1, 1]")) {
     put(request, "maxTotalRunTicks", integer_value(60));
     put(request, "maxRunTicksPerJump", integer_value(60));
     put(request, "movementSearch", object(with(fields(at(request, "movementSearch")), "maxInputs", integer_value(40))));
+    return object(std::move(request));
+}
+
+// Scene F with the player half a block further along start: the frame start's hop back onto start misses its natural
+// fit at the state its landing rows bind (O11), so it waits behind the jump onto the anchor, as from x 0.5 it did before
+// that fit stopped at the landing rows.
+Value scene_f_held() {
+    Object request = fields(scene_f());
+    put(request, "initial", json(R"({"position": [1, 1, 0.5], "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90})"));
     return object(std::move(request));
 }
 
@@ -180,7 +194,7 @@ struct Leg {  // one logged node solve
     Value options, program;
     std::int64_t frame;
     Value policy() const { return is_null(options) ? json(R"({"purpose": "node"})") : key(options, "policy"); }
-    std::string candidate() const { return candidate_key(program_from_value(program)); }
+    std::string candidate() const { return program_key(program_from_value(program)); }
 };
 
 struct TreeRun;
@@ -305,7 +319,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
     out.task_face = session.task.face;
 
     // search_goals' fresh state (application.cpp:682-706), or the saved one with the next session.
-    Object seed = fields(to_value(empty_program(scene.initial, 0.)));
+    Object seed = fields(to_value(empty_program(scene.initial, kVerticalThreshold)));
     put(seed, "terminalSupport", text(gate->geometry().start_face(scene).name));
     Object state;
     if (!is_null(resume)) {
@@ -462,7 +476,7 @@ TreeRun run_tree(const Tree& t, const Value& resume = kNull) {
 
 TreeRun resume_tree(const Tree& t, const TreeRun& previous) { return run_tree(t, round_trip(previous.dfs())); }
 
-// The logged calls as [support, ticks, candidate key] rows, for comparing dispatch orders.
+// The logged calls as [support, ticks, program key] rows, for comparing dispatch orders.
 Value dispatch_list(const std::vector<Leg>& legs) {
     Array out;
     for (const Leg& l : legs) out.push_back(array({text(l.support), integer_value(l.ticks), text(l.candidate())}));
@@ -548,7 +562,7 @@ std::function<double(const Value&, std::int64_t)> first_finish_rule() {
     auto first = std::make_shared<std::map<std::int64_t, std::string>>();
     return [first](const Value& p, std::int64_t frame) {
         if (support_of(p) != kFinish) return 0.;
-        const std::string key = candidate_key(program_from_value(p));
+        const std::string key = program_key(program_from_value(p));
         const auto [it, inserted] = first->emplace(frame, key);
         return inserted || it->second == key ? 0. : -1.;
     };
@@ -595,7 +609,6 @@ Value setup_arrival(const Scene& prepared) {
         context.program = std::make_shared<Program>(parent);
         context.state = boundary_state(parent);
         context.max_inputs = 30;
-        context.threshold = 0.;
         context.scene = scene;
         for (const MovementChoice& c : generate_choices(MovementType::normal, context))
             if (c.terminal_support && *c.terminal_support == support && !c.profile.jump.empty() &&
@@ -606,7 +619,7 @@ Value setup_arrival(const Scene& prepared) {
             }
         throw std::out_of_range("no " + support + " choice");
     };
-    Program parent = empty_program(base.initial, 0.);
+    Program parent = empty_program(base.initial, kVerticalThreshold);
     parent.terminal_support = "start";
     parent = step(parent, "start");
     return to_value(step(parent, kAnchor));
@@ -810,16 +823,6 @@ std::vector<Value> frames_from(const TreeRun& r, const std::string& support) {
     return out;
 }
 
-std::set<std::string> program_keys(const TreeRun& r) {  // the minimumRunExclusions programs' candidate keys
-    std::set<std::string> out;
-    for (const Value& e : items(key(r.dfs(), "minimumRunExclusions"))) out.insert(candidate_key(program_from_value(key(e, "program"))));
-    return out;
-}
-
-bool dispatched(const std::vector<Leg>& legs, const std::string& candidate) {
-    return std::any_of(legs.begin(), legs.end(), [&](const Leg& l) { return l.candidate() == candidate; });
-}
-
 // The anchor policy scene's guide plan with anchors ["mid"], as run_tree's session builds it.
 GuidePlan anchor_policy_guides() {
     return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})")).guide_plan;
@@ -892,6 +895,94 @@ using test::worker;
 // The IPOPT worker built beside the tests: without it the whole-run parts skip.
 #define REQUIRE_WORKER() \
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the relaxed automatic search"
+
+TEST(CommitArrivalTests, AWitnessThatDeferredASideHitNamesItsSideFace) {
+    // A check deferring nothing and no check name none, clearing the side the program inherited from its decision.
+    Program program =
+        empty_program(prepare_scene(key(test::fixture("movement/side-variants/corridor-diagonal.json"), "request")).initial,
+                      0.);
+    program.notes.deferred_side = "inherited";
+    RouteBest best;
+    best.route = Route{};
+    const auto committed = [&](std::optional<SceneCheck> check) {
+        best.geometry_check = std::move(check);
+        return commit_arrival(program, best, nullptr);
+    };
+    SceneCheck side;
+    side.feasible = true;
+    side.face = "b2 Z-";
+    side.axis = 2;
+    side.deferred = "b1";
+    const Program kept = committed(side);
+    EXPECT_EQ(std::optional<std::string>("b2 Z-"), kept.notes.deferred_side);
+    EXPECT_EQ(kept.notes.deferred_side, program_from_value(to_value(kept)).notes.deferred_side);
+    SceneCheck clear;
+    clear.feasible = true;
+    EXPECT_FALSE(committed(clear).notes.deferred_side.has_value());
+    EXPECT_FALSE(committed(std::nullopt).notes.deferred_side.has_value());
+}
+
+// The rows a solved node keeps are repair rows, each once: one the program already has (here a variant row the repair's
+// route also names) is not added again and keeps its own part.
+TEST(CommitArrivalTests, KeptRowsAreRepairRowsAndAKeptRowAlreadyThereKeepsItsPart) {
+    Program program =
+        empty_program(prepare_scene(key(test::fixture("movement/side-variants/corridor-diagonal.json"), "request")).initial,
+                      0.);
+    ConstraintRow variant{Comparison::greater_equal, ConstraintMode::x, "walk_off:b1", 1.5, 0};
+    variant.part = RowPart::variant;
+    program.profile.position_constraints = {variant};
+    const ConstraintRow kept{Comparison::less_equal, ConstraintMode::z, "avoid:b2", -0.5, 0};
+    ConstraintRow named = variant;
+    named.part.reset();
+    RouteBest best;
+    best.route = Route{};
+    best.route->constraints = {kept, named};
+    best.plan.walls = {kept, named};
+    const Program committed = commit_arrival(program, best, nullptr);
+    const std::vector<ConstraintRow>& rows = committed.profile.position_constraints;
+    ASSERT_EQ(2u, rows.size());
+    EXPECT_TRUE(rows[0] == variant);
+    EXPECT_EQ(std::optional<RowPart>(RowPart::variant), rows[0].part);
+    EXPECT_TRUE(rows[1] == kept);
+    EXPECT_EQ(std::optional<RowPart>(RowPart::repair), rows[1].part);
+    const std::vector<std::int64_t> owners(2, 0);  // the variant row's (none given) and the kept row's
+    EXPECT_EQ(std::optional<std::vector<std::int64_t>>(owners), committed.profile.constraint_owners);
+}
+
+// A repaired copy keeps only the stored chains that still match it: its own resume point when every row it adds ends in
+// its last move, never its source's chains for children (the source's first child already computed them). Every key of
+// the copy and of its child equals the key hashed from tick 0.
+TEST(CommitArrivalTests, ARepairedCopyKeepsOnlyTheChainsThatStillMatch) {
+    const Scene scene = test::flat_scene();
+    const Program source = test::generated(scene, {{false, "start"}, {false, "start"}});
+    ASSERT_TRUE(source.prefix_chain);
+    const std::int64_t resume = source.prefix_chain->tick, n = source.profile.duration;
+    ASSERT_LT(resume + 1, n);
+    InteractionGate gate(scene);
+    const std::vector<MovementChoice> choices = generate_choices(MovementType::normal, test::context(source, gate));
+    ASSERT_FALSE(choices.empty());
+    const std::optional<Program> source_child = append_choice(source, choices[0]);  // fills the source's cache
+    ASSERT_TRUE(source_child && source.children_chain);
+    const auto repaired = [&](std::int64_t tick) {
+        const ConstraintRow kept{Comparison::less_equal, ConstraintMode::z, "avoid:goal", 0.5, tick};
+        RouteBest best;
+        best.route = Route{};
+        best.route->constraints = {kept};
+        best.plan.walls = {kept};
+        return commit_arrival(source, best, nullptr);
+    };
+    const Program last_move = repaired(n), first_move = repaired(resume);
+    EXPECT_TRUE(last_move.prefix_chain);
+    EXPECT_FALSE(first_move.prefix_chain);
+    for (const Program* copy : {&last_move, &first_move}) {
+        EXPECT_FALSE(copy->children_chain);
+        const std::optional<Program> child = append_choice(*copy, choices[0]);
+        ASSERT_TRUE(child);
+        EXPECT_NE(program_key(*source_child), program_key(*child));
+        const std::vector<std::string> disagreements = test::key_disagreements({*copy, *child});
+        EXPECT_TRUE(disagreements.empty()) << disagreements.front();
+    }
+}
 
 Value solve(const Value& fixture, std::optional<double> seconds = std::nullopt, const Value& resume_state = kNull) {
     SolveCaseOptions options;
@@ -978,16 +1069,16 @@ Value frame_root(const TreeRun& r, std::int64_t index) {
     return items(key(frames[0], "parents")).at(0);
 }
 
-// The minimum-run log of the frames with index `index` (every frame without one): the run policy's decisions, saved in
-// the generation continuation's minimumRunCandidates (frontier.cpp:262-289).
-std::vector<Value> minimum_run_entries(const TreeRun& r, std::optional<std::int64_t> index = std::nullopt) {
+// The take-off log of the frames with index `index` (every frame without one): the run policy's decisions, saved in
+// the generation continuation's takeoffCandidates (frontier.cpp:262-289).
+std::vector<Value> takeoff_entries(const TreeRun& r, std::optional<std::int64_t> index = std::nullopt) {
     std::vector<Value> out;
     for (const Value& f : saved_frames(r, index)) {
         const Value generation = get_or_null(fields(f), "generation");
         if (is_null(generation)) continue;
         const Value continuation = get_or_null(fields(generation), "continuation");
         if (is_null(continuation)) continue;
-        const Value entries = get_or_null(fields(continuation), "minimumRunCandidates");
+        const Value entries = get_or_null(fields(continuation), "takeoffCandidates");
         if (is_null(entries)) continue;
         for (const Value& e : items(entries)) out.push_back(e);
     }
@@ -1024,24 +1115,24 @@ std::function<Value(std::int64_t)> best_at(const char* point) {
     };
 }
 
-// The run policy is inline in the frontier and expand_type, so `ordinary`, `back` and `fits` are read from the minimum-run log of a real-frontier run, and `targets`,
+// The run policy is inline in the frontier and expand_type, so `ordinary`, `back` and `fits` are read from the take-off log of a real-frontier run, and `targets`,
 // `next`, `face` and `candidates` are their public parts on the frame root.
-TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) {
+TEST(AnchorDFSTests, AnchorFrontierGetsFasterTakeoffsForOrdinaryDecisions) {
     Tree t;
     t.request = anchor_tree_request();
     t.anchor_search = mid_anchor_search();
     const TreeRun a = run_tree(t);
     const Value root = frame_root(a, 0);
     EXPECT_TRUE(json_eq(boolean(false), key(root, "decisionTurnaround")));
-    // The minimum-run search ran for the root's decision.
-    const std::vector<Value> frame0 = minimum_run_entries(a, 0);
+    // The take-off search ran for the root's decision.
+    const std::vector<Value> frame0 = takeoff_entries(a, 0);
     EXPECT_TRUE(has_entry_for_node(entries_keyed(frame0, R"(["anchor", "mid"])"), get_or_null(fields(root), "decisionNode")));
     // A root with decisionTurnaround is not ordinary: an anchor child frame whose root lies in mid's turnaround
-    // gets no minimum-run search, where run A's frame 1, not a turnaround, does.
+    // gets no take-off search, where run A's frame 1, not a turnaround, does.
     const Value a_child = frame_root(a, 1);
     ASSERT_TRUE(json_eq(boolean(false), key(a_child, "decisionTurnaround")));
     ASSERT_TRUE(boundary_state(program_from_value(a_child)).on_ground);
-    EXPECT_TRUE(has_entry_for_node(minimum_run_entries(a, 1), get_or_null(fields(a_child), "decisionNode")));
+    EXPECT_TRUE(has_entry_for_node(takeoff_entries(a, 1), get_or_null(fields(a_child), "decisionNode")));
     Tree turning = t;
     turning.leg_best = best_at("[4.5, 0.5]");
     const TreeRun b = run_tree(turning);
@@ -1049,7 +1140,7 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     ASSERT_TRUE(json_eq(boolean(true), key(b_child, "decisionTurnaround")));
     ASSERT_TRUE(boundary_state(program_from_value(b_child)).on_ground);
     // Precondition: run B expanded that root (its frame logged entries for the root's children).
-    const std::vector<Value> b_frame1 = minimum_run_entries(b, 1);
+    const std::vector<Value> b_frame1 = takeoff_entries(b, 1);
     ASSERT_FALSE(b_frame1.empty());
     EXPECT_FALSE(has_entry_for_node(b_frame1, get_or_null(fields(b_child), "decisionNode")));
 
@@ -1069,8 +1160,8 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     EXPECT_EQ("start", face);
     const std::vector<MovementType> types = s.movement_search.value().types.value();
     std::vector<EntryKey> candidate_keys;
-    for (const AdvantageousEntry& e :
-         advantageous_candidates(gate, face, rp.profile.position.back(), next, types, 0.))
+    for (const TakeoffEntry& e :
+         faster_takeoff_entries(gate, Launch{face, rp.profile.position.back(), true}, next, types))
         candidate_keys.push_back(e.key);
     EXPECT_NE(candidate_keys.end(), std::find(candidate_keys.begin(), candidate_keys.end(), mid));
 
@@ -1081,7 +1172,6 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     context.program = std::make_shared<const Program>(rp);
     context.state = boundary_state(rp);
     context.max_inputs = 20;
-    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> hop;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
@@ -1097,8 +1187,10 @@ TEST(AnchorDFSTests, AnchorFrontierGetsTheMinimumRunPolicyForOrdinaryDecisions) 
     ASSERT_EQ(1u, held.size());
     EXPECT_EQ("held", as_text(key(held[0], "outcome")));
     EXPECT_TRUE(json_eq(get_or_null(fields(root), "decisionNode"), key(held[0], "node")));
-    EXPECT_EQ(top_face_far_edge(gate, "start") - num(items(key(root, "decisionPoint")).at(0)),
-              num(key(held[0], "room")));
+    // The room runs from the decision point to start's point nearest mid's guide set (held_ticks_test), off to the
+    // side of straight ahead, so it is longer than the way straight ahead to start's +X edge.
+    EXPECT_LT(top_face_far_edge(gate, "start") - num(items(key(root, "decisionPoint")).at(0)), num(key(held[0], "room")));
+    EXPECT_LE(num(key(held[0], "room")), kNaturalFitFactor * num(key(held[0], "travel")));
     EXPECT_EQ(hop->profile.duration, as_int(key(held[0], "total")));
     // back with no terminalSupport on either: the face comes from the visited owner.
     Program bare_root = rp, bare_hop = *hop;
@@ -1128,18 +1220,12 @@ TEST(AnchorDFSTests, AJumpOntoABlockMergedIntoTheLaunchFaceLandsBackOnThatFace) 
     ASSERT_FALSE(decisions.empty());
     const Value decision_node = get_or_null(fields(decisions[0].program), "decisionNode");
     ASSERT_FALSE(is_null(decision_node));
-    const std::vector<Value> held = entries_keyed(minimum_run_entries(r), R"(["same_face", "pad+rest"])");
+    const std::vector<Value> held = entries_keyed(takeoff_entries(r), R"(["same_face", "pad+rest"])");
     ASSERT_EQ(1u, held.size());
     EXPECT_EQ("held", as_text(key(held[0], "outcome")));
     EXPECT_TRUE(json_eq(decision_node, key(held[0], "node")));
-    const double room = num(key(held[0], "room"));
-    ASSERT_LT(room, kSameFaceFitFactor * num(key(held[0], "jump")));
-    // The room runs along the decision's heading: from (2.5, 0.5) toward mid's anchor guide point (3.7, 1.3), 33.7
-    // degrees off X, so the +X+Z diagonal, to pad+rest's far corner.
-    InteractionGate gate(prepare_scene(t.request));
-    const std::array<double, 2> u = leg_class(1., 1.).heading;
-    EXPECT_EQ((top_face_far_edge(gate, "pad+rest") - 2.5) * u[0] + (top_face_far_edge(gate, "pad+rest", 3) - 0.5) * u[1],
-              room);
+    // The natural fit (held_ticks_test) measures the merged face as the one held face.
+    EXPECT_LE(num(key(held[0], "room")), kNaturalFitFactor * num(key(held[0], "travel")));
 }
 
 // Literal dispatches become relations over the real arrivals, on Scene R (three anchor arrivals in frame 0); calls 100
@@ -1355,7 +1441,7 @@ TEST(AnchorDFSTests, TimeBoundChecksOnlySelectedArrivalNotOtherQueuedRecords) {
     const LazyQueue r = check_lazy_queue_bound(false, false);
     const Scene s = prepare_scene(scene_f());
     ASSERT_EQ(1u, items(r.excluded).size());
-    EXPECT_EQ(candidate_key(program_from_value(extend(s, empty_history(s), kAnchor, r.q))),
+    EXPECT_EQ(program_key(program_from_value(extend(s, empty_history(s), kAnchor, r.q))),
               as_text(key(items(r.excluded)[0], "id")));
     EXPECT_EQ("candidate_exclusion", as_text(key(items(key(r.result.dfs(), "transitions")).back(), "kind")));
 }
@@ -1381,12 +1467,14 @@ TEST(AnchorDFSTests, EqualOptimisticFinishIsKeptWithoutCheckingOtherQueuedRecord
 // The prepared arrival is setup_arrival (a real hop on start, then the jump to A) joined to frame 0's saved queue; its
 // transfer jump is the real hop's landing tick instead of 1.
 TEST(AnchorDFSTests, GlobalLatchAcceptsSetupAfterCertifierAndBacktracking) {
-    const Value setup = setup_arrival(prepare_scene(scene_f()));
+    const Value setup = setup_arrival(prepare_scene(scene_f_held()));
     std::int64_t transfer = -1;
     const Array &jump = items(key(key(setup, "profile"), "jump")), &grounded = items(key(key(setup, "profile"), "grounded"));
     for (std::size_t t = 0; t < jump.size(); ++t)
         if (is_truthy(jump[t]) && is_truthy(grounded.at(t))) transfer = static_cast<std::int64_t>(t);
-    const auto [stopped, result] = with_injected(Tree{}, setup);
+    Tree held;
+    held.request = scene_f_held();
+    const auto [stopped, result] = with_injected(held, setup);
     std::vector<Value> prepared;
     for (const Value& f : items(key(result.dfs(), "frames")))
         if (as_int(key(f, "index")) == 0)
@@ -1457,7 +1545,7 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
     const Value kept = json(R"({"mode": "Z", "t1": 2, "cmp": "LE", "rhs": 0.75, "name": "route"})");
     // A region row compiled from the program itself, never kept.
     const Value derived = json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9, "name": "contact:region"})");
-    const Value choice = json(R"({"kind": "face", "faces": ["w0 X-"], "begin": 0, "end": 5, "sides": [[["X", 1, 0.25]]]})");
+    const Value choice = json(R"({"faces": ["w0 X-"], "begin": 0, "end": 5, "sides": [[["X", 1, 0.25]]]})");
     NodeCheck check;
     check.node_best = [&](std::int64_t) {
         return object({{"walls", array({json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25, "name": "avoidance"})"),
@@ -1479,11 +1567,6 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
     grounded.push_back(boolean(true));
     for (int i = 0; i < 10 - 5; ++i) grounded.push_back(boolean(false));
     put(profile, "grounded", array(std::move(grounded)));
-    Array region_choices;
-    for (int t : {3, 7})
-        region_choices.push_back(object({{"face", text("mid")}, {"offset", integer_value(t)},
-                                         {"options", json("[[]]")}}));
-    put(profile, "regionChoices", array(std::move(region_choices)));
     put(p, "profile", object(std::move(profile)));
     const Value result = check(object(std::move(p)));
     const Value walls = rows_of(key(result, "program"));
@@ -1491,8 +1574,6 @@ TEST(AnchorDFSTests, DecisionCheckKeepsEveryRowItsRepairChose) {
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "X", "t1": 3, "cmp": "GE", "rhs": 0.25})")));
     EXPECT_TRUE(contains_value(walls, json(R"({"mode": "Z", "t1": 6, "cmp": "GE", "rhs": 0.1})")));
     EXPECT_FALSE(contains_value(walls, json(R"({"mode": "X", "t1": 2, "cmp": "LE", "rhs": 0.9})")));
-    // Both region choices are up to the node: their rows are kept, so neither is offered again.
-    EXPECT_EQ(nullptr, get(fields(key(key(result, "program"), "profile")), "regionChoices"));
     // The faces its kept corners turn onto join the program's earlier ones.
     EXPECT_TRUE(json_eq(json(R"([{"corner": "w0 Z+", "face": "w0 X-"}, {"corner": "w0 X-", "face": "w0 Z+"}])"),
                         key(key(result, "program"), "turned")));
@@ -1543,6 +1624,10 @@ TEST(AnchorDFSTests, DecisionCheckQueuesItsOtherTopPointAsASibling) {
     EXPECT_TRUE(json_eq(get_or_null(fields(key(result, "program")), "decisionParent"),
                         get_or_null(fields(sibling), "decisionParent")));
     EXPECT_EQ(nullptr, get(fields(sibling), "needsNodeSolve"));
+    // Two repairs of one move: the same sibling key, two programs.
+    const Program solved = program_from_value(key(result, "program")), other = program_from_value(sibling);
+    EXPECT_EQ(sibling_key(solved), sibling_key(other));
+    EXPECT_NE(program_key(solved), program_key(other));
 }
 
 // The probe's program goes to evaluate_node directly (H-N).
@@ -1633,9 +1718,10 @@ TEST(AnchorDFSTests, GroupEndArrivalKeepsAvoidanceRows) {
     ASSERT_FALSE(is_null(key(r.result, "best")));
     const Value program = key(key(r.result, "best"), "movementProgram");
     const std::int64_t n = duration_of(program);
+    // Kept by the solved node: a repair row.
     EXPECT_TRUE(contains_value(key(key(program, "profile"), "positionConstraints"),
                                object({{"mode", text("X")}, {"t1", integer_value(n - 2)}, {"cmp", text("GE")},
-                                       {"rhs", real(.25)}, {"name", text("avoidance")}})));
+                                       {"rhs", real(.25)}, {"name", text("avoidance")}, {"part", text("repair")}})));
 }
 
 // The frame end re-solves the witness's rows on a fixed branch, whose answer names no corners: the faces the
@@ -1809,6 +1895,7 @@ TEST(AnchorDFSTests, AConfirmedFinalFinishRetiresAnEquallyTimedReserve) {
 // calls 3 (two arrivals and one finish) becomes the reference run's anchor dispatches plus one.
 TEST(AnchorDFSTests, TheBudgetEndConfirmsTheBestScoredFinish) {
     Tree t;
+    t.request = scene_f_held();
     t.relaxed = true;
     t.objective = first_finish_rule();
     t.final = [](const Value& p, const Value&, const Value& best) {
@@ -1831,6 +1918,7 @@ TEST(AnchorDFSTests, TheBudgetEndConfirmsTheBestScoredFinish) {
 // checked from the first frame end on, later kinds all confirmed.
 TEST(AnchorDFSTests, ARejectedFinishFallsBackToTheFramesNextOne) {
     Tree t;
+    t.request = scene_f_held();
     t.relaxed = true;
     t.objective = first_finish_rule();
     t.final = [](const Value& p, const Value&, const Value& best) {
@@ -1876,7 +1964,7 @@ TEST(AnchorDFSTests, ResumeRepeatsAnInterruptedFrameEndSolveAndReusesAConfirmedO
     Tree t;
     t.relaxed = true;
     t.final = [log, cancel = t.cancel](const Value& p, const Value&, const Value&) -> Value {
-        log->emplace_back(support_of(p), candidate_key(program_from_value(p)));
+        log->emplace_back(support_of(p), program_key(program_from_value(p)));
         const auto finishes = std::count_if(log->begin(), log->end(), [](const auto& e) { return e.first == kFinish; });
         if (support_of(p) == kFinish && finishes == 1) {
             *cancel = true;
@@ -1975,12 +2063,28 @@ TEST(AnchorDFSTests, AnAnchorLegQueuesItsOtherTopPointsAndTheFrameChoosesEach) {
     const TreeRun r = run_tree(recovery_tree(rule));
     const auto [frame, chosen] = frame_zero_choices(r);
     ASSERT_EQ(3u, chosen.size());
-    EXPECT_TRUE(is_null(variant_of(frame, chosen[0])));
-    EXPECT_TRUE(json_eq(chosen[0], variant_of(frame, chosen[1])));
-    EXPECT_TRUE(json_eq(chosen[0], variant_of(frame, chosen[2])));
+    // The original and its alternatives have identical witnesses, so the frame's order among them is their record ids'
+    // (digests): find the original, and compare its alternatives as sets.
+    Value original = kNull;
+    Array alternatives;
+    for (const Value& c : chosen) {
+        if (is_null(variant_of(frame, c))) original = c;
+        else alternatives.push_back(c);
+    }
+    ASSERT_FALSE(is_null(original));
+    for (const Value& c : alternatives) EXPECT_TRUE(json_eq(original, variant_of(frame, c)));
+    // The alternatives queued beside the chosen original; the frame's other anchor arrivals (after hops on start, which
+    // fit) queue their own.
     Array queued;
-    for (const Value& tr : r.transitions("queued_alternative")) queued.push_back(key(tr, "candidate"));
-    EXPECT_TRUE(json_eq(array(Array(chosen.begin() + 1, chosen.end())), array(std::move(queued))));
+    for (const Value& tr : r.transitions("queued_alternative"))
+        if (json_equal(variant_of(frame, key(tr, "candidate")), original)) queued.push_back(key(tr, "candidate"));
+    const auto sorted = [](Array values) {
+        std::sort(values.begin(), values.end(),
+                  [](const Value& a, const Value& b) { return as_text(a) < as_text(b); });
+        return array(std::move(values));
+    };
+    EXPECT_EQ(2u, queued.size());
+    EXPECT_TRUE(json_eq(sorted(std::move(alternatives)), sorted(std::move(queued))));
     std::set<std::int64_t> finish_frames;
     for (const Leg& l : legs_to(r.legs, kFinish)) finish_frames.insert(l.frame);
     EXPECT_EQ(3u, finish_frames.size());
@@ -1992,7 +2096,15 @@ TEST(AnchorDFSTests, AFailedFinishTakesTheLegsQueuedAlternativesBeforeSlowerRuns
     rule.fallbacks = true;
     auto calls = std::make_shared<Calls>();
     const TreeRun r = run_tree(recovery_source_tree(rule, calls));
-    EXPECT_TRUE(json_eq(json(R"([["goal", 12], ["finish", 30], ["finish", 31], ["finish", 31]])"), call_list(*calls)));
+    // The direct arrival, then a finish from it and from each alternative, no slower arrival. The original and its
+    // alternatives have identical witnesses, so which finish runs first is their record ids' order (digests).
+    Array finishes = items(call_list(*calls));
+    ASSERT_EQ(4u, finishes.size());
+    EXPECT_TRUE(json_eq(json(R"(["goal", 12])"), finishes.front()));
+    finishes.erase(finishes.begin());
+    std::sort(finishes.begin(), finishes.end(),
+              [](const Value& a, const Value& b) { return as_int(items(a)[1]) < as_int(items(b)[1]); });
+    EXPECT_TRUE(json_eq(json(R"([["finish", 30], ["finish", 31], ["finish", 31]])"), array(std::move(finishes))));
     EXPECT_TRUE(json_eq(integer_value(0), key(key(r.result, "anchorSearch"), "runRestorations")));
     EXPECT_EQ(2u, r.transitions("queued_alternative").size());
     EXPECT_TRUE(json_eq(integer_value(31), key(key(key(r.result, "best"), "plan"), "ticks")));
@@ -2008,9 +2120,14 @@ TEST(AnchorDFSTests, ALegsQueuedAlternativesRunAfterItsFinishFails) {
     const auto [stopped, r] = with_injected(recovery_tree(rule), setup_arrival(prepare_scene(scene_f())));
     const auto [frame, chosen] = frame_zero_choices(r);
     ASSERT_FALSE(chosen.empty());
-    EXPECT_TRUE(is_null(variant_of(frame, chosen[0])));
+    // Its alternatives' witnesses are identical to the original's, so the frame's order among them is their record ids'.
+    Value original = kNull;
+    for (const Value& c : chosen)
+        if (is_null(original)) original = variant_of(frame, c);
+    ASSERT_FALSE(is_null(original));
+    EXPECT_TRUE(std::any_of(chosen.begin(), chosen.end(), [&](const Value& c) { return json_equal(c, original); }));
     std::int64_t alternatives = 0;
-    for (const Value& c : chosen) alternatives += json_equal(variant_of(frame, c), chosen[0]);
+    for (const Value& c : chosen) alternatives += json_equal(variant_of(frame, c), original);
     EXPECT_EQ(2, alternatives);
     ASSERT_FALSE(is_null(key(r.result, "best")));
     const std::vector<Leg> accepted = legs_to(concat(stopped.legs, r.legs), kFinish);
@@ -2021,7 +2138,7 @@ TEST(AnchorDFSTests, ALegsQueuedAlternativesRunAfterItsFinishFails) {
 // ---- side outcomes in node solves
 
 // A faked program source (SolveCaseOptions::frame_source), handed the frame's real node evaluator.
-TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksAndTightAfterFive) {
+TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksAndTightAfterSix) {
     REQUIRE_WORKER();
     // corridor-diagonal's measured state: on the start block's X- edge, moving -X+Z, before the target's Z- side.
     const Value raw = test::fixture("movement/side-variants/corridor-diagonal.json");
@@ -2037,7 +2154,6 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         c.program = std::make_shared<const Program>(p);
         c.state = boundary_state(p);
         c.max_inputs = 40;
-        c.threshold = 0.;
         c.scene = generation_scene;
         c.decision_point = decision_point;
         return c;
@@ -2086,7 +2202,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
     options.frame_source = [&](const Scene&, const std::vector<Program>& parents, Generation& generation,
                                const DfsHooks::NodeEvaluator& evaluate_node) {
         if (found.empty())
-            for (int k : {3, 5}) {
+            for (int k : {3, 6}) {
                 Program program = program_from_value(forward(to_value(parents.at(0)), k));
                 OrderedMap<NodeEntry> nodes;
                 const NodeEvaluation result = evaluate_node(program, nodes);
@@ -2096,10 +2212,11 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         return cursor_source(generation, {});
     };
     solve_case(object({{"request", to_value(s)}, {"anchorSearch", json(R"({"anchors": []})")}}), options);
-    // Measured in the production search: the row is 0.3309 clear after 3 run ticks and binds after 5.
+    // The row is clear after 3 run ticks and binds after 6 (after 5 it is 0.033 clear: the node objective aims from
+    // the slab boost's higher top, which it visits, toward the goal).
     ASSERT_EQ(2u, found.size());
     EXPECT_TRUE(json_eq(json(R"(["feasible", "slack"])"), found.at(3)));
-    EXPECT_TRUE(json_eq(json(R"(["feasible", "tight"])"), found.at(5)));
+    EXPECT_TRUE(json_eq(json(R"(["feasible", "tight"])"), found.at(6)));
 }
 
 

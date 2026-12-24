@@ -8,6 +8,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -46,6 +47,9 @@ struct ContactOption {
 // Player-space coordinates of different blocks differ by float noise (4 - 0.3f against 3.4 + 0.3f).
 inline constexpr double kEdgeTolerance = .006;
 
+// The per-tick horizontal speed limits the user gave: an air tick, a jump tick, a run tick.
+inline constexpr double kAirTick = .4, kJumpTick = .7, kRunTick = .5;
+
 struct Face;
 
 // One straight piece of the boundary of a top or underside's cover, facing ±x or ±z: the line `coordinate` on `axis`
@@ -75,8 +79,8 @@ struct Face {
     // Tangent rectangles [u0, v0, u1, v1]: the clipped component's maximal rectangles, player space. They may overlap;
     // a point strictly inside the face is strictly inside one of them.
     std::vector<Rect> cover;
-    std::vector<Rect> regions;          // cover less kSolverMargin on horizontal tangent axes, as disjoint strips (the
-                                        // placement options); empty for a face too narrow to stand inside
+    std::vector<Rect> regions;          // the placement options: each cover rectangle less kSolverMargin on horizontal
+                                        // tangent axes, sorted; they may overlap. Empty for a face too narrow to stand inside
     // Each cover rectangle's [u0, v0, u1, v1] edge: closed where another block hides the face beyond the edge (a point
     // exactly there touches the face: feet on b5 at the height of b6 above it), open at a member's own edge.
     std::vector<std::array<bool, 4>> closed;
@@ -90,15 +94,53 @@ struct Face {
     std::vector<const Face*> step_neighbours;
 };
 
-enum class FaceTableKind { ceiling, landing, reach };
+enum class FaceTableKind { ceiling, landing, reach, walk_off };
 
-// The faces a flight from a launch top can meet, by kind: docs/design/OBSTACLE_RELEVANCE.md.
+// A take-off from a launch top: a jump, or a walk-off (a run tick off the top, then its fall).
+enum class Takeoff { jump, walk_off };
+
+// How far a take-off carries the player horizontally from its launch top's regions within `airtime`: the jump tick or
+// the run tick, then an air tick per later input. The landing input's X/Z move comes after its Y phase lands, so the
+// air tick it stands for is the landing that ended the prefix. Airtime counts every input from the jump input or the
+// walk-off input (grounded, so it moves as a run tick, but already falling) through the landing input.
+double reach_radius(Takeoff takeoff, std::int64_t airtime);
+// Whether `face`'s cover lies within reach_radius(takeoff, airtime) of the `launch` top's regions (never for a launch
+// too narrow to stand in): the face table's test, which the airtime table applies to each of its entries.
+bool within_reach(const Face& launch, const Face& face, Takeoff takeoff, std::int64_t airtime);
+
+// The faces a flight from a launch top can meet, by kind: docs/design/OBSTACLE_RELEVANCE.md. Each face of `landing`,
+// `walk_off` and `ceiling` is within reach_radius at its own airtime: a plain jump's landing on it, a walk-off's, or a
+// plain jump's hit on it, plus one.
 struct FaceTable {
-    std::set<std::string> reach, landing, ceiling;
+    std::set<std::string> reach, landing, ceiling, walk_off;
     std::array<std::vector<const Face*>, 6> reach_faces;  // `reach` by direction (2 * axis + (sign > 0)), table order
-    std::int64_t flight = 0;  // the ticks `reach` covers: a jump's descent through the lowest top, plus one
+    // The ticks `reach` covers: a jump's descent through the lowest top, plus one. A side can be met on any tick of
+    // the flight, so `reach` and the scene check use the longest.
+    std::int64_t flight = 0;
     const std::set<std::string>& of(FaceTableKind kind) const;
 };
+
+// Where a flight takes off: a top and the feet's height over it. A launch from a top stands at its plane (supported).
+// A retained-height step (blip-up, corner blip, corner blip-up) ends grounded above a real face with nothing under the
+// feet: a pretend face, which the player leaves on the next input by a jump, a walk-off or a ground step, never runs
+// along. Its face is the one the player ends within a tick of: a blip-up's higher top, a corner case's lower face (whose
+// step neighbours hold the higher top).
+struct Launch {
+    std::string face;
+    double feet{};
+    bool supported = true;
+    bool operator<(const Launch& o) const {
+        return std::tie(face, feet, supported) < std::tie(o.face, o.feet, o.supported);
+    }
+    bool operator==(const Launch& o) const {
+        return face == o.face && feet == o.feet && supported == o.supported;
+    }
+};
+
+// The pretend face a retained-height case leaves (its recorded plane is the retained height); none for any other case.
+// The search reads it from the case event, the scene check from the case contact, so the two agree.
+std::optional<Launch> retained_launch(MovementCase movement_case, const std::optional<std::string>& face,
+                                      const std::optional<std::string>& lower_face, double plane);
 
 // The boundary of a top or underside's cover as maximal edges, ordered by axis, sign, coordinate, then lo (no sides or
 // walls: the table adds them).
@@ -106,6 +148,8 @@ std::vector<Edge> edges(const Face& face);
 // The parts of a table edge walled off for feet at `y`: its walls with a cover rectangle at that height (at_height),
 // as sorted disjoint [lo, hi] intervals along the edge.
 std::vector<std::array<double, 2>> blocked(const Edge& edge, double y);
+// The parts of an edge not walled off at feet height `y`, wider than kEdgeTolerance.
+std::vector<std::array<double, 2>> open_parts(const Edge& edge, double y);
 
 // Whether feet in [y_lo, y_hi] are at the height of a side face's cover rectangle: a closed edge counts (where another
 // block hides the face, feet exactly at the edge are at its height: a player on b5 moving into b6 above it), an open
@@ -130,6 +174,12 @@ std::size_t cover_rectangle(const Face& face, double u, double v);
 // unbounded). A side face has its own side (beyond its plane), a side past each end of the cover along its horizontal
 // tangent and one in each gap between the cover's pieces; a top or underside has the free rectangles around the cover.
 std::vector<FaceSide> face_sides(const Face& face, const std::vector<Rect>& cover);
+// The edges of a top or underside on whose line `region` [x0, z0, x1, z1] lies outside the face, overlapping them.
+std::vector<const Edge*> touched_edges(const Face& face, const Rect& region);
+// The ways off a top or underside: its free sides (face_sides of its whole cover) that touch an edge where it is open
+// at the face's plane (its edges are there), each cut back along that edge where its open part ends at a wall; a notch
+// is one way.
+std::vector<FaceSide> ways_off(const Face& face);
 
 class SceneGeometry {
 public:
@@ -149,6 +199,10 @@ public:
     // The reachable-faces table of a launch top, built for every top with the face table (no launch: an empty table);
     // fails on a name that is no top.
     const FaceTable& reachable(const std::optional<std::string>& launch) const;
+    // The table of a launch: for a launch standing on its face, or one at its plane, the table above (the same object,
+    // whatever feet a supported launch carries); a pretend face off the plane builds one from its feet on first use.
+    const FaceTable& reachable(const Launch& launch) const;
+    Launch launch_on(const std::string& top) const;  // standing on a top at its plane; fails on a name that is no top
     const Face& face(const std::string& name) const;     // fails on an unknown name
     const Face* find_face(const std::string& name) const;  // nullptr for an unknown name
     const Face* face_by_id(const std::string& id) const;
@@ -169,6 +223,15 @@ private:
     void build_faces();
     void build_properties();  // each face's edges with their sides and walls, and its touching faces
     void build_reach();       // each top's step neighbours and reachable-faces table (spatial/reach.cpp)
+    // The reachable-faces table of a flight from `launch` with the feet at `feet`, given the plain jump's and the
+    // walk-off's vertical replays from those feet.
+    FaceTable table_at(const Face& launch, double feet, const Trace& jump, const Trace& fall) const;
+
+    // Every face in table order with its cover's horizontal projection.
+    struct Projected {
+        const Face* face;
+        std::vector<Region> cover;
+    };
 
     std::vector<NumBox> boxes_;
     std::vector<std::string> block_ids_;
@@ -178,6 +241,10 @@ private:
     std::array<std::vector<const Face*>, 6> contact_faces_;        // into faces_
     std::map<std::string, std::pair<std::size_t, std::size_t>> by_name_, by_id_;  // (direction, index)
     std::map<std::string, FaceTable> reach_;                       // by launch top
+    std::vector<Projected> projected_;                             // every face, for table_at
+    double lowest_top_ = 0.;                                       // the lowest top's plane, for table_at
+    // Pretend faces' tables by (face, feet), built on first use (the search is single-threaded; nodes stay put).
+    mutable std::map<std::pair<std::string, double>, FaceTable> raised_;
 };
 
 // The scene's geometry with its face table: collisionScene solids, each named by the block whose solidIndex it is.

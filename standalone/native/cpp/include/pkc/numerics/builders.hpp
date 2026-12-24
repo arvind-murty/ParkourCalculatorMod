@@ -8,13 +8,16 @@
 
 namespace pkc {
 
-// The model of a scheduled plan's coefficients from `start`: the plan's ticks, walls and contacts and the route's
-// threshold; the vertical setup and the ladder ticks are the caller's.
-Model plan_model(const Route& route, const Plan& plan, const Coefficients& coefficients, const SceneInitial& start);
+// The model of a scheduled plan's coefficients from `start`: the plan's ticks, walls and contacts, with no horizontal
+// inertia threshold for now (owner); the vertical setup and the ladder ticks are the caller's.
+Model plan_model(const Plan& plan, const Coefficients& coefficients, const SceneInitial& start);
 
 // plan_model as a problem with prepare_problem's run settings, each wall's operation and the route's objective at the
 // plan's last tick; the facings are the caller's.
 Problem plan_problem(const Route& route, const Plan& plan, const Coefficients& coefficients, const SceneInitial& start);
+
+// A route objective as the numerical objective scored at `tick`.
+NumericalObjective numerical_objective(const Objective& objective, std::int64_t tick);
 
 // The problem of a scheduled plan from the route's start, its vertical setup and ladder ticks, facing the initial
 // guess; `parent` may be null.

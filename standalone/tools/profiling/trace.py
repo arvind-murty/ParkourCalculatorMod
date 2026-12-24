@@ -10,9 +10,9 @@ import subprocess
 from tools.paths import STANDALONE_ROOT
 
 # The solver's values, for the labels: native/cpp/src/constraints/encounters.cpp kPhases,
-# include/pkc/search/node.hpp kSameFaceFitFactor, src/search/repair.cpp kKept - 1 and kQueuedGap.
+# include/pkc/heuristics/held_ticks.hpp kNaturalFitFactor, src/search/repair.cpp kKept - 1 and kQueuedGap.
 PHASES = ('Y', 'X', 'Z')
-SAME_FACE_FIT_FACTOR = .7
+NATURAL_FIT_FACTOR = .7
 QUEUED_LIMIT = 2
 QUEUED_GAP = 0.3
 REPORT_TOOL = STANDALONE_ROOT / 'build/native/cpp/pkc_report'
@@ -100,30 +100,18 @@ def encounter_trace(entry):
                 coveredPhases=[dict(phase=phase(at),certainFaces=[face(i) for i in certain])
                                for at,certain in entry['coveredPhases']],
                 excludedFaces=[dict(phase=phase(at),face=face(i)) for at,i in entry['excludedFaces']],
-                verticalClear=[dict(phase=phase(at),face=face(i)) for at,i in entry['verticalClear']],
-                uncertain=[phase(at) for at in entry['uncertain']])
+                verticalClear=[dict(phase=phase(at),face=face(i)) for at,i in entry['verticalClear']])
 
 
 def item_label(item):
-    if 'faces' in item:
-        return item.get('owner'), [item['begin'],item['end']]
-    if 'contactCheck' in item:
-        return 'contact check', [item['contactCheck']['offset']]*2
-    rows = [r for option in item.get('rows',[]) for r in option]
-    ticks = [r['t1'] for r in rows]
-    name = dict(contact_region=' region',walk_off=' walk-off').get(item.get('role'))
-    return (item['face']+name if name else 'route guard'), [min(ticks),max(ticks)] if ticks else None
+    return item.get('owner'), [item['begin'],item['end']]
 
 
-def family_sides(choices, rows_by_key, family, regions=()):
-    """A family's sides: its first point's obstacle choices and the contact rectangles its rows pick. `rows_by_key` maps
-    a branch key to the branch's rows (its completed branches)."""
+def family_sides(choices, family):
+    """A family's sides: its first point's obstacle choices."""
     first = family['points'][0]['keys'][0]
-    chosen = {(r['t1'],r['mode'],r['cmp'],r['rhs']) for r in rows_by_key.get(first,[])}
-    rectangles = [f'{face_text(item["face"])}: '+region_text(option) for item in regions for option in item['rows']
-                  if all((r['t1'],r['mode'],r['cmp'],r['rhs']) in chosen for r in option)]
-    return '; '.join([f'{face_text(p["owner"])}: '+' then '.join(side(f) for f in p['faces'])
-                      for p in choices.get(first,[])]+rectangles) or 'no obstacle sides'
+    return '; '.join(f'{face_text(p["owner"])}: '+' then '.join(side(f) for f in p['faces'])
+                     for p in choices.get(first,[])) or 'no obstacle sides'
 
 
 def family_point(point, index):
@@ -140,11 +128,7 @@ def repair_trace(repair):
                 for a in repair.get('attemptLog',[]) if 'problemHash' in a}
     items = generation.get('items',[])
     return dict(
-        encounters=[dict(owner=i['owner'],faces=i['faces'],begin=i['begin'],end=i['end'])
-                    for i in items if 'faces' in i],
-        contactChecks=sum('contactCheck' in i for i in items),
-        contactRegions=[dict(ticks=sorted({r['t1'] for option in i['rows'] for r in option}),face=i['face'],
-                             options=i['rows']) for i in items if i.get('role') == 'contact_region'],
+        encounters=[dict(owner=i['owner'],faces=i['faces'],begin=i['begin'],end=i['end']) for i in items],
         generatorMetrics=generation.get('metrics',{}),
         preparedEncounters=[encounter_trace(e) for e in generation.get('encounterLog',[])],
         faceOwners=sorted({(e['owner'],e['owner'],b['axis'],'GE' if b['direction'] > 0 else 'LE',b['plane'])
@@ -154,7 +138,7 @@ def repair_trace(repair):
                         for d in generation.get('droppedOptions',[])],
         screenRejections=[dict(rowsHash=e['rowsHash'],**e['proof'],
                                **(dict(zip(('encounter','segment'),item_label(items[e['item']])),
-                                       optionRows=e['optionRows'],passage=e['passage'])
+                                       optionRows=e['optionRows'],passage=e.get('passage'))
                                   if 'item' in e else {}))
                           for e in generation.get('screenExclusions',[])],
         alternatives=[dict(branch=c['branch'],rows=c['rows'],status=c['status'],validation=c.get('validationStatus'),
@@ -162,9 +146,7 @@ def repair_trace(repair):
                            certificates=[e['reason'] for e in c.get('certificates',[])],
                            solves=[dict(problemHash=h,**attempts.get(h,{})) for h in c.get('problemHashes',[])])
                       for c in repair.get('completed',[])],
-        families=[dict(sides=family_sides(repair.get('interactionChoices',{}),
-                                          {c['branch']:c['rows'] for c in repair.get('completed',[])},f,
-                                          [i for i in items if i.get('role') == 'contact_region']),
+        families=[dict(sides=family_sides(repair.get('interactionChoices',{}),f),
                        points=[dict({k:p[k] for k in ('switches','status','rank','objective','keys')},
                                     held=len(p['held'])) for p in f['points']])
                   for f in (repair.get('families') or {}).values()],
@@ -182,7 +164,8 @@ def block_names(scene):
 
 
 # Rows putting the player beside a case's block before the case, as (row name, ticks after the case input, axes): the
-# side it enters from (a blip keeps clear of it on its landing tick), or a corner's X side then its Z side.
+# way it enters from (a blip keeps clear of it on its landing tick), the edge it crosses first and a notch's other bound
+# after it, or a corner's X side then its Z side.
 SIDE_ROWS = dict(grind=[('grind:outside',0,'XZ')], normal_step=[('case:outside',0,'XZ')], slab_boost=[('case:outside',0,'XZ')],
                  blip=[('blip:wall_avoid',0,'XZ')], blip_up=[('blip_up:outside',0,'XZ')],
                  corner_jump_cancel=[('case:outside',0,'X'),('case:outside',1,'Z')],
@@ -204,11 +187,7 @@ def movement(profile, names):
                    for r in profile.get('positionConstraints',[])
                    if r.get('name') == name and r.get('t1') == tick+after and r['mode'] in axes]
         lower = event.get('lowerFace')
-        # A step's take-off keeps out from under each low ceiling (`ceiling_clear:<owner>` rows).
-        ceilings = [(r['name'].split(':',1)[1],r['mode']+('+' if r['cmp'] == 'GE' else '-'))
-                    for r in profile.get('positionConstraints',[])
-                    if r.get('name','').startswith('ceiling_clear:') and r.get('t1') == tick]
-        return dict(case=event.get('case'),tick=tick,entries=entries,ceilings=ceilings,
+        return dict(case=event.get('case'),tick=tick,entries=entries,
                     **({'face':event['face']} if 'face' in event else {}),
                     **({'lower':lower} if lower else {}))
     return dict(jumps=[t for t,jump in enumerate(profile.get('jump',[])) if jump],
@@ -261,11 +240,12 @@ def route_trace(state, scene=None):
 
 
 def deferred_text(check):
-    """A clip the route's solve left to the next movement (its last movement's face past the ending rectangle)."""
+    """A clip the route's solve left to the next movement (its switch window reaches past the program's end)."""
     if not check or not check.get('deferred'):
         return None
     return (f'Deferred to the next movement: {face_text(check["face"])} at tick {check["tick"]} phase '
-            f'{"XYZ"[check["axis"]]} (past the ending rectangle on {face_text(check["deferred"])})')
+            f'{"XYZ"[check["axis"]]} (its switch window runs past the program\'s end, after '
+            f'{face_text(check["deferred"])})')
 
 
 def steps(profile, start, names, sides=()):
@@ -307,17 +287,19 @@ def wall_text(w):
 
 
 def case_text(c):
-    """A named case with its faces: the lower face a blip lands on, the side entered from or kept clear of, and the
-    corner a corner case passes (it ends beside the face, not on it)."""
+    """A named case with its faces: the lower face a blip lands on, the side entered from or kept clear of (and the way,
+    when it has several bounds: a notch), and the corner a corner case passes (it ends beside the face, not on it)."""
     # The verb names the side, so the face shows its blocks: a grind's face is an underside ("b3 under").
-    block, side = face_text(c.get('face','?').split(' ')[0]), '/'.join(c['entries'])
+    block, entries = face_text(c.get('face','?').split(' ')[0]), c['entries']
+    # The side entered is the way's first row (generation puts the edge crossed first).
+    side = (f' from its {entries[0]} side' + (f' by its {"".join(entries)} way' if len(entries) > 1 else '')
+            if entries else '')
     landing = f'lands on {face_text(c["lower"])} and ' if c.get('lower') else ''
-    ceilings = ''.join(f', keeping to the {s} side of ceiling {face_text(owner)}' for owner,s in c.get('ceilings',[]))
     if c['case'] in ('corner_jump_cancel','corner_blip','corner_blip_up'):
         verb = dict(corner_jump_cancel='corner jump cancel',corner_blip='corner blips',corner_blip_up='corner blips up')[c['case']]
-        return f'{landing}{verb} past {block}\'s {"".join(c["entries"]) or "?"} corner t{c["tick"]}{ceilings}'
+        return f'{landing}{verb} past {block}\'s {"".join(c["entries"]) or "?"} corner t{c["tick"]}'
     verb = dict(grind='grinds under', blip='blips onto', blip_up='blips up onto').get(c['case'],c['case'].replace('_',' ')+' onto')
-    return f'{landing}{verb} {block} t{c["tick"]}'+(f' from its {side} side' if side else '')+ceilings
+    return f'{landing}{verb} {block} t{c["tick"]}{side}'
 
 
 def node_trace(state, scene=None):
@@ -339,12 +321,18 @@ def node_trace(state, scene=None):
         for exclusion in source.get('exclusions',[]):
             reasons = pruned.setdefault(solved(exclusion.get('node')),Counter())
             reasons[exclusion['proof'].get('reason')] += 1
-        for candidate in source.get('minimumRunCandidates',[]):
+        for candidate in source.get('takeoffCandidates',[]):
             runs.setdefault(solved(candidate['node']),[]).append(candidate)
         held_sides = {}
         for record in source.get('sideVariants',[]):
             restored = bool(source.get('alternatives',{}).get(record.get('alternative'),{}).get('restored'))
             held_sides.setdefault(solved(record['node']),[]).append(dict(record,restored=restored))
+        held_backward = {}
+        for alternative in source.get('alternatives',{}).values():
+            if alternative.get('backward'):
+                program = alternative['programs'][0]
+                held_backward.setdefault(solved(alternative['watch'][0]),[]).append(dict(
+                    held_move(program),verdict=program['heldBackward'],restored=alternative.get('next',0) > 0))
         for program in source.get('pending',[]):
             queued[solved(program.get('decisionParent') if program.get('needsNodeSolve') else program.get('decisionNode'))] += 1
         ends = {key:node['program']['movementUnits'][-1]['end'] for key,node in source['nodes'].items()}
@@ -363,13 +351,14 @@ def node_trace(state, scene=None):
             nodes.append(dict(node=key,parent=parent,status=node['status'],depth=node['depth'],start=start,
                               end=ends[key],steps=steps(program['profile'],start,names,sides),
                               repair=repair_trace(repair) if repair else None,
-                              pruned=dict(pruned.get(key,{})),minimumRuns=runs.get(key,[]),queued=queued[key],
-                              sideVariants=held_sides.get(key,[])))
+                              pruned=dict(pruned.get(key,{})),takeoffs=runs.get(key,[]),queued=queued[key],
+                              sideVariants=held_sides.get(key,[]),heldBackward=held_backward.get(key,[])))
         generation = frame['generation']
         trees[frame['id']] = dict(goal=frame['goal']['face'],nodes=nodes,
             rootPruned=dict(sum((pruned.get(r,Counter()) for r in roots),Counter())),
-            rootMinimumRuns=[c for r in roots for c in runs.get(r,[])],rootQueued=sum(queued[r] for r in roots),
+            rootTakeoffs=[c for r in roots for c in runs.get(r,[])],rootQueued=sum(queued[r] for r in roots),
             rootSideVariants=[s for r in roots for s in held_sides.get(r,[])],
+            rootHeldBackward=[h for r in roots for h in held_backward.get(r,[])],
             generated=generation.get('generated'),screened=generation.get('screenedPrefixes'),
             policyRejections=generation.get('policyRejections'),expanded=generation.get('totalExpandedPrefixes'),
             generatedPolicyRejections=sum(r.get('search_policy',0) for r in pruned.values()),
@@ -392,7 +381,6 @@ CHECKS = dict(
     interaction_region_unreachable='region reachability',
     interaction_distance_unreachable='distance reachability',
     required_interaction_unreachable='required contact reachability',
-    composition_rejected='composition',
     contact_reach_contradiction='contact reachability',
     launch_support_not_left='leaving the launch support',
     search_policy='search policy (time, hard-anchor latch or minimum-run bound)',
@@ -400,8 +388,10 @@ CHECKS = dict(
     elapsed_inputs_exceed_incumbent_finish='time bound (already past the best route\'s finish)',
     global_single_jump_latch='hard-anchor latch',
     higher_ticks_without_structural_advantage='slower than a peer at the anchor (no structural advantage)',
-    behind_decision_point='reached by a move the decision\'s guide leg disallows',
-    entry_against_guide='entered by a move the decision\'s guide leg disallows')
+    entry_against_guide='entered by a move the decision\'s guide leg disallows',
+    side_behind='entered across the side opposite a side the decision point faces',
+    closer='ending farther from the target than the decision point',
+    arrives_away='ending past the target')
 OUTCOMES = dict(
     feasible='feasible',
     exhausted='no alternative survived (backtracks)',
@@ -414,15 +404,9 @@ def generator_exclusions(result):
     """The movement generators' reachability rejections per DFS frame, one row per choice and check."""
     grouped = {}
     for entry in (result.get('interactionGate') or {}).get('exclusions', []):
-        proof = entry['proof']
-        if 'cases' in entry:
-            owner = ' + '.join(sorted({face_text(case['face']) for case in entry['cases'] if 'face' in case})) or 'no face'
-            role = ' + '.join(case['case'] for case in entry['cases'])+' (joint prerequisites)'
-            ticks, area, example = [proof.get('input', entry['input'])], None, innermost(proof)
-        else:
-            owner, role, ticks = face_text(entry['owner']), entry['role'], [entry['input']]
-            proof = example = innermost(proof)
-            area = 'X [{:.3f}, {:.3f}] × Z [{:.3f}, {:.3f}]'.format(*(entry['horizontal'][i] for i in (0, 2, 1, 3)))
+        owner, role, ticks = face_text(entry['owner']), entry['role'], [entry['input']]
+        proof = example = innermost(entry['proof'])
+        area = 'X [{:.3f}, {:.3f}] × Z [{:.3f}, {:.3f}]'.format(*(entry['horizontal'][i] for i in (0, 2, 1, 3)))
         row = grouped.setdefault((entry.get('frame'), owner, role, area, proof.get('reason')),
                                  dict(owner=owner, role=role, area=area, check=proof.get('reason'), ticks=set(), count=0,
                                       example=example))
@@ -454,9 +438,9 @@ def exclusion_lines(rows):
              '(a choice is checked again for every prefix the frame extends, for a jump and a no-jump start, and by every '
              'generator that offers it, so one choice can be ruled out several times).','']+
             table(['Choice','Player-centre area','Ticks','Check','Times','Example'],
-                  [[f'{r["owner"]} {r["role"]}',r['area'] or '-',ticks_text(r['ticks']),CHECKS.get(r['check'],r['check']),
+                  [[f'{r["owner"]} {r["role"]}',r['area'],ticks_text(r['ticks']),CHECKS.get(r['check'],r['check']),
                     r['count'],proof_text(r['example'])]
-                   for r in sorted(rows, key=lambda r: (r['owner'], r['role'], r['area'] or '', r['ticks']))]))
+                   for r in sorted(rows, key=lambda r: (r['owner'], r['role'], r['area'], r['ticks']))]))
 
 
 def ticks_text(ticks):
@@ -535,15 +519,6 @@ def rows_text(rows, owners=(), digits=3):
     return '; '.join(text) or 'none'
 
 
-def region_text(rows):
-    bounds = {}
-    for row in rows:
-        bounds.setdefault(row['mode'],{})[row['cmp']] = row['rhs']
-    if not bounds or not set(bounds) <= {'X','Z'} or any(set(v) != {'GE','LE'} for v in bounds.values()):
-        return rows_text(rows) if rows else ''
-    return ' × '.join(f'{axis} [{bounds[axis]["GE"]:.3f}, {bounds[axis]["LE"]:.3f}]' for axis in sorted(bounds))
-
-
 def phases_text(phases):
     keys = sorted(3*tick+PHASES.index(sweep) for tick,sweep in phases)
     label = lambda at:f'{at//3}{PHASES[at%3]}'
@@ -571,10 +546,12 @@ def proof_text(entry):
                 f'reachable [{entry["reachable"][0]:.3f}, {entry["reachable"][1]:.3f}]')
     if reason == 'disk_control_relaxation_infeasible':
         return 'no input sequence satisfies the dynamics and these rows, even with acceleration relaxed to a disk'
-    if reason == 'behind_decision_point':
-        return f'needs {number(entry["need"])} blocks {entry["side"]}, margin {number(entry["margin"])}'
-    if reason == 'entry_against_guide':
+    if reason in ('entry_against_guide', 'side_behind'):
         return f'enters from its {entry["side"]} side'
+    if reason == 'closer':
+        return f'{number(entry["need"])} blocks farther from the target, margin {number(entry["margin"])}'
+    if reason == 'arrives_away':
+        return f'{number(entry["need"])} blocks past the target, margin {number(entry["margin"])}'
     if reason == 'interaction_distance_unreachable':
         return (f'at tick {entry["tick"]} the nearest point is {entry["gap"]:.3f} blocks away, '
                 f'travel at most {entry["travelUpperBound"]:.3f}')
@@ -615,10 +592,7 @@ def movement_text(m):
 
 
 def row_owners(repair):
-    faces = [(face_text(name),a,c,plane) for _,name,a,c,plane in repair['faceOwners']]
-    regions = [(f'{face_text(region["face"])} region',r['mode'],r['cmp'],r['rhs']) for region in repair.get('contactRegions',[])
-               for option in region['options'] for r in option]
-    return faces+regions
+    return [(face_text(name),a,c,plane) for _,name,a,c,plane in repair['faceOwners']]
 
 
 def alternative_text(rows, owners=()):
@@ -631,36 +605,26 @@ def repair_lines(repair, goal, request_index):
     """A repaired movement's obstacle checks, decisions, rejected options, solved alternatives and kept choice."""
     lines = []
     prepared = repair['preparedEncounters']
-    # Uncertain phases sit at a named case's tick; avoidance leaves them to the scene replay.
-    interacting = [e for e in prepared if e['possiblePhases'] or e['uncertain']]
-    deferred = sum(1 for e in interacting if not e['possiblePhases'])
+    interacting = [e for e in prepared if e['possiblePhases']]
     lines += [f'Obstacle checks: {len(prepared)}; {len(prepared)-len(interacting)} cannot touch the player anywhere in '
-              f'their segment'+(f'; {deferred} can touch it only at a named step or grind tick, left to scene replay'
-                                if deferred else '')+
-              '. A check is repeated when the rows chosen so far change what is reachable.','']
-    lines += table(['Obstacle','Segment ticks','Possible phases','Already clear','Faces ruled out','Vertical clear','Uncertain'],
-        [[e['owner'],f'{e["segment"][0]}-{e["segment"][1]}',phases_text(e['possiblePhases']) or 'none',
+              'their segment. A check is repeated when the rows chosen so far change what is reachable.','']
+    lines += table(['Obstacle','Segment ticks','Possible phases','Already clear','Faces ruled out','Vertical clear'],
+        [[e['owner'],f'{e["segment"][0]}-{e["segment"][1]}',phases_text(e['possiblePhases']),
           len(e['coveredPhases']),
           '; '.join(f'{f} at {phases_text([x["phase"] for x in e["excludedFaces"] if x["face"] == f])}'
                     for f in sorted({x['face'] for x in e['excludedFaces']})) or 'none',
-          phases_text([x['phase'] for x in e['verticalClear']]) or 'none',
-          phases_text(e['uncertain']) or 'none'] for e in interacting])
-    decisions = sorted({(e['owner'],e['segment'][0],e['segment'][1]) for e in interacting if e['possiblePhases']})
-    contact_regions = repair.get('contactRegions',[])
-    if decisions or contact_regions:
-        lines += ['Decisions:','']+[f'- which sides of {face_text(o)} to keep (segment t{a}-{b})' for o,a,b in decisions]+[
-            f'- which of {face_text(r["face"])}\'s {len(r["options"])} rectangles to touch at '
-            f't{", t".join(map(str,r["ticks"]))}: '+' or '.join(region_text(o) for o in r['options'])
-            for r in contact_regions]+['']
+          phases_text([x['phase'] for x in e['verticalClear']]) or 'none'] for e in interacting])
+    decisions = sorted({(e['owner'],e['segment'][0],e['segment'][1]) for e in interacting})
+    if decisions:
+        lines += ['Decisions:','']+[f'- which sides of {face_text(o)} to keep (segment t{a}-{b})' for o,a,b in decisions]+['']
     rejected = repair['screenRejections']
     lines += [f'Options rejected before solving: {len(rejected)}'+
               (' ('+', '.join(f'{n} {CHECKS.get(k,k)}' for k,n in Counter(e['reason'] for e in rejected).most_common())+')' if rejected else '')+'.','']
     lines += table(['#','Decision','Option','Check','Detail'],
-        [[i,(face_text(e['encounter'])+('' if e['encounter'].endswith((' region',' walk-off')) else ' sides'))+
+        [[i,face_text(e['encounter'])+' sides'+
             (f' t{e["segment"][0]}' if e['segment'][0] == e['segment'][1] else f' t{e["segment"][0]}-{e["segment"][1]}')
           if e.get('segment') else e.get('encounter','whole branch'),
-          (region_text(e['optionRows']) if e['encounter'].endswith('region') else rows_text(e['optionRows'],row_owners(repair)))
-          if 'optionRows' in e else 'the rows already selected',
+          rows_text(e['optionRows'],row_owners(repair)) if 'optionRows' in e else 'the rows already selected',
           CHECKS.get(e['reason'],e['reason']),proof_text(e)] for i,e in enumerate(rejected,1)])
     dropped = repair['droppedOptions']
     if dropped:
@@ -703,13 +667,13 @@ RUN_OUTCOMES = dict(dominated='beaten by a kept candidate', unreached='no run co
                     held='held (does not fit its face)')
 
 
-def minimum_run_text(candidates, numbers):
-    """A decision's minimum-run candidates: each kept one with its run ticks and children, the others grouped."""
+def takeoff_text(candidates, numbers):
+    """A decision's faster take-off candidates: each kept one with its run ticks and children, the others grouped."""
     def label(c):
         kind, *target = json.loads(c['key'])
         target = [dict(next='to the next anchor',block='to another block').get(t) or face_text(t) for t in target
                   if t is not None]
-        fit = [f'(room {c["room"]:.2f} ≤ {SAME_FACE_FIT_FACTOR:g} × jump {c["jump"]:.2f})'] if 'room' in c else []
+        fit = [f'(room {c["room"]:.2f} ≤ {NATURAL_FIT_FACTOR:g} × travel {c["travel"]:.2f})'] if 'room' in c else []
         return ' '.join([RUN_CANDIDATES.get(kind,kind)]+target+fit)
     kept = [f'{label(c)} after {plural(c["k"],"run tick")}, landing after {c["total"] if c["total"] is not None else "-"} '
             f'inputs (bound {c["N"] if c["N"] is not None else "-"}) → '+(', '.join(f'node {numbers[n]}' if n in numbers else 'unsolved'
@@ -744,6 +708,24 @@ def side_variant_lines(records, numbers):
     return ['Side variants:','',*lines,''] if lines else []
 
 
+def held_move(program):
+    """A held program's last move, named by its case and face, else by its last contact's role and face."""
+    profile = program['profile']
+    if profile.get('caseEvents'):
+        event = profile['caseEvents'][-1]
+        return dict(move=event['case'].replace('_',' '),face=event.get('face'))
+    contact = (profile.get('contactEvents') or [{}])[-1]
+    return dict(move=contact.get('role','move'),face=contact.get('face',program.get('terminalSupport')))
+
+
+def held_backward_lines(records):
+    """A decision's backward moves (O10 and the landing rules), held until its other moves and reserves died: why each
+    is backward, and whether it came back."""
+    lines = [f'- {r["move"]} onto {face_text(r["face"])}: {CHECKS[r["verdict"]["reason"]]} ({proof_text(r["verdict"])})'
+             + ('; restored' if r['restored'] else '')+'.' for r in records]
+    return ['Held backward moves:','',*lines,''] if lines else []
+
+
 def tree_lines(tree, request_index, numbers):
     """A frame's decision nodes: an outline, then each node's movement, alternatives and expansion."""
     nodes = tree['nodes']
@@ -767,23 +749,25 @@ def tree_lines(tree, request_index, numbers):
             outline(n['node'],depth+1)
     outline(None,0)
     lines.append('')
-    def expansion(solved, pruned, runs, queued, sides):
+    def expansion(solved, pruned, runs, queued, sides, held):
         return [f'Solved children: '+(', '.join(f'node {numbers[c["node"]]}' for c in solved) or 'none')+'.',
                 f'Children queued but not yet solved: {queued}.',
                 'Children pruned when generated: '+(', '.join(f'{n} {CHECKS.get(k,k)}' for k,n in
                                                               Counter(pruned).most_common()) or 'none')+'.',
-                *([f'Minimum run ticks: {minimum_run_text(runs,numbers)}.'] if runs else []),'',
-                *side_variant_lines(sides,numbers)]
-    lines += ['The frame start\'s expansion:','']+expansion(children.get(None,[]),tree['rootPruned'],tree['rootMinimumRuns'],
-                                                                 tree['rootQueued'],tree['rootSideVariants'])
+                *([f'Faster take-offs: {takeoff_text(runs,numbers)}.'] if runs else []),'',
+                *side_variant_lines(sides,numbers),*held_backward_lines(held)]
+    lines += ['The frame start\'s expansion:','']+expansion(children.get(None,[]),tree['rootPruned'],tree['rootTakeoffs'],
+                                                                 tree['rootQueued'],tree['rootSideVariants'],
+                                                                 tree['rootHeldBackward'])
     for n in nodes:
         lines += [f'##### Node {numbers[n["node"]]}: {n["steps"]}','',
                   f'From {origin(n["parent"])}. Outcome: {OUTCOMES.get(n["status"],n["status"])}. '
                   f'Inputs t{n["start"]}-{n["end"]-1}, decision depth {n["depth"]}.','']
         if n['repair']:
             lines += repair_lines(n['repair'],goal,request_index)
-        if n['status'] == 'feasible' or n['pruned'] or n['minimumRuns'] or n['queued']:
-            lines += expansion(children.get(n['node'],[]),n['pruned'],n['minimumRuns'],n['queued'],n['sideVariants'])
+        if n['status'] == 'feasible' or n['pruned'] or n['takeoffs'] or n['queued'] or n['heldBackward']:
+            lines += expansion(children.get(n['node'],[]),n['pruned'],n['takeoffs'],n['queued'],n['sideVariants'],
+                               n['heldBackward'])
     return lines
 
 
@@ -891,8 +875,7 @@ def render(report, requests, routes, stop, trees):
               'collisions per sweep, so `56X` is the X sweep of input 56.',
               '- **Already clear**: phases where the player\'s reach box cannot touch the obstacle. **Possible phases**: '
               'where it can, so a side must be chosen. **Faces ruled out**: sides the player cannot be on at that phase. '
-              '**Vertical clear**: phases where the player is certainly above or below it. **Uncertain**: phases decided '
-              'by a named step or grind contact the model cannot settle, left to replay.',
+              '**Vertical clear**: phases where the player is certainly above or below it.',
               '- **Sides** (`X+`, `Z-`, a corner such as `X+Z+`, `over`, `under`) are the largest free rectangles around '
               'an obstacle at the player\'s height. A side never runs through a neighbouring block, and a face two flush '
               'blocks share is one side. Sides change when the player rises above or drops below one of the blocks.',

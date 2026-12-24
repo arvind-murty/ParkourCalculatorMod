@@ -11,7 +11,6 @@
 #include <utility>
 #include <vector>
 
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/debug.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/program.hpp"
@@ -26,8 +25,8 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 28;  // the variants' generation policy version
-inline constexpr std::int64_t kVariantStateVersion = 16;  // the variant state format version
+inline constexpr std::int64_t kGenerationPolicy = 38;  // the variants' generation policy version
+inline constexpr std::int64_t kVariantStateVersion = 23;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.
 struct Obstacle {
@@ -45,14 +44,14 @@ struct VariantItem;
 struct VariantOption;
 struct VariantChoice;
 
-// The profile fields the generator reads: where the prefix is grounded, its contact and case events, and its region
-// choices.
+// The profile fields the generator reads: where the prefix is grounded, its contact and case events, and its rows.
 struct VariantProfile {
     std::vector<bool> grounded;
     std::vector<ContactEvent> contact_events;
     std::vector<CaseEvent> case_events;
-    std::optional<std::vector<RegionChoice>> region_choices;
-    std::vector<ConstraintRow> position_constraints;  // the program's kept rows (earlier frames' repairs)
+    // the program's position rows: each move's own (case and rectangle rows) and the repair rows kept from earlier
+    // frames
+    std::vector<ConstraintRow> position_constraints;
 };
 
 // The generator's view of a program profile.
@@ -70,20 +69,13 @@ struct WayPastFamily {
 bool operator<(const WayPastFamily& a, const WayPastFamily& b);
 bool operator==(const WayPastFamily& a, const WayPastFamily& b);
 
-enum class BranchKind { contact, face, region, walk_off };
-
-// The decision a variant records for one item: a closed stretch's way around its hit face (kind "face": its side keys,
-// or a climbed way past's family), or a contact region's, walk-off's or contact check's exact rows by their digest
-// (kinds "region", "walk_off", "contact").
+// The decision a variant records for one item: a closed stretch's way around its hit face (its side keys, or a climbed
+// way past's family).
 struct BranchChoice {
-    BranchKind kind = BranchKind::face;
     std::optional<std::vector<std::string>> faces;
     std::optional<std::int64_t> begin, end;
     std::optional<std::vector<SideKey>> sides;
     std::optional<WayPastFamily> family;
-    std::optional<std::string> face;
-    std::optional<std::int64_t> offset;
-    std::optional<std::string> rows;
 };
 
 // One emitted avoidance variant: its rows, the passages it selected (and as observations), its rank among the
@@ -109,14 +101,14 @@ struct VariantInputs {
     std::shared_ptr<const SceneGeometry> geometry;  // the scene's face table
     std::int64_t through = 0;                       // the program's ticks: the generator's horizon
     Envelopes envelopes;
-    std::vector<ContactCheck> checks;
-    std::vector<WalkOff> walk_offs;
     // The path the generator measures against (switch window, option cost): at a solve's root the program run at its
     // seed facings, in a repair node the hitting branch's solved horizontal positions.
     std::optional<std::vector<std::array<double, 2>>> reference;
     std::vector<ConstraintRow> fixed;  // the rows chosen on a repair node's path: every variant builds on them
     // The faces earlier corners turn onto (the program's kept ones, then a repair node's path).
     std::vector<TurnedSide> turned;
+    // The scene's start face: the launch face of a ground stepping case nothing was stood on before (user).
+    std::string start_face;
     // Throws to interrupt (cancel event, budget, deadline).
     std::function<void()> check;
     DebugSink debug;  // the encounter and option debug events; empty emits none
@@ -158,7 +150,9 @@ public:
     const VariantProfile& profile() const { return inputs_.profile; }
     std::int64_t through() const { return through_; }  // the generator's horizon: ticks before it
     State& mutable_state() { return *state_; }
-    const Envelopes& envelopes() const { return inputs_.envelopes; }  // public for tests
+    // The program's analysis: every repair node copies the root's inputs, so it is the same in all of them (the
+    // deferral's switch window reads it).
+    const Envelopes& envelopes() const { return inputs_.envelopes; }
     const VariantInputs& inputs() const { return inputs_; }       // the constructor's inputs, for the C++ tests
     // Public for tests.
     std::shared_ptr<const ConditionedEnvelopes> analyze(const std::vector<ConstraintRow>& rows);
@@ -170,8 +164,7 @@ private:
     void excluded(const std::vector<ConstraintRow>& rows, const ReachVerdict& proof, const std::int64_t* item = nullptr,
                   const VariantOption* option = nullptr);
     void choose_item(VariantNode& node);
-    std::optional<BranchChoice> branch_choice(const VariantItem& item, const VariantOption& option,
-                                              const VariantChoice& choice) const;
+    BranchChoice branch_choice(const VariantItem& item, const VariantChoice& choice) const;
     std::optional<Variant> next_variant();
 
     VariantInputs inputs_;
@@ -190,23 +183,27 @@ private:
 std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const VariantProfile& profile,
                                                                      std::int64_t through);
 
-// Where a program's last movement ends: the state of its final contact (the latest state standing on a face: a
-// landing or step contact's, or a stepping case's), the first input of the stretch whose movement reaches that state
-// (the last movement), and the ending rectangle (that face's region holding the position there, else the nearest).
-struct ProgramEnding {
-    std::int64_t state = 0, first = 0;
-    Region rectangle{};
-    std::string face;  // the final contact's face
+// Where a hit's corners may sit: the corner moves' ticks [lo, hi], the tick corners start from, and whether they climb
+// forward only; and what deferral reads (docs/design/AVOIDANCE_PASSAGES.md#deferred-clips).
+struct SwitchWindow {
+    std::int64_t lo = 0, hi = -1, start = 0;
+    bool forward = false;
+    // The window's last jump has no landing by `through`: the jump after the hit's is wanted and missing or cut in the
+    // air at `through` (a ceiling hit's), or the hit's own jump is cut there.
+    bool past_end = false;
+    // A side face's: the last face the program stands on at or before the end of the hit's jump: its landing, or the
+    // stepping case's face; for a jump cut in the air the face it left, else the start face.
+    std::string after;
 };
-// None when the program stands on no face by `through` (`positions`: states 0..through).
-std::optional<ProgramEnding> program_ending(const VariantProfile& profile, const SceneGeometry& geometry,
-                                            const std::vector<std::array<double, 2>>& positions, std::int64_t through);
-
-// Whether a clip on `face` at movement `tick` waits for the next movement instead of being repaired (user,
-// 2026-12-06): only in the last movement, when a side face lies past any part of the ending rectangle (the rectangle
-// is not wholly behind it), or a top or underside's outline does not lie between the movement's `start` position and
-// the rectangle.
-bool deferred_clip(const Face& face, std::int64_t tick, const ProgramEnding& ending, const std::array<double, 2>& start);
+// The switch window of a hit on `face` at movement `tick` stopped at `at`, against the path `positions` (states
+// 0..through) and the reach `envelopes`. A top or underside: the hit's stretch. A side face, by where the player
+// stands at the end of the hit's jump against the face (docs/design/AVOIDANCE_PASSAGES.md#stay-back-or-go-past): a
+// landing's rectangle, or a stepping case's two regions (where it starts, its position after); `start_face` is the
+// launch face of a ground case nothing was stood on before.
+SwitchWindow switch_window(const Face& face, const VariantProfile& profile, const SceneGeometry& geometry,
+                           const Envelopes& envelopes, const std::vector<std::array<double, 2>>& positions,
+                           std::int64_t through, std::int64_t tick, const std::array<double, 3>& at,
+                           const std::string& start_face);
 
 // The obstacle for a solve that hit `face` at `position` on movement `tick` (< through): a stretch's encounter sweeps
 // its movements begin..end-1, so a movement into a landing belongs to the stretch before it.

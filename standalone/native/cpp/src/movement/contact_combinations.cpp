@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "../schema.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/vertical.hpp"
 
 namespace pkc {
@@ -72,8 +73,9 @@ void validate_contact_events(std::vector<ContactEvent>& events, std::int64_t dur
             if (!event.plane || *event.plane != plane)
                 fail("Contact plane must match its actual finite face");
         }
-        if (!event.regions || event.regions->empty()) fail("A contact needs at least one finite region");
-        for (const Region& r : *event.regions)
+        // A contact without a face of the table (its boxes only) needs its regions; a face's are its program's rows.
+        if (!event.face && (!event.regions || event.regions->empty())) fail("A contact needs at least one finite region");
+        for (const Region& r : event.regions.value_or(std::vector<Region>{}))
             if (r[0] > r[2] || r[1] > r[3])
                 fail("A contact region must be a finite tangent rectangle");
         if (!event.role) event.role = ContactRole::contact;
@@ -146,10 +148,36 @@ std::vector<ConstraintRow> finite_rows(int axis, const Region& region, std::int6
     return finite_rows(axis, region, at);
 }
 
-std::vector<ConstraintRow> contact_region_rows(const ContactEvent& event) {
+std::int64_t contact_region_offset(const ContactEvent& event) {
     const bool step = event.role == ContactRole::step;
-    const std::int64_t region_offset = event.offset + (event.axis == Axis::z || (event.axis == Axis::y && step));
-    return finite_rows(axis_index(event.axis), bounding_region(*event.regions), region_offset);
+    return event.offset + (event.axis == Axis::z || (event.axis == Axis::y && step));
+}
+
+std::vector<ConstraintRow> contact_region_rows(const ContactEvent& event) {
+    if (!event.regions) return {};
+    return finite_rows(axis_index(event.axis), bounding_region(*event.regions), contact_region_offset(event));
+}
+
+std::optional<Region> named_rectangle(const std::vector<ConstraintRow>& rows, std::int64_t state,
+                                      const std::string& name) {
+    std::vector<ConstraintRow> held;
+    for (const ConstraintRow& r : rows)
+        if (r.name == name && r.t1 == state && (!r.t2 || *r.t2 == state) && r.mode != ConstraintMode::y)
+            held.push_back(r);
+    if (held.empty()) return std::nullopt;
+    return rows_region(held);
+}
+
+std::optional<Region> contact_rectangle(const std::vector<ConstraintRow>& rows, const std::vector<CaseEvent>& cases,
+                                        const ContactEvent& event) {
+    const std::int64_t state = contact_region_offset(event);
+    if (std::optional<Region> own = named_rectangle(rows, state, "contact:region")) return own;
+    for (const CaseEvent& c : cases) {
+        const Stepping s = stepping(c);
+        if (s.after == After::top && s.face == event.face && s.state == state)
+            return named_rectangle(rows, state, region_rows(After::top));
+    }
+    return std::nullopt;
 }
 
 CompiledContacts compile_contact_events(const Route& route) {
@@ -178,6 +206,7 @@ CompiledContacts compile_contact_events(const Route& route) {
         } else {
             out.horizontal.push_back({tick + 1, axis / 2, plane, static_cast<double>(direction)});
         }
+        // A generated contact's rectangle rows are its program's own: this compiles only ladder and authored regions.
         for (auto& row : contact_region_rows(event)) out.rows.push_back(std::move(row));
         const Comparison away = direction > 0 ? Comparison::less_equal : Comparison::greater_equal;
         if (axis != 1)

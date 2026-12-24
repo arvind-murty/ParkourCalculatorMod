@@ -5,7 +5,6 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
-#include <stdexcept>
 #include <string>
 #include <utility>
 #include <vector>
@@ -13,6 +12,7 @@
 #include "pkc/io/store.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "support/movement.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -21,7 +21,7 @@ Value standalone_json(const std::string& relative) {
     return read_json(std::string(PKC_TEST_FIXTURES) + "/../../" + relative);
 }
 
-Program empty_program(const Value& initial, bool zero_threshold) {
+Program empty_program(const Value& initial) {
     const Object& i = fields(initial);
     const Value* ground = get(i, "onGround");
     const Value* hit = get(i, "previousHorizontalCollision");
@@ -36,20 +36,19 @@ Program empty_program(const Value& initial, bool zero_threshold) {
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null, "threshold": 0.0})"));
-    if (!zero_threshold) erase(program, "threshold");
+    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [],
+        "terminalSupport": null, "trace": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));
 }
 
 std::vector<std::vector<MovementChoice>> generated(const Program& program, InteractionGate& gate,
-                                                   const std::optional<std::string>& face) {
+                                                   const std::optional<Launch>& launch) {
     std::vector<std::vector<MovementChoice>> result;
     for (MovementType kind : {MovementType::normal, MovementType::stepping, MovementType::ceiling}) {
         GenerationContext c = context(program, gate);
-        c.launch_face = face;
+        c.launch = launch;
         result.push_back(generate_choices(kind, c));
     }
     return result;
@@ -59,14 +58,10 @@ std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& g
     std::vector<Program> result;
     for (const Program& root : roots) {
         result.push_back(root);
-        const std::int64_t start = root.profile.duration;
         for (const auto& kind : generated(root, gate, std::nullopt))
             for (std::size_t i = 0; i < std::min<std::size_t>(3, kind.size()); ++i) {
                 std::optional<Program> child = append_choice(root, kind[i]);
-                if (!child) continue;
-                result.push_back(*child);
-                const std::int64_t ticks = child->profile.duration;
-                if (ticks >= start + 4) result.push_back(truncate_program(*child, start + (ticks - start) / 2));
+                if (child) result.push_back(std::move(*child));
             }
     }
     return result;
@@ -74,18 +69,9 @@ std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& g
 
 std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs() {
     const Scene scene = prepare_scene(key(standalone_json("cases/real11/physical-anchors.json"), "request"));
-    const Value opening = fixture("linkcraft11-opening/clock64-orchestrator.json");
-    const Value ledger = fixture("orchestrator-fixes/candidate-ledger.json.gz");
-    std::optional<Value> original;
-    for (const Value& p : items(key(ledger, "programs")))
-        if (json_equal(key(p, "label"), text("P03"))) {
-            original = current_events(key(key(p, "record"), "decision_program"));
-            break;
-        }
-    const Scene opening_scene = prepare_scene(key(opening, "request"));
-    Program prefix =
-        truncate_program(program_from_value(with_event_faces(original.value(), to_value(opening_scene))), 21);
-    prefix.terminal_support = "b2";
+    const Scene opening_scene = prepare_scene(key(fixture("linkcraft11-opening/clock64-orchestrator.json"), "request"));
+    // A 12-tick jump onto b1, then a 9-tick jump onto b2 that lands at tick 21.
+    const Program prefix = generated(opening_scene, {{true, "b1", 12}, {true, "b2", 9}});
     return {{scene, {empty_program(to_value(scene.initial))}}, {opening_scene, {prefix}}};
 }
 

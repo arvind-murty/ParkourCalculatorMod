@@ -5,7 +5,7 @@
 - Records are opt-in (`--records`) and never change the search: a work-only run's report is identical with them on
   and off, apart from wall-time fields.
 - Every proposal the search checks gets one `candidate` event; later changes are `fate` events keyed by the candidate
-  id (`candidate_key`); a candidate's final fate is its last event.
+  id (`program_key`); a candidate's final fate is its last event.
 - Record values are the search's own, taken where it computed them; nothing is screened or solved for a record.
   Research reads quantities from records and reports instead of recomputing them.
 - Only some fates are physics verdicts; the rest are the search's pruning ([physics and policy
@@ -23,7 +23,7 @@ Writing the records never changes the search: with them on and off a work-only r
 wall-time fields. The writer is `io/search_records`; the events are built where the search already computed their
 values (`search/node`, `search/frontier`, `search/dfs_search`), and nothing is screened or solved for them.
 
-`search/events.hpp` owns the typed candidate/fate payloads and the shared lifecycle enum. Expansion and minimum-run
+`search/events.hpp` owns the typed candidate/fate payloads and the shared lifecycle enum. Expansion and take-off
 rules are distinct variant alternatives; their source labels are derived by the writer. Frontier hooks carry these
 records, and `SearchRecords::write` encodes them. Saved DFS transitions share their semantic fields with fate events,
 so mirroring a transition does not serialize and strip a temporary JSON object. Optional fields preserve omission;
@@ -34,26 +34,32 @@ nullable fields preserve explicit nulls, including candidate ids for proposals t
 One canonical JSON object per line (`canonical_json`), streamed as the search runs, no timestamps. The first line is
 `{"event": "header", "version": 1, "implementation": "native", "case": <digest of the case>, "workOnly": ...}`; a
 `--resume` run appends `{"event": "resume"}` and continues (work an interruption undid may repeat, so compare
-uninterrupted runs). Every other event has `event`, `frame` and `candidate`, the candidate id: the search key
-without `repairState` (`candidate_key`, a digest), the id the search's reserves and time-bound exclusions use. A candidate's
+uninterrupted runs). Every other event has `event`, `frame` and `candidate`, the candidate id: the program key
+(`program_key`, a digest of the whole program but the fields it leaves out, among them the repair state), the id the search's reserves and exclusions use. A candidate's
 final fate is its last event.
 
 ### `candidate`: one per checked proposal, in check order
 
 | Field | Meaning |
 | --- | --- |
-| `candidate`, `physicsId` | The checked program's candidate id and physics-key digest (the screen exclusions' id); null for a proposal that built no program. |
-| `parentNode`, `parentTicks` | The decision node and duration of the program the move is composed onto: the expanded program, or for a minimum-run move its run-tick base. `frameStart` at a frame's root. |
+| `candidate` | The checked program's candidate id (also its exclusions' id); null for a proposal that built no program. |
+| `sibling` | The checked program's sibling key (`sibling_key`): equal for candidates that differ only in variant and repair rows, the variants of one move; null exactly when `candidate` is. |
+| `parentNode`, `parentTicks` | The decision node and duration of the program the move is composed onto: the expanded program, or for a faster take-off its run-tick base. `frameStart` at a frame's root. |
 | `node` | The child's decision node once linked, else null. |
-| `source`, `rule` | `expansion` with `{type, ordinal}`, or `minimum_runs` with `{role, level[, entry]}`: `role` `base` (a run-tick base), `move` (an entry's move, `entry` its key) or `scan` (a scanned landing); `level` counts the run-tick bases below it. |
+| `source`, `rule` | `expansion` with `{type, ordinal}`, or `faster_takeoffs` with `{role, level[, entry]}`: `role` `base` (a run-tick base), `move` (an entry's move, `entry` its key) or `scan` (a scanned landing); `level` counts the run-tick bases below it. |
 | `movement` | `{type, cases, ticks, runTicks, jump, support, target, side}` of the appended choice. |
-| `moveKey` | `move_key(parent, program)` (`program.hpp`): the text the learned search's dataset matches moves by. `fullMoveKey` is the whole choice's key when the checked program is its projection onto a goal landing. |
+| `moveKey` | `move_key(parent, program)` (`program.hpp`): the text the learned search's dataset matches moves by. |
 | `label` | The checked program's queue-priority counts (`comparison_label` from the frame's span start, as `DfsSearch::priority`): `{T, start, J, R, A, tickCost, mode}`, `T` the program's ticks and `J`/`R`/`A` its jump, run and air ticks from `start`. Absent without a program. |
-| `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved (the projected arrival may differ from the candidate), `unusedExtensionProof` the full choice's screen proof when only its projection passed, `fit` a held same-face hop's fit. |
+| `backwardRules` | With a landing rule not `off` ([O10's landing rules](ANCHOR_POLICY_DECISIONS.md#landing-rules-anchorsearchbackwardrules)): one `{closer, arrivesAway}` for the rectangle the move ends in (a landing's or ceiling hit's, a stepping case's position after), each the rule's measure in blocks (absent for a rule that is off or a region out of reach). Absent otherwise. |
+| `backward` | A backward variant's verdict ([O10](ANCHOR_POLICY_DECISIONS.md#o10--backward-moves-at-ordinary-decisions-are-held-in-reserve)): `{reason, side, need, margin, measures}`, `reason` one of `closer`, `arrives_away` (`need` and `margin` the rule's), `side_behind` ([O12](ANCHOR_POLICY_DECISIONS.md#o12--other-sides-of-a-stepping-move-wait-for-the-forward-side)), `entry_against_guide` (O12 with no side faced). Absent otherwise. |
+| `fate` | See below. `proof` holds the screen's or filter's proof, `reserve` the candidate id of a program the check reserved, `fit` a held same-face hop's natural fit (`q`, `g`, `room`, `travel`, `fits`). |
 
 Fates at generation: `invalid` (`proof.reason` `no_program` or `entry_impossible`), `duplicate` (already queued),
-`screened`, `policy_rejected`, `queued`, `held_same_face` (a jump back onto its launch face that does not fit, O11),
-`held_side` (a non-forward side variant) and `run_base`.
+`screened` (by the screen, among them a jump back onto its launch face with a position out of reach, O11: `proof.reason` `fit_position_unreachable`, its `input`
+that position's state and `face` its face), `policy_rejected`, `queued`,
+`held_same_face` (a jump back onto its launch face that does not naturally fit, O11),
+`held_backward` (a backward variant, O10: held unscreened; when it comes back it is `released`, and the take
+screens it, a failure recorded as `screened`), `held_side` (a non-forward side variant) and `run_base`.
 
 ### `fate`: a later change, keyed by candidate id
 
@@ -63,12 +69,12 @@ The frontier's events carry the program's `node`:
 | --- | --- |
 | `emitted` | A complete program leaves the frontier for scoring. |
 | `policy_rejected_at_take` | The program filter refused it when taken from the queue (`proof`). |
-| `limit_drop` | Taken at the input or interaction limit (`limit`). |
+| `limit_drop` | Taken at the input limit (`limit`: `inputs`). |
 | `node_solved` | Its decision check ran: `status` as the frontier sees it, `query` the solve's own verdict (an unknown stays distinct from an infeasible), `alternatives` the siblings queued at once `{candidate, node}`; a fresh solve adds `solvedObjective` (`{axis, sense, customYaw, coast}`: the guide objective, or the scene's in the final frame) and, when feasible, `objective`, the kept witness's value. |
 | `expanded` | Its children are being generated. |
 | `released` | A held alternative went back into the queue. |
 | `side_settled` | A held side variant was queued or held behind slack forwards (`outcome`). |
-| `runs_reserved` | A minimum-run reserve of `decision` was held (a copy of the solved decision, so a new id). |
+| `runs_reserved` | A take-off reserve of `decision` was held (a copy of the solved decision, so a new id). |
 
 The node-solve and expansion events use the id the program had when taken, before the node solve kept
 its repair's rows. The DFS mirrors every transition that names a candidate (`dispatch`, `scored`,
@@ -87,7 +93,7 @@ What the search already keeps in the report is not repeated in the records; join
 
 | Quantity | Where |
 | --- | --- |
-| A solved node's decision point, velocity, point tick and source (the kept witness's last tick) | report `result.searchState.dfs.frames[]` by `id` (`frame`), then `generation.continuation.nodes[node].program`: `decisionPoint`, `decisionVelocity`, `decisionPointTick`, `decisionPointSource`; `node` from `node_solved` |
+| A solved node's decision point, velocity, point tick and source (the kept witness's last tick) | report `result.searchState.dfs.frames[]` by `id` (`frame`), then `generation.continuation.nodes[node].program`: `decisionPoint`, `decisionVelocity`, `decisionPointTick`, `decisionPointSource`, and `deferredSide` (the side face whose hit the witness deferred); `node` from `node_solved` |
 | A node solve's objective and kept value | `node_solved` `solvedObjective` and `objective` |
 | A candidate's comparison counts | `candidate` `label` |
 | A frame's anchor span | report `result.searchState.dfs.frames[]` by `id` (`frame`): `semanticCursor` `{anchorIndex, groupEnd, spanStart}` |
@@ -113,9 +119,9 @@ Per frame, against the saved generation continuation:
 | `policyRejections` | `candidate` events `policy_rejected` plus `policy_rejected_at_take` events. |
 | `expanded` | `expanded` events. |
 | `emitted` | `emitted` events. |
-| `exclusions` (length) | `screened` plus `policy_rejected` candidates plus those with `unusedExtensionProof`. |
+| `exclusions` (length) | `screened` plus `policy_rejected` candidates. |
 
-`generated` does not count minimum-run candidates, while the accepted (`seen`) and excluded programs include them, so
+`generated` does not count faster take-off candidates, while the accepted (`seen`) and excluded programs include them, so
 accepted plus excluded can exceed `generated`; run-tick bases enter neither.
 
 ## Debug events
@@ -134,12 +140,12 @@ axis, direction]), `objective`, `positions` ([x, z] per state) and `y` (the vert
 
 | Kind | Where | Fields |
 |---|---|---|
-| `solve` | each repair branch's relaxed solve | `branch`, `rows` (the branch's), `inherited` (the route's `avoidance:` rows), `family`/`switches`/`origin` for a generated branch; `status`, `termination`, `outcome`: `accepted`, `hit` (`hit`: the stretch's begin, face, tick and position; `repeat` when the path already had it), `rejected` (`reason`, `conflicts`), `conflict` or `none` (`proven`, `oracleRejected`); `sceneCheck`; the trajectory, `slack` (the switches whose hit-face rows it left slack) and `alarmTicks` |
+| `solve` | each repair branch's relaxed solve | `branch`, `rows` (the branch's), `inherited` (the route's `avoidance:` rows), `family`/`switches`/`origin` for a generated branch; `relaxed` (each relaxed call's `cached` and, for a decided-cache hit, `cachedFrom`: `screen` when a child's creation screen solved it, `candidate` when a solve did); `status`, `termination`, `outcome`: `accepted`, `hit` (`hit`: the stretch's begin, face, tick and position; `repeat` when the path already had it), `rejected` (`reason`) or `none` (`proven`, `oracleRejected`); `sceneCheck`; the trajectory, `slack` (the switches whose hit-face rows it left slack) and `alarmTicks` |
 | `confirmation` | each post-alarm confirmation of the walk | the branch fields, `relaxedObjective`, `alarmTicks`, `status`, `termination`, `outcome`: `confirmed`, `hit`, `rejected` or `no_point`; the audit's fields and the confirmed solve's trajectory |
 | `climb` | each step of a family's switch climb that visits timings, and when it becomes done | `family`, `source` (hit point), `forward`, `members` (`switches`, `status`, `objective`, `slack`), `best`, `visit`, `skipped` back steps (`switch`, `reason`: `forward` or `slack`), `done` |
 | `walk` | each confirmation walk | `order` (the branch fields, `objective`, `alarmed`, `confirmed`: objective, null for no point, absent while unconfirmed), `examined`, `stop` (`limit`, `not_competitive`, `no_budget`, `end`), `incumbent` |
 | `decision` | each decision point with a hit point to expand or drop | `top` (the top clean points' `rank`), `candidates` and `dropped` (`hitPoint`, `origin`, `hit`, `rank`), `next` |
-| `encounter` | each encounter's options, when built | `faces`, `hitTick`, `hitPosition`, `stretch`, `window`, `start`, `forward`, `stayBackStop` (`phase`, `reason`: `past` or `no_own_side`), a re-hit's `rehit` (`onto`: the kept corner's turned-onto face, `held`: its last state on that side), a turned-onto face's `turnedOnto` (`corner`: the kept corner's face, `held`: its last state on this face's side), `options` in pop order (`kind`: `stay_back`, `corner`, `beside`, `extend` (a re-hit's one option), `none`; `direction`, `ordinal`, `tick`, `start`, `cost`, `rows`), `cornersRuledOut` by reachability (`tick`, `direction`, `ordinal`, `rows`) |
+| `encounter` | each encounter's options, when built | `faces`, `hitTick`, `hitPosition`, `stretch`, `window`, `start`, `forward`, a side face's `run` (stay back's first and last move, each `3 * tick + phase`; absent without one), `stayBackStop` (`phase`, `reason`: `past` or `no_own_side`), a re-hit's `rehit` (`onto`: the kept corner's turned-onto face, `held`: its last state on that side), a turned-onto face's `turnedOnto` (`corner`: the kept corner's face, `held`: its last state on this face's side), `options` in pop order (`kind`: `stay_back`, `corner`, `beside`, `extend` (a re-hit's one option), `none`; `direction`, `ordinal`, `tick`, `start`, `cost`, `rows`), `cornersRuledOut` by reachability (`tick`, `direction`, `ordinal`, `rows`) |
 | `option` | each encounter option popped | `faces`, `rows`, `fate` (`offered`, `duplicate`, `ruled_out`) |
 
 `python -B -m tools.profiling.debug RECORDS.jsonl [--frame N] [--node PREFIX] [--candidate PREFIX] [--kind K ...]
@@ -150,5 +156,5 @@ decimals with each row's slack, clips by face, tick and phase, and x, z, y per s
 
 `python -B -m tools.profiling.records RECORDS.jsonl REPORT.json.gz` checks every frame of a run: the counter map, that
 every fate event's candidate was introduced by an event (a checked candidate, a reserve, a frame root, a node solve's
-alternative, a held minimum-run search or a leg's queued alternative), and that each frame on the best route chose an
+alternative, a held take-off search or a leg's queued alternative), and that each frame on the best route chose an
 emitted arrival whose decision nodes were all queued, every node above it expanded, from an expanded frame root.

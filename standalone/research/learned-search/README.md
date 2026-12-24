@@ -3,7 +3,8 @@
 Tools that build training data for a model that proposes, frame by frame, the few candidate strats worth solving.
 The bulk data comes from generated maps solved by the exhaustive anchor search (the oracle); real maps are for
 evaluation only. The C++ tools build on the native core (`native/cpp`), whose CMake project this one includes; the
-Python scripts read the solver's outputs.
+Python scripts read the solver's outputs. `frame_facts` is stale: it no longer builds against the current core and is not
+maintained.
 
 The pipeline: generate maps (IP and Launchpad tiers, the MAP-Elites archive), anchor them automatically
 (`auto_anchors`), solve each with the oracle in work-only mode with search records (`oracle_rerun.py`), label the
@@ -208,7 +209,8 @@ movement cases, unnamed route rows and a contact's own avoidance rows stay unmap
 
 `pkc::frame::contact_guides` turns the route's contact events (the take-off floor, landings and steps, ceilings,
 walls) into distinct guide points in tick order: each region's point nearest the next one's, the last one's nearest
-a point past the sequence, so a landing's point is the edge of its region toward where the route goes next.
+a point past the sequence, so a landing's point is the edge of its region toward where the route goes next. The point
+is the nearest over the region's rectangles, by the rule the search's objective uses (`pkc::contact_point`).
 `pkc::frame::face_corners` gives the corners a player passes a face around: a side face's two ends (over its cover
 rectangles at a given height), or a top or underside's edge on a row's line.
 
@@ -234,6 +236,23 @@ MOVES (`|`-separated, as `frame::describe` names them, such as `grind z+ 1t onto
 side solved infeasible and dropped is kept only by its branch key, so it is not listed). Several
 choices share a description and the first variant that passes the screen is built, so an entry or obstacle side can
 differ from the one meant; the solve uses the route's own objective, not the search's node objective.
+
+## Probing a frame's held strats (prototype)
+
+The minimum held tick prototype, restored as it was before its deletion so it can be reworked toward PLAN step 5's
+ladder. It enumerates instead of finding the fewest run ticks by solving, and caps run ticks below the shortest hop.
+
+`frame_facts probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS` builds the held strats over the held SET
+(comma list of faces held as one, register S12) from the case's initial state with `pkc/frame/held_strats.hpp`: it
+lands on ENTRY (`move:face` or `face`) by an ordinary move, tries run ticks on the set only while no jump onto a face
+of the set fits, then run ticks followed by one, two, ... such jumps, all run ticks first, and keeps the strats
+grounded on TAKEOFF. A slab boost between two faces of the set is one of those jumps. The jumps come from the core's
+own generators, including grinds and ceiling hops, unscreened. Each strat is followed by every way to land on TARGET,
+and the first LIMIT are each solved once with `solve_program` and their witness's guide points written. The solved
+strats' obstacle sides are shared by the frame, and every line gets `facts` per side: the side's corner nearest the
+take-off face, the take-off guide point (that face's point nearest the corner), the direction of progress between
+them, and per held move its ticks, its offset (how far its rows hold the player off the line of progress) and its
+distance from the guide point. `frame_facts solve CASE PROBES OUT SECONDS` re-solves a probe's lines.
 
 ## Legacy
 

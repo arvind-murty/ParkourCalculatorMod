@@ -16,7 +16,7 @@
 #include "../codec.hpp"
 #include "../envelope_records.hpp"
 #include "../program_records.hpp"
-#include "contact_records.hpp"
+#include "../scene/records.hpp"
 #include "../spatial/passage_records.hpp"
 #include "variant_records.hpp"
 
@@ -30,6 +30,7 @@ struct EncounterPhase {
     OrderedMap<std::vector<ConstraintRow>> options;  // by side index
     OrderedMap<double> costs;
     std::vector<std::int64_t> sides;
+    std::vector<std::int64_t> cover;  // the sides of the face's whole cover at the move's height (stay back's openings)
     bool extra = false;
 };
 
@@ -37,24 +38,9 @@ struct RequiredStates {
     std::vector<std::int64_t> x, z;
 };
 
-// A contact check's face and offset.
-struct CheckIdentity {
-    std::string face;
-    std::int64_t offset = 0;
-};
-
-enum class VariantRole { contact_region, walk_off };
-
-// One item a variant picks an option for, flat as the saved state keeps it: a contact region, walk-off or contact
-// check (with `rows`, its fixed options, once prepared), or a hit face's encounter on a stretch.
+// One item a variant picks an option for, flat as the saved state keeps it: a hit face's encounter on a stretch.
 struct VariantItem {
-    std::optional<ContactCheck> contact_check;  // an unprepared contact check
-    std::optional<CheckIdentity> identity;
-    std::optional<std::vector<std::vector<ConstraintRow>>> rows;
-    std::optional<VariantRole> role;  // contact_region or walk_off
-    std::optional<std::string> face;  // a contact region's or walk-off's face
-    std::optional<std::int64_t> offset;
-    // An encounter: the hit face, the stretch begin..end it sweeps and the hit's tick and position.
+    // The hit face, the stretch begin..end it sweeps and the hit's tick and position.
     std::optional<std::vector<std::string>> faces;
     std::optional<std::int64_t> begin, end;
     std::optional<std::string> owner;
@@ -67,21 +53,22 @@ struct VariantItem {
     std::optional<std::vector<EncounterPhase>> corner_moves;
     std::optional<std::vector<std::array<std::int64_t, 2>>> vertical_clear;  // [phase, vertical side]
     std::optional<std::vector<std::tuple<std::int64_t, std::vector<std::int64_t>>>> covered_phases;  // [phase, sides]
-    std::optional<std::vector<std::int64_t>> uncertain;
     std::optional<std::vector<std::array<std::int64_t, 2>>> excluded_faces;  // [phase, side]
     std::optional<std::vector<std::int64_t>> entry_faces, exit_faces;
     std::optional<RequiredStates> required;
     std::optional<std::vector<std::tuple<std::int64_t, MovementPhase>>> possible_phases;  // [tick, phase]
-    // A top or underside: the sides past each edge of its cover's bounding box ("X-", "X+", "Z-", "Z+") and that box.
-    std::optional<OrderedMap<std::int64_t>> leave_sides;
-    std::optional<Region> footprint;
+    // A top or underside: its ways off at its plane (ways_off), as side indices in that order.
+    std::optional<std::vector<std::int64_t>> leave_sides;
     // The switch window [lo, hi] where corners may sit, the tick corners start at and whether they climb forward only.
     std::optional<std::array<std::int64_t, 2>> window;
     std::optional<std::int64_t> start;
     std::optional<bool> forward;
     // The stay-back region, the face's outward half-plane [x0, z0, x1, z1] (null unbounded); none across Y.
     std::optional<std::array<std::optional<double>, 4>> stay_back;
-    // The first move stay back covers where the player is at the face's height and wholly past its plane: no stay back.
+    // Stay back's run [first, last] (moves, 3 * tick + phase): the unbroken moves at the face's height holding the hit's,
+    // from the first that can reach the face. Unset: none (a top or underside, or no such move).
+    std::optional<std::array<std::int64_t, 2>> run;
+    // The first move of the run where the player is at the face's height and wholly past its plane: no stay back.
     std::optional<std::int64_t> past_at;
 };
 
@@ -107,10 +94,9 @@ struct EncounterOption {
     std::vector<ConstraintRow> hit_rows;  // a climbed way past: its hit face's rows at its switch tick
 };
 
-// A node's option cursor: {index} for an item with rows, else an encounter item's built options (next one last) and
-// the effective keys of those already returned.
+// A node's option cursor: an encounter item's built options (next one last) and the effective keys of those already
+// returned.
 struct VariantCursor {
-    std::optional<std::int64_t> index;
     std::optional<std::vector<EncounterOption>> pending;
     std::optional<std::vector<std::string>> completed;
 };
@@ -155,13 +141,6 @@ struct ScreenExclusion {
     std::optional<Passage> passage;
 };
 
-// An encounter whose preparation left phases uncertain: the hit face, the stretch it sweeps and the phases.
-struct UncertainInteraction {
-    std::vector<std::string> faces;
-    std::array<std::int64_t, 2> segment{};
-    std::vector<std::int64_t> phases;
-};
-
 // One prepared encounter as the generation log records it.
 struct EncounterLogEntry {
     std::vector<std::string> faces;
@@ -175,7 +154,6 @@ struct EncounterLogEntry {
     std::vector<std::tuple<std::int64_t, MovementPhase>> possible_phases;
     std::vector<std::tuple<std::int64_t, std::vector<std::int64_t>>> covered_phases;
     std::vector<std::array<std::int64_t, 2>> excluded_faces, vertical_clear;
-    std::vector<std::int64_t> uncertain;
 };
 
 enum class DropReason { dominated, duplicate };
@@ -201,7 +179,6 @@ struct ConstraintVariants::State {
     std::int64_t preparation_steps = 0, duplicate_variants = 0;
     Obstacles obstacles;
     OrderedMap<std::int64_t> metrics;
-    std::vector<UncertainInteraction> uncertain_interactions;
     VariantTimings timings;
     std::vector<EncounterLogEntry> encounter_log;
     std::vector<DroppedOption> dropped_options;
@@ -229,12 +206,6 @@ bool rows_entailed(const Envelopes& envelopes, const std::vector<ConstraintRow>&
 namespace pkc::codec {
 
 template <>
-struct EnumNames<VariantRole> {
-    inline static constexpr std::array<std::pair<VariantRole, std::string_view>, 2> values{{
-        {VariantRole::contact_region, "contact_region"}, {VariantRole::walk_off, "walk_off"}}};
-};
-
-template <>
 struct EnumNames<DropReason> {
     inline static constexpr std::array<std::pair<DropReason, std::string_view>, 2> values{{
         {DropReason::dominated, "dominated"}, {DropReason::duplicate, "duplicate"}}};
@@ -244,7 +215,6 @@ PKC_RECORD(Obstacle);
 PKC_RECORD(VariantProfile);
 PKC_RECORD(EncounterPhase);
 PKC_RECORD(RequiredStates);
-PKC_RECORD(CheckIdentity);
 PKC_RECORD(VariantItem);
 PKC_RECORD(VariantChoice);
 PKC_RECORD(VariantOption);
@@ -253,7 +223,6 @@ PKC_RECORD(VariantCursor);
 PKC_RECORD(VariantNode);
 PKC_RECORD(VariantTimings);
 PKC_RECORD(ScreenExclusion);
-PKC_RECORD(UncertainInteraction);
 PKC_RECORD(EncounterLogEntry);
 PKC_RECORD(DroppedOption);
 PKC_RECORD(ConstraintVariants::State);
@@ -271,7 +240,6 @@ void describe(R& p, V& v, VariantProfile*) {
     v.req("grounded", p.grounded);
     v.req("contactEvents", p.contact_events);
     v.req("caseEvents", p.case_events);
-    v.opt("regionChoices", p.region_choices);
     v.req("positionConstraints", p.position_constraints);
 }
 
@@ -281,6 +249,7 @@ void describe(R& p, V& v, EncounterPhase*) {
     v.req("options", p.options);
     v.req("costs", p.costs);
     v.req("sides", p.sides);
+    v.req("cover", p.cover);
     v.req("extra", p.extra);
 }
 
@@ -288,12 +257,6 @@ template <class R, class V>
 void describe(R& r, V& v, RequiredStates*) {
     v.req("X", r.x);
     v.req("Z", r.z);
-}
-
-template <class R, class V>
-void describe(R& c, V& v, CheckIdentity*) {
-    v.req("face", c.face);
-    v.req("offset", c.offset);
 }
 
 template <class R, class V>
@@ -311,12 +274,6 @@ void describe(R& c, V& v, VariantChoice*) {
 
 template <class R, class V>
 void describe(R& i, V& v, VariantItem*) {
-    v.opt("contactCheck", i.contact_check);
-    v.opt("identity", i.identity);
-    v.opt("rows", i.rows);
-    v.opt("role", i.role);
-    v.opt("face", i.face);
-    v.opt("offset", i.offset);
     v.opt("faces", i.faces);
     v.opt("begin", i.begin);
     v.opt("end", i.end);
@@ -328,18 +285,17 @@ void describe(R& i, V& v, VariantItem*) {
     v.opt("cornerMoves", i.corner_moves);
     v.opt("verticalClear", i.vertical_clear);
     v.opt("coveredPhases", i.covered_phases);
-    v.opt("uncertain", i.uncertain);
     v.opt("excludedFaces", i.excluded_faces);
     v.opt("entryFaces", i.entry_faces);
     v.opt("exitFaces", i.exit_faces);
     v.opt("required", i.required);
     v.opt("possiblePhases", i.possible_phases);
     v.opt("leaveSides", i.leave_sides);
-    v.opt("footprint", i.footprint);
     v.opt("window", i.window);
     v.opt("start", i.start);
     v.opt("forward", i.forward);
     v.opt("stayBack", i.stay_back);
+    v.opt("run", i.run);
     v.opt("pastAt", i.past_at);
 }
 
@@ -366,7 +322,6 @@ void describe(R& o, V& v, EncounterOption*) {
 
 template <class R, class V>
 void describe(R& c, V& v, VariantCursor*) {
-    v.opt("index", c.index);
     v.opt("pending", c.pending);
     v.opt("completed", c.completed);
 }
@@ -401,13 +356,6 @@ void describe(R& e, V& v, ScreenExclusion*) {
 }
 
 template <class R, class V>
-void describe(R& u, V& v, UncertainInteraction*) {
-    v.req("faces", u.faces);
-    v.req("segment", u.segment);
-    v.req("phases", u.phases);
-}
-
-template <class R, class V>
 void describe(R& e, V& v, EncounterLogEntry*) {
     v.req("faces", e.faces);
     v.req("owner", e.owner);
@@ -421,7 +369,6 @@ void describe(R& e, V& v, EncounterLogEntry*) {
     v.req("coveredPhases", e.covered_phases);
     v.req("excludedFaces", e.excluded_faces);
     v.req("verticalClear", e.vertical_clear);
-    v.req("uncertain", e.uncertain);
 }
 
 template <class R, class V>
@@ -448,7 +395,6 @@ void describe(R& s, V& v, ConstraintVariants::State*) {
     v.req("duplicateVariants", s.duplicate_variants);
     v.req("obstacles", s.obstacles);
     v.req("metrics", s.metrics);
-    v.req("uncertainInteractions", s.uncertain_interactions);
     v.req("timings", s.timings);
     v.req("encounterLog", s.encounter_log);
     v.req("droppedOptions", s.dropped_options);

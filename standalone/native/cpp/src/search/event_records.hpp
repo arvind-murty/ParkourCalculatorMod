@@ -24,7 +24,7 @@ void describe(R& g, V& v, FaceGoal*) {
 
 template <>
 struct EnumNames<SearchEventKind> {
-    inline static constexpr std::array<std::pair<SearchEventKind, std::string_view>, 36> values{{
+    inline static constexpr std::array<std::pair<SearchEventKind, std::string_view>, 37> values{{
         {SearchEventKind::accepted, "accepted"}, {SearchEventKind::arrival_seen, "arrival_seen"},
         {SearchEventKind::backtrack, "backtrack"}, {SearchEventKind::candidate_exclusion, "candidate_exclusion"},
         {SearchEventKind::choose, "choose"}, {SearchEventKind::descendant_failed, "descendant_failed"},
@@ -34,7 +34,8 @@ struct EnumNames<SearchEventKind> {
         {SearchEventKind::frame_end_rejected, "frame_end_rejected"}, {SearchEventKind::frame_root, "frame_root"},
         {SearchEventKind::generated_batch, "generated_batch"},
         {SearchEventKind::hard_jump_latched, "hard_jump_latched"},
-        {SearchEventKind::held_same_face, "held_same_face"}, {SearchEventKind::held_side, "held_side"},
+        {SearchEventKind::held_backward, "held_backward"}, {SearchEventKind::held_same_face, "held_same_face"},
+        {SearchEventKind::held_side, "held_side"},
         {SearchEventKind::incumbent, "incumbent"}, {SearchEventKind::invalid, "invalid"},
         {SearchEventKind::limit_drop, "limit_drop"}, {SearchEventKind::node_solved, "node_solved"},
         {SearchEventKind::open, "open"}, {SearchEventKind::policy_rejected, "policy_rejected"},
@@ -49,14 +50,14 @@ struct EnumNames<SearchEventKind> {
 };
 
 template <>
-struct EnumNames<MinimumRunRole> {
-    inline static constexpr std::array<std::pair<MinimumRunRole, std::string_view>, 3> values{{
-        {MinimumRunRole::base, "base"}, {MinimumRunRole::move, "move"}, {MinimumRunRole::scan, "scan"}}};
+struct EnumNames<TakeoffRole> {
+    inline static constexpr std::array<std::pair<TakeoffRole, std::string_view>, 3> values{{
+        {TakeoffRole::base, "base"}, {TakeoffRole::move, "move"}, {TakeoffRole::scan, "scan"}}};
 };
 template <>
 struct EnumNames<RecordLimit> {
-    inline static constexpr std::array<std::pair<RecordLimit, std::string_view>, 2> values{{
-        {RecordLimit::inputs, "inputs"}, {RecordLimit::interactions, "interactions"}}};
+    inline static constexpr std::array<std::pair<RecordLimit, std::string_view>, 1> values{{
+        {RecordLimit::inputs, "inputs"}}};
 };
 template <>
 struct EnumNames<SideSettlement> {

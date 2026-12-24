@@ -184,7 +184,7 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
     const MovementDomain domain = movement_settings(scene).domain;
     const std::int64_t max_inputs = domain.max_inputs;
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
-    Program root = empty_program(scene.initial, 0.);
+    Program root = empty_program(scene.initial, kVerticalThreshold);
     root.terminal_support = scene.start_block;
     std::vector<Program> found, pending{root};
     std::set<std::string> seen;
@@ -196,7 +196,6 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = max_inputs - program.profile.duration;
-        context.threshold = 0.;
         context.scene = generation_scene;
         std::vector<MovementChoice> choices;
         for (MovementType kind : domain.types)
@@ -206,9 +205,8 @@ std::vector<Program> programs(const Scene& scene, std::int64_t tick, std::size_t
                 choices.push_back(std::move(*c));
         for (const MovementChoice& choice : choices) {
             std::optional<Program> child = append_choice(program, choice, max_inputs);
-            if (!child) continue;
-            if (child->profile.duration > tick) child = truncate_program(*child, tick);
-            if (!seen.insert(program_search_key(*child)).second) continue;
+            if (!child || child->profile.duration > tick) continue;
+            if (!seen.insert(program_key(*child)).second) continue;
             (child->profile.duration == tick ? found : pending).push_back(*child);
         }
         std::stable_sort(pending.begin(), pending.end(),
@@ -254,7 +252,7 @@ TEST(ViabilityTests, UnsupportedFirstEventFamilyIsNotProofOfDeath) {
 
 using test::saved_and_resumed;
 
-// persistent_programs(scene, settings=cfg, threshold=0., report=..., continuation=..., screen=...) with no node
+// persistent_programs(scene, settings=cfg, report=..., continuation=..., screen=...) with no node
 // evaluator, filter or run policy. The native Frontier always links decision nodes (frontier.cpp), so its hooks are
 // the defaults (every program eligible, nothing live, no ordinary decision, no DFS state changes, no node solve: every
 // child here is complete) and its NodeSearch has a neutral frame whose screen is `screen` (unset: every proposal
@@ -270,9 +268,8 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     options.scene = scene;
     options.settings = settings;
     options.initial_programs =
-        initial ? *initial : std::vector<Program>{empty_program(scene.initial, 0.)};
+        initial ? *initial : std::vector<Program>{empty_program(scene.initial, kVerticalThreshold)};
     options.policy_context.reset();
-    options.threshold = 0.;
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     hooks.budget = [] {};
@@ -408,12 +405,12 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     cfg.domain.types = std::vector<MovementType>{MovementType::normal};
     InteractionGate gate(scene);
     const AnchorScene anchors(scene);
-    Object root = fields(to_value(empty_program(scene.initial, 0.)));
+    Object root = fields(to_value(empty_program(scene.initial, kVerticalThreshold)));
     put(root, "terminalSupport", text(scene.start_block));
     const std::vector<Program> initial{program_from_value(object(root))};
     const auto recording = [](std::vector<std::string>& screened) {
         return [&screened](Program& p) {
-            screened.push_back(program_search_key(p));
+            screened.push_back(program_key(p));
             return Value{nullptr};
         };
     };
@@ -431,7 +428,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     Generation report;
     {
         Frontier source = persistent_programs(report, scene, cfg, gate, anchors, {}, [&interrupted_screened](Program& p) -> Value {
-            interrupted_screened.push_back(program_search_key(p));
+            interrupted_screened.push_back(program_key(p));
             throw Timeout(Termination::deadline, "screen_deadline");
         }, initial);
         drain(source);
@@ -466,7 +463,7 @@ TEST(PersistentGenerationTests, InterruptedScreenKeepsTheUnprocessedChoice) {
     EXPECT_TRUE(std::equal(reference_screened.begin(), reference_screened.end(), resumed_screened.begin()));
     ASSERT_LE(reference_values.size(), values.size());
     for (std::size_t i = 0; i < reference_values.size(); ++i)
-        EXPECT_EQ(program_search_key(reference_values[i]), program_search_key(values[i]));
+        EXPECT_EQ(program_key(reference_values[i]), program_key(values[i]));
 }
 
 std::vector<Value> take(ConstraintVariants& source, std::size_t n) {  // up to n variants

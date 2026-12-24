@@ -15,9 +15,9 @@ inline const std::vector<MovementType> kMovementTypes = {
     MovementType::ceiling, MovementType::stepping, MovementType::normal,
     MovementType::ladder_climb, MovementType::ladder_fall};
 
-// The movement domain a search's identity hashes: the input and interaction limits and the chosen generators.
+// The movement domain a search's identity hashes: the input limits and the chosen generators.
 struct MovementDomain {
-    std::int64_t max_inputs = 200, max_interactions = 200, max_entry_inputs = 14;
+    std::int64_t max_inputs = 200, max_entry_inputs = 14;
     std::vector<MovementType> types;
 };
 

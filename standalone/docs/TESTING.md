@@ -18,15 +18,18 @@ whenever it has casadi; without it they fail rather than skip.
 | --- | --- |
 | Avoidance passages and encounters | `constraints/encounters_test.cpp` and `constraints/variants_test.cpp` |
 | Planar covers | `spatial/regions_test.cpp` |
+| Nearest points and sets of covers | `spatial/cells_test.cpp` |
 | Schedule composition/full original state | `movement/ladder/transfers_test.cpp`, `movement/units_test.cpp`, `movement/unit_generation_test.cpp` and `movement/normal_test.cpp`, `scene/static_collision_test.cpp` |
 | Reachability/retention/persistent generation | `integration/orchestrator_continuation_test.cpp`, `reachability/screen_test.cpp` and `search/ordered_route_test.cpp` |
 | Inner/terminal repair continuation, the repair tree (`RepairTreeTests`) | `search/repair_test.cpp`; its reserve holders in `search/dfs_test.cpp` |
 | Landings/run-off/normal obstacles | `constraints/contacts_test.cpp`, `scene/route_test.cpp`, `scene/normalize_test.cpp` |
+| Unplanned contacts: the replay or the take-off check finds a contact the program does not plan and the repair tree avoids it | `search/application_test.cpp` (`UnplannedContactTests`); the take-off check: `search/repair_test.cpp` (`TakeoffCeilingTests`); a take-off's repair ways and the sort toward a case's position after: `constraints/encounters_test.cpp` (`EncounterTests`); grounded moves held over their top, so no unplanned walk-off: `movement/generation_test.cpp` (`GroundedStateTests`) |
 | Stepping, ceilings, combinations | `movement/cases_test.cpp`, `movement/generation_test.cpp`, `movement/contact_combinations_test.cpp` and `scene/route_test.cpp` |
 | Full acceptance | `search/ordered_route_test.cpp` |
 | Movement compiler: coefficients, scene checks, footprints | `bridge/java_bridge_test.cpp` (against the Java compiler's replies) |
 | Executables | `tools/solve_test.cpp`, `tools/ipopt_test.cpp`, `tools/report_test.cpp` |
 | Checkpoints and resume | `io/store_test.cpp`, `io/search_checkpoint_test.cpp` |
+| Program and sibling keys: each field's part, siblings of every variant kind, keys against content and from tick 0 | `program_test.cpp` (`ProgramKeyTests`, `ParentExtensionTests`), `movement/cases_test.cpp` (`SiblingKeyTests`), `movement/generation_test.cpp` (`WalkOffSideTests`, `OpenCeilingTests`), `constraints/contacts_test.cpp` (`ExposedTopTests`), `search/dfs_test.cpp` (`DecisionCheckQueuesItsOtherTopPointAsASibling`); helpers `support/search.hpp` (`key_disagreements`) |
 | Search records | `search/node_test.cpp` (`SearchRecordsTests`), `program_test.cpp` (`MoveKeyTests`); on real runs, `tools.profiling.records` ([search records](design/SEARCH_RECORDS.md#checker)) |
 | Debug events | `tools/solve_test.cpp` (`DebugEventsOnlyAddRecords`), `search/repair_test.cpp` (`DebugEventsDescribeTheTreeAndChangeNothing`, `AConfirmationThatClipsAFaceOpensItsNode`), `constraints/encounters_test.cpp` (`TheEncounterDebugEventListsItsOptions`); the reader: `python -B -m unittest tools.tests.test_debug` |
 | Existing ladders (movement level; the search-level tests wait for M6) | `scene/ladders_test.cpp`, `movement/ladder/*_test.cpp`, `movement/contacts_test.cpp` |
@@ -58,14 +61,19 @@ Useful existing contracts in `integration/orchestrator_continuation_test.cpp`: a
 
 ## Expected-output fixtures
 
-`tests/fixtures/expected/<name>.json.gz` hold the expected outputs of whole units: `canonical`, `coefficients`,
-`envelopes`, `gate`, `ipopt`, `programs`, `solve`, `transfers`, and `movement-compiler`. A test reads one with
-`test::expected(name)` and compares with `test::identical` (int and float distinct, floats bit for bit, the first
-differing path named). A change that alters an expected output updates the fixture in the same commit.
+`tests/fixtures/expected/<name>.json.gz` hold outputs of whole units. A test reads one with `test::expected(name)` and
+compares with `test::identical` (int and float distinct, floats bit for bit, the first differing path named).
 
-- Format: gzipped canonical JSON. A non-finite float is written as `{"$float": "inf"}` (`"-inf"`, `"nan"`). A solve
-  report field over 64 KB of JSON (the search state, the attempts) is stored as `{"$digest": ...}`, its SHA-256 over
-  canonical JSON, so a mismatch still names the field.
+- Reference outputs, checked by live tests: `canonical` (Python's JSON text, float text and SHA-256, which the identity
+  encoder reproduces), `coefficients` and `movement-compiler` (the Java movement compiler's replies), `envelopes` and
+  `ipopt` (outputs of the retired Python solver, which the C++ port matched). They come from an independent
+  implementation and are never regenerated from native output.
+- Stale parity snapshots: `gate`, `programs`, `solve` and `transfers` checked the C++ port against Python; regenerated,
+  they would only record the solver's own output. Their tests are disabled (`DISABLED_`, commented "Stale") and the
+  files are not maintained: no test may start reading them, and a change never updates them.
+- New tests check properties of data the test produces (a solve whose route validates, a resumed run that reaches the
+  uninterrupted run's best, a state or program that round-trips), never a recorded copy of the solver's own output.
+- Format: gzipped JSON. A non-finite float is written as `{"$float": "inf"}` (`"-inf"`, `"nan"`).
 - Fuzz inputs come from `test::SplitMix`, so only outputs are stored.
 - `movement-compiler` holds every message the solver sends the Java movement compiler, with Java's reply, once per
   canonical request; Java is the reference for movement coefficients. An error matches on its text after Java's
@@ -109,7 +117,7 @@ A change to the search, generation or screens keeps these covered:
 2. Suspend during scoring, generation, numerical dispatch and backtracking; resume without repeating completed exact work, losing unknown siblings or replacing an incumbent with a partial.
 3. A future late winner, coupled nearby decisions, differing schedules, position/velocity tradeoffs and heuristic exclusion continuation audit.
 4. Impossible block/tick interactions disappear from **every** builder/check before product generation. Required contacts remain. Unknown eligibility preserves choices. Generic above-block and phase-specific counterexamples.
-5. Full-proposal screening before truncation, owned approach prerequisites and no orphan rows. Normal, stepping and ceiling coverage, translated/reflected cases.
+5. Full-proposal screening, owned approach prerequisites and no orphan rows. Normal, stepping and ceiling coverage, translated/reflected cases.
 6. Equivalent face/gate descriptions dedup before expensive refinement, while distinct physics/future capabilities remain distinct. No speedup claim without fixed work/counters.
 
 ## Reporting results
@@ -126,7 +134,7 @@ local navigation/inventory validation, not solver reruns.
 
 ## Anchor DFS and finite terminal task
 
-`search/anchors/policy_test.cpp`, `search/frontier_test.cpp`, `search/node_test.cpp`, `search/repair_test.cpp`, `search/application_test.cpp`, `search/dfs_test.cpp` and `search/feasibility_test.cpp` (C++) cover backward finite guides, axis/diagonal binary boundaries, local requested-impulse counts, explicit caps, exact-node versus ancestor outcomes, physical repair exhaustion, current-owner hops, departure exclusions, selected-descent feasibility, source-owned suspension/resume, global hard latches across incoming histories, source-hop chains after backtracking and resume, run restoration, logging parity and cold physical landing. The finite landing clock is bound before an unused suffix; owned future rows are removed through the existing truncation path.
+`search/anchors/policy_test.cpp`, `search/frontier_test.cpp`, `search/node_test.cpp`, `search/repair_test.cpp`, `search/application_test.cpp`, `search/dfs_test.cpp` and `search/feasibility_test.cpp` (C++) cover backward finite guides, axis/diagonal binary boundaries, local requested-impulse counts, explicit caps, exact-node versus ancestor outcomes, physical repair exhaustion, current-owner hops, departure exclusions, selected-descent feasibility, source-owned suspension/resume, global hard latches across incoming histories, source-hop chains after backtracking and resume, run restoration, logging parity, cold physical landing, launch-face hop fit through the state its landing rows bind in the prepared plan, and the complete forward moves from one grounded program and after each allowed number of plain runs, checked against direct generation and the airtime table's preparation limits, with their natural fits compared exactly against `natural_fit` on the regions and states the prepared plan's own rows bind, each within every row at its tick (a flight case's lower landing held by its own side rows, a corner's area along its Z edge's run, another case's rows on the same tick), sides still open on a ground case's band or a corner's area closed by the generating context's approach reach sampled independently through the choices seam (a corner jump cancel's jump tick measured as each landing on it, a corner after a ceiling hit closed by the flight's own approach with both sides' lower landing in one place, and a sweep over the inventory scenes), measured cold without any analysis, approach build, reach check, choice request or screen (gate counters before and after), alike on a fresh gate, and by the gate's own compiled coefficients (`reachability/service_test.cpp`, `ProposalAnalysisTests`: one compile per request, shared with `analyzed`, whose model the node and leg solves' own preparations reproduce). The finite landing clock is bound before an unused suffix; owned future rows are removed through the existing truncation path.
 
 ## Avoidance alternatives
 

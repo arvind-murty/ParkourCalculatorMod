@@ -1,5 +1,5 @@
 // The contact-branch repair loop of one node solve: a depth-first tree over the faces its branches hit.
-// With its resume context and branch keys, the scene geometry check and the contact conflicts.
+// With its resume context and branch keys, and the scene geometry check that finds those hits.
 #pragma once
 
 #include <array>
@@ -25,6 +25,13 @@ namespace pkc {
 SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geometry, const Plan& plan,
                           const Candidate& candidate, const VerticalCheck& vertical, const SolveHooks& hooks,
                           double seconds);
+// The first low ceiling over a normal step's, slab boost's or corner jump cancel's take-off (user: "after we get the
+// solved route, we check the positions the tick before each step-up, slab-boost, and corner jump cancel"), in case
+// order: an underside whose plane is at least the take-off feet and below the step face's plane, whose cover holds the
+// solved take-off point (`overlaps`). Its check fails at the case's input with that underside as its clip; Minecraft's
+// step rises from the take-off box, so the ceiling stops the step. None: no case takes off under a ceiling.
+std::optional<SceneCheck> takeoff_ceiling(const SceneGeometry& faces, const Profile& profile,
+                                          const Candidate& candidate, const VerticalCheck& vertical);
 
 struct RepairScope {
     std::string solve_identity;
@@ -71,7 +78,8 @@ struct RepairOptions {
     bool rank_equal_cost = false, optimize_goal = false;
     std::optional<bool> stop_on_feasible;
     bool oracle_rejection = false, climb_families = false;
-    // A clip the next movement repairs is accepted (deferred_clip): every solve but the route's final arrival.
+    // A clip the next movement repairs is accepted (its switch window reaches past the program's end): every solve but
+    // the route's final arrival, with a generator (it reads the program's reach).
     bool defer_last_movement = false;
     // The frame-end re-solve: the route is a chosen witness's branch, so the loop starts at it and the generator only
     // builds its hit nodes, never the program's route variants the witness already chose among.
@@ -98,8 +106,7 @@ struct RepairOptions {
 // audited. `initial_variants` is the caller's root generator; each hit point the loop expands runs a child of it, and
 // without one a hit ends its branch unrepaired. With `options.fixed_branch` the loop starts at the route itself and
 // never draws the generator's variants.
-SolveResult solve_contact_branches(const Route& route, const RouteProfile& profile,
-                                   const std::vector<ContactCheck>& checks, const SolveHooks& hooks,
+SolveResult solve_contact_branches(const Route& route, const RouteProfile& profile, const SolveHooks& hooks,
                                    const RepairOptions& options, ConstraintVariants* initial_variants);
 
 // One hit on a repair path: the hit face's stretch start, name and tick, and its cover rectangle.
@@ -128,9 +135,8 @@ struct BranchMeta {
 // A contact branch: the rows a solve adds to the route, with its queue score, the yaw it
 // warm-starts from (null: the route's own), its family meta, why it ended unresolved (`cause`) and a held branch's
 // selected passages.
-// Why a branch ended unresolved: its solve errored, its generator left uncertain interactions, or its route search
-// (or geometry check) ended with this termination.
-enum class BranchCause { solver_error, uncertain_interactions };
+// Why a branch ended unresolved: its solve errored, or its route search (or geometry check) ended with this termination.
+enum class BranchCause { solver_error };
 using UnresolvedCause = std::variant<BranchCause, Termination>;
 
 struct RepairBranch {

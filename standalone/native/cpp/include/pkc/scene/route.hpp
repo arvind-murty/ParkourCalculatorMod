@@ -27,8 +27,6 @@ struct RouteFace {
 };
 
 enum class DerivationKind { selected_height_profiles };
-// How a route's profile was made (an input label; contact checks read stair and step).
-enum class ProfileKind { ceiling, contacts, ladder, movement, ordinary, run_off, stair, step };
 
 struct ProfileDerivation {
     DerivationKind kind = DerivationKind::selected_height_profiles;
@@ -37,12 +35,11 @@ struct ProfileDerivation {
     bool solid_side_faces = false;
 };
 
-// A route's vertical profile: the movement program's profile, the faces it runs between and its kind
-// (compile_program sets all three).
+// A route's vertical profile: the movement program's profile and the faces it runs between (compile_program sets
+// all three).
 struct RouteProfile {
     Profile profile;
     std::optional<std::string> source_face, target_face;
-    std::optional<ProfileKind> profile_kind;
 };
 
 // A selected ceiling: at input `offset` the player's head meets the underside `plane` of its member `boxes`, inside
@@ -113,6 +110,7 @@ struct SceneContact {
     std::optional<std::vector<Region>> regions;
     std::optional<bool> step;
     std::optional<MovementCase> movement_case;
+    std::optional<std::string> lower_face;  // a flight case's lower landing face (CaseEvent::lower_face)
 };
 
 // The plan's horizontal contacts merged by (state, axis); contacts on one slot must agree (std::invalid_argument).

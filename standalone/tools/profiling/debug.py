@@ -70,7 +70,7 @@ def check_text(check):
     x, y, z = check['position']
     text = (f'{face_text(check["face"])} in tick {check["tick"]} phase {AXES[check["axis"]]} '
             f'at ({x:.6f}, {y:.6f}, {z:.6f})')
-    return text + (f', deferred past {face_text(check["deferred"])}' if check.get('deferred') else '')
+    return text + (f', deferred after {face_text(check["deferred"])}' if check.get('deferred') else '')
 
 
 def rank_text(rank):
@@ -99,8 +99,6 @@ def outcome_lines(event):
         lines.append(f'  scene check: {check_text(event["sceneCheck"])}')
     if event.get('reason'):
         lines.append(f'  reason: {event["reason"]}')
-    for c in event.get('conflicts', []):
-        lines.append(f'  conflict: {face_text(c["face"])} at state {c["state"]} ({c["reason"]})')
     if event.get('outcome') == 'none':
         lines.append(f'  proven infeasible: {event["proven"]}, oracle rejected: {event["oracleRejected"]}')
     if 'slack' in event:
@@ -192,6 +190,10 @@ def encounter_lines(event, states):
     faces = ', '.join(map(face_text, event['faces']))
     lines = [f'  {faces} hit in tick {event["hitTick"]}, stretch {event["stretch"][0]}-{event["stretch"][1]}, '
              f'switch window {event["window"]}, start {event["start"]}' + (', forward only' if event['forward'] else '')]
+    if event.get('run'):
+        first, last = event['run']
+        lines.append(f'  stay back run: tick {first // 3} phase {PHASES[first % 3]} to tick {last // 3} phase '
+                     f'{PHASES[last % 3]}')
     if event.get('stayBackStop'):
         stop = event['stayBackStop']
         lines.append(f'  stay back not built: {stop["reason"]} at tick {stop["phase"] // 3} phase '

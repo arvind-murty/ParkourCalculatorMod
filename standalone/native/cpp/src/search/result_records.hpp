@@ -4,7 +4,6 @@
 #include "pkc/search/ordered_route.hpp"
 #include "pkc/search/repair.hpp"
 #include "../codec.hpp"
-#include "../constraints/contact_records.hpp"
 #include "../spatial/passage_records.hpp"
 #include "../constraints/variant_records.hpp"
 #include "../constraints/variant_state.hpp"
@@ -56,8 +55,8 @@ struct EnumNames<AttemptStatus> {
 
 template <>
 struct EnumNames<BranchCause> {
-    inline static constexpr std::array<std::pair<BranchCause, std::string_view>, 2> values{{
-        {BranchCause::solver_error, "solver_error"}, {BranchCause::uncertain_interactions, "uncertain_interactions"}}};
+    inline static constexpr std::array<std::pair<BranchCause, std::string_view>, 1> values{{
+        {BranchCause::solver_error, "solver_error"}}};
 };
 
 template <>
@@ -136,7 +135,6 @@ PKC_RECORD(NumericalDiagnostic);
 PKC_RECORD(AttemptCertificate);
 PKC_RECORD(RouteAttempt);
 PKC_RECORD(RouteBest);
-PKC_RECORD(ContactConflictLog);
 PKC_RECORD(ContactAttempt);
 PKC_RECORD(RepairResume);
 PKC_RECORD(HitPathEntry);
@@ -241,7 +239,6 @@ void describe(R& b, V& v, RouteBest*) {
     v.opt("alternativeBranchKey", b.alternative_branch_key);
     v.opt("turned", b.turned);
     v.opt("profile", b.profile);
-    v.opt("contactChecks", b.contact_checks);
     v.opt("passages", b.passages);
     v.opt("ceilingEvents", b.ceiling_events);
     v.opt("blockageTimeline", b.blockage_timeline);
@@ -279,20 +276,12 @@ void describe(R& r, V& v, SolveResult*) {
 }
 
 template <class R, class V>
-void describe(R& c, V& v, ContactConflictLog*) {
-    v.req("face", c.face);
-    v.req("state", c.state);
-    v.req("reason", c.reason);
-}
-
-template <class R, class V>
 void describe(R& a, V& v, ContactAttempt*) {
     v.req("branch", a.branch);
     v.req("status", a.status);
     v.req("constraintCount", a.constraint_count);
     v.req("passageKinds", a.passage_kinds);
     v.req("incumbentAuditErrors", a.incumbent_audit_errors);
-    v.req("conflicts", a.conflicts);
     v.req("termination", a.termination);
     v.opt("reason", a.reason);
     v.opt("candidateFilter", a.candidate_filter);

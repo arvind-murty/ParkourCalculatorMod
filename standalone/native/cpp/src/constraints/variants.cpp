@@ -11,7 +11,6 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/avoidance.hpp"
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/envelopes.hpp"
 #include "pkc/reachability/screen.hpp"
 #include "../codec.hpp"
@@ -98,10 +97,8 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                          {"route", to_value(routed)},
                          {"profile", codec::encode(profile)},
                          {"through", integer_value(through_)},
-                         {"checks", codec::encode(inputs_.checks)},
                          {"faces", text(inputs_.geometry->table_id())},
                          {"envelope", text(interaction_context_key(inputs_.envelopes))},
-                         {"walkOffs", codec::encode(inputs_.walk_offs)},
                          {"fixed", codec::encode(inputs_.fixed)},
                          {"turned", codec::encode(inputs_.turned)},
                          {"obstacles", codec::encode(obstacles_)}};
@@ -118,30 +115,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
     state_ = std::make_unique<State>();
     State& s = *state_;
     std::vector<VariantItem> items_out;
-    // A repair node (a hit face) builds only that face: its path's rows already hold every rectangle, walk-off and
-    // contact check the root chose.
-    const bool repair_node = !obstacles_.empty();
-    if (profile.region_choices)
-        for (RegionChoice c : *profile.region_choices) {
-            if (repair_node || c.offset > through_) continue;
-            VariantItem item;
-            item.rows = std::move(c.options);
-            item.role = VariantRole::contact_region;
-            item.face = std::move(c.face);
-            item.offset = c.offset;
-            items_out.push_back(std::move(item));
-        }
-    // One option is a fixed row in effect; two (a diagonal tie) branch, without family climbs or conflict joins.
-    for (WalkOff w : inputs_.walk_offs) {
-        if (repair_node || w.offset >= through_) continue;
-        VariantItem item;
-        item.rows.emplace();
-        for (ConstraintRow& row : w.options) item.rows->push_back({std::move(row)});
-        item.role = VariantRole::walk_off;
-        item.face = std::move(w.face);
-        item.offset = w.offset;
-        items_out.push_back(std::move(item));
-    }
     // Temporal order is a traversal preference: all items share the original model.
     // Each hit face is one item over its stretch (a parent's rows carry over, but a re-solve can still hit a face they
     // never covered).
@@ -157,14 +130,6 @@ ConstraintVariants::ConstraintVariants(VariantInputs inputs, Obstacles obstacles
                 item.hit_position = o.position;
                 items_out.push_back(std::move(item));
             }
-    for (const ContactCheck& check : inputs_.checks) {
-        const std::int64_t offset = check.offset;
-        if (repair_node || offset > through_) continue;
-        VariantItem item;
-        item.contact_check = check;
-        item.identity = CheckIdentity{check.face, offset};
-        items_out.push_back(std::move(item));
-    }
     s.context = context_;
     s.items = std::move(items_out);
     // A repair node starts from its path's rows.
@@ -277,47 +242,12 @@ void ConstraintVariants::excluded(const std::vector<ConstraintRow>& rows, const 
 VariantItem ConstraintVariants::prepare_item(VariantItem item) {
     Timed timed(state_->timings.preparation);
     const Envelopes& envelopes = active_analysis_ ? active_analysis_->envelopes : inputs_.envelopes;
-    if (item.contact_check) {
-        check();
-        const ContactCheck& c = *item.contact_check;
-        const std::int64_t t = c.offset;
-        const Region& region = c.region;
-        const Box bounds{region[0], -kInf, region[1], region[2], kInf, region[3]};
-        const Interaction contact{{}, {{t, MovementPhase::state, bounds, true}}, {}};
-        std::vector<std::vector<ConstraintRow>> rows;
-        if (interaction_reachability(envelopes, contact).ruled_out) {
-            rows.emplace_back();
-        } else {
-            double x, z;
-            if (state_->reference) {
-                const std::array<double, 2>& point = state_->reference->at(static_cast<std::size_t>(t));
-                x = point[0];
-                z = point[1];
-            } else {
-                x = (region[0] + region[2]) / 2;
-                z = (region[1] + region[3]) / 2;
-            }
-            for (const auto& row :
-                 avoid_contact_rows(t, std::string(codec::enum_name(c.reason)), c.face, region, x, z))
-                if (!interaction_reachability(envelopes, {{row}, {}, {}}).ruled_out) rows.push_back({row});
-        }
-        item.rows = std::move(rows);
-        item.contact_check.reset();
-    }
     if (item.faces) item = prepare_encounter(*this, item, envelopes);
     return item;
 }
 
 std::optional<VariantOption> ConstraintVariants::option(const VariantItem& item, VariantCursor& cursor) {
     const VariantItem prepared = prepare_item(item);
-    if (prepared.rows) {
-        const std::int64_t index = cursor.index.value_or(0);
-        if (index == static_cast<std::int64_t>(prepared.rows->size())) return std::nullopt;
-        cursor.index = index + 1;
-        VariantOption out;
-        out.rows = prepared.rows->at(index);
-        return out;
-    }
     const Envelopes& envelopes = active_analysis_ ? active_analysis_->envelopes : inputs_.envelopes;
     return encounter_option(*this, prepared, cursor, envelopes);
 }
@@ -351,44 +281,21 @@ void ConstraintVariants::choose_item(VariantNode& node) {
             rank = {phases.empty() ? -1 : phases[0].at, options, index};
         }
         if (!best || rank < std::get<0>(*best)) best.emplace(rank, index, item);
-        if (item->role == VariantRole::contact_region) break;
     }
     node.chosen_item = std::get<1>(*best);
     node.prepared = *std::get<2>(*best);
 }
 
-std::optional<BranchChoice> ConstraintVariants::branch_choice(const VariantItem& item, const VariantOption& option,
-                                                              const VariantChoice& choice) const {
-    // The intermediate choice a decision check makes for this item: a stretch's way around its hit face, or a contact
-    // region's or contact check's exact rows.
+BranchChoice ConstraintVariants::branch_choice(const VariantItem& item, const VariantChoice& choice) const {
+    // The intermediate choice a decision check makes for this item: a stretch's way around its hit face.
     BranchChoice b;
-    if (item.faces) {
-        b.kind = BranchKind::face;
-        b.faces = *item.faces;
-        b.begin = *item.begin;
-        b.end = *item.end;
-        if (choice.family) {
-            b.family = choice.family;
-        } else {
-            b.sides = choice.sides.value_or(std::vector<SideKey>{});
-        }
-        return b;
-    }
-    b.rows = digest(to_value(canonical_rows(option.rows)));
-    if (item.role == VariantRole::contact_region) {
-        b.kind = BranchKind::region;
-        b.face = *item.face;
-        b.offset = *item.offset;
-    } else if (item.role == VariantRole::walk_off) {
-        b.kind = BranchKind::walk_off;
-        b.face = *item.face;
-        b.offset = *item.offset;
-    } else if (item.identity) {
-        b.kind = BranchKind::contact;
-        b.face = item.identity->face;
-        b.offset = item.identity->offset;
+    b.faces = item.faces.value();
+    b.begin = item.begin.value();
+    b.end = item.end.value();
+    if (choice.family) {
+        b.family = choice.family;
     } else {
-        return std::nullopt;
+        b.sides = choice.sides.value_or(std::vector<SideKey>{});
     }
     return b;
 }
@@ -432,10 +339,8 @@ std::optional<Variant> ConstraintVariants::next_variant() {
             // A canonical order, so equal decisions make one key.
             std::stable_sort(variant.branch_choices.begin(), variant.branch_choices.end(),
                              [](const BranchChoice& a, const BranchChoice& b) {
-                                 return std::tie(a.kind, a.faces, a.begin, a.end, a.sides, a.family, a.face, a.offset,
-                                                 a.rows) <
-                                        std::tie(b.kind, b.faces, b.begin, b.end, b.sides, b.family, b.face, b.offset,
-                                                 b.rows);
+                                 return std::tie(a.faces, a.begin, a.end, a.sides, a.family) <
+                                        std::tie(b.faces, b.begin, b.end, b.sides, b.family);
                              });
             variant.branch_key = digest(codec::encode(variant.branch_choices));
             if (std::find(s.seen.begin(), s.seen.end(), key) != s.seen.end()) {
@@ -472,22 +377,6 @@ std::optional<Variant> ConstraintVariants::next_variant() {
         choose_item(node);
         // No node joins or leaves `pending` until the child below, so the item stays in place while it is read.
         const VariantItem& item = *node.prepared;
-        if (item.rows) {
-            bool entailed = false;
-            for (const auto& rows : *item.rows)
-                if (rows_entailed(analyzed->envelopes, {}, rows)) {
-                    entailed = true;
-                    break;
-                }
-            if (entailed) {
-                auto& remaining = *node.remaining;
-                remaining.erase(std::find(remaining.begin(), remaining.end(), *node.chosen_item));
-                node.chosen_item.reset();
-                node.cursor.reset();
-                node.prepared.reset();
-                continue;
-            }
-        }
         // An option can be expensive to analyze: publish it before that interruptible boundary, so its cursor cannot
         // lose the selected child.
         if (!node.selected) {
@@ -528,7 +417,7 @@ std::optional<Variant> ConstraintVariants::next_variant() {
         } else {
             choice.key = effective_key(option.rows);
         }
-        choice.branch = branch_choice(item, option, choice);
+        choice.branch = branch_choice(item, choice);
         VariantNode child;
         child.item = 0;
         child.remaining.emplace();

@@ -14,7 +14,6 @@
 #include "../work_records.hpp"
 #include "application_records.hpp"
 #include "anchors/guide_records.hpp"
-#include "anchors/policy_internal.hpp"
 #include "result_records.hpp"
 #include "../schema.hpp"
 #include "../value_ops.hpp"
@@ -44,6 +43,7 @@
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/goals.hpp"
 #include "pkc/search/repair.hpp"
+#include "pkc/spatial/cells.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/validation/vertical.hpp"
@@ -82,15 +82,11 @@ Program empty_program(const SceneInitial& initial, double threshold) {
     program.profile.grounded = {program.initial.on_ground};
     program.profile.ladder_ticks = {false};
     program.profile.landing_phase = LandingPhase::post;
-    program.terminal = ProgramTerminal::open;
     // Omitting the default preserves the root's saved form.
     if (threshold != .005) program.threshold = threshold;
     return program;
 }
 
-namespace {
-
-// The scene's motion bound, from a sampled coefficient compile.
 MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds) {
     CoefficientRequest request{{true, true, false}, {false, true, false}, scene.inputs, true, {}, std::nullopt, false};
     const Coefficients sample = compiler.compile(request, seconds);
@@ -105,6 +101,8 @@ MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds)
     const double speed = std::max(std::hypot(velocity[0], velocity[2]), carried);
     return {speed + 1e-8, speed + largest + 1e-8, magnitude.at(0)};
 }
+
+namespace {
 
 // An ordinary jump's landed flight: its duration, per-state Y position, carry and ground flag,
 // and the target contact.
@@ -225,12 +223,12 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
     record.target = target;
     record.source_plane = from.plane;
     record.source_cover = from.cover;
-    record.threshold = 0.;
+    record.threshold = kVerticalThreshold;
     const auto with_reason = [&](TransferBoundReason reason) {
         record.reason = reason;
         return record;
     };
-    const auto profile = ordinary_jump_profile(from.plane, to.plane, 0.);
+    const auto profile = ordinary_jump_profile(from.plane, to.plane, kVerticalThreshold);
     if (!profile) return with_reason(TransferBoundReason::no_ordinary_profile);
     const auto& [duration, positions] = *profile;
     record.ordinary_ticks = duration;
@@ -270,13 +268,12 @@ TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const 
         family_scene.initial.velocity = {0., rest_carry(), 0.};
         family_scene.start_face = source;
         family_scene.goal_face = target;
-        Program prefix = empty_program(family_scene.initial, 0.);
+        Program prefix = empty_program(family_scene.initial, kVerticalThreshold);
         prefix.terminal_support = source;
         GenerationContext context;
         context.state = prefix.initial;
         context.program = std::make_shared<const Program>(std::move(prefix));
         context.max_inputs = duration;
-        context.threshold = 0.;
         const std::optional<MovementChoice> choice =
             event_choice(context, MovementType::normal, context.state, duration, true, ChoiceParts{});
         if (!choice) return with_reason(TransferBoundReason::unknown_scalar_approach);
@@ -434,9 +431,7 @@ NodeSolve solve_services(Run& run, Gate& gate, const std::shared_ptr<SearchWork>
         }
     }
     std::shared_ptr<InteractionGate> core = gate.core;
-    h.analyze_model = [core](const Route& route, const Plan& plan, const VerticalCheck& vertical) {
-        return core->analyze_model(route, plan, vertical);
-    };
+    h.analysis = [core](const Program& program) { return core->analysis(std::make_shared<const Program>(program)); };
     h.check_generation = [&run, scoped, deadline] {  // cancellation, work and deadline
         if (run.cancelled()) throw Timeout(Termination::cancelled);
         scoped->check();
@@ -499,18 +494,18 @@ EventCorridor search_corridor(const std::string& faces_id) {
 // The anchor DFS for one session of the event search, resuming `resume` (the last session's state) when given.
 GoalSearch search_goals(Run& run, Session& s, const std::shared_ptr<SearchWork>& work,
                         const std::optional<DfsState>& resume, const EventSearchSnapshot& outer_state) {
-    Program seed = empty_program(s.scene.initial, 0.);
+    Program seed = empty_program(s.scene.initial, kVerticalThreshold);
     seed.terminal_support = scene_geometry(s.scene).start_face(s.scene).name;
     const std::vector<Program> roots = resume ? resume->initial_roots : std::vector<Program>{seed};
-    if (roots.empty()) throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
+    if (roots.empty()) throw std::invalid_argument("DFS roots must preserve original state and the vertical threshold");
     for (const Program& p : roots)
-        if (!same_initial(p.initial, seed.initial) || p.threshold.value_or(.005) != 0.)
-            throw std::invalid_argument("DFS roots must preserve original state and zero inertia thresholds");
+        if (!same_initial(p.initial, seed.initial) || p.threshold.value_or(kVerticalThreshold) != kVerticalThreshold)
+            throw std::invalid_argument("DFS roots must preserve original state and the vertical threshold");
     auto anchors = std::make_shared<AnchorScene>(s.scene);
     for (const Program& p : roots)
         if (!within_caps(s.caps, p)) throw std::invalid_argument("DFS roots violate the decision domain");
     Array root_keys;
-    for (const Program& p : roots) root_keys.push_back(text(program_search_key(p)));
+    for (const Program& p : roots) root_keys.push_back(text(program_key(p)));
     const std::string context = digest(object({
         {"version", integer_value(8)},
         {"kind", text("ordered_goal_dfs")},
@@ -668,7 +663,7 @@ Object session_report(const EventSearchState& state, const SessionSummary& last,
                   {"adapter", adapter_summary},
                   {"movementGeneration", codec::encode(generations)},
                   {"totalExpandedPrefixes", integer_value(dfs.expanded)},
-                  {"threshold", real(0.)},
+                  {"threshold", real(kVerticalThreshold)},
                   {"order", text("goal_arrival_depth_first")},
                   {"comparisonPolicy", text("goal_arrival_dfs")},
                   {"interactionGate", codec::encode(last.interaction_gate)},
@@ -1024,7 +1019,7 @@ Value to_value(const CaseSearchResult& result, const Settings& settings) {
                   {"work", codec::encode(stopped.work)},
                   {"compiler", codec::encode(stopped.compiler)},
                   {"elapsedSeconds", real(stopped.elapsed_seconds)},
-                  {"threshold", real(0.)},
+                  {"threshold", real(kVerticalThreshold)},
                   {"objectiveOptimalityProven", boolean(false)},
                   {"minimumTicksProven", boolean(false)}};
     if (stopped.ending.message) put(report, "message", text(*stopped.ending.message));

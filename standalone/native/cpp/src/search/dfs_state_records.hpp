@@ -95,7 +95,7 @@ void describe(R& m, V& v, SideMove*) {
 // A held fit's fields with its program beside them.
 template <class R, class V>
 void describe(R& h, V& v, HeldSameFace*) {
-    describe(h.fit, v, static_cast<SameFaceFit*>(nullptr));
+    describe(h.fit, v, static_cast<HopFit*>(nullptr));
     v.req("program", h.program);
 }
 
@@ -117,6 +117,8 @@ void describe(R& h, V& v, HeldAlternative*) {
     v.req("next", h.next);
     v.opt("watch", h.watch);
     v.opt("side", h.side);
+    v.opt("depth", h.depth);
+    v.opt("backward", h.backward);
 }
 
 template <class R, class V>
@@ -170,7 +172,7 @@ void describe(R& c, V& v, Continuation*) {
     v.opt("decisionParents", c.decision_parents);
     v.opt("alternatives", c.alternatives);
     v.opt("succeededNodes", c.succeeded_nodes);
-    v.opt("minimumRunCandidates", c.minimum_run_candidates);
+    v.opt("takeoffCandidates", c.takeoff_candidates);
     v.opt("nodeInFlight", c.node_in_flight);
     v.opt("sideReserves", c.side_reserves);
     v.opt("sideVariants", c.side_variants);

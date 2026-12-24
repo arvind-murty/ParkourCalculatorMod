@@ -40,9 +40,8 @@ Route compile_program(const Scene& scene, const SceneGeometry& geometry, const P
         throw Unsupported("a ladder program is not supported (deprecated; see "
                           "docs/design/ROUTE_EVENT_EVALUATION.md)");
     // The route of the program from the start face to the goal face. Faces are player space, so the route takes each
-    // one's cover bounds as its centre region (the compiler does not widen it again). Its only start row is the fixed
-    // initial position's; on a face of several rectangles the landing rows bound the cover's bounding box and the
-    // landing contact's region choice holds the player on the face.
+    // one's cover bounds as its centre region (the compiler does not widen it again). They give only the fixed initial
+    // position's start rows and the solver's initial facing guess; landings are bounded by the program's own rows.
     Route route;
     std::size_t index = 0;
     for (const Face* face : {&start, &goal}) {
@@ -55,7 +54,7 @@ Route compile_program(const Scene& scene, const SceneGeometry& geometry, const P
     route.initial = scene.initial;
     route.inputs = scene.inputs;
     route.objective = scene.objective;
-    route.profile = RouteProfile{program.profile, route.faces[0].id, route.faces[1].id, ProfileKind::movement};
+    route.profile = RouteProfile{program.profile, route.faces[0].id, route.faces[1].id};
     route.profile_derivation =
         ProfileDerivation{DerivationKind::selected_height_profiles, false, "pkc/vertical", false};
     route.shared_movement = true;

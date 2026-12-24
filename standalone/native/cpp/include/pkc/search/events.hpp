@@ -7,6 +7,7 @@
 #include <variant>
 #include <vector>
 
+#include "pkc/heuristics/held_ticks.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/viability.hpp"
 #include "pkc/scene/scene.hpp"
@@ -21,36 +22,27 @@ namespace pkc {
 enum class SearchEventKind {
     accepted, arrival_seen, backtrack, candidate_exclusion, choose, descendant_failed, dispatch, duplicate,
     emitted, expanded, frame_end_confirmed, frame_end_rejected, frame_root, generated_batch, hard_jump_latched,
-    held_same_face, held_side, incumbent, invalid, limit_drop, node_solved, open, policy_rejected,
+    held_backward, held_same_face, held_side, incumbent, invalid, limit_drop, node_solved, open, policy_rejected,
     policy_rejected_at_take, preparation_deferral, queued, queued_alternative, released, reserve_retired,
     restore_node_alternative, restore_run, run_base, runs_reserved, scored, screened, side_settled
 };
-enum class MinimumRunRole { base, move, scan };
-enum class RecordLimit { inputs, interactions };
+enum class TakeoffRole { base, move, scan };
+enum class RecordLimit { inputs };
 enum class SideSettlement { held, queued };
 
 // The gate's program proof, a bound's exclusion proof, or a dead airborne prefix.
 using ScreenProof = std::variant<ProgramProof, ExclusionProof, Viability>;
 
-// Room ahead along the guide leg against a same-face jump's travel: fits when room exceeds kSameFaceFitFactor of
-// the jump. A held fit adds the face's name and landing ticks.
-struct SameFaceFit {
-    double room{}, jump{};
-    bool fits = false;
-    std::optional<std::string> face;
-    std::optional<std::int64_t> total;
-};
-
 struct ExpansionRule {
     MovementType type = MovementType::normal;
     std::int64_t ordinal = 0;
 };
-struct MinimumRunRule {
-    MinimumRunRole role = MinimumRunRole::base;
+struct TakeoffRule {
+    TakeoffRole role = TakeoffRole::base;
     std::int64_t level = 0;
     std::optional<EntryKey> entry;
 };
-using CandidateRule = std::variant<ExpansionRule, MinimumRunRule>;
+using CandidateRule = std::variant<ExpansionRule, TakeoffRule>;
 
 struct RecordedMovement {
     MovementType type = MovementType::normal;
@@ -63,17 +55,21 @@ struct RecordedMovement {
 
 struct CandidateEvent {
     std::int64_t frame = 0;
-    std::optional<std::string> candidate, physics_id, node;
+    std::optional<std::string> candidate, node;
+    std::optional<std::string> sibling;  // the checked program's sibling key, with its candidate id
     std::string parent_node;
     std::int64_t parent_ticks = 0;
     CandidateRule rule;
     RecordedMovement movement;
     SearchEventKind fate = SearchEventKind::accepted;
     std::optional<std::string> move_key;
-    std::optional<ScreenProof> proof, unused_extension_proof;
-    std::optional<std::string> reserve, full_move_key;
-    std::optional<std::optional<SameFaceFit>> fit;
+    std::optional<ScreenProof> proof;
+    std::optional<std::string> reserve;
+    std::optional<std::optional<NaturalFit>> fit;  // a reserved hop's (held_same_face)
     std::optional<ComparisonLabel> label;  // the checked program's priority label (DfsSearch::priority)
+    // The landing rules' measures on each landing region the move keeps; none with every rule off.
+    std::optional<std::vector<BackwardMeasures>> backward_rules;
+    std::optional<BackwardVerdict> backward;  // a backward variant's verdict (held_backward)
 };
 
 struct FrameParent {  // a frame's or discovery's parent
@@ -118,7 +114,7 @@ struct FateEvent : TransitionDetails {
     std::optional<ExclusionProof> proof;
     std::optional<RecordLimit> limit;
     std::optional<SideSettlement> outcome;
-    std::optional<MinimumRunSearch> reserve;
+    std::optional<TakeoffSearch> reserve;
     // Absent: no query field; present null: the node table has no query, emitted as {}.
     std::optional<std::optional<NodeFeasibility>> query;
     std::optional<std::vector<RecordedAlternative>> alternatives;

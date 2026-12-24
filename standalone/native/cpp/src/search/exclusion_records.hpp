@@ -24,25 +24,25 @@ struct EnumNames<RecoveryReason> {
 
 template <>
 struct EnumNames<ExclusionScope> {
-    inline static constexpr std::array<std::pair<ExclusionScope, std::string_view>, 2> values{{
-        {ExclusionScope::owned_proposal, "owned_proposal"},
-        {ExclusionScope::unused_extension, "unused_extension"}}};
+    inline static constexpr std::array<std::pair<ExclusionScope, std::string_view>, 1> values{{
+        {ExclusionScope::owned_proposal, "owned_proposal"}}};
 };
 
 template <>
-struct EnumNames<MinimumRunOutcome> {
-    inline static constexpr std::array<std::pair<MinimumRunOutcome, std::string_view>, 4> values{{
-        {MinimumRunOutcome::kept, "kept"},
-        {MinimumRunOutcome::dominated, "dominated"},
-        {MinimumRunOutcome::unreached, "unreached"},
-        {MinimumRunOutcome::held, "held"}}};
+struct EnumNames<TakeoffOutcome> {
+    inline static constexpr std::array<std::pair<TakeoffOutcome, std::string_view>, 4> values{{
+        {TakeoffOutcome::kept, "kept"},
+        {TakeoffOutcome::dominated, "dominated"},
+        {TakeoffOutcome::unreached, "unreached"},
+        {TakeoffOutcome::held, "held"}}};
 };
 
 PKC_RECORD(ExclusionProof);
 PKC_RECORD(Recovery);
 PKC_RECORD(FrontierExclusion);
-PKC_RECORD(SameFaceFit);
-PKC_RECORD(MinimumRunLog);
+PKC_RECORD(NaturalFit);
+PKC_RECORD(HopFit);
+PKC_RECORD(TakeoffLog);
 PKC_RECORD(TimeBoundExclusion);
 PKC_RECORD(MinimumRunExclusion);
 
@@ -101,16 +101,23 @@ void describe(R& e, V& v, FrontierExclusion*) {
 }
 
 template <class R, class V>
-void describe(R& f, V& v, SameFaceFit*) {
+void describe(R& f, V& v, NaturalFit*) {
+    v.req("q", f.q);
+    v.req("g", f.g);
     v.req("room", f.room);
-    v.req("jump", f.jump);
+    v.req("travel", f.travel);
     v.req("fits", f.fits);
-    v.opt("face", f.face);
-    v.opt("total", f.total);
 }
 
 template <class R, class V>
-void describe(R& l, V& v, MinimumRunLog*) {
+void describe(R& h, V& v, HopFit*) {
+    describe(h.fit, v, static_cast<NaturalFit*>(nullptr));
+    v.req("face", h.face);
+    v.req("total", h.total);
+}
+
+template <class R, class V>
+void describe(R& l, V& v, TakeoffLog*) {
     v.req("node", l.node);
     v.req("key", l.key);
     v.req("k", l.k);
@@ -122,7 +129,7 @@ void describe(R& l, V& v, MinimumRunLog*) {
     v.req("outcome", l.outcome);
     v.req("nodes", l.nodes);
     v.opt("room", l.room);
-    v.opt("jump", l.jump);
+    v.opt("travel", l.travel);
 }
 
 }  // namespace pkc::codec

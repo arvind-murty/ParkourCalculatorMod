@@ -1,15 +1,21 @@
 #include "support/movement.hpp"
 
+#include <algorithm>
 #include <map>
 #include <memory>
+#include <stdexcept>
 
 #include "pkc/movement/units.hpp"
+#include "pkc/reachability/service.hpp"
+#include "pkc/scene/normalize.hpp"
+#include "pkc/search/anchors/policy.hpp"
 #include "pkc/vertical.hpp"
 #include "codec.hpp"
 #include "program_records.hpp"
 #include "scene/records.hpp"
 #include "schema.hpp"
 #include "search/application_internal.hpp"
+#include "support/spatial.hpp"
 #include "support/values.hpp"
 
 namespace pkc::test {
@@ -21,6 +27,42 @@ const Value& rest_state() {
     return state;
 }
 
+Scene scene_of(const Value& solids) {
+    Scene scene;
+    scene.collision_scene.emplace().solids = boxes_of(solids);
+    for (std::size_t i = 0; i < scene.collision_scene->solids.size(); ++i) {
+        const Box& box = scene.collision_scene->solids[i];
+        const std::string id = "b" + std::to_string(i);
+        scene.blocks.push_back({id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
+    }
+    scene.geometry = build_scene_geometry(scene);
+    return scene;
+}
+
+namespace {
+
+// The `kind` stepping context over `solids` from the scalar rest state (no gate).
+GenerationContext rest_context(const Value& solids, MovementCase kind) {
+    const double rest_carry = -kGravity * kYDrag;  // read after static initialization
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(scalar_program(rest_state()));
+    c.state = ScalarState{true, 1., false, rest_carry};
+    c.max_inputs = 10;
+    c.cases = std::set<MovementCase>{kind};
+    c.scene = std::make_shared<const GenerationScene>(scene_of(solids));
+    return c;
+}
+
+}  // namespace
+
+std::vector<Program> stepping_case_programs(const Value& solids, MovementCase kind) {
+    const GenerationContext c = rest_context(solids, kind);
+    std::vector<Program> out;
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, c))
+        if (std::optional<Program> program = append_choice(*c.program, choice)) out.push_back(std::move(*program));
+    return out;
+}
+
 Program scalar_program(const Value& scalar) {
     const Object& s = fields(scalar);
     Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],
@@ -29,8 +71,8 @@ Program scalar_program(const Value& scalar) {
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null})"));
+    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [],
+        "terminalSupport": null, "trace": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));
@@ -41,7 +83,6 @@ GenerationContext context(const Program& program, InteractionGate& gate) {
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = 40;
-    c.threshold = 0.;
     c.gate = &gate;
     return c;
 }
@@ -67,6 +108,42 @@ Value stepping_fixture(const std::string& name) {
     return name == "corner_blip" ? object(with(fields(data), "case", text("corner_blip"))) : data;
 }
 
+Program stepping_program(const std::string& name, Scene& scene, bool reachable) {
+    const Value data = stepping_fixture(name);
+    scene = prepare_scene(key(data, "request"));
+    Program program = empty_program(scene.initial, .005);
+    const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+    std::optional<InteractionGate> gate;
+    if (reachable) {
+        gate.emplace(scene);
+        program.terminal_support = gate->geometry().start_face(scene).name;  // the launch face
+    }
+    GenerationContext context;
+    context.program = std::make_shared<const Program>(program);
+    context.state = boundary_state(program);
+    context.max_inputs = 40;
+    context.cases = std::set<MovementCase>{kind};
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    if (gate) {
+        context.gate = &*gate;
+        context.launch = AnchorScene(scene).launch_of(program);
+    }
+    for (const MovementChoice& c :
+         generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, context))
+        if (std::any_of(c.profile.case_events.begin(), c.profile.case_events.end(),
+                        [&](const CaseEvent& e) { return e.movement_case == kind; }))
+            if (std::optional<Program> appended = append_choice(program, c); appended && in_reach(scene, *appended))
+                return *appended;
+    throw std::out_of_range("no " + name + " choice");
+}
+
+bool in_reach(const Scene& scene, const Program& program) {
+    InteractionGate screen(scene);
+    const auto shared = std::make_shared<const Program>(program);
+    const auto analysis = screen.analysis(shared);
+    return analysis && !analysis->envelopes.contradiction && !screen.required(shared);
+}
+
 std::vector<Program> landing_programs(const Scene& scene, MovementType kind, const std::string& goal,
                                       const std::optional<std::set<MovementCase>>& cases) {
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
@@ -75,14 +152,13 @@ std::vector<Program> landing_programs(const Scene& scene, MovementType kind, con
         c.program = std::make_shared<const Program>(program);
         c.state = boundary_state(program);
         c.max_inputs = 40;
-        c.threshold = 0.;
         c.scene = generation_scene;
         return c;
     };
     const auto landed = [&](const std::optional<Program>& p) {
         return p && p->profile.grounded.back() && p->terminal_support && *p->terminal_support == goal;
     };
-    Program root = pkc::empty_program(scene.initial, 0.);
+    Program root = pkc::empty_program(scene.initial, kVerticalThreshold);
     root.terminal_support = scene.start_block;
     std::vector<Program> result;
     GenerationContext first_context = context(root);

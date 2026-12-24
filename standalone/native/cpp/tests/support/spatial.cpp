@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstdio>
 #include <optional>
 #include <string>
 #include <variant>
@@ -53,6 +54,46 @@ std::vector<const Face*> faces_of(const SceneGeometry& geometry, std::int64_t so
     std::vector<const Face*> out;
     for (const Face& f : geometry.faces(axis, sign))
         if (std::binary_search(f.members.begin(), f.members.end(), solid)) out.push_back(&f);
+    return out;
+}
+
+SceneGeometry named(const Value& solids) {
+    std::vector<std::string> ids;
+    for (std::size_t i = 0; i < items(solids).size(); ++i) ids.push_back("b" + std::to_string(i));
+    return SceneGeometry(boxes_of(solids), ids);
+}
+
+std::string bound_text(const SideBound& b) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%c %s %.4f", "XYZ"[static_cast<int>(b.axis)], b.direction > 0 ? ">=" : "<=",
+                  b.plane);
+    return text;
+}
+
+std::vector<std::string> way_text(const FaceSide& way) {
+    std::vector<std::string> bounds;
+    for (const SideBound& b : way.bounds) bounds.push_back(bound_text(b));
+    std::sort(bounds.begin(), bounds.end());
+    return bounds;
+}
+
+std::vector<std::string> grid_layouts(const std::vector<std::array<int, 2>>& kinds) {
+    const int choices = static_cast<int>(kinds.size()) + 1;
+    int count = 1;
+    for (int cell = 0; cell < 6; ++cell) count *= choices;
+    std::vector<std::string> out;
+    for (int layout = 1; layout < count; ++layout) {
+        std::string solids = "[";
+        for (int cell = 0, code = layout; cell < 6; ++cell, code /= choices) {
+            if (code % choices == 0) continue;
+            const std::array<int, 2>& y = kinds[static_cast<std::size_t>(code % choices - 1)];
+            const int x = cell % 3, z = cell / 3;
+            if (solids.size() > 1) solids += ", ";
+            solids += "[" + std::to_string(x) + ", " + std::to_string(y[0]) + ", " + std::to_string(z) + ", " +
+                      std::to_string(x + 1) + ", " + std::to_string(y[1]) + ", " + std::to_string(z + 1) + "]";
+        }
+        out.push_back(solids + "]");
+    }
     return out;
 }
 

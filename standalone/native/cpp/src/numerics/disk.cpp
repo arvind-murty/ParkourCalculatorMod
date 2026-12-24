@@ -481,7 +481,9 @@ DiskDecision disk_cached_solve(const DiskSpec& content, double seconds, const st
     DiskDecision result = disk_decide(content, seconds, limits).first;
     if (result.retried) ++stats["retried"];
     ++stats[std::string(codec::enum_name(result.outcome))];
-    cache.order.emplace_back(encoded, result);
+    DiskDecision stored = result;
+    stored.cached_from = kind;
+    cache.order.emplace_back(encoded, std::move(stored));
     cache.index[encoded] = std::prev(cache.order.end());
     while (cache.order.size() > 1024) {
         cache.index.erase(cache.order.front().first);
@@ -703,6 +705,7 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     relaxed.outcome = solved.outcome;
     relaxed.iterations = solved.iterations;
     relaxed.cached = solved.cached.value();
+    relaxed.cached_from = solved.cached_from;
     const std::string& solver_status = solved.status;
     if (solved.outcome == DiskOutcome::infeasible)
         return decided_result(problem, started, NumericalStatus::unknown, std::nullopt,

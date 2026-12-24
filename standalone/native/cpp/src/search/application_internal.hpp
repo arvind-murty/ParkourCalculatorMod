@@ -175,7 +175,7 @@ public:
             envelopes.model = model;  // the analysis result carries its model in the envelopes
             envelopes.model_key = digest(codec::encode(coefficients));
             return std::make_shared<const GateAnalysis>(
-                GateAnalysis{key, model, std::move(envelopes), coefficients, y});
+                GateAnalysis{key, std::move(envelopes), coefficients, y});
         });
     }
 
@@ -311,7 +311,9 @@ std::optional<std::pair<std::int64_t, std::vector<double>>> ordinary_jump_profil
 // The same flight as a program profile (a first-tick jump, no sneak or ladder ticks), or nullopt.
 std::optional<Profile> ordinary_jump_program_profile(double source_top, double target_top,
                                                      double threshold);
-// The transfer-time bound from anchor `source` to `target` (threshold 0).
+// The scene's motion bound, from a sampled coefficient compile.
+MotionBound motion_bound(const Scene& scene, Compiler& compiler, double seconds);
+// The transfer-time bound from anchor `source` to `target` (at the vertical threshold).
 TransferBound transfer_bound(const Scene& scene, const GuidePlan& guides, const std::string& source,
                              const std::string& target, const MotionBound& motion, Gate& gate,
                              const std::function<void()>& check);

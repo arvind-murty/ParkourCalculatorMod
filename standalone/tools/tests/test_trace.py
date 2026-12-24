@@ -55,20 +55,14 @@ class TraceTests(unittest.TestCase):
         far = dict(ruledOut=True, reason='all_interaction_alternatives_excluded', alternatives=[dict(
             ruledOut=True, reason='interaction_distance_unreachable', tick=t, phase='Y', gap=4.2, travelUpperBound=2.5)
             for t in (3,)])
-        joint = dict(reason='required_interaction_unreachable', input=9, proof=dict(
-            ruledOut=True, reason='interval_reach_contradiction', state=9, axis=0))
         result = dict(interactionGate=dict(exclusions=[
-            dict(owner='b1', role='landing', frame=0, horizontal=[1., 2., 3., 4.], input=t, proof=far) for t in (3, 4, 6)] + [
-            dict(reason='joint_prerequisites_unreachable', frame=2, input=5, proof=joint,
-                 cases=[dict(case='blip', input=9, face='b4')])]))
+            dict(owner='b1', role='landing', frame=0, horizontal=[1., 2., 3., 4.], input=t, proof=far) for t in (3, 4, 6)]))
         frames = generator_exclusions(result)
         landing, = frames[0]
         self.assertEqual((landing['count'], landing['ticks'], landing['area']),
                          (3, [3, 4, 6], 'X [1.000, 3.000] × Z [2.000, 4.000]'))
         self.assertIn('| B1 landing | X [1.000, 3.000] × Z [2.000, 4.000] | t3-4, t6 | distance reachability | 3 | '
                       'at tick 3 the nearest point is 4.200 blocks away, travel at most 2.500 |', exclusion_lines(frames[0]))
-        self.assertIn('| B4 blip (joint prerequisites) | - | t9 | required contact reachability | 1 | empty X interval at state 9 |',
-                      exclusion_lines(frames[2]))
 
     def test_route_trace_links_alternatives_solves_and_inherited_rows(self):
         from tools.profiling.trace import branch_key, route_trace, side as label
@@ -100,14 +94,13 @@ class TraceTests(unittest.TestCase):
                       interactionChoices={branch: [dict(owner='b6', faces=[side('Z', -1, -2.), side('X', -1, 0.)])]},
                       incumbent=dict(rows=branch_rows),
                       attemptLog=[dict(status='feasible', problemHash='h1')],
-                      constraintGeneration=dict(items=[dict(owner='b6', faces=['b6'], begin=0, end=2),
-                                                       dict(contactCheck={})],
+                      constraintGeneration=dict(items=[dict(owner='b6', faces=['b6'], begin=0, end=2)],
                           metrics=dict(excludedFaces=2), encounterLog=[dict(faces=['b6'], owner='b6',
                               segment=[0, 2], possiblePhases=[[1, 'X']], sides=[side('X', -1, 0.), side('X', 1, 1.)],
-                              coveredPhases=[[3, [0]]], excludedFaces=[[4, 1]], verticalClear=[], uncertain=[])],
+                              coveredPhases=[[3, [0]]], excludedFaces=[[4, 1]], verticalClear=[])],
                           droppedOptions=[dict(faces=['b6'], segment=[0, 2], reason='duplicate', rows=[avoid])],
                           screenExclusions=[dict(rowsHash='r', proof=dict(ruledOut=True, state=2, axis=1,
-                              reason='interval_reach_contradiction'), item=0, optionRows=[avoid], passage=None)]))
+                              reason='interval_reach_contradiction'), item=0, optionRows=[avoid])]))
         parent = record('p', 'k0', [landing], repair, dict(problemHash='h1', candidate=dict(objective=-2.), plan=dict(ticks=4, walls=[
             dict(avoid, t2=2), dict(mode='F', t1=0, cmp='GE', rhs=0.), dict(landing, name='checkpoint_probe:x')])))
         sibling = record('s', 'k0', [landing], witness=dict(problemHash='h1', candidate=dict(objective=-2.), plan=dict(ticks=4),
@@ -119,7 +112,6 @@ class TraceTests(unittest.TestCase):
         routes = {r['record']: r for r in route_trace(state)}
         trace = routes['p']['repair']
         self.assertEqual([e['owner'] for e in trace['encounters']], ['b6'])
-        self.assertEqual(trace['contactChecks'], 1)
         self.assertEqual({k: trace['screenRejections'][0][k] for k in ('reason', 'encounter', 'segment', 'optionRows')},
                          dict(reason='interval_reach_contradiction', encounter='b6', segment=[0, 2], optionRows=[avoid]))
         encounter = trace['preparedEncounters'][0]
@@ -129,7 +121,7 @@ class TraceTests(unittest.TestCase):
         self.assertEqual((routes['s']['repairOwner'], routes['s']['repair']), ('p', None))
         self.assertEqual(routes['s']['acceptedAlternative'], branch_rows)
         self.assertEqual(routes['s']['deferred'], 'Deferred to the next movement: B3 Z- at tick 3 phase Z '
-                                                  '(past the ending rectangle on B2)')
+                                                  "(its switch window runs past the program's end, after B2)")
         self.assertIsNone(routes['p']['deferred'])
         self.assertEqual((routes['c']['parent'], routes['c']['inheritedRows'], routes['c']['seededFacings']),
                          ('p', [dict(avoid, t2=2)], True))
@@ -148,7 +140,7 @@ class TraceTests(unittest.TestCase):
         self.assertIn('Solver time for this movement: 0.25 s over 1 request.', markdown)
         self.assertIn('| B6: Z- then X- | input 2 (#1: -2.000); input 3 (#2: -2.100) | input 2 (#1: -2.000) | 1 |', markdown)
         self.assertIn('Kept: alternative #1.', markdown)
-        self.assertIn('| b6 | 0-2 | 1X | 1 | X+ at 1X | none | none |', markdown)
+        self.assertIn('| b6 | 0-2 | 1X | 1 | X+ at 1X | none |', markdown)
         from tools.profiling.trace import rows_text
         self.assertEqual(rows_text([dict(mode='X', t1=1, cmp='GE', rhs=1.000001)], [('B6', 'X', 'GE', 1.), ('B7', 'X', 'GE', 1.)]),
                          'B6/B7: X ≥ 1.000 at t1')
@@ -176,7 +168,7 @@ class TraceTests(unittest.TestCase):
         continuation = dict(nodes=nodes, decisionParents=dict(reserve='b'),
                             pending=[dict(needsNodeSolve=True, decisionParent='reserve')], exclusions=[
             dict(node='a', proof=dict(reason='search_policy')), dict(node='root', proof=dict(reason='disk_control_relaxation_infeasible'))],
-            minimumRunCandidates=[dict(node='root', key='["ceiling", "b3"]', k=1, total=9, N=12, outcome='kept', nodes=['a']),
+            takeoffCandidates=[dict(node='root', key='["ceiling", "b3"]', k=1, total=9, N=12, outcome='kept', nodes=['a']),
                                   dict(node='a', key='["step", "b2"]', k=None, total=None, N=None, outcome='unreached', nodes=[])],
             # Node a's held side variants: one restored behind its slack forward b, one promoted, one still waiting.
             sideVariants=[dict(node='a', child='s1', case='slab_boost', face='b2', side='X-', forwards=[['b', 'Z-']],
@@ -206,13 +198,13 @@ class TraceTests(unittest.TestCase):
                       '  - node 3.2 (feasible, t6-7): runs 1 tick on B2 (t6), jumps t7, grinds under B3 t7 from its X- '
                       'side\n    - node 3.3 (exhausted, t8-8): lands on B2 t8', markdown)
         self.assertIn('Solved children: node 3.1.\nChildren queued but not yet solved: 0.\nChildren pruned when generated: 1 disk '
-                      'control relaxation.\nMinimum run ticks: ceiling jump under B3 after 1 run tick, landing after 9 inputs '
+                      'control relaxation.\nFaster take-offs: ceiling jump under B3 after 1 run tick, landing after 9 inputs '
                       '(bound 12) → node 3.1.', markdown)
         self.assertIn('Solved children: node 3.3.\nChildren queued but not yet solved: 1.', markdown)
         self.assertIn('| 1 | no avoidance rows | feasible | accepted | request 4 feasible, Clarabel Solved, 0.01 s |', markdown)
         self.assertIn('Solved children: node 3.2.\nChildren queued but not yet solved: 0.\nChildren pruned when generated: 1 '
                       'search policy (time, hard-anchor latch '
-                      'or minimum-run bound).\nMinimum run ticks: no run count below the bound passed the screens: step-up '
+                      'or minimum-run bound).\nFaster take-offs: no run count below the bound passed the screens: step-up '
                       'onto B2.\n\nSide variants:\n\n- slab boost onto B2 from its X- side: reserved behind node 3.2 (its Z- '
                       "side row was slack); restored: node 3.2's branch died.\n- normal step onto B2 from its X+ side: promoted: "
                       "node 3.2's Z- side row was tight, an unsolved node failed.\n\n", markdown)
@@ -226,7 +218,7 @@ class TraceTests(unittest.TestCase):
         repair = dict(incumbent=dict(rows=[]),
                       interactionChoices={branch_key([]): [dict(owner='b3 X-', segment=[0, 4], faces=[under, beside])]},
                       constraintGeneration=dict(encounterLog=[dict(owner='b3 X-', faces=['b3 X-'], segment=[0, 4],
-                          possiblePhases=[], sides=[], coveredPhases=[], excludedFaces=[], verticalClear=[], uncertain=[])]))
+                          possiblePhases=[], sides=[], coveredPhases=[], excludedFaces=[], verticalClear=[])]))
         node = dict(status='feasible', parent='root', depth=1, repairState=repair,
                     program=dict(movementUnits=[dict(end=5)], profile=dict(jump=[True]+[False]*4, contactEvents=[],
                                                                            caseEvents=[], positionConstraints=[])))
@@ -254,29 +246,14 @@ class TraceTests(unittest.TestCase):
         self.assertEqual(text([], [], [dict(hit, face='b13b Z-')]), 'hits B13B Z- t1')
         slab = dict(case='slab_boost', input=1, face='b13b')
         self.assertEqual(text([slab], [row('case:outside', 1, 'X', 'GE')]), 'slab boost onto B13B t1 from its X+ side')
-        self.assertEqual(text([slab], [row('case:outside', 1, 'X', 'GE'), row('ceiling_clear:b10+b9a', 1, 'X', 'GE')]),
-                         'slab boost onto B13B t1 from its X+ side, keeping to the X+ side of ceiling B10+B9A')
+        # A notch way has two rows: the edge it crosses first, then the notch's other bound.
+        self.assertEqual(text([slab], [row('case:outside', 1, 'Z', 'GE'), row('case:outside', 1, 'X', 'GE')]),
+                         'slab boost onto B13B t1 from its Z+ side by its Z+X+ way')
         # A corner case passes the corner (X side before it, Z side after) and ends beside the block.
         corner = dict(case='corner_blip_up', input=2, face='b13b', lowerFace='b12')
         self.assertEqual(text([corner], [row('case:outside', 2, 'X', 'LE'), row('case:outside', 3, 'Z', 'LE'),
                                          row('case:cross_x', 3, 'X', 'GE')]),
                          "lands on B12 and corner blips up past B13B's X-Z- corner t2")
-
-    def test_contact_region_items_and_chosen_rectangles_are_named(self):
-        import json
-        from tools.profiling.trace import family_sides, item_label, repair_trace
-        options = [[dict(t1=6, mode=m, cmp=c, rhs=v, name='contact:region') for m, c, v in rows]
-                   for rows in ([('X', 'GE', 728.7), ('X', 'LE', 729.7), ('Z', 'GE', -1095.3), ('Z', 'LE', -1092.7)],
-                                [('X', 'GE', 729.7), ('X', 'LE', 730.3), ('Z', 'GE', -1093.7), ('Z', 'LE', -1092.7)])]
-        item = dict(rows=options, role='contact_region', face='b7')
-        self.assertEqual(item_label(item), ('b7 region', [6, 6]))
-        walk_off = dict(rows=[[dict(t1=4, mode='X', cmp='GE', rhs=1.3, name='walk_off')]], role='walk_off', face='b2')
-        self.assertEqual(item_label(walk_off), ('b2 walk-off', [4, 4]))
-        trace = repair_trace(dict(constraintGeneration=dict(items=[item])))
-        self.assertEqual(trace['contactRegions'], [dict(ticks=[6], face='b7', options=options)])
-        from tools.profiling.trace import branch_key
-        family = dict(points=[dict(keys=[branch_key(options[1])])])
-        self.assertEqual(family_sides({}, {branch_key(options[1]): options[1]}, family, [item]), 'B7: X [729.700, 730.300] × Z [-1093.700, -1092.700]')
 
 
 if __name__ == '__main__':

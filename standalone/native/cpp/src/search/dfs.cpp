@@ -31,27 +31,36 @@ using RowKey = std::tuple<ConstraintMode, std::optional<std::int64_t>, std::opti
                           std::optional<RowOperation>, Comparison, double>;
 RowKey row_key(const ConstraintRow& row) { return {row.mode, row.t1, row.t2, row.op, row.cmp, row.rhs}; }
 
-// The program's prefix retained up to a best candidate with these plan walls and facings, each wall kept once.
-// Every other wall is compiled again from the program itself.
+// The program's prefix retained up to a best candidate with these plan walls and facings, each wall kept once, as a
+// repair row (a wall already in the program keeps its own part). Every other wall is compiled again from the program.
 Program retain_prefix(const Program& program, const std::vector<ConstraintRow>& walls, const std::vector<double>& yaw) {
     Program result = program;
     result.repair_state.reset();
-    result.prefix_chain.reset();
+    // The copy gains rows at its own ticks, so its children cannot resume the source's chains.
+    result.children_chain.reset();
     std::vector<ConstraintRow>& retained = result.profile.position_constraints;
+    // It only adds rows and keeps the existing rows' owners, so its own resume point still holds when every added row
+    // ends after it (a row hashes at its last tick, as the chain slots it); a row before it needs the chains from 0.
+    bool after_resume = true;
     for (const ConstraintRow& row : walls) {
         if (row.mode == ConstraintMode::facing) fail("Checkpoint retention must not fix a facing");
         if (row.name.value_or("").rfind("checkpoint_probe:", 0) == 0) continue;
-        const ConstraintRow chosen{row.cmp, row.mode, row.name, row.rhs, row.t1, row.t2, row.op};
-        if (std::find(retained.begin(), retained.end(), chosen) == retained.end()) retained.push_back(chosen);
+        ConstraintRow chosen{row.cmp, row.mode, row.name, row.rhs, row.t1, row.t2, row.op};
+        chosen.part = RowPart::repair;
+        if (std::find(retained.begin(), retained.end(), chosen) != retained.end()) continue;
+        retained.push_back(chosen);
+        const std::int64_t last = !chosen.t2 || *chosen.t2 < *chosen.t1 ? *chosen.t1 : *chosen.t2;
+        if (result.prefix_chain && std::min(last, program.profile.duration) <= result.prefix_chain->tick)
+            after_resume = false;
     }
+    if (!after_resume) result.prefix_chain.reset();
     result.guide_seed_yaw = yaw;
     return result;
 }
 
 }  // namespace
 
-Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program,
-                       bool keep_region_choices) {
+Program commit_arrival(const Program& program, const RouteBest& best, const Program* source_program) {
     const Program& source = source_program ? *source_program : program;
     const std::int64_t n = program.profile.duration;
     const std::vector<ConstraintRow>& source_rows = source.profile.position_constraints;
@@ -86,16 +95,13 @@ Program commit_arrival(const Program& program, const RouteBest& best, const Prog
             if (std::find(turned.begin(), turned.end(), side) == turned.end()) turned.push_back(side);
         result.turned = std::move(turned);
     }
+    // A side-face clip the witness's scene check deferred (only side clips defer): the replay stopped there and the
+    // next movement re-solves it, so its stepping sides read the hit, not the unclipped end state.
+    const std::optional<SceneCheck>& check = best.geometry_check;
+    result.notes.deferred_side.reset();
+    if (check && check->feasible && check->deferred) result.notes.deferred_side = check->face;
     std::vector<double>& yaw = *result.guide_seed_yaw;
     yaw.resize(std::min<std::size_t>(n, yaw.size()));
-    if (!keep_region_choices) {
-        // The solved rectangle's rows are in the plan's walls, now retained position constraints.
-        std::vector<RegionChoice> open;
-        for (const RegionChoice& c : profile.region_choices.value_or(std::vector<RegionChoice>{}))
-            if (c.offset > n) open.push_back(c);
-        profile.region_choices.reset();
-        if (!open.empty()) profile.region_choices = std::move(open);
-    }
     return result;
 }
 
@@ -200,7 +206,7 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         auto branch_program = [&](const RouteBest& chosen) {
             // Retain selected physical walls; never endpoint/velocity/yaw equalities. The node keeps every row its
             // repair chose, as an arrival does: a clip past the jump the node ends in was deferred without a row.
-            Program kept = commit_arrival(source, chosen, nullptr, false);
+            Program kept = commit_arrival(source, chosen, nullptr);
             kept.notes.decision_node = program.notes.decision_node;
             kept.notes.decision_parent = program.notes.decision_parent;
             kept.notes.decision_depth = program.notes.decision_depth;
@@ -221,12 +227,12 @@ NodeEvaluation evaluate_node(const Scene& scene, Program program, const NodeHook
         const Program updated = branch_program(*best);
         // The repair's other top points are queued beside this branch (user, 2026-12-07).
         record_repair = result.repair_state;
-        std::vector<std::string> known{candidate_key(updated)};
+        std::vector<std::string> known{program_key(updated)};
         const Route& solved = best->route.value();
         const ObjectiveSense sense = solved.guide_objective.value_or(solved.objective).sense;
         for (const AcceptedVariant& variant : node_alternatives(repair, sense)) {
             Program other = branch_program(variant.best);
-            std::string key = candidate_key(other);
+            std::string key = program_key(other);
             if (std::find(known.begin(), known.end(), key) != known.end()) continue;
             known.push_back(std::move(key));
             const auto index = static_cast<std::int64_t>(siblings.size());

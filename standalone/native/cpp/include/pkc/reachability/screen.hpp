@@ -15,7 +15,8 @@ struct ConditionedEnvelopes {
 };
 
 // `envelopes` conditioned on `extra_rows`. Envelopes with a model are rebuilt over it with the rows added, the result
-// carrying its model.
+// carrying its model; the rebuild's travel check treats the rows as a child's, starting at the earliest state they
+// bind.
 ConditionedEnvelopes condition_envelopes(const Envelopes& envelopes, const std::vector<ConstraintRow>& extra_rows);
 
 }  // namespace pkc

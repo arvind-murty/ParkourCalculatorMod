@@ -12,6 +12,7 @@
 #include "exclusion_records.hpp"
 #include "result_records.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/numerics/builders.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/observability/turns.hpp"
@@ -224,7 +225,7 @@ void DfsSearch::record(const Frame& f, const std::string& candidate, SearchEvent
 
 DebugSink DfsSearch::debug_sink(const Frame& f, const Program& program, const std::optional<std::string>& node) const {
     if (!options_.records || !options_.debug) return {};
-    return [records = options_.records, frame = f.id, candidate = candidate_key(program), node](const char* kind,
+    return [records = options_.records, frame = f.id, candidate = program_key(program), node](const char* kind,
                                                                                                Object fields) {
         Object event{{"event", text("debug")},
                      {"kind", text(kind)},
@@ -268,7 +269,7 @@ DfsSearch::FramePtr DfsSearch::frame(std::int64_t index, const std::vector<Progr
                                      const std::optional<AnchorCursor>& cursor_in) {
     const AnchorCursor cursor = cursor_in ? *cursor_in : adapter_->initial_cursor(parents);
     Array keys;
-    for (const Program& p : parents) keys.push_back(text(candidate_key(p)));
+    for (const Program& p : parents) keys.push_back(text(program_key(p)));
     const std::string owner = digest(object({{"parents", array(std::move(keys))},
                                              {"cursor", codec::encode(cursor)},
                                              {"physics", codec::encode(options_.motion)},
@@ -311,7 +312,7 @@ DfsSearch::FramePtr DfsSearch::make_frame(std::int64_t index, const std::vector<
     f->semantic_cursor = semantic_cursor;
     f->owner = owner;
     ++state_.next_frame;
-    for (const Program& p : parents) record(*f, candidate_key(p), SearchEventKind::frame_root);
+    for (const Program& p : parents) record(*f, program_key(p), SearchEventKind::frame_root);
     return f;
 }
 
@@ -348,6 +349,17 @@ std::optional<Objective> DfsSearch::guide_objective(Frame& f) {
     // The stage's progress objective; a final frame keeps the scene objective.
     if (final_frame(f)) return std::nullopt;
     return stage(f).objective;
+}
+
+Objective DfsSearch::program_objective(const Program& program) {
+    // The objective the program's creation screen built (search/node.cpp), from the same cached preparation and
+    // analysis, so its node solve's first relaxed call reuses the screen's.
+    const auto [prepared, analysis] = gate_->analyzed(std::make_shared<const Program>(program));
+    if (!prepared) return options_.scene.objective;  // the solve stops at its vertical schedule first
+    // Its screen excluded a program whose envelopes contradict; a frame-end program drops only repair rows, so its
+    // envelopes are at least as wide.
+    return anchors_->program_objective(program, options_.guide_plan, anchor_names_, prepared->result.route,
+                                       &analysis->envelopes);
 }
 
 std::pair<std::int64_t, std::int64_t> DfsSearch::span_info(Frame& f) {
@@ -420,7 +432,7 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id,
         n.comparison_context_id = *f.comparison_context_id;
     } else {
         Array roots;
-        for (const Program& p : f.parents) roots.push_back(text(candidate_key(p)));
+        for (const Program& p : f.parents) roots.push_back(text(program_key(p)));
         n.comparison_context_id = digest(object({{"roots", array(std::move(roots))}, {"span", integer_value(span)},
                                                  {"start", integer_value(start)}, {"goal", codec::encode(f.goal)},
                                                  {"score", text(view.score_context)}}));
@@ -438,7 +450,7 @@ NodeSearch DfsSearch::node_search(Frame& f, std::string* context_id,
         n.expanding_node = node_of(continuation->expansion->program);
     n.guide_plan = options_.guide_plan;
     n.motion = options_.motion;
-    n.turnaround_margin = options_.anchor_policy.turnaround.spatial_margin;
+    n.backward_rules = options_.anchor_policy.backward_rules;
     n.anchors = anchor_names_;
     n.task_face = options_.task_face;
     n.caps = options_.caps;
@@ -483,7 +495,7 @@ std::optional<ExclusionProof> DfsSearch::hard_bound(const Program& program, Fram
 }
 
 std::string DfsSearch::score_key(const Program& program, Frame& f) {
-    return digest(array({text(candidate_key(program)), text(stage(f).score_context)}));
+    return digest(array({text(program_key(program)), text(stage(f).score_context)}));
 }
 
 std::optional<ExclusionProof> DfsSearch::time_bound(const Program& program, Frame& f) {
@@ -503,14 +515,14 @@ ComparisonLabel DfsSearch::tick_label(const Program& program, Frame& f, const st
     const auto [span, start] = span_info(f);
     if (!f.comparison_context_id) {
         Array roots;
-        for (const Program& p : f.parents) roots.push_back(text(candidate_key(p)));
+        for (const Program& p : f.parents) roots.push_back(text(program_key(p)));
         f.comparison_context_id = digest(object({{"roots", array(std::move(roots))}, {"span", integer_value(span)},
                                                  {"start", integer_value(start)}, {"goal", codec::encode(f.goal)},
                                                  {"score", text(stage(f).score_context)}}));
     }
     const bool complete = lands_in(program, f.goal) && program.profile.grounded.back();
     ComparisonLabel label = comparison_label(
-        program, start, std::nullopt, identity.empty() ? candidate_key(program) : identity,
+        program, start, std::nullopt, identity.empty() ? program_key(program) : identity,
         program.notes.priority_turnaround.value_or(false) ? ComparisonMode::turnaround : ComparisonMode::ordinary);
     label.comparison_context = *f.comparison_context_id;
     label.basis = complete ? ComparisonBasis::anchor_arrival : ComparisonBasis::open_prefix;
@@ -555,7 +567,7 @@ std::optional<ExclusionProof> DfsSearch::reserve_slower(const SharedProgram& pro
 
 std::optional<ExclusionProof> DfsSearch::reject_time(const Program& program, Frame& f) {
     std::optional<ExclusionProof> proof = time_bound(program, f);
-    if (proof) state_.time_bound_exclusions.push_back(TimeBoundExclusion{candidate_key(program), *proof});
+    if (proof) state_.time_bound_exclusions.push_back(TimeBoundExclusion{program_key(program), *proof});
     return proof;
 }
 
@@ -644,7 +656,7 @@ void DfsSearch::generate(Frame& f) {
         };
     std::set<std::string> seen;
     for (const RecordPtr& r : f.records) seen.insert(r->candidate_key.empty() ? r->id : r->candidate_key);
-    for (const SharedProgram& p : f.ready) seen.insert(candidate_key(*p));
+    for (const SharedProgram& p : f.ready) seen.insert(program_key(*p));
     std::optional<Frontier> frontier;
     DfsHooks::ProgramSource next;
     if (hooks_.frame_source) {
@@ -664,7 +676,7 @@ void DfsSearch::generate(Frame& f) {
                 f.source_exhausted = continuation && continuation->exhausted;
                 break;
             }
-            const std::string identity = candidate_key(*p);
+            const std::string identity = program_key(*p);
             if (!seen.count(identity)) {
                 f.ready.push_back(std::make_shared<Program>(*p));
                 seen.insert(identity);
@@ -734,8 +746,9 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     if (hooks_.solve_override) return hooks_.solve_override(f.id, program, &args, false);
     const double prepared_at = hooks_.monotonic();
     if (args.guide_objective) {
+        // The arrival aims from its own end point; arrivals are still ranked on the stage's objective (witness_rank).
         route.objective = {Axis::x, ObjectiveSense::maximize, std::nullopt};
-        route.guide_objective = args.guide_objective;
+        route.guide_objective = program_objective(program);
     }
     NodeSolve solve = hooks_.begin_leg(program, args.policy.numerical, args.seconds, args.own_work);
     solve.adapter_identity = stage(f).corridor;
@@ -747,7 +760,7 @@ SolveResult DfsSearch::evaluate_leg(Frame& f, const Program& program, const LegA
     EvaluateOptions eo;
     eo.seconds = args.seconds;
     eo.candidate_seconds = args.candidate_seconds.value_or(options_.candidate_seconds);
-    eo.required_landing = gate_->geometry().face(args.landing).plane;
+    eo.required_landing = args.landing;
     eo.final_route = args.final_route;
     eo.policy = args.policy;
     eo.adapter_identity = solve.adapter_identity;
@@ -774,7 +787,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     dispatched.goal = f.goal;
     dispatched.inputs = program->profile.duration;
     TransitionRecordExtras recorded;
-    if (options_.records) recorded.candidate = candidate_key(*program);
+    if (options_.records) recorded.candidate = program_key(*program);
     transition(SearchEventKind::dispatch, f, std::move(dispatched), std::move(recorded));
     const Stage& active = stage(f);
     begin_repair(RepairTargets{0, false, program_paths(f.in_flight->program), {}}, f.in_flight->program);
@@ -844,7 +857,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
             if (result.contact_attempts) record->contact_attempts = *result.contact_attempts;
         }
     }
-    record->candidate_key = candidate_key(*program);
+    record->candidate_key = program_key(*program);
     if (notes.restored_run && notes.restored_run->frame == f.id &&
         record->node_feasibility && record->node_feasibility->status == NodeStatus::oracle_rejected)
         f.recovery_failure = Recovery{RecoveryReason::restored_preparation_oracle_rejected, identity, {}, {}, {}};
@@ -855,7 +868,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
     if (best) {
         record->witness = *best;
         succeed(f, *program);
-        Program child = commit_arrival(*program, *best, &source_program, false);
+        Program child = commit_arrival(*program, *best, &source_program);
         child.notes.search_parent = identity;
         const Candidate& candidate = best->candidate;
         // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
@@ -871,7 +884,7 @@ DfsSearch::RecordPtr DfsSearch::score(Frame& f, const SharedProgram& program, co
         record->arrival = old->arrival;
         record->value = old->value;
     }
-    if (old && old->child && record->child && candidate_key(**old->child) != candidate_key(**record->child))
+    if (old && old->child && record->child && program_key(**old->child) != program_key(**record->child))
         record->tried = false;
     if (old) {
         record->refinement_session = old->refinement_session;
@@ -973,7 +986,7 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     const Program source_program = without_repair(*record.program);
     const RouteBest& best = variant.best;
     const std::int64_t at_tick = source_program.profile.duration;
-    Program child = commit_arrival(source_program, best, &source_program, false);
+    Program child = commit_arrival(source_program, best, &source_program);
     const Candidate& candidate = best.candidate;
     const auto tick = static_cast<std::size_t>(at_tick);
     // Contract: docs/design/ANCHOR_POLICY_DECISIONS.md#decision-point-and-velocity
@@ -982,9 +995,9 @@ DfsSearch::RecordPtr DfsSearch::variant_record(Frame& f, const Record& record, c
     child.notes.decision_point_tick = at_tick;
     child.notes.decision_point_source = "validated_anchor";
     child.notes.last_solved_depth = source_program.notes.decision_depth.value_or(0);
-    const std::string key = candidate_key(child);
+    const std::string key = program_key(child);
     for (const RecordPtr& r : f.records)
-        if (r->child && candidate_key(**r->child) == key) return nullptr;
+        if (r->child && program_key(**r->child) == key) return nullptr;
     auto alternate = std::make_shared<Record>(record);
     alternate->id = digest(array({text(record.id), text(key)}));
     alternate->program = std::make_shared<Program>(child);
@@ -1042,7 +1055,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
         saved.recovery = released;
         RecordPtr prior;
         for (const RecordPtr& r : f.records)
-            if (r->witness && candidate_key(r->child ? **r->child : *r->program) == saved.candidate) {
+            if (r->witness && program_key(r->child ? **r->child : *r->program) == saved.candidate) {
                 prior = r;
                 break;
             }
@@ -1159,7 +1172,7 @@ bool DfsSearch::restore_alternatives(Frame& f) {
     for (std::size_t i = before; i < continuation->pending.size(); ++i) {
         FateEvent event;
         event.node = node_of(continuation->pending[i]);
-        record(f, candidate_key(continuation->pending[i]), SearchEventKind::released, std::move(event));
+        record(f, program_key(continuation->pending[i]), SearchEventKind::released, std::move(event));
     }
     continuation->exhausted = false;
     f.source_exhausted = false;
@@ -1201,7 +1214,7 @@ NodeEvaluation DfsSearch::evaluate_node(Program& program, OrderedMap<NodeEntry>&
     h.begin_solve = [&] {
         // The frame's node view: for_node(program)'s decision objective and candidate check.
         NodeSolve solve = hooks_.begin_solve(program);
-        solve.objective = anchors_->program_objective(program, options_.guide_plan, anchor_names_);
+        solve.objective = program_objective(program);
         solve.adapter_identity = stage(f).corridor;
         solve.hooks.candidate = adapter_->candidate(program, f.goal_request, f.semantic_cursor, true);
         solve.hooks.debug = debug_sink(f, program, identity);
@@ -1316,7 +1329,7 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
         kept.turned = *relaxed.turned;
         if (best->turned) kept.turned->insert(kept.turned->end(), best->turned->begin(), best->turned->end());
     }
-    Program child = commit_arrival(program, kept, &program, false);
+    Program child = commit_arrival(program, kept, &program);
     // The search fields score and variant_record set on the relaxed witness's child, where it has them.
     const auto keep = [](auto& field, const auto& relaxed_field) {
         if (relaxed_field) field = relaxed_field;
@@ -1348,10 +1361,18 @@ bool DfsSearch::frame_end(Frame& f, Record& chosen) {
     return true;
 }
 
-CandidateRank DfsSearch::witness_rank(const Record& record) const {
-    // Ticks, then the objective the frame's witnesses optimize: a guide objective at an anchor.
-    const Route& route = record.witness->route.value();
-    return candidate_rank(*record.witness, route.guide_objective.value_or(route.objective).sense);
+CandidateRank DfsSearch::witness_rank(const Record& record, Frame& f) {
+    // Ticks, then the objective. Each arrival at an anchor solves its own objective, so the solved values don't
+    // compare: rank them on the stage's objective scored on the witness's own path (a tie-break; nothing is re-solved).
+    const RouteBest& witness = *record.witness;
+    if (final_frame(f)) {
+        const Route& route = witness.route.value();
+        return candidate_rank(witness, route.guide_objective.value_or(route.objective).sense);
+    }
+    const Objective& objective = stage(f).objective;
+    const double value = objective_score(numerical_objective(objective, witness.plan.ticks),
+                                         witness.candidate.positions, witness.candidate.velocity);
+    return {witness.plan.ticks, objective.sense == ObjectiveSense::maximize ? -value : value};
 }
 
 bool DfsSearch::improves(const Record& record) const {
@@ -1405,7 +1426,7 @@ void DfsSearch::confirm_at_budget_end() {
     std::vector<std::pair<FinishKey, RecordPtr>> options;
     for (const RecordPtr& r : f->records)
         if (r->witness && !r->tried && !r->preparation_deferral && improves(*r))
-            options.emplace_back(FinishKey{witness_rank(*r), record_priority(*r, *f)}, r);
+            options.emplace_back(FinishKey{witness_rank(*r, *f), record_priority(*r, *f)}, r);
     std::stable_sort(options.begin(), options.end(),
                      [](const auto& a, const auto& b) { return finish_before(a.first, b.first); });
     for (const auto& [_, chosen] : options) {
@@ -1504,7 +1525,7 @@ Ending DfsSearch::run() {
                         program = f->ready.front();
                         hooks_.check();
                         f->ready.erase(std::find(f->ready.begin(), f->ready.end(), program));
-                        const std::string key = candidate_key(*program);
+                        const std::string key = program_key(*program);
                         previous = first_record(*f, [&](const Record& r) {
                             return (r.candidate_key.empty() ? r.id : r.candidate_key) == key;
                         });
@@ -1512,7 +1533,7 @@ Ending DfsSearch::run() {
                     if (const std::optional<ExclusionProof> proof = ineligibility(program, *f)) {
                         f->in_flight.reset();
                         Transition excluded;
-                        excluded.candidate = candidate_key(*program);
+                        excluded.candidate = program_key(*program);
                         TransitionRecordExtras recorded;
                         recorded.proof = proof;
                         transition(SearchEventKind::candidate_exclusion, *f, std::move(excluded), std::move(recorded));
@@ -1548,9 +1569,9 @@ Ending DfsSearch::run() {
             if (!options.empty()) {
                 // Fewest ticks, then objective, at every frame (user, 2026-11-23).
                 RecordPtr chosen = options.front();
-                FinishKey chosen_key{witness_rank(*chosen), record_priority(*chosen, *f)};
+                FinishKey chosen_key{witness_rank(*chosen, *f), record_priority(*chosen, *f)};
                 for (std::size_t i = 1; i < options.size(); ++i) {
-                    FinishKey key{witness_rank(*options[i]), record_priority(*options[i], *f)};
+                    FinishKey key{witness_rank(*options[i], *f), record_priority(*options[i], *f)};
                     if (finish_before(key, chosen_key)) {
                         chosen = options[i];
                         chosen_key = std::move(key);
@@ -1605,7 +1626,7 @@ Ending DfsSearch::run() {
                     window.candidates.push_back(std::move(copy));
                 }
                 for (const RecordPtr& r : options) window.retained.push_back(r->id);
-                for (const SharedProgram& p : f->ready) window.deferred.push_back(candidate_key(*p));
+                for (const SharedProgram& p : f->ready) window.deferred.push_back(program_key(*p));
                 window.scored = static_cast<std::int64_t>(options.size());
                 for (const RecordPtr& r : f->records) window.unknown += !r->witness;
                 window.heuristic_drops = 0;
@@ -1613,8 +1634,8 @@ Ending DfsSearch::run() {
                 window.retention.policy = "saved_dfs_siblings_no_cap_eviction";
                 state_.windows.push_back(std::move(window));
                 const AnchorCursor cursor = adapter_->advance(f->semantic_cursor, **chosen->child);
-                frame(f->index + 1, {**chosen->child}, std::optional<FrameParent>{FrameParent{f->id, chosen->id}},
-                      cursor);
+                frame(f->index + 1, {leg_start(**chosen->child)},
+                      std::optional<FrameParent>{FrameParent{f->id, chosen->id}}, cursor);
                 continue;
             }
             if (restore_alternatives(*f)) {

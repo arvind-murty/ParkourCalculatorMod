@@ -17,12 +17,12 @@ namespace pkc::test {
 
 // A file under standalone/, read as JSON (plain or gzipped).
 Value standalone_json(const std::string& relative);
-// The empty program at a scene's vector initial state (threshold 0. unless `zero_threshold` is false, the default
-// .005); the solve entry's own is private to search/application.cpp.
-Program empty_program(const Value& initial, bool zero_threshold = true);
-// The choices of each open generator, with the launch face when given.
+// The empty program at a scene's vector initial state, at the vertical threshold; the solve entry's own is private to
+// search/application.cpp.
+Program empty_program(const Value& initial);
+// The choices of each open generator, with the launch when given.
 std::vector<std::vector<MovementChoice>> generated(const Program& program, InteractionGate& gate,
-                                                   const std::optional<std::string>& face);
+                                                   const std::optional<Launch>& launch);
 std::vector<Program> nodes(const std::vector<Program>& roots, InteractionGate& gate);
 std::vector<std::pair<Scene, std::vector<Program>>> real11_inputs();
 // A random box request drawn from `rng`.

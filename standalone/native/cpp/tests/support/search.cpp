@@ -1,5 +1,6 @@
 #include "support/search.hpp"
 
+#include <algorithm>
 #include <chrono>
 #include <fstream>
 #include <iterator>
@@ -8,6 +9,7 @@
 #include <string>
 
 #include "pkc/canonical.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/io/search_records.hpp"
 #include "search/anchors/guide_records.hpp"
 #include "pkc/movement/settings.hpp"
@@ -18,6 +20,7 @@
 #include "search/application_internal.hpp"
 #include "search/exclusion_records.hpp"
 #include "support/movement.hpp"
+#include "support/numerics.hpp"
 #include "support/values.hpp"
 #include "support/process.hpp"
 
@@ -75,7 +78,7 @@ NodeSearch FrontierRun::node_search() {
     f.transfers = {};
     f.guide_plan.anchors = {gate.geometry().start_face(scene).name, f.goal_face};
     f.guide_plan.points = guide_points;
-    f.turnaround_margin = .3;
+    for (const GuidePoint& p : guide_points) f.guide_plan.sets.push_back({{p[0], p[1], p[2], p[0], p[1], p[2]}});
     f.motion = MotionBound{};
     f.caps = caps;
     const MovementDomain domain = movement_settings(scene).domain;
@@ -106,7 +109,6 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     options.settings = settings;
     options.initial_programs = std::move(initial);
     options.policy_context = policy_context;
-    options.threshold = 0.;
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
@@ -141,27 +143,82 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     return Frontier(generation, std::move(options), std::move(hooks));
 }
 
-Value flight(const Scene& base, std::int64_t runs) {
-    auto scene = std::make_shared<const GenerationScene>(base);
-    const auto step = [&scene](const Program& parent, bool jump, const std::string& support) {
-        GenerationContext context;
-        context.program = std::make_shared<Program>(parent);
-        context.state = boundary_state(parent);
-        context.max_inputs = 20;
-        context.threshold = 0.;
-        context.scene = scene;
-        for (const MovementChoice& c : generate_choices(MovementType::normal, context))
-            if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support &&
-                *c.terminal_support == support) {
-                const std::optional<Program> child = append_choice(parent, c);
-                if (!child) throw std::invalid_argument("append_choice returned no program");
-                return *child;
-            }
-        throw std::out_of_range("no " + support + " choice");
+std::vector<Program> children(const Scene& base, const Program& parent, bool jump, const std::string& support,
+                              InteractionGate* gate, std::int64_t max_inputs) {
+    GenerationContext context;
+    context.program = std::make_shared<Program>(parent);
+    context.state = boundary_state(parent);
+    context.max_inputs = max_inputs;
+    context.gate = gate;
+    if (!gate) context.scene = std::make_shared<const GenerationScene>(base);
+    std::vector<Program> out;
+    for (const MovementChoice& c : generate_choices(MovementType::normal, context))
+        if (static_cast<bool>(c.profile.jump.at(0)) == jump && c.terminal_support && *c.terminal_support == support)
+            if (std::optional<Program> child = append_choice(parent, c)) out.push_back(std::move(*child));
+    return out;
+}
+
+Program generated(const Scene& base, const std::vector<GeneratedMove>& moves) {
+    Program p = empty_program(base.initial, kVerticalThreshold);
+    const double x = base.initial.position.at(0), z = base.initial.position.at(2);
+    // Whether a run's support rectangle (its newest contact:region rows) holds the start's x and z.
+    auto holds_start = [&](const Program& run) {
+        std::int64_t newest = -1;
+        for (const ConstraintRow& r : run.profile.position_constraints)
+            if (r.name == std::string("contact:region") && r.t1) newest = std::max(newest, *r.t1);
+        std::vector<ConstraintRow> support;
+        for (const ConstraintRow& r : run.profile.position_constraints)
+            if (r.name == std::string("contact:region") && r.t1 == newest) support.push_back(r);
+        const Region on = rows_region(support);
+        return !support.empty() && on[0] <= x && x <= on[2] && on[1] <= z && z <= on[3];
     };
-    Program p = empty_program(base.initial, 0.);
-    for (std::int64_t r = 0; r < runs; ++r) p = step(p, false, "start");
-    return to_value(step(p, true, "goal"));
+    for (const auto& [jump, support, ticks] : moves) {
+        std::vector<Program> found = children(base, p, jump, support);
+        if (ticks)
+            found.erase(std::remove_if(found.begin(), found.end(),
+                                       [&, ticks = *ticks](const Program& child) {
+                                           return child.profile.duration - p.profile.duration != ticks;
+                                       }),
+                        found.end());
+        if (found.empty()) throw std::out_of_range("no " + support + " choice");
+        // Each support rectangle is its own program: a run keeps to the one holding the start when there is one.
+        const auto held = jump ? found.end() : std::find_if(found.begin(), found.end(), holds_start);
+        p = held == found.end() ? found.front() : *held;
+    }
+    return p;
+}
+
+Value flight(const Scene& base, std::int64_t runs) {
+    std::vector<GeneratedMove> moves(static_cast<std::size_t>(runs), {false, "start"});
+    moves.push_back({true, "goal"});
+    return to_value(generated(base, moves));
+}
+
+Real11Anchors real11_anchors() {
+    const Value request = fixture("anchor-feasibility/real11-anchors.json");
+    Scene scene = prepare_scene(key(request, "request"));
+    // The case names the oracle by its old name; anchor_settings accepts only numerical_oracle (which nothing reads).
+    Object search = fields(key(request, "anchorSearch"));
+    put(search, "feasibilityPolicy", text("numerical_oracle"));
+    AnchorPolicy policy = anchor_settings(object(std::move(search)), scene);
+    FaceGoal task = goal_spec(scene, key(request, "terminalGoal"));
+    return {std::move(scene), std::move(policy), std::move(task)};
+}
+
+Program real11_onto_b3(const Scene& scene) {
+    std::vector<GeneratedMove> moves(8, {false, "b1"});
+    moves.push_back({true, "b2", 9});
+    moves.insert(moves.end(), 2, {false, "b2"});
+    moves.push_back({true, "b3", 9});
+    return generated(scene, moves);
+}
+
+ProgramSolve node_solve(const Scene& scene, Program program, const Objective& objective) {
+    program.notes.decision_node = std::optional<std::string>{"n"};
+    program.notes.decision_depth = 1;
+    SolveCaseOptions options;
+    options.worker = worker();
+    return solve_program(scene, program, options, 30, objective);
 }
 
 GuidePlan guide_plan(const Value& stub) {
@@ -181,5 +238,65 @@ GuidePlan guide_plan(const Value& stub) {
 }
 
 MotionBound motion(const Value& stub) { return codec::from_value<MotionBound>(stub, "motion"); }
+
+Value key_content(const Program& program, bool sibling) {
+    Program p = program;
+    p.trace.reset();
+    p.movement_units.clear();
+    p.profile.generated_units.clear();
+    p.guide_seed_yaw.reset();
+    p.repair_state.reset();
+    p.parent_ticks.reset();
+    p.prefix_chain.reset();
+    p.notes = SearchNotes{};
+    if (sibling) p.turned.reset();
+    const std::vector<ConstraintRow>& rows = program.profile.position_constraints;
+    const std::vector<std::int64_t> owners = program.profile.constraint_owners.value_or(std::vector<std::int64_t>{});
+    std::vector<std::pair<std::string, std::pair<ConstraintRow, std::int64_t>>> kept;
+    for (std::size_t i = 0; i < rows.size(); ++i) {
+        if (sibling && rows[i].part) continue;
+        ConstraintRow row = rows[i];
+        row.name.reset();
+        const std::int64_t owner = i < owners.size() ? owners[i] : 0;
+        kept.push_back({canonical_json(array({to_value(row), integer_value(owner)})), {row, owner}});
+    }
+    std::sort(kept.begin(), kept.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    p.profile.position_constraints.clear();
+    p.profile.constraint_owners.emplace();
+    for (const auto& [bytes, row] : kept) {
+        p.profile.position_constraints.push_back(row.first);
+        p.profile.constraint_owners->push_back(row.second);
+    }
+    return to_value(p);
+}
+
+std::vector<std::string> key_disagreements(const std::vector<Program>& programs) {
+    struct Keys {
+        std::string sibling, program, physics, sibling_content, content;
+    };
+    std::vector<Keys> keys;
+    std::vector<std::string> out;
+    for (std::size_t i = 0; i < programs.size(); ++i) {
+        const Program& p = programs[i];
+        keys.push_back({sibling_key(p), program_key(p), program_physics_key(p), canonical_json(key_content(p, true)),
+                        canonical_json(key_content(p, false))});
+        Program fresh = p;
+        fresh.prefix_chain.reset();
+        if (sibling_key(fresh) != keys.back().sibling || program_key(fresh) != keys.back().program ||
+            program_physics_key(fresh) != keys.back().physics)
+            out.push_back("program " + std::to_string(i) + ": a key differs hashed from tick 0");
+    }
+    for (std::size_t i = 0; i < keys.size(); ++i)
+        for (std::size_t j = i + 1; j < keys.size(); ++j) {
+            const Keys &a = keys[i], &b = keys[j];
+            const std::string pair = "programs " + std::to_string(i) + ", " + std::to_string(j) + ": ";
+            if ((a.sibling == b.sibling) != (a.sibling_content == b.sibling_content))
+                out.push_back(pair + "sibling key disagrees with sibling content");
+            if ((a.program == b.program) != (a.content == b.content))
+                out.push_back(pair + "program key disagrees with content");
+            if (a.program == b.program && a.physics != b.physics) out.push_back(pair + "one program, two physics keys");
+        }
+    return out;
+}
 
 }  // namespace pkc::test

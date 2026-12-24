@@ -22,7 +22,6 @@
 #include "movement/ladder/choices_internal.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
-#include "pkc/constraints/contacts.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/ladder/choices.hpp"
 #include "pkc/movement/settings.hpp"
@@ -89,8 +88,8 @@ Program empty_program(const Value& initial_value) {
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null})"));
+    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [],
+        "terminalSupport": null, "trace": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));
@@ -233,7 +232,9 @@ using test::stepping_fixture;
 // The empty program at the scene's initial state with the default threshold.
 Program default_program(const Scene& scene) { return pkc::empty_program(scene.initial, .005); }
 
-TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForcedLandingTail) {
+TEST(GenericOpenGenerationTests, EachSteppingCaseEndsAtItsEventAndASlabBoostOnItsTop) {
+    // A case's choice ends at its event with no landing tail, except a slab boost: its one air tick always lands on
+    // its top, so it ends grounded there.
     for (const std::string name :
          {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind"}) {
         SCOPED_TRACE(name);
@@ -262,17 +263,48 @@ TEST(GenericOpenGenerationTests, AllSteppingCasesEndAtTheirEventInsteadOfAForced
         const Value profile = to_value(choice->profile);
         const Value events = key(profile, "caseEvents");
         const Value event = items(events).at(0);
-        EXPECT_EQ(as_int(key(event, "input")) + 1, choice->profile.duration);
+        EXPECT_EQ(as_int(key(event, "input")) + (name == "slab_boost" ? 2 : 1), choice->profile.duration);
         EXPECT_TRUE(append_choice(program, *choice).has_value());
         if (name == "blip_up" || name == "corner_blip" || name == "corner_blip_up") {
             EXPECT_TRUE(choice->profile.grounded.back());
             EXPECT_FALSE(choice->terminal_support.has_value());
         }
-        if (name == "slab_boost" || name == "grind" || name == "corner_jump_cancel") {
+        if (name == "grind" || name == "corner_jump_cancel") {
             EXPECT_EQ(1, choice->profile.duration);
             EXPECT_FALSE(choice->profile.grounded.back());
         }
+        if (name == "slab_boost") {
+            EXPECT_TRUE(choice->profile.grounded.back());
+            EXPECT_EQ(as_text(key(event, "face")), choice->terminal_support.value_or(""));
+        }
     }
+}
+
+TEST(GenericOpenGenerationTests, AProgramWithNoInputsLeftHasNoChoices) {
+    // At its input limit a program has no next move, on the ground or in the air after a grind.
+    const Scene scene = prepare_scene(key(stepping_fixture("grind"), "request"));
+    const Program grounded = default_program(scene);
+    GenerationContext context;  // no gate: the context's own scene
+    context.scene = std::make_shared<const GenerationScene>(scene);
+    const auto at = [&](const Program& program, std::int64_t max_inputs) {
+        context.program = std::make_shared<const Program>(program);
+        context.state = boundary_state(program);
+        context.max_inputs = max_inputs;
+        return context;
+    };
+    std::optional<Program> airborne;
+    for (const MovementChoice& c : generate_choices(MovementType::ceiling, at(grounded, 40)))
+        if (!airborne && !c.profile.grounded.back()) airborne = append_choice(grounded, c);
+    ASSERT_TRUE(airborne.has_value());
+    for (const Program& program : {grounded, *airborne})
+        for (const std::int64_t left : {0, -1})
+            for (const MovementType kind : {MovementType::normal, MovementType::stepping, MovementType::ceiling}) {
+                SCOPED_TRACE(std::to_string(program.profile.duration) + " ticks, " + std::to_string(left) + " left, " +
+                             std::string(codec::enum_name(kind)));
+                EXPECT_TRUE(generate_choices(kind, at(program, left)).empty());
+            }
+    // A type without an open generator is refused at any budget.
+    EXPECT_THROW(generate_choices(MovementType::ladder_climb, at(grounded, 0)), std::invalid_argument);
 }
 
 // movement_choice_value builds the choices; replay traces the ladder schedule with ladder flags [true, false].
@@ -412,7 +444,7 @@ TEST(GenericQueueTests, NewRegisteredTypesAndCostOrderNeedNoPairSpecificQueueLog
                                                    std::nullopt});
             const Trace trace = replay(context.state, duration, false, contacts, {}, .005);
             const std::optional<MovementChoice> choice = movement_choice(kind, context.state, trace, {}, {}, {}, goal,
-                                                                         LandingPhase::post, {});
+                                                                         LandingPhase::post);
             if (choice) out.push_back(*choice);
         }
         return out;
@@ -467,8 +499,8 @@ TEST(GenericQueueTests, CancellationDeadlinesAndLimitsPreserveUnknownCoverage) {
 using test::worker;
 using test::route_compiler;
 
-// The first generated choice (no gate) the predicate accepts, appended to the program; the predicate reads the
-// choice's JSON.
+// The first generated choice (no gate) the predicate accepts whose program is in reach (test::in_reach), appended to
+// the program; the predicate reads the choice's JSON.
 Program select(const Program& program, const Scene& scene, MovementType kind,
                const std::function<bool(const Value& choice)>& predicate) {
     GenerationContext context;
@@ -480,13 +512,13 @@ Program select(const Program& program, const Scene& scene, MovementType kind,
         if (!predicate(to_value(choice))) continue;
         const std::optional<Program> combined = append_choice(program, choice);
         if (!combined) throw std::runtime_error("Generated choice cannot extend its consumed state");
-        return *combined;
+        if (test::in_reach(scene, *combined)) return *combined;
     }
     throw std::runtime_error("not found");
 }
 
-// GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with the scene's floor
-// checks.
+// GenericNumericalTests.solve(scene, program): compile_program, then solve_contact_branches with no generator, so a
+// hit ends its branch.
 Value numerical_solve(const Scene& scene, const Program& program) {
     const Route route = compile_program(scene, scene_geometry(scene), program, true);
     RepairOptions options;
@@ -495,9 +527,7 @@ Value numerical_solve(const Scene& scene, const Program& program) {
     options.retries = 1;
     options.geometry = scene.collision_scene;
     options.faces = scene.geometry;
-    const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
-    const Value result =
-        to_value(solve_contact_branches(route, route.profile, checks, route_compiler(), options, nullptr));
+    const Value result = to_value(solve_contact_branches(route, route.profile, route_compiler(), options, nullptr));
     if (!json_equal(text("feasible"), key(result, "status"))) {
         ADD_FAILURE() << canonical_json(result);
         throw std::runtime_error("status is not feasible");

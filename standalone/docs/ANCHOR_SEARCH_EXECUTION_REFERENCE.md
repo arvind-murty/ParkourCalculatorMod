@@ -45,16 +45,15 @@ service before wall/call/catalogue caps. IPOPT never chooses these discrete meth
 
 | Combination / candidate | What we construct or preserve | Filtering / ordering before numerical work | Given to IPOPT? |
 | --- | --- | --- | --- |
-| `run(r) → jump → E` | At a turnaround decision, run ticks compose one input at a time; the launch/landing clock comes from scalar physics. Different run placements remain different histories. At an ordinary decision only the [minimum run ticks for an advantageous jump](design/ANCHOR_POLICY_DECISIONS.md#o9--minimum-run-ticks-for-advantageous-jumps) are generated: candidates faster than the decision's fastest jump-now landing, cheapest first, with reserves for the next run count, beaten candidates and a widened bound. | Initial-jump domain, resource caps, required order, physical screens, current hard policy, strict optimistic finish bound; at a hard arrival, protected peer comparison. | An eligible selected anchor arrival is evaluated. Raw run-tick construction does not independently request an NLP. |
+| `run(r) → jump → E` | At a turnaround decision, run ticks compose one input at a time; the launch/landing clock comes from scalar physics. Different run placements remain different histories. At an ordinary decision only the [minimum run ticks for an advantageous jump](design/ANCHOR_POLICY_DECISIONS.md#o9--faster-take-offs) are generated: candidates faster than the decision's fastest jump-now landing, cheapest first, with reserves for the next run count, beaten candidates and a widened bound. | Initial-jump domain, resource caps, required order, physical screens, current hard policy, strict optimistic finish bound; at a hard arrival, protected peer comparison. | An eligible selected anchor arrival is evaluated. Raw run-tick construction does not independently request an NLP. |
 | `jump → S → jump → E` | A source setup hop followed by one transfer. Setup impulses remain in the span's J count. | Same tests; more J or fewer R/A can protect the later arrival from peer deferral. | Selected completed setup hop gets a node feasibility query; eligible arrival gets its anchor query. |
 | `S → S → S → E`, including runs before/between hops | Multiple current-owner setup hops, before or after hard latching; bounded by existing caps. | Never banned merely for having multiple span jumps. A late optimistic full finish can still exclude it. | Selected meaningful nodes and eligible anchor arrivals, not every generated sibling. |
 | `S → C → E` through a new optional support | Optional acyclic support contacts within an unlatched span. Required anchors still stay ordered. | Owner/order/reachability checks. After S→E latches hard, an intermediate support is outside that transfer domain. | Only surviving selected nodes/arrivals. A latch-excluded topology does not get a recovery NLP. |
 | `S → air → E` or run-off/continuation | Normal free movement from the actual scalar boundary; grounded approaches consider jump and nonjump outcomes (at an ordinary decision a nonjump outcome is a run tick, generated only as a minimum for an advantageous jump), airborne ones do not invent grounded impulses. | Scalar landing clock, supports and reachability. A completed hard transfer must have exactly one transfer jump, so pure run-off cannot satisfy it. | Eligible selected meaningful landing/contact or anchor query; no per-air-input NLP. |
 | Named stepping: normal step, slab boost, corner cancel, blip/up/corner variants | Existing case builders fix the contact outcome and corresponding physical rows; enabled cases depend on scene/generator settings. | Cheap height/owner checks, shared approach reachability, then the common joint outcome before side/corner fan-out where applicable. Unknown named probe heights retain coverage. | Surviving selected cases can reach numerical evaluation in generic/unlatched movement or permitted source preparation. Completed stepped transfers cannot establish/satisfy a hard latch. |
-| Lower/higher blip pair with 8 wall choices or 4 corner choices | First build one shared scalar outcome per case and test its jointly required contacts/rows. | If the conjunction is ruled out, build no side variants for that case. B3@28 rejects both common outcomes before the old8+4 fan-out. | No worker for a rejected common outcome. Surviving variants still require fixed-model screening/selection. |
+| Lower/higher blip pair with 8 wall choices or 4 corner choices | Check each wall choice's and corner's own rows against the approach reach (and a corner's crossing); name the choices that pass if the shared rows name a choice. | Each named side or corner is its own child, and its fixed-model screen rejects a lower landing and higher face the player cannot reach together: B3@28's sides and corners are rejected there. | No worker for a screen-rejected child. Surviving variants still require selection. |
 | Ceiling clip or launch grind | Existing ceiling family when enabled; fixed contact/case history. | Shared eligibility and scene checks. A possible/unknown shortening ceiling disables the ordinary-flight contribution for that transfer. | Eligible selected choices can reach a worker. The maintained Real11 case enables normal, stepping and ceiling movement. |
 | Go left/right around an obstacle; different phase timings | `constraints/encounters` prepares one phase cover per hit face and landing segment; `ConstraintVariants` conditions later domains on earlier rows. A face gets items only once a solve hits it, in that solve's [repair tree](design/AVOIDANCE_PASSAGES.md#the-repair-tree), the same for every solve. | Scoped relevance removes absent unwanted contacts; canonicalization merges identical effective models; new rows get new reachability checks. | A surviving concrete variant may produce a numerical call. No discrete side/corner variable is left for IPOPT to select. |
-| Compound choice arriving at E before an unused tail ends | Derive the actual owned E prefix, with only its committed rows/events and its own T/J/R/A. | Check owned prefix separately. Rejection of an unused extension is scoped to the extension. | Valid owned arrival remains eligible; an impossible tail does not force its rejection. |
 | `S → C → S`, or revisiting a departed face | Not generated in the current physical-anchor domain. Visits name merged top faces, so patches and flush blocks of one face are one visit. | Departed-face filter plus emitted-program audit. Repeated required anchors are also unsupported. | No. Current-face `S→S` hops are different and remain legal. |
 | Arbitrary intentional wall-hit combinations | Deferred feature; named cases can still carry their required finite contact. | No new intentional-hit generator in this feature. | Not an additional search family. |
 | First jump at 9/10/11 rather than 0/8 | The maintained Real11 case has no whitelist. | Shared physical screening, hard-anchor peer deferral and strict finish bounds choose work. Explicit `initialJumpInputs` remains available for controlled experiments. | Peer deferral and the finish bound decide which first jumps reach a solve ([decisions](DECISIONS_AND_PLANS.md)). |
@@ -64,13 +63,188 @@ finds the descending support-height crossing, then choices compose that history.
 Different source preparations change the launch time/momentum; they do not shorten
 a no-stepping/no-shortening-ceiling flight between fixed heights.
 
+### Complete moves from one grounded program
+
+`complete_moves` (`search/node`) lists every distinct forward move the frame's enabled
+generators offer from one grounded program, up to the next grounded state: one
+transfer, built on the program as given (it may already hold runs) and never a run-up
+of its own. Every grounded result is a move except a plain run tick: one input that
+stays on the base's named support and forms no decision node. A run tick is prepended
+to a later move and is never one itself; an unsupported base has none. The moves are a
+hop back onto the base's face, a jump, step, slab boost or blip onto another face, and
+a walk-off, including a one-input crossing or step-up onto another face. The live
+search uses the same split (`forms_node`): every choice but a plain run forms a
+decision node in `link`, and only plain runs seed the take-off search's run-tick
+levels. `meaningful_choice` alone sees only the choice, and a one-input crossing
+stands on its new face at offset 0 like a run tick, so the rule also compares the
+base's and the child's supports. A choice that ends airborne (a ceiling hit, grind or
+corner jump cancel) is a shared prefix, never a move of its own. Its continuations
+always land, and each is a move, so one prefix can land on several faces, or on one
+face at one tick through different rows; every such landing holds the same `prefix`
+program. A move keeps both choices and the actual inputs through its landing; one
+that does not end within the absolute input limit is not completed (a program with no
+input left has no choices).
+
+A move's `terminal_support` alone names its destination face. A blip-up, corner blip
+or corner blip-up ends grounded without one; that end is a new decision of its own,
+which the next call expands from its boundary state (a walk-off onto the face below
+is one of its moves). A blip-up that completes a frame's goal gets the goal as its
+support on the completion record, and the next frame's root drops it again
+(`leg_start`, `search/goals`). `last_visited_face` (the
+`AnchorScene::launch` visit) is history: a blip-up's upper face, a corner case's lower
+face. Moves are distinct by `program_key`, never by destination or tick, and
+keep type, choice and continuation order.
+
+These are raw physical proposals: nothing is screened, checked, linked, fitted or
+solved, and they may still fail search policy, feasibility or validation. The frontier
+does not call `complete_moves`. Its expansions and faster take-offs keep the screened
+earliest landing per support (`landings_of`). That lookahead, the take-off search's
+run-tick levels, `complete_moves` and `moves_after_runs` share one choice traversal
+(`for_each_forward_choice`: the frame's types in order, backward variants skipped).
+
+### Complete moves after plain runs
+
+`moves_after_runs` (`search/node`) lists the completed moves after p consecutive plain
+runs on the decision's named face L, for every allowed p from 0. Each group holds
+one prepared base B, the grounded program after those runs, and its moves exactly as
+`complete_moves` gives them from B; B is shared by its moves. A flight's `prefix` is
+the airborne program after its first choice, built on its own B and never shared
+across bases. The decision is the base at p = 0, and every base and flight is
+generated with its point, heading and deferred side. Each base brings its own state,
+duration and remaining inputs. One traversal per base yields both its moves and the
+plain runs that seed the next level, so each distinct run history is expanded once.
+
+Durations are input counts from the decision D: p = duration(B) − duration(D), and a
+move's edge is duration(Q) − duration(D), every input through the landing once. A
+nonzero history before D uses up the absolute limit but adds nothing to p. Only plain
+runs on L count toward p. A walk-off, walking step or one-input crossing onto another
+face is a move; it ends the transfer and seeds no level. A blip-up or corner-blip end
+without a support is likewise a move. A hop back onto L ends the transfer too: no move
+is extended by more runs.
+
+Two preparation limits come from the shortest chains of one and two jumps on L
+alone, with H the shortest return the decision itself generates at p = 0: a move whose
+first input jumps, landing back on L, counted in inputs from the decision. Generation's
+reach decides which returns exist (a two-input corner jump cancel returns only where L
+continues past the corner), so the airtime table's formula estimate does not set it:
+
+- p stays within `max_takeoff_run_ticks()` (11) and below H; without a generated return
+  only the 11 applies, and without a named face p is 0 (a pretend face after a blip-up,
+  corner blip or corner blip-up is left on its next input).
+- A prepared jump back onto L (p > 0, a jumping first choice ending on L's support)
+  stays only when its edge is below 2H, the cost of two shortest hops in succession.
+  It is compared per landing, so a sibling landing elsewhere from the same flight
+  stays. Every other move, and every move at p = 0, has the run limit alone.
+
+| H | Plain runs before a departure | Before a return of duration A |
+| --- | --- | --- |
+| 12 | 0–11 | 0–11 for A = 12 |
+| 6 | 0–5 | 0–5 for A = 6, only 0 for A = 12 |
+| 2 | 0–1 | 0–1 for A = 2, only 0 for A = 3 or 12 |
+
+H is a face-level estimate: no guide, reach from the decision, solve or natural fit
+changes it. It can be too tight for a decision that cannot reach that return, for
+example a ceiling over only the far part of L. A run limit is not an infeasibility
+certificate. A walking step after 11 runs lands at relative tick 12, so the
+comparison's run count R (every grounded non-jump input, `search/comparison`) can be
+12. Groups come in p order and then in discovery order, and only bases with moves are
+listed. A move's `program_key` is kept at its first admission in the call.
+
+The live search does not call `moves_after_runs`. Its take-off search keeps its own
+policy: a target classification, a limiting landing N, a step after at most one run,
+and reserves ([take-off selection](design/ANCHOR_POLICY_DECISIONS.md)). The
+comparison keeps its counts.
+
+### Natural fit of prepared moves
+
+`measure_moves` (`search/node`) takes `moves_after_runs`' groups from D and returns
+them in the same order, with the same bases, prefixes, programs and choices, adding
+natural fits (`natural_fit`, `heuristics/held_ticks`). The raw calls stay unmeasured;
+nothing calls `measure_moves` in the live search. Every estimate starts at D's
+annotated decision point and velocity and aims at the next anchor's guide set from D
+(`anchor_guide_set`, before the turn rule). A decision without those annotations, or
+with no anchor left, gets its groups back unmeasured.
+
+Each measurement (`FitMeasure`) is taken at the state s that the move's own
+constructed rows bind, read from the event and its rows, over the model's inputs
+[duration(D), s). Travel uses that whole program's compiled per-tick magnitude and
+friction (`InteractionGate::coefficients` on its preparation, the values its analysis
+model copies), shared by every position of the program, whichever choice owns the
+position. Measurement builds no analysis: regions come from the move's own rows, held
+within the reach generation read (below). That state can coincide with the program's duration or the one before it, but it is
+never derived from the duration: elapsed costs and caps keep every input, and several
+checks in one move add nothing to its edge. A check at D itself has no travel and is
+neutral (left unmeasured). An unset fit elsewhere means its data are missing. It is
+never a miss, and a miss is not an infeasibility proof.
+
+| Situation | Region | State |
+| --- | --- | --- |
+| p > 0 runs (`run_fit` on the group) | the last plain run's support contact on L | its `contact_region_offset`; D itself (neutral) after one run |
+| Jump with an ordinary landing (a hop, a ceiling hit's or grind's descent included) | the landing contact's rectangle, its program's rows (`contact_regions`) | the landing's `contact_region_offset` |
+| Flight case (blip, blip-up, corner blip(-up)) | lower: the lower face's rectangles within its `landing_rows` (its `case:lower_landing` rows and its own side rows there); after: a top's `case:region` rows, or past a corner its crossing, Z edge outside and that edge's tangent rows | the landing input; input + 1 |
+| Ground case (slab boost, corner jump cancel) | before: its band, within one jump tick (0.7, `kJumpTick`) of its position after on every side, cut by every row at the input; after: as above | the case input; input + 1 |
+| Ceiling hit or grind contact | none: an underside is no floor | — |
+| Walk-off, crossing, walking step, any move not jumping first | no transfer fit | — |
+
+Every region is then taken within every row the move binds at its state (`tick_rows`),
+another case's or a landing's included: overlapping moves are not restricted, their
+rows only narrow (user). It is also taken within the reach of the choice that generated
+the position, on every side (user: reach bounds every side): the free approach reach
+generation read in that choice's context (`approach_state`, the box `rows_reachable`
+closes open rows with), at the position's local state under the choice's own jump flag.
+A case's positions belong to the choice whose case it is (the first choice or the
+continuation, matched to the composed case by its shifted input and type), a landing to
+the choice whose own contact it is (a grind landing flush at its jump tick is the
+continuation's, though its rows bind at the prefix's last state), and the run position
+to the plain run, generated
+from the base it was appended to (`PreparedMoves::from`). The context is rebuilt with the
+same program and input limit, so the read is the approach generation already built; a
+state past its horizon is an error. A ground case's band and the area past a corner come
+from the rows of the choice that owns the case; the reach closes the sides those rows
+leave open (the far Z side past a corner). The
+launch support is checked a state earlier (the last run's contact, or D's), so its face
+never cuts the band: a supported player can start the jump input past its edge.
+
+A rectangle cut away is dropped, and a position with none left cannot be where the move
+puts it, so it prunes the move (user: an empty position prunes): `measure_moves` drops
+the move, a run position's whole group (every move starts after that run) and any group
+left with no moves; the hop hold screens the hop (below). Only a measured move is
+clipped or pruned.
+
+Rectangles come from the owners the anchor objective uses (`contact_regions`,
+`case_regions`): each program's one rectangle there, as its rows hold it. A jump is decided by the first
+input of its first choice, even under a non-jumping continuation. A jump whose visits
+after B (`AnchorScene::visits`) reach D's next anchor (`next_anchor`, the task's face
+when it is next) has no transfer fit: it is the jump the preparation is for. That
+exemption decides nothing else. A move's `TransferFit` keeps each stepping case's
+positions in state order (`cases`, by absolute input, before or after). Its destination
+is either the final landing contact's measurement (`landing`) or, when the move ends at
+a case's position after, that entry (`destination_case`). A slab boost's landing binds
+its rows with the case's after state on the same face and is counted once; so is a
+landing whose rows bind where a corner's area is (a corner jump cancel landing flush on
+its jump tick): that position is the landing's rectangles within the corner's rows.
+`case_fits` gives a case's verdict: both positions fit, a neutral one counting as
+fitting, and none when either is missing. No crossing-phase (X) fit is taken.
+
+Measurement only reads: no screen, generation, analysis, solve, goal projection or
+ordering change. Its gate work is a preparation (`prepared`) and a cached coefficient
+compile per program, and the approaches generation built (cache hits; on a fresh gate
+it builds them); a program without a preparation gets no fit. `budget` runs before each
+program's preparation and may throw, leaving no result. Each candidate's screen and later
+solves stay separate: a fit proves nothing, though a position out of reach prunes. The
+live hop fit (O11) is the same measurement (`measure_jump`) of the hop, its first choice
+read in the expansion's own context and an airborne child as the prefix its continuation
+from `landings_of` lands from: its fit is the destination's. A hop with a position out of
+reach is screened (`fit_position_unreachable` at that state and face, scope
+`owned_proposal`): neither queued nor held.
+
 ## The dispatch pipeline: what “pruned” actually means
 
 | Boundary | Decision and evidence | Fate of the work | IPOPT worker at this boundary? |
 | --- | --- | --- | --- |
 | Domain / ownership | Enabled movement types, requested caps, initial-jump domain, required order, departed faces, learned hard structure. | Outside-domain proposals are excluded. Caps are limits, not physical-impossibility proofs. | No. |
-| Early producer prerequisite | Shared `InteractionGate` approach and common-case checks. Required conjunction absent means reject that proposal; unwanted contact absent means omit its avoidance alternatives. Top and underside contacts are checked per rectangle, so an unreachable rectangle is never a walk decision. | Retain unknowns; budget/timeout does not become absence. | No; coefficient compilation and interval/disk-relaxation work are analytical preparation. |
-| Composition / owned projection | Compose once at stable raw ordinal; identify first actual owned anchor arrival; preserve row/event ownership. | Keep owned model independently of unused-tail evidence. Persist projection flag/cursor across JSON resume. | No. |
+| Early producer prerequisite | Shared `InteractionGate` approach checks. Required contact absent means reject that proposal; unwanted contact absent means omit its avoidance alternatives. Top and underside contacts are checked per rectangle, so an unreachable rectangle is never a walk decision. | Retain unknowns; budget/timeout does not become absence. | No; coefficient compilation and interval/disk-relaxation work are analytical preparation. |
+| Composition | Compose once at stable raw ordinal. Every move ends at its arrival, so a move arriving on the frame's goal names it as its support (`goal_arrival`, `search/goals`; a blip-up names none of its own). | The composed program is the one screened and queued. Persist the cursor across JSON resume. | No. |
 | Fixed-model screen | Scalar validity, initial-floor guard, required-event envelopes, propagated reach/travel bounds and disk-relaxation exclusion. Accumulated obstacle rows are screened before downstream generation and again when more rows are added. | Reject only the checked proposal/model. Changed rows/projections need their own analysis; separate passes do not establish joint feasibility. | No. The disk relaxation is not the full-strength problem. |
 | Global finish bound | Compare current `T + max(H,V)` with the one best validated full finish. | Exclude only if strictly greater; equality remains eligible. No queue-wide bound refresh. This overrides local count protection. | No. |
 | Final-frame best finish | In the final frame, the earliest arrival among its scored finishes that are not excluded and did not fail their frame-end re-solve (`best_arrival`). | A node whose elapsed ticks are at least that arrival is a restorable reserve (`frame_best_reached`), not solved; no count protection, ticks are the objective. Anchor frames keep the guarded peer deferral. | No. |
@@ -79,15 +253,15 @@ a no-stepping/no-shortening-ceiling flight between fixed heights.
 | Selected meaningful internal decision | Every completed meaningful movement decision; retain prior contacts/anchors but omit the pending end-anchor predicate. | Evaluate exact node from original state. Reuse saved exact feasible/rejected node result where applicable; unknown work remains saved. | Possibly. Eligible solve preparation can still screen/block before a wrapper call. |
 | Required anchor arrival | Query the actual achieved anchor clock, regardless of cadence. | Optimize the onward guide objective over the alternatives the switch-tick climb visits, keep the best and queue up to two close alternatives as records of their own; physical validation; validated arrival can learn hard topology and become peer evidence. | Yes for every visited alternative; screens and caps can still prevent a call. |
 | Final physical landing | Optimize configured terminal objective at fixed candidate T; outer search compares actual T first, then terminal objective. | Update the single validated incumbent with the finish's frame-end answer (below). | Normally for surviving terminal variants: `stopOnFeasible: false`, so a feasible seed does not replace optimization. Caps/screens may prevent a call. |
-| Rejected / suspended result | Distinguish exact operational oracle rejection, exhausted repair catalogue, budget-interrupted work and feasible evidence. An unresolved branch (uncertain step/grind geometry, a geometry error, a solver error, or a solve ending without a verdict) is infeasible: never retried, logged in `repairState.unresolved` with its `cause`. A deadline or cancellation instead leaves the branch in flight, and a resume repeats it. A constraint generator exhausted before emitting any numerical branch is also exhausted when no pending/in-flight repair remains. An alternative whose every attempt the pre-solve check on its compiled problem blocked keeps those certificates and is `proven`; with oracle rejection a node closes when each alternative is oracle-rejected, proven or unresolved. | Only the exact solved model receives its rejection. Empty-domain exhaustion backtracks its node without inventing an IPOPT rejection. A failed child never invalidates an unqueried ancestor. | No additional ancestor-probing pass. |
+| Rejected / suspended result | Distinguish exact operational oracle rejection, exhausted repair catalogue, budget-interrupted work and feasible evidence. An unresolved branch (a geometry error, a solver error, or a solve ending without a verdict) is infeasible: never retried, logged in `repairState.unresolved` with its `cause`. A deadline or cancellation instead leaves the branch in flight, and a resume repeats it. A constraint generator exhausted before emitting any numerical branch is also exhausted when no pending/in-flight repair remains. An alternative whose every attempt the pre-solve check on its compiled problem blocked keeps those certificates and is `proven`; with oracle rejection a node closes when each alternative is oracle-rejected, proven or unresolved. | Only the exact solved model receives its rejection. Empty-domain exhaustion backtracks its node without inventing an IPOPT rejection. A failed child never invalidates an unqueried ancestor. | No additional ancestor-probing pass. |
 | Feasibility recovery | A failure at any point of what the frame chose (its frame-end re-solve, or a later frame that closes without a validated finish, whatever the reason) plus drained runnable first-class work in its owning context; a validated finish never reopens reserved work, so it retires the reserves of every frame on its route, and any those frames reserve later, at once (`retire_reserve`): they no longer count as pending at their nodes (`live_programs`). | Once the frame has no untried record left (queued alternatives included), restore one eligible reserve with frame-scoped bypass: a saved slower run-tick alternative, or a final-frame reserve once it can beat the frame's best live finish. Skip globally excluded alternatives; reuse matching saved witness when available. Keep all hard/cap/order limits. | Only if restored work needs a query; not automatically on every restoration. |
 
 A **candidate evaluation**, **solver wrapper invocation** and **worker launch** are
 three counts. One evaluation can enumerate several fixed variants, be screened,
 or reuse work. In early-stop mode a validated feasible yaw seed can return from
 the wrapper without IPOPT. Worker feasibility still needs the recorded vertical
-and scene checks before anchor/terminal acceptance. Every solve but the final arrival leaves a clip in its last
-movement past the ending rectangle to the next movement
+and scene checks before anchor/terminal acceptance. Every solve but the final arrival leaves a clip whose switch
+window reaches past the program's end to the next movement
 ([deferred clips](design/AVOIDANCE_PASSAGES.md#deferred-clips)); the final arrival and the whole-route validation
 check every tick.
 
@@ -247,7 +421,7 @@ keys or adding a pose constraint. No mixed or uncertainty mode exists.
 | Protect more J or fewer R/A before slower-arrival deferral | A later intermediate arrival can lead to a better final finish. | Initial0 remains first-class after initial8 succeeds; raw extra air/run ticks alone do not protect. |
 | Restore slower unprotected work only on actual feasibility fallback | Extra preparations should remain reconstructable without consuming routine improvement search after success. | Lossless saved alternatives, one-at-a-time restoration, scoped bypass and failed-edge cause. |
 | One incumbent, lazy strict bound checks | Queue-wide rescans repeated unnecessary work and equality can improve Z. | Check new/selected candidates only; strict greater-than cutoff; no incumbent-triggered queue scan. |
-| Shared prerequisite/model preparation | Independent lower/higher tests allowed jointly impossible stepping cases to fan out; identical screens/compiles were repeated. | `InteractionGate` owns preparation/coefficients/analyses; common-case check precedes fan-out; model-changing rows retain separate keys. |
+| Shared model preparation | Identical screens/compiles were repeated. | `InteractionGate` owns preparation/coefficients/analyses; model-changing rows retain separate keys. A stepping case's lower landing and higher face are checked together by each child's screen, not before fan-out: the full program's extra rows make that screen reject everything a shared-rows check would. |
 | Feasibility never chooses | A first feasible alternative is an arbitrary choice; comparing alternatives needs their optimized objectives. | Anchor legs use `stopOnFeasible=False`, `rankEqualCost=True` with the switch-tick climb; decision checks use the same policy at their [decision objective](design/ANCHOR_POLICY_DECISIONS.md#o3--finite-extended-b7-backward-guides-and-onward-objectives), keep the best as an intermediate choice for the branch (every row its repair chose), and hold the other choices' best points and close timings, restored one at a time when the branch below the node dies. No constant-zero default or slack proxy. |
 | Exact-node queries at every meaningful decision | Reject a selected impossible action before extending it, with unambiguous ownership. | No raw-hold NLPs or separate ancestor tests. Cadence 2/4 is deferred (S5). |
 | Binary spatial turnaround, observable | A single decision needs one clear priority; witness positions can change on later re-solves. | One 110° edge+margin classification, frozen key, distances/query/replay-flip records. Preliminary heuristic, not a completeness theorem. |
@@ -263,10 +437,10 @@ Paths are under `native/cpp/include/pkc` and `native/cpp/src`.
 | [`search/application`](../native/cpp/include/pkc/search/application.hpp), [`search/anchors/adapter`](../native/cpp/include/pkc/search/anchors/adapter.hpp) | Physical automatic dispatch, required-anchor frames, immutable stage objectives, continuous anchor DFS under the session budget. |
 | [`search/anchors/policy`](../native/cpp/include/pkc/search/anchors/policy.hpp) | Face visits, required order/caps, source preparation versus hard transfer, encounter groups, guide plan, decision and onward objectives. |
 | [`search/comparison`](../native/cpp/include/pkc/search/comparison.hpp) | Sole intermediate count/key, OR-protection, peer verdict and strict-incumbent predicate owner. |
-| [`search/dfs`](../native/cpp/include/pkc/search/dfs.hpp), [`search/dfs_search`](../native/cpp/include/pkc/search/dfs_search.hpp) | Decision checks, traversal, validated peer index, the `minimumRunExclusions` table, selected-only checks and recovery. Generator contexts keep a contact on a face of several rectangles open as a `regionChoices` entry; a kept leg closes the entries it solved (their rows become retained constraints), a decision check closes the entries it commits (siblings take the other rectangles), and a restored fallback keeps its own rectangle. The run-tick deferral never defers across an open entry in the ground hold and keys entries after takeoff into the pattern. Every landing, step and named case onto the goal block carries the goal block's exposed top itself; there is no separate goal-region item, so decision checks apply it too. |
-| [`movement/generation`](../native/cpp/include/pkc/movement/generation.hpp), [`search/frontier`](../native/cpp/include/pkc/search/frontier.hpp), [`search/node`](../native/cpp/include/pkc/search/node.hpp) | Shared composition/assessment, owned endpoints, raw ordinals, projected flag, queued nodes and `nodeInFlight`. At an ordinary decision the expansion withholds run-tick choices and `minimum_runs` adds the minimum run ticks per advantageous-jump target after the types finish; it computes every level before changing frontier state, so a deadline inside it redoes the step on resume. Its reserves are `alternatives` entries with a `watch` list and a `minimumRunSearch` program, restored by `restore_alternatives` like held branch choices. A jump-now child landing back on the merged launch face that does not fit it (O11) is held in the expansion and, when it ends, reserved the same way, watching the decision's node (`kFrameStart` at the frame's initial program). A held entry comes back only once its node is exhausted: the search passes its unreleased reserves to `restore_alternatives` as live markers at the node that holds them (`live_programs`), so a pending reserve below a node keeps it waiting. Waiting entries are released in the queue's priority order, and a program `restore_alternatives` restores counts as alive for the entries after it in the same pass; a screened reserve restored into the frontier gets a node of its own under the node that reserved it. The non-forward sides of a step or slab boost (`sideVariant`, O12) are held in the expansion (`sides`), reserved behind its queued forward nodes when it ends (`sideReserves`), and queued once every forward is tight or failed, or else held as one `alternatives` entry each (`side`, watching the slack forwards and their node alternatives); a held side counts as alive in `restore_alternatives`. |
+| [`search/dfs`](../native/cpp/include/pkc/search/dfs.hpp), [`search/dfs_search`](../native/cpp/include/pkc/search/dfs_search.hpp) | Decision checks, traversal, validated peer index, the `minimumRunExclusions` table, selected-only checks and recovery. A contact on a face of several rectangles is one program per rectangle, its rows in the profile (generation's choice). Every landing, step and named case onto the goal block carries the goal block's exposed top itself; there is no separate goal-region item, so decision checks apply it too. |
+| [`movement/generation`](../native/cpp/include/pkc/movement/generation.hpp), [`search/frontier`](../native/cpp/include/pkc/search/frontier.hpp), [`search/node`](../native/cpp/include/pkc/search/node.hpp) | Shared composition/assessment, owned endpoints, raw ordinals, projected flag, queued nodes and `nodeInFlight`. At an ordinary decision the expansion withholds run-tick choices and `faster_takeoffs` adds the faster take-offs per advantageous-jump target after the types finish; it computes every level before changing frontier state, so a deadline inside it redoes the step on resume. Its reserves are `alternatives` entries with a `watch` list and a `takeoffSearch` program, restored by `restore_alternatives` like held branch choices. A jump-now child landing back on the merged launch face that does not fit it (O11) is held in the expansion and, when it ends, reserved the same way, watching the decision's node (`kFrameStart` at the frame's initial program). A held entry comes back only once its node is exhausted: the search passes its unreleased reserves to `restore_alternatives` as live markers at the node that holds them (`live_programs`), so a pending reserve below a node keeps it waiting. Waiting entries are released by the `depth` of the decision they reserve for (deepest first), then with `backward` entries last, then in the queue's priority order, and a program `restore_alternatives` restores counts as alive for the entries after it in the same pass, so a decision's siblings come back one at a time. A backward variant (O10, `held_backward`) is reserved as soon as it is generated, watching the decision's node, without its creation screen; the take runs that screen (`screen_held`) after the take's policy check and before the completeness check, and a failure drops it like any dead child; a screened reserve restored into the frontier gets a node of its own under the node that reserved it. The held sides of a stepping move (`sideVariant`, O12) are held in the expansion (`sides`), reserved behind its queued forward nodes when it ends (`sideReserves`), and queued once every forward is tight or failed, or else held as one `alternatives` entry each (`side`, watching the slack forwards and their node alternatives); a held side counts as alive in `restore_alternatives`. |
 | [`reachability/service`](../native/cpp/include/pkc/reachability/service.hpp), [`coefficients`](../native/cpp/include/pkc/coefficients.hpp) | Disposable bounded session cache for preparation, canonical coefficient payloads, exact envelopes/screens and common-case eligibility. |
-| [`envelopes`](../native/cpp/include/pkc/envelopes.hpp), [`numerics/disk`](../native/cpp/include/pkc/numerics/disk.hpp) | Conservative phase envelopes and the disk-relaxation screen; named internal probe uncertainty retained. |
+| [`envelopes`](../native/cpp/include/pkc/envelopes.hpp), [`numerics/disk`](../native/cpp/include/pkc/numerics/disk.hpp) | Conservative phase envelopes and the disk-relaxation screen. |
 | [`search/dfs_state`](../native/cpp/include/pkc/search/dfs_state.hpp) (`transfer_time_bounds`), [`search/bounds/remaining`](../native/cpp/include/pkc/search/bounds/remaining.hpp) | Conditional duration certificates, phase-correct state covers, H/V and paid-input residuals. |
 | [`search/anchors/policy`](../native/cpp/include/pkc/search/anchors/policy.hpp), [`observability/turns`](../native/cpp/include/pkc/observability/turns.hpp) | Backward guide plan, onward objective, binary boundaries and compact reproducible diagnostics. |
 | [`search/engine`](../native/cpp/include/pkc/search/engine.hpp), [`constraints/variants`](../native/cpp/include/pkc/constraints/variants.hpp), [`search/repair`](../native/cpp/include/pkc/search/repair.hpp) | Fixed model preparation, discrete physical alternatives, resumable repair, numerical dispatch and scene acceptance. |
@@ -290,13 +464,13 @@ builds the roots, context, resume checks and gate, and keeps the result. Each pu
 snapshot that names the paths of the repair it patches ([checkpoint storage](CHECKPOINT_STORAGE.md)). The frontier
 expands each decision one movement type at a time (`search/node.hpp`): generation, composition, owned-endpoint
 projection, the frame's screen and eligibility (incumbent, hard-latch and run bounds, viability, program screen, caps,
-anchor audit), acceptance and linking run in one call, with an ordinary decision's landings, same-face fit and
-advantageous targets, and the frontier applies its queued and held children, exclusions, minimum-run records and DFS
-state changes in proposal order. The minimum-run search after the types (and each held minimum-run search) commits its
+anchor audit), acceptance and linking run in one call, with an ordinary decision's landings, launch-face hops' natural fit (O11) and
+advantageous targets, and the frontier applies its queued and held children, exclusions, take-off records and DFS
+state changes in proposal order. The take-off search after the types (and each held take-off search) commits its
 exclusions, queues its children and holds its reserved run counts as alternatives. A batch stops where a ready program
 would be emitted and commits nothing when the budget stops it, so a resumed expansion redoes it from the saved cursor.
 Each decision check (`evaluate_node`, `search/dfs.hpp`) runs once the gate has prepared the route (a route with wall
-hits or ladder events throws): its node solve (`search/engine.hpp`: floor checks, identity, constraint
+hits or ladder events throws): its node solve (`search/engine.hpp`: identity, constraint
 generator, repair loop, outcome), the branch program it commits and the alternatives it holds. The gate's analysis
 and the relaxed dispatch (its post-alarm pipeline, frame-end answers and IPOPT solves) run on the
 interaction gate (`reachability/service.hpp`, `numerics/disk.hpp`, `numerics/post_alarm.hpp`, `numerics/solver.hpp`);

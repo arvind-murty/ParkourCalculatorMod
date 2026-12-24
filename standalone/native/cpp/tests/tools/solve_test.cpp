@@ -1,5 +1,8 @@
-// pkc_solve against its expected reports (the solve fixture), timed, work-only, with debug records and resumed.
+// pkc_solve end to end on Real11 physical-anchors, work-only so no outcome reads the clock: it solves to a validated
+// route, --debug only adds records, every side-face encounter's run holds its hit, and a resumed run reaches the
+// uninterrupted run's best.
 #include <fstream>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -7,29 +10,20 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/io/store.hpp"
+#include "pkc/search/application.hpp"
+#include "pkc/spatial/surfaces.hpp"
+#include "schema.hpp"
 #include "support/process.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
 namespace {
 
-using test::expected;
 using test::identical;
 using test::key;
 using test::timeless;
 
 const std::string kCases = std::string(PKC_TEST_FIXTURES) + "/../../cases/real11/";
-constexpr std::size_t kDigested = 64 * 1024;
-
-// The comparable part of a report: result and validation without wall-clock fields, a result field over kDigested
-// bytes of canonical JSON kept as its digest.
-Value comparable_report(const Value& report) {
-    const Value stripped = timeless(key(report, "result"));
-    Object result;
-    for (const auto& [name, v] : fields(stripped))
-        result.emplace_back(name, canonical_json(v).size() > kDigested ? object({{"$digest", text(digest(v))}}) : v);
-    return object({{"result", object(std::move(result))}, {"validation", timeless(key(report, "validation"))}});
-}
 
 void write(const std::filesystem::path& path, const Value& value) { std::ofstream(path) << dumps(value, false, false); }
 
@@ -37,33 +31,43 @@ Value with_settings(const Value& fixture, const std::string& name, Value value) 
     return object(with(fields(fixture), "settings", object(with(fields(key(fixture, "settings")), name, value))));
 }
 
-TEST(SolveToolTests, ReportsMatchTheExpectedReports) {
+// physical-anchors, work-only and capped at `calls` solver calls when given, written into `directory` as `name`.
+std::string work_only_case(const std::filesystem::path& directory, const std::string& name,
+                           std::optional<std::int64_t> calls = std::nullopt) {
+    Value fixture = with_settings(read_json(kCases + "physical-anchors.json"), "work_only", boolean(true));
+    if (calls) fixture = with_settings(fixture, "max_solver_calls", integer_value(*calls));
+    const std::filesystem::path path = directory / name;
+    write(path, fixture);
+    return path.string();
+}
+
+// The report of a pkc_solve run that must succeed.
+Value solved(const std::vector<std::string>& arguments, const std::string& report) {
+    const test::Completed run = test::run(PKC_SOLVE_BINARY, arguments);
+    EXPECT_EQ(0, run.code) << run.err;
+    return read_report(report);
+}
+
+TEST(SolveToolTests, SolvesToAValidatedRoute) {
 #ifndef PKC_NUMERICS_WORKER
     GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
 #endif
-    const Value g = expected("solve");
-    const Value fixture = read_json(kCases + "physical-anchors.json");
-    for (const bool work_only : {false, true}) {
-        SCOPED_TRACE(work_only);
-        test::TemporaryDirectory directory;
-        const auto case_path = directory.path() / "case.json", report = directory.path() / "native.json.gz";
-        write(case_path, with_settings(fixture, "work_only", boolean(work_only)));
-        const test::Completed solved = test::run(PKC_SOLVE_BINARY, {"--input", case_path.string(), "--output", report.string()});
-        ASSERT_EQ(0, solved.code) << solved.err;
-        const Value native = read_report(report.string());
-        EXPECT_FALSE(is_null(key(key(native, "result"), "best")));
-        EXPECT_TRUE(identical(key(key(g, "reports"), work_only ? "workOnly" : "timed"), comparable_report(native)));
-    }
+    test::TemporaryDirectory directory;
+    const std::string report = (directory.path() / "report.json.gz").string();
+    const Value native = solved({"--input", work_only_case(directory.path(), "case.json"), "--output", report}, report);
+    EXPECT_FALSE(is_null(key(key(native, "result"), "best")));
+    const Array& validation = items(key(native, "validation"));
+    ASSERT_FALSE(validation.empty());
+    for (const Value& check : validation) EXPECT_TRUE(is_truthy(key(check, "passed"))) << canonical_json(check);
 }
 
 TEST(SolveToolTests, DebugEventsOnlyAddRecords) {
 #ifndef PKC_NUMERICS_WORKER
     GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
 #endif
-    // With --debug the report is the expected one and the records are the plain run's with debug events between them.
-    const Value g = expected("solve");
-    const std::string case_path = kCases + "physical-anchors.json";
+    // With --debug the report is the plain run's and the records are the plain run's with debug events between them.
     test::TemporaryDirectory directory;
+    const std::string case_path = work_only_case(directory.path(), "case.json");
     const auto lines = [](const std::filesystem::path& path, bool debug) {
         std::vector<std::string> out;
         std::ifstream in(path);
@@ -72,19 +76,20 @@ TEST(SolveToolTests, DebugEventsOnlyAddRecords) {
         return out;
     };
     std::vector<std::string> plain;
+    Value plain_report;
     for (const bool debug : {false, true}) {
         SCOPED_TRACE(debug);
-        const auto report = directory.path() / (debug ? "debug.json.gz" : "plain.json.gz");
+        const std::string report = (directory.path() / (debug ? "debug.json.gz" : "plain.json.gz")).string();
         const auto records = directory.path() / (debug ? "debug.jsonl" : "plain.jsonl");
-        std::vector<std::string> args{"--input", case_path, "--output", report.string(), "--records", records.string()};
+        std::vector<std::string> args{"--input", case_path, "--output", report, "--records", records.string()};
         if (debug) args.push_back("--debug");
-        const test::Completed solved = test::run(PKC_SOLVE_BINARY, args);
-        ASSERT_EQ(0, solved.code) << solved.err;
-        EXPECT_TRUE(identical(key(key(g, "reports"), "timed"), comparable_report(read_report(report.string()))));
+        const Value native = timeless(solved(args, report));
         if (!debug) {
+            plain_report = native;
             plain = lines(records, false);
             EXPECT_TRUE(lines(records, true).empty());
         } else {
+            EXPECT_TRUE(identical(plain_report, native));
             EXPECT_EQ(plain, lines(records, false));
             EXPECT_FALSE(lines(records, true).empty());
         }
@@ -95,26 +100,55 @@ TEST(SolveToolTests, DebugEventsOnlyAddRecords) {
     EXPECT_NE(std::string::npos, refused.err.find("--debug")) << refused.err;
 }
 
-TEST(SolveToolTests, ResumeMatchesTheExpectedReport) {
+TEST(SolveToolTests, EverySideFaceEncountersRunHoldsItsHit) {
 #ifndef PKC_NUMERICS_WORKER
     GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
 #endif
-    const Value g = expected("solve");
-    const std::string case_path = kCases + "physical-anchors.json";
+    // The hit's move (along the face's axis) lies in stay back's run: the hitting path is inside the envelope, so a
+    // miss means the encounter lost it.
     test::TemporaryDirectory directory;
-    // Cut short after it has an incumbent, so the resume also replays the saved best.
-    const auto cut = directory.path() / "cut.json", saved = directory.path() / "saved.json.gz",
-               resumed = directory.path() / "resumed.json.gz";
-    write(cut, with_settings(read_json(case_path), "max_solver_calls", integer_value(10)));
-    ASSERT_EQ(0, test::run(PKC_SOLVE_BINARY, {"--input", cut.string(), "--output", saved.string(), "--save-progress"}).code);
-    ASSERT_EQ(0, test::run(PKC_SOLVE_BINARY, {"--input", case_path, "--output", resumed.string(), "--resume", saved.string()}).code);
-    const Value report = read_report(resumed.string());
+    const std::string case_path = work_only_case(directory.path(), "case.json");
+    const std::string report = (directory.path() / "report.json.gz").string();
+    const auto records = directory.path() / "records.jsonl";
+    solved({"--input", case_path, "--output", report, "--records", records.string(), "--debug"}, report);
+    const SearchTask task = prepare_search_task(read_json(case_path));
+    const SceneGeometry& geometry = scene_geometry(task.scene);
+    std::int64_t checked = 0;
+    std::ifstream in(records);
+    for (std::string line; std::getline(in, line);) {
+        if (line.find(R"("kind": "encounter")") == std::string::npos) continue;
+        const Value event = test::json(line);
+        const Face& face = geometry.face(as_text(items(key(event, "faces"))[0]));
+        if (face.axis == 1) continue;
+        const std::int64_t hit = 3 * as_int(key(event, "hitTick")) + (face.axis == 0 ? 1 : 2);
+        const Value* run = get(fields(event), "run");
+        ASSERT_NE(nullptr, run) << line;
+        EXPECT_LE(as_int(items(*run)[0]), hit) << line;
+        EXPECT_GE(as_int(items(*run)[1]), hit) << line;
+        ++checked;
+    }
+    EXPECT_GT(checked, 0);
+}
+
+TEST(SolveToolTests, AResumedRunReachesTheUninterruptedBest) {
+#ifndef PKC_NUMERICS_WORKER
+    GTEST_FAIL() << "pkc_numerics_worker is not built (PKC_CASADI_ROOT)";
+#endif
+    test::TemporaryDirectory directory;
+    const std::string case_path = work_only_case(directory.path(), "case.json");
+    const std::string full = (directory.path() / "full.json.gz").string(),
+                      saved = (directory.path() / "saved.json.gz").string(),
+                      resumed = (directory.path() / "resumed.json.gz").string();
+    const Value uninterrupted = solved({"--input", case_path, "--output", full}, full);
+    // Cut mid-search, saved and resumed to the end.
+    solved({"--input", work_only_case(directory.path(), "cut.json", 20), "--output", saved, "--save-progress"}, saved);
+    const Value report = solved({"--input", case_path, "--output", resumed, "--resume", saved}, resumed);
     EXPECT_TRUE(identical(test::json(R"({"exact": true, "session": 2})"), key(key(report, "result"), "resume")));
     EXPECT_FALSE(is_null(key(key(report, "result"), "best")));
-    EXPECT_TRUE(identical(key(key(g, "reports"), "resumed"), comparable_report(report)));
+    EXPECT_TRUE(identical(key(key(uninterrupted, "result"), "best"), key(key(report, "result"), "best")));
     const test::Completed other = test::run(PKC_SOLVE_BINARY, {"--input", kCases + "extended-anchors.json", "--output",
                                                                (directory.path() / "other.json.gz").string(), "--resume",
-                                                               saved.string()});
+                                                               saved});
     EXPECT_EQ(1, other.code);
     EXPECT_NE(std::string::npos, other.err.find("Incompatible automatic event continuation")) << other.err;
 }

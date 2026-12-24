@@ -71,12 +71,13 @@ using test::replaced;
 using test::flags;
 
 // The ceiling options of `solids` among `members`, and a ceiling contact of an option of `solids` at a tick, carrying
-// its members' boxes as ladder geometry's contacts do.
+// its members' boxes and its regions as ladder geometry's contacts do (contact_profiles' with_boxes).
 std::vector<Face> ceiling_options(const Array& solids, const std::vector<std::int64_t>& members) {
     return test::solid_contact_options(solids, 1, -1, kSolverMargin, members);
 }
 Value ceiling_contact(const Array& solids, const Face& option, std::int64_t tick) {
     ContactEvent event = contact_event(option, Axis::y, 1, tick, ContactRole::ceiling);
+    event.regions = option.regions;
     std::vector<Box> boxes;
     for (const std::int64_t m : option.members) boxes.push_back(test::box_of(solids.at(static_cast<std::size_t>(m))));
     event.boxes = std::move(boxes);
@@ -114,8 +115,8 @@ Program empty_program(const Value& initial) {
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null})"));
+    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [],
+        "terminalSupport": null, "trace": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));

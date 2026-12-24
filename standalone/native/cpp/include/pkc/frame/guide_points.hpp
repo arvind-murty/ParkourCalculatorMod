@@ -27,6 +27,8 @@ struct GroundContact {
 };
 
 // The route's ground contacts (contact events onto a top face) in route order.
+// Stale (owner, 2026-12-20: research only, left as is): it reads a contact's own regions, which generated contacts no
+// longer carry (their programs' rows hold their rectangles), so it finds none on records made since.
 std::vector<GroundContact> ground_contacts(const Route& route);
 
 enum class GuideKind { obstacle, support, ceiling, wall, start, unmapped };
@@ -49,13 +51,14 @@ struct GuidePoint {
 // Every single-tick X or Z inequality row of `problem` (compiled from `route`) as a guide point, before any solve: the
 // rows that can turn tight. One per distinct row, in wall order. The kind and face come from the row's name, never
 // from geometry near it:
-// - obstacle: a row that holds the player off a face: 'avoidance:<face>' (a hit face), 'walk_off:<face>',
-//   'earlier_floor:<face>' and 'unplanned_stair:<face>' (a top face), with the face's corners on the row's side
-//   (face_corners over its whole cover).
+// - obstacle: a row that holds the player off a face: 'avoidance:<face>' (a hit face) and 'walk_off:<face>' (the
+//   launch top), with the face's corners on the row's side (face_corners over its whole cover).
 // - support, ceiling or wall: a region row ('contact:region') of a route contact event on a top face (a landing or a
 //   step), an underside or a side face, with the event's face.
 // - start: a start region row ('initial:0:<axis>:lo|hi'), with the start face.
 // - unmapped otherwise (named movement cases, unnamed route rows, a contact's avoidance rows), with no face.
+// Stale for support, ceiling and wall rows (research only, left as is): it matches them to a contact by the contact's
+// own regions, which generated contacts no longer carry, so on records made since they are unmapped.
 std::vector<GuidePoint> guide_points(const Scene& scene, const SceneGeometry& geometry, const Route& route,
                                      const Problem& problem);
 
@@ -71,8 +74,12 @@ struct ContactGuide {
 
 // The route's contacts as distinct guide points, in tick order: each contact event (a landing or step on a top face,
 // an underside, a side face) with its point: the region's point nearest the next contact's point, the last one's
-// nearest `beyond` (the guide point past the sequence). A landing's point is the edge of its region toward where the
+// nearest `beyond` (the guide point past the sequence), over the region's rectangles as the search places it
+// (pkc::contact_point, unclipped). A landing's point is the edge of its region toward where the
 // route goes next.
+// Stale (owner, 2026-12-20: research only, left as is): it reads a contact's own regions, which generated contacts no
+// longer carry (their programs' rows hold their rectangles), so it finds none on records made since; an older record's
+// regions have no rows in its profile, so contact_point fails on them.
 std::vector<ContactGuide> contact_guides(const Route& route, const Point& beyond);
 
 // The guide points whose rows are tight at `replay` (a replay of the witness on `problem`), with the witness's

@@ -25,10 +25,8 @@ class ConstraintVariants;
 struct EvaluateHooks {
     SolveHooks solve;                   // compiler, numerical solve, the node's ScopedWork, cancellation
     NumericalSolve numerical, confirm;  // relaxed dispatch solve and confirmation; empty for IPOPT
-    // The gate's model analysis of the route's plan.
-    std::function<std::shared_ptr<const GateAnalysis>(const Route& route, const Plan& plan,
-                                                      const VerticalCheck& vertical)>
-        analyze_model;
+    // The gate's analysis of the program, the one its creation screen built.
+    std::function<std::shared_ptr<const GateAnalysis>(const Program& program)> analysis;
     // The adapter's partial candidate check, bound to the program
     CandidateCheck candidate;
     std::function<void()> check_generation;  // the variants' cancellation, work and deadline check
@@ -48,7 +46,7 @@ struct EvaluateHooks {
 
 struct EvaluateOptions {
     double seconds = 3, candidate_seconds = 1;
-    std::optional<double> required_landing;  // the plane a frame's solve must end grounded on
+    std::optional<std::string> required_landing;  // the face a frame's solve must end on (landing_satisfied)
     std::optional<Route> final_route;        // the witness's route a frame-end re-solve repairs
     SolvePolicy policy;      // the validated policy (policy_spec)
     std::optional<EventCorridor> adapter_identity;  // the adapter's corridor

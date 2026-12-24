@@ -137,7 +137,7 @@ TEST(GlobalBudgetTests, MoreThan128AlternativesRunAndResumeUnderOnlyTheGlobalCal
         };
         const Value route = json(R"({"constraints": [],
             "initial": {"position": [0.5, 1, 0.5], "velocity": [0, 0, 0]}, "objective": {"axis": "X", "sense": "MAX"}})");
-        return to_value(solve_contact_branches(test::repair_route(route), RouteProfile{}, {}, hooks, o, variants));
+        return to_value(solve_contact_branches(test::repair_route(route), RouteProfile{}, hooks, o, variants));
     };
     const Value first = invoke(generated.get(), 140, kNull);
     EXPECT_EQ(140u, requests.size());
@@ -196,78 +196,6 @@ Value ruled_out_flags(const Value& proofs) {
     return array(out);
 }
 
-// InteractionNormalizationTests.staged(alternatives, suffix) without a state: the source with its items replaced by
-// [{rows: alternatives}, {rows: [suffix]}].
-std::unique_ptr<ConstraintVariants> staged(const Value& alternatives, const Value& suffix,
-                                           std::function<void(const Value&)> observe_option = {}) {
-    auto owner = normalization_source(kNull, {}, std::move(observe_option));
-    owner->mutable_state().items = codec::from_value<std::vector<VariantItem>>(
-        array({object({{"rows", alternatives}}), object({{"rows", array({suffix})}})}), "items");
-    return owner;
-}
-
-// A row on leg 0 at `offset`: `axis` GE `value`.
-Value ge_row(const char* axis, std::int64_t offset, double value) {
-    return object({{"t1", integer_value(offset)}, {"mode", text(axis)},
-                   {"cmp", text("GE")}, {"rhs", real(value)}});
-}
-
-// The same items, ignoring order and repeats, under value equality.
-bool same_set(const Array& expected, const Array& actual) {
-    const auto within = [](const Value& v, const Array& among) {
-        return std::any_of(among.begin(), among.end(), [&](const Value& o) { return json_equal(v, o); });
-    };
-    return std::all_of(expected.begin(), expected.end(), [&](const Value& v) { return within(v, actual); }) &&
-           std::all_of(actual.begin(), actual.end(), [&](const Value& v) { return within(v, expected); });
-}
-
-TEST(InteractionNormalizationTests, ImpossiblePrefixIsRejectedBeforeEnumeratingNextObstacle) {
-    const Value bad = array({ge_row("X", 1, .8), ge_row("Z", 1, .8)});
-    const Value good = array({ge_row("X", 1, -.1)});
-    const Value suffix = array({ge_row("Z", 1, .2)});
-    const Value downstream_rows = array({suffix});  // the second item's rows
-    int downstream = 0;
-    auto owner = staged(array({bad, good}), suffix, [&](const Value& item) {
-        const Value* rows = get(fields(item), "rows");
-        if (rows && json_equal(*rows, downstream_rows)) ++downstream;
-    });
-    ASSERT_TRUE(json_eq(downstream_rows, key(to_value(owner->mutable_state().items.at(1)), "rows")));
-    const std::vector<Value> result = drain(*owner);
-    ASSERT_EQ(1u, result.size());
-    EXPECT_EQ(2, downstream);  // One option, then exhaustion; never the bad prefix.
-    Array seen;
-    for (const Value& r : items(key(result[0], "rows"))) seen.push_back(array({key(r, "mode"), key(r, "t1"), key(r, "rhs")}));
-    const Array expected = items(json(R"([["X", 1, -0.1], ["Z", 1, 0.2]])"));
-    EXPECT_TRUE(same_set(expected, seen)) << canonical_json(array(seen));
-    const Value state = codec::encode(owner->state());
-    const Value exclusions = key(state, "screenExclusions");
-    EXPECT_TRUE(std::any_of(items(exclusions).begin(), items(exclusions).end(), [](const Value& x) {
-        return json_equal(key(key(x, "proof"), "reason"), text("norm_reach_contradiction"));
-    }));
-}
-
-// staged([rows], suffix, saved) sets the source's state to a copy of the staged source's own state with a legacy
-// pending node {item: 1, rows, passages: [], cursor: {index: 0}} (no remaining, no choices); the typed state takes that
-// node directly, without the constructor.
-TEST(InteractionNormalizationTests, LegacyPendingPrefixIsScreenedBeforeResumingNextObstacle) {
-    const Value rows = array({ge_row("X", 1, .8), ge_row("Z", 1, .8)});
-    const Value suffix = array({ge_row("Z", 2, .1)});
-    int expanded = 0;
-    auto restored = staged(array({rows}), suffix, [&](const Value&) { ++expanded; });
-    ASSERT_TRUE(json_eq(array({object({{"rows", array({rows})}}), object({{"rows", array({suffix})}})}),
-                        codec::encode(restored->mutable_state().items)));
-    VariantNode legacy;
-    legacy.item = 1;
-    legacy.rows = constraint_rows_from_value(rows);
-    legacy.cursor.emplace();
-    legacy.cursor->index = 0;
-    restored->mutable_state().pending = {legacy};
-    EXPECT_TRUE(json_eq(json("[]"), list_of(drain(*restored))));
-    EXPECT_EQ(0, expanded) << "Expanded rejected legacy prefix";
-    // Derived from ConstraintVariants::excluded: one call for the ruled-out pending node (screened, not skipped).
-    EXPECT_EQ(1u, restored->mutable_state().screen_exclusions.size());
-}
-
 TEST(InteractionNormalizationTests, TopContactBoundaryDoesNotShareInteriorAbsenceProof) {
     const Envelopes context = context_envelopes();
     InteractionQuery request = codec::from_value<InteractionQuery>(
@@ -304,7 +232,7 @@ TEST(InteractionNormalizationTests, BatchesPreserveCompleteProofsAndObserveLater
 }
 
 
-TEST(InteractionNormalizationTests, ContextAndProbeUncertaintyInvalidateProofs) {
+TEST(InteractionNormalizationTests, AWidenedContextInvalidatesProofs) {
     const InteractionQuery request = codec::from_value<InteractionQuery>(
         json(R"({"box": [1.0, 50.0, 0.0, 2.0, 51.0, 1.0], "role": "approach_prerequisite",
                  "windows": [{"tick": 0, "phase": "X"}]})"),

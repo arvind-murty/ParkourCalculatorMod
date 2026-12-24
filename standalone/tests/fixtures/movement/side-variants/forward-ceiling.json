@@ -4,14 +4,13 @@
    0,
    1
   ],
-  "forward": [
-   "Z-"
-  ],
-  "reserved": [
+  "forward": [],
+  "reserved": [],
+  "normal": [
    "X-",
    "X+"
   ],
-  "note": "roof over the Z- take-off (underside 2.9 < 1.5+1.8): the forward is screened out in the production search (sweep: never solved, side variants pass), so the side variants are queued normally; a forward that fails its node solve is covered by the stub-evaluator tests"
+  "note": "roof over the Z- take-off (underside 2.9 < 1.5+1.8): in player space it touches target's Z- edge at target's height, a closed edge, so no Z- entry is generated and the side variants are untagged, queued normally; a forward that fails its node solve is covered by the stub-evaluator tests"
  },
  "request": {
   "version": 1,

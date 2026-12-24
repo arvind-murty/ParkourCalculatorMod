@@ -16,6 +16,8 @@
 namespace pkc {
 
 inline constexpr double kRowWidening = 1e-7;  // how far a state box tightened by a row sits outside that row
+// How far a state's interval may invert before it is a contradiction; a reader clipping to that state accepts the same.
+inline constexpr double kIntervalTolerance = 1e-7;
 
 using Interval = std::array<double, 2>;  // [lo, hi]
 
@@ -32,10 +34,10 @@ struct PhaseBoxes {
 // disk relaxation's proof and the program proof, which copy one another's reasons.
 enum class ProofReason {
     all_interaction_alternatives_excluded,
-    composition_rejected,
     contact_reach_contradiction,
     disk_control_relaxation_infeasible,
     entry_impossible,
+    fit_position_unreachable,
     interaction_distance_unreachable,
     interaction_region_unreachable,
     interaction_row_unreachable,
@@ -46,7 +48,6 @@ enum class ProofReason {
     not_ruled_out,
     required_interaction_unreachable,
     search_policy,
-    unknown_approach,
     vertical_schedule,
     window_outside_context
 };
@@ -136,5 +137,16 @@ ReachVerdict interaction_reachability(const Envelopes& envelopes, const Interact
 // One interaction_reachability verdict per interaction.
 std::vector<ReachVerdict> interaction_reachability_many(const Envelopes& envelopes,
                                                         const std::vector<Interaction>& interactions);
+
+// Whether the single-state X/Z `rows` of a move appended at state `cut` (relative to it) contradict one another: their
+// regions out of reach of each other by the ticks between. reachable_envelopes' own forward pass, interval passes and
+// travel test over the move's ticks alone, with the move's push and friction per tick (`magnitudes`, `frictions`, its
+// first tick first), from the reach, velocity bounds and travel speed of `approach` (envelopes with their model, over
+// the program the move is appended to) at `cut`, testing travel between the constrained states only. None when the rows
+// constrain fewer than two states or a state past the move's ticks.
+std::optional<ReachContradiction> held_contradiction(const Envelopes& approach, std::int64_t cut,
+                                                     const std::vector<ConstraintRow>& rows,
+                                                     const std::vector<double>& magnitudes,
+                                                     const std::vector<double>& frictions);
 
 }  // namespace pkc

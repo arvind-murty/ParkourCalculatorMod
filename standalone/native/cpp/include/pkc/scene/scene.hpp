@@ -59,8 +59,8 @@ struct Objective {
 // A scene's declared movement search: the limits and generator types it sets; movement_settings checks them and fills
 // in the rest.
 struct MovementSearch {
-    std::optional<std::int64_t> max_inputs, max_prefixes, max_queued_prefixes, max_choices_per_type, max_interactions,
-        max_entry_inputs, expansions_per_proposal;
+    std::optional<std::int64_t> max_inputs, max_prefixes, max_queued_prefixes, max_choices_per_type, max_entry_inputs,
+        expansions_per_proposal;
     std::optional<std::vector<MovementType>> types;
 };
 

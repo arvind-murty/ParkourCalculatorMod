@@ -44,7 +44,8 @@ No profile of where the C++ solver spends its time is recorded; take one before 
   during a run only with `--save-progress`.
 - Shared interaction screens before any solve: interval and disk-relaxation reachability
   ([obstacle relevance](design/OBSTACLE_RELEVANCE.md)), and accumulated passage rows screened before each extension
-  ([avoidance passages](design/AVOIDANCE_PASSAGES.md)). The scene's face table (`Scene::geometry`, built once with
+  ([avoidance passages](design/AVOIDANCE_PASSAGES.md)). A program's reach envelopes are built once, by its creation
+  screen, and its node and leg solves read that analysis from the gate's cache. The scene's face table (`Scene::geometry`, built once with
   each top's reachable faces and step neighbours) removes faces out of one flight's reach, and tops out of one step's,
   before generation.
 - Children extend their parent: an append without ladder involvement traces only its new ticks and shares the
@@ -60,7 +61,7 @@ No profile of where the C++ solver spends its time is recorded; take one before 
 | File | What to look at without changing behavior |
 | --- | --- |
 | `canonical`, `search/identity` | `digest` (owned by `canonical`; a replacement must keep its exact bytes, since search order breaks ties on it), `solve_identity`: repeated canonical serialization. |
-| `program`, `gate` | `program_search_key` (a digest over owners and the repair state), `compile_program`: repeated serialization of immutable content. `program_physics_key` resumes the parent's per-state chain. |
+| `program`, `gate` | `program_key` (the shared, variant and repair chains plus the walked program fields), `compile_program`: repeated serialization of immutable content. Both keys resume the parent's per-state chains. |
 | `reachability/service`, `search/application_internal.hpp` | `Gate::prepare` key construction (scene and program physics key), which costs even on a cache hit. |
 | `search/engine` | `evaluate_prepared`: coefficients, replay, solve identity, variants, validation. |
 | `constraints/variants` | Repeated canonical row sets and cursor records. |
@@ -73,20 +74,22 @@ No profile of where the C++ solver spends its time is recorded; take one before 
 1. Canonical identity outputs stay identical for unchanged semantics: no rounding,
    coordinate normalization, dropped ownership fields or constant-ID shortcuts. A
    pure cache or copy optimization needs no physical or search policy bump.
-2. Physical keys exclude descriptive metadata; search keys keep constraint owners,
-   committed horizon, interactions and sometimes repair state.
-   `candidate_key` (`search/feasibility`) excludes repair state. Keep the contracts distinct.
+2. Physical keys exclude descriptive metadata and key only solver caches and the solve identity; the program key
+   (`program_key`) is the whole program in three parts with the rows' owners and corner turns,
+   never the repair state or warm yaw. Keep the contracts distinct.
 3. Solve identity covers initial state, the scene's geometry, input policy, program,
    objective and coefficients, plus the caller's solve intent, node query and
    assembly context. Different `stopOnFeasible` or oracle behavior never share an
    exact repair result.
-4. Reachability proofs are scoped to role, windows, phases, rows, contact context
-   and named-probe uncertainty. A conditioned row set cannot poison the
+4. Reachability proofs are scoped to role, windows, phases, rows and contact
+   context. A conditioned row set cannot poison the
    unconditioned analysis.
 5. Never cache a mutable object by identity across mutations or saves, unless it is behind
    a freeze boundary: a built program's content (profile, trace, movement units, ladder events
-   and their elements) never changes, so children share it. A timeout during construction
-   commits no partial result and consumes no raw ordinal.
+   and their elements) never changes, so children share it. A value cached on a program and
+   derived from its content (`children_chain`) is cleared wherever a copy changes that content
+   (`retain_prefix`). A timeout during construction commits no partial result and consumes no
+   raw ordinal.
 6. Caller mutations must not alter cached canonical values. Performance caches are
    disposable: rebuild them on external resume and never serialize them per node.
 7. Ordering and deferral verdicts are not physical facts; incumbent, latch and peer

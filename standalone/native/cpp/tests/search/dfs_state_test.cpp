@@ -2,12 +2,15 @@
 
 #include <gtest/gtest.h>
 
+#include "pkc/search/application.hpp"
+#include "support/compiler.hpp"
+#include "support/generation.hpp"
+#include "support/numerics.hpp"
 #include "support/values.hpp"
 
 namespace pkc {
 namespace {
 
-using test::expected;
 using test::identical;
 using test::key;
 
@@ -19,18 +22,24 @@ bool any_record_with_frame_end(const Value& state) {
     return false;
 }
 
-// The states a real search published: the recorded corpus must still cover frame-end records and
-// frontier generations, and each round-trips through the typed state.
-TEST(DfsStateTests, PublishedDfsStatesRoundTrip) {
-    const Value g = expected("programs");
-    const Array& states = items(key(g, "dfsStates"));
-    bool frame_ends = false, generations = false;
-    for (const Value& state : states) {
-        frame_ends = frame_ends || any_record_with_frame_end(state);
-        for (const Value& frame : items(key(state, "frames"))) generations = generations || is_truthy(key(frame, "generation"));
-        EXPECT_TRUE(identical(state, to_value(dfs_state_from_value(state))));
-    }
-    EXPECT_TRUE(frame_ends && generations);
+// The state a real search publishes round-trips through the typed state. A work-only Real11 physical-anchors search
+// capped at 60 solver calls holds frame-end records and frontier generations, and its frames carry their programs.
+TEST(DfsStateTests, APublishedDfsStateRoundTrips) {
+    REQUIRE_WORKER();
+    const Value fixture = test::standalone_json("cases/real11/physical-anchors.json");
+    SolveCaseOptions options;
+    options.worker = test::worker();
+    options.max_solver_calls = 60;
+    const Value solved = solve_case(
+        object(with(fields(fixture), "settings", object(with(fields(key(fixture, "settings")), "work_only",
+                                                             boolean(true))))),
+        options);
+    const Value& state = key(key(key(solved, "result"), "searchState"), "dfs");
+    bool generations = false;
+    for (const Value& frame : items(key(state, "frames"))) generations = generations || is_truthy(key(frame, "generation"));
+    EXPECT_TRUE(any_record_with_frame_end(state));
+    EXPECT_TRUE(generations);
+    EXPECT_TRUE(identical(state, to_value(dfs_state_from_value(state))));
 }
 
 }  // namespace

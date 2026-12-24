@@ -8,9 +8,10 @@
    "Z-"
   ],
   "reserved": [
-   "X-"
+   "X-",
+   "X+"
   ],
-  "note": "diagonal objective on an open floor: dominance when progress is not along the forward axis"
+  "note": "diagonal objective on an open floor: dominance when progress is not along the forward axis; the decision point faces only Z-, so both X sides are held"
  },
  "request": {
   "version": 1,

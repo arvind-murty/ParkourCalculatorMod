@@ -36,6 +36,7 @@
 #include "schema.hpp"
 #include "search/application_internal.hpp"
 #include "search/exclusion_records.hpp"
+#include "support/movement.hpp"
 #include "support/search.hpp"
 #include "support/values.hpp"
 
@@ -242,6 +243,37 @@ TEST(FrontierTests, AlternativesHeldOnOneNodeComeBackInQueuePriorityOrder) {
     EXPECT_TRUE(json_eq(programs({timed("short", 2)}), programs(s.pending)));
 }
 
+TEST(FrontierTests, ReservesComeBackDeepestDecisionFirstAndBackwardVariantsLastOneAtATime) {
+    // Decision P (depth 2) and its parent Q (depth 1) both died. P's faster take-off reserve comes back first, then
+    // P's backward variants in priority order, then Q's reserve though its priority is the best; each waits until the
+    // one restored before it dies.
+    const auto reserve = [](const char* name, const char* decision, std::int64_t depth, bool backward, std::int64_t T) {
+        Program p = node(name);
+        p.notes.last_solved_depth = T;  // the priority's T
+        HeldAlternative h = held({p}, Watch{named(decision)});
+        h.depth = depth;
+        if (backward) h.backward = true;
+        return h;
+    };
+    OrderedMap<HeldAlternative> alternatives;
+    alternatives["qr"] = reserve("qr", "Q", 1, false, 0);
+    alternatives["pb"] = reserve("pb", "P", 2, true, 5);
+    alternatives["pr"] = reserve("pr", "P", 2, false, 9);
+    alternatives["pb2"] = reserve("pb2", "P", 2, true, 3);
+    Continuation s =
+        state(parents({{"P", "Q"}, {"qr", "Q"}, {"pr", "P"}, {"pb", "P"}, {"pb2", "P"}}), std::move(alternatives));
+    const PriorityHook priority = [](const Program& p, const std::string& identity) {
+        return PriorityKey{*p.notes.last_solved_depth, 0, 0, identity};
+    };
+    for (const char* next : {"pr", "pb2", "pb", "qr"}) {
+        SCOPED_TRACE(next);
+        EXPECT_TRUE(restore_alternatives(s, {}, priority));
+        EXPECT_TRUE(json_eq(programs({node(next)}), programs(s.pending)));
+        s.pending.clear();  // it died
+    }
+    EXPECT_FALSE(restore_alternatives(s, {}, priority));
+}
+
 TEST(FrontierTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
@@ -274,7 +306,7 @@ using test::number;
 
 // The frontier's default seed: the empty program at the scene's initial state on the start block.
 Program root(const Scene& scene) {
-    Object r = fields(to_value(empty_program(scene.initial, 0.)));
+    Object r = fields(to_value(empty_program(scene.initial, kVerticalThreshold)));
     put(r, "terminalSupport", text(scene.start_block));
     return program_from_value(object(r));
 }
@@ -495,51 +527,48 @@ TEST(FrontierTests, SuspendedExactChildResumesSameChoiceBeforeSiblings) {
     EXPECT_GE(resumed_calls, 1u);  // the resumed run evaluates the node in flight first
 }
 
-TEST(FrontierTests, ActualLandingClockBindsBeforeUnusedSuffixAndDropsOwnedFutureRows) {
-    const Scene s = flat_scene();
-    Object root = fields(to_value(empty_program(s.initial, 0.)));
-    put(root, "terminalSupport", text("start"));
-    const Box& typed = s.collision_scene.value().solids.at(support_named(s, "goal").solid_index.value());
-    const Region region = expanded_face(typed, 1, 1e-6);
-    GenerationContext threshold;
-    threshold.threshold = 0.;
-    ChoiceParts parts;
-    parts.vertical = {VerticalContact{12, -1, 1., std::nullopt, std::nullopt, std::nullopt, std::nullopt}};
-    ContactEvent finite;
-    finite.offset = 11;
-    finite.axis = Axis::y;
-    finite.direction = -1;
-    finite.boxes = std::vector<Box>{typed};
-    finite.regions = std::vector<Region>{region};
-    finite.face = "goal";
-    parts.finite = {finite};
-    parts.constraints = {
-        ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::string("future-owned"), 100., 13}};
-    std::optional<MovementChoice> choice =
-        event_choice(threshold, MovementType::normal, boundary_state(program_from_value(object(root))),
-                     13, true, parts);
-    ASSERT_TRUE(choice.has_value());
-    // The future row belongs to a later event, not the achieved landing.
-    choice->profile.constraint_owners = std::vector<std::int64_t>{13};
+// A blip-up names no support of its own; onto the frame's goal it arrives naming the goal, as the program its move
+// appended (it keeps the ticks it was appended at).
+TEST(FrontierTests, ABlipUpOntoTheGoalArrivesAsTheProgramItsMoveAppended) {
+    const Scene s = prepare_scene(test::with_field(key(test::stepping_fixture("blip_up"), "request"), "goalBlock",
+                                                   text("higher")));
+    const std::string goal = scene_geometry(s).goal_face(s).name;
+    Program root = empty_program(s.initial, kVerticalThreshold);
+    GenerationContext context;
+    context.program = std::make_shared<const Program>(root);
+    context.state = boundary_state(root);
+    context.max_inputs = 40;
+    context.cases = std::set<MovementCase>{MovementCase::blip_up};
+    context.scene = std::make_shared<const GenerationScene>(s);
+    std::optional<MovementChoice> blip_up;
+    for (const MovementChoice& c : generate_choices(MovementType::stepping, context))
+        if (!c.profile.case_events.empty() && c.profile.case_events.back().movement_case == MovementCase::blip_up &&
+            c.profile.case_events.back().face == goal) {
+            blip_up = c;
+            break;
+        }
+    ASSERT_TRUE(blip_up.has_value());
+    ASSERT_FALSE(blip_up->terminal_support.has_value());
+    root.terminal_support = scene_geometry(s).start_face(s).name;
     FrontierRun run(s);
-    bool generated = false;  // the generator yields `choice` once across every call
+    bool generated = false;  // the generator yields the blip-up once across every call
     run.choices = [&](MovementType, const GenerationContext&) {
         if (generated) return std::vector<MovementChoice>{};
         generated = true;
-        return std::vector<MovementChoice>{*choice};
+        return std::vector<MovementChoice>{*blip_up};
     };
     run.evaluate = [](Program&, OrderedMap<NodeEntry>&) -> NodeEvaluation {
         ADD_FAILURE() << "Arrival should use mandatory anchor solve";
         throw std::runtime_error("Arrival should use mandatory anchor solve");
     };
     Generation generation;
-    Frontier source = run.frontier(generation, movement_settings(s), {program_from_value(object(root))});
+    Frontier source = run.frontier(generation, movement_settings(s), {root});
     const std::optional<Program> p = source.next();
     source.close();
     ASSERT_TRUE(p.has_value());
-    EXPECT_EQ(12, p->profile.duration);
-    EXPECT_EQ(std::optional<std::string>("goal"), p->terminal_support);
-    EXPECT_TRUE(p->profile.position_constraints.empty());
+    EXPECT_EQ(blip_up->profile.duration, p->profile.duration);
+    EXPECT_EQ(std::optional<std::string>(goal), p->terminal_support);
+    EXPECT_EQ(std::optional<std::int64_t>(0), p->parent_ticks);
 }
 
 // The side a step or slab boost enters by, from its last keep-outside row (nullopt: none).
@@ -611,21 +640,20 @@ Value moved_request(const std::string& name, const Value& request) {
 }
 
 // The root decision is the null-gate one-tick non-jump child on the start block with the start as its decision point,
-// and only its one-tick step or slab boost children are kept. expansion_context's forward comes from a guide leg along
+// and only its step (one tick) or slab boost (two ticks, landing on its top) children are kept. expansion_context's forward comes from a guide leg along
 // the fixture's leg (its moves, margin .3); `keep` is the NodeSearch screen when a child is proposed and `eligible` when
 // taken.
 SideRun side_frontier(const SideOptions& o) {
     const Value raw = test::fixture("movement/side-variants/" + o.name + ".json");
     const Scene s = prepare_scene(moved_request(o.name, key(raw, "request")));
     const std::string start_block = s.start_block;
-    Object start_value = fields(to_value(empty_program(s.initial, 0.)));
+    Object start_value = fields(to_value(empty_program(s.initial, kVerticalThreshold)));
     put(start_value, "terminalSupport", text(start_block));
     const Program start = program_from_value(object(start_value));
     GenerationContext context;
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.max_inputs = 40;
-    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(s);
     std::optional<Program> root;
     for (const MovementChoice& choice : generate_choices(MovementType::normal, context)) {
@@ -645,8 +673,9 @@ SideRun side_frontier(const SideOptions& o) {
     const auto keep = [&o, &taken](const Program& p) {
         std::vector<MovementCase> cases;
         for (const CaseEvent& e : p.profile.case_events) cases.push_back(e.movement_case);
+        const std::int64_t ticks = o.movement_case == MovementCase::slab_boost ? 2 : 1;
         const bool ok = (p.profile.duration == 1 && cases.empty()) ||
-                        (p.profile.duration == 2 && cases == std::vector<MovementCase>{o.movement_case});
+                        (p.profile.duration == 1 + ticks && cases == std::vector<MovementCase>{o.movement_case});
         if (ok && o.drop && side(p) == o.drop) {
             // Accepted when generated, dropped when taken from the queue.
             return ++taken[*o.drop] == 1;
@@ -656,6 +685,13 @@ SideRun side_frontier(const SideOptions& o) {
     SideRun out;
     std::vector<Program> forwards, alternatives;
     FrontierRun run(s);
+    // The fixtures' held sides lie out of the take-off's reach (one tick from the start), which generation's row check
+    // drops; these tests are about how the frontier holds and promotes sides, so the step's own reach query (labelled
+    // by its case) is allowed and every other query is the real gate's.
+    run.gate.answer_query = [&o](const GateLabel& label, bool) -> std::optional<ReachVerdict> {
+        if (label.role == codec::enum_name(o.movement_case)) return ReachVerdict{};
+        return std::nullopt;
+    };
     run.screen = [&o, &keep](Program& p) -> Value {
         if (o.screen) {
             Value proof = o.screen(p);
@@ -667,7 +703,9 @@ SideRun side_frontier(const SideOptions& o) {
     run.evaluate = [&](Program& p, OrderedMap<NodeEntry>&) {
         const bool alternative = p.notes.alternative_of && !p.notes.alternative_of->empty();
         const Value tag_side = p.notes.side_variant ? codec::encode(p.notes.side_variant->side) : kNull;
-        out.log.push_back(alternative ? text("alternative") : tag_side);
+        // An untagged side is a backward variant (O10), restored after the decision's sides.
+        const Value logged = !is_null(tag_side) || !side(p) ? tag_side : text("backward " + *side(p));
+        out.log.push_back(alternative ? text("alternative") : logged);
         // The evaluated program comes back without its tag, as branch_program returns it.
         Program program = p;
         program.notes.side_variant.reset();
@@ -755,11 +793,12 @@ TEST(SideVariantFrontierTests, ASlackForwardHoldsItsSidesUntilItsBranchDies) {
     const Value forward = items(pair).at(0), forward_side = items(pair).at(1);
     EXPECT_TRUE(json_eq(array({text("Z-"), object({{as_text(forward), text("slack")}}), text("slab_boost"), text("target")}),
                       array({forward_side, key(minus, "outcomes"), key(minus, "case"), key(minus, "face")})));
-    // Once the forward's branch died, both are restored.
+    // Once the forward's branch died, both are restored, then the decision's backward Z+ side (O10).
     r = side_frontier(corridor_long());
     ASSERT_FALSE(r.log.empty());
-    EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], []])"),
-                      array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
+    EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], "backward Z+", []])"),
+                      array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size() - 1))), r.log.back(),
+                             held_sides(r.state)})));
     ASSERT_TRUE(r.state.side_reserves.has_value());
     EXPECT_TRUE(r.state.side_reserves->empty());
 }
@@ -774,6 +813,12 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
         ASSERT_FALSE(r.log.empty());
         EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"], []])"),
                           array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size()))), held_sides(r.state)})));
+        // The live forward keeps the decision alive, so its backward Z+ side (O12) stays held. (No blip enters across
+        // Z+: it would land on the corridor beyond the target's Z+ side, past the corridor's end.)
+        std::size_t held_backward = 0;
+        for (const auto& [_, h] : r.state.alternatives.value().items)
+            held_backward += h.backward.value_or(false) && h.next == 0;
+        EXPECT_EQ(1u, held_backward);
         std::set<SideOutcome> outcomes;
         for (const SideVariantRecord& v : r.state.side_variants.value())
             for (const auto& [node, o2] : v.outcomes.value().items) outcomes.insert(o2);
@@ -784,7 +829,7 @@ TEST(SideVariantFrontierTests, ATightFailedOrDroppedForwardPromotesItsSides) {
     SideOptions o = corridor_long();
     o.drop = "Z-";
     o.live = Live::forwards;
-    EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(o).log)));
+    EXPECT_TRUE(json_eq(json(R"(["X+", "X-", "backward Z+"])"), sorted_texts(side_frontier(o).log)));
 }
 
 TEST(SideVariantFrontierTests, AHeldSideWaitsForTheForwardNodeAlternatives) {
@@ -796,21 +841,45 @@ TEST(SideVariantFrontierTests, AHeldSideWaitsForTheForwardNodeAlternatives) {
     EXPECT_TRUE(json_eq(json(R"([["Z-", "alternative"], ["X+", "X-"]])"), array({array(r.log), held_sides(r.state)})));
     o.live = Live::none;
     r = side_frontier(o);
-    EXPECT_TRUE(json_eq(json(R"([["Z-", "alternative"], ["X+", "X-"]])"),
-                      array({slice(r.log, 0, 2), sorted_texts(items(slice(r.log, 2, r.log.size())))})));
+    EXPECT_TRUE(json_eq(json(R"([["Z-", "alternative"], ["X+", "X-"], "backward Z+"])"),
+                      array({slice(r.log, 0, 2), sorted_texts(items(slice(r.log, 2, r.log.size() - 1))),
+                             r.log.back()})));
 }
 
-TEST(SideVariantFrontierTests, TwoForwardsHoldTheirSideWhileEitherIsSlack) {
-    // two-forward-plus-side: the decision point is outside the target's X- and Z- sides.
+TEST(SideVariantFrontierTests, ABackwardSideIsScreenedOnlyWhenTakenAndDiesIfItFails) {
+    // corridor-long: the Z+ slab boost is backward (O12, opposite the faced Z- side). It is held unscreened, comes back
+    // once the decision's other moves died, and is screened once, when taken; failing that screen, it never reaches a
+    // node solve.
+    SideOptions o = corridor_long();
+    int screens = 0;
+    o.screen = [&screens](const Program& p) -> Value {
+        if (side(p) != std::optional<std::string>("Z+") || p.profile.duration != 3) return Value{nullptr};
+        ++screens;
+        return json(R"({"reason": "no_program"})");
+    };
+    const SideRun r = side_frontier(o);
+    EXPECT_EQ(1, screens);
+    EXPECT_TRUE(json_eq(json(R"(["Z-", ["X+", "X-"]])"),
+                        array({r.log.at(0), sorted_texts(items(slice(r.log, 1, r.log.size())))})));
+    std::size_t restored = 0;
+    for (const auto& [_, h] : r.state.alternatives.value().items)
+        restored += h.backward.value_or(false) && h.next == 1;
+    EXPECT_EQ(1u, restored);
+}
+
+TEST(SideVariantFrontierTests, TwoForwardsMakeTheOtherSidesBackward) {
+    // two-forward-plus-side: the decision point is outside the target's X- and Z- sides, so X+ and Z+ are backward
+    // (O12): no forward outcome releases them; they come back only once the decision is exhausted.
     SideOptions o;
     o.name = "two-forward-plus-side";
     o.outcomes = {{"Z-", "tight"}};
     o.live = Live::forwards;
     SideRun r = side_frontier(o);
-    EXPECT_TRUE(json_eq(json(R"([["X-", "Z-"], ["X+"]])"), array({sorted_texts(r.log), held_sides(r.state)})));
+    EXPECT_TRUE(json_eq(json(R"([["X-", "Z-"], []])"), array({sorted_texts(r.log), held_sides(r.state)})));
     o.outcomes = {{"X-", "tight"}, {"Z-", "exhausted"}};
+    o.live = Live::none;
     r = side_frontier(o);
-    EXPECT_TRUE(json_eq(json(R"(["X+", "X-", "Z-"])"), sorted_texts(r.log)));
+    EXPECT_TRUE(json_eq(json(R"(["X-", "Z-", "backward X+", "backward Z+"])"), sorted_texts(r.log)));
 }
 
 TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuccess) {
@@ -820,7 +889,7 @@ TEST(SideVariantFrontierTests, AHeldSideSurvivesAResumeAndNeverRestoresBelowASuc
     Continuation saved = test::saved_and_resumed(first.state);
     SideOptions again = corridor_long();
     again.continuation = saved;
-    EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(again).log)));
+    EXPECT_TRUE(json_eq(json(R"(["X+", "X-", "backward Z+"])"), sorted_texts(side_frontier(again).log)));
     std::set<std::string> nodes;
     for (const SideVariantRecord& v : saved.side_variants.value())
         for (const SideForward& f : v.forwards) nodes.insert(std::get<0>(f).value());
@@ -886,7 +955,7 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     o.screen = [](const Program& p) {
         return side(p) == std::optional<std::string>("Z-") ? json(R"({"reason": "no_program"})") : Value{nullptr};
     };
-    EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), sorted_texts(side_frontier(o).log)));
+    EXPECT_TRUE(json_eq(json(R"(["X+", "X-", "backward Z+"])"), sorted_texts(side_frontier(o).log)));
     // forward-goal: a normal step onto the goal is complete, has no node solve, and is emitted with its sides.
     o = SideOptions();
     o.name = "forward-goal";
@@ -894,8 +963,8 @@ TEST(SideVariantFrontierTests, SidesAreQueuedAtOnceWithoutAForwardToWaitFor) {
     o.live = Live::forwards;
     r = side_frontier(o);
     ASSERT_TRUE(r.state.side_reserves.has_value());
-    // No log, sides X+, X- and Z- emitted, no reserves left.
-    EXPECT_TRUE(json_eq(json(R"([[], ["X+", "X-", "Z-"]])"), array({array(r.log), sides(r.emitted)})));
+    // No log, sides X+, X- and Z- emitted, then the backward Z+ side once the decision is exhausted; no reserves left.
+    EXPECT_TRUE(json_eq(json(R"([[], ["X+", "X-", "Z+", "Z-"]])"), array({array(r.log), sides(r.emitted)})));
     EXPECT_TRUE(r.state.side_reserves->empty());
 }
 

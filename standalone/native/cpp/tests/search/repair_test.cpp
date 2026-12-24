@@ -18,6 +18,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/canonical.hpp"
+#include "pkc/movement/contact_combinations.hpp"
 #include "pkc/scene/static_collision.hpp"
 #include "pkc/search/feasibility.hpp"
 #include "pkc/work.hpp"
@@ -223,7 +224,7 @@ Value invoke_source(const Sourced& o, ConstraintVariants* variants, const Answer
         return test::solve_result(find(request, confirmation));
     };
     r.vertical_check = [vertical = o.vertical](const Route&, const Profile&, const Plan&) { return vertical; };
-    return to_value(solve_contact_branches(test::repair_route(o.request_route), o.profile, {}, hooks, r, variants));
+    return to_value(solve_contact_branches(test::repair_route(o.request_route), o.profile, hooks, r, variants));
 }
 
 // A climbing repair on option_source(n): value(i) answers twin variant i
@@ -836,9 +837,10 @@ Value clipped_last_movement(const std::string& face, bool defer) {
     o.vertical = checked_vertical();
     o.defer_last_movement = defer;
     o.profile.profile.contact_events = codec::from_value<std::vector<ContactEvent>>(
-        json(R"([{"axis": "Y", "direction": -1, "offset": 1, "role": "landing", "face": "floor",
-                  "regions": [[-1, -1, 1, 1]]}])"),
-        "contactEvents");
+        json(R"([{"axis": "Y", "direction": -1, "offset": 1, "role": "landing", "face": "floor"}])"), "contactEvents");
+    // The landing's rectangle, as generation writes it.
+    o.profile.profile.position_constraints =
+        finite_rows(1, {-1., -1., 1., 1.}, contact_region_offset(o.profile.profile.contact_events[0]));
     const Twin root(wall0_root());
     std::vector<Value> requests;
     o.check_scene = [&](const SceneGeometry& faces, const CollisionScene&, const SceneCheckRequest&, double) {
@@ -859,8 +861,9 @@ Value clipped_last_movement(const std::string& face, bool defer) {
     });
 }
 
-TEST(RepairTreeTests, AClipPastTheEndingRectangleWaitsForTheNextMovement) {
-    // w1 X- (X 1.7) lies past the floor region: the root point is kept with the clip deferred, nothing repaired.
+TEST(RepairTreeTests, AClipWhoseWindowNeedsTheNextJumpWaitsForTheNextMovement) {
+    // w1 X- (X 1.7) lies past the floor region, so its window wants the jump after, past the program's end: the root
+    // point is kept with the clip deferred after the floor, nothing repaired.
     const Value deferred = clipped_last_movement("w1 X-", true);
     EXPECT_EQ(0, metric(deferred, "hitPoints"));
     EXPECT_TRUE(json_eq(text("floor"), key(key(key(deferred, "best"), "geometryCheck"), "deferred")));
@@ -1832,7 +1835,7 @@ Value exercise_incumbent(bool valid_seed = true, bool repair = false, bool error
         return verdict;
     };
     const Value result =
-        to_value(solve_contact_branches(test::repair_route(request), {}, {}, SolveHooks{}, o, nullptr));
+        to_value(solve_contact_branches(test::repair_route(request), {}, SolveHooks{}, o, nullptr));
     if (valid_seed) {
         EXPECT_TRUE(json_eq(integer_value(repair ? 3 : 1), key(key(key(result, "best"), "candidate"), "objective")));
         EXPECT_TRUE(json_eq(text("feasible"), key(result, "status")));
@@ -1883,7 +1886,7 @@ TEST(AnchorRepairTests, StopPolicyKeepsValidationAndCannotReusePolishedContext) 
         o.candidate_filter = accepts(true);
         o.stop_on_feasible = stop_on_feasible;
         o.resume_state = test::repair_state(resume_state);
-        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, SolveHooks{}, o, nullptr));
     };
     const Value first = invoke_with(true, kNull);
     const Value second = invoke_with(false, key(first, "repairState"));
@@ -1898,7 +1901,7 @@ TEST(AnchorRepairTests, ARelaxedRepairStateNeverResumesUnderIpopt) {
         o.repair_scope->solve_policy = policy_spec(object({{"numerical", text(backend)}}), false);
         o.candidate_filter = accepts(true);
         o.resume_state = test::repair_state(resume_state);
-        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, SolveHooks{}, o, nullptr));
     };
     const Value relaxed = invoke_with("relaxed");
     EXPECT_TRUE(is_truthy(key(key(invoke_with("relaxed", key(relaxed, "repairState")), "repairResume"), "compatible")));
@@ -1916,7 +1919,7 @@ TEST(AnchorRepairTests, CompletedOracleRejectsOnlySelectedModelAndLimitsStayPend
                                        {"attempts", array({object({{"diagnostics", array({diagnostic})}})})}});
         RepairOptions o = anchor_options(returns(response), false);
         o.oracle_rejection = true;
-        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, SolveHooks{}, o, nullptr));
     };
     const Value rejected = key(invoke_with("Infeasible_Problem_Detected"), "repairState");
     const Value limited = key(invoke_with("Maximum_CpuTime_Exceeded"), "repairState");
@@ -1941,7 +1944,7 @@ TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
                                        {"attempts", array({object({{"status", text("blocked")}, {"certificate", certificate}})})}});
         RepairOptions o = anchor_options(returns(response), false);
         o.oracle_rejection = true;
-        return to_value(solve_contact_branches(test::repair_route(route()), {}, {}, SolveHooks{}, o, nullptr));
+        return to_value(solve_contact_branches(test::repair_route(route()), {}, SolveHooks{}, o, nullptr));
     };
     const Value proven = invoke_with("search_exhausted");
     const Value& completed_list = key(key(proven, "repairState"), "completed");
@@ -1956,6 +1959,144 @@ TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
     const Value interrupted = key(invoke_with("deadline"), "repairState");
     EXPECT_FALSE(is_truthy(key(first_of(key(interrupted, "completed")), "proven")));
     EXPECT_EQ(1u, length(key(interrupted, "unresolved")));
+}
+
+// The start top b0 (plane 1), a step face b1 up +x (plane 1.5, x 1.7..3.3 by z -.3..2.3) and a low ceiling b2 over
+// the take-off (underside plane 1.2, cover x .7..1.7 by z -.3..1.3: the step clips it at x 1.7, a closed edge),
+// ExposureTests.AStepRisesFromItsTakeoffBox's scene in player space.
+SceneGeometry takeoff_scene() {
+    return SceneGeometry({{-2., 0., -2., 2., 1., 4.}, {2., 0., 0., 3., 1.5, 2.}, {1., 3., 0., 2., 4., 1.}},
+                         {"b0", "b1", "b2"});
+}
+
+// One `kind` case onto b1 at input 2 (plane: a corner jump cancel's is its take-off height), its take-off at state 2
+// at `at` with feet `feet`.
+std::optional<SceneCheck> takeoff_at(const SceneGeometry& faces, MovementCase kind, std::array<double, 2> at,
+                                     double feet = 1.) {
+    CaseEvent event;
+    event.type = MovementType::stepping;
+    event.movement_case = kind;
+    event.input = 2;
+    event.plane = kind == MovementCase::corner_jump_cancel ? 1. : 1.5;
+    event.face = "b1";
+    Profile profile;
+    profile.case_events = {event};
+    Candidate candidate;
+    candidate.positions = {{-1., .5}, {0., .5}, at, {2., .5}};
+    VerticalCheck vertical;
+    vertical.y = {1., 1., feet, 1.5};
+    return takeoff_ceiling(faces, profile, candidate, vertical);
+}
+
+TEST(TakeoffCeilingTests, ALowCeilingOverAStepsTakeoffIsTheHit) {
+    const SceneGeometry faces = takeoff_scene();
+    const Face& ceiling = faces.face("b2 under");
+    ASSERT_EQ(1.2, round(ceiling.plane * 1e6) / 1e6);
+    for (const MovementCase kind :
+         {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
+        SCOPED_TRACE(std::string(codec::enum_name(kind)));
+        // Under the ceiling: the ceiling at the case's input, its rectangle, the take-off point.
+        const std::optional<SceneCheck> hit = takeoff_at(faces, kind, {1.2, .5});
+        ASSERT_TRUE(hit);
+        EXPECT_FALSE(hit->feasible);
+        EXPECT_EQ(std::optional<SceneCheckReason>(SceneCheckReason::takeoff_ceiling), hit->reason);
+        EXPECT_EQ(std::optional<std::int64_t>(2), hit->tick);
+        EXPECT_EQ(std::optional<std::string>(ceiling.name), hit->face);
+        EXPECT_EQ(std::optional<std::int64_t>(static_cast<std::int64_t>(cover_rectangle(ceiling, 1.2, .5))),
+                  hit->rectangle);
+        EXPECT_EQ(std::optional<std::int64_t>(1), hit->axis);
+        EXPECT_EQ(std::optional<std::int64_t>(1), hit->direction);
+        EXPECT_EQ((std::optional<std::array<double, 3>>(std::array<double, 3>{1.2, 1., .5})), hit->position);
+        ASSERT_TRUE(hit->clips && hit->clips->size() == 1u);
+        EXPECT_EQ(ceiling.name, hit->clips->front().face);
+        // Beside it, or on its open +z edge (the replay's strict overlap, `overlaps`): none; on its closed +x edge (the
+        // step's side): the ceiling.
+        EXPECT_FALSE(takeoff_at(faces, kind, {1.2, 1.5}));
+        const Rect& cover = ceiling.cover.front();  // [x0, z0, x1, z1], the half-width's f32 rounding included
+        EXPECT_FALSE(takeoff_at(faces, kind, {1.2, cover[3]}));
+        EXPECT_TRUE(takeoff_at(faces, kind, {cover[2], .5}));
+        // Feet above its plane: the ceiling is below them, none.
+        EXPECT_FALSE(takeoff_at(faces, kind, {1.2, .5}, 1.25));
+    }
+    // An underside at the step's top or above it (plane 1.5) leaves the room the step needs: none.
+    const SceneGeometry high({{-2., 0., -2., 2., 1., 4.}, {2., 0., 0., 3., 1.5, 2.}, {1., 3.3, 0., 2., 4., 1.}},
+                             {"b0", "b1", "b2"});
+    EXPECT_FALSE(takeoff_at(high, MovementCase::normal_step, {1.2, .5}));
+    // Only the three cases that rise from the take-off box.
+    EXPECT_FALSE(takeoff_at(faces, MovementCase::blip, {1.2, .5}));
+}
+
+// The repair loop's scene check (RepairLoop::scene_check) on the plan's one point, with no generator: every position
+// at the origin, feet 1, under w2's underside (plane 1.2, cover x -.8...8 by z -.8...8); with `step`, a normal step at
+// input 1 onto w1 (plane 1.5) takes off there. The stubbed replay fails at `replay_tick` on w1's X- side (none:
+// passes). The check the attempt logged.
+Value logged_check(std::optional<std::int64_t> replay_tick, bool step = true) {
+    Sourced o;
+    o.geometry = solids_scene("[[-2, 0, -2, 2, 1, 2], [2, 0, -2, 3, 1.5, 2], [-0.5, 3, -0.5, 0.5, 4, 0.5]]");
+    o.vertical = checked_vertical();
+    if (step) {
+        CaseEvent event;
+        event.type = MovementType::stepping;
+        event.input = 1;
+        event.plane = 1.5;
+        event.face = "w1";
+        o.profile.profile.case_events = {event};
+    }
+    o.check_scene = [replay_tick](const SceneGeometry&, const CollisionScene&, const SceneCheckRequest&, double) {
+        SceneCheck check;
+        check.feasible = !replay_tick;
+        if (check.feasible) return check;
+        check.face = "w1 X-";
+        check.rectangle = 0;
+        check.tick = *replay_tick;
+        check.reason = SceneCheckReason::scene_collision;
+        check.axis = 0;
+        check.direction = 1;
+        check.position = std::array<double, 3>{1.7, 1., 0.};
+        return check;
+    };
+    const Value result = invoke_source(o, nullptr, [](const Value&, bool) { return outcome(); });
+    return key(first_of(key(result, "contactAttempts")), "geometryCheck");
+}
+
+TEST(TakeoffCeilingTests, TheTakeoffCheckReplacesTheReplayUnlessItFailedEarlier) {
+    // The replay passes, or fails at the step's input on another face (the step stopped, blamed elsewhere): the
+    // take-off check's ceiling at that input.
+    for (const std::optional<std::int64_t> replay : {std::optional<std::int64_t>{}, std::optional<std::int64_t>{1}}) {
+        const Value check = logged_check(replay);
+        EXPECT_FALSE(is_truthy(key(check, "feasible")));
+        EXPECT_EQ("takeoff_ceiling", as_text(key(check, "reason")));
+        EXPECT_EQ("w2 under", as_text(key(check, "face")));
+        EXPECT_EQ(1, as_int(key(check, "tick")));
+    }
+    // A replay failure before the take-off: the replay's.
+    const Value earlier = logged_check(0);
+    EXPECT_EQ("scene_collision", as_text(key(earlier, "reason")));
+    EXPECT_EQ("w1 X-", as_text(key(earlier, "face")));
+    EXPECT_EQ(0, as_int(key(earlier, "tick")));
+    // No step: the replay's pass stands.
+    EXPECT_TRUE(is_truthy(key(logged_check(std::nullopt, false), "feasible")));
+}
+
+TEST(TakeoffCeilingTests, TheFirstCaseTakingOffUnderACeilingIsTheHit) {
+    // A normal step at input 0 beside the ceiling, then one at input 2 under it: the hit is the second's.
+    const SceneGeometry faces = takeoff_scene();
+    CaseEvent beside;
+    beside.type = MovementType::stepping;
+    beside.input = 0;
+    beside.plane = 1.5;
+    beside.face = "b1";
+    CaseEvent under = beside;
+    under.input = 2;
+    Profile profile;
+    profile.case_events = {beside, under};
+    Candidate candidate;
+    candidate.positions = {{1.2, 1.5}, {1.2, 1.}, {1.2, .5}, {2., .5}};
+    VerticalCheck vertical;
+    vertical.y = {1., 1., 1., 1.5};
+    const std::optional<SceneCheck> hit = takeoff_ceiling(faces, profile, candidate, vertical);
+    ASSERT_TRUE(hit);
+    EXPECT_EQ(std::optional<std::int64_t>(2), hit->tick);
 }
 
 }  // namespace

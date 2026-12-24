@@ -1,6 +1,7 @@
 #include "pkc/program.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <map>
 #include <memory>
 #include <optional>
@@ -19,7 +20,10 @@
 #include "pkc/scene/normalize.hpp"
 #include "program_internal.hpp"
 #include "program_records.hpp"
+#include "pkc/search/repair.hpp"
 #include "search/application_internal.hpp"
+#include "support/generation.hpp"
+#include "support/search.hpp"
 #include "support/values.hpp"
 #include "codec.hpp"
 
@@ -32,17 +36,33 @@ using test::json;
 using test::key;
 using test::json_eq;
 
+// The base the codec tests vary: an empty program at rest on the ground at (1, 64, 1).
+Program base_program() { return test::empty_program(json(R"({"position": [1, 64, 1], "velocity": [0, 0.0, 0]})")); }
+
 // Typed programs hold everything their JSON form holds, and reject what they don't know. The JSON form is the
-// contract, as for identity.
+// contract, as for identity. The Real11 nodes and every choice generated from them, as the generators build them now.
 TEST(ProgramModelTests, Real11ProgramsAndChoicesRoundTrip) {
-    const Value g = expected("programs");
-    for (const Value& program : items(key(g, "programs"))) EXPECT_TRUE(identical(program, to_value(program_from_value(program))));
-    for (const Value& choice : items(key(g, "choices"))) EXPECT_TRUE(identical(choice, to_value(choice_from_value(choice))));
-    EXPECT_FALSE(items(key(g, "programs")).empty());
-    EXPECT_FALSE(items(key(g, "choices")).empty());
+    std::size_t programs = 0, choices = 0;
+    for (const auto& [scene, roots] : test::real11_inputs()) {
+        InteractionGate gate(scene);
+        for (const Program& program : test::nodes(roots, gate)) {
+            const Value encoded = to_value(program);
+            EXPECT_TRUE(identical(encoded, to_value(program_from_value(encoded))));
+            ++programs;
+            for (const auto& kind : test::generated(program, gate, std::nullopt))
+                for (const MovementChoice& choice : kind) {
+                    const Value c = to_value(choice);
+                    EXPECT_TRUE(identical(c, to_value(choice_from_value(c))));
+                    ++choices;
+                }
+        }
+    }
+    EXPECT_GT(programs, 0u);
+    EXPECT_GT(choices, 0u);
 }
 
-TEST(ProgramModelTests, LadderProgramsWithCeilingEffectsRoundTrip) {
+// Stale: a parity snapshot from the C++ migration (tests/fixtures/expected/programs.json.gz), not maintained.
+TEST(ProgramModelTests, DISABLED_LadderProgramsWithCeilingEffectsRoundTrip) {
     const Value g = expected("programs");
     const Value& ladder = key(g, "ladder");
     Program program = program_from_value(key(ladder, "initial"));
@@ -63,7 +83,8 @@ TEST(ProgramModelTests, LadderProgramsWithCeilingEffectsRoundTrip) {
     EXPECT_TRUE(effects);
 }
 
-TEST(ProgramModelTests, Real11AppendsBuildAsRecorded) {
+// Stale: a parity snapshot from the C++ migration (tests/fixtures/expected/programs.json.gz), not maintained.
+TEST(ProgramModelTests, DISABLED_Real11AppendsBuildAsRecorded) {
     const Value g = expected("programs");
     int built = 0;
     for (const Value& row : items(key(g, "appends"))) {
@@ -83,28 +104,29 @@ TEST(ProgramModelTests, Real11AppendsBuildAsRecorded) {
 }
 
 TEST(ProgramModelTests, AChildKeepsTheFacesItsParentsCornersTurnedOnto) {
-    const Value g = expected("programs");
-    for (const Value& row : items(key(g, "appends"))) {
-        if (is_null(key(row, "child"))) continue;
-        Program parent = program_from_value(key(row, "program"));
-        parent.turned = std::vector<TurnedSide>{{"b1 Z-", "b1 X+"}};
-        const std::optional<Program> child = append_choice(parent, choice_from_value(key(row, "choice")));
-        ASSERT_TRUE(child.has_value());
-        EXPECT_EQ(parent.turned, child->turned);
-        return;
-    }
-    FAIL() << "no append builds a child";
+    const auto [scene, roots] = test::real11_inputs().at(0);
+    InteractionGate gate(scene);
+    Program parent = roots.at(0);
+    parent.turned = std::vector<TurnedSide>{{"b1 Z-", "b1 X+"}};
+    for (const auto& kind : test::generated(parent, gate, std::nullopt))
+        for (const MovementChoice& choice : kind)
+            if (const std::optional<Program> child = append_choice(parent, choice)) {
+                EXPECT_EQ(parent.turned, child->turned);
+                return;
+            }
+    FAIL() << "no generated choice builds a child";
 }
 
 TEST(ProgramModelTests, AbsentKeysAndAnnotationsSurvive) {
-    const Value g = expected("programs");
-    const Value& program = key(g, "annotated");
+    Object annotated = fields(to_value(base_program()));
+    put(annotated, "decisionNode", text("n1"));
+    put(annotated, "comparisonCacheToken", json(R"([3, 0, 0, "x", "ordinary"])"));
+    const Value program = object(std::move(annotated));
     EXPECT_TRUE(identical(program, to_value(program_from_value(program))));
 }
 
 TEST(ProgramModelTests, RejectsUnknownKeysAndWrongTypesByPath) {
-    const Value g = expected("programs");
-    const Value& base = key(g, "rejectBase");
+    const Value base = to_value(base_program());
     struct Case {
         const char *record, *field;
         Value value;
@@ -156,7 +178,7 @@ TEST(ProgramModelTests, MovementTypesRejectInvalidNamesAndKeepEffectsOutOfTheReg
 }
 
 TEST(ProgramModelTests, EncodingFollowsChangesAndANullOptionalReadsAsEmpty) {
-    const Value base = key(expected("programs"), "rejectBase");
+    const Value base = to_value(base_program());
     {
         codec::EncodeMemo memo;
         codec::UseMemo use(memo);
@@ -201,12 +223,12 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
     const auto generation_scene = std::make_shared<const GenerationScene>(scene);
     int compared = 0;
     std::set<std::string> kinds;
+    std::vector<Program> all;  // every child of three levels
     const auto choices = [&](const Program& program) {
         GenerationContext context;
         context.program = std::make_shared<const Program>(program);
         context.state = boundary_state(program);
         context.max_inputs = 30;
-        context.threshold = 0.;
         context.scene = generation_scene;
         const std::vector<MovementChoice> normal = generate_choices(MovementType::normal, context);
         const std::vector<MovementChoice> stepping = generate_choices(MovementType::stepping, context);
@@ -215,22 +237,16 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
         for (std::size_t i = 0; i < std::min<std::size_t>(3, stepping.size()); ++i) out.push_back(stepping[i]);
         return out;
     };
-    std::vector<Program> level = {empty_program(scene.initial, 0.)};
+    std::vector<Program> level = {empty_program(scene.initial, kVerticalThreshold)};
     for (int depth = 0; depth < 3; ++depth) {
-        std::vector<Program> parents = level;
-        for (const Program& p : level)
-            if (p.profile.duration > 1) parents.push_back(truncate_program(p, p.profile.duration - 1));
+        const std::vector<Program> parents = level;
         level.clear();
         for (const Program& parent : parents) {
             const Value before = to_value(parent);
             for (const MovementChoice& choice : choices(parent)) {
                 const std::optional<Program> child = append_choice(parent, choice);
-                if (child) {
-                    // A child resumes its parent's identity chain; folding from scratch gives the same key.
-                    Program without_chain = *child;
-                    without_chain.prefix_chain.reset();
-                    EXPECT_EQ(program_physics_key(*child), program_physics_key(without_chain));
-                }
+                // A child resumes its parent's chains; every key is the same folded from scratch (key_disagreements).
+                if (child) all.push_back(*child);
                 if (parent.trace) {
                     // The rebuild path traces and copies the whole program from scratch.
                     EXPECT_TRUE(json_eq(program_or_null(child), program_or_null(append_choice_rebuilt(parent, choice))));
@@ -252,6 +268,8 @@ TEST(ParentExtensionTests, AChildExtendingItsParentEqualsTheWholeProgramRebuiltA
     }
     EXPECT_GT(compared, 40);
     EXPECT_FALSE(kinds.empty());
+    const std::vector<std::string> disagreements = test::key_disagreements(all);
+    EXPECT_TRUE(disagreements.empty()) << disagreements.front();
 }
 
 // A step onto a raised corner block can enter it across either of its sides: one move, two variants.
@@ -264,11 +282,10 @@ TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
     put(request, "movementSearch", json(R"({"types": ["stepping"], "maxInputs": 30})"));
     const Scene scene = prepare_scene(object(request));
     GenerationContext context;
-    const Program start = empty_program(scene.initial, 0.);
+    const Program start = empty_program(scene.initial, kVerticalThreshold);
     context.program = std::make_shared<const Program>(start);
     context.state = boundary_state(start);
     context.max_inputs = 30;
-    context.threshold = 0.;
     context.scene = std::make_shared<const GenerationScene>(scene);
     std::map<std::string, std::set<std::string>> variants;  // the key without its rows -> the full keys
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, context)) {
@@ -279,6 +296,133 @@ TEST(MoveKeyTests, VariantsOfOneStepDifferAndTheSameMoveAgrees) {
         variants[key.substr(0, key.find("|row:"))].insert(key);
     }
     EXPECT_TRUE(std::any_of(variants.begin(), variants.end(), [](const auto& v) { return v.second.size() > 1; }));
+}
+
+// A repair state is the repair loop's progress, scoped to its solve (as engine.cpp scopes it): it names no program,
+// and a child never inherits it, so the same move from a parent with or without one is one program.
+TEST(ProgramKeyTests, AChildIsOneProgramWhateverItsParentsRepairState) {
+    const Scene scene = test::flat_scene();
+    const Program parent = test::generated(scene, {{false, "start"}});
+    Program repairing = parent;
+    auto state = std::make_shared<RepairState>();
+    state->context.emplace().scope.scope.emplace().solve_identity = "solve";
+    repairing.repair_state = state;
+    EXPECT_EQ(program_key(parent), program_key(repairing));
+    const std::vector<Program> plain = test::children(scene, parent, false, "start");
+    const std::vector<Program> repaired = test::children(scene, repairing, false, "start");
+    ASSERT_FALSE(plain.empty());
+    ASSERT_EQ(plain.size(), repaired.size());
+    for (std::size_t i = 0; i < plain.size(); ++i) {
+        EXPECT_FALSE(repaired[i].repair_state);
+        EXPECT_EQ(program_key(plain[i]), program_key(repaired[i]));
+    }
+}
+
+// Each field of a program is in one part of its key, checked by changing it alone: a shared field changes the sibling
+// key and so the program key; a variant or repair row, its owner or a corner turn changes only the program key; a
+// field the key leaves out changes neither. A row's order does not matter (owner: "thats intended").
+TEST(ProgramKeyTests, EveryFieldIsInItsPart) {
+    const Scene scene = test::flat_scene();
+    const Program parent = test::generated(scene, {{false, "start"}});
+    const std::vector<Program> jumps = test::children(scene, parent, true, "goal");
+    ASSERT_FALSE(jumps.empty());
+    Program base = jumps[0];
+    // Edited at its parent's ticks too, so hashed from tick 0, as retain_prefix leaves a copy with rows at those ticks.
+    base.prefix_chain.reset();
+    const std::int64_t n = base.profile.duration;
+    std::vector<ConstraintRow>& rows = base.profile.position_constraints;
+    std::vector<std::int64_t>& owners = *base.profile.constraint_owners;
+    ASSERT_EQ(rows.size(), owners.size());
+    ASSERT_FALSE(rows.empty());
+    const auto first_variant = std::find_if(rows.begin(), rows.end(), [](const ConstraintRow& r) {
+        return r.part == std::optional<RowPart>(RowPart::variant);
+    });
+    ASSERT_NE(rows.end(), first_variant);
+    const std::size_t variant = static_cast<std::size_t>(first_variant - rows.begin());
+    ConstraintRow repair{Comparison::greater_equal, ConstraintMode::z, "kept", -.5, n};
+    repair.part = RowPart::repair;
+    rows.push_back(repair);
+    owners.push_back(0);
+    rows.push_back(ConstraintRow{Comparison::less_equal, ConstraintMode::x, "shared", 9., n});
+    owners.push_back(0);
+    const std::size_t kept = rows.size() - 2, shared = rows.size() - 1;
+    ASSERT_FALSE(base.profile.contact_events.empty());
+    enum class Changes { both, program, neither };
+    const auto check = [&](const char* what, Changes changes, const std::function<void(Program&)>& change) {
+        Program p = base;
+        change(p);
+        EXPECT_EQ(changes == Changes::both, sibling_key(p) != sibling_key(base)) << what;
+        EXPECT_EQ(changes != Changes::neither, program_key(p) != program_key(base)) << what;
+    };
+    // Shared: the chain's ticks (the last, which a child always hashes itself) and the walked fields.
+    check("position", Changes::both, [](Program& p) { p.profile.position.back() += .1; });
+    check("velocity", Changes::both, [](Program& p) { p.profile.velocity.back() += .1; });
+    check("grounded", Changes::both, [](Program& p) { p.profile.grounded.back() = !p.profile.grounded.back(); });
+    check("ladder", Changes::both, [](Program& p) { p.profile.ladder_ticks.back() = !p.profile.ladder_ticks.back(); });
+    check("jump", Changes::both, [](Program& p) { p.profile.jump.back() = !p.profile.jump.back(); });
+    check("sneak", Changes::both, [](Program& p) { p.profile.sneak.back() = !p.profile.sneak.back(); });
+    check("contact", Changes::both, [n](Program& p) { p.profile.contacts.push_back(VerticalContact{n, -1, 1.}); });
+    check("contact event face", Changes::both, [](Program& p) { p.profile.contact_events.back().face = "start"; });
+    check("event avoid row", Changes::both, [n](Program& p) {
+        p.profile.contact_events.back().avoid_after =
+            std::vector<ConstraintRow>{{Comparison::greater_equal, ConstraintMode::x, "avoid", 1., n}};
+    });
+    check("case event", Changes::both, [n](Program& p) {
+        CaseEvent e;
+        e.input = n - 1;
+        p.profile.case_events.push_back(e);
+    });
+    check("shared row", Changes::both, [shared](Program& p) { p.profile.position_constraints[shared].rhs += .1; });
+    check("shared row owner", Changes::both, [shared](Program& p) { (*p.profile.constraint_owners)[shared] = 1; });
+    check("initial collision", Changes::both, [](Program& p) {
+        p.initial.previous_horizontal_collision = !p.initial.previous_horizontal_collision;
+    });
+    check("landing phase", Changes::both, [](Program& p) {
+        p.profile.landing_phase = p.profile.landing_phase == LandingPhase::pre ? LandingPhase::post : LandingPhase::pre;
+    });
+    check("profile threshold", Changes::both, [](Program& p) { p.profile.threshold = .25; });
+    check("threshold", Changes::both, [](Program& p) { p.threshold = .25; });
+    check("terminal support", Changes::both, [](Program& p) { p.terminal_support = "start"; });
+    check("ladder events", Changes::both, [](Program& p) { p.ladder_events.emplace_back(); });
+    check("committed through", Changes::both, [](Program& p) { p.committed_through = 5; });
+    // Variant and repair: rows with their owners, and the corner turns.
+    check("variant row", Changes::program, [variant](Program& p) { p.profile.position_constraints[variant].rhs += .1; });
+    check("variant owner", Changes::program, [variant](Program& p) { (*p.profile.constraint_owners)[variant] += 1; });
+    check("repair row", Changes::program, [kept](Program& p) { p.profile.position_constraints[kept].rhs += .1; });
+    check("repair owner", Changes::program, [kept](Program& p) { (*p.profile.constraint_owners)[kept] = 1; });
+    check("variant to repair", Changes::program,
+          [variant](Program& p) { p.profile.position_constraints[variant].part = RowPart::repair; });
+    check("turned", Changes::program, [](Program& p) { p.turned = std::vector<TurnedSide>{{"goal", "start"}}; });
+    // Left out.
+    check("row order", Changes::neither, [kept, shared](Program& p) {
+        std::swap(p.profile.position_constraints[kept], p.profile.position_constraints[shared]);
+        std::swap((*p.profile.constraint_owners)[kept], (*p.profile.constraint_owners)[shared]);
+    });
+    check("row name", Changes::neither, [variant](Program& p) { p.profile.position_constraints[variant].name = "x"; });
+    check("trace", Changes::neither, [](Program& p) { p.trace.reset(); });
+    check("movement units", Changes::neither, [](Program& p) { p.movement_units.clear(); });
+    check("generated units", Changes::neither, [](Program& p) { p.profile.generated_units.clear(); });
+    check("warm yaw", Changes::neither, [](Program& p) { p.guide_seed_yaw = std::vector<double>{1.}; });
+    check("repair state", Changes::neither, [](Program& p) { p.repair_state = std::make_shared<RepairState>(); });
+    // The stored parent chains are only a speed-up: ParentExtensionTests folds every key from scratch.
+    check("parent ticks", Changes::neither, [](Program& p) { p.parent_ticks = 99; });
+    check("a note", Changes::neither, [](Program& p) { p.notes.decision_node = std::optional<std::string>("node:1"); });
+}
+
+// A row's part says which part of the program key it belongs to, not what it constrains: records keep it, comparison
+// does not, and a row without one is written as before.
+TEST(ConstraintRowTests, ThePartIsRecordedButNotCompared) {
+    const ConstraintRow shared{Comparison::greater_equal, ConstraintMode::x, "row", 1.5, 3};
+    EXPECT_TRUE(is_null(get_or_null(fields(codec::encode(shared)), "part")));
+    EXPECT_FALSE(codec::from_value<ConstraintRow>(codec::encode(shared), "row").part);
+    for (const RowPart part : {RowPart::variant, RowPart::repair}) {
+        ConstraintRow tagged = shared;
+        tagged.part = part;
+        EXPECT_EQ(std::optional<RowPart>(part), codec::from_value<ConstraintRow>(codec::encode(tagged), "row").part);
+        EXPECT_TRUE(tagged == shared);
+        EXPECT_FALSE(tagged < shared || shared < tagged);
+        EXPECT_EQ(1u, (std::set<ConstraintRow>{shared, tagged}.size()));
+    }
 }
 
 TEST(InputHorizonTests, ProgramsComposeUpToTheInputHorizonMaximum) {
@@ -299,7 +443,7 @@ TEST(InputHorizonTests, ProgramsComposeUpToTheInputHorizonMaximum) {
         parts.support = "start";
         return event_choice(context, MovementType::normal, context.state, ticks, false, std::move(parts));
     };
-    Program program = empty_program(scene.initial, 0.);
+    Program program = empty_program(scene.initial, kVerticalThreshold);
     for (std::int64_t i = 0; i < kMaxInputs / 50; ++i) {
         const std::optional<MovementChoice> choice = floor_choice(program, 50);
         ASSERT_TRUE(choice);

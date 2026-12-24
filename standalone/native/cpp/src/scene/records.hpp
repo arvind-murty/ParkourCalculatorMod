@@ -17,19 +17,6 @@ struct EnumNames<DerivationKind> {
 };
 
 template <>
-struct EnumNames<ProfileKind> {
-    inline static constexpr std::array<std::pair<ProfileKind, std::string_view>, 8> values{{
-        {ProfileKind::ceiling, "ceiling"},
-        {ProfileKind::contacts, "contacts"},
-        {ProfileKind::ladder, "ladder"},
-        {ProfileKind::movement, "movement"},
-        {ProfileKind::ordinary, "ordinary"},
-        {ProfileKind::run_off, "run_off"},
-        {ProfileKind::stair, "stair"},
-        {ProfileKind::step, "step"}}};
-};
-
-template <>
 struct EnumNames<SupportKind> {
     inline static constexpr std::array<std::pair<SupportKind, std::string_view>, 2> values{{
         {SupportKind::initial, "initial"}, {SupportKind::landing, "landing"}}};
@@ -90,7 +77,6 @@ void describe(R& s, V& v, MovementSearch*) {
     v.opt("maxPrefixes", s.max_prefixes);
     v.opt("maxQueuedPrefixes", s.max_queued_prefixes);
     v.opt("maxChoicesPerType", s.max_choices_per_type);
-    v.opt("maxInteractions", s.max_interactions);
     v.opt("maxEntryInputs", s.max_entry_inputs);
     v.opt("expansionsPerProposal", s.expansions_per_proposal);
     v.opt("types", s.types);
@@ -188,11 +174,12 @@ PKC_RECORD(SceneClip);
 
 template <>
 struct EnumNames<SceneCheckReason> {
-    inline static constexpr std::array<std::pair<SceneCheckReason, std::string_view>, 5> values{{
+    inline static constexpr std::array<std::pair<SceneCheckReason, std::string_view>, 6> values{{
         {SceneCheckReason::initial_ladder_membership, "initial_ladder_membership"},
         {SceneCheckReason::ladder_cap_contract, "ladder_cap_contract"},
         {SceneCheckReason::scene_collision, "scene_collision"},
         {SceneCheckReason::scene_query, "scene_query"},
+        {SceneCheckReason::takeoff_ceiling, "takeoff_ceiling"},
         {SceneCheckReason::unplanned_step, "unplanned_step"}}};
 };
 
@@ -247,6 +234,7 @@ void describe(R& c, V& v, SceneContact*) {
     v.opt("regions", c.regions);
     v.opt("step", c.step);
     v.opt("movementCase", c.movement_case);
+    v.opt("lowerFace", c.lower_face);
 }
 
 template <class R, class V>
@@ -295,7 +283,6 @@ void describe(R& p, V& v, RouteProfile*) {
     describe(p.profile, v, static_cast<Profile*>(nullptr));
     v.opt("sourceFace", p.source_face);
     v.opt("targetFace", p.target_face);
-    v.opt("profileKind", p.profile_kind);
 }
 
 template <class R, class V>

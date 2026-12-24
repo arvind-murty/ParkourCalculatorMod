@@ -24,6 +24,13 @@ std::optional<std::int64_t> first_descent(const Trace& trace, double top) {
     return std::nullopt;
 }
 
+std::optional<std::int64_t> first_rise(const Trace& trace, double plane) {
+    for (std::size_t t = 0; t < trace.movement.size(); ++t)
+        if (trace.movement[t] > 0 && trace.position[t] <= plane && plane < trace.position[t + 1])
+            return static_cast<std::int64_t>(t);
+    return std::nullopt;
+}
+
 namespace {
 
 ScalarState rest(double position) {  // on the ground at `position` with the rest carry velocity
@@ -34,7 +41,7 @@ ScalarState rest(double position) {  // on the ground at `position` with the res
 
 double jump_rise() {
     static const double rise = [] {
-        Trace trace = replay(rest(0.), 20, true, {}, {}, .005);
+        Trace trace = replay(rest(0.), 20, true, {}, {}, kVerticalThreshold);
         double best = trace.position.front();
         for (const auto& p : trace.position) best = std::max(best, p);
         return best;
@@ -43,11 +50,11 @@ double jump_rise() {
 }
 
 std::int64_t flat_jump_ticks() {
-    static const std::int64_t ticks = *first_descent(replay(rest(0.), 30, true, {}, {}, .005), 0.) + 1;
+    static const std::int64_t ticks = *first_descent(replay(rest(0.), 30, true, {}, {}, kVerticalThreshold), 0.) + 1;
     return ticks;
 }
 
-std::int64_t max_advantageous_run_ticks() { return flat_jump_ticks() - 1; }
+std::int64_t max_takeoff_run_ticks() { return flat_jump_ticks() - 1; }
 
 std::vector<Approach> approaches(const GenerationContext& context) {
     const ScalarState& initial = context.state;
@@ -73,15 +80,14 @@ std::optional<MovementChoice> event_choice(const GenerationContext& context, Mov
     Trace trace = replay(initial, duration, jumping, parts.vertical, parts.finite, context.threshold);
     if (trace.status == TraceStatus::invalid) return std::nullopt;
     return movement_choice(kind, initial, trace, std::move(parts.finite), std::move(parts.cases),
-                           std::move(parts.constraints), std::move(parts.support), parts.landing_phase,
-                           std::move(parts.region_choices));
+                           std::move(parts.constraints), std::move(parts.support), parts.landing_phase);
 }
 
 std::optional<MovementChoice> named_choice(const GenerationContext& context, MovementType kind,
                                            const ScalarState& initial, CaseEvent event, bool jumping,
                                            std::vector<ConstraintRow> constraints,
                                            std::vector<ContactEvent> finite, std::optional<std::string> support,
-                                           std::vector<RegionChoice> region_choices) {
+                                           std::optional<VerticalContact> landing) {
     event.type = kind;
     VerticalContact contact;
     contact.movement_case = event.movement_case;
@@ -91,14 +97,17 @@ std::optional<MovementChoice> named_choice(const GenerationContext& context, Mov
     contact.clearance = event.clearance;
     contact.state = event.input + 1;
     contact.direction = -1;
-    const std::int64_t duration = event.input + 1;
+    const std::int64_t duration = landing ? landing->state : event.input + 1;
     ChoiceParts parts;
     parts.vertical = {contact};
+    if (landing) {
+        parts.vertical.push_back(*landing);
+        parts.landing_phase = LandingPhase::pre;
+    }
     parts.finite = std::move(finite);
     parts.cases = {std::move(event)};
     parts.constraints = std::move(constraints);
     parts.support = std::move(support);
-    parts.region_choices = std::move(region_choices);
     return event_choice(context, kind, initial, duration, jumping, std::move(parts));
 }
 

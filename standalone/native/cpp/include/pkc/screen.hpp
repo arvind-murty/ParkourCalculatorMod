@@ -20,13 +20,11 @@ inline constexpr std::int64_t kProofPolicy = 5;  // the version stamped on gate 
 
 // The analysis model of a preparation with its coefficients.
 Model analysis_model(const Preparation& prepared, const Coefficients& coefficients);
-// A program's or a route's analysis: `key` is the analysis key the gate derived from the preparation key, or the
-// model's context key.
+// A program's analysis: `key` is the analysis key the gate derived from the preparation key, or for the transfer
+// bound's open analysis the model's context key.
 struct GateAnalysis {
     std::string key;
-    Model model;
-    // A prepared program's carry the model key; a route's (InteractionGate::analyze_model) the model.
-    Envelopes envelopes;
+    Envelopes envelopes;  // carrying their model, which the solve's conditioned rebuilds and encounters read
     Coefficients coefficients;
     std::vector<double> y;
 };
@@ -77,8 +75,7 @@ InteractionProof query_interaction(const InteractionQuery& query, const Envelope
 // Why a program cannot go on: a contact it requires is unreachable (required_interaction_unreachable at an input, with
 // its face, or its boxes for ladder geometry, and the reach verdict or interaction proof), its run-off cannot leave the
 // launch face (launch_support_not_left at an input, with the face), its vertical schedule fails (vertical_schedule),
-// its choice does not compose (composition_rejected), or the disk relaxation is infeasible
-// (disk_control_relaxation_infeasible, with the relaxation and the solve status).
+// or the disk relaxation is infeasible (disk_control_relaxation_infeasible, with the relaxation and the solve status).
 struct ProgramProof {
     ProofReason reason = ProofReason::required_interaction_unreachable;
     std::optional<std::int64_t> input;
@@ -89,7 +86,9 @@ struct ProgramProof {
 };
 
 // The rejection proof of the contacts the analysed program still requires, if any. Each event's face is checked by its
-// cover rectangles' contact regions; an event without a face of the table (ladder geometry) by its boxes.
+// cover rectangles' contact regions: only those holding the program's rectangle there (a contact's, or a case's
+// position after), all of them for an event without one (a corner case); an event without a face of the table (ladder
+// geometry) by its boxes.
 std::optional<ProgramProof> required_proof(const GateAnalysis& analysis, const Program& program,
                                            const SceneGeometry& geometry);
 

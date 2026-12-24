@@ -5,10 +5,12 @@
 #include <cmath>
 #include <map>
 #include <optional>
-#include <set>
-#include <tuple>
+#include <string>
+#include <vector>
 
 #include "../schema.hpp"
+#include "pkc/heuristics/backward.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/vertical.hpp"
 
@@ -90,79 +92,44 @@ std::vector<ConstraintRow> corner_rows(const Corner& corner, std::int64_t first,
     return result;
 }
 
-std::vector<std::pair<std::vector<ConstraintRow>, std::vector<RegionChoice>>> top_choices(
-    const GenerationContext& context, const Face& face, std::int64_t state, const std::string& name, bool jumping) {
-    auto option = reachable_option(context, face, state, jumping,
-                                   {face.name, name == "case:lower_landing" ? "lower landing" : "top"});
-    if (!option) return {};
-    std::vector<ConstraintRow> rows = named_rows(finite_rows(1, bounding_region(option->regions), state), name);
-    std::vector<RegionChoice> choices;
-    if (option->regions.size() > 1 && context.region_items) {
-        RegionChoice choice{state, face.name, {}};
-        for (const auto& region : option->regions) choice.options.push_back(named_rows(finite_rows(1, region, state), name));
-        choices.push_back(std::move(choice));
-    }
-    return {{std::move(rows), std::move(choices)}};
+std::vector<ConstraintRow> rectangle_rows(const Region& rectangle, std::int64_t state, const std::string& name) {
+    return named_rows(finite_rows(1, rectangle, state), name);
 }
 
-std::vector<std::vector<ConstraintRow>> ceiling_clearances(const GenerationContext& context, double feet, double top,
-                                                           bool jumping) {
-    std::vector<std::vector<ConstraintRow>> choices;
-    for (const Face* listed : context_geometry(context).contact_faces(1, -1)) {
-        const Face& option = *listed;
-        if (!(feet <= option.plane && option.plane < top) ||
-            !candidate_option(context, option, FaceTableKind::ceiling))
-            continue;
-        const GateLabel label{option.name, "take-off ceiling"};
-        bool reachable = false;  // the first reachable region stops the queries
-        for (const Region& r : option.regions) {
-            if (bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, 0, label, jumping,
-                                    {MovementPhase::y})[0]) {
-                reachable = true;
-                break;
-            }
-        }
-        if (!reachable) continue;
-        std::vector<ConstraintRow> rows;
-        std::set<std::tuple<int, std::int64_t, double>> sides;
-        for (const Edge& edge : option.edges)
-            if (exposed(option, edge, option.plane)) {
-                ConstraintRow row = outside_row(edge, 0, "ceiling_clear:" + option.name);
-                if (sides.insert({edge.axis, edge.sign, row.rhs}).second) rows.push_back(std::move(row));
-            }
-        choices.push_back(std::move(rows));
-    }
-    // The cartesian product of the choices: one row from each ceiling's set, the last ceiling varying fastest.
-    std::vector<std::vector<ConstraintRow>> product{{}};
-    for (const auto& rows : choices) {
-        std::vector<std::vector<ConstraintRow>> next;
-        for (const auto& prefix : product)
-            for (const auto& row : rows) {
-                std::vector<ConstraintRow> extended = prefix;
-                extended.push_back(row);
-                next.push_back(std::move(extended));
-            }
-        product = std::move(next);
-    }
-    return product;
+std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,
+                                   const std::string& name, bool jumping, bool rules) {
+    std::vector<TopChoice> out;
+    // The gate role: a grind's underside, else a top.
+    const std::string role = name == region_rows(After::underside) ? "grind" : "top";
+    for (ReachedOption& part : reachable_option(context, face, state, jumping, {face.name, role}, rules))
+        out.push_back({with_part(rectangle_rows(part.rectangle, state, name), RowPart::variant),
+                       std::move(part.backward), std::move(part.measures)});
+    return out;
 }
 
-std::vector<double> corner_ledges(const GenerationContext& context, const Corner& corner, std::int64_t x_direction,
-                                  double feet) {
-    double lo = -INFINITY, hi = INFINITY;
-    std::optional<double> z;
-    for (const ConstraintRow& r : corner_rows(corner, 0, 1, x_direction)) {
-        if (*r.t1 != 1) continue;
-        if (r.mode == ConstraintMode::x && r.cmp == Comparison::greater_equal) lo = std::max(lo, r.rhs);
-        if (r.mode == ConstraintMode::x && r.cmp == Comparison::less_equal) hi = std::min(hi, r.rhs);
-        if (r.mode == ConstraintMode::z && !z) z = r.rhs;
-    }
-    std::set<double> planes;
-    for (const Face* option : context_top_faces(context))
-        if (option->plane <= feet)
-            for (const Region& r : option->regions)
-                if (r[0] <= hi && r[2] >= lo && r[1] <= *z && *z <= r[3]) planes.insert(option->plane);
-    return {planes.begin(), planes.end()};
+std::vector<TopChoice> after_choices(const GenerationContext& context, const CaseEvent& event, bool jumping) {
+    const Stepping s = stepping(event);
+    if (s.after == After::corner) return {TopChoice{}};
+    const std::string& face = *s.face;
+    const bool rules = !(context.launch && context.launch->face == face) &&
+                       !(context.forward && context.forward->target_face == face);
+    return top_choices(context, context_geometry(context).face(face), s.state, region_rows(s.after), jumping, rules);
+}
+
+TopChoice corner_after(const GenerationContext& context, const CaseEvent& event, const std::vector<ConstraintRow>& rows,
+                       bool jumping) {
+    TopChoice out;
+    if (!context.forward) return out;
+    const Stepping s = stepping(event);
+    const std::optional<SpaceBox> reach = approach_state(context, s.state, jumping);
+    if (!reach) return out;
+    const std::optional<Region> part = within(rows_region(after_rows(event, rows)), *reach);
+    if (!part) return out;
+    const std::optional<BackwardMeasures> measured = backward_measures(*context.forward, part);
+    if (!measured) return out;
+    out.measures.push_back(*measured);
+    out.backward = judge_region(*context.forward, *measured);
+    return out;
 }
 
 ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction, std::int64_t offset,
@@ -172,7 +139,6 @@ ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction
     event.axis = axis;
     event.direction = direction;
     event.plane = option.plane;
-    event.regions = option.regions;
     event.role = role;
     // Ladder geometry has no face table: its faces are named by their surface id, and its callers add the boxes.
     event.face = option.name.empty() ? option.id : option.name;
@@ -180,30 +146,63 @@ ContactEvent contact_event(const Face& option, Axis axis, std::int64_t direction
     return event;
 }
 
-std::vector<RegionChoice> region_choices(const GenerationContext& context, const ContactEvent& event) {
-    const std::vector<Region>& regions = event.regions.value();
-    if (regions.size() == 1 || !context.region_items) return {};
-    const Axis axis = event.axis;
-    const std::int64_t offset =
-        event.offset + (axis == Axis::z || (axis == Axis::y && event.role == ContactRole::step));
-    RegionChoice choice{offset, event.face.value(), {}};
-    for (const Region& r : regions)
-        choice.options.push_back(finite_rows(axis == Axis::x ? 0 : axis == Axis::y ? 1 : 2, r, offset));
-    return {std::move(choice)};
+std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
+                                            bool jumping, const GateLabel& label, bool rules) {
+    std::vector<ReachedOption> out;
+    for (const Region& r : option.regions) {  // each rectangle's reachability, then the landing rules
+        if (!rows_reachable(context, finite_rows(1, r, tick), jumping, label)) continue;
+        ReachedOption& reached = out.emplace_back(ReachedOption{r, {}, std::nullopt});
+        if (!context.forward || !rules) continue;
+        const std::optional<BackwardMeasures> measured =
+            backward_measures(*context.forward, reachable_part(context, r, tick, jumping));
+        if (!measured) continue;
+        reached.measures.push_back(*measured);
+        reached.backward = judge_region(*context.forward, *measured);
+    }
+    return out;
 }
 
-std::optional<Face> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
-                                     bool jumping, const GateLabel& label) {
-    Face kept = option;
-    kept.regions.clear();
-    for (const Region& r : option.regions) {  // each region's reachability, then its O10 check
-        if (bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, tick, label, jumping,
-                                {MovementPhase::y})[0] &&
-            !behind_decision(context, r, tick, jumping, label))
-            kept.regions.push_back(r);
+bool rows_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows, bool jumping,
+                    const GateLabel& label) {
+    if (!context.gate) return true;
+    std::map<std::int64_t, std::vector<ConstraintRow>> held;  // the rows the envelope applies, by state
+    for (const ConstraintRow& r : rows)
+        if ((r.mode == ConstraintMode::x || r.mode == ConstraintMode::z) && r.t1 && !r.t2) held[*r.t1].push_back(r);
+    for (const auto& [state, at] : held) {
+        // Rows that bound no region cannot all hold (a corner's approach off its lower landing's face). The gate's
+        // overlap test would pass the inverted box.
+        Region r = rows_region(at);
+        if (r[0] > r[2] || r[1] > r[3]) return false;
+        // Open sides closed by the reach, so the gate records a finite box; with no reach the query records none.
+        if (std::any_of(r.begin(), r.end(), [](double v) { return std::isinf(v); }))
+            if (const std::optional<SpaceBox> reach = approach_state(context, state, jumping))
+                r = rows_region(at, *reach);
+        // The state itself, not the tick's Y phase (the same x/z): a move can end on the approach's last state.
+        if (!bounds_allowed_many(context, {Box{r[0], 0., r[1], r[2], 0., r[3]}}, state, label, jumping,
+                                 {MovementPhase::state})[0])
+            return false;
     }
-    if (kept.regions.empty()) return std::nullopt;
-    return kept;
+    return true;
+}
+
+bool choice_reachable(const GenerationContext& context, const MovementChoice& choice, bool jumping,
+                      const GateLabel& label) {
+    return !context.gate || context.gate->rows_together(context, choice, jumping, label);
+}
+
+bool corner_crossing_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows,
+                               std::int64_t first, bool jumping, const GateLabel& label) {
+    if (!context.gate) return true;
+    auto held = [&](std::int64_t state, ConstraintMode mode) {
+        std::vector<ConstraintRow> out;
+        for (const ConstraintRow& r : rows)
+            if (r.mode == mode && r.t1 == state && !r.t2) out.push_back(r);
+        return rows_region(out);
+    };
+    // The corner's tangent rows bound both sides of x at first + 1 and of z at first, so the box is finite.
+    const Region x = held(first + 1, ConstraintMode::x), z = held(first, ConstraintMode::z);
+    return bounds_allowed_many(context, {Box{x[0], 0., z[1], x[2], 0., z[3]}}, first, label, jumping,
+                               {MovementPhase::x})[0];
 }
 
 }  // namespace pkc

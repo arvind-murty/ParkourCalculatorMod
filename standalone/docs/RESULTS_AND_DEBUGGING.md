@@ -2,7 +2,7 @@
 
 For current physical-anchor search use the [execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md). It separates a consumed proposal, admitted program, constraint variant, evaluation, solver wrapper and worker launch; these counters must not be interchanged. A strict finish-bound exclusion is different from a recoverable peer deferral, a resource cap, an analytical absence proof, exact operational oracle rejection or suspended work.
 
-Current saved evidence: `DFS.transferTimeBounds`, `timeBoundExclusions`, `comparisonWork`, `comparisonDecisions` and the `minimumRunExclusions` table; frame-local `tickPeers`; `interactionGate.metrics`; and the profiled arms' `requests.json` invocation fingerprints/stop/worker status/owning routes and `summary.json` `stop` report ([solve reports](#solve-reports)). Use [matched results](../research/hard-jump-comparisons/README.md) for source provenance. A common-case rejection before side fan-out creates no side programs/workers. A rejected unused tail cannot label its valid owned anchor prefix infeasible.
+Current saved evidence: `DFS.transferTimeBounds`, `timeBoundExclusions`, `comparisonWork`, `comparisonDecisions` and the `minimumRunExclusions` table; frame-local `tickPeers`; `interactionGate.metrics`; and the profiled arms' `requests.json` invocation fingerprints/stop/worker status/owning routes and `summary.json` `stop` report ([solve reports](#solve-reports)). Use [matched results](../research/hard-jump-comparisons/README.md) for source provenance. A common-case rejection before side fan-out creates no side programs/workers.
 
 Start with [architecture](ARCHITECTURE.md) for call flow, [runbook](RUNBOOK.md) for execution, and [Real11 guide](REAL11_GUIDE.md) for the existing corpus. Do not launch a new long solve just to answer a question already logged.
 
@@ -14,7 +14,7 @@ Start with [architecture](ARCHITECTURE.md) for call flow, [runbook](RUNBOOK.md) 
 | Prefix inputs | Number and identities of already modeled **input ticks**, not estimated arrival at a common spatial goal. |
 | Program | Concrete discrete movement/input/contact history, scalar vertical trace, constraints and provenance; horizontal facings are still variables. |
 | Duration | A profile's `duration`: its number of input ticks, run ticks included. |
-| Airtime | A jump's jump input plus its air inputs through the landing: 12 for a flat jump, 3 under a ceiling 2 blocks above the feet, 2 for a grind or slab boost, and for a corner jump cancel 2 onto a flush ledge or more onto a lower one. A request's per-leg `route['airtimes']` keeps that name. |
+| Airtime | A jump's jump input plus its air inputs through the landing: 12 for a flat jump, 3 under a ceiling 2 blocks above the feet, 2 for a slab boost, and for a grind or corner jump cancel 2 onto a face at the take-off height under its jump tick, or the jump input plus the fall onto a lower one. A run-off's is its walk-off input plus its air inputs through the landing. A request's per-leg `route['airtimes']` keeps that name. |
 | Passage description | The phase cover chosen for one box encounter within a landing segment (`constraints/encounters`) and the clearance rows it implies. Many descriptions can yield one effective row set. |
 | Constraint variant | One concrete hard row/contact alternative for a fixed program. A schedule can require many such trials. |
 | Branch | One handled constraint alternative. It may be screened or stopped before worker dispatch. |
@@ -101,7 +101,7 @@ Each partial route in `report.md` and `routes.json` has:
 - the avoidance alternative accepted for it. Routes from one movement program share
   a single repair run, kept on the first route of that program;
 - on that route: every prepared obstacle encounter (possible phases, already-clear
-  phases, the sides ruled out at each phase, vertical-clear and uncertain phases);
+  phases, the sides ruled out at each phase, vertical-clear phases);
   the decisions to make (the sides to keep around each obstacle in reach, and which
   rectangle of a contacted face of several rectangles to touch or land on); every option rejected
   before solving, with its decision, rows, the check
@@ -109,7 +109,8 @@ Each partial route in `report.md` and `routes.json` has:
   where it failed; duplicate and dominated options; every alternative sent to the
   solver with its outcome, its solves (request number, status, IPOPT status, seconds)
   and scene validation (a route whose solve left a clip to the next movement says
-  "Deferred to the next movement: <face> at tick N phase P (past the ending rectangle on <block>)" under its
+  "Deferred to the next movement: <face> at tick N phase P (its switch window runs past the program's end, after
+  <face>)" under its
   table); an alternative without a solution is `infeasible (<check>)`
   when the pre-solve check on its compiled problem proved every attempt infeasible,
   `infeasible (IPOPT local)` when IPOPT reported local infeasibility for every solve
@@ -121,7 +122,7 @@ Each partial route in `report.md` and `routes.json` has:
   were never solved); the kept alternative; and the unresolved or pending alternatives.
 
 Every frame whose frontier solved decision nodes, finished or not, also gets a search
-tree. Node `F.N` is the Nth node frame F solved; a node built from a held minimum-run
+tree. Node `F.N` is the Nth node frame F solved; a node built from a held take-off
 reserve or alternative sits under the node that held it. The tree opens with the frame's
 counts: nodes by outcome, prefixes generated, ruled out by the screens, rejected by
 the search policy (when generated or when taken from the queue), expanded and left
@@ -137,7 +138,7 @@ rejected options, every alternative solved with its requests, families, kept cho
 what its expansion generated: the nodes it led to, the children still queued unsolved, its
 children pruned when generated, grouped by reason (the screens' reachability,
 disk-relaxation and bound proofs, and the search policy's rejections), and its
-minimum-run candidates (each kept one with its run ticks, built landing, bound and
+faster take-off candidates (each kept one with its run ticks, built landing, bound and
 children; the others grouped as beaten by a kept candidate or not reached below the
 bound, and jumps back onto the launch face held because they do not fit it, with their
 room and natural jump), and its held side variants of steps and slab boosts (each reserved
@@ -158,14 +159,13 @@ function of the saved search state, so regenerating it never changes a run.
 ## Failure investigation workflow
 
 1. Fix the claim and context: cold discovery, seeded control, prefix, terminal objective or actual replay? Record fixture revision, allowed choices and source hash.
-2. Trace one candidate from generator choice → append/truncate → profile/schedule → compiled coefficients → exact rows/contact alternatives → screen → dispatched request → scalar result → physical/corridor checks → retention/child program → final/resume state.
+2. Trace one candidate from generator choice → append → profile/schedule → compiled coefficients → exact rows/contact alternatives → screen → dispatched request → scalar result → physical/corridor checks → retention/child program → final/resume state.
 3. If no numerical request occurred, inspect source cursor, deadlines, duplicate counters and pre-dispatch proof. Raising IPOPT time cannot fix symbolic starvation.
 4. If the worker succeeded but the candidate was rejected, identify the exact check, phase and residual.
 5. For a suspicious block/tick, ask the **shared interaction query** with the actual compiled context. Inspect swept Y extent, X/Z envelopes and selected contacts. Endpoint height or a soft guide is not a reachability proof. Impossible required contact rejects the proposal; impossible unwanted contact creates no avoidance.
-6. For orphan constraints, retain the full proposal and owner event before projection. Compare untruncated and truncated checks. A discarded future event must not leave accidental hard approach rows.
-7. For repeated work, compare physical/context keys and exact effective rows; distinguish raw descriptions, unique models, dispatched calls and worker callbacks. Never infer that many duplicate descriptions mean every numerical call was duplicated.
-8. For active anchor pruning, inspect the shared verdict: same frame/incoming context, mode, milestone/phase, local J/R/A and validated peer; then distinguish recoverable deferral from strict optimistic-finish exclusion. Different schedules are not automatically incomparable at an anchor. Retention caps must not erase saved protected/deferred work.
-9. Add a minimal generic regression and a fixture-specific one. Then run only the checks needed to validate the hypothesis, before broadening.
+6. For repeated work, compare physical/context keys and exact effective rows; distinguish raw descriptions, unique models, dispatched calls and worker callbacks. Never infer that many duplicate descriptions mean every numerical call was duplicated.
+7. For active anchor pruning, inspect the shared verdict: same frame/incoming context, mode, milestone/phase, local J/R/A and validated peer; then distinguish recoverable deferral from strict optimistic-finish exclusion. Different schedules are not automatically incomparable at an anchor. Retention caps must not erase saved protected/deferred work.
+8. Add a minimal generic regression and a fixture-specific one. Then run only the checks needed to validate the hypothesis, before broadening.
 
 ## Profiling and evidence
 

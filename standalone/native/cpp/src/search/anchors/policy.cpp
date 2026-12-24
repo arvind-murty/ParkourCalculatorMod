@@ -4,7 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <tuple>
+#include <variant>
 
 #include "../../angles.hpp"
 #include "../../schema.hpp"
@@ -12,14 +14,12 @@
 #include "../../scene/records.hpp"
 #include "guide_records.hpp"
 #include "pkc/canonical.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/search/comparison.hpp"
+#include "pkc/spatial/cells.hpp"
 
 namespace pkc {
 namespace {
-
-const std::set<MovementCase> kFeetCases{
-    MovementCase::normal_step, MovementCase::slab_boost, MovementCase::blip, MovementCase::blip_up,
-    MovementCase::corner_jump_cancel, MovementCase::corner_blip, MovementCase::corner_blip_up};
 
 // A top face's cover as flat boxes [x0, plane, z0, x1, plane, z1] (player space).
 std::vector<NumBox> cover_boxes(const Face& top) {
@@ -40,32 +40,80 @@ NumBox cover_bounds(const Face& top) {
     return out;
 }
 
+// The part of `region` within the reach box `at`; where that leaves none, within `at` widened by kIntervalTolerance,
+// since the envelopes keep an interval inverted by that much without a contradiction.
+std::optional<Region> within_reach(const Region& region, const SpaceBox& at) {
+    if (std::optional<Region> part = within(region, at)) return part;
+    constexpr double t = kIntervalTolerance;
+    return within(region, Region{at.x[0] - t, at.z[0] - t, at.x[1] + t, at.z[1] + t});
+}
+
+// The part of `regions` ([x0, z0, x1, z1], height unbounded) nearest `next`, each region first clipped to `reach` at
+// `tick` (within_reach); empty when the clip leaves none. A landing's, a ceiling's, a stepping case's and a terminal
+// support's face set.
+std::vector<NumBox> reachable_set(const std::vector<Region>& regions, std::int64_t tick,
+                                  const std::vector<NumBox>& next, const Envelopes* reach) {
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    // A screened program's envelopes run to its end unless they contradict, and a contradicted one builds no objective.
+    if (reach && tick >= static_cast<std::int64_t>(reach->states.size()))
+        fail("A guide set's tick " + std::to_string(tick) + " is past the program's envelopes");
+    std::vector<NumBox> boxes;
+    for (const Region& r : regions)
+        if (const std::optional<Region> part =
+                reach ? within_reach(r, reach->states[static_cast<std::size_t>(tick)]) : std::optional<Region>(r))
+            boxes.push_back({(*part)[0], -inf, (*part)[1], (*part)[2], inf, (*part)[3]});
+    if (boxes.empty()) return {};
+    return nearest_set(boxes, next);
+}
+
+// A stepping case's set on `face`: case_regions, nearest `next`; empty when its rows leave no rectangle there.
+std::vector<NumBox> case_set(const std::vector<ConstraintRow>& rows, std::int64_t state,
+                             const std::vector<NumBox>& next, const Envelopes* reach) {
+    return reachable_set(case_regions(rows), state, next, reach);
+}
+
 }  // namespace
+
+std::vector<Region> case_regions(const std::vector<ConstraintRow>& rows) {
+    const Region bounds = rows_region(rows);
+    if (bounds[0] <= bounds[2] && bounds[1] <= bounds[3]) return {bounds};
+    return {};
+}
 
 AnchorScene::AnchorScene(Scene scene) : scene_(std::move(scene)), geometry_(scene_geometry(scene_)) {}
 
 std::vector<Visit> AnchorScene::visits(const Program& program) const {
+    std::vector<Visit> result;
+    for (auto& [visit, _] : sourced_visits(program)) result.push_back(std::move(visit));
+    return result;
+}
+
+std::vector<std::pair<Visit, AnchorScene::VisitSource>> AnchorScene::sourced_visits(const Program& program) const {
     const Profile& profile = program.profile;
-    std::vector<std::tuple<std::int64_t, int, std::string, std::string>> events;  // (tick, kind, tie-break, face)
-    for (const auto& e : profile.contact_events)
+    // (tick, kind, tie-break, face, source)
+    std::vector<std::tuple<std::int64_t, int, std::string, std::string, VisitSource>> events;
+    for (std::size_t i = 0; i < profile.contact_events.size(); ++i) {
+        const ContactEvent& e = profile.contact_events[i];
         if (e.axis == Axis::y && e.direction == -1 && e.face)
-            events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face);
-    for (const auto& e : profile.case_events) {
-        const std::int64_t t = e.input + 1;
-        if (e.lower_face) events.emplace_back(e.input, 1, *e.lower_face, *e.lower_face);
-        if (!e.face || !profile.grounded.at(t)) continue;
-        // A case visits its face when the feet end on it: a top at the feet' height (never a grind's underside).
-        const Face& f = geometry_.face(*e.face);
-        if (f.axis == 1 && f.sign > 0 && std::fabs(profile.position.at(t) - f.plane) <= 1e-7)
-            events.emplace_back(e.input, 2, digest(to_value(e)), *e.face);
+            events.emplace_back(e.offset, 0, digest(to_value(e)), *e.face, VisitSource{i, {}, false});
+    }
+    for (std::size_t i = 0; i < profile.case_events.size(); ++i) {
+        const CaseEvent& e = profile.case_events[i];
+        const Stepping s = stepping(e);
+        if (s.landing)
+            events.emplace_back(s.landing->input, 1, s.landing->face, s.landing->face, VisitSource{{}, i, true});
+        // A case visits its higher top when its position after is on or over it, airborne (a slab boost) or above it
+        // (a blip-up) included; a corner case ends beside its face and a grind under one.
+        if (s.after == After::top && s.face)
+            events.emplace_back(e.input, 2, digest(to_value(e)), *s.face, VisitSource{{}, i, false});
     }
     std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) {
         return std::tie(std::get<0>(a), std::get<1>(a), std::get<2>(a)) <
                std::tie(std::get<0>(b), std::get<1>(b), std::get<2>(b));
     });
-    std::vector<Visit> result{{0, geometry_.start_face(scene_).name}};
-    for (const auto& [tick, _, __, name] : events) result.emplace_back(tick + 1, name);
-    if (program.terminal_support) result.emplace_back(profile.duration, *program.terminal_support);
+    std::vector<std::pair<Visit, VisitSource>> result{{{0, geometry_.start_face(scene_).name}, {}}};
+    for (const auto& [tick, _, __, name, source] : events) result.push_back({{tick + 1, name}, source});
+    if (program.terminal_support) result.push_back({{profile.duration, *program.terminal_support}, {}});
     return result;
 }
 
@@ -81,12 +129,47 @@ std::optional<Visit> AnchorScene::launch(const Program& program, std::optional<s
     return last;
 }
 
+namespace {
+
+// Whether the program holds a retained-height case (a pretend face's maker); a program without one never builds more.
+bool retains_height(const Program& program) {
+    return std::any_of(program.profile.case_events.begin(), program.profile.case_events.end(), [](const CaseEvent& e) {
+        return retained_launch(e.movement_case, e.face, e.lower_face, e.plane).has_value();
+    });
+}
+
+}  // namespace
+
+std::optional<Launch> AnchorScene::launch_of(const Program& program) const {
+    const std::optional<Visit> visit = launch(program);
+    if (!visit) return std::nullopt;
+    // launch(program) is the last visit; a case's is its higher top (After::top) or, for a corner case, its landing.
+    const VisitSource source = retains_height(program) ? sourced_visits(program).back().second : VisitSource{};
+    if (source.step) {
+        const CaseEvent& e = program.profile.case_events.at(*source.step);
+        if (std::optional<Launch> pretend = retained_launch(e.movement_case, e.face, e.lower_face, e.plane)) {
+            if (pretend->face != visit->second) fail("A pretend face must be its case's last visit: " + visit->second);
+            return pretend;
+        }
+    }
+    return geometry_.launch_on(visit->second);
+}
+
+std::optional<Launch> AnchorScene::takeoff_launch(const Program& program) const {
+    if (program.terminal_support) return Launch{*program.terminal_support, program.profile.position.back(), true};
+    if (!retains_height(program)) return std::nullopt;
+    const std::optional<Launch> pretend = launch_of(program);
+    if (pretend && !pretend->supported && launch(program)->first == program.profile.duration) return pretend;
+    return std::nullopt;
+}
+
 std::vector<Visit> AnchorScene::feet_touches(const Program& program) const {
     std::vector<Visit> result;
     for (const auto& e : program.profile.case_events) {
-        if (!kFeetCases.count(e.movement_case)) continue;
-        if (e.face) result.emplace_back(e.input + 1, *e.face);
-        if (e.lower_face) result.emplace_back(e.input + 1, *e.lower_face);
+        const Stepping s = stepping(e);
+        // An underside meets the head, not the feet.
+        if (s.after != After::underside && s.face) result.emplace_back(s.state, *s.face);
+        if (s.landing) result.emplace_back(s.state, s.landing->face);
     }
     std::sort(result.begin(), result.end());
     return result;
@@ -197,7 +280,7 @@ TransferStructure AnchorScene::transfer_structure(const Program& program, std::i
     const auto transfer = filtered(launches, [&](std::int64_t t) { return t >= boundary && (!arrival || t < *arrival); });
     std::vector<std::int64_t> stepping;
     for (const auto& e : p.case_events)
-        if ((e.type == MovementType::stepping || kFeetCases.count(e.movement_case)) && boundary <= e.input &&
+        if ((e.type == MovementType::stepping || pkc::stepping(e).after != After::underside) && boundary <= e.input &&
             (!arrival || e.input < *arrival))
             stepping.push_back(e.input);
     using R = TransferStructureReason;
@@ -275,20 +358,58 @@ std::optional<ExclusionReason> caps_refusal(const SearchCaps& caps, const Progra
 
 bool within_caps(const SearchCaps& caps, const Program& program) { return !caps_refusal(caps, program); }
 
-GuidePoint AnchorScene::decision_point(const Program& program, const GuidePlan& guides) const {
-    const std::string name = visits(program).back().second;
-    for (std::size_t k = 0; k < guides.anchors.size(); ++k)
-        if (guides.anchors[k] == name) return guides.points.at(k);
-    // Another face's decision point: its cover's point nearest the centre of the cover's bounding box.
-    const Face& face = geometry_.face(name);
-    const NumBox box = cover_bounds(face);
-    return nearest(cover_boxes(face), {(box[0] + box[3]) / 2, face.plane, (box[2] + box[5]) / 2});
-}
-
-Objective AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
-                                         const std::vector<std::string>& anchors) const {
-    return decision_objective(guides, audit(program, anchors).reached, decision_point(program, guides),
-                              scene_.objective);
+EndSet AnchorScene::end_set(const Program& program, const GuidePlan& guides, const Route& route,
+                            const Envelopes* reach, const std::vector<NumBox>& target) const {
+    const Profile& profile = program.profile;
+    std::vector<std::pair<Visit, VisitSource>> visited = sourced_visits(program);
+    // The terminal support repeats the final landing's face; the landing's own event comes before it.
+    if (program.terminal_support) visited.pop_back();
+    const auto& [last, source] = visited.back();
+    const auto on_contact = [&](std::size_t i) {
+        const ContactEvent& e = route.contact_events.at(i);
+        return EndSet{contact_set(profile, e, target, reach), contact_region_offset(e), e.face};
+    };
+    // A case's face at `state`, within every row `rows` keeps there.
+    const auto on_case = [&](const std::vector<ConstraintRow>& rows, std::int64_t state, const std::string& face) {
+        return EndSet{case_set(rows, state, target, reach), state, face};
+    };
+    if (!profile.grounded.back()) {
+        // The latest ceiling contact or grind since the last visit: the program ends under it.
+        std::optional<std::size_t> ceiling, grind;
+        std::int64_t latest = last.first;
+        for (std::size_t i = 0; i < profile.contact_events.size(); ++i) {
+            const ContactEvent& e = profile.contact_events[i];
+            if (e.axis == Axis::y && e.direction == 1 && e.offset + 1 >= latest) {
+                ceiling = i;
+                latest = e.offset + 1;
+            }
+        }
+        for (std::size_t i = 0; i < profile.case_events.size(); ++i) {
+            const CaseEvent& e = profile.case_events[i];
+            if (e.movement_case == MovementCase::grind && stepping(e).state >= latest) {
+                grind = i;
+                ceiling.reset();
+                latest = stepping(e).state;
+            }
+        }
+        if (ceiling) return on_contact(*ceiling);
+        if (grind) {
+            const CaseEvent& e = profile.case_events[*grind];
+            const Stepping s = stepping(e);
+            return on_case(after_rows(e, profile.position_constraints), s.state, s.face.value());
+        }
+    }
+    if (source.contact) return on_contact(*source.contact);
+    if (source.step) {
+        const CaseEvent& e = profile.case_events[*source.step];
+        const Stepping s = stepping(e);
+        if (source.landing)
+            return on_case(landing_rows(e, profile.position_constraints), s.landing->input, s.landing->face);
+        return on_case(after_rows(e, profile.position_constraints), s.state, s.face.value());
+    }
+    // Only the start visit has no event: the player's exact start, before any landing, with nothing for reach to bound
+    // (owner, 2026-12-17).
+    return {guides.sets.at(0), 0, std::nullopt};
 }
 
 GuideClassification classify(const GuidePlan& guides, std::int64_t span, const std::vector<double>& point) {
@@ -311,15 +432,6 @@ GuideClassification classify(const GuidePlan& guides, std::int64_t span, double 
     return classify(guides, span, std::vector<double>{x, z});
 }
 
-LegClass leg_class(double dx, double dz) {
-    const std::int64_t sx = std::copysign(1., dx) > 0 ? 1 : -1, sz = std::copysign(1., dz) > 0 ? 1 : -1;
-    if (std::min(std::fabs(dx), std::fabs(dz)) <= std::tan(radians(kAxisLegDegrees)) * std::max(std::fabs(dx), std::fabs(dz))) {
-        if (std::fabs(dx) >= std::fabs(dz)) return {{static_cast<double>(sx), 0.}, {{Axis::x, sx}, {Axis::z, 1}, {Axis::z, -1}}};
-        return {{0., static_cast<double>(sz)}, {{Axis::z, sz}, {Axis::x, 1}, {Axis::x, -1}}};
-    }
-    return {{std::copysign(std::sqrt(.5), dx), std::copysign(std::sqrt(.5), dz)}, {{Axis::x, sx}, {Axis::z, sz}}};
-}
-
 // Contract: docs/design/SEARCH_OBJECTIVE.md#contract
 Objective direction_objective(double x, double z) {
     return {Axis::x, ObjectiveSense::maximize, degrees(std::atan2(-x, z))};
@@ -332,6 +444,18 @@ Objective toward(double dx, double dz, const Objective& fallback) {
     const double length = std::hypot(dx, dz);
     if (length <= 1e-12) return fallback;
     return direction_objective(dx / length, dz / length);
+}
+
+// Also scores one free tick past the program's end, so a landing that caps the end position still ranks its speed:
+// that tick's position is the end position plus the stored velocity plus a push its free facing makes constant, the
+// coast point with factor 1. An axis objective becomes its direction first (a coast objective needs a custom yaw).
+Objective coasting(Objective objective) {
+    if (!objective.custom_yaw) {
+        const double sign = objective.sense == ObjectiveSense::maximize ? 1. : -1.;
+        objective = objective.axis == Axis::x ? direction_objective(sign, 0.) : direction_objective(0., sign);
+    }
+    objective.coast = 1.;
+    return objective;
 }
 
 }  // namespace
@@ -358,60 +482,66 @@ std::optional<std::int64_t> decision_index(const GuidePlan& guides, std::int64_t
 std::optional<GuidePoint> decision_target(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point) {
     const std::optional<std::int64_t> i = decision_index(guides, reached, point);
     if (!i) return std::nullopt;
-    return guides.points[static_cast<std::size_t>(*i)];
-}
-
-// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
-Objective decision_objective(const GuidePlan& guides, std::int64_t reached, const GuidePoint& point,
-                             const Objective& fallback) {
-    const std::optional<GuidePoint> target = decision_target(guides, reached, point);
-    if (!target) return fallback;
-    return toward((*target)[0] - point[0], (*target)[2] - point[2], fallback);
+    return nearest(guides.sets[static_cast<std::size_t>(*i)], point);
 }
 
 Objective onward_objective(const GuidePlan& guides, std::int64_t span, const Objective& fallback) {
     // At E aim onward to N, rather than back toward E's landing point.
-    const std::int64_t i = span + 1;
-    if (i + 1 >= static_cast<std::int64_t>(guides.points.size())) return fallback;
-    const GuidePoint& e = guides.points[static_cast<std::size_t>(i)];
-    const GuidePoint& n = guides.points[static_cast<std::size_t>(i + 1)];
+    const auto i = static_cast<std::size_t>(span + 1);
+    if (i + 1 >= guides.points.size()) return fallback;
+    const GuidePoint e = nearest(guides.sets[i], guides.points[i]), n = nearest(guides.sets[i + 1], e);
     return toward(n[0] - e[0], n[2] - e[2], fallback);
+}
+
+// Contract: docs/design/SEARCH_OBJECTIVE.md#contract
+Objective AnchorScene::program_objective(const Program& program, const GuidePlan& guides,
+                                          const std::vector<std::string>& anchors, const Route& route,
+                                          const Envelopes* reach) const {
+    const Objective& fallback = scene_.objective;
+    const std::int64_t reached = audit(program, anchors).reached, first = reached + 1;
+    if (first >= static_cast<std::int64_t>(guides.points.size())) return fallback;
+    // A program on the goal keeps its aim as is: a route ranks on its position at its own final tick.
+    const bool on_goal = first + 1 == static_cast<std::int64_t>(guides.points.size()) &&
+                         program.terminal_support == guides.anchors.back();
+    const auto coast = [&](const Objective& objective) { return on_goal ? objective : coasting(objective); };
+    // An end edge's tie is broken at the solved position the program carries (its parent's, until its own solve).
+    const std::vector<double>& decision = program.notes.decision_point.value();
+    const GuidePoint from{decision.at(0), 0., decision.at(1)};
+    const auto place = [&](std::int64_t target) {
+        return end_set(program, guides, route, reach, guides.sets[static_cast<std::size_t>(target)]);
+    };
+    const EndSet end = place(first);
+    // The part of a non-empty set nearest a target is never empty, so an empty one is empty toward every target.
+    if (end.boxes.empty()) fail("A program's end set is empty: its rows hold no rectangle at state " +
+                                std::to_string(end.state));
+    GuidePoint point = nearest(end.boxes, from);
+    const std::optional<std::int64_t> i = decision_index(guides, reached, point);
+    if (!i) return coast(fallback);
+    if (*i != first) point = nearest(place(*i).boxes, from);  // inside first's turn: aim past it
+    // Every point of the end set is nearest the target set, so this is a nearest pair whichever point was placed.
+    const GuidePoint target = nearest(guides.sets[static_cast<std::size_t>(*i)], point);
+    const double dx = target[0] - point[0], dz = target[2] - point[2];
+    if (std::hypot(dx, dz) <= 1e-12) return coast(onward_objective(guides, *i - 1, fallback));
+    return coast(toward(dx, dz, fallback));
 }
 
 }  // namespace pkc
 
 namespace pkc {
-namespace {
 
-double dist(const GuidePoint& p, const GuidePoint& point) {  // Euclidean distance
-    return std::hypot(p[0] - point[0], p[1] - point[1], p[2] - point[2]);
+std::vector<Region> contact_regions(const Profile& profile, const ContactEvent& event) {
+    const std::optional<Region> r = contact_rectangle(profile.position_constraints, profile.case_events, event);
+    if (r) return {*r};
+    return {};
 }
 
-bool point_less(const GuidePoint& a, const GuidePoint& b) {  // lexicographic by value
-    for (std::size_t i = 0; i < 3; ++i)
-        if (a[i] != b[i]) return a[i] < b[i];
-    return false;
+std::vector<NumBox> contact_set(const Profile& profile, const ContactEvent& event, const std::vector<NumBox>& next,
+                                const Envelopes* reach) {
+    return reachable_set(contact_regions(profile, event), contact_region_offset(event), next, reach);
 }
 
-}  // namespace
-
-GuidePoint nearest(const std::vector<NumBox>& cover, const GuidePoint& point) {
-    if (cover.empty()) fail("Anchor has no exposed landing region");
-    GuidePoint best{};
-    double best_distance = 0.;
-    bool found = false;
-    for (const NumBox& b : cover) {
-        GuidePoint p{};
-        for (std::size_t a = 0; a < 3; ++a) p[a] = std::min(std::max(point[a], b[a]), b[a + 3]);
-        const double distance = dist(p, point);
-        // min by (distance, p): a tie keeps the smaller point, then the first.
-        if (!found || distance < best_distance || (distance == best_distance && point_less(p, best))) {
-            best = p;
-            best_distance = distance;
-            found = true;
-        }
-    }
-    return best;
+GuidePoint contact_point(const Profile& profile, const ContactEvent& event, const GuidePoint& next) {
+    return nearest(contact_set(profile, event, {point_box(next)}, nullptr), next);
 }
 
 namespace {
@@ -426,6 +556,21 @@ GuidePoint terminal_point(const Scene& scene, const Face& goal) {
     point[axis] = box[high ? axis + 3 : axis];
     point[other] = (box[other] + box[other + 3]) / 2;
     return nearest(cover_boxes(goal), point);
+}
+
+// The terminal guide set: the goal face's far edge along the objective, the cover boxes that reach the cover bounding
+// box's far side, each flattened onto it.
+std::vector<NumBox> terminal_set(const Scene& scene, const Face& goal) {
+    const std::size_t axis = scene.objective.axis == Axis::x ? 0 : 2;
+    const std::size_t far = scene.objective.sense == ObjectiveSense::maximize ? axis + 3 : axis;
+    const double edge = cover_bounds(goal)[far];
+    std::vector<NumBox> out;
+    for (NumBox b : cover_boxes(goal))
+        if (b[far] == edge) {
+            b[axis] = b[axis + 3] = edge;
+            out.push_back(b);
+        }
+    return merged(std::move(out));
 }
 
 // The unit vector along (x, z), or nullopt for no length.
@@ -452,6 +597,11 @@ GuidePlan build_guides(const Scene& scene, const FaceGoal& task, const AnchorPol
     for (const std::string& name : names) plan.covers[name] = cover_boxes(geometry.face(name));
     for (std::size_t i = n - 2; i > 0; --i) points[i] = nearest(*plan.covers.find(names[i]), points[i + 1]);
     points[0] = scene.initial.position;
+    std::vector<std::vector<NumBox>>& sets = plan.sets;
+    sets.resize(n);
+    sets[n - 1] = terminal_set(scene, geometry.face(names[n - 1]));
+    for (std::size_t i = n - 2; i > 0; --i) sets[i] = nearest_set(*plan.covers.find(names[i]), sets[i + 1]);
+    sets[0] = {point_box(points[0])};
     for (std::size_t i = 1; i + 1 < n; ++i) {
         const GuidePoint &s = points[i - 1], &e = points[i], &nx = points[i + 1];
         const auto incoming = unit(e[0] - s[0], e[2] - s[2]);
@@ -496,6 +646,7 @@ AnchorPolicy anchor_settings(const Value& value, const Scene& scene) {
     Object result{{"version", integer_value(1)},
                   {"anchors", array({})},
                   {"turnaround", object({{"degrees", real(110.)}, {"spatialMargin", real(.3)}})},
+                  {"backwardRules", object({})},
                   {"solveEveryDecisionLevels", integer_value(1)},
                   {"feasibilityPolicy", text("numerical_oracle")},
                   {"observability", boolean(true)}};
@@ -503,6 +654,30 @@ AnchorPolicy anchor_settings(const Value& value, const Scene& scene) {
     for (const auto& [k, v] : fields(value))
         if (!get(result, k)) fail("Unsupported anchorSearch fields");
     for (const auto& [k, v] : fields(value)) put(result, k, v);
+    {
+        const Value& rules = at(result, "backwardRules");
+        if (!is_object(rules)) fail("Unsupported backwardRules settings");
+        for (const auto& [k, v] : fields(rules))
+            if (k != "closer" && k != "closerMargin" && k != "arrivesAway" && k != "awayMargin")
+                fail("Unsupported backwardRules settings");
+        // Closer is on at 0.01 by default (user, 2026-12-09); arrives away is off.
+        Object merged{{"closer", text("on")}, {"closerMargin", real(.01)}, {"arrivesAway", text("off")}};
+        for (const auto& [k, v] : fields(rules)) put(merged, k, v);
+        for (const auto& [rule, margin] : {std::pair{"closer", "closerMargin"}, std::pair{"arrivesAway", "awayMargin"}}) {
+            const auto* mode = std::get_if<std::string>(&at(merged, rule).data);
+            if (!mode || (*mode != "off" && *mode != "count" && *mode != "on"))
+                fail("Backward rule modes must be 'off', 'count' or 'on'");
+            const Value* given = get(merged, margin);
+            if (!given) {
+                if (*mode != "off") fail("A backward rule that is not off needs its margin");
+                continue;
+            }
+            const bool finite = std::holds_alternative<std::int64_t>(given->data) ||
+                                (std::holds_alternative<double>(given->data) && std::isfinite(std::get<double>(given->data)));
+            if (!finite || num(*given) < 0) fail("Backward rule margins must be finite and non-negative");
+        }
+        put(result, "backwardRules", object(std::move(merged)));
+    }
     std::set<std::string> names;
     for (const Support& b : scene.blocks) names.insert(b.id);
     const Value& anchors_value = at(result, "anchors");

@@ -160,6 +160,13 @@ void describe(R& t, V& v, TransferBound*) {
     v.req("id", t.id);
 }
 PKC_RECORD(TurnaroundSettings);
+PKC_RECORD(BackwardRules);
+
+template <>
+struct EnumNames<RuleMode> {
+    inline static constexpr std::array<std::pair<RuleMode, std::string_view>, 3> values{{
+        {RuleMode::off, "off"}, {RuleMode::count, "count"}, {RuleMode::on, "on"}}};
+};
 
 template <class R, class V>
 void describe(R& m, V& v, MotionBound*) {
@@ -177,10 +184,19 @@ void describe(R& t, V& v, TurnaroundSettings*) {
 }
 
 template <class R, class V>
+void describe(R& b, V& v, BackwardRules*) {
+    v.req("closer", b.closer);
+    v.opt("closerMargin", b.closer_margin);
+    v.req("arrivesAway", b.arrives_away);
+    v.opt("awayMargin", b.away_margin);
+}
+
+template <class R, class V>
 void describe(R& p, V& v, AnchorPolicy*) {
     v.req("version", p.version);
     v.req("anchors", p.anchors);
     v.req("turnaround", p.turnaround);
+    v.req("backwardRules", p.backward_rules);
     v.req("solveEveryDecisionLevels", p.solve_every_decision_levels);
     v.req("feasibilityPolicy", p.feasibility_policy);
     v.req("observability", p.observability);
@@ -221,6 +237,7 @@ template <class R, class V>
 void describe(R& g, V& v, GuidePlan*) {
     v.req("version", g.version);
     v.req("anchors", g.anchors);
+    v.req("sets", g.sets);
     v.req("points", g.points);
     v.req("covers", g.covers);
     v.req("coverPhase", g.cover_phase);

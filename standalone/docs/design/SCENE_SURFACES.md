@@ -23,10 +23,14 @@ as `contact_options` below. Each holds:
   maximal rectangles `[u0, v0, u1, v1]` in tangent coordinates (X: Y, Z; Y: X, Z; Z: X, Y). They may overlap; a
   point strictly inside the face is strictly inside one of them (split into disjoint strips, a point on the line
   between two strips would be strictly inside neither);
-- `regions`: the cover less the solver clearance (`kSolverMargin`) on its horizontal tangent axes, as disjoint
-  strips: they are the placement options, and overlapping options would solve one position twice. The cover's union
-  is eroded, so the seam between touching members stays inside one region and every edge keeps the clearance, one a
-  neighbour clips included (every solve constraint stays that far inside what it plans). A side face's vertical extent
+- `regions`: the placement options, each cover rectangle less the solver clearance (`kSolverMargin`) on its
+  horizontal tangent axes, sorted. They are the eroded face's largest rectangles (a rectangle inside the eroded face
+  grows back to one inside the face), so a convex face has one and an L-shaped face its two whole arms, overlapping in
+  the corner: generation makes each its own program (a move onto the face is one program per reachable rectangle,
+  its rows in the profile), so a choice is between the largest options, never between pieces of one. A piece thinner than
+  0.006 on a side is dropped, as a canonical cover's strips are. The cover's union is eroded, so the seam between
+  touching members stays inside one region and every edge keeps the clearance, one a neighbour clips included (every
+  solve constraint stays that far inside what it plans). A side face's vertical extent
   is not eroded. A face too narrow to stand inside has empty `regions` and is still a face;
 - `closed`: per cover rectangle, whether each of its `[u0, v0, u1, v1]` edges is closed. An edge where another block
   hides the face is closed (a point exactly there touches the face: feet on a block at the height of a wall resting
@@ -54,14 +58,23 @@ The solver reads a face's geometry from the table only (blocks are read in the s
 The table stores each face's properties once, when it is built, and they point into it:
 - `Face::edges`: a top's or underside's cover boundary as maximal straight edges facing ±x/±z (`edges(face)` builds
   them). A seam between flush members is no edge; a neighbour's cut is one.
-- `Edge::sides`: the side faces facing the edge's way on its line whose cover overlaps it. Steps, blips, grinds and
-  take-off ceilings test a side exposed at the feet (a cover rectangle spanning that height, just inside the face's
+- `Edge::sides`: the side faces facing the edge's way on its line whose cover overlaps it. A step's, blip's or
+  grind's entry edge needs a side exposed at the feet (a cover rectangle spanning that height, just inside the face's
   plane); a convex corner is an X edge and a Z edge meeting at a cover vertex, each with a side there at that height.
-  A side's run (corner tangent rows, corner ledges) is its edge.
+  A side's run (corner tangent rows) is its edge.
 - `Edge::walls` and `blocked(edge, y)`: the side faces facing back across the edge on its line, and the parts of the
   edge they wall off for feet at `y` (a cover rectangle at that height, `at_height`: a closed height edge counts, so a
-  block resting on a top walls its edge). Walk-offs use it for open sides and for whether a cover fills its bounding
-  box.
+  block resting on a top walls its edge); `open_parts(edge, y)` is the rest of the edge. `ways_off` reads it.
+- `ways_off(face)`: the ways to leave a top or underside: the free rectangles around its whole cover (`face_sides`)
+  that touch an edge (`touched_edges`) where it is open at the face's plane (its edges are there), each cut back along
+  that edge where its open part ends at a wall. A notch touched by several edges is one way. A neighbour that clips the
+  face stands at its plane along the whole clipped edge, so a clipped edge is no way; a wall ends part-way along an edge
+  only where a neighbour touches the face without clipping it. Other faces inside a way are not checked: a hit there is
+  repaired. `leave_sets(face, ways, next, midpoint)` (constraints/contacts) orders them toward the region the player
+  must reach next, `open_ways` keeps every way of the first set with one in reach, and `way_rows` gives a way's rows;
+  the run-off walk-off leaves its launch face this way, and the repair a hit top or underside (a low ceiling over a
+  step's take-off included). Stepping entries (a step's, slab boost's, blip's, blip-up's and grind's) come in by a way
+  instead: each way that shares an edge exposed at the feet with the rectangle entered, that edge's row first.
 - `Face::touching`: faces whose covers touch in player space (encounter groups grow through them).
 - `contact_region(face, rectangle)`: a cover rectangle as the feet positions whose body reaches the plane.
 - `overlaps(face, region)`: whether a region of tangent coordinates (a point, or a swept rectangle) touches the face:
@@ -88,7 +101,9 @@ edge steps, ladder carry and the scene bounds (each query region's body inside t
 Each tick's moves collide only with the reachable faces of the launch face, the top the current flight left
 ([obstacle relevance](OBSTACLE_RELEVANCE.md): `reach` by direction, trusting the per-tick speed limits): the top
 under a grounded start (a cover rectangle holds the start point at its plane; a grounded start off a ladder with no
-such top throws), then each top a move ends on (its last downward Y clip). A move whose own Y move lands on another top is redone with that top's reachable faces added: an
+such top throws), then each top a move ends on (its last downward Y clip). A blip-up, corner blip or corner blip-up
+ends grounded on no top: its case contact names the pretend face it leaves (`retained_launch`, the face and retained
+height the search reads from the case event), whose table is measured from that height. A move whose own Y move lands on another top is redone with that top's reachable faces added: an
 air step in that move rises at most 0.6 above the landing tick's start, and when that is above the launch face's
 jump peak the start lies within 0.6 of the flight's apex, where a tick falls at most 0.30, so the lower top's reach
 (its plane plus the jump rise) covers it. Without a launch face (an airborne start, and from a ladder tick to the next
@@ -109,6 +124,6 @@ rectangle holding where the move stopped; the repair tree keys its hits by them.
 
 Movement events name their face from the table (`face`; a flight case also its lower landing's `lowerFace`); a merged
 face is never passed as a fictitious AABB or through an arbitrary first member. Plane-only dedup does not preserve
-coverage, so combination keys include the face and regions. A point-player physical face and its player-expanded
+coverage, so a program's key includes the face and its rectangle's rows. A point-player physical face and its player-expanded
 contact domain are not interchangeable: body expansion can bridge a physical gap between two faces, and nearby solids
 can clip the player-valid region further.

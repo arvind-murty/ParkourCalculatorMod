@@ -10,9 +10,11 @@
 #include <string>
 #include <vector>
 
+#include "pkc/heuristics/backward.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
+#include "pkc/spatial/cells.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/value.hpp"
 
@@ -23,12 +25,6 @@ class InteractionGate;
 // Who asks the gate a generation query, and in what role (landing, top, ceiling, a case name, ...).
 struct GateLabel {
     std::string owner, role;
-};
-
-struct Forward {  // an ordinary decision's point and the moves its guide leg allows (leg_class)
-    std::array<double, 2> point;
-    std::set<Move> allowed;
-    double margin{};
 };
 
 // The context's scene and what the generators derive from it, built as the gate builds its own; a context without a
@@ -42,17 +38,17 @@ struct GenerationContext {
     std::shared_ptr<const Program> program;
     ScalarState state;                  // boundary_state(program)
     std::int64_t max_inputs = 200;
-    double threshold{.005};
+    double threshold{kVerticalThreshold};
     bool run_tick_choices = true;
-    std::optional<std::string> launch_face;
+    std::optional<Launch> launch;  // the flight's launch (AnchorScene::launch_of); unset after a ladder tick
     std::function<bool(const std::string&)> feet_allowed_fn;  // feetAllowed (unset: every face)
     std::function<void()> check_budget;                        // checkBudget (unset: no budget)
     std::optional<std::set<MovementCase>> cases;           // the allowed cases (unset: every case)
     std::optional<Forward> forward;
     // The decision's X and Z, absent without a decision or its point.
     std::optional<std::vector<double>> decision_point;
+    std::optional<std::string> deferred_side;  // SearchNotes::deferred_side of the decision
     std::optional<std::int64_t> frame_id;  // the expanding frame's
-    bool region_items = false;
     InteractionGate* gate = nullptr;  // null: no reachability gate
     std::shared_ptr<const GenerationScene> scene;  // read when there is no gate (a gate has its own)
     mutable std::optional<std::string> prefix_key;  // the gate's prefix key digest, computed once
@@ -70,8 +66,8 @@ const Scene& context_scene(const GenerationContext& context);
 const SceneGeometry& context_geometry(const GenerationContext& context);
 const std::vector<const Face*>& context_top_faces(const GenerationContext& context);
 
-// Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context`, in generation order. A context
-// checkBudget that throws stops it.
+// Every choice of an open generator ('normal', 'stepping', 'ceiling') for `context`, in generation order; none when
+// the context has no input left (max_inputs < 1). A context checkBudget that throws stops it.
 std::vector<MovementChoice> generate_choices(MovementType kind, const GenerationContext& context);
 
 }  // namespace pkc

@@ -149,6 +149,8 @@ private:
     void expand_discovery(Discovery& discovery);
     const Stage& stage(Frame& f);
     std::optional<Objective> guide_objective(Frame& f);
+    // The program's own objective (AnchorScene::program_objective) over the gate's preparation and analysis of it.
+    Objective program_objective(const Program& program);
     std::pair<std::int64_t, std::int64_t> span_info(Frame& f);
     std::tuple<std::int64_t, std::int64_t, std::int64_t> group_span(Frame& f);
     PriorityKey priority(const Program& program, Frame& f, const std::string& identity = "");
@@ -181,7 +183,7 @@ private:
     RecordPtr variant_record(Frame& f, const Record& record, const AcceptedVariant& variant);
     void close_frame(const FramePtr& f);
     bool frame_end(Frame& f, Record& chosen);
-    CandidateRank witness_rank(const Record& record) const;
+    CandidateRank witness_rank(const Record& record, Frame& f);
     bool improves(const Record& record) const;
     void commit_finish(Frame& f, Record& chosen);
     void confirm_at_budget_end();

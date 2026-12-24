@@ -25,8 +25,6 @@ struct ComparisonDecision;  // search/comparison.hpp
 enum class MovementType { ceiling, ladder_ceiling, ladder_climb, ladder_fall, normal, stepping };
 // How a comparison label counts tick cost: run ticks, or a turnaround's air ticks (search/comparison.hpp).
 enum class ComparisonMode { ordinary, turnaround };
-// Whether a program's end is still open or has landed (the frontier emits landed programs).
-enum class ProgramTerminal { landed, open };
 enum class ContactRole { ceiling, climb, contact, landing, reversal, step };
 enum class ContactEffect { ladder_ceiling };
 enum class MovementCase {
@@ -45,7 +43,7 @@ enum class ClimbWallMode { fall_only };
 enum class LadderEntryFamily { front, side };
 enum class LadderExitKind { bottom, side, top };
 enum class LadderTerminal { airborne, landed };
-enum class MinimumRunSearchKind { dominated, next, scan, widen };
+enum class TakeoffSearchKind { dominated, next, scan, widen };
 
 
 using Box = std::array<double, 6>;     // min x, y, z, max x, y, z
@@ -63,6 +61,8 @@ struct ScalarState {  // program initial state, boundary_state()
 enum class Comparison { equal, greater_equal, less_equal };
 enum class RowOperation { minus, plus };
 enum class RouteRowPhase { departure, run };
+// The program-key part a row belongs to; a row with none is shared, the part siblings have in common.
+enum class RowPart { variant, repair };
 enum class Axis { x, y, z };
 using Move = std::pair<Axis, std::int64_t>;
 using SideKey = std::vector<std::tuple<Axis, std::int64_t, double>>;  // [axis, direction, plane] per bound
@@ -99,10 +99,15 @@ struct ConstraintRow {
     std::optional<RowOperation> op{};
     std::optional<std::int64_t> leg{}, offset{};
     std::optional<RouteRowPhase> phase{};
+    // Set by whoever writes the row: generation for a choice's rows, retain_prefix for the rows a solved node keeps.
+    // Not physics: comparison, the physics key and the solve's plan leave it out.
+    std::optional<RowPart> part{};
 };
-// Every field; rhs by value (0.0 == -0.0). The order is any fixed one, for sets and maps of rows.
+// Every field but the part; rhs by value (0.0 == -0.0). The order is any fixed one, for sets and maps of rows.
 bool operator==(const ConstraintRow& a, const ConstraintRow& b);
 bool operator<(const ConstraintRow& a, const ConstraintRow& b);
+// `rows`, each in `part`.
+std::vector<ConstraintRow> with_part(std::vector<ConstraintRow> rows, RowPart part);
 
 struct VerticalContact {  // profile.contacts, trace.vertical.contacts
     std::int64_t state = 0, direction = 0;
@@ -162,18 +167,6 @@ struct MovementUnit {
     std::optional<std::vector<MovementUnit>> effects;
 };
 
-struct RegionChoice {
-    std::int64_t offset = 0;
-    std::string face;
-    std::vector<std::vector<ConstraintRow>> options;
-};
-
-struct WalkOff {
-    std::int64_t offset = 0;
-    std::vector<ConstraintRow> options;
-    std::string face;  // the launch face
-};
-
 struct Profile {
     std::int64_t duration = 0;
     std::vector<double> position, velocity;
@@ -184,7 +177,6 @@ struct Profile {
     std::vector<ConstraintRow> position_constraints;
     std::optional<std::vector<std::int64_t>> constraint_owners;
     std::vector<MovementUnit> generated_units;
-    std::optional<std::vector<RegionChoice>> region_choices;
     LandingPhase landing_phase = LandingPhase::pre;
     std::optional<double> threshold;
 };
@@ -313,11 +305,11 @@ struct RestoredRun {
     std::string candidate;
 };
 
-// The kind of a minimum-run target: an anchor or ceiling jump, an advantageous case (grind, slab boost, corner jump
+// The kind of a faster take-off's target: an anchor or ceiling jump, an advantageous case (grind, slab boost, corner jump
 // cancel), a run-off landing or step-up, a same-face jump, or a scan.
 enum class EntryKind { anchor, ceiling, corner_jump_cancel, grind, landing, same_face, scan, slab_boost, step };
 
-// A minimum-run target: its kind and the face, owners or scan target it names (none for a slab boost or corner cancel
+// A faster take-off's target: its kind and the face, owners or scan target it names (none for a slab boost or corner cancel
 // on no face). Saved as the JSON list text ["kind", "name"] (null name when absent).
 struct EntryKey {
     EntryKind kind = EntryKind::anchor;
@@ -327,9 +319,9 @@ bool operator==(const EntryKey& a, const EntryKey& b);
 bool operator!=(const EntryKey& a, const EntryKey& b);
 bool operator<(const EntryKey& a, const EntryKey& b);
 
-// An advantageous move from a launch toward the next owner (search/node.hpp advantageous_candidates): its key, its
+// A faster take-off from a launch toward the next owner (search/node.hpp faster_takeoff_entries): its key, its
 // fastest airtime, the face a run-off or step-up reaches (null for a jump), and a run-off's tick limit.
-struct AdvantageousEntry {
+struct TakeoffEntry {
     EntryKey key;
     std::int64_t airtime = 0;  // key "A"
     std::optional<std::string> via;
@@ -357,22 +349,22 @@ struct ExpansionLanding {
     std::optional<std::string> node;
 };
 
-// A dominated advantageous entry held for later, and the run count it resumes from.
+// A dominated take-off entry held for later, and the run count it resumes from.
 struct HeldEntry {
-    AdvantageousEntry entry;
+    TakeoffEntry entry;
     std::int64_t start = 0;
 };
 
-// A held minimum-run search at a decision node, and the state its kind resumes from: the next run count of an entry
+// A held take-off search at a decision node, and the state its kind resumes from: the next run count of an entry
 // (next), the dominated entries (dominated), a scan for a target past dead owners (scan), or a widened round past
 // the blocking owner (widen).
 // What a scan looks for: the next owner, or any other block past the dead owners.
 enum class ScanTarget { block, next };
 
-struct MinimumRunSearch {
+struct TakeoffSearch {
     std::optional<std::string> node;
-    MinimumRunSearchKind kind = MinimumRunSearchKind::next;
-    std::optional<AdvantageousEntry> entry;
+    TakeoffSearchKind kind = TakeoffSearchKind::next;
+    std::optional<TakeoffEntry> entry;
     std::optional<std::vector<HeldEntry>> entries;
     std::optional<ScanTarget> target;
     std::optional<std::vector<std::string>> dead;
@@ -395,14 +387,35 @@ struct SideVariant {
     AxisSide side = AxisSide::x_plus;
 };
 
+// The landing rules measured on one landing region, in blocks (heuristics/backward.hpp backward_measures); a rule
+// that is off has none.
+struct BackwardMeasures {
+    std::optional<double> closer;        // the landing's distance to the target less the decision point's
+    std::optional<double> arrives_away;  // how far the landing lies past the target's line
+};
+
+// Why heuristics/backward.hpp and heuristics/sides.hpp call an option backward: it ends in a region a rule fires on
+// (closer, arrives_away; `need` its measure), enters across the side opposite a side the decision point faces
+// (side_behind), or, with no side facing the decision point, enters against its guide leg (entry_against_guide).
+enum class BackwardReason { entry_against_guide, closer, arrives_away, side_behind };
+
+struct BackwardVerdict {
+    BackwardReason reason = BackwardReason::entry_against_guide;
+    std::optional<AxisSide> side;  // the side entered (side_behind, entry_against_guide)
+    std::optional<double> need, margin;
+    std::optional<BackwardMeasures> measures;  // a landing's rules that are not off
+};
+
 // The search's bookkeeping on a program (search/node.cpp, search/dfs*.cpp): the decision node it belongs to and what
 // the search learned about it.
 struct SearchNotes {
     std::optional<std::vector<double>> decision_point, decision_velocity;  // X and Z at the decision
     std::optional<std::string> decision_point_source;
     std::optional<std::int64_t> decision_point_tick;
+    // The side face whose hit the decision's witness deferred to the next movement (commit_arrival): stepping onto its
+    // top faces that side, wherever the unclipped decision point stands (O12).
+    std::optional<std::string> deferred_side;
     std::optional<bool> decision_turnaround, priority_turnaround;
-    std::optional<std::int64_t> owned_endpoint;  // the duration of the arrival this program owns
     // The deferral decision and what it was assessed under: frame, peer index and latch revisions, label id and mode.
     using ComparisonCacheToken = std::tuple<std::int64_t, std::int64_t, std::int64_t, std::string, ComparisonMode>;
     std::optional<ComparisonCacheToken> comparison_cache_token;
@@ -411,22 +424,31 @@ struct SearchNotes {
     std::optional<std::optional<std::string>> decision_parent, decision_node;
     std::optional<bool> needs_node_solve;
     std::optional<std::string> search_parent, alternative_of;
-    std::optional<MinimumRunSearch> minimum_run_search;
+    std::optional<TakeoffSearch> takeoff_search;
     std::optional<SideVariant> side_variant;
     std::optional<RestoredRun> restored_run;
+    // A held backward variant's verdict until the take screens it (search/frontier.cpp).
+    std::optional<BackwardVerdict> held_backward;
 };
 
-// A program's hash chain over its states through `state`: [state, hex sha256].
-using ChainAnchor = std::tuple<std::int64_t, std::string>;
+// A program's hash chains over its states through `tick`, hex sha256 each: the physics chain (every row) and the
+// program key's three parts (shared, variant and repair rows). A child resumes them so it hashes only its own ticks;
+// the keys are the same as hashed from tick 0.
+struct ChainAnchor {
+    std::int64_t tick = 0;
+    std::string physics, shared, variant, repair;
+};
+
+// The vertical inertia threshold every search program and vertical replay uses (owner): a program's `threshold`, absent
+// at this value. Horizontal movement has none for now.
+inline constexpr double kVerticalThreshold = .005;
 
 struct Program {
     ScalarState initial;
     Profile profile;
     std::vector<MovementUnit> movement_units;
     std::vector<LadderEvent> ladder_events;
-    ProgramTerminal terminal = ProgramTerminal::open;
     std::optional<std::string> terminal_support;
-    std::int64_t interactions = 0;
     std::optional<Trace> trace;
     // Keys append_choice carries into a child.
     std::optional<double> threshold;
@@ -434,12 +456,16 @@ struct Program {
     std::optional<std::int64_t> committed_through;
     // The faces the corners of its kept rows turn onto, for every later repair (re-hits and turned-onto extensions).
     std::optional<std::vector<TurnedSide>> turned;
-    std::optional<std::vector<WalkOff>> walk_offs;
     std::shared_ptr<const RepairState> repair_state;  // the last solve's repair loop state; may be null
     // Keys append_choice sets: the parent's duration and its prefix chain (null for an empty parent).
     std::optional<std::int64_t> parent_ticks;
     std::optional<ChainAnchor> prefix_chain;
     SearchNotes notes;
+    // The chains this program's children resume (prefix_chain), computed by its first child and shared by the rest.
+    // Derived from the program's content, so neither saved nor keyed; a builder that copies a program and changes its
+    // content clears it (retain_prefix). Filled on a built program, which is safe only while the search is single
+    // threaded: a parallel search must guard it.
+    mutable std::shared_ptr<const ChainAnchor> children_chain;
 };
 
 struct MovementChoice {  // movement_choice() output, consumed by append_choice
@@ -449,9 +475,13 @@ struct MovementChoice {  // movement_choice() output, consumed by append_choice
     Profile profile;
     std::vector<LadderEvent> ladder_events;
     std::optional<std::string> terminal_support;
-    bool interaction = false;
     // The side-variant tag on a normal step's or slab boost's side; append_choice ignores it.
     std::optional<SideVariant> side_variant;
+    // The landing rules' measures on each landing region the choice keeps, none with every rule off; append_choice
+    // ignores them.
+    std::vector<BackwardMeasures> backward;
+    // Set on a backward variant (heuristics/backward.hpp): the search holds it in reserve; append_choice ignores it.
+    std::optional<BackwardVerdict> backward_verdict;
 };
 
 // Throw std::invalid_argument naming the offending path.
@@ -470,7 +500,6 @@ std::vector<ConstraintRow> constraint_rows_from_value(const Value& value);
 std::vector<VerticalContact> vertical_contacts_from_value(const Value& value);
 std::vector<ContactEvent> contact_events_from_value(const Value& value);
 std::vector<CaseEvent> case_events_from_value(const Value& value);
-std::vector<RegionChoice> region_choices_from_value(const Value& value);
 
 // Thrown for inputs the solver does not support (a refined interaction screen
 // with a model, a ceiling a ladder climb owns outside a ladder append).
@@ -489,10 +518,14 @@ std::optional<Program> append_choice(const Program& program, const MovementChoic
 // The hex key of the program's physics: its profile chain, duration, landing phase, threshold and terminal support.
 std::string program_physics_key(const Program& program);
 
-// The program's search identity (a digest of its physics key, constraint owners, commitment and repair state),
-// and its prefix ending at state `ticks`.
-std::string program_search_key(const Program& program);
-Program truncate_program(const Program& program, std::int64_t ticks);
+// The program key's shared part: everything about the program from tick 0 but its variant and repair rows and its
+// corner turns. Two programs share it exactly when they differ only in those, so siblings (variants and repairs of one
+// move) share it, and so do their children that append the same move. Read only by search records until siblings are
+// scheduled together.
+std::string sibling_key(const Program& program);
+
+// The program's identity: a digest of its shared, variant and repair parts, over the whole program from tick 0.
+std::string program_key(const Program& program);
 
 // The move `child` appends to `parent`, as text: the child's jump inputs and grounded ticks, its case and contact
 // events, and the position rows it adds. Variants of one move (a step entering a face from different sides) differ only
@@ -502,10 +535,10 @@ std::string move_key(const Program& parent, const Program& child);
 // The vertical state at the program's end, as it continues on or off a ladder.
 ScalarState boundary_state(const Program& program, bool on_ladder = false);
 
-// The profile of a trace with its contact and case events, rows, units, landing phase and region choices.
+// The profile of a trace with its contact and case events, rows, units and landing phase.
 Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                          std::vector<ConstraintRow> constraints, std::vector<MovementUnit> units,
-                         LandingPhase landing_phase, std::vector<RegionChoice> region_choices);
+                         LandingPhase landing_phase);
 // The movement units of a typed profile.
 std::vector<MovementUnit> profile_units(const Profile& profile);
 
@@ -514,7 +547,6 @@ std::vector<MovementUnit> profile_units(const Profile& profile);
 std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<ConstraintRow> constraints,
-                                              std::optional<std::string> support, LandingPhase landing_phase,
-                                              std::vector<RegionChoice> region_choices);
+                                              std::optional<std::string> support, LandingPhase landing_phase);
 
 }  // namespace pkc

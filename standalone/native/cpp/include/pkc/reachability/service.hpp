@@ -13,11 +13,12 @@
 #include <set>
 #include <string>
 #include <unordered_map>
-#include <variant>
 #include <vector>
 
+#include "pkc/envelopes.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/result.hpp"
+#include "pkc/movement/airtimes.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/ordered_map.hpp"
@@ -40,28 +41,14 @@ struct GateMetrics {
     OrderedMap<std::int64_t> counts;
 };
 
-// A guide-leg proof on a side: the option enters against the decision's guide leg (entry_against_guide), or needs
-// more travel than the margin behind the decision point (behind_decision_point, the travel it needs).
-enum class GuideReason { behind_decision_point, entry_against_guide };
-enum class GateExclusionReason { joint_prerequisites_unreachable };
-
-struct GuideProof {
-    GuideReason reason = GuideReason::entry_against_guide;
-    AxisSide side = AxisSide::x_plus;  // a guide check ties on the side
-    std::optional<double> need, margin;
-};
-
 // An option the gate excluded while generating movement: who asked and in what role, the frame, the excluded
-// rectangle at an input and the proof. A sequence exclusion (joint_prerequisites_unreachable) instead carries the
-// composed program's proof and the choice's cases.
+// rectangle at an input and the proof.
 struct GateExclusion {
-    std::optional<std::string> owner, role;
-    std::optional<GateExclusionReason> reason;
+    std::string owner, role;
     std::optional<std::int64_t> frame;
-    std::optional<Region> horizontal;
+    Region horizontal{};
     std::int64_t input = 0;
-    std::variant<ReachVerdict, GuideProof, ProgramProof> proof;
-    std::optional<std::vector<CaseEvent>> cases;
+    ReachVerdict proof;
 };
 
 class InteractionGate {
@@ -71,37 +58,50 @@ public:
     const Scene& scene() const { return scene_; }
     const SceneGeometry& geometry() const { return geometry_; }
     const std::vector<const Face*>& top_faces() const { return geometry_.contact_faces(1, 1); }
+    // The airtime table from `launch` (movement/airtimes.hpp), built once per launch; empty for none.
+    const std::vector<LaunchJump>& airtimes(const std::optional<Launch>& launch);
 
     // The preparation and analysis for the default scene; nullptr when the vertical schedule is infeasible.
     std::shared_ptr<const GatePrepared> prepared(const std::shared_ptr<const Program>& program,
                                                  bool require_complete = false);
+    // A preparation's per-tick coefficients (coefficient_compiler, else compile_coefficients), cached by request: the
+    // ones its analysis models with, without building that analysis or its reach envelopes.
+    std::shared_ptr<const Coefficients> coefficients(const Route& route, const Plan& plan);
     std::shared_ptr<const GateAnalysis> analysis(const std::shared_ptr<const Program>& program);
-    // The analysis with the preparation it models, both null when the vertical schedule is infeasible.
+    // The analysis with the preparation it models, both null when the vertical schedule is infeasible. The screen and
+    // the program's node and leg solves share it: a leg's goal face and terminal check leave the model unchanged.
     std::pair<std::shared_ptr<const GatePrepared>, std::shared_ptr<const GateAnalysis>> analyzed(
         const std::shared_ptr<const Program>& program);
     std::optional<ProgramProof> required(const std::shared_ptr<const Program>& program);
-    // The analysis of a node solve's own route, keyed by its model.
-    std::shared_ptr<const GateAnalysis> analyze_model(const Route& route, const Plan& plan,
-                                                      const VerticalCheck& vertical);
-    // The approach envelopes at `tick`, or null when unknown.
-    std::shared_ptr<const Envelopes> approach(const GenerationContext& context, std::int64_t tick, bool jumping);
+    // The approach envelopes holding approach state `state` (the question's last: a motion phase of input t needs t + 1).
+    // A state past the horizon, the approach's last state, or an approach that can't be built, is an error.
+    std::shared_ptr<const Envelopes> approach(const GenerationContext& context, std::int64_t state, bool jumping);
+    // The analysis whose envelopes approach() returns.
+    std::shared_ptr<const GateAnalysis> approach_analysis(const GenerationContext& context, std::int64_t state,
+                                                          bool jumping);
     // One verdict per box of `bounds` at `tick`.
     std::vector<ReachVerdict> query_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                          std::int64_t tick, const GateLabel& label, bool jumping,
                                          const std::vector<MovementPhase>& phases);
 
-    // A rejection proof of the choice's shared named outcome, if any.
-    std::optional<ProgramProof> sequence(const GenerationContext& context, const MovementChoice& choice);
-    // The program's rejection proof, if any, and its run-off's launch-support face selection, if it has one; callers
-    // append the selection to the program's walkOffs. A null objective is the scene's.
-    std::pair<std::optional<ProgramProof>, std::optional<WalkOff>> check_program(
-        const std::shared_ptr<const Program>& program, const std::optional<Objective>& objective);
+    // Whether a built move's rows can all hold on one path: false, with the exclusion logged, when held_contradiction
+    // finds two of their states out of each other's reach, from the approach's reach at the context's end with the
+    // move's own push and friction (only its ticks compiled, continuing the approach's compile).
+    bool rows_together(const GenerationContext& context, const MovementChoice& choice, bool jumping,
+                       const GateLabel& label);
+
+    // The program's rejection proof, if any. A null objective is the scene's.
+    std::optional<ProgramProof> check_program(const std::shared_ptr<const Program>& program,
+                                              const std::optional<Objective>& objective);
     // The disk screen's verdict (numerics/disk.hpp), or nullopt outside its class.
     std::optional<DiskScreen> relaxation(const std::shared_ptr<const Program>& program, const GateAnalysis& analysis,
-                                         const Objective& objective, const std::vector<ConstraintRow>& rows);
+                                         const Objective& objective);
 
-    // Whether a no-jump run-off can leave its launch face toward a landing (its regions, player space).
-    bool walk_off(const GenerationContext& context, const std::vector<Region>& landing_regions, const GateLabel& label);
+    // The ways a no-jump run-off can leave its launch face by toward a landing (its rectangle, player space), each as its
+    // rows at the context's end state: walk_off_faces' options; nullopt without a launch face. None logs the exclusion,
+    // its region the reach at that state.
+    std::optional<std::vector<std::vector<ConstraintRow>>> walk_off(const GenerationContext& context,
+                                                                    const Region& landing, const GateLabel& label);
 
     // The relaxed dispatch's decided answers of a kind ('confirmation', 'frameEnd'), kept in this cache under (kind,
     // fingerprint): a read neither counts nor refreshes, and an insert is trimmed by the next cached lookup.
@@ -116,7 +116,8 @@ public:
     std::function<std::optional<MovementChoice>(const GenerationContext& context, std::int64_t inputs, bool jumping)>
         approach_choice;
     // Test seam: given a query_many or walk_off call's label and jumping flag, a verdict answers every box of it in
-    // place of the real check; empty, or nullopt, runs the real check.
+    // place of the real check (for walk_off: ruled out, no way; else no launch face); empty, or nullopt, runs the
+    // real check.
     std::function<std::optional<ReachVerdict>(const GateLabel& label, bool jumping)> answer_query;
     // Test seam: compiles a preparation's coefficient request in place of compile_coefficients; empty calls
     // compile_coefficients.
@@ -139,26 +140,29 @@ private:
     // approaches and horizons: insertion order, at most 512 (a hit does not refresh).
     std::list<std::pair<std::string, std::any>> approaches_;
     std::unordered_map<std::string, std::list<std::pair<std::string, std::any>>::iterator> approach_index_;
+    // One airtime table per launch (top, feet height, supported): a scene's few tops, never evicted.
+    std::map<Launch, std::vector<LaunchJump>> airtimes_;
 };
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the
 // context's scene.
 // The contact tops in the launch face's table of `kind`, in table order; every contact top without a launch face.
 std::vector<const Face*> candidate_faces(const GenerationContext& context, FaceTableKind kind);
+// The landing set an approach from the decision reads: a grounded decision's no-jump approach walks off the launch
+// face; a jump, or an airborne decision's continuing flight, reads the jump's.
+FaceTableKind landing_kind(const GenerationContext& context, bool jumping);
 bool candidate_option(const GenerationContext& context, const Face& option, FaceTableKind kind);
 std::vector<bool> bounds_allowed_many(const GenerationContext& context, const std::vector<Box>& bounds,
                                       std::int64_t tick, const GateLabel& label, bool jumping,
                                       const std::vector<MovementPhase>& phases);
-// Whether the player can reach a top or underside face (any cover rectangle) at `tick`, in any move phase.
-bool interaction_allowed(const GenerationContext& context, const Face& face, std::int64_t tick, const GateLabel& label,
-                         bool jumping);
-// Whether reaching the reachable part of this player-centre region
-// needs more than the margin of travel in a move the decision's guide leg disallows (O10).
-bool behind_decision(const GenerationContext& context, const Region& region, std::int64_t tick, bool jumping,
-                     const GateLabel& label);
-bool entry_backward(const GenerationContext& context, Axis axis, std::int64_t sign, const Region& region,
-                    const GateLabel& label);
-bool walk_off_allowed(const GenerationContext& context, const std::vector<Region>& landing_regions,
-                      const GateLabel& label);
+// The decision's approach reach at state `tick` (after the program's end); none without a gate or a known reach.
+std::optional<SpaceBox> approach_state(const GenerationContext& context, std::int64_t tick, bool jumping);
+// The part of a player-centre region within the decision's approach reach at `tick`; the whole region without a
+// known reach, none when it is out of reach. heuristics/backward.hpp measures this part.
+std::optional<Region> reachable_part(const GenerationContext& context, const Region& region, std::int64_t tick,
+                                     bool jumping);
+// The gate's walk_off; nullopt without a gate.
+std::optional<std::vector<std::vector<ConstraintRow>>> walk_off_sides(const GenerationContext& context,
+                                                                      const Region& landing, const GateLabel& label);
 
 }  // namespace pkc

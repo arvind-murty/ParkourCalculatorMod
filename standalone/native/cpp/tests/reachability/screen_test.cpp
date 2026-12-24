@@ -171,6 +171,47 @@ TEST(ScreenTests, AppendedProgramsPairNewStatesWithNewAndRecentParentStates) {
     EXPECT_GT(skipped, 5);
 }
 
+// A row conditioning rebuilds as if its rows were a child's: the travel check starts at the earliest state they bind,
+// whatever the program's own parent ticks. Exactly the envelopes of the model with the rows added built with that
+// window, carrying the model.
+TEST(ScreenTests, ConditionedRebuildsStartTheWindowAtTheirEarliestRow) {
+    Rng rng(1214);
+    int moved = 0;
+    for (int sample = 0; sample < 200; ++sample) {
+        const Value p = random_travel_problem(rng, 1, 4);
+        const std::int64_t n = std::get<std::int64_t>(key(p, "ticks").data);
+        const std::optional<std::int64_t> parent =
+            sample % 4 == 0 ? std::nullopt : std::optional<std::int64_t>(rng.randint(0, n - 1));
+        const Model model = model_of(p);
+        Envelopes base = reachable_envelopes(model, std::nullopt, parent);
+        base.model = model;
+        // One or two rows, each within its state's box.
+        std::vector<ConstraintRow> rows;
+        std::int64_t earliest = n;
+        for (int k = 0; k < 1 + sample % 2; ++k) {
+            const std::int64_t tick = rng.randint(1, n);
+            const Interval range = base.states[static_cast<std::size_t>(tick)].x;
+            rows.push_back(ConstraintRow{Comparison::greater_equal, ConstraintMode::x, std::nullopt,
+                                         range[0] + rng.random() * (range[1] - range[0]), tick});
+            earliest = std::min(earliest, tick);
+        }
+        const ConditionedEnvelopes conditioned = condition_envelopes(base, rows);
+        const std::int64_t window = std::max<std::int64_t>(0, earliest - 1);
+        Model with_rows = model;
+        with_rows.walls.insert(with_rows.walls.end(), rows.begin(), rows.end());
+        std::optional<std::vector<double>> y;
+        if (std::all_of(base.states.begin(), base.states.end(), [](const SpaceBox& s) { return s.y[0] == s.y[1]; })) {
+            y.emplace();
+            for (const SpaceBox& s : base.states) y->push_back(s.y[0]);
+        }
+        Envelopes expected = reachable_envelopes(with_rows, y, window);
+        expected.model = with_rows;
+        EXPECT_TRUE(json_eq(to_value(expected), to_value(conditioned.envelopes))) << dumps(p, false, false);
+        moved += parent != window;
+    }
+    EXPECT_GT(moved, 50);
+}
+
 TEST(ScreenTests, UnreachableWallIsRejected) {
     const Value p = json(R"({"ticks": 1, "position": [0, 0], "velocity": [0, 0], "magnitude": [0.1],
                              "friction": [0.91], "walls": [{"mode": "X", "t1": 1, "cmp": "GE", "rhs": 0.2}]})");

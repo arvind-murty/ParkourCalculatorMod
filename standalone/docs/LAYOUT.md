@@ -14,13 +14,15 @@
 | `runs/` | Ignored local runs. |
 
 Source directories follow responsibilities: `scene` (geometry, normalization, objectives, routes and schedules,
-scene checks, ladder columns), `movement` (contact events, units, ladders, generators and vertical traces), `spatial`
+scene checks, ladder columns), `movement` (contact events, units, ladders, generators, vertical traces and the airtime table), `spatial`
 (the face table, reach tables, planar covers, box helpers, passages), `constraints` (encounters, avoidance alternatives, contacts),
-`reachability` (the interaction gate, screens, viability), `numerics` (request checks, the disk relaxation over
+`reachability` (the interaction gate, screens, viability), `heuristics` (the search's pure
+heading judges: backward moves, the launch-face fit, the forward side; where a stepping case puts the player; and
+the natural-fit test), `numerics` (request checks, the disk relaxation over
 Clarabel, the continuation, the relaxed dispatch and the IPOPT driver), `search` (the anchor DFS, its frontier, node
 solves, repair loop, comparison, goals, bounds and anchor policy, and the solve entry `search/application.hpp`),
 `validation` (numerical and vertical replays), `io` (the checkpoint store, its object encoding and the search saver),
-`frame` (for the learned search: the guide points a solved witness binds, and how moves are named and which face a program stands on) and `observability`. Root files hold the shared pieces: the JSON value and canonical form, typed programs
+`frame` (for the learned search: the guide points a solved witness binds, how moves are named and which face a program stands on, and the held strats a frame tries before a hard jump) and `observability`. Root files hold the shared pieces: the JSON value and canonical form, typed programs
 (`program.hpp`), vertical physics, interval envelopes, the coefficient compiler, the gate's model preparation and
 the work budget. Shared helpers have one
 implementation. [Code map](CODE_MAP.md) lists each file.

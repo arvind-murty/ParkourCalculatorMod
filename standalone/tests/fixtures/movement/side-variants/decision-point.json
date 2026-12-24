@@ -12,10 +12,8 @@
    "X-",
    "Z-"
   ],
-  "reserved": [
-   "X+"
-  ],
-  "note": "forward sides come from the decision point (-0.6, 0.5), not the current state (0.5, 3.0), which faces only Z-"
+  "reserved": [],
+  "note": "forward sides come from the decision point (-0.6, 0.5), not the current state (0.5, 3.0), which faces only Z-; facing X- and Z-, X+ is backward (O12)"
  },
  "request": {
   "version": 1,

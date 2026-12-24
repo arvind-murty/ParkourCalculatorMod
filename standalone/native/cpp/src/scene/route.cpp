@@ -84,9 +84,11 @@ std::vector<SceneContact> merge_contacts(const std::vector<SceneContact>& contac
         SceneContact& m = found->second;
         // Scene contacts on one face merge; a ladder ceiling event's names none and merges with any.
         if (m.plane != c.plane || m.direction != c.direction || m.step != c.step ||
-            m.movement_case != c.movement_case || (m.face && c.face && *m.face != *c.face))
+            m.movement_case != c.movement_case || (m.face && c.face && *m.face != *c.face) ||
+            (m.lower_face && c.lower_face && *m.lower_face != *c.lower_face))
             fail("Conflicting contacts on one input axis");
         if (!m.face) m.face = c.face;
+        if (!m.lower_face) m.lower_face = c.lower_face;
         if (c.boxes) {  // ladder geometry's contacts only
             if (!m.boxes) m.boxes.emplace();
             for (const Box& box : *c.boxes)
@@ -253,7 +255,11 @@ Plan schedule(const Route& route) {
     CompiledHits hits = compile_hits(route);
     walls.insert(walls.end(), hits.rows.begin(), hits.rows.end());
     std::vector<SceneContact> scene_contacts = std::move(hits.scene_contacts);
-    walls.insert(walls.end(), profile.position_constraints.begin(), profile.position_constraints.end());
+    // The solve has no use for a row's key part: without it a cached plan cannot carry one program's parts to another.
+    for (ConstraintRow row : profile.position_constraints) {
+        row.part.reset();
+        walls.push_back(std::move(row));
+    }
     for (const CaseEvent& c : profile.case_events) {
         if (c.movement_case == MovementCase::normal_step || c.movement_case == MovementCase::slab_boost) {
             const auto owns = [&](const ContactEvent& e) {
@@ -268,6 +274,7 @@ Plan schedule(const Route& route) {
         contact.plane = c.plane;
         contact.face = c.face;
         contact.movement_case = c.movement_case;
+        contact.lower_face = c.lower_face;
     }
     if (static_cast<std::int64_t>(profile.ladder_ticks.size()) != ticks + 1 ||
         static_cast<std::int64_t>(profile.sneak.size()) != ticks)

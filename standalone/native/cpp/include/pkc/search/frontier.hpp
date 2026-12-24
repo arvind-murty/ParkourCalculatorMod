@@ -42,22 +42,22 @@ struct NodeEvaluation {
 using SideForward = std::tuple<std::optional<std::string>, AxisSide>;  // [decision node, side]
 
 struct SideMove {  // one step's or slab boost's sides queued by this expansion (queue_child)
-    std::string parent, move;  // the parent's search key and the side variants' move key
+    std::string parent, move;  // the parent's program key and the side variants' move key
     std::vector<SideForward> forwards;  // each forward side that waits for a node solve
     std::vector<Program> held;    // the other sides' children
     bool complete = false;        // a forward side is a complete program, which no node solve settles
 };
 
-// A jump back onto its launch face that does not fit there, held with its program.
+// A jump back onto its launch face that does not naturally fit there, held with its program.
 struct HeldSameFace {
-    SameFaceFit fit;
+    HopFit fit;
     Program program;
 };
 
 struct ExpansionState {  // one decision's expansion, a movement type at a time
     Program program;
     std::int64_t kind = 0, cursor = 0;  // kind == types.size(): the types are done
-    // An ordinary decision's jump-now children for minimum_runs: advantageous key -> [[node, landed ticks]], and the
+    // An ordinary decision's jump-now children for faster_takeoffs: advantageous key -> [[node, landed ticks]], and the
     // landings on other faces.
     std::optional<OrderedMap<std::vector<ReachedBy>, EntryKey>> reached;
     std::optional<std::vector<ExpansionLanding>> landings;
@@ -74,6 +74,10 @@ struct HeldAlternative {
     // The nodes whose branches must die first (else the key).
     std::optional<std::vector<std::optional<std::string>>> watch;
     std::optional<std::vector<std::string>> side;  // a held side variant's slack forward nodes (settle_sides)
+    // The depth of the decision it reserves for (restore goes deepest first), and whether it holds a backward variant
+    // (restored after its decision's other reserves).
+    std::optional<std::int64_t> depth;
+    std::optional<bool> backward;
 };
 
 struct SideReserve {  // held sides waiting for their forwards' node solves
@@ -122,7 +126,7 @@ struct Continuation {  // persistent_programs' state
     std::optional<OrderedMap<std::optional<std::string>>> decision_parents;
     std::optional<OrderedMap<HeldAlternative>> alternatives;
     std::optional<std::vector<std::string>> succeeded_nodes;
-    std::optional<std::vector<MinimumRunLog>> minimum_run_candidates;
+    std::optional<std::vector<TakeoffLog>> takeoff_candidates;
     std::optional<Program> node_in_flight;
     std::optional<std::vector<SideReserve>> side_reserves;
     std::optional<std::vector<SideVariantRecord>> side_variants;
@@ -184,7 +188,7 @@ struct FrontierOptions {
     MovementSettings settings;  // maxPrefixes already reduced by the search's expansions
     std::vector<Program> initial_programs;
     std::optional<DecisionPolicy> policy_context;
-    double threshold = 0;
+    double threshold = kVerticalThreshold;
     std::int64_t comparison_policy = 0;  // the comparison policy version
 };
 
@@ -203,10 +207,11 @@ private:
     bool restore();
     void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
                 const std::optional<std::string>& node);
-    void minimum_runs(ExpansionState& e);
-    void hold_minimum_runs(ExpansionState& e, const std::optional<std::string>& node,
-                           const std::vector<MinimumRunLog>& log, const std::vector<HeldMinimumRun>& reserves);
+    void faster_takeoffs(ExpansionState& e);
+    void hold_takeoffs(ExpansionState& e, const std::optional<std::string>& node,
+                           const std::vector<TakeoffLog>& log, const std::vector<HeldTakeoff>& reserves);
     void hold_same_face(ExpansionState& e);
+    void hold_backward(ExpansionState& e, const Program& child);
     void queue_child(ExpansionState& e, const Program& parent, const std::optional<SideVariant>& tag, Program child);
     void hold_sides(ExpansionState& e);
     void settle_sides(const std::optional<std::string>& node, const NodeEvaluation* result = nullptr);
@@ -225,8 +230,7 @@ private:
     std::array<double, 4> initial_bounds_{};
     std::vector<MovementType> types_;
     std::string goal_face_;  // the scene's goalFace: the frame's goal
-    std::int64_t max_prefixes_ = 0, max_queued_prefixes_ = 0, max_choices_per_type_ = 0, max_inputs_ = 0,
-                 max_interactions_ = 0;
+    std::int64_t max_prefixes_ = 0, max_queued_prefixes_ = 0, max_choices_per_type_ = 0, max_inputs_ = 0;
     bool finished_ = false;
 };
 

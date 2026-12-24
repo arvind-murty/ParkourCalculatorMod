@@ -1,8 +1,8 @@
-// Goal specs and keys, landing checks and landing prefixes.
+// Goal specs and keys, landing checks and goal arrivals.
 #include "pkc/search/goals.hpp"
 
+#include <algorithm>
 #include <cmath>
-#include <set>
 
 #include "../schema.hpp"
 #include "anchors/adapter_records.hpp"
@@ -30,45 +30,43 @@ std::string goal_key(const Scene& scene, const FaceGoal& goal, const EventCorrid
                           {"initial", to_value(scene.initial)}}));
 }
 
-bool landing_satisfied(double plane, const VerticalCheck& vertical) {
-    return vertical.on_ground.back() && std::fabs(vertical.y.back() - plane) <= 1e-7;
+namespace {
+
+// Whether a blip-up onto the goal face ends at state `tick`: grounded there above the goal's top.
+bool blip_up_onto(const Profile& p, const std::string& goal, std::int64_t tick) {
+    return std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) {
+        return e.movement_case == MovementCase::blip_up && e.face == goal && e.input + 1 == tick;
+    });
 }
 
-std::vector<LandingPrefix> landing_prefixes(const Program& program, const Face& goal, bool reuse_full) {
-    const double top = goal.plane;
+}  // namespace
+
+bool landing_satisfied(const Face& goal, const Program& program, const VerticalCheck& vertical) {
+    return vertical.on_ground.back() && (std::fabs(vertical.y.back() - goal.plane) <= 1e-7 ||
+                                         blip_up_onto(program.profile, goal.name, program.profile.duration));
+}
+
+bool goal_arrival(const Program& program, const Face& goal) {
     const Profile& p = program.profile;
-    const bool supported = program.terminal_support && *program.terminal_support == goal.name;
-    // Ticks where a downward contact or a step or blip onto the goal face ends.
-    auto onto = [&](const CaseEvent& e) {
-        return e.face == goal.name &&
-               (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::blip);
-    };
-    std::set<std::int64_t> times;
+    const std::int64_t end = p.duration;
+    if (end <= 0 || !p.grounded[end] ||
+        (std::fabs(p.position[end] - goal.plane) > 1e-7 && !blip_up_onto(p, goal.name, end)))
+        return false;
+    if (program.terminal_support == goal.name) return true;
     for (const auto& e : p.contact_events)
-        if (e.face == goal.name && e.axis == Axis::y && e.direction == -1) times.insert(e.offset + 1);
-    for (const auto& e : p.case_events)
-        if (onto(e)) times.insert(e.input + 1);
-    if (supported) times.insert(p.duration);
-    std::vector<LandingPrefix> out;
-    for (auto tick : times) {
-        if (!(0 < tick && tick <= p.duration) || !p.grounded[tick] || std::fabs(p.position[tick] - top) > 1e-7)
-            continue;
-        const bool reused = reuse_full && tick == p.duration && supported;
-        LandingPrefix candidate{reused ? program : truncate_program(program, tick), reused};
-        candidate.program.terminal_support = goal.name;
-        bool step = false, landing = false;
-        for (const auto& e : p.contact_events)
-            if (e.face == goal.name && e.offset == tick - 1 && e.axis == Axis::y && e.direction == -1) landing = true;
-        for (const auto& e : p.case_events)
-            if (onto(e) && e.input == tick - 1) step = true;
-        if (step) {
-            candidate.program.profile.landing_phase = LandingPhase::post;
-        } else if (landing) {
-            candidate.program.profile.landing_phase = LandingPhase::pre;
-        }
-        out.push_back(std::move(candidate));
-    }
-    return out;
+        if (e.face == goal.name && e.axis == Axis::y && e.direction == -1 && e.offset + 1 == end) return true;
+    return std::any_of(p.case_events.begin(), p.case_events.end(), [&](const CaseEvent& e) {
+        return e.face == goal.name && e.input + 1 == end &&
+               (e.movement_case == MovementCase::normal_step || e.movement_case == MovementCase::blip ||
+                e.movement_case == MovementCase::blip_up);
+    });
+}
+
+Program leg_start(Program arrival) {
+    const Profile& p = arrival.profile;
+    if (arrival.terminal_support && blip_up_onto(p, *arrival.terminal_support, p.duration))
+        arrival.terminal_support.reset();
+    return arrival;
 }
 
 }  // namespace pkc

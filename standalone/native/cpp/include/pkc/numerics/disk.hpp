@@ -85,6 +85,7 @@ struct DiskDecision {
     std::optional<double> solve_seconds, assembly_seconds, setup_seconds;
     std::optional<std::string> message;
     std::optional<bool> retried, cached;
+    std::optional<std::string> cached_from;  // a cache hit's: the kind whose solve it is; for debug events, not recorded
 };
 
 // DiskProblem::run's verdict for a Clarabel status name and whether every primal value is finite: 'feasible',

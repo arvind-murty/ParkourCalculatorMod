@@ -1,4 +1,6 @@
 // Facts about frames read off saved solves, for the learned-search prototype.
+// Stale: it no longer builds against the current native core (ProgramProof and GateAnalysis fields, the removed
+// truncate_program), not maintained.
 //
 // frame_facts tight REPORT OUT: one JSON line per feasible record with a witness: its problem rebuilt from the
 // witness as the independent replay rebuilds it, whether replaying the witness facings on it reproduces the witness
@@ -10,6 +12,7 @@
 // frame_facts loop: the route's decision states solved one jump at a time (see loop below).
 //
 // frame_facts sequence: one named move sequence built and solved once (see sequence below).
+// frame_facts probe and solve: candidate held strats for one frame, each solved once (see probe below).
 #include <algorithm>
 #include <array>
 #include <chrono>
@@ -27,6 +30,7 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/frame/guide_points.hpp"
+#include "pkc/frame/held_strats.hpp"
 #include "pkc/frame/moves.hpp"
 #include "pkc/frame/natural_jump.hpp"
 #include "pkc/frame/sweep.hpp"
@@ -37,6 +41,7 @@
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
+#include "pkc/spatial/cells.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/search/anchors/policy.hpp"
 #include "pkc/search/application.hpp"
@@ -61,6 +66,19 @@ using namespace pkc;
 namespace {
 
 using frame::Point;
+
+// The centre of a top face: its cover's point nearest the centre of the cover's bounding box.
+pkc::GuidePoint face_centre(const Face& face) {
+    std::vector<NumBox> cover;
+    for (const Rect& c : face.cover) cover.push_back({c[0], face.plane, c[1], c[2], face.plane, c[3]});
+    NumBox box = cover.at(0);
+    for (const NumBox& b : cover)
+        for (std::size_t k = 0; k < 3; ++k) {
+            box[k] = std::min(box[k], b[k]);
+            box[k + 3] = std::max(box[k + 3], b[k + 3]);
+        }
+    return nearest(cover, {(box[0] + box[3]) / 2, face.plane, (box[2] + box[5]) / 2});
+}
 
 template <class T>
 Value encoded(const T& value) {
@@ -202,9 +220,8 @@ struct RecordedFates {
             if (kind == "candidate") {
                 c.parent_ticks = as_int(at(event, "parentTicks"));
                 c.proof = get_or_null(event, "proof");
-                for (const char* key : {"moveKey", "fullMoveKey"})
-                    if (const Value* move = get(event, key); move && !is_null(*move))
-                        by_move[{as_int(at(event, "frame")), as_text(*move)}].push_back(id);
+                if (const Value* move = get(event, "moveKey"); move && !is_null(*move))
+                    by_move[{as_int(at(event, "frame")), as_text(*move)}].push_back(id);
             }
             if (const Value* fate = get(event, "fate"); fate && !is_null(*fate)) c.fate = as_text(*fate);
             // A node solve's verdict, or an arrival's anchor solve (`scored`).
@@ -436,7 +453,7 @@ int moves(const std::string& report_path, const std::string& out_path, const std
                 if (node.program) add_solved(*node.program);
         for (const auto& record : frame->records)
             if (record->status == NumericalStatus::feasible) add_solved(*record->program);
-        // The search's saved exclusions in this frame, by the id it gives them (the digest of the child's physics key):
+        // The search's saved exclusions in this frame, by the id it gives them (the child's program key):
         // the screened and relaxed-infeasible candidates it checked, with the reason.
         std::map<std::string, Value> excluded;
         if (continuation)
@@ -444,7 +461,7 @@ int moves(const std::string& report_path, const std::string& out_path, const std
                 if (!exclusion.id.empty())
                     excluded.emplace(exclusion.id, get_or_null(fields(encoded(exclusion.proof)), "reason"));
         auto saved_exclusion = [&](const Program& child) {
-            const auto found = excluded.find(digest(text(program_physics_key(child))));
+            const auto found = excluded.find(program_key(child));
             return found == excluded.end() ? kNull : found->second;
         };
         auto tried = [&](const Program& parent, const Program& child) {
@@ -845,7 +862,6 @@ const RouteBest* solved_witness(const ProgramSolve& solved) {
 int loop(const std::string& report_path, const std::string& out_path, double seconds, const std::vector<std::string>& finals) {
     SavedSearch search(report_path);
     const AnchorScene anchors(search.scene);
-    const GuidePlan no_guides;
     SolveCaseOptions options;
     options.worker = PKC_NUMERICS_WORKER;
     const auto clock = [] { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); };
@@ -894,7 +910,8 @@ int loop(const std::string& report_path, const std::string& out_path, double sec
                     const frame::ContactGuide* next = next_contact(*guides, tick + 1);
                     const Point point = next ? next->point : *target;
                     const std::int64_t until = next ? next->tick : route.profile.duration;
-                    const pkc::GuidePoint from = anchors.decision_point(program, no_guides);
+                    const std::string face = anchors.visits(program).back().second;
+                    const pkc::GuidePoint from = face_centre(scene_geometry(search.scene).face(face));
                     const double dx = point[0] - from[0], dz = point[1] - from[2];
                     const double length = std::hypot(dx, dz);
                     std::optional<Objective> objective;
@@ -1139,6 +1156,163 @@ int sequence(const std::string& case_path, const std::string& moves_text, const 
     return 0;
 }
 
+// A held strat's facts per obstacle side: the side's corner nearest the take-off face, the take-off guide point (the
+// face's point nearest that corner), the direction of progress from it to the corner, and each held move's facts
+// against them (frame::move_facts).
+Array strat_facts(const frame::HeldStrat& held, const Array& sides) {
+    Array out;
+    const auto region = frame::ground_region(held.program);
+    if (!region) return out;
+    auto clamp = [&](double v, int a) { return std::min(std::max(v, (*region)[a]), (*region)[a + 2]); };
+    for (const Value& side_value : sides) {
+        const Object& side = fields(side_value);
+        std::array<double, 2> corner{}, guide{};
+        double best = INFINITY;
+        for (const Value& c : items(at(side, "corners"))) {
+            const std::array<double, 2> p{num(items(c).at(0)), num(items(c).at(1))};
+            const std::array<double, 2> g{clamp(p[0], 0), clamp(p[1], 1)};
+            const double d = std::hypot(p[0] - g[0], p[1] - g[1]);
+            if (d < best) best = d, corner = p, guide = g;
+        }
+        if (!(best > 0.)) continue;
+        const std::array<double, 2> direction{(corner[0] - guide[0]) / best, (corner[1] - guide[1]) / best};
+        Array moves;
+        double offset = 0., distance = 0.;
+        for (const frame::MoveFacts& f : frame::move_facts(held, held.entry, guide, direction)) {
+            offset = std::max(offset, f.offset);
+            distance = std::max(distance, f.distance);
+            moves.push_back(object({{"move", text(f.move)}, {"ticks", integer_value(f.ticks)},
+                                    {"offset", real(f.offset)}, {"distance", real(f.distance)}}));
+        }
+        out.push_back(object({{"side", side_value},
+                              {"corner", array({real(corner[0]), real(corner[1])})},
+                              {"guide", array({real(guide[0]), real(guide[1])})},
+                              {"direction", array({real(direction[0]), real(direction[1])})},
+                              {"maxOffset", real(offset)}, {"maxDistance", real(distance)},
+                              {"moves", array(std::move(moves))}}));
+    }
+    return out;
+}
+
+// One program solved once as a node (solve_program, SECONDS), its status, objective, witness facts and, with
+// `sides`, the obstacle sides its repair kept appended to `line`.
+void solve_into(Object& line, const Scene& scene, const Program& program, const std::string& node, double seconds,
+                bool sides) {
+    SolveCaseOptions options;
+    options.worker = PKC_NUMERICS_WORKER;
+    try {
+        const ProgramSolve solved = solve_program(scene, as_node(program, node), options, seconds);
+        line.emplace_back("status", name_of(solved.evaluation.status));
+        if (const RouteBest* best = solved_witness(solved)) {
+            line.emplace_back("objective", real(best->candidate.objective));
+            for (auto& field : witness_facts(scene, scene_geometry(scene), *best)) line.push_back(std::move(field));
+        }
+        if (sides && solved.repair_state)
+            line.emplace_back("obstacleSides", array(obstacle_sides(scene_geometry(scene), *solved.repair_state)));
+    } catch (const std::exception& error) {
+        line.emplace_back("status", text(std::string("error: ") + error.what()));
+    }
+}
+
+// frame_facts probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS: the held strats over the held SET (comma
+// list of generator face names) from the case's initial state, entering on ENTRY ("move:face" or "face") and ending on
+// TAKEOFF (pkc/frame/held_strats.hpp), each followed by every way to land on TARGET ("-": none), in held strat order;
+// one JSON line each. The first LIMIT are each solved once as the anchor search solves a
+// node (solve_program, SECONDS each), with their witness's guide points and the obstacle sides they tried; every line
+// then gets its held moves' facts against each of those sides (strat_facts).
+int probe(const std::string& case_path, const std::string& entry_text, const std::string& set_text,
+          const std::string& takeoff, const std::string& target, const std::string& out_path, std::int64_t max_held,
+          std::size_t limit, double seconds) {
+    std::ifstream in(case_path);
+    std::stringstream text_in;
+    text_in << in.rdbuf();
+    const Value request = at(fields(loads(text_in.str())), "request");
+    const Scene scene = prepare_scene(request);
+    // A face is "face" or "move:face", the move that lands on it.
+    auto held_face = [](const std::string& spec) {
+        const auto colon = spec.find(':');
+        return colon == std::string::npos ? frame::HeldFace{spec, ""}
+                                          : frame::HeldFace{spec.substr(colon + 1), spec.substr(0, colon)};
+    };
+    std::vector<std::string> faces;
+    std::stringstream list(set_text);
+    for (std::string face; std::getline(list, face, ',');) faces.push_back(face);
+    const frame::HeldFace goal = held_face(target);
+    // No reachability gate: the variants are listed from the generators alone (a gate screens each appended program
+    // with a relaxed solve); a strat is screened and solved only when it is solved below.
+    const GenerationContext base = initial_context(scene);
+    const Program start = empty_program(scene.initial, 0.);
+    std::vector<std::pair<frame::HeldStrat, frame::HeldStrat>> strats;  // (held strat, finished on TARGET)
+    // The direction of progress: from the initial position to the target block's centre.
+    std::array<double, 2> progress{0., 0.};
+    for (const Value& block : items(at(fields(request), "blocks")))
+        if (as_text(at(fields(block), "id")) == goal.face) {
+            const Array& box = items(items(at(fields(block), "boxes")).at(0));
+            const Array& position = items(at(fields(at(fields(request), "initial")), "position"));
+            progress = {(num(box[0]) + num(box[3])) / 2 - num(position[0]),
+                        (num(box[2]) + num(box[5])) / 2 - num(position[2])};
+        }
+    for (const frame::HeldStrat& held :
+         frame::held_strats(base, start, held_face(entry_text), faces, takeoff, progress, max_held)) {
+        if (target == "-") {  // the held strats alone
+            strats.emplace_back(held, held);
+            continue;
+        }
+        for (frame::HeldStrat finished : frame::landings(base, held, goal.face, goal.entry))
+            strats.emplace_back(held, std::move(finished));
+    }
+    std::cerr << strats.size() << " strats\n";
+    std::vector<Object> lines;
+    for (std::size_t i = 0; i < strats.size(); ++i) {
+        const frame::HeldStrat& strat = strats[i].second;
+        Array moves;
+        for (const auto& m : strat.moves) moves.push_back(text(m));
+        Object line{{"strat", integer_value(static_cast<std::int64_t>(i))}, {"held", integer_value(strat.held)},
+                    {"jumps", integer_value(strat.jumps)}, {"meetingSteps", integer_value(strat.meeting_steps)},
+                    {"ticks", integer_value(strat.program.profile.duration)}, {"moves", array(std::move(moves))},
+                    {"program", to_value(strat.program)}};
+        if (i >= limit)
+            line.emplace_back("status", text("unsolved"));
+        else
+            solve_into(line, scene, strat.program, "probe-" + std::to_string(i), seconds, true);
+        lines.push_back(std::move(line));
+    }
+    // The obstacle sides the solved strats met: the frame's final jump shares its obstacles with every held strat.
+    Array sides;
+    std::set<std::string> seen;
+    for (const Object& line : lines)
+        if (const Value* found = get(line, "obstacleSides"))
+            for (const Value& side : items(*found))
+                if (seen.insert(dumps(side, false, true)).second) sides.push_back(side);
+    std::ofstream out(out_path);
+    for (std::size_t i = 0; i < strats.size(); ++i) {
+        lines[i].emplace_back("facts", array(strat_facts(strats[i].first, sides)));
+        out << dumps(object(std::move(lines[i])), false, true) << '\n';
+    }
+    return 0;
+}
+
+// frame_facts solve CASE PROBES OUT SECONDS: re-solves the programs of a probe's lines (`frame_facts probe` output), each
+// once with solve_program for SECONDS, writing the line with the new status and its witness's guide points.
+int solve(const std::string& case_path, const std::string& probes_path, const std::string& out_path, double seconds) {
+    const Scene scene = case_scene(case_path);
+    std::ifstream probes(probes_path);
+    std::ofstream out(out_path);
+    for (std::string text_line; std::getline(probes, text_line);) {
+        Object line = fields(loads(text_line));
+        Object kept;
+        for (auto& [k, v] : line)
+            if (k != "status" && k != "objective" && k != "relaxed" && k != "reproduced" && k != "guidePoints" &&
+                k != "ground" && k != "positions" && k != "blocks")
+                kept.emplace_back(k, v);
+        solve_into(kept, scene, program_from_value(at(line, "program")),
+                   "probe-" + dumps(at(line, "strat"), false, true), seconds, false);
+        out << dumps(object(std::move(kept)), false, true) << '\n';
+        out.flush();
+    }
+    return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -1149,7 +1323,12 @@ int main(int argc, char** argv) {
     if (command == "loop" && argc >= 6)
         return loop(argv[2], argv[3], std::stod(argv[4]), std::vector<std::string>(argv + 5, argv + argc));
     if (command == "sequence" && argc == 6) return sequence(argv[2], argv[3], argv[4], std::stod(argv[5]));
+    if (command == "probe" && argc == 11)
+        return probe(argv[2], argv[3], argv[4], argv[5], argv[6], argv[7], std::stoll(argv[8]), std::stoul(argv[9]),
+                     std::stod(argv[10]));
+    if (command == "solve" && argc == 6) return solve(argv[2], argv[3], argv[4], std::stod(argv[5]));
     std::cerr << "usage: frame_facts tight REPORT OUT | moves REPORT OUT [RECORDS] | natural REPORT OUT [FINAL...] | "
-                 "loop REPORT OUT SECONDS FINAL... | sequence CASE MOVES OUT SECONDS\n";
+                 "loop REPORT OUT SECONDS FINAL... | sequence CASE MOVES OUT SECONDS | "
+                 "probe CASE ENTRY SET TAKEOFF TARGET OUT MAX_HELD LIMIT SECONDS | solve CASE PROBES OUT SECONDS\n";
     return 2;
 }

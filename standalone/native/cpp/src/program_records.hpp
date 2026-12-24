@@ -39,6 +39,17 @@ struct TextCodec<EntryKey> {
 };
 
 PKC_RECORD(SideVariant);
+PKC_RECORD(BackwardMeasures);
+PKC_RECORD(BackwardVerdict);
+
+template <>
+struct EnumNames<BackwardReason> {
+    inline static constexpr std::array<std::pair<BackwardReason, std::string_view>, 4> values{{
+        {BackwardReason::entry_against_guide, "entry_against_guide"},
+        {BackwardReason::closer, "closer"},
+        {BackwardReason::arrives_away, "arrives_away"},
+        {BackwardReason::side_behind, "side_behind"}}};
+};
 
 template <>
 struct EnumNames<Axis> {
@@ -90,15 +101,15 @@ struct EnumNames<RouteRowPhase> {
 };
 
 template <>
-struct EnumNames<ComparisonMode> {
-    inline static constexpr std::array<std::pair<ComparisonMode, std::string_view>, 2> values{{
-        {ComparisonMode::ordinary, "ordinary"}, {ComparisonMode::turnaround, "turnaround"}}};
+struct EnumNames<RowPart> {
+    inline static constexpr std::array<std::pair<RowPart, std::string_view>, 2> values{{
+        {RowPart::variant, "variant"}, {RowPart::repair, "repair"}}};
 };
 
 template <>
-struct EnumNames<ProgramTerminal> {
-    inline static constexpr std::array<std::pair<ProgramTerminal, std::string_view>, 2> values{{
-        {ProgramTerminal::landed, "landed"}, {ProgramTerminal::open, "open"}}};
+struct EnumNames<ComparisonMode> {
+    inline static constexpr std::array<std::pair<ComparisonMode, std::string_view>, 2> values{{
+        {ComparisonMode::ordinary, "ordinary"}, {ComparisonMode::turnaround, "turnaround"}}};
 };
 
 template <>
@@ -168,10 +179,10 @@ struct EnumNames<LadderTerminal> {
 };
 
 template <>
-struct EnumNames<MinimumRunSearchKind> {
-    inline static constexpr std::array<std::pair<MinimumRunSearchKind, std::string_view>, 4> values{{
-        {MinimumRunSearchKind::dominated, "dominated"}, {MinimumRunSearchKind::next, "next"},
-        {MinimumRunSearchKind::scan, "scan"}, {MinimumRunSearchKind::widen, "widen"}}};
+struct EnumNames<TakeoffSearchKind> {
+    inline static constexpr std::array<std::pair<TakeoffSearchKind, std::string_view>, 4> values{{
+        {TakeoffSearchKind::dominated, "dominated"}, {TakeoffSearchKind::next, "next"},
+        {TakeoffSearchKind::scan, "scan"}, {TakeoffSearchKind::widen, "widen"}}};
 };
 
 template <>
@@ -186,9 +197,8 @@ PKC_RECORD(VerticalContact);
 PKC_RECORD(ContactEvent);
 PKC_RECORD(CaseEvent);
 PKC_RECORD(MovementUnit);
-PKC_RECORD(RegionChoice);
-PKC_RECORD(WalkOff);
 PKC_RECORD(TurnedSide);
+PKC_RECORD(ChainAnchor);
 PKC_RECORD(Profile);
 
 template <>
@@ -205,12 +215,12 @@ PKC_RECORD(VerticalFailure);
 PKC_RECORD(TraceResume);
 PKC_RECORD(VerticalTrace);
 PKC_RECORD(Trace);
-PKC_RECORD(AdvantageousEntry);
+PKC_RECORD(TakeoffEntry);
 PKC_RECORD(KeptRun);
 PKC_RECORD(LandedOwner);
 PKC_RECORD(ExpansionLanding);
 PKC_RECORD(HeldEntry);
-PKC_RECORD(MinimumRunSearch);
+PKC_RECORD(TakeoffSearch);
 PKC_RECORD(Program);
 PKC_RECORD(MovementChoice);
 // The search's checkpoints encode the same programs again and again (search/dfs_state.cpp).
@@ -230,7 +240,22 @@ void describe(R& s, V& v, SideVariant*) {
 }
 
 template <class R, class V>
-void describe(R& e, V& v, AdvantageousEntry*) {
+void describe(R& m, V& v, BackwardMeasures*) {
+    v.opt("closer", m.closer);
+    v.opt("arrivesAway", m.arrives_away);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, BackwardVerdict*) {
+    v.req("reason", p.reason);
+    v.opt("side", p.side);
+    v.opt("need", p.need);
+    v.opt("margin", p.margin);
+    v.opt("measures", p.measures);
+}
+
+template <class R, class V>
+void describe(R& e, V& v, TakeoffEntry*) {
     v.req("key", e.key);
     v.req("A", e.airtime);
     v.req("via", e.via);
@@ -265,7 +290,7 @@ void describe(R& h, V& v, HeldEntry*) {
 }
 
 template <class R, class V>
-void describe(R& s, V& v, MinimumRunSearch*) {
+void describe(R& s, V& v, TakeoffSearch*) {
     v.req("node", s.node);
     v.req("kind", s.kind);
     v.opt("entry", s.entry);
@@ -307,6 +332,7 @@ void describe(R& c, V& v, ConstraintRow*) {
     v.opt("leg", c.leg);
     v.opt("offset", c.offset);
     v.opt("phase", c.phase);
+    v.opt("part", c.part);
 }
 
 template <class R, class V>
@@ -383,20 +409,6 @@ void describe(R& u, V& v, MovementUnit*) {
 }
 
 template <class R, class V>
-void describe(R& c, V& v, RegionChoice*) {
-    v.req("offset", c.offset);
-    v.req("face", c.face);
-    v.req("options", c.options);
-}
-
-template <class R, class V>
-void describe(R& w, V& v, WalkOff*) {
-    v.req("offset", w.offset);
-    v.req("options", w.options);
-    v.req("face", w.face);
-}
-
-template <class R, class V>
 void describe(R& t, V& v, TurnedSide*) {
     v.req("corner", t.corner);
     v.req("face", t.face);
@@ -417,7 +429,6 @@ void describe(R& p, V& v, Profile*) {
     v.req("positionConstraints", p.position_constraints);
     v.opt("constraintOwners", p.constraint_owners);
     v.req("generatedUnits", p.generated_units);
-    v.opt("regionChoices", p.region_choices);
     v.req("landingPhase", p.landing_phase);
     v.opt("threshold", p.threshold);
 }
@@ -470,32 +481,45 @@ void describe(R& t, V& v, Trace*) {
 }
 
 template <class R, class V>
-void describe(R& p, V& v, Program*) {
+void describe(R& a, V& v, ChainAnchor*) {
+    v.req("tick", a.tick);
+    v.req("physics", a.physics);
+    v.req("shared", a.shared);
+    v.req("variant", a.variant);
+    v.req("repair", a.repair);
+}
+
+// Every program field but the search notes. The program key walks this list (program_key), so a field added here is
+// part of the program's identity unless the key names it as left out.
+template <class R, class V>
+void describe_movement(R& p, V& v) {
     v.req("initial", p.initial);
     v.req("profile", p.profile);
     v.req("movementUnits", p.movement_units);
     v.req("ladderEvents", p.ladder_events);
-    v.req("terminal", p.terminal);
     v.req("terminalSupport", p.terminal_support);
-    v.req("interactions", p.interactions);
     v.req("trace", p.trace);
     v.opt("threshold", p.threshold);
     v.opt("guideSeedYaw", p.guide_seed_yaw);
     v.opt("committedThrough", p.committed_through);
     v.opt("turned", p.turned);
-    v.opt("walkOffs", p.walk_offs);
     v.opt("repairState", p.repair_state);
     v.opt("parentTicks", p.parent_ticks);
     v.opt("prefixChain", p.prefix_chain);
+}
+
+template <class R, class V>
+void describe(R& p, V& v, Program*) {
+    describe_movement(p, v);
     // The notes follow the order the search sets them in.
     auto& n = p.notes;
     v.opt("decisionPoint", n.decision_point);
     v.opt("decisionVelocity", n.decision_velocity);
     v.opt("decisionPointSource", n.decision_point_source);
     v.opt("decisionPointTick", n.decision_point_tick);
+    v.opt("deferredSide", n.deferred_side);
     v.opt("decisionTurnaround", n.decision_turnaround);
     v.opt("priorityTurnaround", n.priority_turnaround);
-    v.opt("ownedEndpoint", n.owned_endpoint);
     v.opt("comparisonCacheToken", n.comparison_cache_token);
     v.opt("comparisonDecision", n.comparison_decision);
     v.opt("decisionDepth", n.decision_depth);
@@ -504,10 +528,11 @@ void describe(R& p, V& v, Program*) {
     v.opt("decisionNode", n.decision_node);
     v.opt("needsNodeSolve", n.needs_node_solve);
     v.opt("searchParent", n.search_parent);
-    v.opt("minimumRunSearch", n.minimum_run_search);
+    v.opt("takeoffSearch", n.takeoff_search);
     v.opt("sideVariant", n.side_variant);
     v.opt("alternativeOf", n.alternative_of);
     v.opt("restoredRun", n.restored_run);
+    v.opt("heldBackward", n.held_backward);
 }
 
 template <class R, class V>
@@ -518,8 +543,8 @@ void describe(R& c, V& v, MovementChoice*) {
     v.req("profile", c.profile);
     v.req("ladderEvents", c.ladder_events);
     v.req("terminalSupport", c.terminal_support);
-    v.req("interaction", c.interaction);
     v.opt("sideVariant", c.side_variant);
+    v.opt("backwardVerdict", c.backward_verdict);
 }
 
 PKC_RECORD(LadderRegion);

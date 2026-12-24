@@ -14,8 +14,8 @@ The node objective itself is in [search objective](SEARCH_OBJECTIVE.md).
   position/velocity exclusion pass. Arrivals that tie on ticks are chosen by the node objective, which is position
   along the guide direction at the last tick.
 - A node witness's velocity (`decisionVelocity`) is the velocity of the one witness the search keeps, from that
-  position-maximizing solve. It is not the program's fastest possible speed or its position/velocity trade-off, and no
-  solve optimizes velocity.
+  position-maximizing solve (position one free tick past the end, [search objective](SEARCH_OBJECTIVE.md#contract)).
+  It is not the program's fastest possible speed or its position/velocity trade-off.
 - Absolute-tick position and velocity are not comparable across different ground, air and jump schedules, and equal
   counts do not establish equal schedules.
 - A missing count is null, never zero: a label counts inputs only when the profile covers the interval.

@@ -3,19 +3,37 @@
 ## Contract
 
 - A complete route ranks by total ticks, then by the task's objective: `(ticks, -value)` for MAX, `(ticks, value)` for
-  MIN. Every frame chooses its arrival the same way: fewest ticks, then best objective. Run count is accounting, not
-  a ranking key.
-- Every node solve maximizes **position** along one horizontal direction at the program's last tick. The objective is
-  `{axis: "X", sense: "MAX", customYaw}` (`direction_objective`), its tick set to the program's ticks
-  (`search/engine.cpp`, `numerics/disk.cpp`), its type `POSITION` by default (`numerics/model.cpp`; the types are
-  in the [numerical solver reference](../reference/NUMERICAL_SOLVER.md)). It does not
-  optimize speed: the witness's velocity is the kept witness's, not the program's fastest speed or its position/velocity
-  trade-off
+  MIN. Every frame chooses its arrival the same way: fewest ticks, then best objective. At an anchor that objective is
+  the stage's onward objective (`onward_objective`) scored on each arrival's own witness path, since each arrival
+  solves its own direction (`DfsSearch::witness_rank`); nothing is re-solved for it. Run count is accounting, not a
+  ranking key.
+- Every node solve maximizes **position** along one horizontal direction one free tick past the program's last tick.
+  That tick moves by the last tick's stored velocity plus a push its free facing makes constant, so the objective is
+  the last tick's coast point, position plus velocity: `{axis: "X", sense: "MAX", customYaw, coast: 1}`
+  (`direction_objective`, `coasting` in `search/anchors/policy.cpp`), its tick set to the program's ticks
+  (`search/engine.cpp`, `numerics/disk.cpp`), type `COAST` (the types are in the
+  [numerical solver reference](../reference/NUMERICAL_SOLVER.md)). Where a landing caps the last tick's position, the
+  free tick still ranks the speed the program lands with. Nothing else sees the free tick: programs, rows and witnesses
+  end at the last tick, and every reader of the witness reads it there. A program on the goal (every anchor reached,
+  standing on the goal face) keeps position at its last tick, which a route ranks on. The witness's velocity is the
+  kept witness's, not the program's fastest speed or its position/velocity trade-off
   ([time-progress frontier](TIME_PROGRESS_FRONTIER.md#contract)).
-- The direction depends on the node: a decision check aims from where the program ends toward the next required
-  anchor's guide point, or past it when that point is inside the anchor's turnaround (`decision_objective`); an anchor
-  arrival aims from that anchor's guide point toward the next one (`onward_objective`); the final leg uses the task's
-  objective. All live in `search/anchors/policy.cpp`.
+- The direction depends on the node. A decision check, and an anchor arrival, aim from the program's end toward the
+  next required anchor's guide set, an edge or a point (`AnchorScene::program_objective`). The end set is the guide set
+  of the contact or face the program ends on (`AnchorScene::end_set`): the part of that contact's region nearest the
+  target, each region rectangle clipped to the program's reach at that tick (`contact_set`). A stepping case ends on a
+  face by the same rule, over the rectangles its own rows hold it over: the higher top, a corner blip's lower face, a
+  grind's underside; an anchor is never placed in a corner's open region. Nothing falls back to an unclipped set; the
+  clip accepts what the envelopes accept (an interval inverted by at most `kIntervalTolerance`), so a reach that does
+  not contradict always leaves part of the program's rectangle. Before any landing the end set is the scene's initial
+  point, the player's exact start, which reach doesn't bound. A program whose envelopes contradict builds no objective: they stop at the
+  contradiction, and the screen's reach proof rejects it. Its point nearest the program's decision point is the end
+  point. When that point is inside the anchor's turnaround the end set is placed again
+  toward the anchor after it, and aims there. The aim runs from the end point to the target's point nearest it, a
+  nearest pair of the two sets: across lined-up edges, their normal. When the end point is on the target the
+  objective aims onward from the target (`onward_objective`). The final leg uses the task's objective. All live in
+  `search/anchors/policy.cpp`; the child screen and the node solve build the same objective from the gate's cached
+  preparation and analysis, so the node solve reuses the screen's decided relaxation.
 - The task's objective is `{"axis": "X"|"Z", "sense": "MAX"|"MIN"}`, default MAX X (`scene/objectives.cpp`), at the
   route's actual final tick.
 - The search proves neither minimum ticks nor objective optimality: `minimumTicksProven` and
@@ -39,7 +57,8 @@ prefix bounded at the incumbent's ticks stays eligible for objective improvement
 
 ## Speed is not optimized
 
-No node solve optimizes velocity; the one search decision that reads the witness's velocity is the launch-face fit
+A node solve scores velocity only through its free tick past the end, along its aim; the one search decision that
+reads the witness's velocity is the launch-face fit
 ([O11](ANCHOR_POLICY_DECISIONS.md#o11--jumps-back-onto-the-launch-face-must-fit-it)). A second solve maximizing route-directed velocity while
 bounding the position loss would expose a program's own position/velocity trade-off; it is not implemented, and
 position/velocity retention is deferred (S14 in the [deferred-work register](../DEFERRED_WORK.md)).

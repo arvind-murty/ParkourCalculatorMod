@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <map>
 #include <stdexcept>
 #include <string_view>
@@ -67,9 +68,6 @@ std::vector<ContactEvent> contact_events_from_value(const Value& value) {
     return records<ContactEvent>(value, "contactEvents");
 }
 std::vector<CaseEvent> case_events_from_value(const Value& value) { return records<CaseEvent>(value, "caseEvents"); }
-std::vector<RegionChoice> region_choices_from_value(const Value& value) {
-    return records<RegionChoice>(value, "regionChoices");
-}
 
 AxisSide axis_side(Axis axis, std::int64_t sign) {
     if (axis == Axis::x) return sign > 0 ? AxisSide::x_plus : AxisSide::x_minus;
@@ -80,7 +78,7 @@ AxisSide axis_side(Axis axis, std::int64_t sign) {
 
 namespace {
 
-const double kDefaultThreshold{.005};
+const double kDefaultThreshold{kVerticalThreshold};
 
 const Trace& trace_of(const Program& program) {
     if (!program.trace) pkc::fail("program trace is missing");
@@ -150,21 +148,18 @@ std::optional<std::pair<Profile, Trace>> first_append(const Program& program, co
         return std::nullopt;
     }
     Profile profile = assemble_profile(trace, std::move(contacts), tail.case_events, tail.position_constraints,
-                                       std::move(units), tail.landing_phase, tail.region_choices.value_or(std::vector<RegionChoice>{}));
+                                       std::move(units), tail.landing_phase);
     return std::pair{std::move(profile), std::move(trace)};
 }
 
-// The tail's case events, rows and region choices after the old ones, shifted by `cut` (a row's t1 only; t2 keeps the
-// tail's value).
+// The tail's case events and rows after the old ones, shifted by `cut` (a row's t1 only; t2 keeps the tail's value).
 struct ShiftedProfileParts {
     std::vector<CaseEvent> cases;
     std::vector<ConstraintRow> constraints;
-    std::vector<RegionChoice> region_choices;
 };
 
 ShiftedProfileParts shifted_parts(const Profile& old, const Profile& tail, std::int64_t cut) {
-    ShiftedProfileParts out{old.case_events, old.position_constraints,
-                            old.region_choices.value_or(std::vector<RegionChoice>{})};
+    ShiftedProfileParts out{old.case_events, old.position_constraints};
     for (CaseEvent event : tail.case_events) {
         event.input += cut;
         for (auto& [key, t] : event.anchors) t += cut;
@@ -173,12 +168,6 @@ ShiftedProfileParts shifted_parts(const Profile& old, const Profile& tail, std::
     for (ConstraintRow row : tail.position_constraints) {
         *row.t1 += cut;
         out.constraints.push_back(std::move(row));
-    }
-    for (RegionChoice entry : tail.region_choices.value_or(std::vector<RegionChoice>{})) {
-        entry.offset += cut;
-        for (auto& rows : entry.options)
-            for (auto& row : rows) *row.t1 += cut;
-        out.region_choices.push_back(std::move(entry));
     }
     return out;
 }
@@ -348,7 +337,7 @@ std::optional<LadderBuilt> ladder_rebuild(const Program& program, const Movement
     }
     LadderBuilt built;
     built.profile = assemble_profile(trace, std::move(contacts), std::move(parts.cases), std::move(parts.constraints),
-                                     std::move(units), tail.landing_phase, std::move(parts.region_choices));
+                                     std::move(units), tail.landing_phase);
     built.trace = std::move(trace);
     const UnitMasks masks = compile_units(built.profile.duration, built.profile.generated_units);
     if (!events.empty() && masks.ladder_ticks != ladder)
@@ -421,12 +410,14 @@ std::optional<std::pair<Profile, Trace>> extend(const Program& program, const Mo
     std::vector<ContactEvent> all_contacts = old.contact_events;
     append_all(all_contacts, contacts);
     Profile profile = assemble_profile(trace, std::move(all_contacts), std::move(parts.cases),
-                                       std::move(parts.constraints), std::move(all_units), tail.landing_phase,
-                                       std::move(parts.region_choices));
+                                       std::move(parts.constraints), std::move(all_units), tail.landing_phase);
     return std::pair{std::move(profile), std::move(trace)};
 }
 
-bool skip_repair_state(const RepairState& state) {  // a repair state scoped to a solve identity is not inherited
+// A repair state scoped to a solve identity is not inherited. The search scopes every one (engine.cpp), so no production
+// child carries one; the unscoped copy is kept for resuming a repair on an extended program (from the corridor pilot),
+// and using it breaks program_key, which ignores the repair state.
+bool skip_repair_state(const RepairState& state) {
     return state.context && state.context->scope.scope &&
            !state.context->scope.scope->solve_identity.empty();
 }
@@ -457,21 +448,35 @@ std::string unhex(const std::string& text) {
 
 std::string raw(const std::array<std::uint8_t, 32>& bytes) { return std::string(bytes.begin(), bytes.end()); }
 
-// SHA-256 chain over states start..through, resumed from anchor (state, hex)
-// when given; returns the raw hashes at through-1 and through.
-std::pair<std::string, std::string> chain(const Profile& profile, std::int64_t through, const ChainAnchor* anchor) {
+// The chain's four running hashes (raw bytes), as ChainAnchor holds them in hex.
+struct Chains {
+    std::string physics, shared, variant, repair;
+};
+
+// Which of the four chains a caller reads; the others are not hashed (each key reads only its own).
+struct ChainSet {
+    bool physics = false, shared = false, variant = false, repair = false;
+};
+constexpr ChainSet kAllChains{true, true, true, true};
+
+// The SHA-256 chains in `wanted` over states start..through, resumed from `anchor` when given. Each item hashes at its
+// tick and each row at its last. The physics chain's rows carry no owner (solver caches share it); the program key's
+// parts pair every row with its owner, which the drop rule reads (commit_arrival).
+Chains chain(const Profile& profile, std::int64_t through, const ChainAnchor* anchor, ChainSet wanted) {
     static const std::string kSeed = raw(sha256("pkc-program-v1"));
     std::int64_t start = 0;
-    std::string h = kSeed;
+    Chains h{kSeed, kSeed, kSeed, kSeed};
     if (anchor) {
-        start = std::get<0>(*anchor) + 1;
-        h = unhex(std::get<1>(*anchor));
+        start = anchor->tick + 1;
+        h = {unhex(anchor->physics), unhex(anchor->shared), unhex(anchor->variant), unhex(anchor->repair)};
     }
     const std::int64_t n = profile.duration;
-    if (through < start) return {h, h};
+    if (through < start) return h;
+    using Sorted = std::vector<std::pair<std::string, Value>>;  // canonical bytes, value
     struct Owned {
-        Array contacts, contact_events, case_events, region_choices;
-        std::vector<std::pair<std::string, Value>> rows;  // canonical bytes, row
+        Array contacts, contact_events, case_events;
+        Sorted rows;  // the physics chain's
+        std::array<Sorted, 3> parts;  // (row, owner) by part: shared, variant, repair
     };
     std::vector<Owned> owned(static_cast<std::size_t>(through - start + 1));
     auto slot = [&](std::int64_t t) -> Owned* {
@@ -484,42 +489,70 @@ std::pair<std::string, std::string> chain(const Profile& profile, std::int64_t t
         if (Owned* o = slot(c.offset + 1)) o->contact_events.push_back(encode(c));
     for (const auto& c : profile.case_events)
         if (Owned* o = slot(c.input + 1)) o->case_events.push_back(encode(c));
-    if (profile.region_choices)
-        for (const auto& c : *profile.region_choices)
-            if (Owned* o = slot(c.offset + 1)) o->region_choices.push_back(encode(c));
-    for (const auto& row : profile.position_constraints) {
+    const std::vector<ConstraintRow>& constraints = profile.position_constraints;
+    const std::vector<std::int64_t> no_owners;
+    const std::vector<std::int64_t>& owners = profile.constraint_owners ? *profile.constraint_owners : no_owners;
+    for (std::size_t i = 0; i < constraints.size(); ++i) {
+        const ConstraintRow& row = constraints[i];
         std::int64_t t = !row.t2 || *row.t2 < *row.t1 ? *row.t1 : *row.t2;
         if (Owned* o = slot(t)) {
             ConstraintRow unnamed = row;
             unnamed.name.reset();
+            unnamed.part.reset();
             Value value = encode(unnamed);
-            o->rows.emplace_back(canonical_json(value), std::move(value));
+            const std::size_t part = !row.part ? 0 : *row.part == RowPart::variant ? 1 : 2;
+            if (std::array<bool, 3>{wanted.shared, wanted.variant, wanted.repair}[part]) {
+                Value owned_row = array({value, integer_value(i < owners.size() ? owners[i] : 0)});
+                o->parts[part].emplace_back(canonical_json(owned_row), std::move(owned_row));
+            }
+            if (wanted.physics) o->rows.emplace_back(canonical_json(value), std::move(value));
         }
     }
-    std::string before = h;
+    const auto sorted = [](Sorted& values) {
+        std::stable_sort(values.begin(), values.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+        Array out;
+        out.reserve(values.size());
+        for (auto& [bytes, value] : values) out.push_back(std::move(value));
+        return array(std::move(out));
+    };
+    const auto next = [](const std::string& h, Object record) {
+        return raw(sha256(h + canonical_json(object(std::move(record)))));
+    };
     for (std::int64_t t = start; t <= through; ++t) {
         Owned& o = owned[static_cast<std::size_t>(t - start)];
-        std::stable_sort(o.rows.begin(), o.rows.end(),
-                         [](const auto& a, const auto& b) { return a.first < b.first; });
-        Array rows;
-        rows.reserve(o.rows.size());
-        for (auto& [bytes, row] : o.rows) rows.push_back(std::move(row));
-        Object record{{"contacts", array(std::move(o.contacts))},
-                      {"contactEvents", array(std::move(o.contact_events))},
-                      {"caseEvents", array(std::move(o.case_events))},
-                      {"rows", array(std::move(rows))},
-                      {"regionChoices", array(std::move(o.region_choices))},
-                      {"t", integer_value(t)},
-                      {"position", encode(profile.position.at(t))},
-                      {"velocity", encode(profile.velocity.at(t))},
-                      {"grounded", boolean(profile.grounded.at(t))},
-                      {"ladder", boolean(profile.ladder_ticks.at(t))},
-                      {"jump", t ? boolean(profile.jump.at(t - 1)) : kNull},
-                      {"sneak", t ? boolean(profile.sneak.at(t - 1)) : kNull}};
-        before = h;
-        h = raw(sha256(h + canonical_json(object(std::move(record)))));
+        if (wanted.physics || wanted.shared) {
+            // The physics record; the shared chain hashes the same record with its own rows.
+            Object record{{"contacts", array(std::move(o.contacts))},
+                          {"contactEvents", array(std::move(o.contact_events))},
+                          {"caseEvents", array(std::move(o.case_events))},
+                          {"rows", kNull},
+                          {"t", integer_value(t)},
+                          {"position", encode(profile.position.at(t))},
+                          {"velocity", encode(profile.velocity.at(t))},
+                          {"grounded", boolean(profile.grounded.at(t))},
+                          {"ladder", boolean(profile.ladder_ticks.at(t))},
+                          {"jump", t ? boolean(profile.jump.at(t - 1)) : kNull},
+                          {"sneak", t ? boolean(profile.sneak.at(t - 1)) : kNull}};
+            Value& rows = record[3].second;
+            if (wanted.shared) {
+                rows = sorted(o.parts[0]);
+                h.shared = next(h.shared, wanted.physics ? record : std::move(record));
+            }
+            if (wanted.physics) {
+                rows = sorted(o.rows);
+                h.physics = next(h.physics, std::move(record));
+            }
+        }
+        if (wanted.variant) h.variant = next(h.variant, Object{{"rows", sorted(o.parts[1])}, {"t", integer_value(t)}});
+        if (wanted.repair) h.repair = next(h.repair, Object{{"rows", sorted(o.parts[2])}, {"t", integer_value(t)}});
     }
-    return {before, h};
+    return h;
+}
+
+std::string hex_of(const std::string& raw_hash) {
+    std::array<std::uint8_t, 32> bytes{};
+    std::copy(raw_hash.begin(), raw_hash.end(), bytes.begin());
+    return hex(bytes);
 }
 
 // The program's own prefix chain anchor, if it has one.
@@ -527,14 +560,17 @@ const ChainAnchor* anchor_of(const Program& program) {
     return program.prefix_chain ? &*program.prefix_chain : nullptr;
 }
 
-// prefix_chain: the chain over a program's states before its last; null for an empty one.
+// prefix_chain: the chains over a program's states before its last (a child rewrites the last state's velocity); null
+// for an empty one. Computed once per program, for all its children (Program::children_chain).
 std::optional<ChainAnchor> prefix_chain(const Program& program) {
     const std::int64_t n = program.profile.duration;
     if (!n) return {};
-    std::string hash = chain(program.profile, n - 1, anchor_of(program)).second;
-    std::array<std::uint8_t, 32> bytes{};
-    std::copy(hash.begin(), hash.end(), bytes.begin());
-    return {ChainAnchor{n - 1, hex(bytes)}};
+    if (!program.children_chain) {
+        const Chains c = chain(program.profile, n - 1, anchor_of(program), kAllChains);
+        program.children_chain = std::make_shared<const ChainAnchor>(
+            ChainAnchor{n - 1, hex_of(c.physics), hex_of(c.shared), hex_of(c.variant), hex_of(c.repair)});
+    }
+    return *program.children_chain;
 }
 
 std::optional<Program> append(const Program& program, const MovementChoice& choice, std::int64_t max_inputs,
@@ -572,17 +608,15 @@ std::optional<Program> append(const Program& program, const MovementChoice& choi
     result.initial = program.initial;
     result.movement_units = profile.generated_units;
     result.profile = std::move(profile);
-    result.terminal = ProgramTerminal::open;
     result.terminal_support = choice.terminal_support;
-    result.interactions = program.interactions + (choice.interaction ? 1 : 0);
     result.trace = std::move(trace);
     result.parent_ticks = cut;
     result.threshold = program.threshold;
     result.guide_seed_yaw = program.guide_seed_yaw;
+    // Never in production: see skip_repair_state.
     if (program.repair_state && !skip_repair_state(*program.repair_state)) result.repair_state = program.repair_state;
     result.committed_through = program.committed_through;
     result.turned = program.turned;
-    result.walk_offs = program.walk_offs;
     result.prefix_chain = prefix_chain(program);
     result.ladder_events = std::move(ladder_events);
     return result;
@@ -601,7 +635,7 @@ std::optional<Program> append_choice_rebuilt(const Program& program, const Movem
 
 std::string program_physics_key(const Program& program) {
     const Profile& profile = program.profile;
-    std::string h = chain(profile, profile.duration, anchor_of(program)).second;
+    std::string h = chain(profile, profile.duration, anchor_of(program), ChainSet{true, false, false, false}).physics;
     Object rest{{"duration", integer_value(profile.duration)},
                 {"landingPhase", encode(profile.landing_phase)}};
     if (profile.threshold) rest.emplace_back("threshold", encode(*profile.threshold));
@@ -612,7 +646,7 @@ std::string program_physics_key(const Program& program) {
 
 Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                          std::vector<ConstraintRow> constraints, std::vector<MovementUnit> units,
-                         LandingPhase landing_phase, std::vector<RegionChoice> region_choices) {
+                         LandingPhase landing_phase) {
     Profile p;
     p.duration = trace.ticks;
     p.position = trace.position;
@@ -628,7 +662,6 @@ Profile assemble_profile(const Trace& trace, std::vector<ContactEvent> contacts,
     p.position_constraints = std::move(constraints);
     p.landing_phase = landing_phase;
     p.generated_units = std::move(units);
-    if (!region_choices.empty()) p.region_choices = std::move(region_choices);
     if (trace.vertical.threshold != kDefaultThreshold) p.threshold = trace.vertical.threshold;
     return p;
 }
@@ -642,8 +675,7 @@ std::vector<MovementUnit> profile_units(const Profile& profile) {
 std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarState& initial, const Trace& trace,
                                               std::vector<ContactEvent> contacts, std::vector<CaseEvent> cases,
                                               std::vector<ConstraintRow> constraints,
-                                              std::optional<std::string> support, LandingPhase landing_phase,
-                                              std::vector<RegionChoice> region_choices) {
+                                              std::optional<std::string> support, LandingPhase landing_phase) {
     if (trace.status == TraceStatus::invalid) return std::nullopt;
     std::int64_t owner = 0;
     for (const auto& c : contacts) owner = std::max(owner, c.offset + 1);
@@ -651,7 +683,7 @@ std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarSta
     const std::size_t rows = constraints.size();
     MovementChoice choice;
     choice.profile = assemble_profile(trace, std::move(contacts), std::move(cases), std::move(constraints), {},
-                                      landing_phase, std::move(region_choices));
+                                      landing_phase);
     choice.profile.generated_units = profile_units(choice.profile);
     choice.profile.constraint_owners = std::vector<std::int64_t>(rows, owner);
     auto unit = std::find_if(choice.profile.generated_units.begin(), choice.profile.generated_units.end(),
@@ -661,16 +693,86 @@ std::optional<MovementChoice> movement_choice(MovementType kind, const ScalarSta
     choice.units = choice.profile.generated_units;
     choice.initial = initial;
     if (support) choice.terminal_support = std::move(support);
-    choice.interaction = kind != MovementType::normal;
     return choice;
 }
 
-std::string program_search_key(const Program& program) {
-    return digest(array({text(program_physics_key(program)),
-                         encode(program.profile.constraint_owners.value_or(std::vector<std::int64_t>{})),
-                         integer_value(program.committed_through.value_or(0)), integer_value(program.interactions),
-                         program.turned ? encode(*program.turned) : kNull,
-                         program.repair_state ? to_value(*program.repair_state) : kNull}));
+namespace {
+
+// The program key's field walk: writes every field a record's describe names except `skipped`, so a field added to the
+// record is part of the key unless it is named here as left out.
+class KeyFields {
+public:
+    explicit KeyFields(std::initializer_list<std::string_view> skipped) : skipped_(skipped) {}
+
+    template <class T>
+    void req(const char* key, const T& value) {
+        if (!skips(key)) out_.req(key, value);
+    }
+
+    template <class T>
+    void opt(const char* key, const std::optional<T>& value) {
+        if (!skips(key)) out_.opt(key, value);
+    }
+
+    template <class T>
+    void opt(const char* key, const std::shared_ptr<const T>& value) {
+        if (!skips(key)) out_.opt(key, value);
+    }
+
+    Value done() { return out_.done(); }
+
+private:
+    bool skips(std::string_view key) const {
+        return std::find(skipped_.begin(), skipped_.end(), key) != skipped_.end();
+    }
+
+    std::vector<std::string_view> skipped_;
+    codec::Writer out_{16};
+};
+
+// The shared part's program-level fields: every field of the program and its profile but those the chain hashes
+// tick by tick and those left out, each with its reason.
+Value shared_fields(const Program& program) {
+    KeyFields fields({
+        "profile",  // walked below
+        "movementUnits",  // follows from the keyed profile (every production program's units come from append)
+        "trace",  // the simulation of the keyed inputs
+        "guideSeedYaw",  // the solve's warm start, never what the program is
+        "turned",  // the repair part
+        // No production child carries a repair state (skip_repair_state); if children ever do, key it.
+        "repairState",
+        "parentTicks",  // a reference to the parent (how much was screened with it), not program content
+        "prefixChain",  // the chain's own resume point
+    });
+    codec::describe_movement(program, fields);
+    KeyFields profile({
+        // Hashed tick by tick by the chain, the rows by part with their owners.
+        "position", "velocity", "grounded", "jump", "sneak", "ladderTicks", "contacts", "contactEvents", "caseEvents",
+        "positionConstraints", "constraintOwners",
+        "generatedUnits",  // follows from the keyed profile, as the program's units
+    });
+    codec::describe(program.profile, profile, static_cast<Profile*>(nullptr));
+    return array({fields.done(), profile.done()});
+}
+
+Chains whole_chain(const Program& program, ChainSet wanted) {
+    return chain(program.profile, program.profile.duration, anchor_of(program), wanted);
+}
+
+std::string sibling_of(const Program& program, const Chains& chains) {
+    return digest(array({text(hex_of(chains.shared)), shared_fields(program)}));
+}
+
+}  // namespace
+
+std::string sibling_key(const Program& program) {
+    return sibling_of(program, whole_chain(program, ChainSet{false, true, false, false}));
+}
+
+std::string program_key(const Program& program) {
+    const Chains c = whole_chain(program, ChainSet{false, true, true, true});
+    const Value repair = array({text(hex_of(c.repair)), program.turned ? encode(*program.turned) : kNull});
+    return digest(array({text(sibling_of(program, c)), text(hex_of(c.variant)), repair}));
 }
 
 bool operator==(const ConstraintRow& a, const ConstraintRow& b) {
@@ -681,6 +783,11 @@ bool operator==(const ConstraintRow& a, const ConstraintRow& b) {
 bool operator<(const ConstraintRow& a, const ConstraintRow& b) {
     return std::tie(a.cmp, a.mode, a.name, a.rhs, a.t1, a.t2, a.op, a.leg, a.offset, a.phase) <
            std::tie(b.cmp, b.mode, b.name, b.rhs, b.t1, b.t2, b.op, b.leg, b.offset, b.phase);
+}
+
+std::vector<ConstraintRow> with_part(std::vector<ConstraintRow> rows, RowPart part) {
+    for (ConstraintRow& row : rows) row.part = part;
+    return rows;
 }
 
 bool operator==(const EntryKey& a, const EntryKey& b) { return a.kind == b.kind && a.name == b.name; }
@@ -706,76 +813,6 @@ std::string move_key(const Program& parent, const Program& child) {
                float_text(rows[r].rhs) + "@" + std::to_string(rows[r].t1.value()) + ":" +
                (rows[r].t2 ? std::to_string(*rows[r].t2) : "");
     return out;
-}
-
-Program truncate_program(const Program& program, std::int64_t ticks) {
-    const std::int64_t n = program.profile.duration;
-    if (ticks < 1 || ticks > n) pkc::fail("prefix ticks is out of range");
-    if (ticks == n) return program;
-    if (!program.ladder_events.empty() ||
-        std::find(program.profile.ladder_ticks.begin(), program.profile.ladder_ticks.end(), true) != program.profile.ladder_ticks.end())
-        pkc::fail("Checkpoint truncation currently supports non-ladder programs");
-    Program result = program;
-    result.parent_ticks.reset();
-    result.prefix_chain.reset();
-    Profile& profile = result.profile;
-    profile.duration = ticks;
-    profile.position.resize(ticks + 1);
-    profile.velocity.resize(ticks + 1);
-    profile.grounded.resize(ticks + 1);
-    profile.ladder_ticks.resize(ticks + 1);
-    profile.jump.resize(ticks);
-    profile.sneak.resize(ticks);
-    auto keep = [](auto& items, auto&& wanted) { items.erase(std::remove_if(items.begin(), items.end(), [&](const auto& i) { return !wanted(i); }), items.end()); };
-    keep(profile.contacts, [&](const VerticalContact& c) { return c.state <= ticks; });
-    keep(profile.contact_events, [&](const ContactEvent& c) { return c.offset < ticks; });
-    keep(profile.case_events, [&](const CaseEvent& c) { return c.input < ticks; });
-    if (profile.region_choices) {
-        keep(*profile.region_choices, [&](const RegionChoice& c) { return c.offset <= ticks; });
-        if (profile.region_choices->empty()) profile.region_choices.reset();
-    }
-    for (auto& event : profile.case_events)
-        for (auto a = event.anchors.begin(); a != event.anchors.end();) a = a->second <= ticks ? std::next(a) : event.anchors.erase(a);
-    const std::vector<std::int64_t> owners =
-        profile.constraint_owners.value_or(std::vector<std::int64_t>(profile.position_constraints.size(), 0));
-    std::vector<ConstraintRow> rows;
-    std::vector<std::int64_t> kept_owners;
-    for (std::size_t i = 0; i < profile.position_constraints.size(); ++i) {
-        const auto& r = profile.position_constraints[i];
-        const std::int64_t owner = owners.at(i);
-        if (*r.t1 <= ticks && (!r.t2 || *r.t2 <= ticks) &&
-            (!owner || owner <= ticks || program.committed_through.value_or(0) >= owner)) {
-            rows.push_back(r);
-            kept_owners.push_back(owner);
-        }
-    }
-    profile.position_constraints = std::move(rows);
-    profile.constraint_owners = std::move(kept_owners);
-    profile.generated_units = profile_units(profile);
-    profile.landing_phase = LandingPhase::post;
-    result.movement_units = profile.generated_units;
-    result.terminal = ProgramTerminal::open;
-    result.terminal_support.reset();
-    result.interactions = std::count_if(profile.generated_units.begin(), profile.generated_units.end(),
-                                        [](const MovementUnit& u) { return u.type != MovementType::normal; });
-    Trace& trace = *result.trace;
-    trace.position.resize(ticks + 1);
-    trace.velocity.resize(ticks + 1);
-    trace.on_ground.resize(ticks + 1);
-    trace.ladder_ticks.resize(ticks + 1);
-    trace.movement.resize(ticks);
-    trace.climb_refreshed.resize(ticks);
-    trace.sneak.resize(ticks);
-    trace.hit.resize(ticks);
-    trace.ticks = ticks;
-    trace.vertical.jump_velocity.resize(ticks);
-    trace.vertical.sneak.resize(ticks);
-    keep(trace.vertical.contacts, [&](const VerticalContact& c) { return c.state <= ticks; });
-    trace.resume = TraceResume{profile.grounded.back(), false, bool(trace.hit.back()), profile.position.back(),
-                               profile.velocity.back()};
-    if (result.guide_seed_yaw) result.guide_seed_yaw->resize(std::min<std::size_t>(result.guide_seed_yaw->size(), ticks));
-    if (result.walk_offs) keep(*result.walk_offs, [&](const WalkOff& w) { return w.offset < ticks; });
-    return result;
 }
 
 }  // namespace pkc

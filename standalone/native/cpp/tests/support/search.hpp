@@ -4,13 +4,16 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "pkc/movement/generation.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/search/anchors/policy.hpp"
+#include "pkc/search/application.hpp"
 #include "pkc/search/bounds/remaining.hpp"
+#include "pkc/search/goals.hpp"
 #include "pkc/search/dfs_state.hpp"
 #include "pkc/search/frontier.hpp"
 #include "pkc/value.hpp"
@@ -20,8 +23,42 @@ namespace pkc::test {
 Value route();               // an unprepared route of one 12-tick jump between two equal faces 2 apart
 Object flat_request();       // flat_scene's request, unprepared
 Scene flat_scene();
-// `runs` run choices that stay on start, then a jump onto the goal block, from the normal choices (no gate).
+// One move of `generated`, a normal choice that jumps or not, ends on `support` (a face name) and, when `ticks` is
+// given, lasts that many ticks.
+struct GeneratedMove {
+    bool jump = false;
+    std::string support;
+    std::optional<std::int64_t> ticks = std::nullopt;
+};
+// The program of `moves` from the start, each a normal choice (no gate) as asked: a run's on the support rectangle
+// holding the start's x and z when one does, else (and a jump's) the first generated.
+Program generated(const Scene& base, const std::vector<GeneratedMove>& moves);
+// Every program `parent` gets from the normal choices that jump or not as asked and end on `support`, in generation
+// order, with `gate` when given.
+std::vector<Program> children(const Scene& base, const Program& parent, bool jump, const std::string& support,
+                              InteractionGate* gate = nullptr, std::int64_t max_inputs = 20);
+// `runs` run choices that stay on start, then a jump onto the goal block.
 Value flight(const Scene& base, std::int64_t runs);
+// What a program's keys must follow, built from its fields directly (not the key's own field walk): the program without
+// the fields its keys leave out, its rows unnamed and sorted with their owners; for the sibling key (`sibling`), also
+// without its variant and repair rows and corner turns.
+Value key_content(const Program& program, bool sibling);
+// Every way the keys of `programs` disagree with their content, empty when none: equal sibling keys exactly when equal
+// sibling content, equal program keys exactly when equal content, equal physics keys for equal program keys, and each
+// key the same hashed from tick 0 (a program's stored parent chains only spare re-hashing).
+std::vector<std::string> key_disagreements(const std::vector<Program>& programs);
+// The Real11 anchor case (anchor-feasibility/real11-anchors.json): the scene, its anchor policy and its terminal goal.
+struct Real11Anchors {
+    Scene scene;
+    AnchorPolicy policy;
+    FaceGoal task;
+};
+Real11Anchors real11_anchors();
+// The Real11 program onto b3: 8 runs on b1, a 9-tick jump onto b2, 2 runs on b2, then a 9-tick jump onto b3 that lands
+// at tick 28.
+Program real11_onto_b3(const Scene& scene);
+// `program` solved as a search node solves it, maximizing `objective` (by default the end position's x).
+ProgramSolve node_solve(const Scene& scene, Program program, const Objective& objective = {});
 // The continuation saved and read back inside a DfsState, the only codec the headers expose.
 Continuation saved_and_resumed(const Continuation& continuation);
 

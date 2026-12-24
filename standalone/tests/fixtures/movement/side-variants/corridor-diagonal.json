@@ -8,9 +8,10 @@
    "Z-"
   ],
   "reserved": [
-   "X-"
+   "X-",
+   "X+"
   ],
-  "note": "diagonal +X+Z leg: the X+ side (a -X entry) is dropped by O10; one reserve",
+  "note": "diagonal +X+Z leg: the decision point faces only Z-, so both X sides are held behind it whatever the leg (O12)",
   "solved": {
    "position": [
     -0.25,

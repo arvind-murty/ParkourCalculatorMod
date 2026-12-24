@@ -21,8 +21,10 @@
 #include "program_records.hpp"
 #include "pkc/canonical.hpp"
 #include "pkc/coefficients.hpp"
-#include "pkc/constraints/contacts.hpp"
+#include "pkc/heuristics/sides.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/normal.hpp"
 #include "pkc/movement/units.hpp"
 #include "pkc/numerics/solver.hpp"
 #include "pkc/program.hpp"
@@ -39,6 +41,7 @@
 #include "schema.hpp"
 #include "support/compiler.hpp"
 #include "support/movement.hpp"
+#include "support/search.hpp"
 #include "support/spatial.hpp"
 #include "support/values.hpp"
 #include "tools/executable.hpp"
@@ -83,8 +86,8 @@ Program empty_program(const Value& initial) {
     put(profile, "position", array({at(s, "position")}));
     put(profile, "velocity", array({at(s, "velocity")}));
     put(profile, "grounded", array({at(s, "onGround")}));
-    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [], "terminal": "open",
-        "terminalSupport": null, "interactions": 0, "trace": null, "threshold": 0.0})"));
+    Object program = fields(json(R"({"ladderEvents": [], "movementUnits": [],
+        "terminalSupport": null, "trace": null})"));
     put(program, "initial", scalar);
     put(program, "profile", object(profile));
     return program_from_value(object(program));
@@ -98,33 +101,25 @@ GenerationContext ungated_context(const Program& program, const Scene& scene) {
     c.program = std::make_shared<const Program>(program);
     c.state = boundary_state(program);
     c.max_inputs = 40;
-    c.threshold = 0.;
     c.scene = std::make_shared<const GenerationScene>(scene);
     return c;
 }
 
-bool has_case(const Program& p, MovementCase kind) {
-    for (const CaseEvent& e : p.profile.case_events)
+bool has_case(const Profile& profile, MovementCase kind) {
+    for (const CaseEvent& e : profile.case_events)
         if (e.movement_case == kind) return true;
     return false;
 }
 
-// The case programs. The gate's check_program appends a run-off's selection to the
-// program's walkOffs, so `landed` edits the program it checks.
+// The case programs.
 std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, MovementCase kind) {
     InteractionGate gate(scene);
     const std::string& goal = scene.goal_block;
     Program root = empty_program(to_value(scene.initial));
     root.terminal_support = scene.start_block;
-    auto landed = [&](Program& p) {
+    auto landed = [&](const Program& p) {
         if (!p.profile.grounded.back() || p.terminal_support != goal) return false;
-        auto [proof, selection] = gate.check_program(std::make_shared<const Program>(p), std::nullopt);
-        if (selection) {
-            std::vector<WalkOff> walk_offs = p.walk_offs.value_or(std::vector<WalkOff>{});
-            walk_offs.push_back(std::move(*selection));
-            p.walk_offs = std::move(walk_offs);
-        }
-        return !proof;
+        return !gate.check_program(std::make_shared<const Program>(p), std::nullopt);
     };
     std::vector<std::pair<Program, Program>> result;
     GenerationContext first = context(root, gate);
@@ -132,7 +127,7 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, Movem
     for (const MovementChoice& choice :
          generate_choices(kind == MovementCase::grind ? MovementType::ceiling : MovementType::stepping, first)) {
         std::optional<Program> c = append_choice(root, choice, 60);
-        if (!c || !has_case(*c, kind)) continue;
+        if (!c || !has_case(c->profile, kind)) continue;
         if (landed(*c)) {
             result.emplace_back(*c, *c);
             continue;
@@ -145,9 +140,9 @@ std::vector<std::pair<Program, Program>> case_programs(const Scene& scene, Movem
     return result;
 }
 
-std::int64_t hit_of(const Program& p, MovementCase kind) {
+std::int64_t grounded_of(const Program& p, MovementCase kind) {
     for (const CaseEvent& e : p.profile.case_events)
-        if (e.movement_case == kind) return e.anchors.at("hit");
+        if (e.movement_case == kind) return e.anchors.at("grounded");
     throw std::invalid_argument("not found");
 }
 
@@ -159,22 +154,22 @@ bool corner(const Program& p, const std::string& x_cmp, const std::string& z_cmp
 }
 
 bool variant(const std::string& name, const Program& p) {
-    if (name == "blip_up-jump") return p.profile.jump.at(hit_of(p, MovementCase::blip_up));
-    if (name == "blip_up") return !p.profile.jump.at(hit_of(p, MovementCase::blip_up));
-    if (name == "corner_blip") return !p.profile.jump.at(hit_of(p, MovementCase::corner_blip)) && corner(p, "LE", "LE");
+    if (name == "blip_up-jump") return p.profile.jump.at(grounded_of(p, MovementCase::blip_up));
+    if (name == "blip_up") return !p.profile.jump.at(grounded_of(p, MovementCase::blip_up));
+    if (name == "corner_blip") return !p.profile.jump.at(grounded_of(p, MovementCase::corner_blip)) && corner(p, "LE", "LE");
     if (name == "corner_blip_up")
-        return !p.profile.jump.at(hit_of(p, MovementCase::corner_blip_up)) && corner(p, "LE", "LE");
+        return !p.profile.jump.at(grounded_of(p, MovementCase::corner_blip_up)) && corner(p, "LE", "LE");
     if (name == "corner_jump_cancel") return corner(p, "LE", "GE");
     return true;
 }
 
-// The program of the fixture's named variant.
+// The program of the fixture's named variant, in reach (test::in_reach: each rectangle is its own program).
 Program fixture_program(const std::string& name) {
     const Value data = fixture(name);
     const Scene scene = prepare_scene(key(data, "request"));
     std::vector<Program> wanted;
     for (const auto& [c, p] : case_programs(scene, codec::from_value<MovementCase>(key(data, "case"), "case")))
-        if (variant(name, p)) wanted.push_back(p);
+        if (variant(name, p) && test::in_reach(scene, p)) wanted.push_back(p);
     const std::int64_t expected = as_int(key(data, "expectedTicks"));
     for (const Program& p : wanted)
         if (p.profile.duration == expected) return p;
@@ -187,33 +182,26 @@ using test::scalar_program;
 using Row = std::tuple<std::string, std::string, double>;
 using Side = std::vector<Row>;
 
-// A scene of `solids` with one support per solid on its top, named b0, b1, ...
-Scene scene_of(const Value& solids) {
-    Scene scene;
-    scene.collision_scene.emplace().solids = test::boxes_of(solids);
-    for (std::size_t i = 0; i < scene.collision_scene->solids.size(); ++i) {
-        const Box& box = scene.collision_scene->solids[i];
-        const std::string id = "b" + std::to_string(i);
-        scene.blocks.push_back({id, static_cast<std::int64_t>(i), {box[0], box[3], box[2], box[5]}, box[4]});
-    }
-    scene.geometry = build_scene_geometry(scene);
-    return scene;
-}
+using test::scene_of;
 
-// The sides each choice of `kind` enters by (no gate).
-std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optional<Forward>& forward = std::nullopt) {
+// The sides each choice of `kind` enters by (no gate): its other choices, or its backward variants (O10, O12). The
+// decision point is the forward's, or `turnaround` (a decision with no forward).
+std::vector<Side> sides(const Value& solids, MovementCase kind, const std::optional<Forward>& forward = std::nullopt,
+                        bool backward = false, std::optional<std::array<double, 2>> turnaround = std::nullopt) {
     const Scene scene = scene_of(solids);
     GenerationContext c;
     c.program = std::make_shared<const Program>(scalar_program(rest_state()));
     c.state = ScalarState{true, 1., false, kRestCarry};
     c.max_inputs = 10;
-    c.threshold = 0.;
     c.cases = std::set<MovementCase>{kind};
     c.forward = forward;
+    if (forward) turnaround = forward->point;
+    if (turnaround) c.decision_point = std::vector<double>{(*turnaround)[0], (*turnaround)[1]};
     c.scene = std::make_shared<const GenerationScene>(scene);
     std::vector<Side> found;
     const SceneGeometry& geometry = scene_geometry(scene);
     for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+        if (choice.backward_verdict.has_value() != backward) continue;
         const Value profile = to_value(choice.profile);
         const Array& events = items(key(profile, "caseEvents"));
         if (events.size() != 1) throw std::invalid_argument("expected one case event");
@@ -237,7 +225,7 @@ std::vector<Side> sorted(std::vector<Side> v) {
 }
 
 Forward forward_of(double x, double z, double dx, double dz) {
-    return Forward{{x, z}, leg_class(dx, dz).allowed, .3};
+    return Forward{{x, z}, leg_class(dx, dz).allowed};
 }
 
 // The step-height rule is vertical_step's normal_step height check, asserted here directly.
@@ -360,9 +348,11 @@ TEST(SteppingCaseTests, GeneratedUnitsCarryAllCaseControlsConstraintsAndSceneCon
             if (type == "stepping" || type == "ceiling") typed.push_back(key(u, "case"));
         }
         EXPECT_TRUE(json_eq(array({key(data, "case")}), array(typed)));
-        const Value* rows = get(fields(profile), "positionConstraints");
-        for (const Value& row : rows ? items(*rows) : Array{})
-            EXPECT_TRUE(contains(items(key(plan, "walls")), row)) << canonical_json(row);
+        // Every row reaches the solve, without its key part.
+        for (ConstraintRow row : program.profile.position_constraints) {
+            row.part.reset();
+            EXPECT_TRUE(contains(items(key(plan, "walls")), to_value(row))) << canonical_json(to_value(row));
+        }
         Object broken = fields(to_value(route));
         Object first = fields(at(broken, "profile"));
         Array units = items(at(first, "generatedUnits"));
@@ -382,20 +372,52 @@ TEST(SteppingCaseTests, ElevatedGroundHandsOffToJumpOrGroundThenAir) {
         for (const CaseEvent& e : p.case_events)
             if (e.movement_case == MovementCase::blip_up || e.movement_case == MovementCase::corner_blip ||
                 e.movement_case == MovementCase::corner_blip_up) {
-                found = e.anchors.at("hit");
+                found = e.anchors.at("grounded");
                 break;
             }
         ASSERT_TRUE(found);
-        const std::size_t hit = static_cast<std::size_t>(*found);
+        const std::size_t grounded = static_cast<std::size_t>(*found);
         const bool jumping = name.size() >= 4 && name.compare(name.size() - 4, 4, "jump") == 0;
-        EXPECT_TRUE(json_eq(value(p.position.at(hit - 1)), value(p.position.at(hit))));
-        EXPECT_TRUE(p.grounded.at(hit));
-        EXPECT_TRUE(json_eq(real(kRestCarry), value(p.velocity.at(hit))));
-        EXPECT_TRUE(jumping ? p.jump.at(hit) : !p.jump.at(hit));
-        EXPECT_FALSE(p.grounded.at(hit + 1));
-        EXPECT_TRUE(almost_equal(p.position.at(hit + 1) - p.position.at(hit), jumping ? f32(.42) : kRestCarry));
+        EXPECT_TRUE(json_eq(value(p.position.at(grounded - 1)), value(p.position.at(grounded))));
+        EXPECT_TRUE(p.grounded.at(grounded));
+        EXPECT_TRUE(json_eq(real(kRestCarry), value(p.velocity.at(grounded))));
+        EXPECT_TRUE(jumping ? p.jump.at(grounded) : !p.jump.at(grounded));
+        EXPECT_FALSE(p.grounded.at(grounded + 1));
+        EXPECT_TRUE(almost_equal(p.position.at(grounded + 1) - p.position.at(grounded),
+                                 jumping ? f32(.42) : kRestCarry));
         ASSERT_FALSE(program.movement_units.empty());
         EXPECT_EQ(MovementType::normal, program.movement_units.back().type);
+    }
+}
+
+TEST(SteppingCaseTests, ElevatedGroundsSceneContactNamesTheSearchsPretendFace) {
+    // The scene check takes a retained-height step's pretend face from its case contact in the plan, the search from
+    // the program's case event: the same face at the same height.
+    for (const std::string name : {"blip_up", "blip_up-jump", "corner_blip", "corner_blip_up"}) {
+        SCOPED_TRACE(name);
+        const Scene scene = prepare_scene(key(fixture(name), "request"));
+        const Program program = fixture_program(name);
+        std::optional<std::int64_t> grounded;
+        for (const CaseEvent& e : program.profile.case_events)
+            if (e.movement_case == MovementCase::blip_up || e.movement_case == MovementCase::corner_blip ||
+                e.movement_case == MovementCase::corner_blip_up)
+                grounded = e.anchors.at("grounded");
+        ASSERT_TRUE(grounded);
+        InteractionGate gate(scene);
+        const auto prepared = gate.prepared(std::make_shared<const Program>(program));
+        ASSERT_TRUE(prepared);
+        std::optional<Launch> contact;
+        for (const SceneContact& c : prepared->result.plan.scene_contacts)
+            if (c.state == *grounded && c.movement_case)
+                contact = retained_launch(*c.movement_case, c.face, c.lower_face, c.plane);
+        ASSERT_TRUE(contact);
+        EXPECT_FALSE(contact->supported);
+        // The case's own move, as generation ends it, before the landing that follows it.
+        std::optional<Program> move;
+        for (const auto& [c, p] : case_programs(scene, codec::from_value<MovementCase>(key(fixture(name), "case"), "case")))
+            if (program_key(p) == program_key(program)) move = c;
+        ASSERT_TRUE(move);
+        EXPECT_EQ(AnchorScene(scene).launch_of(*move), contact);
     }
 }
 
@@ -462,11 +484,12 @@ TEST(SteppingCaseTests, CornerConstraintsHaveXApproachAndConsecutiveZEscape) {
 
 using test::worker;
 using test::face_table;
+using test::node_solve;
 using test::route_compiler;
 using test::solid_blocks;
 
-// The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with the scene's
-// floor checks.
+// The module's solve(scene, program, compiler, seconds): compile_program, then solve_contact_branches with no
+// generator, so a hit ends its branch.
 Value solve(const Scene& scene, const Program& program, const SolveHooks& compiler, double seconds = 10) {
     const Route route = compile_program(scene, scene_geometry(scene), program, true);
     RepairOptions options;
@@ -475,8 +498,7 @@ Value solve(const Scene& scene, const Program& program, const SolveHooks& compil
     options.retries = 0;
     options.geometry = scene.collision_scene;
     options.faces = scene.geometry;
-    const std::vector<ContactCheck> checks = floor_checks(scene, route.profile, nullptr);
-    return to_value(solve_contact_branches(route, route.profile, checks, compiler, options, nullptr));
+    return to_value(solve_contact_branches(route, route.profile, compiler, options, nullptr));
 }
 
 // The best's vertical with the candidate's y, vy and onGround.
@@ -510,12 +532,13 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
         const Value data = fixture(name);
         const Scene scene = prepare_scene(key(data, "request"));
         const Program program = fixture_program(name);
-        const Value result = solve(scene, program, compiler);
-        if (!json_equal(text("feasible"), key(result, "status"))) {  // the next fixture still runs
-            ADD_FAILURE() << canonical_json(result);
+        // Solved as a search node solves it, so the repair tree repairs a contact the case does not plan.
+        const ProgramSolve solved = node_solve(scene, program);
+        if (solved.evaluation.status != NodeStatus::feasible) {  // the next fixture still runs
+            ADD_FAILURE() << canonical_json(to_value(*solved.repair_state));
             continue;
         }
-        const Value best = key(result, "best");
+        const Value best = to_value(*solved.repair_state->accepted_result->best);
         const Value candidate = key(best, "candidate");
         EXPECT_TRUE(is_truthy(key(key(best, "geometryCheck"), "feasible")));
         EXPECT_EQ(program.profile.duration, as_int(key(key(best, "plan"), "ticks")));
@@ -537,10 +560,10 @@ TEST(SteppingNumericalTests, FreshOriginalStateSolvesForEveryCase) {
         }
         if (kind == "blip_up" || kind == "corner_blip" || kind == "corner_blip_up") {
             const auto parsed_kind = codec::from_value<MovementCase>(text(kind), "case");
-            const std::size_t hit = static_cast<std::size_t>(hit_of(program, parsed_kind));
+            const std::size_t grounded = static_cast<std::size_t>(grounded_of(program, parsed_kind));
             const Array& y = items(key(candidate, "y"));
-            EXPECT_TRUE(json_eq(y.at(hit - 1), y.at(hit)));
-            EXPECT_TRUE(is_truthy(items(key(candidate, "onGround")).at(hit)));
+            EXPECT_TRUE(json_eq(y.at(grounded - 1), y.at(grounded)));
+            EXPECT_TRUE(is_truthy(items(key(candidate, "onGround")).at(grounded)));
         }
     }
 }
@@ -551,9 +574,11 @@ TEST(SteppingNumericalTests, ZFacingCornerControlsDoNotInheritXFacingVerticalCan
     for (const std::string name : {"corner_jump_cancel", "corner_blip", "corner_blip_up"}) {
         SCOPED_TRACE(name);
         const Scene scene = prepare_scene(key(fixture(name), "request"));
-        const Value result = solve(scene, fixture_program(name), compiler, 8);
-        ASSERT_TRUE(json_eq(json(R"("feasible")"), key(result, "status"))) << canonical_json(result);
-        const Value best = key(result, "best");
+        // Solved as a search node solves it (as FreshOriginalStateSolvesForEveryCase), so the repair tree repairs a
+        // contact the case does not plan.
+        const ProgramSolve solved = node_solve(scene, fixture_program(name));
+        ASSERT_EQ(NodeStatus::feasible, solved.evaluation.status) << canonical_json(to_value(*solved.repair_state));
+        const Value best = to_value(*solved.repair_state->accepted_result->best);
         Object candidate = fields(key(best, "candidate"));
         for (const char* name_ : {"positions", "velocity", "rawMovement"}) put(candidate, name_, reversed_rows(at(candidate, name_)));
         Object plan = fields(key(best, "plan"));
@@ -678,52 +703,11 @@ TEST(SteppingNumericalTests, OpenGenerationOffersStepsAndJumpsOntoAStepUp) {
     EXPECT_TRUE(json_eq(json("1"), key(key(key(result, "best"), "plan"), "ticks")));
 }
 
-// Each stepping choice's ceiling_clear rows (no gate).
-std::vector<Side> clears(const Value& solids, MovementCase kind) {
-    const Scene scene = scene_of(solids);
-    GenerationContext c;
-    c.program = std::make_shared<const Program>(scalar_program(rest_state()));
-    c.state = ScalarState{true, 1., false, kRestCarry};
-    c.max_inputs = 10;
-    c.threshold = 0.;
-    c.cases = std::set<MovementCase>{kind};
-    c.scene = std::make_shared<const GenerationScene>(scene);
-    std::vector<Side> found;
-    for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
-        const Value profile = to_value(choice.profile);
-        Side rows;
-        for (const Value& r : items(key(profile, "positionConstraints")))
-            if (as_text(key(r, "name")).rfind("ceiling_clear:", 0) == 0)
-                rows.emplace_back(as_text(key(r, "mode")), as_text(key(r, "cmp")), round6(num(key(r, "rhs"))));
-        std::sort(rows.begin(), rows.end());
-        found.push_back(rows);
-    }
-    return found;
-}
-
-TEST(ExposureTests, AStepOrSlabBoostTakesOffFromOutsideALowCeiling) {
-    const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]");
-    // The ceiling's underside at 3 leaves feet 1.2 of room, below the 1.5 top.
-    const Value low = json("[1, 3, 0, 2, 4, 1]");
-    const std::vector<Side> sides = {{Row{"X", "GE", 2.3001}}, {Row{"X", "LE", .6999}}, {Row{"Z", "GE", 1.3001}},
-                                     {Row{"Z", "LE", -.3001}}};
-    for (const MovementCase kind :
-         {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
-        SCOPED_TRACE(std::string(codec::enum_name(kind)));
-        const std::vector<Side> found = clears(array({start, target, low}), kind);
-        EXPECT_FALSE(found.empty());
-        // Every choice keeps to one side of the ceiling; the sides beside the target's approach are offered.
-        bool all = true;
-        for (const Side& rows : found) all = all && std::find(sides.begin(), sides.end(), rows) != sides.end();
-        EXPECT_TRUE(all);
-        const std::set<Side> offered(found.begin(), found.end());
-        EXPECT_TRUE(offered.count(sides[1]) && offered.count(sides[2]));
-        // An underside at 3.3 leaves room for the 1.5 top: no clearance.
-        const std::vector<Side> clear = clears(array({start, target, json("[1, 3.3, 0, 2, 4, 1]")}), kind);
-        EXPECT_EQ((std::set<Side>{Side{}}), (std::set<Side>(clear.begin(), clear.end())));
-    }
-    // Minecraft's step rises from the take-off box: under the ceiling a slab boost stops short of the top and a corner
-    // jump cancel stays blocked at the X face; beside the ceiling both work.
+TEST(ExposureTests, AStepRisesFromItsTakeoffBox) {
+    // Minecraft's step rises from the take-off box, so a ceiling over the take-off stops the step (the take-off check,
+    // TakeoffCeilingTests): the ceiling's underside at 3 leaves feet 1.2 of room, below the 1.5 top. Under the ceiling
+    // a slab boost stops short of the top and a corner jump cancel stays blocked at the X face; beside the ceiling both
+    // work.
     const Value under = json(R"({"version": 1, "profile": "minecraft-1.8.9", "bounds": [-5, -1, -5, 6, 6, 6],
                                  "solids": [[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]})");
     const SceneGeometry under_faces = face_table(under);
@@ -761,26 +745,43 @@ TEST(ExposureTests, ASideFlushAgainstANeighbourOffersNoStep) {
     EXPECT_EQ(sorted(expected), sorted(flush));
 }
 
-TEST(ExposureTests, AnOrdinaryDecisionStepsAndCornersInOnlyByAllowedMoves) {
+TEST(ExposureTests, AnOrdinaryDecisionHoldsSidesOppositeTheSidesItFacesAsBackward) {
+    // The target's top spans x [1.7, 3.3], z [-0.3, 2.3] in player space.
     const Value start = json("[-2, 0, -2, 2, 1, 4]"), target = json("[2, 0, 0, 3, 1.5, 2]");
     const Value solids = array({start, target});
     const Forward plus_x = forward_of(0., 1., 1., 0.);
-    const Forward diagonal{plus_x.point, leg_class(.6, .8).allowed, plus_x.margin};
+    const Forward diagonal{plus_x.point, leg_class(.6, .8).allowed};
+    const Forward corner{{0., -2.}, plus_x.allowed};
     const Side x_plus{{"X", "GE", 3.3001}}, z_plus{{"Z", "GE", 2.3001}};
     for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
         const std::vector<Side> steps = sides(solids, kind);
         EXPECT_EQ(4u, steps.size()) << codec::enum_name(kind);
-        // +X: entering across the X+ side moves -X; the Z sides are sideways. +X+Z also drops the Z+ side.
+        // At (0, 1) the decision point faces the X- side only: X+ is backward and the Z sides are held, whatever the
+        // guide leg's class.
         std::vector<Side> no_x, no_xz;
         for (const Side& s : steps) {
             if (s != x_plus) no_x.push_back(s);
             if (s != x_plus && s != z_plus) no_xz.push_back(s);
         }
-        EXPECT_EQ(sorted(no_x), sorted(sides(solids, kind, plus_x))) << codec::enum_name(kind);
-        EXPECT_EQ(sorted(no_xz), sorted(sides(solids, kind, diagonal))) << codec::enum_name(kind);
-        // The target's top ends at x 3.3, 1.7 behind a decision point at x 5.
-        EXPECT_TRUE(sides(solids, kind, Forward{{5., 1.}, plus_x.allowed, plus_x.margin}).empty())
+        for (const Forward& f : {plus_x, diagonal}) {
+            EXPECT_EQ(sorted(no_x), sorted(sides(solids, kind, f))) << codec::enum_name(kind);
+            EXPECT_EQ(std::vector<Side>{x_plus}, sides(solids, kind, f, true)) << codec::enum_name(kind);
+        }
+        // At (0, -2) it faces the X- and Z- sides: X+ and Z+ are backward.
+        EXPECT_EQ(sorted(no_xz), sorted(sides(solids, kind, corner))) << codec::enum_name(kind);
+        EXPECT_EQ(sorted({x_plus, z_plus}), sorted(sides(solids, kind, corner, true))) << codec::enum_name(kind);
+        // A turnaround calls no side backward.
+        EXPECT_EQ(sorted(steps), sorted(sides(solids, kind, std::nullopt, false, std::array<double, 2>{0., -2.})))
             << codec::enum_name(kind);
+        // The target's top ends at x 3.3, 1.7 behind a decision point at x 5: no longer held for that (no landing
+        // rules here); the point faces the X+ side, so only X- is backward.
+        const Side x_minus{{"X", "LE", 1.6999}};
+        std::vector<Side> no_x_minus;
+        for (const Side& s : steps)
+            if (s != x_minus) no_x_minus.push_back(s);
+        const Forward past{{5., 1.}, plus_x.allowed};
+        EXPECT_EQ(sorted(no_x_minus), sorted(sides(solids, kind, past))) << codec::enum_name(kind);
+        EXPECT_EQ(std::vector<Side>{x_minus}, sides(solids, kind, past, true)) << codec::enum_name(kind);
     }
     const std::vector<Side> corners = sides(solids, MovementCase::corner_jump_cancel, plus_x);
     EXPECT_EQ(2u, corners.size());
@@ -837,6 +838,119 @@ TEST(ExposureTests, ADepartedBlockGetsNoFeetCaseAndNoReachabilityQuery) {
     for (const MovementChoice& c : generate_choices(MovementType::ceiling, grind))
         for (const CaseEvent& e : c.profile.case_events) grinds.insert(e.movement_case);
     EXPECT_EQ(std::set<MovementCase>{MovementCase::grind}, grinds);
+}
+
+TEST(ExposureTests, FeetKeptToAFaceSetKeepEveryChoiceOnTheSet) {
+    // Feet allowed only on the faces a case uses: generation keeps, in order, exactly the free generation's choices
+    // whose feet touch only those faces (landings, steps, the case's lower face; a grind's face is its underside).
+    auto feet_faces = [](const MovementChoice& choice) {
+        std::set<std::string> out;
+        for (const ContactEvent& e : choice.profile.contact_events)
+            if (e.face && (e.role == ContactRole::landing || e.role == ContactRole::step)) out.insert(*e.face);
+        for (const CaseEvent& e : choice.profile.case_events) {
+            if (e.lower_face) out.insert(*e.lower_face);
+            if (e.face && e.movement_case != MovementCase::grind) out.insert(*e.face);
+        }
+        if (choice.terminal_support) out.insert(*choice.terminal_support);
+        return out;
+    };
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        const Value data = fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+        const MovementType type = kind == MovementCase::grind ? MovementType::ceiling : MovementType::stepping;
+        const Program program = empty_program(to_value(scene.initial));
+        InteractionGate gate(scene);
+        const std::vector<MovementChoice> free = generate_choices(type, context(program, gate));
+        std::set<std::string> allowed{gate.geometry().block_top(scene.start_block).name};
+        for (const MovementChoice& c : free)
+            if (has_case(c.profile, kind)) {
+                const std::set<std::string> used = feet_faces(c);
+                allowed.insert(used.begin(), used.end());
+                break;
+            }
+        // A grind ends in the air under its underside: it puts the feet on no face, so only the start is allowed.
+        GenerationContext kept = context(program, gate);
+        kept.feet_allowed_fn = [&allowed](const std::string& n) { return allowed.count(n) > 0; };
+        Array expected, found;
+        for (const MovementChoice& c : free) {
+            const std::set<std::string> used = feet_faces(c);
+            if (std::includes(allowed.begin(), allowed.end(), used.begin(), used.end()))
+                expected.push_back(codec::encode(c.profile));
+        }
+        for (const MovementChoice& c : generate_choices(type, kept)) found.push_back(codec::encode(c.profile));
+        EXPECT_FALSE(expected.empty());
+        EXPECT_EQ(expected.size(), found.size());
+        EXPECT_TRUE(json_eq(array(expected), array(found)));
+    }
+}
+
+// Every row a stepping case generates is one of its choices (entry edge, corner, lower or position-after rectangle): a
+// variant row. Appending keeps the part; the solve's plan and the physics key drop it.
+TEST(RowPartTests, EveryRowAStepGeneratesIsAVariantRow) {
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        const Value data = fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+        const MovementType type = kind == MovementCase::grind ? MovementType::ceiling : MovementType::stepping;
+        InteractionGate gate(scene);
+        bool generated = false;
+        for (const MovementChoice& c : generate_choices(type, context(empty_program(to_value(scene.initial)), gate))) {
+            generated = generated || has_case(c.profile, kind);
+            for (const ConstraintRow& row : c.profile.position_constraints)
+                EXPECT_EQ(std::optional<RowPart>(RowPart::variant), row.part);
+        }
+        EXPECT_TRUE(generated);
+        const std::vector<std::pair<Program, Program>> programs = case_programs(scene, kind);
+        ASSERT_FALSE(programs.empty());
+        for (const auto& [move, program] : programs) {
+            ASSERT_FALSE(program.profile.position_constraints.empty());
+            Program bare = program;
+            for (ConstraintRow& row : bare.profile.position_constraints) {
+                EXPECT_EQ(std::optional<RowPart>(RowPart::variant), row.part);
+                row.part.reset();
+            }
+            EXPECT_EQ(program_physics_key(bare), program_physics_key(program));
+            const auto prepared = gate.prepared(std::make_shared<const Program>(program));
+            ASSERT_TRUE(prepared);
+            for (const ConstraintRow& wall : prepared->result.plan.walls) EXPECT_FALSE(wall.part);
+        }
+    }
+}
+
+// A step's choices of one move (its entry edges, corners, lower and position-after rectangles) are variants: they share
+// a sibling key; and over every program, the keys follow the content.
+TEST(SiblingKeyTests, AStepsChoicesOfOneMoveAreSiblings) {
+    std::map<std::string, std::size_t> largest;
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        const Value data = fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        std::vector<Program> programs;
+        for (const auto& [move, program] :
+             case_programs(scene, codec::from_value<MovementCase>(key(data, "case"), "case")))
+            programs.push_back(program);
+        std::map<std::string, std::size_t> groups;
+        for (const Program& p : programs) largest[name] = std::max(largest[name], ++groups[sibling_key(p)]);
+        const std::vector<std::string> disagreements = test::key_disagreements(programs);
+        EXPECT_TRUE(disagreements.empty()) << disagreements.front();
+    }
+    // Entry edges (blip, blip-up) and corners (corner blip, corner blip-up) of one move; the other fixtures record one.
+    for (const char* name : {"blip", "blip_up", "corner_blip", "corner_blip_up"}) EXPECT_GE(largest[name], 2u) << name;
+    // A corner jump cancel's corners onto the open target (AFlushSeamIsNotACorner's scene).
+    const std::vector<Program> corners = test::stepping_case_programs(
+        array({json("[-2, 0, -2, 2, 1, 4]"), json("[2, 0, 0, 3, 1.5, 2]")}), MovementCase::corner_jump_cancel);
+    std::map<std::string, std::size_t> groups;
+    std::size_t corner_group = 0;
+    for (const Program& p : corners) corner_group = std::max(corner_group, ++groups[sibling_key(p)]);
+    EXPECT_GE(corner_group, 2u);
+    const std::vector<std::string> disagreements = test::key_disagreements(corners);
+    EXPECT_TRUE(disagreements.empty()) << disagreements.front();
 }
 
 TEST(ExposureTests, AFlushSeamIsNotACorner) {
@@ -900,9 +1014,890 @@ TEST(ExposureTests, AGrindUnderAMergedUndersideEntersEachSideOnce) {
     EXPECT_EQ((std::vector<Row>{{"X", "GE", 4.3001}, {"X", "LE", -0.3001}, {"Z", "GE", 2.3001}, {"Z", "LE", -2.3001}}), rows);
 }
 
-// The stepping choices of a side-variants fixture (no gate).
-std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& name) {
-    const Value raw = test::fixture("movement/side-variants/" + name + ".json");
+// Each `kind` choice's rows named `entry` (sorted), by the rectangle its rows named `after` bound at its position after;
+// repeats (lower rectangles, walk-offs) collapse.
+using Entries = std::map<std::set<Row>, std::set<std::vector<Row>>>;
+Entries entries_by_rectangle(const std::vector<MovementChoice>& choices, MovementCase kind, const std::string& entry,
+                             const std::string& after) {
+    Entries out;
+    for (const MovementChoice& choice : choices) {
+        if (!has_case(choice.profile, kind)) continue;
+        const std::int64_t state = stepping(choice.profile.case_events.back()).state;
+        std::vector<Row> rows;
+        std::set<Row> rectangle;
+        for (const ConstraintRow& r : choice.profile.position_constraints) {
+            const Row row{as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), round6(r.rhs)};
+            if (r.name == entry) rows.push_back(row);
+            else if (r.name == after && r.t1 == state) rectangle.insert(row);
+        }
+        std::sort(rows.begin(), rows.end());
+        out[rectangle].insert(rows);
+    }
+    return out;
+}
+
+// The rows bounding a rectangle [x0, z0, x1, z1] (as case:region or an underside's case:finite rows).
+std::set<Row> rectangle_bounds(double x0, double z0, double x1, double z1) {
+    return {{"X", "GE", x0}, {"X", "LE", x1}, {"Z", "GE", z0}, {"Z", "LE", z1}};
+}
+
+// The split L (top 1.5 or its underside twin at 1.1): rectangles x -.3..2.3 by z -2.3..2.3 and x -.3..4.3 by z -2.3..
+// .3, notch x >= 2.3, z >= .3. Each entry is a way off the face sharing an edge with the rectangle it enters: the notch
+// is one way of two rows, entered over the short arm's +x edge into the first rectangle and over the long arm's +z
+// edge into the second; a way and a rectangle that share no edge (+z 2.3 and the long arm, +x 4.3 and the other) are
+// no entry.
+Entries split_l_entries() {
+    return {{rectangle_bounds(-.2999, -2.2999, 2.2999, 2.2999),
+             {{{"X", "LE", -.3001}}, {{"Z", "LE", -2.3001}}, {{"Z", "GE", 2.3001}},
+              {{"X", "GE", 2.3001}, {"Z", "GE", .3001}}}},
+            {rectangle_bounds(-.2999, -2.2999, 4.2999, .2999),
+             {{{"X", "LE", -.3001}}, {{"Z", "LE", -2.3001}}, {{"X", "GE", 4.3001}},
+              {{"X", "GE", 2.3001}, {"Z", "GE", .3001}}}}};
+}
+
+GenerationContext split_l_context(const Scene& scene) {
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(scalar_program(rest_state()));
+    c.state = ScalarState{true, 1., false, kRestCarry};
+    c.max_inputs = 10;
+    c.scene = std::make_shared<const GenerationScene>(scene);
+    return c;
+}
+
+TEST(ExposureTests, ANotchEntryIsOneWayOnTheRectangleItBorders) {
+    const Scene scene = scene_of(json("[[-3, 0, -3, 6, 1, 3], [0, 1, -2, 2, 1.5, 2], [2, 1, -2, 4, 1.5, 0]]"));
+    const std::vector<MovementChoice> choices = generate_choices(MovementType::stepping, split_l_context(scene));
+    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
+        SCOPED_TRACE(codec::enum_name(kind));
+        EXPECT_EQ(split_l_entries(), entries_by_rectangle(choices, kind, "case:outside", "case:region"));
+    }
+}
+
+TEST(ExposureTests, ANotchEntryThroughARealGateKeepsTheWaysInReach) {
+    // The split L through a real gate after one run tick from rest at (2.35, .35), in the notch at its inner corner: the
+    // take-off's reach meets only the notch way, so each rectangle keeps only the notch entry (into the tall rectangle
+    // over x 2.3, into the long one over z .3); without the gate every entry of both rectangles is offered.
+    const Scene scene = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": [2.35, 1, 0.35], "velocity": [0, -0.0784000015258789, 0], "yaw": 0},
+        "startBlock": "floor", "goalBlock": "tall", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "floor", "boxes": [[-3, 0, -3, 6, 1, 3]]}, {"id": "tall", "boxes": [[0, 1, -2, 2, 1.5, 2]]},
+                   {"id": "long", "boxes": [[2, 1, -2, 4, 1.5, 0]]}]})"));
+    const Program program = test::generated(scene, {{false, "floor"}});
+    const std::vector<Row> notch{{"X", "GE", 2.3001}, {"Z", "GE", .3001}};
+    const Entries notch_only{{rectangle_bounds(-.2999, -2.2999, 2.2999, 2.2999), {notch}},
+                             {rectangle_bounds(-.2999, -2.2999, 4.2999, .2999), {notch}}};
+    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
+        SCOPED_TRACE(std::string(codec::enum_name(kind)));
+        InteractionGate gate(scene);
+        GenerationContext c = test::context(program, gate);
+        c.max_inputs = 10;
+        c.cases = std::set<MovementCase>{kind};
+        EXPECT_EQ(notch_only,
+                  entries_by_rectangle(generate_choices(MovementType::stepping, c), kind, "case:outside", "case:region"));
+        GenerationContext open = c;
+        open.gate = nullptr;
+        open.scene = std::make_shared<const GenerationScene>(scene);
+        EXPECT_EQ(split_l_entries(),
+                  entries_by_rectangle(generate_choices(MovementType::stepping, open), kind, "case:outside", "case:region"));
+    }
+}
+
+TEST(ExposureTests, AGrindEntersALNotchUnderTheRectangleItBorders) {
+    const Scene scene = scene_of(json("[[-3, 0, -3, 6, 1, 3], [0, 2.9, -2, 2, 4, 2], [2, 2.9, -2, 4, 4, 0]]"));
+    EXPECT_EQ(split_l_entries(), entries_by_rectangle(generate_choices(MovementType::ceiling, split_l_context(scene)),
+                                                      MovementCase::grind, "grind:outside", "case:finite"));
+}
+
+TEST(GenerationReachTests, EachSteppingFixturesStartChoicesEndWhereTheyEnd) {
+    // The stepping and ceiling choices from each stepping fixture's start, as "cases|inputs|support" (support "air"
+    // when the choice ends airborne) with their counts, sorted. Each lower landing rectangle and position-after
+    // rectangle is its own choice (the fixtures' lower faces are rings of overlapping rectangles). A blip or corner
+    // blip side whose entry rows never meet its lower landing's rectangle is not one (rows_reachable), nor one whose
+    // states cannot all be reached together (rows_together).
+    const std::map<std::string, std::string> expected{
+        {"blip", R"(["blip|12|goal x4", "corner_blip|12|- x2"])"},
+        {"blip_up", R"(["blip_up|15|- x16", "corner_blip_up|15|- x6"])"},
+        {"corner_blip", R"(["blip|14|higher x12", "corner_blip|14|- x4"])"},
+        {"corner_blip_up", R"(["blip_up|14|- x12", "corner_blip_up|14|- x4"])"},
+        {"corner_jump_cancel", R"(["blip|12|obstacle x11", "corner_blip|12|- x3", "corner_jump_cancel|1|air x1",
+                                   "normal_step|1|obstacle x1", "slab_boost|2|obstacle x1"])"},
+        {"grind", R"(["grind|1|air x1"])"},
+        {"normal_step", R"(["blip|12|goal x1", "corner_blip|12|- x2", "normal_step|1|goal x1", "slab_boost|2|goal x1"])"},
+        {"slab_boost", R"(["blip|12|goal x1", "corner_blip|12|- x2", "normal_step|1|goal x1", "slab_boost|2|goal x1"])"}};
+    for (const auto& [name, choices] : expected) {
+        SCOPED_TRACE(name);
+        const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));
+        InteractionGate gate(scene);
+        const Program program = empty_program(to_value(scene.initial));
+        std::map<std::string, int> counts;
+        for (const MovementType type : {MovementType::stepping, MovementType::ceiling})
+            for (const MovementChoice& choice : generate_choices(type, context(program, gate))) {
+                const Profile& p = choice.profile;
+                std::string cases;
+                for (const CaseEvent& e : p.case_events)
+                    cases += (cases.empty() ? "" : "+") + std::string(codec::enum_name(e.movement_case));
+                ++counts[cases + "|" + std::to_string(p.grounded.size() - 1) + "|" +
+                         (p.grounded.back() ? choice.terminal_support.value_or("-") : "air")];
+            }
+        Array found;
+        for (const auto& [move, count] : counts) found.push_back(text(move + " x" + std::to_string(count)));
+        EXPECT_TRUE(json_eq(json(choices), array(found))) << dumps(array(found), false, true);
+    }
+}
+
+TEST(GenerationReachTests, EachSteppingCaseChecksItsFacesAtItsTicks) {
+    // Where each case's generation checks reach (the face rows it writes, by state after the case's input), and which
+    // gate roles queried on its face and lower face drop the case when ruled out.
+    using Rows = std::set<std::pair<std::string, std::int64_t>>;
+    struct Expected {
+        Rows rows;
+        std::set<std::string> roles, lower_roles;
+    };
+    // A case's own role labels the check of its option's rows (and a corner's crossing).
+    const Rows blip{{"case:lower_landing", 0}, {"case:region", 1}};
+    // A corner's `case:finite` rows are its edges' tangent rows, at input and input + 1.
+    const Rows corner{{"case:lower_landing", 0}, {"case:finite", 0}, {"case:finite", 1}};
+    const std::map<std::string, Expected> cases{
+        {"normal_step", {{{"case:region", 1}}, {"normal_step", "top"}, {}}},
+        {"slab_boost", {{{"case:region", 1}}, {"slab_boost", "top"}, {}}},
+        {"blip", {blip, {"blip", "top"}, {"lower landing"}}},
+        {"blip_up", {blip, {"blip_up", "top"}, {"lower landing"}}},
+        {"corner_blip", {corner, {"corner_blip"}, {"lower landing"}}},
+        {"corner_blip_up", {corner, {"corner_blip_up"}, {"lower landing"}}},
+        {"corner_jump_cancel", {{{"case:finite", 0}, {"case:finite", 1}}, {"corner_jump_cancel"}, {}}},
+        {"grind", {{{"case:finite", 1}}, {"grind"}, {}}}};
+    for (const auto& entry : cases) {
+        const std::string& name = entry.first;
+        const Expected& expected = entry.second;
+        SCOPED_TRACE(name);
+        const Value data = test::stepping_fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+        const Program program = empty_program(to_value(scene.initial));
+        // The case's choices with every query allowed except `rejected` (owner, role), and the queried labels.
+        auto run = [&](const std::optional<std::pair<std::string, std::string>>& rejected) {
+            InteractionGate gate(scene);
+            std::vector<std::pair<std::string, std::string>> queried;
+            gate.answer_query = [&](const GateLabel& label, bool) -> std::optional<ReachVerdict> {
+                queried.emplace_back(label.owner, label.role);
+                ReachVerdict out;
+                out.ruled_out = rejected && rejected->first == label.owner && rejected->second == label.role;
+                return out;
+            };
+            GenerationContext c = context(program, gate);
+            c.cases = std::set<MovementCase>{kind};
+            std::vector<MovementChoice> found;
+            for (MovementChoice& choice :
+                 generate_choices(name == "grind" ? MovementType::ceiling : MovementType::stepping, c))
+                if (has_case(choice.profile, kind)) found.push_back(std::move(choice));
+            return std::make_pair(found, queried);
+        };
+        const auto [found, queried] = run(std::nullopt);
+        ASSERT_FALSE(found.empty());
+        const CaseEvent& event = found.front().profile.case_events.back();
+        for (const MovementChoice& choice : found) {
+            const CaseEvent& e = choice.profile.case_events.back();
+            Rows rows;
+            for (const ConstraintRow& r : choice.profile.position_constraints)
+                if (r.name && (*r.name == "case:region" || *r.name == "case:lower_landing" || *r.name == "case:finite"))
+                    rows.insert({*r.name, *r.t1 - e.input});
+            EXPECT_EQ(expected.rows, rows);
+        }
+        // Other generators' queries on the same faces (a higher top is also a landing) must not gate the case. Only the
+        // case's own face pair counts: choices onto other faces are the child screen's to reject.
+        auto on_event_faces = [&](const std::vector<MovementChoice>& choices) {
+            return std::any_of(choices.begin(), choices.end(), [&](const MovementChoice& choice) {
+                const CaseEvent& e = choice.profile.case_events.back();
+                return e.face == event.face && e.lower_face == event.lower_face;
+            });
+        };
+        std::set<std::string> gating, lower_gating;
+        for (const auto& label : std::set<std::pair<std::string, std::string>>(queried.begin(), queried.end())) {
+            const bool own = label.first == event.face, lower = label.first == event.lower_face;
+            if ((own || lower) && !on_event_faces(run(label).first)) (own ? gating : lower_gating).insert(label.second);
+        }
+        EXPECT_EQ(expected.roles, gating);
+        EXPECT_EQ(expected.lower_roles, lower_gating);
+    }
+}
+
+TEST(GenerationReachTests, AGrindUnderASplitUndersideOffersEachRectangle) {
+    // Two ceiling boxes make an L-shaped underside of two rectangles: each grind holds the player under one of them at
+    // the grind's state, and every rectangle has its grinds.
+    const Value solids = json("[[-3, 0, -3, 6, 1, 3], [0, 2.9, -2, 2, 4, 2], [2, 2.9, -2, 4, 4, 0]]");
+    const Scene scene = scene_of(solids);
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(scalar_program(rest_state()));
+    c.state = ScalarState{true, 1., false, kRestCarry};
+    c.scene = std::make_shared<const GenerationScene>(scene);
+    std::vector<const Face*> undersides;  // the ceiling's, not the floor's
+    for (const Face* face : scene_geometry(scene).contact_faces(1, -1))
+        if (face->plane > 1.) undersides.push_back(face);
+    ASSERT_EQ(1u, undersides.size());
+    const Face& underside = *undersides.front();
+    ASSERT_EQ(2u, underside.regions.size());
+    // A region's rows as (mode, cmp, rhs): x >= x0, x <= x1, z >= z0, z <= z1.
+    auto bounds = [](double x0, double z0, double x1, double z1) {
+        return std::set<Row>{{"X", "GE", x0}, {"X", "LE", x1}, {"Z", "GE", z0}, {"Z", "LE", z1}};
+    };
+    auto rows_of = [](const std::vector<ConstraintRow>& rows, std::int64_t state) {
+        std::set<Row> out;
+        for (const ConstraintRow& r : rows)
+            if (r.name == std::string("case:finite") && r.t1 == state)
+                out.insert({as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), r.rhs});
+        return out;
+    };
+    std::set<std::set<Row>> each, held;
+    for (const Region& r : underside.regions) each.insert(bounds(r[0], r[1], r[2], r[3]));
+    for (const MovementChoice& choice : generate_choices(MovementType::ceiling, c)) {
+        if (!has_case(choice.profile, MovementCase::grind)) continue;
+        const std::set<Row> rows = rows_of(choice.profile.position_constraints, 1);
+        EXPECT_EQ(1u, each.count(rows));
+        held.insert(rows);
+    }
+    EXPECT_EQ(each, held);
+}
+
+TEST(GenerationReachTests, ASlabBoostOntoASplitTopOffersEachRectangleOnce) {
+    // Two slab-high boxes make an L-shaped top of two rectangles. A slab boost's landing tick is its jump tick, where
+    // the case's own rows hold it over the top: the landing and the position after are one interaction, split once by
+    // the position after's rectangles. Each boost holds one rectangle there (the top's two whole arms, which overlap
+    // where the arms meet), its landing contact adds no rows, and it still ends grounded on the top a tick later.
+    const Value solids = json("[[-3, 0, -3, 6, 1, 3], [0, 1, -2, 2, 1.5, 2], [2, 1, -2, 4, 1.5, 0]]");
+    const Scene scene = scene_of(solids);
+    GenerationContext c;
+    c.program = std::make_shared<const Program>(scalar_program(rest_state()));
+    c.state = ScalarState{true, 1., false, kRestCarry};
+    c.scene = std::make_shared<const GenerationScene>(scene);
+    const Face* top = nullptr;
+    for (const Face* face : scene_geometry(scene).contact_faces(1, 1))
+        if (face->plane == 1.5) top = face;
+    ASSERT_NE(nullptr, top);
+    ASSERT_EQ(2u, top->regions.size());
+    std::set<std::set<Row>> each, held;
+    for (const Region& r : top->regions)
+        each.insert({{"X", "GE", r[0]}, {"X", "LE", r[2]}, {"Z", "GE", r[1]}, {"Z", "LE", r[3]}});
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+        if (!has_case(choice.profile, MovementCase::slab_boost)) continue;
+        const Profile& p = choice.profile;
+        EXPECT_EQ(2, p.duration);
+        EXPECT_TRUE(p.grounded.back());
+        EXPECT_EQ(top->name, choice.terminal_support.value_or(""));
+        std::set<Row> rows;
+        for (const ConstraintRow& r : p.position_constraints) {
+            EXPECT_NE(std::optional<std::string>("contact:region"), r.name);
+            if (r.t1 == 1 && r.name == std::string("case:region"))
+                rows.insert({as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), r.rhs});
+        }
+        EXPECT_EQ(1u, each.count(rows));
+        held.insert(rows);
+        // The landing contact's rectangle is the position after's.
+        ASSERT_EQ(1u, p.contact_events.size());
+        EXPECT_FALSE(p.contact_events[0].regions);
+        const std::optional<Region> r = contact_rectangle(p.position_constraints, p.case_events, p.contact_events[0]);
+        ASSERT_TRUE(r);
+        EXPECT_EQ(rows, (std::set<Row>{{"X", "GE", (*r)[0]}, {"X", "LE", (*r)[2]}, {"Z", "GE", (*r)[1]},
+                                       {"Z", "LE", (*r)[3]}}));
+    }
+    EXPECT_EQ(each, held);
+}
+
+TEST(GenerationReachTests, LandingsAndCeilingsCheckEachRectangle) {
+    // A landing and a ceiling hit query their face under their own role; ruling that role out drops them.
+    struct Generator {
+        const char* fixture;
+        MovementType type;
+        const char* role;
+        ContactRole contact;
+    };
+    for (const Generator& g : {Generator{"blip", MovementType::normal, "landing", ContactRole::landing},
+                               Generator{"grind", MovementType::ceiling, "ceiling", ContactRole::ceiling}}) {
+        const char* name = g.fixture;
+        const char* role = g.role;
+        const MovementType type = g.type;
+        const ContactRole contact = g.contact;
+        SCOPED_TRACE(name);
+        const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));
+        const Program program = empty_program(to_value(scene.initial));
+        // The faces this generator's choices contact in `contact`'s role, with `rejected` ruled out, and the labels.
+        auto run = [&](const std::optional<std::pair<std::string, std::string>>& rejected) {
+            InteractionGate gate(scene);
+            std::set<std::pair<std::string, std::string>> queried;
+            gate.answer_query = [&](const GateLabel& label, bool) -> std::optional<ReachVerdict> {
+                queried.emplace(label.owner, label.role);
+                ReachVerdict out;
+                out.ruled_out = rejected && rejected->first == label.owner && rejected->second == label.role;
+                return out;
+            };
+            std::set<std::string> faces;
+            for (const MovementChoice& choice : generate_choices(type, context(program, gate)))
+                for (const ContactEvent& e : choice.profile.contact_events)
+                    if (e.role == contact && e.face) faces.insert(*e.face);
+            return std::make_pair(faces, queried);
+        };
+        const auto [faces, queried] = run(std::nullopt);
+        ASSERT_FALSE(faces.empty());
+        for (const std::string& face : faces) {
+            EXPECT_TRUE(queried.count({face, role})) << face;
+            EXPECT_FALSE(run(std::pair<std::string, std::string>{face, role}).first.count(face)) << face;
+        }
+    }
+}
+
+TEST(GenerationReachTests, EachSteppingCaseDropsOnlyOptionsTheScreenRejects) {
+    // From each fixture's start, a real gate offers a subset of the options offered with no gate (each lower rectangle
+    // its own option), and the screen's reachability step rejects every option it drops but a flight case's whose side
+    // misses on its lower rectangle (R7). A drop is a flight case whose lower landing is out of reach at its tick, or an
+    // option whose own rows (or corner crossing) miss the reach: the sides and corners the player starts on the far
+    // side of, or whose states cannot all be reached together (rows_together: a blip-up's or corner blip-up's position
+    // after out of reach of where its lower landing's rows hold the player).
+    std::set<std::string> own_drops, rectangle_drops;
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        const Value data = test::stepping_fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+        const Program program = empty_program(to_value(scene.initial));
+        const MovementType type = name == "grind" ? MovementType::ceiling : MovementType::stepping;
+        // Each option of the case, by its rows.
+        auto options = [&](const GenerationContext& c) {
+            std::map<std::string, MovementChoice> out;
+            for (MovementChoice& choice : generate_choices(type, c))
+                if (has_case(choice.profile, kind))
+                    out.emplace(canonical_json(to_value(choice.profile.position_constraints)), std::move(choice));
+            return out;
+        };
+        InteractionGate gate(scene);
+        GenerationContext gated = context(program, gate);
+        gated.cases = std::set<MovementCase>{kind};
+        GenerationContext ungated = gated;
+        ungated.gate = nullptr;
+        ungated.scene = std::make_shared<const GenerationScene>(scene);
+        const auto all = options(ungated);
+        const auto kept = options(gated);
+        ASSERT_FALSE(kept.empty());
+        for (const auto& [rows, choice] : kept) EXPECT_TRUE(all.count(rows));
+        for (const auto& [rows, choice] : all) {
+            if (kept.count(rows)) continue;
+            const CaseEvent& e = choice.profile.case_events.back();
+            SCOPED_TRACE("dropped at input " + std::to_string(e.input));
+            std::optional<Program> child = append_choice(program, choice);
+            ASSERT_TRUE(child.has_value());
+            // A flight case whose side misses the reach on its lower rectangle (R7) can pass the screen's required
+            // check, which reads the case's face, not the lower one: such a drop is generation's own, on a lower face
+            // of several rectangles.
+            if (!gate.required(std::make_shared<const Program>(std::move(*child))).has_value()) {
+                ASSERT_TRUE(e.lower_face.has_value());
+                EXPECT_GT(scene_geometry(scene).face(*e.lower_face).regions.size(), 1u);
+                bool own = false;
+                for (const GateExclusion& x : gate.exclusions)
+                    own = own || (x.owner == e.face && x.role == codec::enum_name(kind) && x.input == e.input);
+                EXPECT_TRUE(own);
+                rectangle_drops.insert(name);
+                continue;
+            }
+            bool explained = false, own_drop = false;
+            for (const GateExclusion& x : gate.exclusions) {
+                // The lower face out of reach at the landing, or the walk-off check under the same label (at the
+                // program's end) finding no way off the support.
+                const bool lower = x.owner == e.lower_face && x.role == std::string("lower landing") &&
+                                   (x.input == e.input || x.input == program.profile.duration);
+                const bool own = x.owner == e.face && x.role == codec::enum_name(kind) &&
+                                 (x.input == e.input || x.input == e.input + 1);
+                explained = explained || lower || own;
+                own_drop = own_drop || own;
+            }
+            // Or rows that bound no region at a state (a corner's entry off its lower rectangle): rows_reachable drops
+            // those without asking the gate.
+            for (std::int64_t s = 0; s <= choice.profile.duration && !explained; ++s) {
+                const Region r = rows_region(tick_rows(choice.profile.position_constraints, s));
+                if (r[0] > r[2] || r[1] > r[3]) explained = own_drop = true;
+            }
+            EXPECT_TRUE(explained);
+            if (own_drop) own_drops.insert(name);
+        }
+    }
+    EXPECT_EQ((std::set<std::string>{"blip", "blip_up", "corner_blip", "corner_blip_up", "corner_jump_cancel", "grind",
+                                     "normal_step", "slab_boost"}),
+              own_drops);
+    // In these fixtures every drop is one the screen rejects too: each lower rectangle is its own program.
+    EXPECT_TRUE(rectangle_drops.empty());
+}
+
+TEST(GenerationReachTests, ACornerWhoseCrossingIsOutOfReachIsDropped) {
+    // The corner_jump_cancel fixture started at x -3.5, z -3.25: a corner blip onto `obstacle` landing at 11 that
+    // enters across its -x edge and leaves past its -z edge. Each tick's rows reach (straight +z at 11, straight +x at
+    // 12), but the crossing between them is the face's corner, beyond the travel distance by then.
+    Scene scene = prepare_scene(key(test::stepping_fixture("corner_jump_cancel"), "request"));
+    scene.initial.position[0] -= 4.;
+    scene.initial.position[2] -= 3.75;
+    const Program program = empty_program(to_value(scene.initial));
+    InteractionGate gate(scene);
+    GenerationContext gated = context(program, gate);
+    gated.cases = std::set<MovementCase>{MovementCase::corner_blip};
+    GenerationContext ungated = gated;
+    ungated.gate = nullptr;
+    ungated.scene = std::make_shared<const GenerationScene>(scene);
+    auto crosses = [](const MovementChoice& choice) {
+        const CaseEvent& e = choice.profile.case_events.back();
+        bool enters = false, leaves = false;
+        for (const ConstraintRow& r : choice.profile.position_constraints) {
+            enters = enters || (r.name == std::string("case:cross_x") && r.cmp == Comparison::greater_equal);
+            leaves = leaves || (r.name == std::string("case:outside") && r.mode == ConstraintMode::z &&
+                                r.cmp == Comparison::less_equal && r.t1 == e.input + 1);
+        }
+        return e.face == std::string("obstacle") && e.input == 11 && enters && leaves;
+    };
+    std::size_t found = 0;  // such options whose rows reach: only the crossing check drops them
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, ungated)) {
+        const bool jumping = !choice.profile.jump.empty() && choice.profile.jump.front();
+        const GateLabel label{"obstacle", "corner_blip"};
+        if (!crosses(choice) || !rows_reachable(gated, choice.profile.position_constraints, jumping, label)) continue;
+        ++found;
+        EXPECT_FALSE(corner_crossing_reachable(gated, choice.profile.position_constraints, 11, jumping, label));
+    }
+    EXPECT_GT(found, 0u);
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, gated)) EXPECT_FALSE(crosses(choice));
+}
+
+TEST(GenerationReachTests, AFlightCaseKeepsTheLowerRectanglesItsSideMeets) {
+    // `front`, `band` and `back` make one top at 1, U-shaped around `higher` (top 1.5, player space x -.3..2.3,
+    // z -2.3..2.3): its largest rectangles are `left` in front of its -x side, `bottom` across its -z side (the whole
+    // width, overlapping both arms) and `right` past its +x side. Each lower rectangle is its own program. A rectangle
+    // meets a side's outside row when it holds a point there, its edge included. From the start on bottom a blip lands
+    // on the rectangles its side meets: by -x left and bottom, by +x bottom and right, by -z all three, by +z none, so it
+    // isn't generated. A corner blip enters along an X side, within its run: by -x on left only, by +x on right only.
+    // With no gate every side lands on all three.
+    const Scene scene = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": [1, 1, -3.3], "velocity": [0, -0.0784000015258789, 0], "yaw": 0},
+        "startBlock": "band", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "front", "boxes": [[-3, 0, -4, 0, 1, 2]]}, {"id": "band", "boxes": [[0, 0, -4, 2, 1, -2]]},
+                   {"id": "back", "boxes": [[2, 0, -4, 5, 1, 2]]}, {"id": "higher", "boxes": [[0, 0, -2, 2, 1.5, 2]]},
+                   {"id": "goal", "boxes": [[8, -1, -1, 9, 0, 1]]}]})"));
+    const Face& lower = scene_geometry(scene).block_top("front");
+    ASSERT_EQ(lower.name, scene_geometry(scene).block_top("back").name);
+    ASSERT_EQ(3u, lower.regions.size());
+    const Region &left = lower.regions[0], &bottom = lower.regions[1], &right = lower.regions[2];
+    ASSERT_TRUE(left[0] == bottom[0] && bottom[2] == right[2] && left[2] < right[0] && bottom[3] < -2.3);
+    // The rows bounding a rectangle.
+    auto bounds = [](const Region& r) {
+        return std::set<Row>{{"X", "GE", r[0]}, {"X", "LE", r[2]}, {"Z", "GE", r[1]}, {"Z", "LE", r[3]}};
+    };
+    const Program program = empty_program(to_value(scene.initial));
+    // Each option's side (the mode and comparison of its row outside the side it lands by) and its lower landing's
+    // rows: one lower rectangle per program.
+    using Lands = std::set<std::tuple<std::string, std::string, std::set<Row>>>;
+    auto lands = [&](const GenerationContext& c, MovementCase kind, const char* outside) {
+        Lands out;
+        for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+            if (!has_case(choice.profile, kind) || choice.profile.case_events.back().lower_face != lower.name) continue;
+            const std::int64_t landing = choice.profile.case_events.back().input;
+            std::string mode, cmp;
+            std::set<Row> rows;
+            for (const ConstraintRow& r : choice.profile.position_constraints) {
+                const std::string m = as_text(codec::encode(r.mode)), k = as_text(codec::encode(r.cmp));
+                if (r.name == std::string(outside) && r.t1 == landing && (kind == MovementCase::blip || m == "X"))
+                    mode = m, cmp = k;
+                if (r.name == std::string(kLandingRows)) rows.insert({m, k, r.rhs});
+            }
+            out.insert({mode, cmp, rows});
+        }
+        return out;
+    };
+    // Each side on each of `rectangles`.
+    auto on = [&](const std::vector<std::pair<std::string, std::string>>& sides, const std::vector<Region>& rectangles) {
+        Lands out;
+        for (const auto& [mode, cmp] : sides)
+            for (const Region& r : rectangles) out.insert({mode, cmp, bounds(r)});
+        return out;
+    };
+    auto joined = [](Lands a, const Lands& b) {
+        a.insert(b.begin(), b.end());
+        return a;
+    };
+    InteractionGate gate(scene);
+    GenerationContext gated = context(program, gate);
+    GenerationContext ungated = gated;
+    ungated.gate = nullptr;
+    ungated.scene = std::make_shared<const GenerationScene>(scene);
+    gated.cases = ungated.cases = std::set<MovementCase>{MovementCase::blip};
+    const std::vector<Region> all{left, bottom, right};
+    EXPECT_EQ(joined(joined(on({{"X", "LE"}}, {left, bottom}), on({{"X", "GE"}}, {bottom, right})),
+                     on({{"Z", "LE"}}, all)),
+              lands(gated, MovementCase::blip, "blip:wall_avoid"));
+    EXPECT_EQ(on({{"X", "LE"}, {"X", "GE"}, {"Z", "LE"}, {"Z", "GE"}}, all),
+              lands(ungated, MovementCase::blip, "blip:wall_avoid"));
+    gated.cases = ungated.cases = std::set<MovementCase>{MovementCase::corner_blip};
+    EXPECT_EQ(joined(on({{"X", "LE"}}, {left}), on({{"X", "GE"}}, {right})),
+              lands(gated, MovementCase::corner_blip, "case:outside"));
+    EXPECT_EQ(on({{"X", "LE"}, {"X", "GE"}}, all), lands(ungated, MovementCase::corner_blip, "case:outside"));
+}
+
+TEST(GenerationReachTests, AFlightCaseEntersALNotchByTheRectangleItBorders) {
+    // An L-shaped higher top (`goal` and `arm`, one block per box): a blip off the floor at 1 onto it at 1.5, and a
+    // blip-up from a fall onto the floor at .25 beside a thin L at .375. Each side is a way off the L sharing an edge
+    // with the rectangle the case enters (no gate): the notch is one way of two rows, and a way and a rectangle that
+    // share no edge are no entry.
+    auto scene_with = [](const std::string& initial, const std::string& blocks) {
+        return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
+            "geometryBounds": [-10, -8, -10, 20, 12, 10],
+            "initial": {"position": )" + initial + R"(, "velocity": [0.25, -0.0784000015258789, 0], "yaw": -90},
+            "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
+            "blocks": )" + blocks + "}"));
+    };
+    auto entries = [](const Scene& scene, MovementCase kind, const std::string& entry) {
+        GenerationContext c = ungated_context(empty_program(to_value(scene.initial)), scene);
+        c.cases = std::set<MovementCase>{kind};
+        return entries_by_rectangle(generate_choices(MovementType::stepping, c), kind, entry, "case:region");
+    };
+    // Rectangles x 2.7..x1 by z -2.3..2.3 and x 2.7..x2 by z -2.3..0.3; notch x >= x1, z >= .3.
+    auto l_entries = [](double x1, double x2) {
+        const double in = round6(x1 + .0001);
+        return Entries{{rectangle_bounds(2.7001, -2.2999, round6(x1 - .0001), 2.2999),
+                        {{{"X", "LE", 2.6999}}, {{"Z", "LE", -2.3001}}, {{"Z", "GE", 2.3001}},
+                         {{"X", "GE", in}, {"Z", "GE", .3001}}}},
+                       {rectangle_bounds(2.7001, -2.2999, round6(x2 - .0001), .2999),
+                        {{{"X", "LE", 2.6999}}, {{"Z", "LE", -2.3001}}, {{"X", "GE", round6(x2 + .0001)}},
+                         {{"X", "GE", in}, {"Z", "GE", .3001}}}}};
+    };
+    const Scene blip = scene_with("[0.5, 1, 0.5]", R"([{"id": "start", "boxes": [[-4, 0, -3, 7, 1, 3]]},
+        {"id": "goal", "boxes": [[3, 1, -2, 5, 1.5, 0]]}, {"id": "arm", "boxes": [[3, 1, 0, 4, 1.5, 2]]}])");
+    EXPECT_EQ(l_entries(4.3, 5.3), entries(blip, MovementCase::blip, "blip:wall_avoid"));
+    const Scene blip_up = scene_with("[0.5, 2, 0.5]", R"([{"id": "start", "boxes": [[-2, 1, -1, 1, 2, 1]]},
+        {"id": "goal", "boxes": [[-4, 0, -3, 7, 0.25, 3]]}, {"id": "higher", "boxes": [[3, 0.25, -2, 4, 0.375, 0]]},
+        {"id": "arm", "boxes": [[3, 0.25, 0, 3.5, 0.375, 2]]}])");
+    EXPECT_EQ(l_entries(3.8, 4.3), entries(blip_up, MovementCase::blip_up, "blip_up:outside"));
+}
+
+// Start (top 1, player space x -2.3..1.3, z -2.3..2.3), with slab half a block higher across its +x side and the
+// player at (.6, z); `ledge` (none: nothing below) a top at start's height past slab's Z- edge.
+Scene corner_scene(double z, const std::string& ledge = "") {
+    return prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes", "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": [0.6, 1, )" + std::to_string(z) + R"(], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "start", "goalBlock": "goal", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]}, {"id": "slab", "boxes": [[1, 0, -2, 2, 1.5, 2]]},
+                   {"id": "goal", "boxes": [[4, 1, -1, 5, 2, 1]]})" + ledge + "]}"));
+}
+
+// The gated corner jump cancels from the scene's start, and whether each passes slab's Z- edge on its jump tick.
+std::vector<std::pair<MovementChoice, bool>> gated_cancels(const Scene& scene, InteractionGate& gate) {
+    GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
+    c.cases = std::set<MovementCase>{MovementCase::corner_jump_cancel};
+    std::vector<std::pair<MovementChoice, bool>> out;
+    for (MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+        if (!has_case(choice.profile, MovementCase::corner_jump_cancel)) continue;
+        bool z_minus = false;
+        for (const ConstraintRow& r : choice.profile.position_constraints)
+            z_minus = z_minus || (r.name == std::string("case:outside") && r.mode == ConstraintMode::z &&
+                                  r.cmp == Comparison::less_equal && r.t1 == 1);
+        out.emplace_back(std::move(choice), z_minus);
+    }
+    return out;
+}
+
+TEST(GenerationReachTests, ACornerJumpCancelNeedsNothingBelowItsJumpTick) {
+    // Nothing lies below past slab's corners (Real11's corner take-offs): from z -2.1 the cancel past the Z- edge is
+    // generated, ending in the air on its jump tick, and no landing from that jump tick returns to start in two inputs:
+    // its rows put the jump tick past the corner, off start's rectangle. From z 1.9 that jump tick is beyond reach, so
+    // only the corner's own reach check drops it.
+    const Scene near = corner_scene(-2.1);
+    InteractionGate gate(near);
+    const Program root = empty_program(to_value(near.initial));
+    std::size_t past = 0;
+    for (const auto& [choice, z_minus] : gated_cancels(near, gate)) {
+        EXPECT_EQ(1, choice.profile.duration);
+        EXPECT_FALSE(choice.profile.grounded.back());
+        past += z_minus;
+        const std::optional<Program> cancel = append_choice(root, choice);
+        ASSERT_TRUE(cancel.has_value());
+        for (const MovementChoice& landing : generate_choices(MovementType::normal, context(*cancel, gate))) {
+            const std::optional<Program> end = append_choice(*cancel, landing);
+            EXPECT_FALSE(end && end->profile.grounded.back() && end->profile.duration == 2);
+        }
+    }
+    EXPECT_GT(past, 0u);
+    const Scene far = corner_scene(1.9);
+    InteractionGate far_gate(far);
+    for (const auto& [choice, z_minus] : gated_cancels(far, far_gate)) EXPECT_FALSE(z_minus);
+}
+
+TEST(GenerationReachTests, ACornerJumpCancelLandsPastTheCornerOnItsJumpTick) {
+    // `ledge` continues start's face past slab's Z- edge (one merged face): the gated cancel's jump tick is over it, so
+    // the landing generated from that mid-air program lands with the jump tick as its landing tick, two inputs in all.
+    const Scene scene = corner_scene(-2.1, R"(, {"id": "ledge", "boxes": [[0, 0, -4, 2, 1, -2]]})");
+    InteractionGate gate(scene);
+    const Program root = empty_program(to_value(scene.initial));
+    std::size_t landed = 0;
+    for (const auto& [choice, z_minus] : gated_cancels(scene, gate)) {
+        if (!z_minus) continue;
+        const std::optional<Program> cancel = append_choice(root, choice);
+        ASSERT_TRUE(cancel.has_value());
+        for (const MovementChoice& landing : generate_choices(MovementType::normal, context(*cancel, gate))) {
+            const std::optional<Program> end = append_choice(*cancel, landing);
+            if (end && end->profile.grounded.back() && end->terminal_support &&
+                end->terminal_support->find("ledge") != std::string::npos && end->profile.duration == 2)
+                ++landed;
+        }
+    }
+    EXPECT_GT(landed, 0u);
+}
+
+TEST(GenerationReachTests, RowsReachableChecksEachStateItConstrains) {
+    const Scene scene = prepare_scene(key(test::stepping_fixture("normal_step"), "request"));
+    const Program program = empty_program(to_value(scene.initial));
+    auto row = [](ConstraintMode mode, double rhs, std::int64_t t1) {
+        return ConstraintRow{Comparison::greater_equal, mode, "test", rhs, t1};
+    };
+    const GateLabel label{"face", "role"};
+    {  // One query per state the horizontal single-state rows constrain; a ruled-out label fails; no gate passes.
+        InteractionGate gate(scene);
+        std::int64_t calls = 0;
+        bool reject = false;
+        gate.answer_query = [&](const GateLabel&, bool) -> std::optional<ReachVerdict> {
+            ++calls;
+            ReachVerdict out;
+            out.ruled_out = reject;
+            return out;
+        };
+        const GenerationContext c = context(program, gate);
+        EXPECT_TRUE(rows_reachable(c, {row(ConstraintMode::x, 0., 0), row(ConstraintMode::z, 0., 1)}, false, label));
+        EXPECT_EQ(2, calls);
+        calls = 0;
+        EXPECT_TRUE(rows_reachable(c, {row(ConstraintMode::x, 0., 1), row(ConstraintMode::z, 0., 1)}, false, label));
+        EXPECT_EQ(1, calls);
+        calls = 0;
+        ConstraintRow span = row(ConstraintMode::x, 0., 1);
+        span.t2 = 2;
+        EXPECT_TRUE(rows_reachable(c, {row(ConstraintMode::y, 0., 1), span}, false, label));
+        EXPECT_EQ(0, calls);
+        // Rows that bound no region at a state cannot all hold, whatever the gate answers.
+        ConstraintRow below = row(ConstraintMode::x, 0., 1);
+        below.cmp = Comparison::less_equal;
+        EXPECT_FALSE(rows_reachable(c, {row(ConstraintMode::x, 1., 1), below}, false, label));
+        EXPECT_EQ(0, calls);
+        reject = true;
+        EXPECT_FALSE(rows_reachable(c, {row(ConstraintMode::x, 0., 1)}, false, label));
+        GenerationContext ungated = c;
+        ungated.gate = nullptr;
+        EXPECT_TRUE(rows_reachable(ungated, {row(ConstraintMode::x, 0., 1)}, false, label));
+    }
+    {  // Rows far past the start at state 1, open on three sides: ruled out, the recorded box closed by the reach there.
+        InteractionGate gate(scene);
+        const GenerationContext c = context(program, gate);
+        const double x0 = num(items(key(to_value(scene.initial), "position")).at(0)) + 100.;
+        EXPECT_FALSE(rows_reachable(c, {row(ConstraintMode::x, x0, 1)}, false, label));
+        const std::optional<SpaceBox> reach = approach_state(c, 1, false);
+        ASSERT_TRUE(reach.has_value());
+        ASSERT_FALSE(gate.exclusions.empty());
+        EXPECT_EQ((Region{x0, reach->z[0], reach->x[1], reach->z[1]}), gate.exclusions.back().horizontal);
+    }
+    {  // A two-input move's rows within their reach alone, the far +x end at state 1 and the far -x end at state 2: one
+       // input cannot move back across, so the built move is ruled out, logged at state 2 like a query, its box closed
+       // by the reach there.
+        InteractionGate gate(scene);
+        const GenerationContext c = context(program, gate);
+        const std::optional<SpaceBox> one = approach_state(c, 1, false), two = approach_state(c, 2, false);
+        ASSERT_TRUE(one && two);
+        ConstraintRow back = row(ConstraintMode::x, two->x[0] + 1e-3, 2);
+        back.cmp = Comparison::less_equal;
+        const std::vector<ConstraintRow> rows{row(ConstraintMode::x, one->x[1] - 1e-3, 1), back};
+        EXPECT_TRUE(rows_reachable(c, rows, false, label));
+        EXPECT_TRUE(gate.exclusions.empty());
+        auto move = [&](std::vector<ConstraintRow> constraints) {
+            ChoiceParts parts;
+            parts.constraints = std::move(constraints);
+            std::optional<MovementChoice> choice = event_choice(c, MovementType::normal, c.state, 2, false, parts);
+            if (!choice) throw std::logic_error("no two-input move");
+            return *choice;
+        };
+        EXPECT_TRUE(choice_reachable(c, move({rows[0]}), false, label));
+        EXPECT_FALSE(choice_reachable(c, move(rows), false, label));
+        ASSERT_EQ(1u, gate.exclusions.size());
+        const GateExclusion& x = gate.exclusions.back();
+        EXPECT_EQ("face", x.owner);
+        EXPECT_EQ("role", x.role);
+        EXPECT_EQ(2, x.input);
+        EXPECT_EQ(ProofReason::interval_reach_contradiction, x.proof.reason);
+        EXPECT_EQ((Region{two->x[0], two->z[0], two->x[0] + 1e-3, two->z[1]}), x.horizontal);
+    }
+}
+
+// An ordinary decision at (at, at) whose guide allows only +x and +z moves, R1 on, aiming at a target at (target,
+// target): far past every face (+x, +z), beside the target, R1 fires on every region a move ends in; far before them
+// it does not, and only entries across +x and +z sides are backward, unless the target is even farther back (R1 then
+// fires).
+Forward judging_forward(double at, double target = 1000.) {
+    Forward f{{at, at}, leg_class(1., 1.).allowed};
+    f.target = {NumBox{target, 0., target, target + 1., 1., target + 1.}};
+    f.rules = BackwardRules{RuleMode::on, RuleMode::off, .01, std::nullopt};
+    return f;
+}
+
+// The case's choices from a stepping fixture's start at an ordinary decision at (at, at).
+std::vector<MovementChoice> judged_choices(const Scene& scene, MovementType type, std::optional<MovementCase> kind,
+                                           double at, double target = 1000.) {
+    InteractionGate gate(scene);
+    GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
+    if (kind) c.cases = std::set<MovementCase>{*kind};
+    c.forward = judging_forward(at, target);
+    c.decision_point = std::vector<double>{at, at};
+    std::vector<MovementChoice> out;
+    for (MovementChoice& choice : generate_choices(type, c))
+        if (!kind || has_case(choice.profile, *kind)) out.push_back(std::move(choice));
+    return out;
+}
+
+TEST(BackwardJudgeTests, EachSteppingCaseIsJudgedOnItsPositionAfter) {
+    // R1 (O10) judges every case's position after, a corner's included; the side rule (O12) reads every case's entered
+    // side (a corner's X side).
+    const std::set<std::string> tops{"normal_step", "slab_boost", "blip", "blip_up", "grind"};
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
+        SCOPED_TRACE(name);
+        const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));
+        const MovementCase kind = codec::from_value<MovementCase>(key(test::stepping_fixture(name), "case"), "case");
+        const MovementType type = name == "grind" ? MovementType::ceiling : MovementType::stepping;
+        const std::vector<MovementChoice> past = judged_choices(scene, type, kind, 1000.);
+        const std::vector<MovementChoice> before = judged_choices(scene, type, kind, -1000.);
+        const std::vector<MovementChoice> away = judged_choices(scene, type, kind, -1000., -2000.);
+        ASSERT_FALSE(past.empty());
+        ASSERT_FALSE(before.empty());
+        ASSERT_FALSE(away.empty());
+        // Far past, beside the target: R1 fires on every case's position after.
+        for (const MovementChoice& choice : past) {
+            EXPECT_FALSE(choice.backward.empty());
+            ASSERT_TRUE(choice.backward_verdict.has_value());
+            EXPECT_EQ(BackwardReason::closer, choice.backward_verdict->reason);
+        }
+        // Far before, with the target farther back still: R1 fires on every position after, before any entry.
+        for (const MovementChoice& choice : away) {
+            ASSERT_TRUE(choice.backward_verdict.has_value());
+            EXPECT_EQ(BackwardReason::closer, choice.backward_verdict->reason);
+        }
+        {  // The position after alone: a top's or underside's is judged; a corner's is one empty choice, judged with
+           // its own rows by corner_after.
+            InteractionGate gate(scene);
+            GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
+            c.forward = judging_forward(1000.);
+            const CaseEvent& event = past.front().profile.case_events.back();
+            // Asked on the approach the case came from, as generation asks it.
+            const bool jumping = name == "corner_jump_cancel" || past.front().profile.jump.at(0);
+            std::size_t n = 0;
+            for (const TopChoice& top : after_choices(c, event, jumping)) {
+                ++n;
+                EXPECT_EQ(tops.count(name) > 0, top.backward.has_value());
+                EXPECT_EQ(tops.count(name) > 0, !top.measures.empty());
+                if (!tops.count(name)) EXPECT_TRUE(top.rows.empty());
+            }
+            EXPECT_GT(n, 0u);
+            if (!tops.count(name)) {
+                const TopChoice corner = corner_after(c, event, past.front().profile.position_constraints, jumping);
+                ASSERT_TRUE(corner.backward.has_value());
+                EXPECT_EQ(BackwardReason::closer, corner.backward->reason);
+                EXPECT_EQ(1u, corner.measures.size());
+            }
+        }
+        // Far before: R1 does not fire. The decision point faces every face's -x and -z sides,
+        // so an entry across a +x or +z side (its outside row GE) is backward for every case, and the other sides are
+        // forward: tagged so when their move has several, never held.
+        for (const MovementChoice& choice : before) {
+            EXPECT_FALSE(choice.backward.empty());
+            const CaseEvent& e = choice.profile.case_events.back();
+            bool plus = false;
+            for (const ConstraintRow& r : choice.profile.position_constraints)
+                if (r.name && *r.t1 == e.input &&
+                    (*r.name == "case:outside" || *r.name == "blip_up:outside" || *r.name == "grind:outside" ||
+                     *r.name == "blip:wall_avoid"))
+                    plus = plus || r.cmp == Comparison::greater_equal;
+            EXPECT_EQ(plus, choice.backward_verdict.has_value());
+            if (choice.backward_verdict) {
+                EXPECT_EQ(BackwardReason::side_behind, choice.backward_verdict->reason);
+                EXPECT_FALSE(choice.side_variant.has_value());
+            }
+            if (choice.side_variant) EXPECT_TRUE(choice.side_variant->forward);
+        }
+    }
+}
+
+TEST(BackwardJudgeTests, LandingsAndCeilingHitsCarryR1) {
+    // Landings and ceiling hits carry R1's measures, and R1 fires on them with the target farther back than the
+    // decision point, or beside it far past their faces.
+    const Scene landing = prepare_scene(key(test::stepping_fixture("blip"), "request"));
+    // A ceiling 0.8 above the feet over the floor (no gate): a jump hits it.
+    const Scene ceiling = scene_of(json("[[-4, 0, -4, 4, 1, 4], [-1, 3.6, -1, 1, 4.6, 1]]"));
+    auto hits = [&](double at, double target = 1000.) {
+        GenerationContext c;
+        c.program = std::make_shared<const Program>(scalar_program(rest_state()));
+        c.state = ScalarState{true, 1., false, kRestCarry};
+        c.max_inputs = 10;
+        c.scene = std::make_shared<const GenerationScene>(ceiling);
+        c.forward = judging_forward(at, target);
+        std::vector<MovementChoice> out;
+        for (MovementChoice& choice : generate_choices(MovementType::ceiling, c))
+            if (!has_case(choice.profile, MovementCase::grind)) out.push_back(std::move(choice));
+        return out;
+    };
+    const std::vector<MovementChoice> landings = judged_choices(landing, MovementType::normal, std::nullopt, -1000.);
+    ASSERT_FALSE(landings.empty());
+    ASSERT_FALSE(hits(-1000.).empty());
+    for (const MovementChoice& choice : landings) EXPECT_FALSE(choice.backward.empty());
+    for (const MovementChoice& choice : hits(-1000.)) {
+        EXPECT_FALSE(choice.backward.empty());
+        EXPECT_FALSE(choice.backward_verdict.has_value());
+    }
+    for (const MovementChoice& choice : hits(-1000., -2000.)) {
+        ASSERT_TRUE(choice.backward_verdict.has_value());
+        EXPECT_EQ(BackwardReason::closer, choice.backward_verdict->reason);
+    }
+    std::vector<MovementChoice> past = judged_choices(landing, MovementType::normal, std::nullopt, 1000.);
+    for (MovementChoice& choice : hits(1000.)) past.push_back(std::move(choice));
+    ASSERT_FALSE(past.empty());
+    for (const MovementChoice& choice : past) {
+        ASSERT_TRUE(choice.backward_verdict.has_value());
+        EXPECT_EQ(BackwardReason::closer, choice.backward_verdict->reason);
+    }
+}
+
+TEST(BackwardJudgeTests, R1SkipsTheAnchorAndTheLaunchFaceAndAnUnboundedCorner) {
+    // A stepping top that is the decision's anchor or the launch face carries no R1 measures and no R1 verdict; a
+    // corner's position after is not judged without a known reach (no gate).
+    const Scene scene = prepare_scene(key(test::stepping_fixture("normal_step"), "request"));
+    const std::vector<MovementChoice> choices =
+        judged_choices(scene, MovementType::stepping, MovementCase::normal_step, -1000., -2000.);
+    ASSERT_FALSE(choices.empty());
+    const CaseEvent& event = choices.front().profile.case_events.back();
+    for (const bool anchor : {true, false}) {
+        SCOPED_TRACE(anchor ? "anchor" : "launch face");
+        InteractionGate gate(scene);
+        GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
+        c.forward = judging_forward(-1000., -2000.);
+        if (anchor) c.forward->target_face = event.face.value();
+        else c.launch = gate.geometry().launch_on(event.face.value());
+        const std::vector<TopChoice> tops = after_choices(c, event, false);
+        ASSERT_FALSE(tops.empty());
+        for (const TopChoice& top : tops) {
+            EXPECT_TRUE(top.measures.empty());
+            EXPECT_FALSE(top.backward.has_value());
+        }
+    }
+    const Value data = test::stepping_fixture("corner_jump_cancel");
+    const Scene corner_scene = prepare_scene(key(data, "request"));
+    const std::vector<MovementChoice> corners =
+        judged_choices(corner_scene, MovementType::stepping, MovementCase::corner_jump_cancel, 1000.);
+    ASSERT_FALSE(corners.empty());
+    GenerationContext ungated = ungated_context(empty_program(to_value(corner_scene.initial)), corner_scene);
+    ungated.forward = judging_forward(1000.);
+    const TopChoice unbounded = corner_after(ungated, corners.front().profile.case_events.back(),
+                                             corners.front().profile.position_constraints, true);
+    EXPECT_FALSE(unbounded.backward.has_value());
+    EXPECT_TRUE(unbounded.measures.empty());
+}
+
+// The stepping choices of a side-variants fixture's `raw` (its request and sideVariant; no gate).
+std::pair<Value, std::vector<MovementChoice>> side_choices_of(const Value& raw) {
     const Value meta = key(raw, "sideVariant");
     const Scene scene = prepare_scene(key(raw, "request"));
     const Program program = empty_program(to_value(scene.initial));
@@ -913,16 +1908,22 @@ std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& na
     c.decision_point = nums(point);
     const Array& leg = items(key(meta, "leg"));
     c.forward = Forward{{num(items(point).at(0)), num(items(point).at(1))},
-                        leg_class(num(leg.at(0)), num(leg.at(1))).allowed, .3};
+                        leg_class(num(leg.at(0)), num(leg.at(1))).allowed};
     return {meta, generate_choices(MovementType::stepping, c)};
 }
 
+std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& name) {
+    return side_choices_of(test::fixture("movement/side-variants/" + name + ".json"));
+}
+
+// The side a choice enters by: its side variant's row, else its first `case:outside` row (a way's rows put the edge it
+// shares with its rectangle first; a notch way has two).
 std::string side_of(const MovementChoice& choice) {
-    std::vector<const ConstraintRow*> rows;
+    const ConstraintRow* row = choice.side_variant ? &choice.side_variant->row : nullptr;
     for (const ConstraintRow& r : choice.profile.position_constraints)
-        if (r.name == std::string("case:outside")) rows.push_back(&r);
-    if (rows.size() != 1) throw std::invalid_argument("expected one case:outside row");
-    return std::string(codec::enum_name(rows[0]->mode)) + (rows[0]->cmp == Comparison::less_equal ? "-" : "+");
+        if (!row && r.name == std::string("case:outside")) row = &r;
+    if (!row) throw std::invalid_argument("expected a case:outside row");
+    return std::string(codec::enum_name(row->mode)) + (row->cmp == Comparison::less_equal ? "-" : "+");
 }
 
 MovementCase last_case(const MovementChoice& choice) {
@@ -954,11 +1955,15 @@ TEST(SideVariantTests, EveryFixtureTagsItsForwardAndHeldSides) {
             std::map<std::string, std::set<std::optional<bool>>> found;
             for (const MovementChoice& choice : choices) {
                 if (last_case(choice) != kind) continue;
+                if (choice.backward_verdict) {  // a backward variant (O10) is held as such, never as a side
+                    EXPECT_FALSE(choice.side_variant.has_value()) << name << " " << kind_name;
+                    continue;
+                }
                 std::optional<bool> tag;
                 if (choice.side_variant) tag = choice.side_variant->forward;
                 found[side_of(choice)].insert(tag);
             }
-            // forward-behind's forward side is dropped by O10, so it has no forward choice.
+            // A forward side whose move is backward on its position after (O10) has no forward choice.
             std::set<std::string> forward;
             for (const std::string& s : strings(&at(expected, "forward")))
                 if (found.count(s)) forward.insert(s);
@@ -980,43 +1985,409 @@ TEST(SideVariantTests, EveryFixtureTagsItsForwardAndHeldSides) {
             for (const std::string& s : untagged) wanted[s] = {std::nullopt};
             EXPECT_EQ(wanted, found) << name << " " << kind_name;
         }
-        for (const MovementChoice& choice : choices) {
-            const MovementCase kind = last_case(choice);
-            if (kind != MovementCase::normal_step && kind != MovementCase::slab_boost)
-                EXPECT_FALSE(choice.side_variant.has_value()) << name;
+    }
+}
+
+TEST(SideVariantTests, ASideRoleFollowsTheSidesTheDecisionPointFaces) {
+    // A face spanning x [0, 2], z [0, 2]: each side's outside row, plus a second X- edge at x 1 (a notch).
+    auto row = [](ConstraintMode mode, Comparison cmp, double rhs) {
+        return ConstraintRow{cmp, mode, std::string("case:outside"), rhs, 0};
+    };
+    const ConstraintRow x_minus = row(ConstraintMode::x, Comparison::less_equal, 0.),
+                        x_plus = row(ConstraintMode::x, Comparison::greater_equal, 2.),
+                        z_minus = row(ConstraintMode::z, Comparison::less_equal, 0.),
+                        z_plus = row(ConstraintMode::z, Comparison::greater_equal, 2.),
+                        notch = row(ConstraintMode::x, Comparison::less_equal, 1.);
+    const std::vector<ConstraintRow> edges{x_minus, x_plus, z_minus, z_plus};
+    const std::set<Move> axis = leg_class(1., 0.).allowed, diagonal = leg_class(1., 1.).allowed;
+    auto roles = [&](const std::vector<ConstraintRow>& face, std::vector<double> point, const std::set<Move>* allowed) {
+        std::vector<SideRole> out;
+        for (const ConstraintRow& side : face) out.push_back(side_role(side, face, point, allowed));
+        return out;
+    };
+    using R = SideRole;
+    // Facing X- only: X+ opposite is backward, the Z sides are held; a turnaround holds X+ instead.
+    EXPECT_EQ((std::vector<R>{R::forward, R::behind, R::held, R::held}), roles(edges, {-1., 1.}, &axis));
+    EXPECT_EQ((std::vector<R>{R::forward, R::behind, R::held, R::held}), roles(edges, {-1., 1.}, &diagonal));
+    EXPECT_EQ((std::vector<R>{R::forward, R::held, R::held, R::held}), roles(edges, {-1., 1.}, nullptr));
+    // Facing X- and Z-: X+ and Z+ are backward.
+    EXPECT_EQ((std::vector<R>{R::forward, R::behind, R::forward, R::behind}), roles(edges, {-1., -1.}, &axis));
+    // Facing only the notch's X- edge: the outer X- edge, facing the same way, is held.
+    std::vector<ConstraintRow> notched = edges;
+    notched.push_back(notch);
+    EXPECT_EQ((std::vector<R>{R::held, R::behind, R::held, R::held, R::forward}), roles(notched, {.5, 1.}, &axis));
+    // Inside the face's span (a grind under its ceiling): the guide leg decides. Along +x the X+ entry (moving -x)
+    // is backward; on the +x+z diagonal the X+ and Z+ entries are; a turnaround holds every side.
+    EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::held}), roles(edges, {1., 1.}, &axis));
+    EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::against_guide}), roles(edges, {1., 1.}, &diagonal));
+    EXPECT_EQ((std::vector<R>{R::held, R::held, R::held, R::held}), roles(edges, {1., 1.}, nullptr));
+    // Within 0.001 inside the X- side still faces it; farther inside faces no side.
+    EXPECT_EQ((std::vector<R>{R::forward, R::behind, R::held, R::held}), roles(edges, {.001, 1.}, &axis));
+    EXPECT_EQ((std::vector<R>{R::held, R::against_guide, R::held, R::held}), roles(edges, {.0011, 1.}, &axis));
+    // A hit X- side the decision deferred is the one faced, wherever the point is; a turnaround holds X+ instead.
+    auto hit_roles = [&](const std::vector<ConstraintRow>& face, std::vector<double> point,
+                         const std::set<Move>* allowed, const std::vector<ConstraintRow>& hit) {
+        std::vector<SideRole> out;
+        for (const ConstraintRow& side : face) out.push_back(side_role(side, face, point, allowed, hit));
+        return out;
+    };
+    for (const std::vector<double>& point : {std::vector<double>{.5, 1.}, {3., 3.}})
+        EXPECT_EQ((std::vector<R>{R::forward, R::behind, R::held, R::held}), hit_roles(edges, point, &axis, {x_minus}));
+    EXPECT_EQ((std::vector<R>{R::forward, R::held, R::held, R::held}), hit_roles(edges, {.5, 1.}, nullptr, {x_minus}));
+    // A hit notch edge: the outer X- edge, facing the same way, is held.
+    EXPECT_EQ((std::vector<R>{R::held, R::behind, R::held, R::held, R::forward}),
+              hit_roles(notched, {1.5, 1.}, &axis, {notch}));
+}
+
+// The side a stepping choice enters by ("X-", ...): its case's own entry row, a corner's X one.
+std::string entry_side(const MovementChoice& choice) {
+    const ConstraintRow *entry = nullptr, *outside = nullptr;
+    std::size_t outsides = 0;
+    for (const ConstraintRow& r : choice.profile.position_constraints) {
+        const std::string name = r.name.value_or("");
+        if (name == "blip:wall_avoid" || name == "blip_up:outside" || name == "grind:outside") entry = &r;
+        if (name == "case:outside") {
+            ++outsides;
+            if (!outside || r.mode == ConstraintMode::x) outside = &r;
+        }
+    }
+    if (!entry) entry = outside;  // one case:outside row, or a corner's X and Z rows
+    if (!entry || (entry == outside && outsides > 2)) throw std::invalid_argument("no entry row");
+    return std::string(codec::enum_name(entry->mode)) + (entry->cmp == Comparison::less_equal ? "-" : "+");
+}
+
+// A stepping fixture's case at an ordinary decision `inside` the face it steps onto, past one of the sides it enters
+// by, at the middle of that side's edge, guided across that side into the face (no landing rules).
+struct SideProbe {
+    std::string side, opposite;
+    std::string deferred;  // a side face on the side's edge
+    std::map<std::string, std::set<std::string>> outcomes;  // by entered side: forward, held, untagged or the reason
+    std::size_t queued = 0;                                  // choices not held as backward
+};
+
+SideProbe side_probe(const std::string& name, double inside, bool deferred = false) {
+    const Value data = test::stepping_fixture(name);
+    const Scene scene = prepare_scene(key(data, "request"));
+    const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+    const MovementType type = name == "grind" ? MovementType::ceiling : MovementType::stepping;
+    GenerationContext c = ungated_context(empty_program(to_value(scene.initial)), scene);
+    c.cases = std::set<MovementCase>{kind};
+    std::vector<MovementChoice> all = generate_choices(type, c);
+    const auto first = std::find_if(all.begin(), all.end(), [&](const MovementChoice& m) {
+        return has_case(m.profile, kind);
+    });
+    if (first == all.end()) throw std::invalid_argument("no choice");
+    SideProbe out;
+    out.side = entry_side(*first);
+    const std::string face_name = first->profile.case_events.back().face.value();
+    const Face& face = context_geometry(c).face(face_name);
+    const int axis = out.side[0] == 'X' ? 0 : 2;
+    const std::int64_t sign = out.side[1] == '-' ? -1 : 1;
+    out.opposite = std::string(1, out.side[0]) + (sign < 0 ? "+" : "-");
+    const Edge* edge = nullptr;
+    for (const Edge& e : face.edges)
+        if (e.axis == axis && e.sign == sign && !e.sides.empty() &&
+            (!edge || sign * e.coordinate > sign * edge->coordinate))
+            edge = &e;
+    if (!edge) throw std::invalid_argument("no edge with a side face");
+    out.deferred = edge->sides.front()->name;
+    const double across = edge->coordinate - static_cast<double>(sign) * inside, along = (edge->lo + edge->hi) / 2;
+    const std::array<double, 2> point = axis == 0 ? std::array<double, 2>{across, along}
+                                                  : std::array<double, 2>{along, across};
+    const double heading = -static_cast<double>(sign);
+    c.forward = Forward{point, (axis == 0 ? leg_class(heading, 0.) : leg_class(0., heading)).allowed};
+    c.decision_point = std::vector<double>{point[0], point[1]};
+    if (deferred) c.deferred_side = out.deferred;
+    for (const MovementChoice& choice : generate_choices(type, c)) {
+        if (!has_case(choice.profile, kind) || choice.profile.case_events.back().face != face_name) continue;
+        std::string outcome = "untagged";
+        if (choice.backward_verdict) outcome = std::string(codec::enum_name(choice.backward_verdict->reason));
+        else if (choice.side_variant) outcome = choice.side_variant->forward ? "forward" : "held";
+        out.outcomes[entry_side(choice)].insert(outcome);
+        if (!choice.backward_verdict) ++out.queued;
+    }
+    return out;
+}
+
+// The probe's side is the one faced: forward (tagged when its move has another choice queued, a corner case's other
+// corner on that side included), the adjacent sides held and the opposite side backward.
+void expect_faced(const SideProbe& probe) {
+    ASSERT_TRUE(probe.outcomes.count(probe.side));
+    for (const auto& [side, outcomes] : probe.outcomes) {
+        const std::string wanted = side == probe.side ? (probe.queued > 1 ? "forward" : "untagged")
+                                   : side == probe.opposite ? "side_behind"
+                                                            : "held";
+        EXPECT_EQ(std::set<std::string>{wanted}, outcomes) << side;
+    }
+}
+
+// No side is faced: the guide leg, across the probe's side into the face, decides (heuristics/sides).
+void expect_none_faced(const SideProbe& probe) {
+    ASSERT_TRUE(probe.outcomes.count(probe.side));
+    for (const auto& [side, outcomes] : probe.outcomes)
+        EXPECT_EQ(std::set<std::string>{side == probe.opposite ? "entry_against_guide" : "untagged"}, outcomes) << side;
+}
+
+const char* const kSteppingCaseNames[] = {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip",
+                                          "corner_blip_up", "corner_jump_cancel", "grind"};
+
+// The split L's step and slab boost entries ranked at decision point (x, z) heading -x, the decision's witness having
+// hit and deferred `deferred` (a side face) if given: per case, each (rectangle, sorted entry rows) with its role
+// (forward, held, untagged or backward) and, for a side variant, its entered row.
+using Role = std::pair<std::string, std::optional<Row>>;
+using Roles = std::map<std::pair<std::set<Row>, std::vector<Row>>, Role>;
+std::map<MovementCase, Roles> split_l_roles(double x, double z, const std::optional<std::string>& deferred = {}) {
+    const Scene scene = scene_of(json("[[-3, 0, -3, 6, 1, 3], [0, 1, -2, 2, 1.5, 2], [2, 1, -2, 4, 1.5, 0]]"));
+    GenerationContext c = split_l_context(scene);
+    c.forward = Forward{{x, z}, leg_class(-1., 0.).allowed};
+    c.decision_point = std::vector<double>{x, z};
+    c.deferred_side = deferred;
+    const auto row_of = [](const ConstraintRow& r) {
+        return Row{as_text(codec::encode(r.mode)), as_text(codec::encode(r.cmp)), round6(r.rhs)};
+    };
+    std::map<MovementCase, Roles> out;
+    for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
+        const MovementCase kind = last_case(choice);
+        if (kind != MovementCase::normal_step && kind != MovementCase::slab_boost) continue;
+        std::vector<Row> entry;
+        std::set<Row> rectangle;
+        for (const ConstraintRow& r : choice.profile.position_constraints) {
+            if (r.name == std::string("case:outside")) entry.push_back(row_of(r));
+            else if (r.name == std::string("case:region")) rectangle.insert(row_of(r));
+        }
+        // The row of the edge entered comes first in the program (the profiling trace names the side by it).
+        if (choice.side_variant) EXPECT_EQ(row_of(choice.side_variant->row), entry.at(0));
+        std::sort(entry.begin(), entry.end());
+        Role role{"untagged", std::nullopt};
+        if (choice.backward_verdict) role = {"backward", std::nullopt};
+        else if (choice.side_variant)
+            role = {choice.side_variant->forward ? "forward" : "held", row_of(choice.side_variant->row)};
+        EXPECT_TRUE(out[kind].emplace(std::pair{rectangle, entry}, role).second);
+    }
+    return out;
+}
+
+const std::set<Row> kSplitLTall = rectangle_bounds(-.2999, -2.2999, 2.2999, 2.2999),
+                    kSplitLLong = rectangle_bounds(-.2999, -2.2999, 4.2999, .2999);
+const std::vector<Row> kSplitLNotch{{"X", "GE", 2.3001}, {"Z", "GE", .3001}};
+
+TEST(SideVariantTests, ANotchEntryIsRankedByTheEdgeItsRectangleBorders) {
+    // The split L's entries from a decision point at (5, 0), past the long arm's +x end, heading -x. The notch entry is
+    // entered over the edge it shares with its rectangle: over the short arm's +x edge, which the point faces, it is
+    // forward; over the long arm's +z edge (z .3, the point at z 0), adjacent to the faced +x, it is held.
+    const Row x_minus{"X", "LE", -.3001}, z_minus{"Z", "LE", -2.3001}, z_plus{"Z", "GE", 2.3001},
+        x_plus{"X", "GE", 4.3001};
+    const Roles expected{{{kSplitLTall, kSplitLNotch}, {"forward", kSplitLNotch[0]}},
+                         {{kSplitLTall, {z_minus}}, {"held", z_minus}},
+                         {{kSplitLTall, {z_plus}}, {"held", z_plus}},
+                         {{kSplitLTall, {x_minus}}, {"backward", std::nullopt}},
+                         {{kSplitLLong, {x_plus}}, {"forward", x_plus}},
+                         {{kSplitLLong, kSplitLNotch}, {"held", kSplitLNotch[1]}},
+                         {{kSplitLLong, {z_minus}}, {"held", z_minus}},
+                         {{kSplitLLong, {x_minus}}, {"backward", std::nullopt}}};
+    const std::map<MovementCase, Roles> roles = split_l_roles(5., 0.);
+    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
+        SCOPED_TRACE(codec::enum_name(kind));
+        EXPECT_EQ(expected, roles.at(kind));
+    }
+}
+
+TEST(SideVariantTests, ANotchEntryOverTheSideItsDecisionHitIsForward) {
+    // The decision's witness hit the short arm's +x side (the notch's x 2.3 edge) and deferred it; its point is 0.5
+    // inside that edge, on the face. That side is the one faced: the notch entry crossing it (into the tall rectangle)
+    // is forward, matched by its entered row; the notch entry into the long rectangle crosses the +z edge instead,
+    // adjacent, and the long rectangle's move has no forward side, so its sides are untagged. The -x sides oppose it.
+    const Scene scene = scene_of(json("[[-3, 0, -3, 6, 1, 3], [0, 1, -2, 2, 1.5, 2], [2, 1, -2, 4, 1.5, 0]]"));
+    const Face* top = nullptr;
+    for (const Face* face : scene_geometry(scene).contact_faces(1, 1))
+        if (face->plane == 1.5) top = face;
+    ASSERT_NE(nullptr, top);
+    const Edge* notch_x = nullptr;
+    for (const Edge& e : top->edges)
+        if (e.axis == 0 && e.sign > 0 && std::fabs(e.coordinate - 2.3) < 1e-6) notch_x = &e;
+    ASSERT_TRUE(notch_x && !notch_x->sides.empty());
+    const Row x_minus{"X", "LE", -.3001}, z_minus{"Z", "LE", -2.3001}, z_plus{"Z", "GE", 2.3001},
+        x_plus{"X", "GE", 4.3001};
+    const Roles expected{{{kSplitLTall, kSplitLNotch}, {"forward", kSplitLNotch[0]}},
+                         {{kSplitLTall, {z_minus}}, {"held", z_minus}},
+                         {{kSplitLTall, {z_plus}}, {"held", z_plus}},
+                         {{kSplitLTall, {x_minus}}, {"backward", std::nullopt}},
+                         {{kSplitLLong, {x_plus}}, {"untagged", std::nullopt}},
+                         {{kSplitLLong, kSplitLNotch}, {"untagged", std::nullopt}},
+                         {{kSplitLLong, {z_minus}}, {"untagged", std::nullopt}},
+                         {{kSplitLLong, {x_minus}}, {"backward", std::nullopt}}};
+    const std::map<MovementCase, Roles> roles =
+        split_l_roles(2.3 - .5, (notch_x->lo + notch_x->hi) / 2, notch_x->sides.front()->name);
+    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
+        SCOPED_TRACE(codec::enum_name(kind));
+        EXPECT_EQ(expected, roles.at(kind));
+    }
+}
+
+TEST(SideVariantTests, EachSteppingCaseFacesASideItIsJustInside) {
+    // 0.0005 inside a side's edge still faces it (kFacedTolerance); 0.008 inside faces no side.
+    for (const std::string name : kSteppingCaseNames) {
+        SCOPED_TRACE(name);
+        expect_faced(side_probe(name, .0005));
+        expect_none_faced(side_probe(name, .008));
+    }
+}
+
+TEST(SideVariantTests, EachSteppingCaseFacesTheSideItsDecisionHitAndDeferred) {
+    // The decision's witness hit the side and deferred the clip (a grind's: the ceiling block's side), so its unclipped
+    // decision point is 0.008 inside the face, or anywhere: that side is the one faced.
+    for (const std::string name : kSteppingCaseNames) {
+        SCOPED_TRACE(name);
+        expect_faced(side_probe(name, .008, true));
+        expect_faced(side_probe(name, .5, true));
+    }
+}
+
+// A stepping fixture's case (gated) at an ordinary decision 3 outside the side its first choice enters by and 0.5 past
+// the face's far edge on the other axis, heading diagonally into the face and on along that axis, R1 on: the position
+// after lies behind the decision point on the other axis yet nearer the target.
+struct BehindProbe {
+    std::string side;                                        // the side the first choice enters by
+    std::map<std::string, std::set<std::string>> outcomes;  // by entered side: forward, held, untagged or the reason
+    std::vector<double> closer;                              // every R1 measure
+};
+
+BehindProbe behind_probe(const std::string& name) {
+    const Value data = test::stepping_fixture(name);
+    const Scene scene = prepare_scene(key(data, "request"));
+    const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+    const MovementType type = name == "grind" ? MovementType::ceiling : MovementType::stepping;
+    InteractionGate gate(scene);
+    GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
+    c.cases = std::set<MovementCase>{kind};
+    const std::vector<MovementChoice> all = generate_choices(type, c);
+    const auto first = std::find_if(all.begin(), all.end(), [&](const MovementChoice& m) {
+        return has_case(m.profile, kind);
+    });
+    if (first == all.end()) throw std::invalid_argument("no choice");
+    BehindProbe out;
+    out.side = entry_side(*first);
+    const std::string face_name = first->profile.case_events.back().face.value();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    // The [x, z] extent of the face, and of the lower face a corner blip's position after lies on.
+    std::array<double, 2> lo{inf, inf}, hi{-inf, -inf};
+    std::vector<std::string> faces{face_name};
+    if (name == "corner_blip" || name == "corner_blip_up")
+        faces.push_back(first->profile.case_events.back().lower_face.value());
+    for (const std::string& f : faces)
+        for (const Region& r : context_geometry(c).face(f).regions)
+            for (const int i : {0, 1}) {
+                lo[i] = std::min(lo[i], r[i]);
+                hi[i] = std::max(hi[i], r[i + 2]);
+            }
+    const int across = out.side[0] == 'X' ? 0 : 1, along = 1 - across;
+    const double sign = out.side[1] == '-' ? -1. : 1.;
+    std::array<double, 2> point{}, heading{};
+    point[across] = sign < 0 ? lo[across] - 3. : hi[across] + 3.;
+    point[along] = hi[along] + .5;
+    heading[across] = -sign * 1000.;
+    heading[along] = 500.;
+    const std::array<double, 2> target{point[0] + heading[0], point[1] + heading[1]};
+    c.forward = Forward{point, leg_class(heading[0], heading[1]).allowed,
+                        {NumBox{target[0], 0., target[1], target[0] + 1., 1., target[1] + 1.}}, "",
+                        BackwardRules{RuleMode::on, RuleMode::off, .01, std::nullopt}};
+    c.decision_point = std::vector<double>{point[0], point[1]};
+    for (const MovementChoice& choice : generate_choices(type, c)) {
+        if (!has_case(choice.profile, kind) || choice.profile.case_events.back().face != face_name) continue;
+        std::string outcome = "untagged";
+        if (choice.backward_verdict) outcome = std::string(codec::enum_name(choice.backward_verdict->reason));
+        else if (choice.side_variant) outcome = choice.side_variant->forward ? "forward" : "held";
+        out.outcomes[entry_side(choice)].insert(outcome);
+        for (const BackwardMeasures& m : choice.backward)
+            if (m.closer) out.closer.push_back(*m.closer);
+    }
+    return out;
+}
+
+TEST(BackwardJudgeTests, EachSteppingCaseBehindTheDecisionPointButNearerTheTargetIsNotHeld) {
+    // A position after behind the decision point against the heading is not held for it (O10 judges only how a move
+    // ends against the target, and R1 is silent here): a choice entered by a side the decision point faces is queued;
+    // only the side rule (O12) holds the others.
+    for (const std::string name : kSteppingCaseNames) {
+        SCOPED_TRACE(name);
+        const BehindProbe probe = behind_probe(name);
+        ASSERT_TRUE(probe.outcomes.count(probe.side));
+        for (const std::string& outcome : probe.outcomes.at(probe.side))
+            EXPECT_TRUE(outcome == "forward" || outcome == "untagged") << outcome;
+        for (const auto& [side, outcomes] : probe.outcomes)
+            for (const std::string& outcome : outcomes)
+                EXPECT_TRUE(outcome == "forward" || outcome == "untagged" || outcome == "held" ||
+                            outcome == "side_behind")
+                    << side << " " << outcome;
+        ASSERT_FALSE(probe.closer.empty());
+        for (const double m : probe.closer) EXPECT_LT(m, .01);
+    }
+}
+
+TEST(BackwardJudgeTests, AFlightCasesLowerLandingIsNotJudged) {
+    // A decision 1 past the lower face's +x and +z edges, heading +x+z: its lower landing, 1 behind on x, is unjudged on
+    // every reachable rectangle (the landing rules read the position after).
+    for (const std::string name : {"blip", "blip_up", "corner_blip", "corner_blip_up"}) {
+        SCOPED_TRACE(name);
+        const Value data = test::stepping_fixture(name);
+        const Scene scene = prepare_scene(key(data, "request"));
+        const MovementCase kind = codec::from_value<MovementCase>(key(data, "case"), "case");
+        InteractionGate gate(scene);
+        GenerationContext c = context(empty_program(to_value(scene.initial)), gate);
+        c.cases = std::set<MovementCase>{kind};
+        const std::vector<MovementChoice> all = generate_choices(MovementType::stepping, c);
+        const auto first = std::find_if(all.begin(), all.end(), [&](const MovementChoice& m) {
+            return has_case(m.profile, kind);
+        });
+        ASSERT_NE(all.end(), first);
+        const Face& lower = context_geometry(c).face(first->profile.case_events.back().lower_face.value());
+        std::optional<std::int64_t> landing;
+        for (const ConstraintRow& r : first->profile.position_constraints)
+            if (r.name == std::string(kLandingRows)) landing = r.t1;
+        ASSERT_TRUE(landing.has_value());
+        double x = -std::numeric_limits<double>::infinity(), z = x;
+        for (const Region& r : lower.regions) {
+            x = std::max(x, r[2]);
+            z = std::max(z, r[3]);
+        }
+        c.forward = Forward{{x + 1., z + 1.}, leg_class(1., 1.).allowed};
+        const std::vector<ReachedOption> tops =
+            reachable_option(c, lower, *landing, first->profile.jump.at(0), {lower.name, "lower landing"});
+        ASSERT_FALSE(tops.empty());
+        for (const ReachedOption& top : tops) {
+            EXPECT_FALSE(top.backward.has_value());
+            EXPECT_TRUE(top.measures.empty());
         }
     }
 }
 
 TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
-    // forward-ceiling: each of the three ceiling-clearance sets is its own move with a Z- forward.
-    std::vector<std::pair<std::string, std::map<std::string, bool>>> moves;
-    for (const MovementChoice& choice : side_choices("forward-ceiling").second) {
-        if (last_case(choice) != MovementCase::slab_boost) continue;
-        const SideVariant& tag = choice.side_variant.value();
-        auto found = std::find_if(moves.begin(), moves.end(), [&](const auto& m) { return m.first == tag.key; });
-        if (found == moves.end()) found = moves.insert(moves.end(), {tag.key, {}});
-        found->second[side_of(choice)] = tag.forward;
-    }
-    std::vector<std::map<std::string, bool>> values;
-    for (const auto& m : moves) values.push_back(m.second);
-    EXPECT_EQ((std::vector<std::map<std::string, bool>>(3, {{"X-", false}, {"X+", false}, {"Z-", true}})), values);
-    // offset-members (targetA x 0..0.5 z 4..6, targetB x 0.5..1 z 5..7, decision point (0.5, 3)): one merged face,
-    // each member's exposed sides in one move, both Z- sides forward.
+    // offset-members (targetA x 0..0.5 z 4..6, targetB x 0.5..1 z 5..7, decision point (0.5, 3)): one merged face of
+    // four rectangles (player space A x -.3...8 z 3.7..6.3, B x .2..1.3 z 4.7..7.3, their overlap's wide x -.3..1.3
+    // z 4.7..6.3 and tall x .2...8 z 3.7..7.3), each the position after of its own moves: per rectangle, one move of
+    // the ways sharing an edge with it (its Z+ side behind the point, backward), its Z- side forward. A notch way
+    // (x >= .8, z <= 4.7 or x <= .2, z >= 6.3) is entered over the edge it shares with the rectangle.
     using Tagged = std::tuple<std::string, double, bool>;
     std::vector<std::pair<std::string, std::set<Tagged>>> rows;
+    std::set<Region> rectangles;
     for (const MovementChoice& choice : side_choices("offset-members").second) {
-        if (last_case(choice) != MovementCase::normal_step) continue;
+        if (last_case(choice) != MovementCase::normal_step || choice.backward_verdict) continue;
         const SideVariant& tag = choice.side_variant.value();
         auto found = std::find_if(rows.begin(), rows.end(), [&](const auto& m) { return m.first == tag.key; });
         if (found == rows.end()) found = rows.insert(rows.end(), {tag.key, {}});
         found->second.insert({side_of(choice), round6(tag.row.rhs), tag.forward});
+        rectangles.insert(named_rectangle(choice.profile.position_constraints, 1, "case:region").value());
     }
-    std::vector<std::set<Tagged>> row_values;
-    for (const auto& r : rows) row_values.push_back(r.second);
-    EXPECT_EQ((std::vector<std::set<Tagged>>{{{"X-", -0.3001, false}, {"X-", 0.1999, false}, {"X+", 0.8001, false},
-                                             {"X+", 1.3001, false}, {"Z-", 3.6999, true}, {"Z-", 4.6999, true}}}),
-              row_values);
+    EXPECT_EQ(4u, rectangles.size());
+    EXPECT_EQ(rectangles.size(), rows.size());
+    std::set<std::set<Tagged>> moves_by_rectangle;
+    for (const auto& r : rows) moves_by_rectangle.insert(r.second);
+    EXPECT_EQ((std::set<std::set<Tagged>>{
+                  {{"X-", -0.3001, false}, {"X+", 0.8001, false}, {"Z-", 3.6999, true}},    // A
+                  {{"X-", 0.1999, false}, {"X+", 1.3001, false}, {"Z-", 4.6999, true}},     // B
+                  {{"X-", -0.3001, false}, {"X+", 1.3001, false}, {"Z-", 4.6999, true}},    // wide
+                  {{"X-", 0.1999, false}, {"X+", 0.8001, false}, {"Z-", 3.6999, true}}}),  // tall
+              moves_by_rectangle);
 }
 
 }  // namespace
