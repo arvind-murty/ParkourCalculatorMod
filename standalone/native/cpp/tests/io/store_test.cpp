@@ -126,6 +126,25 @@ TEST_F(CheckpointStoreTests, FailedManifestPublicationPreservesPreviousCommitted
     EXPECT_TRUE(json_eq(json(R"({"accepted": "new"})"), read_report(path.string())));
 }
 
+TEST_F(CheckpointStoreTests, AFailedArchiveStoresNoneOfItsObjects) {
+    const Value old = json(R"({"accepted": "old"})"), next = object({{"log", array({text(std::string(4000, 'x'))})}});
+    CheckpointStore store(path.string());
+    save(store, old);
+    const std::size_t before = store.size();
+    std::string written;
+    EXPECT_THROW(store.archive([&](CheckpointEncoder& e) -> std::string {
+        e.encode(next);  // its long string is written, then the encoding fails
+        written = e.remember("[\"j\",1]");
+        EXPECT_TRUE(store.known(written));
+        throw std::runtime_error("stopped");
+    }), std::runtime_error);
+    EXPECT_FALSE(store.known(written));
+    EXPECT_EQ(before, store.size());
+    EXPECT_TRUE(json_eq(old, read_report(path.string())));
+    EXPECT_GT(save(store, next), 0);  // the failed archive's objects are new again
+    EXPECT_TRUE(json_eq(next, read_report(path.string())));
+}
+
 TEST_F(CheckpointStoreTests, LegacyAndCompanionErrors) {
     for (const char* name : {"old.json", "old.json.gz"}) {
         const std::filesystem::path legacy = directory.path() / name;

@@ -70,21 +70,15 @@ void EncodeCache::begin_snapshot() {
         it = it->second.epoch + 1 < epoch_ || it->second.container.expired() ? entries_.erase(it) : std::next(it);
 }
 
-CheckpointEncoder::CheckpointEncoder(std::function<bool(const std::string& key)> known, EncodeCache* cache)
-    : known_(std::move(known)), cache_(cache) {}
+CheckpointEncoder::CheckpointEncoder(std::function<void(const std::string& key, const std::string& data)> store,
+                                     EncodeCache* cache)
+    : store_(std::move(store)), cache_(cache) {}
 
 std::string CheckpointEncoder::reference(const std::string& key) const { return "[\"r\",\"" + key + "\"]"; }
 
 std::string CheckpointEncoder::remember(const std::string& data) {
     std::string key = sha256_hex(data);
-    if (!known_(key)) {
-        if (const auto found = pending_index_.find(key); found != pending_index_.end()) {
-            pending[found->second].second = data;
-        } else {
-            pending_index_.emplace(key, pending.size());
-            pending.emplace_back(key, data);
-        }
-    }
+    store_(key, data);
     return key;
 }
 
