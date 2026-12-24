@@ -58,8 +58,8 @@ public:
 
     void save(const DfsSnapshot& snapshot);      // a full save
     void progress(const DfsSnapshot& snapshot);  // a repair's progress: a patch when it can
-    // The final report (metadata, windows, the result with its windows and search state, validation), saved, then the
-    // store compacted.
+    // The final report (metadata, windows, the result with its windows and search state, validation), saved. A
+    // store that held objects before it is then compacted; every object of a new one is in the report.
     void finish(const Value& result, const Value& validation);
     const std::vector<std::string>& windows() const { return windows_; }
 

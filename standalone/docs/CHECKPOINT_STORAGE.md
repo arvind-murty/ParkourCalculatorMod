@@ -90,8 +90,9 @@ it.
 
 The decoder makes independent mutable copies at each reference, matching ordinary JSON's behavior. Literal
 lists/dictionaries that resemble storage tags are escaped by the encoding. Content hashes are checked while reading.
-The store rejects a missing/mismatched companion. On final publication it deletes superseded unreachable objects and
-vacuums the database; current queues and all report audit records remain reachable. Active runs can temporarily
+The store rejects a missing/mismatched companion. When the store held objects before the final save (progress
+saves, or a reused output path), final publication deletes the superseded unreachable ones and vacuums the database; a
+new store has none, so the pass, which reads every object back, is skipped. Current queues and all report audit records remain reachable. Active runs can temporarily
 retain older roots until final compaction.
 
 Storage size and save-time measurements are in [checkpoint cost](../research/checkpoint-cost/README.md).

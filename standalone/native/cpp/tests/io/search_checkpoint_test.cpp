@@ -119,6 +119,21 @@ TEST_F(SearchCheckpointTests, RepairPatchIsFullStateEquivalentIncludingAliases) 
     EXPECT_TRUE(json_eq(json(R"([{"passed": true}])"), key(restored, "validation")));
 }
 
+TEST_F(SearchCheckpointTests, TheFinalSaveLeavesNoUnusedObjects) {
+    const auto result = [](char fill) {
+        return object({{"searchState", kNull}, {"windows", json("[]")}, {"best", object({{"log", array({text(std::string(4000, fill))})}})}});
+    };
+    // A new store, then the same path again: the first report's objects are superseded.
+    for (const char fill : {'a', 'b'}) {
+        auto store = std::make_shared<CheckpointStore>(path.string());
+        SearchSaver(store, json("{}"), EventSearchSnapshot{}, {}).finish(result(fill), json("[]"));
+        EXPECT_TRUE(json_eq(result(fill), key(read_report(path.string()), "result")));
+        const std::size_t kept = store->size();
+        store->compact();
+        EXPECT_EQ(kept, store->size()) << fill;
+    }
+}
+
 // ---- tests/support/repair_resume: RepairHarness and its builders (support/repair.hpp).
 
 using test::repair_resume::route;

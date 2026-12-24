@@ -137,6 +137,7 @@ void SearchSaver::finish(const Value& result, const Value& validation) {
     const Value* state = get(r, "searchState");
     const Value* dfs = state && is_object(*state) ? get(fields(*state), "dfs") : nullptr;
     const bool stored = dfs && !is_null(*dfs);
+    const bool superseding = store_->size() > 0;  // earlier saves may have left objects this one does not reach
     if (stored) store_windows(*dfs);
     const std::string root = store_->archive([&](CheckpointEncoder& e) {
         const std::string references = e.references(windows_);
@@ -155,7 +156,7 @@ void SearchSaver::finish(const Value& result, const Value& validation) {
         return document(e, {{"windows", references}, {"result", e.entries(entries)}, {"validation", e.encode(validation)}});
     }).root;
     store_->publish(root);
-    store_->compact();
+    if (superseding) store_->compact();
 }
 
 void SearchSaver::progress(const DfsSnapshot& snapshot) {
