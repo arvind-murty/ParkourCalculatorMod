@@ -380,8 +380,8 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
   is kept.
 - **Candidates** come from `faster_takeoff_entries` (`search/node`)
   without building anything: the launch tables (`face_table`, measured from P's face) give the top faces and
-  undersides (candidate keys name them: a ceiling or grind by its underside, `lid under`), and the gate's airtime
-  table (`movement/airtimes`, built once per launch face from vertical replays) gives each move's airtime A onto each
+  undersides (candidate keys name them: a ceiling or grind by its underside, `lid under`), and the gate's transfer
+  table (`movement/transfer_table`, built once per launch face from vertical replays) gives each move's airtime A onto each
   face, of which a candidate takes the fastest (A = 2 for slab boosts; a ceiling,
   grind or corner jump cancel A is its earliest descent through a landing top of
   the launch table, a grind's or corner jump cancel's 2 onto a top at the take-off
@@ -407,7 +407,7 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
   2. **Run-off onto another face B**: k run ticks, the last carrying the player
      past the edge, then the walk-off: its walk-off input (grounded, so it moves as
      a run tick, but its Y phase already falls) and its air inputs through the
-     landing, W inputs in all, the airtime table's walk-off entry onto B (B in the
+     landing, W inputs in all, the transfer table's walk-off ending onto B (B in the
      launch face's walk-off set, within its radius at W). The fewest k, from 0 to
      10, with k + W < J_B,
      the airtime of a jump from P onto B: the vertical replay of an unhit jump,

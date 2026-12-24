@@ -1,9 +1,8 @@
-#include "pkc/movement/airtimes.hpp"
+#include "pkc/movement/transfer_table.hpp"
 
 #include <cmath>
 #include <map>
-#include <set>
-#include <tuple>
+#include <utility>
 
 #include "pkc/movement/cases.hpp"
 #include "pkc/movement/generation.hpp"
@@ -14,7 +13,7 @@
 
 namespace pkc {
 
-std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const Launch& launch) {
+TransferTable transfer_table(InteractionGate& gate, const Launch& launch) {
     const double top = launch.feet;
     const Scene& scene = gate.scene();
     const SceneGeometry& geometry = gate.geometry();
@@ -46,24 +45,30 @@ std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const Launch& launch
         return t.ticks;
     };
     const Face& from = geometry.face(launch.face);
-    // (kind, via, face) -> the fastest airtime, kept only within the face table's reach at that airtime.
-    std::map<std::tuple<JumpKind, std::optional<std::string>, std::string>, std::int64_t> found;
-    auto add = [&](JumpKind kind, const std::optional<std::string>& via, const std::string& face,
-                   std::optional<std::int64_t> airtime) {
-        const Takeoff takeoff = kind == JumpKind::walk_off ? Takeoff::walk_off : Takeoff::jump;
+    // The fastest airtime onto each face, kept only within the face table's reach at that airtime.
+    auto fastest = [&](std::map<std::string, std::int64_t>& onto, Takeoff takeoff, const std::string& face,
+                       std::optional<std::int64_t> airtime) {
         if (!airtime || !within_reach(from, geometry.face(face), takeoff, *airtime)) return;
-        const auto [it, inserted] = found.emplace(std::make_tuple(kind, via, face), *airtime);
+        const auto [it, inserted] = onto.emplace(face, *airtime);
         if (!inserted && *airtime < it->second) it->second = *airtime;
     };
+    // (start kind, via) -> each landing face's fastest airtime.
+    std::map<std::pair<StartKind, std::optional<std::string>>, std::map<std::string, std::int64_t>> starts;
+    auto add = [&](StartKind kind, const std::optional<std::string>& via, const std::string& face,
+                   std::optional<std::int64_t> airtime) {
+        fastest(starts[{kind, via}], kind == StartKind::walk_off ? Takeoff::walk_off : Takeoff::jump, face, airtime);
+    };
+    std::map<std::string, std::int64_t> slab_boosts;  // the ground moves' target faces
     const Trace trace = replay(rest(top), 200, true, {}, {}, threshold);
-    for (const std::string& face : kinds.landing) add(JumpKind::jump, std::nullopt, face, landing(trace, tops.at(face)));
+    for (const std::string& face : kinds.landing)
+        add(StartKind::jump, std::nullopt, face, landing(trace, tops.at(face)));
     // A walk-off input starts grounded but off the launch top (the run tick before it carried the player past the
     // edge), so its Y phase already falls: the no-jump replay's first input. From a pretend face the player falls onto
     // the face under it too.
     const Trace fall = replay(rest(top), 200, false, {}, {}, threshold);
     for (const std::string& face : kinds.walk_off)
         if (face != launch.face || !launch.supported)
-            add(JumpKind::walk_off, std::nullopt, face, landing(fall, tops.at(face)));
+            add(StartKind::walk_off, std::nullopt, face, landing(fall, tops.at(face)));
     const std::vector<const Face*> undersides =
         scene.ceiling_hits.value_or(true) ? geometry.contact_faces(1, -1) : std::vector<const Face*>{};
     for (const Face* underside : undersides) {
@@ -78,14 +83,14 @@ std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const Launch& launch
         contact.direction = 1;
         const Trace bounced = replay(rest(top), 200, true, {contact}, {}, threshold);
         for (const std::string& face : kinds.landing)
-            add(JumpKind::ceiling, underside->name, face, landing(bounced, tops.at(face)));
+            add(StartKind::ceiling, underside->name, face, landing(bounced, tops.at(face)));
         const double clearance = plane - top;
         if (0 <= clearance && clearance < f32(.42))
             for (const std::string& face : kinds.landing) {
                 VerticalContact grind;
                 grind.movement_case = MovementCase::grind;
                 grind.clearance = clearance;
-                add(JumpKind::grind, underside->name, face, case_airtime(grind, tops.at(face)));
+                add(StartKind::grind, underside->name, face, case_airtime(grind, tops.at(face)));
             }
     }
     // Slab boosts rise from the launch onto its step neighbours. A corner jump cancel passes a convex corner of one and
@@ -95,7 +100,7 @@ std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const Launch& launch
     for (const Face* neighbour : from.step_neighbours) {
         const double rise = neighbour->plane - top;
         if (!(f32(.42) < rise && rise <= f32(.6))) continue;
-        add(JumpKind::slab_boost, neighbour->name, neighbour->name, 2);
+        fastest(slab_boosts, Takeoff::jump, neighbour->name, 2);
         bool cornered = false;
         for (std::int64_t xdir : {-1, 1})
             for (std::int64_t zdir : {-1, 1}) cornered = cornered || !convex_corners(*neighbour, xdir, zdir, top).empty();
@@ -104,12 +109,19 @@ std::vector<LaunchJump> launch_jumps(InteractionGate& gate, const Launch& launch
             VerticalContact cancel;
             cancel.movement_case = MovementCase::corner_jump_cancel;
             cancel.higher_height = neighbour->plane;
-            add(JumpKind::corner_jump_cancel, neighbour->name, face, case_airtime(cancel, tops.at(face)));
+            add(StartKind::corner_jump_cancel, neighbour->name, face, case_airtime(cancel, tops.at(face)));
         }
     }
-    std::vector<LaunchJump> out;
-    for (const auto& [key, airtime] : found)
-        out.push_back(LaunchJump{std::get<0>(key), std::get<1>(key), std::get<2>(key), airtime});
+    auto on_top = [&](const std::string& face) { return Launch{face, tops.at(face), true}; };
+    TransferTable out;
+    for (const auto& [key, onto] : starts) {
+        if (onto.empty()) continue;
+        AirborneStart& start = out.starts.emplace_back(AirborneStart{key.first, key.second, {}});
+        for (const auto& [face, airtime] : onto)
+            start.endings.push_back(FlightEnding{EndingKind::land, on_top(face), airtime});
+    }
+    for (const auto& [face, airtime] : slab_boosts)
+        out.ground.push_back(GroundMove{GroundKind::slab_boost, on_top(face), airtime});
     return out;
 }
 

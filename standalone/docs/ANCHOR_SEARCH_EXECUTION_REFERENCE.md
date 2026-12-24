@@ -126,7 +126,7 @@ Two preparation limits come from the shortest chains of one and two jumps on L
 alone, with H the shortest return the decision itself generates at p = 0: a move whose
 first input jumps, landing back on L, counted in inputs from the decision. Generation's
 reach decides which returns exist (a two-input corner jump cancel returns only where L
-continues past the corner), so the airtime table's formula estimate does not set it:
+continues past the corner), so the transfer table's formula estimate does not set it:
 
 - p stays within `max_takeoff_run_ticks()` (11) and below H; without a generated return
   only the 11 applies, and without a named face p is 0 (a pretend face after a blip-up,

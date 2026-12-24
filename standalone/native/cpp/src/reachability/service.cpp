@@ -130,11 +130,11 @@ std::optional<ProgramProof> InteractionGate::required(const std::shared_ptr<cons
     return required_proof(*analysis, *program, geometry_);
 }
 
-const std::vector<LaunchJump>& InteractionGate::airtimes(const std::optional<Launch>& launch) {
-    static const std::vector<LaunchJump> kNone;
+const TransferTable& InteractionGate::transfers(const std::optional<Launch>& launch) {
+    static const TransferTable kNone;
     if (!launch) return kNone;
-    auto found = airtimes_.find(*launch);
-    if (found == airtimes_.end()) found = airtimes_.emplace(*launch, launch_jumps(*this, *launch)).first;
+    auto found = transfers_.find(*launch);
+    if (found == transfers_.end()) found = transfers_.emplace(*launch, transfer_table(*this, *launch)).first;
     return found->second;
 }
 

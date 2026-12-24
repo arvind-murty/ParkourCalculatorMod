@@ -105,7 +105,7 @@ enum class Takeoff { jump, walk_off };
 // walk-off input (grounded, so it moves as a run tick, but already falling) through the landing input.
 double reach_radius(Takeoff takeoff, std::int64_t airtime);
 // Whether `face`'s cover lies within reach_radius(takeoff, airtime) of the `launch` top's regions (never for a launch
-// too narrow to stand in): the face table's test, which the airtime table applies to each of its entries.
+// too narrow to stand in): the face table's test, which the transfer table applies to each of its landings.
 bool within_reach(const Face& launch, const Face& face, Takeoff takeoff, std::int64_t airtime);
 
 // The faces a flight from a launch top can meet, by kind: docs/design/OBSTACLE_RELEVANCE.md. Each face of `landing`,

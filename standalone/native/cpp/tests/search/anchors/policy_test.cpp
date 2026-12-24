@@ -17,8 +17,8 @@
 
 #include "pkc/canonical.hpp"
 #include "pkc/io/store.hpp"
-#include "pkc/movement/airtimes.hpp"
 #include "pkc/movement/contact_combinations.hpp"
+#include "pkc/movement/transfer_table.hpp"
 #include "pkc/program.hpp"
 #include "pkc/reachability/service.hpp"
 #include "pkc/scene/normalize.hpp"
@@ -1468,8 +1468,10 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     auto table_onto = [&](const std::string& face) {
         InteractionGate gate(s);
         std::optional<std::int64_t> out;
-        for (const LaunchJump& jump : gate.airtimes(Launch{"start", 2., true}))
-            if (jump.kind == JumpKind::corner_jump_cancel && jump.face == face) out = jump.airtime;
+        for (const AirborneStart& start : gate.transfers(Launch{"start", 2., true}).starts)
+            if (start.kind == StartKind::corner_jump_cancel)
+                for (const FlightEnding& ending : start.endings)
+                    if (ending.target.face == face) out = ending.airtime;
         return out;
     };
     EXPECT_EQ(std::optional<std::int64_t>(2), table_onto("start"));

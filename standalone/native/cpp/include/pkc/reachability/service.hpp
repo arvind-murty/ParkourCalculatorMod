@@ -18,9 +18,9 @@
 #include "pkc/envelopes.hpp"
 #include "pkc/numerics/disk.hpp"
 #include "pkc/numerics/result.hpp"
-#include "pkc/movement/airtimes.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
+#include "pkc/movement/transfer_table.hpp"
 #include "pkc/ordered_map.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/scene.hpp"
@@ -58,8 +58,8 @@ public:
     const Scene& scene() const { return scene_; }
     const SceneGeometry& geometry() const { return geometry_; }
     const std::vector<const Face*>& top_faces() const { return geometry_.contact_faces(1, 1); }
-    // The airtime table from `launch` (movement/airtimes.hpp), built once per launch; empty for none.
-    const std::vector<LaunchJump>& airtimes(const std::optional<Launch>& launch);
+    // The transfer table from `launch` (movement/transfer_table.hpp), built once per launch; empty for none.
+    const TransferTable& transfers(const std::optional<Launch>& launch);
 
     // The preparation and analysis for the default scene; nullptr when the vertical schedule is infeasible.
     std::shared_ptr<const GatePrepared> prepared(const std::shared_ptr<const Program>& program,
@@ -140,8 +140,8 @@ private:
     // approaches and horizons: insertion order, at most 512 (a hit does not refresh).
     std::list<std::pair<std::string, std::any>> approaches_;
     std::unordered_map<std::string, std::list<std::pair<std::string, std::any>>::iterator> approach_index_;
-    // One airtime table per launch (top, feet height, supported): a scene's few tops, never evicted.
-    std::map<Launch, std::vector<LaunchJump>> airtimes_;
+    // One transfer table per launch (top, feet height, supported): a scene's few tops, never evicted.
+    std::map<Launch, TransferTable> transfers_;
 };
 
 // The gate functions generators call with a context. A null gate means no screen, no exclusion logged and the

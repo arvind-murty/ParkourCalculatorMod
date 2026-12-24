@@ -14,7 +14,7 @@
 | `runs/` | Ignored local runs. |
 
 Source directories follow responsibilities: `scene` (geometry, normalization, objectives, routes and schedules,
-scene checks, ladder columns), `movement` (contact events, units, ladders, generators, vertical traces and the airtime table), `spatial`
+scene checks, ladder columns), `movement` (contact events, units, ladders, generators, vertical traces and the transfer table), `spatial`
 (the face table, reach tables, planar covers, box helpers, passages), `constraints` (encounters, avoidance alternatives, contacts),
 `reachability` (the interaction gate, screens, viability), `heuristics` (the search's pure
 heading judges: backward moves, the launch-face fit, the forward side; where a stepping case puts the player; and

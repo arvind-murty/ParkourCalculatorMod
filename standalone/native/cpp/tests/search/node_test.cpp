@@ -25,11 +25,11 @@
 #include "pkc/coefficients.hpp"
 #include "pkc/heuristics/stepping.hpp"
 #include "pkc/io/search_records.hpp"
-#include "pkc/movement/airtimes.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
 #include "pkc/movement/settings.hpp"
+#include "pkc/movement/transfer_table.hpp"
 #include "pkc/program.hpp"
 #include "pkc/scene/normalize.hpp"
 #include "pkc/scene/static_collision.hpp"
@@ -2574,14 +2574,16 @@ TEST(PreparedMoveTests, RunsStayBelowTheShortestReturnAndAPreparedReturnBelowTwo
     FrontierRun run(stepup2());
     NodeSearch search = run.node_search();
     const Program root = start_on(run);
-    const std::vector<LaunchJump>& table = run.gate.airtimes(run.gate.geometry().launch_on("start"));
-    ASSERT_TRUE(std::any_of(table.begin(), table.end(), [](const LaunchJump& j) {
-        return j.kind == JumpKind::slab_boost && j.face == "slab" && j.airtime == 2;
+    const TransferTable& table = run.gate.transfers(run.gate.geometry().launch_on("start"));
+    ASSERT_TRUE(std::any_of(table.ground.begin(), table.ground.end(), [](const GroundMove& m) {
+        return m.kind == GroundKind::slab_boost && m.target.face == "slab" && m.airtime == 2;
     }));
     // The table's formula also lists a two-input corner jump cancel back onto start, which generation rules out: nothing
     // of start lies past slab's corners.
-    EXPECT_TRUE(std::any_of(table.begin(), table.end(), [](const LaunchJump& j) {
-        return j.kind == JumpKind::corner_jump_cancel && j.face == "start" && j.airtime == 2;
+    EXPECT_TRUE(std::any_of(table.starts.begin(), table.starts.end(), [](const AirborneStart& s) {
+        return s.kind == StartKind::corner_jump_cancel &&
+               std::any_of(s.endings.begin(), s.endings.end(),
+                           [](const FlightEnding& e) { return e.target.face == "start" && e.airtime == 2; });
     }));
     ASSERT_EQ((std::vector<std::int64_t>{12}), generated_returns(run, search, root, search.frame.max_inputs));
     std::set<std::int64_t> expanded;
