@@ -134,7 +134,8 @@ const TransferTable& InteractionGate::transfers(const std::optional<Launch>& lau
     static const TransferTable kNone;
     if (!launch) return kNone;
     auto found = transfers_.find(*launch);
-    if (found == transfers_.end()) found = transfers_.emplace(*launch, transfer_table(*this, *launch)).first;
+    if (found == transfers_.end())
+        found = transfers_.emplace(*launch, transfer_table(scene_, geometry_, *launch)).first;
     return found->second;
 }
 

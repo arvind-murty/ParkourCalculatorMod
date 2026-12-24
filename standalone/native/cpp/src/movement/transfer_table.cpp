@@ -12,7 +12,6 @@
 #include "pkc/movement/cases.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/movement/normal.hpp"
-#include "pkc/reachability/service.hpp"
 #include "pkc/spatial/surfaces.hpp"
 #include "pkc/vertical.hpp"
 
@@ -26,21 +25,18 @@ Rows joined(Rows a, const Rows& b) {
     return a;
 }
 
-// A variant's rows and, while the table is built, what its landing groups are judged by: a start variant's crossing
-// (a walk-off's way off the launch face, or the one line a grind entry or corner jump cancel crosses, moving in its
-// direction; neither for a start with no crossing) and an ending variant's first rectangle (the landing rectangle, a
-// blip family's lower rectangle).
-struct Variant {
-    Rows rows;
+// A variant as the table lists it and, while the table is built, what its landing groups are judged by: a start
+// variant's crossing (a walk-off's way off the launch face, or the one line a grind entry or corner jump cancel
+// crosses, moving in its direction; neither for a start with no crossing) and an ending variant's first rectangle (the
+// landing rectangle, a blip family's lower rectangle).
+struct Variant : TransferVariant {
     std::optional<FaceSide> way;
     std::optional<SideBound> line;
     std::optional<Region> first;
 };
 
-std::vector<Rows> rows_of(const std::vector<Variant>& variants) {
-    std::vector<Rows> out;
-    for (const Variant& v : variants) out.push_back(v.rows);
-    return out;
+std::vector<TransferVariant> listed(const std::vector<Variant>& variants) {
+    return std::vector<TransferVariant>(variants.begin(), variants.end());
 }
 
 // Each variant once, in order: generation lists a choice whose rows equal another's once (its `made` sets).
@@ -56,19 +52,20 @@ std::vector<Variant> distinct(const std::vector<Variant>& all) {
 std::vector<Variant> contact_rectangles(const Face& face, std::int64_t state) {
     std::vector<Variant> out;
     for (const Region& r : face.regions)
-        out.push_back(Variant{with_part(finite_rows(1, r, state), RowPart::variant), std::nullopt, std::nullopt, r});
+        out.push_back(
+            Variant{{with_part(finite_rows(1, r, state), RowPart::variant), r}, std::nullopt, std::nullopt, r});
     return distinct(out);
 }
 
 // Each way into each rectangle of `face` (entries at feet height `y` on `state`, named `name`), then the rectangle's
 // rows at the next state under `after`'s name (a case's position after), as the stepping and grind cases write them.
-// Its crossing: the entry's edge, moving into the face.
+// Its crossing: the entry's edge, moving into the face; the rectangle is the one judged, the entry's rows its span.
 std::vector<Variant> entered(const Face& face, double y, std::int64_t state, const std::string& name, After after) {
     std::vector<Variant> out;
     for (const Region& r : face.regions) {
         const Rows rectangle = with_part(rectangle_rows(r, state + 1, region_rows(after)), RowPart::variant);
         for (const EdgeEntry& entry : entries(face, r, y, state, name))
-            out.push_back(Variant{joined(entry.rows, rectangle), std::nullopt,
+            out.push_back(Variant{{joined(entry.rows, rectangle), r, 0, entry.rows.size()}, std::nullopt,
                                   SideBound{entry.edge.axis == 0 ? Axis::x : Axis::z, -entry.edge.sign,
                                             entry.edge.coordinate},
                                   std::nullopt});
@@ -77,14 +74,18 @@ std::vector<Variant> entered(const Face& face, double y, std::int64_t state, con
 }
 
 // Each convex corner of `face` at feet height `y`, over the four direction pairs, as corner_rows over `first` and the
-// next state. Its crossing: the corner's X edge, moving in the corner's x direction (the Z edge is only passed).
+// next state. Its crossing: the corner's X edge, moving in the corner's x direction (the Z edge is only passed); every
+// row is its span.
 std::vector<Variant> cornered_rows(const Face& face, double y, std::int64_t first) {
     std::vector<Variant> out;
     for (std::int64_t xdir : {-1, 1})
         for (std::int64_t zdir : {-1, 1})
-            for (const Corner& corner : convex_corners(face, xdir, zdir, y))
-                out.push_back(Variant{with_part(corner_rows(corner, first, first + 1, xdir), RowPart::variant),
-                                      std::nullopt, SideBound{Axis::x, xdir, corner.x.coordinate}, std::nullopt});
+            for (const Corner& corner : convex_corners(face, xdir, zdir, y)) {
+                Rows rows = with_part(corner_rows(corner, first, first + 1, xdir), RowPart::variant);
+                const std::size_t n = rows.size();
+                out.push_back(Variant{{std::move(rows), std::nullopt, 0, n}, std::nullopt,
+                                      SideBound{Axis::x, xdir, corner.x.coordinate}, std::nullopt});
+            }
     return distinct(out);
 }
 
@@ -92,7 +93,7 @@ std::vector<Variant> cornered_rows(const Face& face, double y, std::int64_t firs
 // the joined rows bound no region), each in its landing group against its first rectangle (leave_class, launched from
 // `from`; side with no crossing). None when no start variant pairs with it: generation never completes it.
 std::optional<EndingVariant> paired(const Face& from, const std::vector<Variant>& starts, const Variant& ending) {
-    EndingVariant out{ending.rows, {}, {}, {}};
+    EndingVariant out{static_cast<const TransferVariant&>(ending), {}, {}, {}};
     for (std::size_t i = 0; i < starts.size(); ++i) {
         if (!rows_bound_regions(joined(starts[i].rows, ending.rows))) continue;
         const LeaveClass c =
@@ -117,7 +118,7 @@ void keep_paired(AirborneStart& start, const std::vector<Variant>& variants) {
     start.variants.clear();
     for (std::size_t i = 0; i < variants.size(); ++i) {
         renumbered[i] = start.variants.size();
-        if (used[i]) start.variants.push_back(variants[i].rows);
+        if (used[i]) start.variants.push_back(variants[i]);
     }
     for (FlightEnding& ending : start.endings)
         for (EndingVariant& variant : ending.variants)
@@ -127,10 +128,8 @@ void keep_paired(AirborneStart& start, const std::vector<Variant>& variants) {
 
 }  // namespace
 
-TransferTable transfer_table(InteractionGate& gate, const Launch& launch) {
+TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, const Launch& launch) {
     const double top = launch.feet;
-    const Scene& scene = gate.scene();
-    const SceneGeometry& geometry = gate.geometry();
     const FaceTable& kinds = geometry.reachable(launch);
     std::map<std::string, double> tops;  // every top face's plane
     for (const Face& face : geometry.faces(1, 1)) tops.emplace(face.name, face.plane);
@@ -193,8 +192,9 @@ TransferTable transfer_table(InteractionGate& gate, const Launch& launch) {
     if (!launch.supported) ways = {Variant{}};
     else
         for (const FaceSide& way : ways_off(from))
-            ways.push_back(Variant{with_part(way_rows(way, 0, "walk_off:" + from.name), RowPart::variant), way,
-                                   std::nullopt, std::nullopt});
+            ways.push_back(Variant{{with_part(way_rows(way, 0, "walk_off:" + from.name), RowPart::variant),
+                                    std::nullopt, 0, 0},
+                                   way, std::nullopt, std::nullopt});
     ways = distinct(ways);
     for (const std::string& face : kinds.walk_off)
         if (face != launch.face || !launch.supported)
@@ -245,7 +245,7 @@ TransferTable transfer_table(InteractionGate& gate, const Launch& launch) {
         if (!(0 < rise && rise <= f32(.6))) continue;
         // A step and a slab boost enter a top rectangle by a way into it on their first input and stand in it on the
         // next state.
-        const std::vector<Rows> steps = rows_of(entered(*neighbour, top, 0, "case:outside", After::top));
+        const std::vector<TransferVariant> steps = listed(entered(*neighbour, top, 0, "case:outside", After::top));
         if (!steps.empty()) ground.push_back(GroundMove{GroundKind::step, on_top(neighbour->name), 1, steps});
         if (!(f32(.42) < rise)) continue;
         if (!steps.empty() && within_reach(from, *neighbour, Takeoff::jump, 2))
@@ -274,15 +274,20 @@ TransferTable transfer_table(InteractionGate& gate, const Launch& launch) {
         const double y = t.position.at(static_cast<std::size_t>(L));
         std::vector<Variant> lowers;
         for (const Region& a : lower.regions)
-            lowers.push_back(Variant{with_part(rectangle_rows(a, L, kLandingRows), RowPart::variant), std::nullopt,
-                                     std::nullopt, a});
-        // Each lower rectangle, then each of `onto`; its first rectangle is the lower one.
+            lowers.push_back(Variant{{with_part(rectangle_rows(a, L, kLandingRows), RowPart::variant), std::nullopt,
+                                      0, 0},
+                                     std::nullopt, std::nullopt, a});
+        // Each lower rectangle, then each of `onto`; its first rectangle is the lower one, its judged rectangle and
+        // span `onto`'s (the span after the lower rectangle's rows).
         auto after_lower = [&](const std::vector<Variant>& onto) {
             std::vector<Variant> out;
             for (const Variant& lower_part : lowers)
-                for (const Variant& v : onto)
-                    out.push_back(
-                        Variant{joined(lower_part.rows, v.rows), std::nullopt, std::nullopt, lower_part.first});
+                for (const Variant& v : onto) {
+                    const std::size_t n = lower_part.rows.size();
+                    out.push_back(Variant{{joined(lower_part.rows, v.rows), v.judged, n + v.crossing_begin,
+                                           n + v.crossing_end},
+                                          std::nullopt, std::nullopt, lower_part.first});
+                }
             return distinct(out);
         };
         for (const Face* higher : lower.step_neighbours) {

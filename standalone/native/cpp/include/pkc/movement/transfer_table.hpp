@@ -22,11 +22,21 @@
 #include <vector>
 
 #include "pkc/program.hpp"
+#include "pkc/scene/scene.hpp"
 #include "pkc/spatial/surfaces.hpp"
 
 namespace pkc {
 
-class InteractionGate;
+// One variant: its rows, the rectangle generation's landing rules and backward verdict judge (a landing's or ceiling
+// hit's rectangle, or the rectangle a grind, step, slab boost, blip or blip-up ends in; none for a walk-off way, a
+// corner, which corner_after judges from its rows, or an empty variant), and the span [crossing_begin, crossing_end)
+// of its rows that is its way in or corner: side_variants reads the span's first row as the side's entry and every
+// other row as what the move's sides share (empty for a variant without a way in or corner).
+struct TransferVariant {
+    std::vector<ConstraintRow> rows;
+    std::optional<Region> judged;
+    std::size_t crossing_begin = 0, crossing_end = 0;
+};
 
 // How a transfer leaves the launch into the air: a normal jump; a jump hitting the underside `via` (ceiling) or
 // grinding it (grind); a corner jump cancel past the step neighbour `via`; a walk-off, with no jump.
@@ -48,8 +58,7 @@ enum class GroundKind { slab_boost, step };
 // ceiling hit, a pretend launch's walk-off) lists every variant as side. Forward and side are tried together, backward
 // only when neither has a variant the arrival reaches (the drop rule, at expansion). An ending variant no start variant
 // pairs with is left out, and so is an ending left with no variant.
-struct EndingVariant {
-    std::vector<ConstraintRow> rows;
+struct EndingVariant : TransferVariant {
     std::vector<std::size_t> forward, side, backward;
 };
 
@@ -73,7 +82,7 @@ struct AirborneStart {
     StartKind kind = StartKind::jump;
     std::optional<std::string> via;
     std::vector<FlightEnding> endings;
-    std::vector<std::vector<ConstraintRow>> variants;
+    std::vector<TransferVariant> variants;
 };
 
 // One ground move onto its target's face (a step neighbour of the launch's face), with its airtime: 2 for a slab boost,
@@ -82,7 +91,7 @@ struct GroundMove {
     GroundKind kind = GroundKind::slab_boost;
     Launch target;
     std::int64_t airtime = 0;
-    std::vector<std::vector<ConstraintRow>> variants;
+    std::vector<TransferVariant> variants;
 };
 
 // The starts, ordered by kind then via (a start with no ending is left out, and a start lists only the variants some
@@ -94,6 +103,6 @@ struct TransferTable {
 
 // Every transfer from `launch` with its feet. Ceiling and grind starts only when the scene allows ceiling hits;
 // walk-offs onto faces other than a supported launch's own (a pretend face's player falls onto the face under it).
-TransferTable transfer_table(InteractionGate& gate, const Launch& launch);
+TransferTable transfer_table(const Scene& scene, const SceneGeometry& geometry, const Launch& launch);
 
 }  // namespace pkc
