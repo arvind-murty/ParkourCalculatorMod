@@ -21,7 +21,9 @@ namespace {
 const double G = 1e-2;  // an answer this close to its node's bound stops the push and needs no probe
 const double W0 = .3, RAMP = 1.2, W_MAX = 1e3, MOMENTUM = .5;
 const int PUSH_CAP = 10;
-const int QUADRANT_BUDGET = 7;    // Clarabel solves of the sector check
+// A push step's gap. Far under kTickGapWanted, because a tick's shortfall counts in it only times the tick's small pull.
+const double STEP_GAP = 1e-10;
+const int QUADRANT_BUDGET = 7;    // solves of the sector check
 const double QUADRANT_FULL = 1e-7;  // a sector solution this little short ends the check open
 const double LEVEL_STEP = 1e-2;
 const int LEVEL_PROBES = 3, PROBE_CAP = 5;
@@ -60,12 +62,12 @@ DiskSpec content_of(const Problem& problem) {
 
 double objective_of(const Candidate& candidate) { return candidate.objective; }
 
-// Clarabel problem the push steps re-solve with new linear costs: the request's rows plus cuts and a level row.
+// The problem the push steps solve again with new pulls: the request's rows plus cuts and a level row.
 struct Node {
     bool feasible = false;
-    Controls central, disk;
+    Controls start, disk;  // the pushes' first pull (a point that fits), and the disk optimum
     double bound = 0.;
-    std::shared_ptr<DiskProblem> built;
+    TickProblem problem;
 };
 
 struct PushState {  // (y, w, last_full, best, history)
@@ -99,7 +101,7 @@ public:
 
     double started;
     int sense;
-    int clarabel = 0;
+    int solves = 0;
     std::optional<Candidate> best;  // the best answer so far, which a deadline does not discard
     // info
     PostAlarmMethod method = PostAlarmMethod::none;
@@ -120,35 +122,38 @@ private:
         if (step_deadline()) throw Stop{NumericalTermination::time_limit};
     }
 
-    std::pair<DiskDecision, std::shared_ptr<DiskProblem>> decide(const DiskSpec& content,
-                                                          const std::vector<DiskCut>& cuts = {},
-                                                          const std::optional<DiskLevel>& level = std::nullopt) {
+    DiskDecision decide(const DiskSpec& content, const std::vector<DiskCut>& cuts = {},
+                        const std::optional<DiskLevel>& level = std::nullopt) {
         check();
-        auto result = disk_decide(content, deadline_ - seconds_now(), services_.limits, cuts, level);
-        clarabel += 1 + static_cast<int>(result.first.retried.value_or(false));
-        if (disk_limit(result.first.status)) check();  // a limit the deadline cut short is no verdict
-        return result;
+        ++solves;
+        return disk_solve(content, cuts, level);
+    }
+
+    // The point's pushes, except that one with no direction gets a slight diagonal one: limits that balance leave a push
+    // at zero, which a pull along itself never grows, and a diagonal has a part along whichever axis is free. Slight, so
+    // that the objective still decides where it can.
+    Controls directed(Controls point) const {
+        for (std::size_t t = 0; t < point.size(); ++t) {
+            const double part = 1e-3 * problem_.magnitude[t];
+            if (std::hypot(point[t][0], point[t][1]) < kPostAlarmFull * problem_.magnitude[t]) point[t] = {part, part};
+        }
+        return point;
     }
 
     Node node(const DiskSpec& content, const std::vector<DiskCut>& cuts = {},
               const std::optional<DiskLevel>& level = std::nullopt,
               const std::optional<std::pair<double, Controls>>& disk_point = std::nullopt) {
         Node out;
-        const auto central = decide(without_objective(content), cuts, level);
-        if (central.first.outcome != DiskOutcome::feasible) return out;
-        out.central = controls_of(central.first.controls.value());
+        const DiskDecision fits = decide(without_objective(content), cuts, level);
+        if (fits.outcome != DiskOutcome::feasible) return out;
+        out.start = directed(controls_of(fits.controls.value()));
+        out.problem = tick_problem(content, cuts, level);
+        out.problem.gap_wanted = STEP_GAP;
         if (disk_point) {
             // The request's own disk solve already gave the bound and its point (setup reuse).
             std::tie(out.bound, out.disk) = *disk_point;
-            try {
-                out.built = std::make_shared<DiskProblem>(content, services_.limits.cap, services_.limits.max_iter);
-            } catch (const std::exception&) {
-                return out;
-            }
         } else {
-            auto result = decide(content, cuts, level);
-            out.built = result.second;
-            const DiskDecision& r = result.first;
+            const DiskDecision r = decide(content, cuts, level);
             if (r.outcome != DiskOutcome::feasible) return out;
             out.bound = r.objective.value();
             out.disk = controls_of(r.controls.value());
@@ -157,17 +162,16 @@ private:
         return out;
     }
 
-    // Minimizes w*cost - sum_t y_t.u_t; the point whatever the status when finite (the validator judges it).
-    std::optional<Controls> step(Node& node, const Controls& y, double w) {
+    // Maximizes w times the objective plus sum_t y_t.u_t.
+    std::optional<Controls> step(const Node& node, const Controls& y, double w) {
         check();
-        std::vector<double> q = node.built->cost();
-        for (double& v : q) v = w * v;
-        const auto& columns = node.built->columns();
-        for (std::size_t t = 0; t < std::min(y.size(), columns.size()); ++t)
-            for (int a = 0; a < 2; ++a) q[columns[t][a]] -= y[t][a];
-        node.built->update_q(q);
-        ++clarabel;
-        return node.built->solve_controls();
+        TickProblem problem = node.problem;
+        for (double& v : problem.goal->aim) v *= w;
+        problem.pull = y;
+        ++solves;
+        const TickAnswer answer = solve_ticks(problem);
+        if (answer.verdict != TickVerdict::feasible) return std::nullopt;
+        return controls_of(answer.pushes);
     }
 
     bool better(double value, const std::optional<Candidate>& other) const {
@@ -246,14 +250,13 @@ private:
         std::priority_queue<Entry, std::vector<Entry>, decltype(later)> heap(later);
         heap.emplace(0., 0, Sectors{});
         std::int64_t counter = 1;
-        int solves = 0;
+        int tried = 0;
         while (!heap.empty()) {
-            if (solves >= QUADRANT_BUDGET) return QuadrantVerdict::open;
+            if (tried >= QUADRANT_BUDGET) return QuadrantVerdict::open;
             const Sectors sectors = std::get<2>(heap.top());
             heap.pop();
-            const auto result = decide(free, sector_cuts(sectors, magnitude));
-            ++solves;
-            const DiskDecision& r = result.first;
+            const DiskDecision r = decide(free, sector_cuts(sectors, magnitude));
+            ++tried;
             if (r.outcome != DiskOutcome::feasible) continue;
             const std::vector<std::array<double, 2>>& controls = r.controls.value();
             const DiskDeficits deficit = disk_deficits(problem_, controls_of(controls));
@@ -276,7 +279,7 @@ private:
             const DiskLevel level{content_.objective.value(), objective_of(found_best) + sense * LEVEL_STEP};
             Node probe = node(exact_, {}, level);
             if (!probe.feasible) break;
-            const Pushed pushed = push(probe, &probe.central, PROBE_CAP, true);
+            const Pushed pushed = push(probe, &probe.start, PROBE_CAP, true);
             if (!pushed.best || sense * objective_of(*pushed.best) <= sense * objective_of(found_best)) break;
             found_best = *pushed.best;
             best = pushed.best;
@@ -319,7 +322,7 @@ private:
         std::optional<PushState> first;
         for (std::size_t i = 0; i < nodes.size(); ++i) {
             auto& [t, cut_node] = nodes[i];
-            Pushed pushed = push(cut_node, &cut_node.central, RACE_STEPS);
+            Pushed pushed = push(cut_node, &cut_node.start, RACE_STEPS);
             ++raced;
             if (!first) first = pushed.state;
             if (pushed.best && better(objective_of(*pushed.best), found)) {
@@ -357,9 +360,9 @@ std::pair<std::optional<Candidate>, NumericalTermination> Pipeline::answer() {
                                                     controls_of(relaxed_candidate_.controls.value())};
     Node plain = node(exact_, {}, std::nullopt, alarmed_point);
     if (!plain.feasible) return {std::nullopt, NumericalTermination::post_alarm_none};
-    Controls start = plain.central;
+    Controls start = plain.start;
     if (problem_.warm_yaw && !problem_.warm_yaw->empty()) {
-        // The ticks warm_yaw covers start at full strength along it, the rest from the central point.
+        // The ticks warm_yaw covers start at full strength along it, the rest from the node's start.
         const std::vector<double> &magnitude = problem_.magnitude, &base = problem_.base, &yaw = *problem_.warm_yaw;
         Controls warmed;
         for (std::size_t t = 0; t < std::min({magnitude.size(), base.size(), yaw.size()}); ++t) {
@@ -388,7 +391,7 @@ std::pair<std::optional<Candidate>, NumericalTermination> Pipeline::answer() {
     }
     // A restart, not the first push's state: continuing a stalled push answers fewer requests.
     enter("decay");
-    pushed = push(plain, &plain.central, DECAY_CAP, true);
+    pushed = push(plain, &plain.start, DECAY_CAP, true);
     if (pushed.best) {
         best = pushed.best;
         method = PostAlarmMethod::decay;
@@ -429,7 +432,7 @@ NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_
     confirmation.raced = pipeline.raced;
     confirmation.quadrant = std::optional<QuadrantVerdict>{pipeline.quadrant_verdict};
     confirmation.ipopt_calls = 0;
-    confirmation.clarabel_solves = pipeline.clarabel;
+    confirmation.clarabel_solves = pipeline.solves;
     if (found) {
         const double gap = pipeline.sense * (objective_of(relaxed_candidate) - objective_of(*found));
         confirmation.ipopt_objective = found->objective;

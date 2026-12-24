@@ -1,7 +1,8 @@
 // The tick-by-tick solver of the disk relaxation.
 //
 // With p, v, a, f, m for position, velocity, push, friction and radius: p[t+1] = p[t] + v[t] + a[t], v[t+1] = f[t]
-// (v[t] + a[t]) per axis, limits on p[t], |a[t]| <= m[t], maximize aim . (p[n] + coast v[n]). Every Newton system
+// (v[t] + a[t]) per axis, limits on p[t], |a[t]| <= m[t], maximize aim . (p[n] + coast v[n]) plus a pull on each a[t].
+// A cut limits one a[t], the level the value at the end. Every Newton system
 // couples a tick only to its neighbours, so one backward and one forward sweep solve it (a Riccati recursion over
 // [px, vx, pz, vz]) without a matrix.
 #include "pkc/numerics/tick_solver.hpp"
@@ -20,13 +21,18 @@ constexpr int kMostRounds = 60;
 struct Task {
     explicit Task(const TickProblem& p)
         : n(static_cast<int>(p.radius.size())), velocity(p.velocity), radius(p.radius), friction(p.friction),
-          low(p.low), high(p.high) {
+          low(p.low), high(p.high), pull(p.pull), cuts(p.cuts), level(p.level), gap_wanted(p.gap_wanted) {
         if (p.goal) aim = p.goal->aim, coast = p.goal->coast;
     }
+    bool maximizes() const { return aim[0] != 0. || aim[1] != 0. || !pull.empty(); }
     int n;
     const std::array<double, 2>& velocity;
     const std::vector<double>&radius, &friction;
     const std::array<std::vector<double>, 2>&low, &high;
+    const std::vector<std::array<double, 2>>& pull;
+    const std::vector<TickProblem::Cut>& cuts;
+    const std::optional<TickProblem::Level>& level;
+    double gap_wanted;
     std::array<double, 2> aim{};
     double coast = 0.;
 };
@@ -44,9 +50,12 @@ public:
 
     // H: per tick xx, xz, zz (a tick with free[t] false keeps its push at zero); D: per axis and state.
     void factor(const std::vector<double>& f, const std::vector<std::array<double, 3>>& H,
-                const std::array<std::vector<double>, 2>& D, const std::vector<char>& free) {
+                const std::array<std::vector<double>, 2>& D, const std::vector<char>& free,
+                const std::array<double, 4>& E = {}) {  // E: the end term 1/2 (E . (px, vx, pz, vz))^2
         // The value's matrix: xx block (pp, pv, vv), zz block, and the xz block (pp, pv, vp, vv).
-        double a = D[0][n_], b = 0, c = 0, d = D[1][n_], e = 0, g = 0, h = 0, i = 0, j = 0, k = 0;
+        double a = D[0][n_] + E[0] * E[0], b = E[0] * E[1], c = E[1] * E[1];
+        double d = D[1][n_] + E[2] * E[2], e = E[2] * E[3], g = E[3] * E[3];
+        double h = E[0] * E[2], i = E[0] * E[3], j = E[1] * E[2], k = E[1] * E[3];
         for (int t = n_ - 1; t >= 0; --t) {
             const double q = f[t];
             const double b1 = a + q * b, c1 = a + 2 * q * b + q * q * c;
@@ -128,9 +137,13 @@ private:
     std::vector<std::array<double, 2>> first;
 };
 
-struct Limit {  // sign * p[axis][state] <= bound, relative to the push-free path
+// A limit on the path relative to the push-free one. Position: sign * p[axis][state] <= bound. Cut: along . push[state]
+// <= bound. Level: along . (px, vx, pz, vz) <= bound at the end.
+struct Limit {
     int axis, state;
     double sign, bound;
+    TickLimit kind = TickLimit::position;
+    std::array<double, 4> along{};
 };
 
 // The positions without any push.
@@ -147,13 +160,13 @@ std::array<std::vector<double>, 2> coast_path(const Task& task) {
     return out;
 }
 
-// The goal's value without any push.
-double coast_value(const Task& task, const std::array<std::vector<double>, 2>& path) {
+// A goal's value without any push.
+double coast_value(const Task& task, const TickProblem::Goal& goal, const std::array<std::vector<double>, 2>& path) {
     double out = 0;
     for (int axis = 0; axis < 2; ++axis) {
         double v = task.velocity[axis];
         for (int t = 0; t < task.n; ++t) v *= task.friction[t];
-        out += task.aim[axis] * (path[axis][task.n] + task.coast * v);
+        out += goal.aim[axis] * (path[axis][task.n] + goal.coast * v);
     }
     return out;
 }
@@ -166,17 +179,18 @@ public:
     TickAnswer solve(const Task& task) {
         TickAnswer out;
         if (!gather(task, out)) return out;
-        return task.aim[0] != 0. || task.aim[1] != 0. ? best(task) : most_room(task);
+        return task.maximizes() ? best(task) : most_room(task);
     }
 
 private:
     // Near impossible limits the scaling spans so many magnitudes that rounding stalls the rounds. Those few problems
-    // are solved again with every linear solve refined, which costs 40% more.
+    // are solved again with every linear solve refined, which costs 40% more. A smaller gap than kTickGapWanted is only
+    // worth trying for, not a second solve.
     TickAnswer best(const Task& task) {
         refine_ = false;
         TickAnswer plain = rounds(task);
         if (plain.verdict == TickVerdict::infeasible ||
-            (plain.verdict == TickVerdict::feasible && plain.gap < kTickGapWanted))
+            (plain.verdict == TickVerdict::feasible && plain.gap < std::max(task.gap_wanted, kTickGapWanted)))
             return plain;
         refine_ = true;
         TickAnswer refined = rounds(task);
@@ -248,35 +262,34 @@ private:
                 return sum;
             };
             scale(task);
-            sweep_.factor(task.friction, H_, D_, free_);
+            sweep_.factor(task.friction, H_, D_, free_, E_);
             // The pushes' response to one unit of r, which every direction uses.
-            for (int axis = 0; axis < 2; ++axis) std::fill(d_[axis].begin(), d_[axis].end(), 0.);
+            clear_loads();
             double steep = topz / top;
             for (int i = 0; i < m; ++i) {
                 q_[i] = z_[i] / s_[i];
-                d_[limits_[i].axis][limits_[i].state] += limits_[i].sign * q_[i];
+                load(limits_[i], q_[i]);
                 steep += q_[i];
             }
-            for (auto& g : g_) g = {0, 0};
-            sweep_.solve(task.friction, g_, d_, {}, free_, x1_);
+            sweep_.solve(task.friction, on_push_, d_, on_end_, free_, x1_);
             positions(task, x1_, {});
             z1_ = gx_;
             for (int i = 0; i < m; ++i) steep += q_[i] * z1_[i];
             // One Newton step; rz_, topq and Q_ hold what each weight, and each disk's slack, should move toward.
             double topq = 0;
             auto direction = [&] {
-                for (int axis = 0; axis < 2; ++axis) std::fill(d_[axis].begin(), d_[axis].end(), 0.);
+                clear_loads();
                 double lift = 1 - topq;
                 for (int i = 0; i < m; ++i) {
-                    d_[limits_[i].axis][limits_[i].state] += limits_[i].sign * rz_[i];
+                    load(limits_[i], rz_[i]);
                     lift -= rz_[i];
                 }
                 for (int t = 0; t < n; ++t) {
                     if (!free_[t]) continue;
                     const Vec y = inverse_square(t, Q_[t]);
-                    g_[t] = {y[1] - Z_[t][1], y[2] - Z_[t][2]};
+                    for (int k = 0; k < 2; ++k) on_push_[t][k] += y[1 + k] - Z_[t][1 + k];
                 }
-                sweep_.solve(task.friction, g_, d_, {}, free_, dx_);
+                sweep_.solve(task.friction, on_push_, d_, on_end_, free_, dx_);
                 positions(task, dx_, {});
                 for (int i = 0; i < m; ++i) lift -= q_[i] * gx_[i];
                 const double dr = lift / steep;
@@ -393,7 +406,16 @@ private:
                 if (hi < kOpen) limits_.push_back({axis, t, 1., hi - path[axis][t]});
                 if (lo > -kOpen) limits_.push_back({axis, t, -1., path[axis][t] - lo});
             }
+        for (const TickProblem::Cut& cut : task.cuts)
+            limits_.push_back({0, static_cast<int>(cut.tick), 1., -cut.least, TickLimit::cut,
+                               {-cut.normal[0], -cut.normal[1], 0., 0.}});
+        if (task.level) {
+            const auto& [aim, coast] = task.level->goal;
+            limits_.push_back({0, n, 1., coast_value(task, task.level->goal, path) - task.level->least,
+                               TickLimit::level, {-aim[0], -aim[0] * coast, -aim[1], -aim[1] * coast}});
+        }
         const int m = static_cast<int>(limits_.size());
+        on_push_.assign(n, {0, 0});
         free_.assign(n, 1);
         for (int t = 0; t < n; ++t) free_[t] = task.radius[t] > 1e-12;
         sweep_.size(n);
@@ -416,7 +438,7 @@ private:
         double tau = 1, kappa = 1;
         int cones = m + 1;
         for (int t = 0; t < n; ++t) cones += free_[t];
-        const double base = coast_value(task, coast_path(task));
+        const double base = coast_value(task, {task.aim, task.coast}, coast_path(task));
 
         for (int round = 0; round < kMostRounds; ++round) {
             out.rounds = round;
@@ -455,18 +477,18 @@ private:
             if (!found && none < -kSure * weight) return refuse(out, weights());
             const double rt = kappa + cx + hz;
             const double gap = (bound + cx) / tau;  // minimum >= -bound / tau
-            // The point proven closest to the best so far; the answer if the rounds stall short of kTickGapWanted.
+            // The point proven closest to the best so far; the answer if the rounds stall short of gap_wanted.
             if (std::isfinite(cx) && broken < kTickLimitTolerance * tau && (!found || gap < out.gap)) {
                 accept(out, tau);
                 out.value = base - cx / tau;
                 out.gap = gap;
-                if (gap < kTickGapWanted) return out;
+                if (gap < task.gap_wanted) return out;
             }
             const double mu = sz / cones;
             if (!(mu > 0) || !std::isfinite(mu)) break;
 
             scale(task);
-            sweep_.factor(task.friction, H_, D_, free_);
+            sweep_.factor(task.friction, H_, D_, free_, E_);
             // Both constant and affine right-hand sides, then the corrected one.
             for (int i = 0; i < m; ++i) q_[i] = limits_[i].bound;
             for (int t = 0; t < n; ++t) Q_[t] = {task.radius[t], 0, 0};
@@ -544,7 +566,8 @@ private:
     std::vector<TickProofTerm> weights() const {
         std::vector<TickProofTerm> out;
         for (std::size_t i = 0; i < limits_.size(); ++i)
-            if (z_[i] > 0) out.push_back({limits_[i].axis, limits_[i].state, limits_[i].sign, z_[i]});
+            if (z_[i] > 0)
+                out.push_back({limits_[i].axis, limits_[i].state, limits_[i].sign, z_[i], limits_[i].kind});
         return out;
     }
 
@@ -564,20 +587,48 @@ private:
             end[axis][0] = p, end[axis][1] = v;
         }
         for (std::size_t i = 0; i < limits_.size(); ++i)
-            gx_[i] = limits_[i].sign * place_[limits_[i].axis][limits_[i].state];
-        return cost[0] * end[0][0] + cost[1] * end[0][1] + cost[2] * end[1][0] + cost[3] * end[1][1];
+            switch (const Limit& l = limits_[i]; l.kind) {
+            case TickLimit::position: gx_[i] = l.sign * place_[l.axis][l.state]; break;
+            case TickLimit::cut: gx_[i] = l.along[0] * push[l.state][0] + l.along[1] * push[l.state][1]; break;
+            case TickLimit::level:
+                gx_[i] = l.along[0] * end[0][0] + l.along[1] * end[0][1] + l.along[2] * end[1][0] + l.along[3] * end[1][1];
+            }
+        double out = cost[0] * end[0][0] + cost[1] * end[0][1] + cost[2] * end[1][0] + cost[3] * end[1][1];
+        for (std::size_t t = 0; t < task.pull.size(); ++t)
+            out -= task.pull[t][0] * push[t][0] + task.pull[t][1] * push[t][1];
+        return out;
+    }
+
+    // A linear term per limit, gathered on the states, the pushes and the end.
+    void clear_loads() {
+        for (int axis = 0; axis < 2; ++axis) std::fill(d_[axis].begin(), d_[axis].end(), 0.);
+        for (auto& p : on_push_) p = {0, 0};
+        on_end_ = {};
+    }
+    void load(const Limit& l, double by) {
+        switch (l.kind) {
+        case TickLimit::position: d_[l.axis][l.state] += l.sign * by; break;
+        case TickLimit::cut:
+            for (int k = 0; k < 2; ++k) on_push_[l.state][k] += l.along[k] * by;
+            break;
+        case TickLimit::level:
+            for (int k = 0; k < 4; ++k) on_end_[k] += l.along[k] * by;
+        }
     }
 
     // G'z + scale * c, in push space.
     void adjoint(const Task& task, const std::vector<double>& z, const std::vector<Vec>& Z,
                  const std::array<double, 4>& cost, double scale, std::vector<std::array<double, 2>>& out) {
-        for (int axis = 0; axis < 2; ++axis) std::fill(d_[axis].begin(), d_[axis].end(), 0.);
-        for (std::size_t i = 0; i < limits_.size(); ++i) d_[limits_[i].axis][limits_[i].state] += limits_[i].sign * z[i];
+        clear_loads();
+        for (std::size_t i = 0; i < limits_.size(); ++i) load(limits_[i], z[i]);
+        for (std::size_t t = 0; t < task.pull.size(); ++t)
+            for (int k = 0; k < 2; ++k) on_push_[t][k] -= scale * task.pull[t][k];
         for (int axis = 0; axis < 2; ++axis) {
-            double p = scale * cost[2 * axis] + d_[axis][task.n], v = scale * cost[2 * axis + 1];
+            double p = scale * cost[2 * axis] + on_end_[2 * axis] + d_[axis][task.n];
+            double v = scale * cost[2 * axis + 1] + on_end_[2 * axis + 1];
             for (int t = task.n - 1; t >= 0; --t) {
                 v = p + task.friction[t] * v;
-                out[t][axis] = v - (free_[t] ? Z[t][1 + axis] : 0.);
+                out[t][axis] = v + on_push_[t][axis] - (free_[t] ? Z[t][1 + axis] : 0.);
                 p += d_[axis][t];
             }
         }
@@ -586,7 +637,13 @@ private:
     // NT scaling of every cone and the sweep's weights.
     void scale(const Task& task) {
         for (int axis = 0; axis < 2; ++axis) std::fill(D_[axis].begin(), D_[axis].end(), 0.);
-        for (std::size_t i = 0; i < limits_.size(); ++i) D_[limits_[i].axis][limits_[i].state] += z_[i] / s_[i];
+        E_ = {};
+        for (std::size_t i = 0; i < limits_.size(); ++i) {
+            const Limit& l = limits_[i];
+            if (l.kind == TickLimit::position) D_[l.axis][l.state] += z_[i] / s_[i];
+            if (l.kind == TickLimit::level)
+                for (int k = 0; k < 4; ++k) E_[k] = std::sqrt(z_[i] / s_[i]) * l.along[k];
+        }
         for (int t = 0; t < task.n; ++t) {
             if (!free_[t]) continue;
             const Vec &s = S_[t], &z = Z_[t];
@@ -597,6 +654,14 @@ private:
             eta2_[t] = sj / zj;
             const double e = 1 / eta2_[t], a = w_[t][1], b = w_[t][2];
             H_[t] = {e * (1 + 2 * a * a), e * 2 * a * b, e * (1 + 2 * b * b)};
+        }
+        for (std::size_t i = 0; i < limits_.size(); ++i) {
+            const Limit& l = limits_[i];
+            if (l.kind != TickLimit::cut) continue;
+            const double w = z_[i] / s_[i];
+            H_[l.state][0] += w * l.along[0] * l.along[0];
+            H_[l.state][1] += w * l.along[0] * l.along[1];
+            H_[l.state][2] += w * l.along[1] * l.along[1];
         }
     }
 
@@ -656,16 +721,20 @@ private:
     // One solve of `system`: the cones' unknowns eliminated, the pushes from the sweep.
     void reduced(const Task& task, std::vector<std::array<double, 2>>& linear, const std::array<double, 4>& cost,
                  double scale, std::vector<std::array<double, 2>>& x, std::vector<double>& z, std::vector<Vec>& Z) {
-        for (int axis = 0; axis < 2; ++axis) std::fill(d_[axis].begin(), d_[axis].end(), 0.);
-        for (std::size_t i = 0; i < limits_.size(); ++i)
-            d_[limits_[i].axis][limits_[i].state] -= limits_[i].sign * q_[i] * z_[i] / s_[i];
+        clear_loads();
+        for (std::size_t i = 0; i < limits_.size(); ++i) load(limits_[i], -q_[i] * z_[i] / s_[i]);
+        for (std::size_t t = 0; t < task.pull.size(); ++t)
+            for (int k = 0; k < 2; ++k) on_push_[t][k] -= scale * task.pull[t][k];
+        for (int t = 0; t < task.n; ++t)
+            for (int k = 0; k < 2; ++k) linear[t][k] += on_push_[t][k];
         for (int t = 0; t < task.n; ++t) {
             if (!free_[t]) continue;
             const Vec y = inverse_square(t, Q_[t]);
             linear[t][0] += y[1];
             linear[t][1] += y[2];
         }
-        const std::array<double, 4> end{scale * cost[0], scale * cost[1], scale * cost[2], scale * cost[3]};
+        std::array<double, 4> end = on_end_;
+        for (int k = 0; k < 4; ++k) end[k] += scale * cost[k];
         sweep_.solve(task.friction, linear, d_, end, free_, x);
         positions(task, x, cost);
         for (std::size_t i = 0; i < limits_.size(); ++i) z[i] = (gx_[i] - q_[i]) * z_[i] / s_[i];
@@ -718,6 +787,8 @@ private:
     std::vector<double> eta2_;
     std::vector<std::array<double, 3>> H_;
     std::array<std::vector<double>, 2> D_, d_, place_;
+    std::vector<std::array<double, 2>> on_push_;
+    std::array<double, 4> on_end_{}, E_{};
 };
 
 }  // namespace

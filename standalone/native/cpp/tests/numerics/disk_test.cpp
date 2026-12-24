@@ -764,11 +764,24 @@ TEST(FrameEndTests, AShortPointIsPushedToFullStrengthThenPolished) {
     assert_kept(p, result);
 }
 
+TEST(FrameEndTests, APushThatBalancedLimitsLeaveAtZeroStillReachesFullStrength) {
+    REQUIRE_WORKER();
+    // Nothing tells +Z from -Z on the first tick, whose X is pinned.
+    const Problem p = analytic("false-alarm");
+    FrameEnd f;
+    const Value result = f.full_strength(p);
+    EXPECT_TRUE(json_eq(json(R"(["feasible", "push"])"),
+                      seq({key(result, "status"), key(key(result, "frameEnd"), "method")})));
+    EXPECT_NEAR(1., number(key(key(result, "candidate"), "objective")), 1e-2);
+    assert_kept(p, result);
+}
+
 TEST(FrameEndTests, WithoutAFullStrengthAnswerIpoptStartsFromTheTurnedDiskFacings) {
     REQUIRE_WORKER();
     Problem p = analytic("false-alarm");
     p.fallback_yaw = {0., 0.};
     FrameEnd f;
+    f.dispatch.services.deadline_at = [](const std::string& step) { return step == "push"; };  // before any answer
     const Value result = f.full_strength(p);
     const DiskDecision solved = disk_solve(spec(p), "candidate");
     const Candidate point = validate_controls(p, solved.controls.value());

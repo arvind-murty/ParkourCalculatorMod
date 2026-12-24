@@ -460,8 +460,31 @@ namespace {
     throw std::invalid_argument(std::string("The relaxed solve does not support ") + shape);
 }
 
-// `content` with positions as offsets from its start.
-TickProblem tick_problem(const DiskSpec& content) {
+// A supported objective as the tick solver's goal, which it always maximizes.
+TickProblem::Goal tick_goal(const DiskObjective& objective, std::int64_t ticks) {
+    if (objective.type == NumericalObjectiveKind::motion) reject("a MOTION objective");
+    if (objective.tick != ticks) reject("an objective before the last tick");
+    const double sense = objective.sense.value() == ObjectiveSense::maximize ? 1. : -1.;
+    TickProblem::Goal goal;
+    if (objective.custom_yaw) {
+        const double angle = radians(*objective.custom_yaw);
+        goal.aim = {-sense * std::sin(angle), sense * std::cos(angle)};
+        if (objective.type == NumericalObjectiveKind::coast) goal.coast = objective.coast.value();
+    } else {
+        goal.aim[objective.axis.value() == Axis::x ? 0 : 1] = sense;
+    }
+    return goal;
+}
+
+// What the goal counts for the start, which TickProblem's offsets leave out.
+double start_value(const TickProblem::Goal& goal, const DiskSpec& content) {
+    return goal.aim[0] * content.position[0] + goal.aim[1] * content.position[1];
+}
+
+}  // namespace
+
+TickProblem tick_problem(const DiskSpec& content, const std::vector<DiskCut>& cuts,
+                         const std::optional<DiskLevel>& level) {
     if (!content.contacts.empty()) reject("wall contacts");
     if (content.initial_intervals) reject("a start given as ranges");
     TickProblem out;
@@ -480,21 +503,17 @@ TickProblem tick_problem(const DiskSpec& content) {
         if (cmp != Comparison::greater_equal) high = std::min(high, limit);
         if (cmp != Comparison::less_equal) low = std::max(low, limit);
     }
-    if (!content.objective) return out;
-    const DiskObjective& objective = *content.objective;
-    if (objective.type == NumericalObjectiveKind::motion) reject("a MOTION objective");
-    if (objective.tick != content.ticks) reject("an objective before the last tick");
-    const double sense = objective.sense.value() == ObjectiveSense::maximize ? 1. : -1.;
-    TickProblem::Goal& goal = out.goal.emplace();
-    if (objective.custom_yaw) {
-        const double angle = radians(*objective.custom_yaw);
-        goal.aim = {-sense * std::sin(angle), sense * std::cos(angle)};
-        if (objective.type == NumericalObjectiveKind::coast) goal.coast = objective.coast.value();
-    } else {
-        goal.aim[objective.axis.value() == Axis::x ? 0 : 1] = sense;
+    for (const DiskCut& cut : cuts) out.cuts.push_back({cut.tick, {cut.nx, cut.nz}, cut.rhs});
+    if (level) {
+        const TickProblem::Goal goal = tick_goal(level->objective, content.ticks);
+        const double sense = level->objective.sense.value() == ObjectiveSense::maximize ? 1. : -1.;
+        out.level = TickProblem::Level{goal, sense * level->value - start_value(goal, content)};
     }
+    if (content.objective) out.goal = tick_goal(*content.objective, content.ticks);
     return out;
 }
+
+namespace {
 
 DiskStats& stats() {
     static DiskStats counters{{"screen", {}}, {"candidate", {}}};
@@ -503,20 +522,17 @@ DiskStats& stats() {
 
 }  // namespace
 
-DiskDecision disk_solve(const DiskSpec& content, const std::string& kind) {
-    const TickProblem problem = tick_problem(content);
+DiskDecision disk_solve(const DiskSpec& content, const std::vector<DiskCut>& cuts,
+                        const std::optional<DiskLevel>& level) {
+    const TickProblem problem = tick_problem(content, cuts, level);
     TickAnswer answer = solve_ticks(problem);
-    OrderedMap<std::int64_t>& counters = stats()[kind];
-    ++counters["solved"];
-    if (answer.verdict == TickVerdict::undecided) ++counters["undecided"];
     DiskDecision out;
     out.iterations = answer.rounds;
     if (answer.verdict == TickVerdict::feasible) {
         out.status = "Solved";
         out.outcome = DiskOutcome::feasible;
         if (problem.goal) {
-            const std::array<double, 2>& aim = problem.goal->aim;
-            const double value = answer.value + aim[0] * content.position[0] + aim[1] * content.position[1];
+            const double value = answer.value + start_value(*problem.goal, content);
             out.objective = content.objective->sense.value() == ObjectiveSense::maximize ? value : -value;
         }
         out.controls = std::move(answer.pushes);
@@ -525,6 +541,14 @@ DiskDecision disk_solve(const DiskSpec& content, const std::string& kind) {
         out.status = answer.verdict == TickVerdict::infeasible ? "PrimalInfeasible" : "Undecided";
         out.outcome = DiskOutcome::infeasible;
     }
+    return out;
+}
+
+DiskDecision disk_solve(const DiskSpec& content, const std::string& kind) {
+    DiskDecision out = disk_solve(content, std::vector<DiskCut>{}, std::nullopt);
+    OrderedMap<std::int64_t>& counters = stats()[kind];
+    ++counters["solved"];
+    if (out.status == "Undecided") ++counters["undecided"];
     ++counters[std::string(codec::enum_name(out.outcome))];
     return out;
 }

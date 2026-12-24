@@ -1,5 +1,5 @@
-// The acceleration-disk relaxation: its model, its solve on the tick solver (numerics/tick_solver.hpp) and on Clarabel,
-// and the relaxed dispatch that answers a request with it unless IPOPT must decide.
+// The acceleration-disk relaxation: its model, its solve on the tick solver (numerics/tick_solver.hpp), a Clarabel solve
+// the search does not use, and the relaxed dispatch that answers a request with it unless IPOPT must decide.
 #pragma once
 
 #include <array>
@@ -15,6 +15,7 @@
 #include "pkc/envelopes.hpp"
 #include "pkc/numerics/result.hpp"
 #include "pkc/numerics/model.hpp"
+#include "pkc/numerics/tick_solver.hpp"
 #include "pkc/ordered_map.hpp"
 #include "pkc/value.hpp"
 
@@ -129,16 +130,22 @@ struct DiskLimits {
 };
 
 // Clarabel's verdict and built problem from one run; a limit retries once with retry limits, and a second limit is
-// infeasible. The built problem is null after an exception. The post-alarm pipeline's solves; the relaxed solves are
-// disk_solve's.
+// infeasible. The built problem is null after an exception. No search solve uses it; the tests check the tick solver
+// against it.
 std::pair<DiskDecision, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec& content, double seconds,
                                                                   const DiskLimits& limits,
                                                                   const std::vector<DiskCut>& cuts = {},
                                                                   const std::optional<DiskLevel>& level = std::nullopt);
 
-// The tick solver's feasible or infeasible verdict on `content` (undecided is infeasible), counted per kind ('screen',
-// 'candidate'). Throws std::invalid_argument naming the shape for what it does not support: wall contacts, a start given
-// as ranges, rows linking two ticks, and an objective that is MOTION or before the last tick.
+// `content` with the cuts and the level for the tick solver, positions as offsets from its start. Throws
+// std::invalid_argument naming the shape for what it does not support: wall contacts, a start given as ranges, rows
+// linking two ticks, and an objective that is MOTION or before the last tick.
+TickProblem tick_problem(const DiskSpec& content, const std::vector<DiskCut>& cuts = {},
+                         const std::optional<DiskLevel>& level = std::nullopt);
+// The tick solver's feasible or infeasible verdict on tick_problem's problem (undecided is infeasible).
+DiskDecision disk_solve(const DiskSpec& content, const std::vector<DiskCut>& cuts,
+                        const std::optional<DiskLevel>& level);
+// The same without cuts or a level, counted per kind ('screen', 'candidate').
 DiskDecision disk_solve(const DiskSpec& content, const std::string& kind);
 // Each kind's process-wide counters: solves, their outcomes, and the undecided ones among the infeasible.
 using DiskStats = std::map<std::string, OrderedMap<std::int64_t>>;
@@ -194,7 +201,6 @@ struct RelaxedServices {
     // 'push', 'probes', 'quadrant', 'race', 'decay'), asked on entering a step and at every deadline check; empty leaves
     // the deadline to the clock.
     std::function<bool(const std::string& step)> deadline_at;
-    DiskLimits limits;  // the post-alarm pipeline's Clarabel solves'
     double alarm_fraction = 0.1, material_gap = 1e-4;  // the alarm fraction and material gap in force
     bool pipeline = true;  // an alarm runs the post-alarm pipeline; false sends it to IPOPT
 };

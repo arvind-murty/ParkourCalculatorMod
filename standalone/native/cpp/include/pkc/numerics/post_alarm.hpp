@@ -1,4 +1,4 @@
-// The post-alarm pipeline, which answers an alarmed relaxed optimum with Clarabel alone
+// The post-alarm pipeline, which answers an alarmed relaxed optimum with the tick solver alone
 // (docs/reference/NUMERICAL_SOLVER.md#post-alarm-pipeline).
 #pragma once
 
@@ -14,7 +14,7 @@ namespace pkc {
 inline constexpr double kPostAlarmFull = 1e-6;  // FULL: a tick this little short is full strength
 
 // The pipeline's answer: a numerical result with its confirmation; `relaxed` is the dispatch's disk record including
-// the disk solve's `objective` and `alarmTicks`. The services' cancelled hook and limits serve it; it calls no IPOPT.
+// the disk solve's `objective` and `alarmTicks`. The services' cancelled hook serves it; it calls no IPOPT.
 NumericalResult post_alarm_run(const Problem& problem, const Candidate& relaxed_candidate, const DiskRecord& relaxed,
                                double seconds, const RelaxedServices& services);
 

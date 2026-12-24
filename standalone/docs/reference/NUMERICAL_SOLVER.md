@@ -3,16 +3,16 @@
 ## Contract
 
 - Every solve the search runs is the relaxed pipeline: the disk relaxation (`|a| <= magnitude`, convex) on the tick solver
-  and, for an alarmed point, the post-alarm pipeline, which reaches full strength with Clarabel alone. A relaxed
-  infeasible verdict excludes the full request. `backend: clarabel` names this pipeline, whichever solver answered.
+  and, for an alarmed point, the post-alarm pipeline, which reaches full strength on the same solver. A relaxed
+  infeasible verdict excludes the full request. `backend: clarabel` names this pipeline and `clarabelSolves` counts its
+  solves, though the search no longer calls Clarabel.
 - IPOPT, the worker on the full model and a local optimizer, is the final solve: it polishes a chosen witness's
   frame-end re-solve, answers requests the disk relaxation cannot express (inertia thresholds or patterns, ladder ticks,
   rows other than X/Z), answers alarmed points instead of the pipeline when the case sets `post_alarm: ipopt`, and backs
   the `pkc_ipopt` command.
 - The parent validator replays every returned witness in scalar arithmetic; returned positions and success flags are
   never trusted.
-- No relaxed request stays undecided: what the tick solver can't decide, which has under 1e-7 blocks of room, is infeasible,
-  and so is every Clarabel outcome but `Solved`/`AlmostSolved` once a limit is retried.
+- No relaxed request stays undecided: what the tick solver can't decide, which has under 1e-7 blocks of room, is infeasible.
 - A relaxed point is alarmed when a jump tick leaves more than 10% of its acceleration unused; alarmed points are
   answered at full strength (post-alarm pipeline, or IPOPT under `post_alarm: ipopt`).
 - Neither backend certifies global optimality or infeasibility.
@@ -38,9 +38,9 @@ spec.
 `MOTION` or before the last tick, and throws `std::invalid_argument` naming the shape. Nothing is cached: a candidate's node
 solve solves again what its screen solved.
 
-`disk_decide` solves a spec with Clarabel (Clarabel.cpp 0.11.1, built in; nothing installs at run time), for the
-post-alarm pipeline. It also takes the shapes above: interval starts, contact resets with the `kSolverMargin` reach
-row, and two-state rows. Equalities go in Clarabel's zero cone and each tick's disk in a 3-dimensional second-order cone.
+`disk_decide` solves a spec with Clarabel (Clarabel.cpp 0.11.1, built in; nothing installs at run time). No search solve
+calls it: the tests check the tick solver against it. It also takes the shapes above: interval starts, contact resets
+with the `kSolverMargin` reach row, and two-state rows. Equalities go in Clarabel's zero cone and each tick's disk in a 3-dimensional second-order cone.
 Settings are QDLDL, one thread, 200 iterations, a 0.1 s cap, `1e-9` feasibility/gap tolerances (`1e-8` infeasibility)
 and iterative refinement off (same verdicts, faster solves:
 [evidence](../../research/clarabel-refinement/README.md)); a run that ends `MaxIterations` or `MaxTime` is solved once
@@ -101,16 +101,20 @@ per tick, and an optional goal on the last position plus `coast` times the last 
 interior-point methods (NT scaling, Mehrotra's corrector). Each tick only touches the next one, so one backward and one
 forward pass over the ticks replace the general matrix factorization.
 
-- **With a goal** (node and repair solves): Clarabel's method, a homogeneous self-dual one.
-- **Without a goal** (screens): it asks for the most room `r` that every limit can keep at once, at most 0.05, as
-  [upstream's plan search](../../research/upstream-plan-search/README.md) does. Any pushes inside the disks are a valid start, with a
+The [post-alarm pipeline](#post-alarm-pipeline) adds three things to a problem: a pull on each push (`pull`, counted with the
+goal), a least push along a direction on some ticks (`cuts`, at most one per tick), and a least goal value (`level`).
+
+- **With a goal or a pull** (node and repair solves, the pipeline's push steps): Clarabel's method, a homogeneous
+  self-dual one.
+- **Without** (screens, the pipeline's starting points and sector check): it asks for the most room `r` that every limit
+  can keep at once, at most 0.05, as [upstream's plan search](../../research/upstream-plan-search/README.md) does. Any pushes inside the disks are a valid start, with a
   negative `r` if needed. It stops as soon as the sign of the best `r` is known: a point keeps every limit, or the weights
   prove that none can. Its point is only the first one that fits, not the one with the most room.
 
 The answers:
 
 - **Feasible:** a point that breaks no limit or disk by more than 1e-9. With a goal it stops once weak duality proves the value
-  within 1e-6 of the best; if rounding stalls it first, it returns the point with the smallest proven gap (`gap`).
+  within `gap_wanted` (1e-6) of the best; if rounding stalls it first, it returns the point with the smallest proven gap (`gap`).
 - **Infeasible:** only with a proof. The answer lists the limits and weights whose sum no pushes inside the disks can meet,
   so a caller can recompute it.
 - **Undecided:** neither. With a goal, after 60 rounds and a second solve with every linear solve refined; without one, once
@@ -123,17 +127,19 @@ Clarabel on random problems, most of them near the edge of impossible.
 
 ### Post-alarm pipeline
 
-`post_alarm_run` (`numerics/post_alarm.hpp`) answers an alarmed request with Clarabel alone; it never
+`post_alarm_run` (`numerics/post_alarm.hpp`) answers an alarmed request with the [tick solver](#tick-solver) alone; it never
 calls IPOPT. Every constant was measured on 371 study and 482 Real11 alarmed
-requests ([evidence](../../research/post-alarm/README.md)). The first acceptable
+requests, on Clarabel ([evidence](../../research/post-alarm/README.md)). The first acceptable
 answer ends the search; later steps run only without one.
 
 1. Setup: the request's own disk solve gives the bound (its objective) and the disk
-   point; one more solve gives the central point (no objective). Push problems use
-   the exact disk `|a| <= magnitude`. Setup solves follow the disk solve's limits
-   (`decide`); a limit the deadline cut short is no verdict.
-2. Push: up to `PUSH_CAP` (10) solves of `w*cost - sum_t y_t.a_t` updated through
-   Clarabel's linear-cost update, from the central point, except the ticks
+   point; one more solve gives the start, the first point found that fits (no
+   objective). A tick whose push there is zero has no direction, as when its limits
+   balance; it gets a push of 1e-3 of its magnitude on both axes. Push problems use
+   the exact disk `|a| <= magnitude`. The deadline is checked before every solve and
+   never cuts one short.
+2. Push: up to `PUSH_CAP` (10) solves that maximize `w*objective + sum_t y_t.a_t`, to
+   a gap of 1e-10, `y` beginning at the start, except the ticks
    `warmYaw` covers, which start at full strength along those facings. A repair
    walk's confirmation passes its branch's own relaxed point's facings, every tick;
    a frame-end re-solve passes its repair branch's seed (the repair incumbent's
@@ -148,7 +154,7 @@ answer ends the search; later steps run only without one.
    3 steps, or at the cap.
 3. An accepted answer more than `G` below the bound gets up to 3 objective-cut
    probes: the row objective >= answer + 1e-2 (MAX; <= answer - 1e-2 for MIN)
-   on a fresh problem, a 5-step decaying push (step 6) from its central point,
+   on a fresh problem, a 5-step decaying push (step 6) from its own start,
    and the next probe only after a better answer.
 4. Without an answer: the sector check (7 solves) branches on the worst tick's
    direction, 4 quadrants and then halves, each sector relaxed to its chord; all
@@ -160,7 +166,7 @@ answer ends the search; later steps run only without one.
    the answer is at least the next candidate's bound. Only when no screen answers
    does the best-bound candidate's push go on, to 30 steps in all. A race answer
    gets the probes of step 3, which are not held by the cut.
-6. Decaying push: the plain push again from the central point, up to `DECAY_CAP`
+6. Decaying push: the plain push again from step 1's start, up to `DECAY_CAP`
    (30) steps, with `w` halved after every step short of full strength until the
    first full-strength one (at a fixed 0.3 the objective can hold ticks short
    indefinitely). Its answer gets no probes.

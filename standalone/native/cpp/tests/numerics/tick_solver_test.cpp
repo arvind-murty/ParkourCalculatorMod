@@ -50,10 +50,17 @@ Path replay(const TickProblem& p, const std::vector<std::array<double, 2>>& push
     return out;
 }
 
-double goal_value(const TickProblem& p, const Path& path) {
+double goal_value(const TickProblem::Goal& goal, const Path& path) {
     double out = 0.;
     for (int axis = 0; axis < 2; ++axis)
-        out += p.goal->aim[axis] * (path.position[axis].back() + p.goal->coast * path.velocity[axis]);
+        out += goal.aim[axis] * (path.position[axis].back() + goal.coast * path.velocity[axis]);
+    return out;
+}
+
+// What the solve maximizes, at `pushes`.
+double value_of(const TickProblem& p, const std::vector<std::array<double, 2>>& pushes) {
+    double out = p.goal ? goal_value(*p.goal, replay(p, pushes)) : 0.;
+    for (std::size_t t = 0; t < p.pull.size(); ++t) out += p.pull[t][0] * pushes[t][0] + p.pull[t][1] * pushes[t][1];
     return out;
 }
 
@@ -69,26 +76,55 @@ void expect_answer_holds(const TickProblem& p, const TickAnswer& answer) {
             ASSERT_LE(path.position[axis][s], p.high[axis][s] + most) << "axis " << axis << " state " << s;
             ASSERT_GE(path.position[axis][s], p.low[axis][s] - most) << "axis " << axis << " state " << s;
         }
-    if (p.goal) ASSERT_NEAR(goal_value(p, path), answer.value, 1e-10);
+    for (const TickProblem::Cut& cut : p.cuts)
+        ASSERT_GE(cut.normal[0] * answer.pushes[cut.tick][0] + cut.normal[1] * answer.pushes[cut.tick][1],
+                  cut.least - most);
+    if (p.level) ASSERT_GE(goal_value(p.level->goal, path), p.level->least - most);
+    if (p.goal) ASSERT_NEAR(value_of(p, answer.pushes), answer.value, 1e-10);
 }
 
-// The weighted limits cannot all hold: the least their weighted sum of positions can be, over all pushes inside the
-// disks, is above what they allow.
+// The weighted limits cannot all hold: the least their weighted sum can be, over all pushes inside the disks, is above
+// what they allow.
 void expect_proof_holds(const TickProblem& p, const TickAnswer& answer) {
     ASSERT_FALSE(answer.proof.empty());
     const int ticks = static_cast<int>(p.radius.size());
+    const Path unpushed = replay(p, std::vector<std::array<double, 2>>(ticks));
     double allowed = 0., least = 0.;
     std::array<std::vector<double>, 2> weights;  // of each state's position
     for (std::vector<double>& w : weights) w.assign(ticks + 1, 0.);
+    std::vector<std::array<double, 2>> pull(ticks);  // the weighted sum's change per unit of each tick's push
     for (const TickProofTerm& term : answer.proof) {
         ASSERT_GT(term.weight, 0.);
-        const double limit = (term.sign > 0 ? p.high : p.low)[term.axis][term.state];
-        ASSERT_TRUE(std::isfinite(limit));
-        allowed += term.weight * term.sign * limit;
-        weights[term.axis][term.state] += term.weight * term.sign;
+        switch (term.limit) {
+        case TickLimit::position: {
+            const double limit = (term.sign > 0 ? p.high : p.low)[term.axis][term.state];
+            ASSERT_TRUE(std::isfinite(limit));
+            allowed += term.weight * term.sign * limit;
+            weights[term.axis][term.state] += term.weight * term.sign;
+            break;
+        }
+        case TickLimit::cut: {
+            const auto cut = std::find_if(p.cuts.begin(), p.cuts.end(), [&](const auto& c) { return c.tick == term.state; });
+            ASSERT_NE(p.cuts.end(), cut);
+            allowed -= term.weight * cut->least;
+            for (int axis = 0; axis < 2; ++axis) pull[cut->tick][axis] -= term.weight * cut->normal[axis];
+            break;
+        }
+        case TickLimit::level:
+            ASSERT_TRUE(p.level);
+            allowed -= term.weight * p.level->least;
+            for (int axis = 0; axis < 2; ++axis) {
+                const double weight = term.weight * p.level->goal.aim[axis], coast = p.level->goal.coast;
+                weights[axis][ticks] -= weight;
+                least -= weight * coast * unpushed.velocity[axis];
+                double kept = coast;  // the end velocity's share per unit of push at t, from the last tick back
+                for (int t = ticks - 1; t >= 0; --t) {
+                    kept *= p.friction[t];
+                    pull[t][axis] -= weight * kept;
+                }
+            }
+        }
     }
-    const Path unpushed = replay(p, std::vector<std::array<double, 2>>(ticks));
-    std::vector<std::array<double, 2>> pull(ticks);  // the weighted sum's change per unit of each tick's push
     for (int axis = 0; axis < 2; ++axis)
         for (int s = 0; s <= ticks; ++s) {
             if (weights[axis][s] == 0.) continue;
@@ -150,7 +186,47 @@ TickProblem random_problem(Random& random) {
     return p;
 }
 
-// Clarabel's verdict and value on `p`, every limit moved out by `by` (in when negative).
+// `p` with a direction limit on up to 3 ticks and, on every other problem, a level about as high as the goal can reach.
+TickProblem with_cuts_and_level(TickProblem p, Random& random) {
+    const int ticks = static_cast<int>(p.radius.size());
+    for (int c = random.randbelow(4); c > 0; --c) {
+        const double angle = random.uniform(-M_PI, M_PI);
+        const int tick = random.randbelow(ticks);
+        if (std::any_of(p.cuts.begin(), p.cuts.end(), [&](const auto& cut) { return cut.tick == tick; })) continue;
+        p.cuts.push_back({tick, {std::cos(angle), std::sin(angle)}, p.radius[tick] * random.uniform(-.2, .9)});
+    }
+    if (random.randbelow(2) == 0) return p;
+    const TickAnswer best = solve_ticks(p);
+    const double off = std::pow(10., random.uniform(-7., -1.)) * (random.randbelow(3) == 0 ? 1. : -1.);
+    if (best.verdict == TickVerdict::feasible) p.level = TickProblem::Level{*p.goal, best.value + off};
+    return p;
+}
+
+// Whether the pushes really meet every limit of `p`. Clarabel's `AlmostSolved` points may not.
+bool keeps(const TickProblem& p, const std::vector<std::array<double, 2>>& pushes) {
+    const Path path = replay(p, pushes);
+    for (std::size_t t = 0; t < p.radius.size(); ++t)
+        if (std::hypot(pushes[t][0], pushes[t][1]) > p.radius[t]) return false;
+    for (int axis = 0; axis < 2; ++axis)
+        for (std::size_t s = 1; s <= p.radius.size(); ++s)
+            if (path.position[axis][s] > p.high[axis][s] || path.position[axis][s] < p.low[axis][s]) return false;
+    for (const TickProblem::Cut& cut : p.cuts)
+        if (cut.normal[0] * pushes[cut.tick][0] + cut.normal[1] * pushes[cut.tick][1] < cut.least) return false;
+    return !p.level || goal_value(p.level->goal, path) >= p.level->least;
+}
+
+DiskObjective disk_objective(const TickProblem::Goal& goal, std::int64_t ticks) {
+    DiskObjective out;
+    out.tick = ticks;
+    out.axis = Axis::x;
+    out.sense = ObjectiveSense::maximize;
+    out.custom_yaw = degrees(std::atan2(-goal.aim[0], goal.aim[1]));
+    out.type = NumericalObjectiveKind::coast;
+    out.coast = goal.coast;
+    return out;
+}
+
+// Clarabel's verdict and value on `p`, every limit moved out by `by`; moved in (negative), a yes must also keep `p`.
 struct Reference {
     bool feasible;
     double value;
@@ -170,16 +246,22 @@ Reference clarabel(const TickProblem& p, double by) {
             if (high < kOpen)
                 spec.rows.emplace_back(mode, s, std::nullopt, RowOperation::plus, Comparison::less_equal, high + by);
         }
-    DiskObjective goal;
-    goal.tick = spec.ticks;
-    goal.axis = Axis::x;
-    goal.sense = ObjectiveSense::maximize;
-    goal.custom_yaw = degrees(std::atan2(-p.goal->aim[0], p.goal->aim[1]));
-    goal.type = NumericalObjectiveKind::coast;
-    goal.coast = p.goal->coast;
-    spec.objective = goal;
-    const DiskDecision decided = disk_decide(spec, INFINITY, DiskLimits{}).first;
-    return {decided.outcome == DiskOutcome::feasible, decided.objective.value_or(0.)};
+    spec.objective = disk_objective(*p.goal, spec.ticks);
+    std::vector<DiskCut> cuts;
+    for (const TickProblem::Cut& cut : p.cuts) cuts.push_back({cut.tick, cut.normal[0], cut.normal[1], cut.least - by});
+    std::optional<DiskLevel> level;
+    if (p.level) level = DiskLevel{disk_objective(p.level->goal, spec.ticks), p.level->least - by};
+    DiskProblem built(spec, INFINITY, 500, cuts, level);
+    if (!p.pull.empty()) {
+        std::vector<double> cost = built.cost();  // of a goal of length 1
+        for (double& c : cost) c *= std::hypot(p.goal->aim[0], p.goal->aim[1]);
+        for (std::size_t t = 0; t < p.pull.size(); ++t)
+            for (int k = 0; k < 2; ++k) cost[built.columns()[t][k]] -= p.pull[t][k];
+        built.update_q(cost);
+    }
+    const DiskDecision decided = built.run();
+    if (decided.outcome != DiskOutcome::feasible) return {false, 0.};
+    return {by > 0. || keeps(p, *decided.controls), value_of(p, *decided.controls)};
 }
 
 TEST(TickSolverTests, AFreeTickPushesFullyTowardTheGoal) {
@@ -307,6 +389,42 @@ TEST(TickSolverTests, RandomAnswersLieBetweenClarabelsOnTighterAndLooserLimits) 
         }
     }
     EXPECT_GT(decided, 1200);
+}
+
+// The same with what the post-alarm pipeline adds: direction limits, a level, and a pull on every push.
+TEST(TickSolverTests, RandomAnswersWithCutsALevelAndPullsHoldAndLieBetweenClarabels) {
+    constexpr double kMoved = 1e-7;
+    Random random(99);
+    int feasible = 0, infeasible = 0, undecided = 0, compared = 0;
+    for (int i = 0; i < 1000; ++i) {
+        SCOPED_TRACE(i);
+        const TickProblem p = with_cuts_and_level(random_problem(random), random);
+        TickProblem without_goal = p, pulled = p;
+        without_goal.goal.reset();
+        for (double& aim : pulled.goal->aim) aim *= .3;
+        for (const double radius : p.radius) {
+            const double angle = random.uniform(-M_PI, M_PI);
+            pulled.pull.push_back({radius * std::cos(angle), radius * std::sin(angle)});
+        }
+        const Reference tighter = clarabel(pulled, -kMoved), looser = clarabel(pulled, kMoved);
+        for (const TickProblem& q : {without_goal, p, pulled}) {
+            const TickAnswer answer = solve_ticks(q);
+            ASSERT_NO_FATAL_FAILURE(expect_holds(q, answer));
+            if (tighter.feasible) EXPECT_EQ(TickVerdict::feasible, answer.verdict);
+            if (!looser.feasible) EXPECT_EQ(TickVerdict::infeasible, answer.verdict);
+            feasible += answer.verdict == TickVerdict::feasible;
+            infeasible += answer.verdict == TickVerdict::infeasible;
+            undecided += answer.verdict == TickVerdict::undecided;
+            if (q.pull.empty() || !tighter.feasible || answer.verdict != TickVerdict::feasible) continue;
+            ++compared;
+            EXPECT_GE(answer.value, tighter.value - std::max(answer.gap, kTickGapWanted));
+            EXPECT_LE(answer.value, looser.value + kTickGapWanted);
+        }
+    }
+    EXPECT_GT(feasible, 1500);
+    EXPECT_GT(infeasible, 1000);
+    EXPECT_LT(undecided, 60);
+    EXPECT_GT(compared, 250);
 }
 
 }  // namespace

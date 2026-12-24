@@ -136,13 +136,13 @@ it is part of the run identity.
 
 The case setting `work_only` (default `false`) makes a run's outcome independent of machine load: with
 `true`, `seconds` and `candidate_seconds` are still checked but set no deadline, and every time limit under them
-is lifted: the disk relaxation's 0.1 s and 0.5 s Clarabel caps, the IPOPT wall limit (the request then carries
+is lifted: the IPOPT wall limit (the request then carries
 `"seconds": null`), the post-alarm pipeline's deadline, the frame-end re-solve's 600 s and the witness replay's 5 s
 compile and scene-check budgets. The work limits stay:
-`max_solver_calls`, `maxPrefixes`, `max_candidates`, the disk's 200 and 500 iterations and IPOPT's
+`max_solver_calls`, `maxPrefixes`, `max_candidates`, the tick solver's 60 rounds and IPOPT's
 `maxIterations`, so a run takes as long as they allow; cancel it to stop it sooner. Timing fields still report
-wall time, so compare outcomes without them. The mode is process-wide while a run executes, because Clarabel's
-disk solves read it where they are built; it is not part of the run identity, so
+wall time, so compare outcomes without them. The mode is process-wide while a run executes, because the frame-end
+re-solve and the witness replay read it where they set their limits; it is not part of the run identity, so
 a checkpoint resumes in either mode. Retired settings (`kRetiredSettings` in
 `native/cpp/src/search/application.cpp`, such as `score_call_limit`) are dropped from a task's settings. Changing
 budgets does not change physical model identities or invalidate compatible checkpoints; it can change work reached

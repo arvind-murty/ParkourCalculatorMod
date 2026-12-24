@@ -10,6 +10,9 @@
 
 namespace pkc {
 
+inline constexpr double kTickLimitTolerance = 1e-9;  // a feasible answer breaks no limit or disk by more
+inline constexpr double kTickGapWanted = 1e-6;
+
 // One problem over `radius.size()` ticks: position' = position + velocity + push, velocity' = friction * (velocity +
 // push), on each axis (0 is X, 1 is Z). Positions are offsets from the start.
 struct TickProblem {
@@ -25,31 +28,47 @@ struct TickProblem {
         double coast = 0.;
     };
     std::optional<Goal> goal;
+    std::vector<std::array<double, 2>> pull;  // per tick, or empty: the maximum also counts pull . push
+
+    // The solve stops once its answer is proven this close to the best; when the rounds stall before that, it answers
+    // with the point of the smallest gap, which TickAnswer::gap reports.
+    double gap_wanted = kTickGapWanted;
+
+    struct Cut {  // normal . push[tick] >= least; at most one per tick
+        std::int64_t tick = 0;
+        std::array<double, 2> normal{};
+        double least = 0.;
+    };
+    std::vector<Cut> cuts;
+    struct Level {  // the last state is worth at least `least` to `goal`
+        Goal goal;
+        double least = 0.;
+    };
+    std::optional<Level> level;
 };
 
 enum class TickVerdict { feasible, infeasible, undecided };
 
-// One limit's share in the proof that no pushes meet the limits: sign * position[axis][state] <= sign * limit.
+enum class TickLimit { position, cut, level };
+
+// One limit's share in the proof that no pushes meet the limits. A position limit is sign * position[axis][state] <=
+// sign * limit; a cut is the one on tick `state`.
 struct TickProofTerm {
     int axis = 0;
     std::int64_t state = 0;
     double sign = 1.;  // 1 for a high limit, -1 for a low one
     double weight = 0.;
+    TickLimit limit = TickLimit::position;
 };
 
 struct TickAnswer {
     TickVerdict verdict = TickVerdict::undecided;
     std::vector<std::array<double, 2>> pushes;  // a feasible answer's
-    double value = 0.;                          // the goal's value there
+    double value = 0.;                          // the maximized value there
     double gap = 0.;                            // the best value is proven to be at most value + gap
     std::vector<TickProofTerm> proof;           // an infeasible answer's: the weighted limits no pushes can meet
     std::int64_t rounds = 0;
 };
-
-inline constexpr double kTickLimitTolerance = 1e-9;  // a feasible answer breaks no limit or disk by more
-// The solve stops once its answer is proven this close to the best; when the rounds stall before that, it answers with
-// the point of the smallest gap, which `gap` reports.
-inline constexpr double kTickGapWanted = 1e-6;
 
 // Reads no clock, so an answer never depends on the machine's load.
 TickAnswer solve_ticks(const TickProblem& problem);
