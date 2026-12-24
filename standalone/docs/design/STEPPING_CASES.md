@@ -200,8 +200,9 @@ rows is dropped. Grind uses each low merged
 underside, entered from outside by its ways the same way, one per side plane. Generation checks
 each option's rows against the approach reach, state by state, under the case's own role
 (`rows_reachable`, `movement/cases`; a face's region rectangles go through the same check). Rows
-that bound no region at a state fail it outright: a blip or corner blip side whose entry rows lie
-off its lower landing's face at the landing state is no move. Each reachable lower rectangle is
+that bound no region at a state fail it outright (`rows_bound_regions`, which the transfer table
+also uses to pair a start's variants with an ending's): a blip or corner blip side whose entry
+rows lie off its lower landing's face at the landing state is no move. Each reachable lower rectangle is
 its own flight program, and each option is checked with that rectangle's rows at L; an option
 that fails is no move there. The built move's states must then reach together (`choice_reachable`,
 [obstacle relevance](OBSTACLE_RELEVANCE.md)): an edge or position after out of reach of a lower

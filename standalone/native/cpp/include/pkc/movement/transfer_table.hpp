@@ -41,7 +41,8 @@ enum class GroundKind { slab_boost, step };
 
 // One variant of an ending: its rows (a landing rectangle; a blip family's lower rectangle, then its way into the
 // higher top and that top's rectangle, or its corner) and the variants of its start it pairs with, by index, in groups
-// tried in turn: every start variant, in one group.
+// tried in turn: those whose rows hold together with its own (rows_bound_regions), in one group. An ending variant no
+// start variant pairs with is left out, and so is an ending left with no variant.
 struct EndingVariant {
     std::vector<ConstraintRow> rows;
     std::vector<std::vector<std::size_t>> starts;
@@ -79,7 +80,8 @@ struct GroundMove {
     std::vector<std::vector<ConstraintRow>> variants;
 };
 
-// The starts, ordered by kind then via (a start with no ending is left out), and the ground moves, by kind then target.
+// The starts, ordered by kind then via (a start with no ending is left out, and a start lists only the variants some
+// ending variant pairs with), and the ground moves, by kind then target.
 struct TransferTable {
     std::vector<AirborneStart> starts;
     std::vector<GroundMove> ground;

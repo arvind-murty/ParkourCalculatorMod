@@ -74,9 +74,12 @@ struct ReachedOption {
 // or the anchor's face); without, every reachable rectangle passes.
 std::vector<ReachedOption> reachable_option(const GenerationContext& context, const Face& option, std::int64_t tick,
                                             bool jumping, const GateLabel& label, bool rules = false);
+// Whether `rows` can all hold: at every state, the horizontal rows held there alone bound a region, not an inverted
+// box. Geometry only; travel between states is the reach's.
+bool rows_bound_regions(const std::vector<ConstraintRow>& rows);
 // Whether the approach reach leaves room for a move's `rows`: at each state they constrain, the region of the
-// horizontal rows held there alone, open sides closed by the reach at that state, meets the reach; rows bounding no
-// region at a state never do. A face rectangle's check is this on its region's rows. True without a gate.
+// horizontal rows held there alone, open sides closed by the reach at that state, meets the reach; rows that fail
+// rows_bound_regions never do. A face rectangle's check is this on its region's rows. True without a gate.
 bool rows_reachable(const GenerationContext& context, const std::vector<ConstraintRow>& rows, bool jumping,
                     const GateLabel& label);
 // Whether a built move's rows reach together, its constrained states within reach of each other with its own push and

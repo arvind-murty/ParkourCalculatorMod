@@ -64,6 +64,40 @@ std::vector<Rows> cornered_rows(const Face& face, double y, std::int64_t first) 
     return distinct(out);
 }
 
+// Pairs each ending variant with the start variants whose rows hold together with its own (no state where the joined
+// rows bound no region), then leaves out what pairs with nothing: an ending variant, an ending with no variant left and
+// a start variant no ending variant lists (the indices renumbered). Generation never completes any of them.
+void pair_variants(AirborneStart& start) {
+    std::vector<bool> used(start.variants.size(), false);
+    for (FlightEnding& ending : start.endings) {
+        std::vector<EndingVariant> kept;
+        for (EndingVariant& variant : ending.variants) {
+            std::vector<std::size_t> paired;
+            for (std::size_t i = 0; i < start.variants.size(); ++i)
+                if (rows_bound_regions(joined(start.variants[i], variant.rows))) paired.push_back(i);
+            if (paired.empty()) continue;
+            for (std::size_t i : paired) used[i] = true;
+            variant.starts = {paired};
+            kept.push_back(std::move(variant));
+        }
+        ending.variants = std::move(kept);
+    }
+    start.endings.erase(std::remove_if(start.endings.begin(), start.endings.end(),
+                                       [](const FlightEnding& e) { return e.variants.empty(); }),
+                        start.endings.end());
+    std::vector<std::size_t> renumbered(start.variants.size());
+    std::vector<Rows> variants;
+    for (std::size_t i = 0; i < start.variants.size(); ++i) {
+        renumbered[i] = variants.size();
+        if (used[i]) variants.push_back(std::move(start.variants[i]));
+    }
+    start.variants = std::move(variants);
+    for (FlightEnding& ending : start.endings)
+        for (EndingVariant& variant : ending.variants)
+            for (std::vector<std::size_t>& group : variant.starts)
+                for (std::size_t& i : group) i = renumbered[i];
+}
+
 }  // namespace
 
 TransferTable transfer_table(InteractionGate& gate, const Launch& launch) {
@@ -269,11 +303,8 @@ TransferTable transfer_table(InteractionGate& gate, const Launch& launch) {
                                                  landed.airtime, rectangles});
             blips(face, landed, start.endings);
         }
-        // Every start variant pairs with every ending variant, in one group.
-        std::vector<std::size_t> all(variants.size());
-        for (std::size_t i = 0; i < all.size(); ++i) all[i] = i;
-        for (FlightEnding& ending : start.endings)
-            for (EndingVariant& variant : ending.variants) variant.starts = {all};
+        pair_variants(start);
+        if (start.endings.empty()) continue;  // every combination contradicts
         std::sort(start.endings.begin(), start.endings.end(), [](const FlightEnding& a, const FlightEnding& b) {
             return std::tie(a.kind, a.via, a.higher, a.target) < std::tie(b.kind, b.via, b.higher, b.target);
         });

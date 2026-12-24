@@ -61,9 +61,10 @@ bool enabled(const GenerationContext& context, MovementCase c) { return !context
 // The rows of each variant of a move onto `face`: a no-jump move from the ground onto another face at or below the feet
 // walks off its launch face, once per way off it it can leave by (that way's rows, at the move's first state), a flush
 // crossing onto another face (airtime 1) too; a move with no launch face, a run on the face the player stands on, or no
-// walk-off, is one variant without rows; none when no way can be left by.
+// walk-off, is one variant without rows; none when no way can be left by. A way whose rows cannot hold with the landing
+// rectangle's at state `at` (a flush crossing lands on the way's own state) is no variant.
 std::vector<Rows> walk_off_variants(const GenerationContext& context, bool jumping, const Face& face,
-                                    const Region& landing, const GateLabel& gate_label) {
+                                    const Region& landing, std::int64_t at, const GateLabel& gate_label) {
     if (!context.state.on_ground || jumping || face.plane > context.state.position) return {Rows{}};
     // A run on the face the player stands on (the program's terminal support; production's seed has one, a bare
     // program without one runs on any face at the feet's height).
@@ -71,12 +72,14 @@ std::vector<Rows> walk_off_variants(const GenerationContext& context, bool jumpi
     if (face.plane == context.state.position && (!support || *support == face.name)) return {Rows{}};
     const std::optional<std::vector<Rows>> ways = walk_off_sides(context, landing, gate_label);
     if (!ways) return {Rows{}};
-    std::vector<Rows> out = *ways;
-    for (Rows& rows : out)
+    std::vector<Rows> out;
+    for (Rows rows : *ways) {
         for (ConstraintRow& row : rows) {
             *row.t1 -= context.program->profile.duration;
             row.part = RowPart::variant;
         }
+        if (rows_bound_regions(concat(rows, rectangle_rows(landing, at, kLandingRows)))) out.push_back(std::move(rows));
+    }
     return out;
 }
 
@@ -134,7 +137,8 @@ std::vector<MovementChoice> normal_choices(const GenerationContext& context) {
                 if (run && std::find(run->begin(), run->end(), option.rectangle) == run->end()) continue;
                 const ContactEvent event = contact_event(face, Axis::y, -1, *t, ContactRole::landing);
                 for (Rows& sides :
-                     walk_off_variants(context, jumping, face, option.rectangle, label(name, "landing"))) {
+                     walk_off_variants(context, jumping, face, option.rectangle, contact_region_offset(event),
+                                       label(name, "landing"))) {
                     ChoiceParts parts;
                     VerticalContact landing;
                     landing.state = *t + 1;
@@ -471,7 +475,8 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
             for (const ReachedOption& part :
                  reachable_option(context, lower, *landing, jumping, label(lower.name, "lower landing")))
                 for (const Rows& walk_off :
-                     walk_off_variants(context, jumping, lower, part.rectangle, label(lower.name, "lower landing")))
+                     walk_off_variants(context, jumping, lower, part.rectangle, *landing,
+                                       label(lower.name, "lower landing")))
                     flight_cases(context, jumping, step_candidates(context, lower), lower, part.rectangle, *landing,
                                  y, walk_off, out);
         }

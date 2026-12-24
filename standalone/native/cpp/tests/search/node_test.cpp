@@ -2579,9 +2579,9 @@ TEST(PreparedMoveTests, RunsStayBelowTheShortestReturnAndAPreparedReturnBelowTwo
     ASSERT_TRUE(std::any_of(table.ground.begin(), table.ground.end(), [](const GroundMove& m) {
         return m.kind == GroundKind::slab_boost && m.target.face == "slab" && m.airtime == 2;
     }));
-    // The table's formula also lists a two-input corner jump cancel back onto start, which generation rules out: nothing
-    // of start lies past slab's corners.
-    EXPECT_TRUE(std::any_of(table.starts.begin(), table.starts.end(), [](const AirborneStart& s) {
+    // The table lists no two-input corner jump cancel back onto start: nothing of start lies past slab's corners, so on
+    // the cancel's second state its rows and every rectangle of start contradict.
+    EXPECT_FALSE(std::any_of(table.starts.begin(), table.starts.end(), [](const AirborneStart& s) {
         return s.kind == StartKind::corner_jump_cancel &&
                std::any_of(s.endings.begin(), s.endings.end(),
                            [](const FlightEnding& e) { return e.target.face == "start" && e.airtime == 2; });
