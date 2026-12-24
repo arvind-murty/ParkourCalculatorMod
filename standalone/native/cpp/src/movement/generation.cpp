@@ -279,10 +279,10 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
                 // rectangle; a hit on it before the blip is a wall hit followed by a blip. The ways whose rows reach
                 // are named.
                 std::vector<Rows> options;
-                for (Rows& rows : entries(higher, rows_region(top), y, landing, "blip:wall_avoid"))
-                    if (rows_reachable(context, concat(concat(lower_part, rows), top), jumping,
+                for (EdgeEntry& entry : entries(higher, rows_region(top), y, landing, "blip:wall_avoid"))
+                    if (rows_reachable(context, concat(concat(lower_part, entry.rows), top), jumping,
                                        label(name, MovementCase::blip)))
-                        options.push_back(std::move(rows));
+                        options.push_back(std::move(entry.rows));
                 if (options.empty() ||
                     !shared_choice_valid(event_of(MovementCase::blip, higher.plane), concat(lower_rows, top), name))
                     continue;
@@ -314,8 +314,8 @@ void flight_cases(const GenerationContext& context, bool jumping, const std::vec
             std::vector<Option> options;
             if (c == MovementCase::blip_up) {
                 for (const TopChoice& top : tops)
-                    for (const Rows& entry : entries(higher, rows_region(top.rows), y, landing, "blip_up:outside"))
-                        options.push_back({{concat(entry, top.rows), top.backward, top.measures},
+                    for (const EdgeEntry& entry : entries(higher, rows_region(top.rows), y, landing, "blip_up:outside"))
+                        options.push_back({{concat(entry.rows, top.rows), top.backward, top.measures},
                                            concat(lower_rows, top.rows)});
             } else {
                 for (std::int64_t xdir : {-1, 1})
@@ -409,8 +409,8 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                 }
                 // Each top rectangle with each way into it (entries).
                 for (const auto& [top, top_backward, top_measures] : tops) {
-                    for (const Rows& entry : entries(face, rows_region(top), y0, 0, "case:outside")) {
-                        const auto rows = concat(entry, top);
+                    for (const EdgeEntry& entry : entries(face, rows_region(top), y0, 0, "case:outside")) {
+                        const auto rows = concat(entry.rows, top);
                         if (!made.insert({c, rows}).second || !rows_reachable(context, rows, jumping, label(name, c)))
                             continue;
                         std::vector<ContactEvent> finite;
@@ -535,14 +535,15 @@ std::vector<MovementChoice> ceiling_choices(const GenerationContext& context) { 
         std::vector<Found> found;
         // Each underside rectangle with each way into it from outside (entries; a way is one per side plane).
         for (const TopChoice& part : after_choices(context, event, true))
-            for (const Rows& entry : entries(underside, rows_region(part.rows), underside.plane, 0, "grind:outside")) {
-                const Rows rows = concat(entry, part.rows);
+            for (const EdgeEntry& entry :
+                 entries(underside, rows_region(part.rows), underside.plane, 0, "grind:outside")) {
+                const Rows rows = concat(entry.rows, part.rows);
                 if (!rows_reachable(context, rows, true, label(owner, "grind"))) continue;
                 if (auto choice = named(context, MovementType::ceiling, event, true, rows, std::nullopt);
                     choice && choice_reachable(context, *choice, true, label(owner, "grind"))) {
                     choice->backward = part.measures;
                     choice->backward_verdict = part.backward;
-                    found.push_back({std::move(*choice), part.rows, MovementCase::grind, entry[0]});
+                    found.push_back({std::move(*choice), part.rows, MovementCase::grind, entry.rows[0]});
                 }
             }
         // A player already under the ceiling faces none of its sides (the guide leg's exception, heuristics/sides),

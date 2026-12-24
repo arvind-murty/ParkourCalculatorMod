@@ -41,8 +41,13 @@ std::vector<ConstraintRow> rectangle_rows(const Region& rectangle, std::int64_t 
 // rectangle an edge whose side is exposed at feet height `y`, the way's rows at `state` named `name`, the shared edge's
 // row first (the side entered, which side_variants reads). The edge and the rectangle are chosen together (user): a
 // way and a rectangle sharing no edge are no entry. A rectangle shares at most one edge line with a way (it is convex).
-std::vector<std::vector<ConstraintRow>> entries(const Face& face, const Region& rectangle, double y,
-                                                std::int64_t state, const std::string& name);
+// Each entry carries that shared edge (the line it crosses, at the face's own coordinate).
+struct EdgeEntry {
+    Edge edge;
+    std::vector<ConstraintRow> rows;
+};
+std::vector<EdgeEntry> entries(const Face& face, const Region& rectangle, double y, std::int64_t state,
+                               const std::string& name);
 // A TopChoice per reachable rectangle of `face` (a top, or a grind's underside) at `state` (reachable_option), its rows
 // named `name`. `rules` as reachable_option's.
 std::vector<TopChoice> top_choices(const GenerationContext& context, const Face& face, std::int64_t state,

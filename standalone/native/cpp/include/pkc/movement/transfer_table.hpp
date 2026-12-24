@@ -40,12 +40,17 @@ enum class EndingKind { land, blip, blip_up, corner_blip, corner_blip_up };
 enum class GroundKind { slab_boost, step };
 
 // One variant of an ending: its rows (a landing rectangle; a blip family's lower rectangle, then its way into the
-// higher top and that top's rectangle, or its corner) and the variants of its start it pairs with, by index, in groups
-// tried in turn: those whose rows hold together with its own (rows_bound_regions), in one group. An ending variant no
-// start variant pairs with is left out, and so is an ending left with no variant.
+// higher top and that top's rectangle, or its corner) and the variants of its start it pairs with, by index in
+// ascending order: those whose rows hold together with its own (rows_bound_regions), each in its landing group, judged
+// against its first rectangle (the landing rectangle, a blip family's lower rectangle) by leave_class: a walk-off by
+// its way off the launch face, a grind entry by the underside edge it crosses inward, a corner jump cancel by the
+// corner's X edge, the launch face's far side for backward. Side is the default: a start with no crossing (a jump, a
+// ceiling hit, a pretend launch's walk-off) lists every variant as side. Forward and side are tried together, backward
+// only when neither has a variant the arrival reaches (the drop rule, at expansion). An ending variant no start variant
+// pairs with is left out, and so is an ending left with no variant.
 struct EndingVariant {
     std::vector<ConstraintRow> rows;
-    std::vector<std::vector<std::size_t>> starts;
+    std::vector<std::size_t> forward, side, backward;
 };
 
 // One ending of an airborne start: where the player ends (`target`, the launch its next move leaves from: a top's face

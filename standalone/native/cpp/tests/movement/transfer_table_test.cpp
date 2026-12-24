@@ -272,8 +272,8 @@ std::map<Path, std::set<Rows>> table_rows(const TransferTable& table, bool endin
             std::set<Rows>& rows =
                 out[Path{start_name(start.kind), start.via, ending_name(e.kind), e.via, e.higher, e.target}];
             for (const EndingVariant& variant : e.variants)
-                for (const std::vector<std::size_t>& group : variant.starts)
-                    for (std::size_t i : group)
+                for (const std::vector<std::size_t>* list : {&variant.forward, &variant.side, &variant.backward})
+                    for (std::size_t i : *list)
                         rows.insert(endings_only ? variant.rows : joined(start.variants.at(i), variant.rows));
         }
     for (const GroundMove& move : table.ground) {
@@ -285,8 +285,9 @@ std::map<Path, std::set<Rows>> table_rows(const TransferTable& table, bool endin
 }
 
 // The variant layout every table holds: each node has a variant, every row is a variant row, a jump has one empty
-// variant, each ending variant pairs, in one group, with exactly the variants of its start whose rows hold together
-// with its own, and every start variant pairs with some ending variant.
+// variant, each ending variant pairs with exactly the variants of its start whose rows hold together with its own,
+// each in one landing group, ascending (a start with no crossing: all side), and every start variant pairs with some
+// ending variant.
 void expect_well_formed(const TransferTable& table) {
     auto variant_rows = [](const Rows& rows) {
         return std::all_of(rows.begin(), rows.end(), [](const ConstraintRow& r) { return r.part == RowPart::variant; });
@@ -308,7 +309,19 @@ void expect_well_formed(const TransferTable& table) {
                 for (std::size_t i = 0; i < start.variants.size(); ++i)
                     if (rows_bound_regions(joined(start.variants[i], variant.rows))) holding.push_back(i);
                 EXPECT_FALSE(holding.empty());
-                EXPECT_EQ(std::vector<std::vector<std::size_t>>{holding}, variant.starts);
+                std::vector<std::size_t> listed;
+                for (const std::vector<std::size_t>* list : {&variant.forward, &variant.side, &variant.backward}) {
+                    EXPECT_TRUE(std::is_sorted(list->begin(), list->end()));
+                    listed.insert(listed.end(), list->begin(), list->end());
+                }
+                std::sort(listed.begin(), listed.end());
+                EXPECT_EQ(holding, listed);  // each once, in one group
+                // A walk-off from a pretend launch has one empty variant and no crossing.
+                const bool crossing =
+                    start.kind == StartKind::walk_off
+                        ? start.variants != std::vector<Rows>{Rows{}}
+                        : start.kind == StartKind::grind || start.kind == StartKind::corner_jump_cancel;
+                if (!crossing) EXPECT_EQ(holding, variant.side);
                 paired.insert(holding.begin(), holding.end());
             }
         }
@@ -452,8 +465,21 @@ std::set<std::string> expect_generated_in_table(const Scene& scene, const Progra
     const std::map<Path, std::int64_t> table = table_paths(transfers);
     const std::map<Path, std::set<Rows>> rows = table_rows(transfers);
     std::set<std::string> compared;
+    // Each generated walk-off's landing group (0: forward or side, 1: backward), by path and ending variant:
+    // generation's drop rule takes the ways of one group per landing rectangle.
+    std::map<std::pair<Path, Rows>, std::set<int>> groups;
     for (const Generated& g : generated_ends(scene, root, runs)) {
         SCOPED_TRACE(trace_of(g.path));
+        if (g.path.start == "walk_off")
+            for (const AirborneStart& start : transfers.starts)
+                for (const FlightEnding& e : start.endings) {
+                    const Path p{start_name(start.kind), start.via, ending_name(e.kind), e.via, e.higher, e.target};
+                    if (p < g.path || g.path < p) continue;
+                    for (const EndingVariant& v : e.variants)
+                        for (const auto& [list, group] : {std::pair{&v.forward, 0}, {&v.side, 0}, {&v.backward, 1}})
+                            for (std::size_t i : *list)
+                                if (joined(start.variants[i], v.rows) == g.rows) groups[{p, v.rows}].insert(group);
+                }
         const auto entry = table.find(g.path);
         EXPECT_NE(table.end(), entry);
         if (entry == table.end()) continue;
@@ -463,6 +489,10 @@ std::set<std::string> expect_generated_in_table(const Scene& scene, const Progra
                                 [](const ConstraintRow& r) { return r.part == RowPart::variant; }));
         compared.insert(g.path.start);
         if (!g.path.ending.empty()) compared.insert({g.path.ending, g.path.start + "/" + g.path.ending});
+    }
+    for (const auto& [key, in] : groups) {
+        SCOPED_TRACE(trace_of(key.first));
+        EXPECT_EQ(1u, in.size()) << "generated walk-off ways from both landing groups";
     }
     return compared;
 }
@@ -1037,6 +1067,193 @@ TEST(TransferTableTests, AContradictoryCombinationIsNoEntry) {
         EXPECT_TRUE(grinds);
         EXPECT_GT(no_gate_built(s, "grind", "seam"), 0u);
         expect_generated_in_table(s, on_start(s), 8);
+    }
+}
+
+// The L-shaped launch: start (x -0.3..1.3, z -0.3..4.3 in player space, top 2) and arm (x up to 4.3, z 2.7..4.3), one
+// face "arm+start" whose extent reaches x 4.3; below it (top 1) east (x 1.7..3.3, z -0.3..1.3, under the notch) and
+// back (x -3.3..-1.2), and `extra` blocks.
+Scene ell_launch(const std::string& extra = "") {
+    return scene_of("[0.5, 2, 0.5]", "east", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 4]]},
+        {"id": "arm", "boxes": [[1, 1, 3, 4, 2, 4]]}, {"id": "east", "boxes": [[2, 0, 0, 3, 1, 1]]},
+        {"id": "back", "boxes": [[-3, 0, 0, -1.5, 1, 4]]})" + extra);
+}
+
+// At rest on the scene's start face, by its merged name (an L's "arm+start").
+Program on_start_face(const Scene& s) {
+    Program root = empty_program(s.initial, kVerticalThreshold);
+    root.terminal_support = InteractionGate(s).geometry().start_face(s).name;
+    return root;
+}
+
+TEST(TransferTableTests, TheWalkOffsGroupsAreTheLeaveSets) {
+    // A walk-off's landing groups are its leave classes: each way off the launch face classed by way_class (which
+    // leave_sets orders, pinned by WalkOffFaceTests) against the ending variant's first rectangle, the landing
+    // rectangle or a blip family's lower one. This checks the table's wiring: the face, the rectangle and the indices.
+    std::vector<std::pair<Scene, Program>> cases;
+    for (const Scene& s : {course(), ell_course(), flush_course(), ell_launch()})
+        cases.emplace_back(s, on_start_face(s));
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
+        Scene scene;
+        test::stepping_program(name, scene, true);
+        cases.emplace_back(scene, on_start_face(scene));
+    }
+    std::size_t compared = 0, backward = 0;
+    for (const auto& [s, root] : cases) {
+        InteractionGate gate(s);
+        const Launch launch = AnchorScene(s).launch_of(root).value();
+        SCOPED_TRACE(launch.face);
+        const Face& from = gate.geometry().face(launch.face);
+        const std::vector<FaceSide> ways = ways_off(from);
+        for (const AirborneStart& start : gate.transfers(launch).starts) {
+            if (start.kind != StartKind::walk_off) continue;
+            std::vector<std::size_t> way_of;  // each listed variant's way
+            for (const Rows& rows : start.variants)
+                for (std::size_t w = 0; w < ways.size(); ++w)
+                    if (with_part(way_rows(ways[w], 0, "walk_off:" + from.name), RowPart::variant) == rows)
+                        way_of.push_back(w);
+            ASSERT_EQ(start.variants.size(), way_of.size());
+            for (const FlightEnding& e : start.endings)
+                for (const EndingVariant& v : e.variants) {
+                    Rows first;  // the first rectangle's rows: a blip family's lower landing rows, else all
+                    for (const ConstraintRow& r : v.rows)
+                        if (e.kind == EndingKind::land || r.name == kLandingRows) first.push_back(r);
+                    for (const auto& [list, expected] : {std::pair{&v.forward, LeaveClass::forward},
+                                                         {&v.side, LeaveClass::side},
+                                                         {&v.backward, LeaveClass::backward}})
+                        for (std::size_t i : *list) {
+                            EXPECT_EQ(expected, way_class(from, ways[way_of[i]], rows_region(first)));
+                            ++compared;
+                            backward += expected == LeaveClass::backward;
+                        }
+                }
+        }
+    }
+    EXPECT_GT(compared, 0u);
+    EXPECT_GT(backward, 0u);
+}
+
+// A start variant's crossing in words: its first row's side ("+x": the row bounds x from below), or with `all`, every
+// row's (a walk-off's way).
+std::string crossing_of(const Rows& rows, bool all) {
+    std::string out;
+    for (const ConstraintRow& r : rows) {
+        out += std::string(r.cmp == Comparison::greater_equal ? "+" : "-") + (r.mode == ConstraintMode::x ? "x" : "z");
+        if (!all) break;
+    }
+    return out;
+}
+
+TEST(TransferTableTests, LandingGroupsPutBackwardCrossingsLast) {
+    // Each start variant's landing group against a landing: forward when the landing lies entirely past the line it
+    // crosses, in its direction; backward when it lies entirely past the launch face's far side against that direction
+    // (the whole face: on an L, its arm too); else side. A walk-off crosses the edges of its way off the launch face, a
+    // grind the underside edge it enters by (moving inward), a corner jump cancel the corner's X edge. Each landing is
+    // one generation builds (no gate), so a mis-tuned scene fails loudly.
+    auto classes = [](const Scene& s, StartKind kind, const std::string& face) {
+        InteractionGate gate(s);
+        const Launch launch = AnchorScene(s).launch_of(on_start_face(s)).value();
+        std::map<std::string, std::set<std::string>> out;  // crossing -> its groups
+        for (const AirborneStart& start : gate.transfers(launch).starts)
+            if (start.kind == kind)
+                for (const FlightEnding& e : start.endings)
+                    if (e.kind == EndingKind::land && e.target.face == face)
+                        for (const EndingVariant& v : e.variants)
+                            for (const auto& [list, group] : {std::pair{&v.forward, "forward"}, {&v.side, "side"},
+                                                              {&v.backward, "backward"}})
+                                for (std::size_t i : *list)
+                                    out[crossing_of(start.variants[i], kind == StartKind::walk_off)].insert(group);
+        return out;
+    };
+    auto generated = [](const Scene& s, const std::string& start, const std::string& face) {
+        for (const Generated& g : generated_ends(s, on_start_face(s), 8, false))
+            if (g.path.start == start && g.path.ending == "land" && g.path.target.face == face) return true;
+        return false;
+    };
+    using Groups = std::map<std::string, std::set<std::string>>;
+    auto expect_groups = [](const Groups& expected, const Groups& got) {
+        for (const auto& [crossing, group] : expected) {
+            SCOPED_TRACE(crossing);
+            ASSERT_TRUE(got.count(crossing));
+            EXPECT_EQ(group, got.at(crossing));
+        }
+    };
+    {
+        // Walk-off from start (x -0.3..1.3, z -0.3..1.3) onto east (x 1.7..3.3, same z): +x forward, the z ways side,
+        // -x backward.
+        SCOPED_TRACE("walk-off, convex");
+        const Scene s = scene_of("[0.5, 2, 0.5]", "east", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]},
+            {"id": "east", "boxes": [[2, 0, 0, 3, 1, 1]]})");
+        EXPECT_TRUE(generated(s, "walk_off", "east"));
+        expect_groups({{"+x", {"forward"}}, {"+z", {"side"}}, {"-z", {"side"}}, {"-x", {"backward"}}},
+                      classes(s, StartKind::walk_off, "east"));
+    }
+    {
+        // From the L, east lies under the notch: the notch way (past start's +x edge and below arm's -z edge) is
+        // forward, and -x is side, not backward: the L reaches x 4.3, past east.
+        SCOPED_TRACE("walk-off, L");
+        const Scene s = ell_launch();
+        EXPECT_TRUE(generated(s, "walk_off", "east"));
+        expect_groups({{"+x-z", {"forward"}}, {"-x", {"side"}}}, classes(s, StartKind::walk_off, "east"));
+    }
+    const std::string lid = R"(, {"id": "lid", "boxes": [[0, 4.1, 0, 1, 5, 1]]})";
+    {
+        // A grind under lid (x -0.3..1.3, z -0.3..1.3) from start onto east (x 1.7..3.3, z -1.3..2.3, top 1.5): the
+        // entry from +x moves -x, away from east (behind start's +x side): backward; from -x forward; from z, side.
+        SCOPED_TRACE("grind, convex");
+        const Scene s = scene_of("[0.5, 2, 0.5]", "east", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]},
+            {"id": "east", "boxes": [[2, 0, -1, 3, 1.5, 2]]})" + lid);
+        EXPECT_TRUE(generated(s, "grind", "east"));
+        expect_groups({{"+x", {"backward"}}, {"-x", {"forward"}}, {"+z", {"side"}}, {"-z", {"side"}}},
+                      classes(s, StartKind::grind, "east"));
+    }
+    {
+        // The same from the L: east is not past its far side (x 4.3), so the entry from +x is side.
+        SCOPED_TRACE("grind, L");
+        const Scene s = scene_of("[0.5, 2, 0.5]", "east", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 4]]},
+            {"id": "arm", "boxes": [[1, 1, 3, 4, 2, 4]]}, {"id": "east", "boxes": [[2, 0, -1, 3, 1.5, 2]]})" + lid);
+        EXPECT_TRUE(generated(s, "grind", "east"));
+        expect_groups({{"+x", {"side"}}, {"-x", {"forward"}}}, classes(s, StartKind::grind, "east"));
+    }
+    const std::string corner_blocks = R"({"id": "slab", "boxes": [[1, 0, -2, 2, 1.5, 2]]},
+        {"id": "back", "boxes": [[-5, -1, -2, -3, 0.5, 2]]}, {"id": "far", "boxes": [[2.5, -1, -2, 5, 0.5, 2]]})";
+    {
+        // A corner jump cancel from start (x -2.3..0.7, top 1) past slab (x 0.7..2.3, top 1.5): a corner on slab's -x
+        // edge moves +x ("-x": outside that edge first), one on its +x edge moves -x. Onto back (x up to -2.7, past
+        // start's far side) the +x movers are backward, the -x movers forward; onto far (x 2.3 on) the reverse.
+        SCOPED_TRACE("corner, convex");
+        const Scene s = scene_of("[-0.5, 1, 0.5]", "back",
+                                 R"({"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]}, )" + corner_blocks);
+        EXPECT_TRUE(generated(s, "corner_jump_cancel", "back"));
+        EXPECT_TRUE(generated(s, "corner_jump_cancel", "far"));
+        expect_groups({{"-x", {"backward"}}, {"+x", {"forward"}}}, classes(s, StartKind::corner_jump_cancel, "back"));
+        expect_groups({{"-x", {"forward"}}, {"+x", {"backward"}}}, classes(s, StartKind::corner_jump_cancel, "far"));
+    }
+    {
+        // An arm on start's +z side reaching x -5.3 makes start an L past back: back is no longer behind it.
+        SCOPED_TRACE("corner, L");
+        const Scene s = scene_of("[-0.5, 1, 0.5]", "back",
+                                 R"({"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
+            {"id": "arm", "boxes": [[-5, 0, 2, 1, 1, 3]]}, )" + corner_blocks);
+        EXPECT_TRUE(generated(s, "corner_jump_cancel", "back"));
+        expect_groups({{"-x", {"side"}}}, classes(s, StartKind::corner_jump_cancel, "back"));
+    }
+    {
+        // A jump and a ceiling hit cross nothing: every variant side.
+        SCOPED_TRACE("no crossing");
+        const Scene s = scene_of("[0.5, 2, 0.5]", "east", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]},
+            {"id": "east", "boxes": [[2, 0, 0, 3, 1, 1]]}, {"id": "lid", "boxes": [[0, 4.5, 0, 1, 5, 1]]})");
+        InteractionGate gate(s);
+        std::set<StartKind> seen;
+        for (const AirborneStart& start : gate.transfers(Launch{"start", 2., true}).starts)
+            if (start.kind == StartKind::jump || start.kind == StartKind::ceiling)
+                for (const FlightEnding& e : start.endings)
+                    for (const EndingVariant& v : e.variants) {
+                        seen.insert(start.kind);
+                        EXPECT_TRUE(v.forward.empty() && v.backward.empty());
+                    }
+        EXPECT_EQ((std::set<StartKind>{StartKind::jump, StartKind::ceiling}), seen);
     }
 }
 

@@ -97,9 +97,9 @@ std::vector<ConstraintRow> rectangle_rows(const Region& rectangle, std::int64_t 
     return named_rows(finite_rows(1, rectangle, state), name);
 }
 
-std::vector<std::vector<ConstraintRow>> entries(const Face& face, const Region& rectangle, double y,
-                                                std::int64_t state, const std::string& name) {
-    std::vector<std::vector<ConstraintRow>> out;
+std::vector<EdgeEntry> entries(const Face& face, const Region& rectangle, double y, std::int64_t state,
+                               const std::string& name) {
+    std::vector<EdgeEntry> out;
     for (const FaceSide& way : ways_off(face))
         for (const Edge* e : touched_edges(face, way.region)) {
             if (e->axis == 1 || !exposed(face, *e, y)) continue;
@@ -114,7 +114,7 @@ std::vector<std::vector<ConstraintRow>> entries(const Face& face, const Region& 
             const Comparison cmp = e->sign > 0 ? Comparison::greater_equal : Comparison::less_equal;
             std::stable_partition(rows.begin(), rows.end(),
                                   [&](const ConstraintRow& r) { return r.mode == mode && r.cmp == cmp; });
-            out.push_back(std::move(rows));
+            out.push_back(EdgeEntry{*e, std::move(rows)});
             break;
         }
     return out;

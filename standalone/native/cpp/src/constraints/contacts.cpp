@@ -1,4 +1,4 @@
-// Leave sets, the drop rule, a way's rows and run-off faces.
+// Leave classes and sets, the drop rule, a way's rows and run-off faces.
 #include "pkc/constraints/contacts.hpp"
 
 #include <algorithm>
@@ -92,9 +92,8 @@ std::vector<ConstraintRow> way_rows(const FaceSide& way, std::int64_t state, con
     return rows;
 }
 
-std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::vector<FaceSide>& ways,
-                                                 const std::optional<Region>& next,
-                                                 const std::array<double, 2>& midpoint) {
+LeaveClass leave_class(const Face& face, const std::vector<SideBound>& ahead, const std::vector<SideBound>& behind,
+                       const Region& next) {
     // The face's extent on X and Z: its least edge facing - and its greatest facing +.
     double least[2] = {INFINITY, INFINITY}, greatest[2] = {-INFINITY, -INFINITY};
     for (const Edge& e : face.edges) {
@@ -104,21 +103,32 @@ std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::ve
         else
             greatest[k] = std::max(greatest[k], e.coordinate);
     }
+    const Region& n = next;  // [x0, z0, x1, z1]
+    for (const SideBound& b : behind) {
+        const int k = b.axis == Axis::x ? 0 : 1;
+        if (b.direction > 0 ? n[k + 2] <= least[k] : n[k] >= greatest[k]) return LeaveClass::backward;
+    }
+    for (const SideBound& a : ahead) {
+        const int k = a.axis == Axis::x ? 0 : 1;
+        if (a.direction > 0 ? n[k] >= a.plane : n[k + 2] <= a.plane) return LeaveClass::forward;
+    }
+    return LeaveClass::side;
+}
+
+LeaveClass way_class(const Face& face, const FaceSide& way, const Region& next) {
+    std::vector<SideBound> ahead;
+    for (const Edge* e : touched_edges(face, way.region))
+        ahead.push_back(SideBound{e->axis == 0 ? Axis::x : Axis::z, e->sign, e->coordinate});
+    return leave_class(face, ahead, way.bounds, next);
+}
+
+std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::vector<FaceSide>& ways,
+                                                 const std::optional<Region>& next,
+                                                 const std::array<double, 2>& midpoint) {
     std::vector<std::size_t> forward, side, backward;
     for (std::size_t i = 0; i < ways.size(); ++i) {
-        bool behind = false, ahead = false;
-        if (next) {
-            const Region& n = *next;  // [x0, z0, x1, z1]
-            for (const SideBound& b : ways[i].bounds) {
-                const int k = b.axis == Axis::x ? 0 : 1;
-                behind = behind || (b.direction > 0 ? n[k + 2] <= least[k] : n[k] >= greatest[k]);
-            }
-            for (const Edge* e : touched_edges(face, ways[i].region)) {
-                const int k = e->axis == 0 ? 0 : 1;
-                ahead = ahead || (e->sign > 0 ? n[k] >= e->coordinate : n[k + 2] <= e->coordinate);
-            }
-        }
-        (behind ? backward : ahead ? forward : side).push_back(i);
+        const LeaveClass c = next ? way_class(face, ways[i], *next) : LeaveClass::side;
+        (c == LeaveClass::backward ? backward : c == LeaveClass::forward ? forward : side).push_back(i);
     }
     // Nearest the midpoint first: its distance to the way's rectangle (the repair's order).
     auto ordered = [&](std::vector<std::size_t> set) {
