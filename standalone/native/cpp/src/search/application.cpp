@@ -654,14 +654,10 @@ Object session_report(const EventSearchState& state, const SessionSummary& last,
                                           {"anchorPolicy", codec::encode(state.anchor_policy.value())},
                                           {"guidePlan", codec::encode(state.guide_plan.value())},
                                           {"visitScope", text("acyclic_owners_with_current_owner_hops")}});
-    std::vector<Generation> generations;
-    for (const auto* group : {&dfs.frames, &dfs.stack, &dfs.goal_queue})
-        for (const std::shared_ptr<Frame>& frame : *group) generations.push_back(frame->generation);
     return Object{{"windows", codec::encode(dfs.windows)},
                   {"finalAttempts", codec::encode(dfs.final_attempts)},
                   {"corridor", codec::encode(search_corridor(faces_id))},
                   {"adapter", adapter_summary},
-                  {"movementGeneration", codec::encode(generations)},
                   {"totalExpandedPrefixes", integer_value(dfs.expanded)},
                   {"threshold", real(kVerticalThreshold)},
                   {"order", text("goal_arrival_depth_first")},
@@ -1015,7 +1011,6 @@ Value to_value(const CaseSearchResult& result, const Settings& settings) {
                   {"finalAttempts", array({})},
                   {"routeGeneration", kNull},
                   {"expandedPrefixes", integer_value(0)},
-                  {"movementGeneration", array({})},
                   {"work", codec::encode(stopped.work)},
                   {"compiler", codec::encode(stopped.compiler)},
                   {"elapsedSeconds", real(stopped.elapsed_seconds)},

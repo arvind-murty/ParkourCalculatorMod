@@ -29,19 +29,21 @@ The C++ solver, measured when PR #12's behavior was ported to it
 | `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783543, 47 requests, 8 frame-end solves, 8/8 replays, 1.48 s |
 | Short control | 1.55 s and 1.53 s search time; 2.48 s and 2.54 s with durable checkpoints |
 | Fixed work | 12.23 s and 12.42 s search time; 16.55 s and 16.15 s with durable checkpoints |
-| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 110 s with the save at the end, of which the search is 43 s |
+| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 87 s with the save at the end, of which the search is 43 s; peak memory 12 GB, reached in that save (2.4 GB when the search ends) |
 
-Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (8.1 s;
+Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (5.9 s;
 shares overlap):
 
 | Part | Share |
 | --- | --- |
-| The search | 50% |
-| - screening candidate programs (`NodeSearch::screen`) | 19% |
-| - the tick solver, all callers | 5% |
-| The one save at the end (`SearchSaver::finish`) | 38% |
-| Writing JSON text, for saves and identities (`dumps`) | 16% |
-| SHA-256 | 5% |
+| The search | 63% |
+| - screening candidate programs (`NodeSearch::screen`) | 23% |
+| - the tick solver, all callers | 7% |
+| The one save at the end (`SearchSaver::finish`) | 31% |
+| Writing JSON text, for saves and identities (`dumps`) | 10% |
+| SHA-256 | 6% |
+
+With `--save-progress` the same 300 calls take 184 s of CPU: every full save converts the whole search state again.
 
 A program screen's solve takes 97 µs on average over 3,106 screens of that run.
 
