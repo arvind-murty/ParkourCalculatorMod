@@ -56,6 +56,18 @@ Continuation saved_and_resumed(const Continuation& continuation) {
     return resumed.frames.at(0)->generation.report.value().continuation;
 }
 
+std::vector<Program> waiting(const ProgramQueue& queue) {
+    std::vector<Program> out;
+    for (const auto& [_, program] : queue) out.push_back(program);
+    return out;
+}
+
+ProgramQueue queue_of(const std::vector<Program>& programs) {
+    ProgramQueue out;
+    for (const Program& program : programs) out.emplace(PriorityKey{}, program);
+    return out;
+}
+
 Counts local_counts(const Program& program) {
     const ComparisonLabel c = comparison_label(program, 0, std::nullopt, "", ComparisonMode::ordinary);
     return {c.T, c.J.value(), c.R.value(), c.A.value()};
@@ -115,8 +127,8 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
     hooks.budget = [deadline] {
         if (std::chrono::steady_clock::now() >= deadline) throw Timeout(Termination::deadline);
     };
-    hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(p, 0, std::nullopt, identity, ComparisonMode::ordinary));
+    hooks.priority = [](const Program& p) {
+        return priority_key(comparison_label(p, 0, std::nullopt, "", ComparisonMode::ordinary));
     };
     hooks.ineligibility = [this](Program& p) {
         if (!eligible || eligible(p)) return std::optional<ExclusionProof>{};

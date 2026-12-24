@@ -389,8 +389,8 @@ Frontier persistent_programs(Generation& generation, const Scene& scene, const M
     options.comparison_policy = kComparisonPolicyVersion;
     FrontierHooks hooks;
     hooks.budget = std::move(budget);
-    hooks.priority = [](const Program& p, const std::string& identity) {  // processing_key
-        return priority_key(comparison_label(p, 0, std::nullopt, identity, ComparisonMode::ordinary));
+    hooks.priority = [](const Program& p) {
+        return priority_key(comparison_label(p, 0, std::nullopt, "", ComparisonMode::ordinary));
     };
     hooks.ineligibility = [](Program&) { return std::optional<ExclusionProof>{}; };
     hooks.frame_work = [] { return std::vector<NodeId>{}; };

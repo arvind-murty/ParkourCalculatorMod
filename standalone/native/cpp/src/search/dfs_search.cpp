@@ -632,7 +632,7 @@ void DfsSearch::generate(Frame& f) {
         hooks_.check();
         if (hooks_.monotonic() >= options_.deadline) throw Timeout(Termination::deadline);
     };
-    h.priority = [this, &f](const Program& p, const std::string& identity) { return priority(p, f, identity); };
+    h.priority = [this, &f](const Program& p) { return priority(p, f); };
     h.ineligibility = [this, &f](Program& p) {
         auto shared = std::make_shared<Program>(p);
         std::optional<ExclusionProof> proof = ineligibility(shared, f);
@@ -1093,7 +1093,7 @@ bool DfsSearch::restore_first(Frame& f, const std::vector<std::size_t>& reserves
                     linked.notes.decision_parent = parent;
                     (*continuation->decision_parents)[node] = parent;
                 }
-                continuation->pending.push_back(std::move(linked));
+                continuation->pending.emplace(priority(linked, f), std::move(linked));
                 continuation->exhausted = false;
                 f.source_exhausted = false;
             }
@@ -1172,14 +1172,14 @@ void DfsSearch::succeed(Frame& f, const Program& program) {
 
 bool DfsSearch::restore_alternatives(Frame& f) {
     Continuation* continuation = f.generation.continuation();
-    const auto by_priority = [this, &f](const Program& p, const std::string& identity) { return priority(p, f, identity); };
     if (!continuation || !continuation->alternatives) return false;
-    const std::size_t before = continuation->pending.size();
-    if (!pkc::restore_alternatives(*continuation, live_work(f), by_priority)) return false;
-    for (std::size_t i = before; i < continuation->pending.size(); ++i) {
+    const std::vector<const Program*> restored = pkc::restore_alternatives(
+        *continuation, live_work(f), [this, &f](const Program& p) { return priority(p, f); });
+    if (restored.empty()) return false;
+    for (const Program* program : restored) {
         FateEvent event;
-        event.node = node_of(continuation->pending[i]);
-        record(f, program_key(continuation->pending[i]), SearchEventKind::released, std::move(event));
+        event.node = node_of(*program);
+        record(f, program_key(*program), SearchEventKind::released, std::move(event));
     }
     continuation->exhausted = false;
     f.source_exhausted = false;

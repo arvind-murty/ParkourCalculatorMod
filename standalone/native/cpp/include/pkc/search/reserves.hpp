@@ -24,8 +24,7 @@ using NodeId = std::optional<std::string>;  // a decision node; null or empty is
 // The node a frame's initial program decides at: every node of the frame descends from it.
 inline constexpr const char* kFrameStart = "frameStart";
 
-// A program's queue key; `identity` names it when the caller already keyed it, else empty.
-using PriorityHook = std::function<PriorityKey(const Program& program, const std::string& identity)>;
+using PriorityHook = std::function<PriorityKey(const Program& program)>;  // a program's queue key, its id left empty
 
 // Counts the live work at each node, so that a node's death is seen when it happens and only the reserves waiting on it
 // are looked at. Every place that holds live work owns exactly one count: `add` when work enters a place, then `finish`
@@ -44,8 +43,9 @@ public:
 
     // Adds the frame's new work, finishes the work in progress, then queues the reserves that can return: the deepest
     // decision's first, its backward variants after its others, then in priority order. Queueing one revives nodes, so
-    // reserves that wait on the same decision come back one at a time. Whether anything was queued.
-    bool restore(const std::vector<NodeId>& frame_work, const PriorityHook& priority);
+    // reserves that wait on the same decision come back one at a time. Returns the programs queued, in that order, where
+    // they now are in state.pending.
+    std::vector<const Program*> restore(const std::vector<NodeId>& frame_work, const PriorityHook& priority);
 
     std::int64_t live(const std::string& node) const;  // its own live work plus its live children
 
@@ -71,6 +71,7 @@ private:
 };
 
 // One restore of a frame whose generation is not running. `frame_work` is all of the frame's own live work.
-bool restore_alternatives(Continuation& state, const std::vector<NodeId>& frame_work, const PriorityHook& priority);
+std::vector<const Program*> restore_alternatives(Continuation& state, const std::vector<NodeId>& frame_work,
+                                                 const PriorityHook& priority);
 
 }  // namespace pkc

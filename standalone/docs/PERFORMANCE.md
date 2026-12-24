@@ -54,7 +54,7 @@ above (shares overlap):
 | Decision checks (`evaluate_node`) | 23% |
 | Identities (`digest`) | 15% |
 | The tick solver, all callers | 13% |
-| Choosing the next program (`Frontier::take`), which keys the whole queue each time | 7% |
+| Queueing programs and choosing the next one (`Frontier::enqueue`, `Frontier::take`) | under 1% |
 | Bringing held-back moves back (`Reserves::restore`) | under 0.1% |
 
 ## Cost levers in place
@@ -77,8 +77,9 @@ above (shares overlap):
 - Children extend their parent: an append without ladder involvement traces only its new ticks and shares the
   parent's content, and program identity is a per-state chain a child resumes from its parent
   ([parent-linked programs](../research/parent-linked-programs/README.md)).
-- Frontier selection (`take` in `search/frontier`) pops the smallest priority key and breaks ties by list order, so it
-  hashes no program identity: every tied program is expanded eventually.
+- Waiting programs sit in a map sorted by priority key (`ProgramQueue` in `search/frontier`). A program is keyed once,
+  when it is queued, so taking the next one does not grow with the queue. Equal keys keep the order they were added,
+  so no program identity is hashed: every tied program is expanded eventually.
 - Held-back moves are looked at only when a decision node they wait on dies, which counts of live work per node tell
   (`search/reserves`). The check runs before every program taken from the queue, so its cost must not grow with the
   queue.

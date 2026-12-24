@@ -7,6 +7,7 @@
 #include <array>
 #include <cstdint>
 #include <cstring>
+#include <map>
 #include <typeinfo>
 #include <unordered_map>
 #include <memory>
@@ -110,6 +111,8 @@ template <class T>
 void decode(const Value& value, std::shared_ptr<const T>& out, const Path& path);
 template <class T, class K>
 void decode(const Value& value, OrderedMap<T, K>& out, const Path& path);
+template <class K, class T>
+void decode(const Value& value, std::multimap<K, T>& out, const Path& path);
 template <class T>
 std::enable_if_t<IsRecord<T>::value, Value> encode(const T& record);
 template <class T>
@@ -128,6 +131,8 @@ template <class T>
 Value encode(const std::shared_ptr<T>& value);
 template <class T, class K>
 Value encode(const OrderedMap<T, K>& map);
+template <class K, class T>
+Value encode(const std::multimap<K, T>& map);
 
 inline void decode(const Value& value, bool& out, const Path& path) { out = as<bool>(value, path, "boolean"); }
 
@@ -260,6 +265,18 @@ void decode(const Value& value, OrderedMap<T, K>& out, const Path& path) {
             decode(Value{key}, typed, child(path, key));
             out.items.emplace_back(std::move(typed), std::move(decoded));
         }
+    }
+}
+
+// A multimap is a list of [key, item] in its order, which keeps equal keys in theirs.
+template <class K, class T>
+void decode(const Value& value, std::multimap<K, T>& out, const Path& path) {
+    const auto& items = *as<std::shared_ptr<const Array>>(value, path, "list");
+    out.clear();
+    for (std::size_t i = 0; i < items.size(); ++i) {
+        std::tuple<K, T> entry;
+        decode(items[i], entry, element(path, i));
+        out.emplace(std::move(std::get<0>(entry)), std::move(std::get<1>(entry)));
     }
 }
 
@@ -419,6 +436,14 @@ Value encode(const OrderedMap<T, K>& map) {
             object->emplace_back(TextCodec<K>::to_text(key), encode(value));
     }
     return {std::shared_ptr<const Object>(std::move(object))};
+}
+
+template <class K, class T>
+Value encode(const std::multimap<K, T>& map) {
+    auto array = std::make_shared<Array>();
+    array->reserve(map.size());
+    for (const auto& [key, item] : map) array->push_back(encode(std::tie(key, item)));
+    return {std::shared_ptr<const Array>(std::move(array))};
 }
 
 // Counts the fields a record writes so Writer allocates its object once.

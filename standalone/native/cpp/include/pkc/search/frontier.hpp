@@ -5,6 +5,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -112,10 +113,14 @@ struct NodeEntry {
     std::optional<std::vector<Program>> siblings;
 };
 
+// Programs waiting to be taken, the smallest key first and equal keys in the order they were added. A key is set once
+// (PriorityHook): it reads only the program and its frame's span start, which stay the same while the program waits.
+using ProgramQueue = std::multimap<PriorityKey, Program>;
+
 struct Continuation {  // persistent_programs' state
     std::int64_t version = 0;
     std::string context;
-    std::vector<Program> pending, ready;
+    ProgramQueue pending, ready;
     std::optional<ExpansionState> expansion;
     std::vector<std::string> seen;
     std::int64_t generated = 0, expanded = 0, emitted = 0, screened = 0, policy_rejections = 0;
@@ -191,13 +196,12 @@ public:
 
     std::optional<Program> next();
     void close();
-    Program take(std::vector<Program>& items) const;  // take_first(items, priority); public for the C++ tests
 
 private:
     bool complete(const Program& program) const;
     bool restore();
     void enqueue(const Program& program);  // the one way onto a queue
-    Program take_live(std::vector<Program>& queue);  // take, its node alive until the next restore
+    Program take(ProgramQueue& queue);     // its first program, whose node stays alive until the next restore
     void commit(const std::vector<FrontierExclusion>& exclusions, std::int64_t screened, std::int64_t policy_rejections,
                 const std::optional<std::string>& node);
     void faster_takeoffs(ExpansionState& e);

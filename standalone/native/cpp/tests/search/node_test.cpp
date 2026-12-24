@@ -55,6 +55,7 @@ using test::json;
 using test::key;
 using test::local_counts;
 using test::json_eq;
+using test::waiting;
 
 Value box(std::initializer_list<double> values) {
     Array out;
@@ -322,10 +323,8 @@ Value with_key(const Continuation& state, const char* search_key) {  // [r for r
 // The saved state with every pending program that `dead` selects removed: their branches died.
 Continuation without(const Continuation& state, const std::function<bool(const Program&)>& dead) {
     Continuation saved = test::saved_and_resumed(state);
-    std::vector<Program> pending;
-    for (const Program& p : saved.pending)
-        if (!dead(p)) pending.push_back(p);
-    saved.pending = pending;
+    for (auto at = saved.pending.begin(); at != saved.pending.end();)
+        at = dead(at->second) ? saved.pending.erase(at) : std::next(at);
     return saved;
 }
 
@@ -477,7 +476,7 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
     o.record = [&events](const Value& event) { events.push_back(event); };
     const Outcome on = frontier(s, o);
     EXPECT_TRUE(test::identical(codec::encode(off.emitted), codec::encode(on.emitted)));
-    EXPECT_TRUE(test::identical(codec::encode(off.state.pending), codec::encode(on.state.pending)));
+    EXPECT_TRUE(test::identical(codec::encode(waiting(off.state.pending)), codec::encode(waiting(on.state.pending))));
     EXPECT_TRUE(test::identical(codec::encode(off.state.exclusions), codec::encode(on.state.exclusions)));
     EXPECT_EQ(off.state.seen, on.state.seen);
     std::map<std::string, std::int64_t> fates, sources;
@@ -500,7 +499,7 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
         if (as_text(key(event, "event")) == "candidate" && !is_null(key(event, "candidate")))
             labels[as_text(key(event, "candidate"))] = key(event, "label");
     EXPECT_FALSE(on.state.pending.empty());
-    for (const Program& p : on.state.pending) {
+    for (const Program& p : waiting(on.state.pending)) {
         const std::string id = program_key(p);
         const ComparisonLabel l = comparison_label(p, 0, std::nullopt, id,
                                                    p.notes.priority_turnaround.value_or(false)
@@ -520,14 +519,14 @@ TEST(SearchRecordsTests, EventsLeaveTheSearchUnchangedAndReconcileWithTheCounter
             if (!is_null(key(event, "candidate")))
                 siblings[as_text(key(event, "candidate"))] = as_text(key(event, "sibling"));
         }
-    for (const Program& p : on.state.pending) EXPECT_EQ(sibling_key(p), siblings[program_key(p)]);
+    for (const Program& p : waiting(on.state.pending)) EXPECT_EQ(sibling_key(p), siblings[program_key(p)]);
 }
 
 TEST(FasterTakeoffTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
     const Scene s = step35();
     Outcome r = frontier(s);
     // Pending: the jump back onto start, one per rectangle of its top (the goal clips it into three).
-    EXPECT_TRUE(json_eq(json("[[0], [0, 0, 0]]"), array({runs(r.emitted), runs(r.state.pending)})));
+    EXPECT_TRUE(json_eq(json("[[0], [0, 0, 0]]"), array({runs(r.emitted), runs(waiting(r.state.pending))})));
     // The test's arrival exists: a jump-now onto the goal (one jump, no run tick).
     bool arrival = false;
     for (const Program& p : r.emitted) arrival = arrival || (support(p) == "goal" && local_counts(p).J == 1 && local_counts(p).R == 0);
@@ -537,7 +536,7 @@ TEST(FasterTakeoffTests, JumpNowReachingTheNextAnchorQueuesNoRunTicks) {
     Options o;
     o.policy = Policy::none;
     r = frontier(s, o);
-    EXPECT_TRUE(contains(runs(r.state.pending), integer_value(1)));
+    EXPECT_TRUE(contains(runs(waiting(r.state.pending)), integer_value(1)));
 }
 
 TEST(FasterTakeoffTests, TheBackwardMoveRuleHeadsFromTheDecisionPointToItsGuidePoint) {
@@ -606,13 +605,13 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
             if (support(p) == "start" && local_counts(p).J) out.push_back(node_value(p));
         return array(out);
     };
-    EXPECT_FALSE(items(hops(frontier(s).state.pending)).empty());
+    EXPECT_FALSE(items(hops(waiting(frontier(s).state.pending))).empty());
     // step35's own hop fits at the state its landing rows bind, so it is queued at once.
     Options at35;
     at35.guide = {GuidePoint{.5, 1., .5}, GuidePoint{4., 2., 0.}};
     at35.keep_emitted = true;
     const Outcome queued = frontier(step35(), at35);
-    EXPECT_FALSE(items(hops(queued.state.pending)).empty());
+    EXPECT_FALSE(items(hops(waiting(queued.state.pending))).empty());
     EXPECT_TRUE(items(with_key(queued.state, search_key)).empty());
     // While the arrival on goal is alive the hop back onto start is held, not queued.
     // The goal clips start's top into three rectangles, each hop onto it its own program. A hop onto either strip past
@@ -635,20 +634,20 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
         return kept;
     };
     Outcome r = frontier(s, o);
-    EXPECT_TRUE(json_eq(json("[[0], []]"), array({runs(r.emitted), hops(r.state.pending)})));
+    EXPECT_TRUE(json_eq(json("[[0], []]"), array({runs(r.emitted), hops(waiting(r.state.pending))})));
     const Value entry = only(with_key(r.state, search_key));
     EXPECT_TRUE(json_eq(json(R"(["held", 0])"), array({key(entry, "outcome"), key(entry, "k")})));
     EXPECT_LE(test::number(key(entry, "room")), kNaturalFitFactor * test::number(key(entry, "travel")));
     // Once it died, the hop is restored.
     o.keep_emitted = false;
     r = frontier(s, o);
-    EXPECT_TRUE(json_eq(key(entry, "nodes"), hops(r.state.pending)));
+    EXPECT_TRUE(json_eq(key(entry, "nodes"), hops(waiting(r.state.pending))));
     // A faster take-off reserve restored in the same pass keeps it waiting.
     o.screen = late(3);
     r = frontier(s, o);
     EXPECT_TRUE(json_eq(json("[3]"), runs(r.emitted)));
     Array scans;
-    for (const Program& p : r.state.pending)
+    for (const Program& p : waiting(r.state.pending))
         scans.push_back(array({key(search_of(p), "kind"), key(search_of(p), "start")}));
     EXPECT_TRUE(json_eq(json(R"([["scan", 4]])"), array(scans)));
     // With nothing else below its decision it is held all the same and comes back at the next restore.
@@ -656,7 +655,7 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
         return support(p) == "start" ? Value{nullptr} : json(R"({"reason": "no_program"})");
     };
     r = frontier(s, o);
-    EXPECT_TRUE(json_eq(array({json("[]"), key(entry, "nodes")}), array({array(to_values(r.emitted)), hops(r.state.pending)})));
+    EXPECT_TRUE(json_eq(array({json("[]"), key(entry, "nodes")}), array({array(to_values(r.emitted)), hops(waiting(r.state.pending))})));
     Array outcomes;
     const Value entries = with_key(r.state, search_key);
     for (const Value& e : items(entries)) outcomes.push_back(key(e, "outcome"));
@@ -669,7 +668,7 @@ TEST(FasterTakeoffTests, AJumpBackOntoItsFaceThatDoesNotFitWaitsForEveryOtherBra
     Options fits;
     fits.guide = {GuidePoint{.5, 1., .5}, GuidePoint{14.5, 2., 0.}};
     const Outcome built_hop = frontier(far, fits);
-    EXPECT_FALSE(items(hops(built_hop.state.pending)).empty());
+    EXPECT_FALSE(items(hops(waiting(built_hop.state.pending))).empty());
     EXPECT_TRUE(items(with_key(built_hop.state, search_key)).empty());
 }
 
@@ -677,7 +676,7 @@ TEST(FasterTakeoffTests, WithoutNTheFirstScreenedRunCountIsQueuedAndTheNextResto
     const Scene s = step35();
     const Outcome r = frontier(s, screened(late(3)));
     EXPECT_TRUE(json_eq(json("[3]"), runs(r.emitted)));
-    EXPECT_TRUE(json_eq(json("[0, 0, 0]"), runs(r.state.pending)));  // the hop onto each of start's three rectangles
+    EXPECT_TRUE(json_eq(json("[0, 0, 0]"), runs(waiting(r.state.pending))));  // the hop onto each of start's three rectangles
     EXPECT_TRUE(json_eq(json(R"([["scan", "next", 4]])"), reserves(r.state)));
     ASSERT_FALSE(r.emitted.empty());
     Array scan;
@@ -709,7 +708,7 @@ TEST(FasterTakeoffTests, ScanCountsAWalkOffInputInItsAirtime) {
                                }));
     const Value scan = only(with_key(r.state, R"(["scan", "next"])"));
     std::vector<Program> all = r.emitted;
-    all.insert(all.end(), r.state.pending.begin(), r.state.pending.end());
+    for (const Program& p : waiting(r.state.pending)) all.push_back(p);
     const Program child = only_node(all, items(key(scan, "nodes")).at(0));
     const test::Counts c = local_counts(child);
     EXPECT_EQ(0, c.J);
@@ -722,7 +721,7 @@ TEST(FasterTakeoffTests, NoRunOptionOrReservePastTheCap) {
     const Scene s = prepare_scene(step_request());
     const std::int64_t cap = max_takeoff_run_ticks();
     Outcome r = frontier(s, screened(late(cap + 1)));
-    EXPECT_TRUE(json_eq(json("[[], [0], []]"), array({array(to_values(r.emitted)), runs(r.state.pending), reserves(r.state)})));
+    EXPECT_TRUE(json_eq(json("[[], [0], []]"), array({array(to_values(r.emitted)), runs(waiting(r.state.pending)), reserves(r.state)})));
     r = frontier(s, screened(late(cap)));
     EXPECT_TRUE(json_eq(array({array({integer_value(cap)}), json("[]")}), array({runs(r.emitted), reserves(r.state)})));
 }
@@ -747,10 +746,10 @@ TEST(FasterTakeoffTests, TurnaroundDecisionGeneratesRunTicksAsBefore) {
     const Outcome plain = frontier(s, plain_options);
     // Not trivially equal: an ordinary root queues no run tick where the policy-free run does (beside the hop onto each
     // of start's three rectangles).
-    EXPECT_TRUE(json_eq(json("[0, 0, 0]"), runs(frontier(s).state.pending)));
-    EXPECT_TRUE(json_eq(json("[0, 0, 0, 1]"), runs(plain.state.pending)));
-    EXPECT_TRUE(json_eq(array({program_keys(plain.emitted), program_keys(plain.state.pending)}),
-                      array({program_keys(turned.emitted), program_keys(turned.state.pending)})));
+    EXPECT_TRUE(json_eq(json("[0, 0, 0]"), runs(waiting(frontier(s).state.pending))));
+    EXPECT_TRUE(json_eq(json("[0, 0, 0, 1]"), runs(waiting(plain.state.pending))));
+    EXPECT_TRUE(json_eq(array({program_keys(plain.emitted), program_keys(waiting(plain.state.pending))}),
+                      array({program_keys(turned.emitted), program_keys(waiting(turned.state.pending))})));
     ASSERT_TRUE(turned.state.alternatives.has_value());
     EXPECT_TRUE(turned.state.alternatives->items.empty());
 }
@@ -764,9 +763,9 @@ TEST(FasterTakeoffTests, RunoffOntoTheBlockNLandsOnIsQueuedWhenItLandsFirst) {
                                           R"({"types": ["normal"], "maxInputs": 30})"));
     const Outcome r = frontier(s);
     const std::int64_t jumped =
-        min_of(durations(r.state.pending, [](const Program& p) { return support(p) == "middle" && local_counts(p).J; }));
+        min_of(durations(waiting(r.state.pending), [](const Program& p) { return support(p) == "middle" && local_counts(p).J; }));
     const std::vector<std::int64_t> runoffs =
-        durations(r.state.pending, [](const Program& p) { return support(p) == "middle" && !local_counts(p).J; });
+        durations(waiting(r.state.pending), [](const Program& p) { return support(p) == "middle" && !local_counts(p).J; });
     EXPECT_FALSE(runoffs.empty());
     ASSERT_FALSE(runoffs.empty());
     EXPECT_LT(*std::max_element(runoffs.begin(), runoffs.end()), jumped);
@@ -782,7 +781,7 @@ TEST(FasterTakeoffTests, RunoffCompetesWithTheJumpOntoTheSameBlockNotN) {
     const Value search_key = text(R"(["landing", "low"])");
     const auto lands = [](const Continuation& state, bool jump) {
         std::vector<std::pair<std::int64_t, std::int64_t>> found;
-        for (const Program& p : state.pending)
+        for (const Program& p : waiting(state.pending))
             if (support(p) == "low" && bool(local_counts(p).J) == jump) found.emplace_back(local_counts(p).R, duration(p));
         std::sort(found.begin(), found.end());
         Array out;
@@ -830,7 +829,7 @@ TEST(FasterTakeoffTests, RunStepIsOneBranchOfOneOrTwoRunTicks) {
     const Value search_key = text(R"(["step", "slab"])");
     const auto steps = [](const Continuation& state) {
         std::set<std::int64_t> found;
-        for (const Program& p : state.pending)
+        for (const Program& p : waiting(state.pending))
             if (support(p) == "slab" && !local_counts(p).J) found.insert(local_counts(p).R);
         return ints(std::vector<std::int64_t>(found.begin(), found.end()));
     };
@@ -868,7 +867,7 @@ TEST(FasterTakeoffTests, AJumpNowCeilingBeatsItsRunUpWhichWaitsForItThenWalksToN
     const Value lid = text(R"(["ceiling", "lid under"])");
     EXPECT_TRUE(json_eq(array({array({lid, integer_value(1), text("dominated")})}), candidates(r.state, kNull, lid)));
     EXPECT_TRUE(contains(reserves(r.state), array({text("dominated"), lid, integer_value(1)})));
-    for (const Program& p : r.state.pending) EXPECT_FALSE(local_counts(p).R && !grounded_end(p));
+    for (const Program& p : waiting(r.state.pending)) EXPECT_FALSE(local_counts(p).R && !grounded_end(p));
     std::optional<std::int64_t> A;
     for (const Value& rec : logs(r.state))
         if (json_eq(lid, key(rec, "key"))) {
@@ -907,7 +906,7 @@ TEST(FasterTakeoffTests, APretendFaceIsLeftOnTheNextInput) {
     o.initial = std::vector<Program>{blip_up};
     const Outcome r = frontier(scene, o);
     std::vector<Program> past = r.taken;
-    past.insert(past.end(), r.state.pending.begin(), r.state.pending.end());
+    for (const Program& p : waiting(r.state.pending)) past.push_back(p);
     std::size_t longer = 0;
     for (const Program& p : past) {
         if (p.profile.duration <= n) continue;
@@ -934,7 +933,7 @@ TEST(FasterTakeoffTests, ASlabBoostLandsLikeATwoTickJumpAndSetsN) {
     const Scene s = stepup2(3);
     const Outcome r = frontier(s);
     std::optional<Program> boost;
-    for (const Program& p : r.state.pending) {
+    for (const Program& p : waiting(r.state.pending)) {
         const Program& typed = p;
         bool slab_boost = false;
         for (const CaseEvent& e : typed.profile.case_events)
@@ -974,7 +973,7 @@ TEST(FasterTakeoffTests, ACeilingJumpBeatsWithItsBuiltLandingNotTheTable) {
     };
     r = frontier(s, screened(unledged));
     const Value kept = only(with_key(r.state, lid));
-    const Program child = only_node(r.state.pending, items(key(kept, "nodes")).at(0));
+    const Program child = only_node(waiting(r.state.pending), items(key(kept, "nodes")).at(0));
     std::vector<std::int64_t> ticks;
     for (const auto& [block_name, t] : landings(s, child, unledged)) ticks.push_back(t);
     const std::int64_t landed = min_of(ticks);
@@ -994,7 +993,7 @@ TEST(FasterTakeoffTests, WithoutNAScanCountsACeilingJumpByItsLanding) {
     };
     const Outcome r = frontier(s, screened(screen));
     const Value scan = only(with_key(r.state, R"(["scan", "block"])"));
-    const Program child = only_node(r.state.pending, items(key(scan, "nodes")).at(0));
+    const Program child = only_node(waiting(r.state.pending), items(key(scan, "nodes")).at(0));
     EXPECT_TRUE(hits(child) && !grounded_end(child));
     EXPECT_TRUE(json_eq(array({integer_value(1), integer_value(landings(s, child, screen).at("low"))}),
                       array({key(scan, "k"), key(scan, "N")})));
@@ -1008,7 +1007,7 @@ TEST(FasterTakeoffTests, ARunoffCompetesWithACeilingJumpOntoItsBlock) {
         prepare_scene(test::replaced(test::replaced(covered_request(4.3), {"initial", "position", "0"}, real(1.2)),
                                      {"initial", "velocity", "0"}, real(.25)));
     const char* search_key = R"(["landing", "low"])";
-    const std::vector<Program> pending = frontier(s).state.pending;
+    const std::vector<Program> pending = waiting(frontier(s).state.pending);
     std::optional<Program> hit;
     for (const Program& p : pending)
         if (hits(p) && !local_counts(p).R) {
@@ -1049,7 +1048,7 @@ TEST(FasterTakeoffTests, WhenNBlockDiesNWidensToTheNextLanding) {
                                           R"({"types": ["normal"], "maxInputs": 40})"));
     // N comes from the jump-now landings only.
     const auto landing = [](const Continuation& state, const char* name) {
-        return min_of(durations(state.pending, [name](const Program& p) { return support(p) == name && local_counts(p).J; }));
+        return min_of(durations(waiting(state.pending), [name](const Program& p) { return support(p) == name && local_counts(p).J; }));
     };
     Outcome r = frontier(s, screened(late(3)));
     const Value goal = text(R"(["anchor", "goal"])");
@@ -1078,7 +1077,7 @@ TEST(FasterTakeoffTests, DeadlineInsideTheFasterTakeoffStepRedoesItOnResume) {
     // Pending: the hop onto each of start's three rectangles.
     EXPECT_TRUE(json_eq(json(R"(["deadline", [], [0, 0, 0], []])"),
                       array({codec::encode(interrupted.termination), array(to_values(interrupted.emitted)),
-                             runs(interrupted.state.pending), reserves(interrupted.state)})));
+                             runs(waiting(interrupted.state.pending)), reserves(interrupted.state)})));
     ASSERT_TRUE(interrupted.state.expansion.has_value());
     // The take-off step runs after the expansion's types (kind == types.size()), from cursor 0.
     EXPECT_EQ(static_cast<std::int64_t>(movement_settings(s).domain.types.size()),
@@ -1115,8 +1114,8 @@ std::string move_text(const Program& p) {
 Value built(const Outcome& outcome) {
     const Continuation& state = outcome.state;
     std::vector<Program> programs = outcome.emitted;
-    programs.insert(programs.end(), state.pending.begin(), state.pending.end());
-    programs.insert(programs.end(), state.ready.begin(), state.ready.end());
+    for (const ProgramQueue* queue : {&state.pending, &state.ready})
+        for (const Program& p : waiting(*queue)) programs.push_back(p);
     for (const SideReserve& reserve : state.side_reserves.value_or(std::vector<SideReserve>{}))
         programs.insert(programs.end(), reserve.programs.begin(), reserve.programs.end());
     std::vector<std::string> out;
@@ -1743,7 +1742,7 @@ TEST(CompleteMoveTests, AMoveCanEndAtTheInputLimit) {
     ASSERT_NO_THROW(r = frontier(scene));
     std::set<std::string> keys;
     for (const Program& p : r->taken) keys.insert(program_key(p));
-    for (const Program& p : r->state.pending) keys.insert(program_key(p));
+    for (const Program& p : waiting(r->state.pending)) keys.insert(program_key(p));
     EXPECT_TRUE(keys.count(program_key(step->program)));
 }
 

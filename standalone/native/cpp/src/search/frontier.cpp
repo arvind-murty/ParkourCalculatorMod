@@ -56,7 +56,7 @@ Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHook
         Continuation& state = generation.report.emplace().continuation;
         state.version = 4;
         state.context = context;
-        state.pending = options_.initial_programs;
+        for (const Program& p : options_.initial_programs) state.pending.emplace(hooks_.priority(p), p);
     }
     report_ = &*generation.report;
     state_ = &report_->continuation;
@@ -83,36 +83,20 @@ bool Frontier::complete(const Program& p) const {
     return p.profile.duration > 0;
 }
 
-// take_first: pop the item with the smallest key, list order breaking ties.
-Program Frontier::take(std::vector<Program>& programs) const {
-    std::size_t best = 0;
-    PriorityKey best_key = hooks_.priority(programs[0], "");
-    for (std::size_t i = 1; i < programs.size(); ++i) {
-        PriorityKey key = hooks_.priority(programs[i], "");
-        if (key < best_key) {
-            best = i;
-            best_key = std::move(key);
-        }
-    }
-    Program out = std::move(programs[best]);
-    programs.erase(programs.begin() + static_cast<std::ptrdiff_t>(best));
-    return out;
-}
-
 bool Frontier::restore() {
-    const std::size_t before = state_->pending.size();
-    const bool restored = reserves_->restore(hooks_.frame_work(), hooks_.priority);
-    for (std::size_t i = before; i < state_->pending.size(); ++i) record(state_->pending[i], SearchEventKind::released);
-    return restored;
+    const std::vector<const Program*> restored = reserves_->restore(hooks_.frame_work(), hooks_.priority);
+    for (const Program* program : restored) record(*program, SearchEventKind::released);
+    return !restored.empty();
 }
 
 void Frontier::enqueue(const Program& program) {
     reserves_->add(node_id(program));
-    (complete(program) ? state_->ready : state_->pending).push_back(program);
+    (complete(program) ? state_->ready : state_->pending).emplace(hooks_.priority(program), program);
 }
 
-Program Frontier::take_live(std::vector<Program>& queue) {
-    Program program = take(queue);
+Program Frontier::take(ProgramQueue& queue) {
+    Program program = std::move(queue.begin()->second);
+    queue.erase(queue.begin());
     reserves_->finish_at_restore(node_id(program));
     return program;
 }
@@ -456,7 +440,7 @@ std::optional<Program> Frontier::run() {
         while (!s.pending.empty() || !s.ready.empty() || s.expansion || s.node_in_flight || restore()) {
             hooks_.budget();
             if (!s.ready.empty() && (!s.expansion || s.expansion->cursor % max_choices_per_type_ == 0)) {
-                Program program = take_live(s.ready);
+                Program program = take(s.ready);
                 if (const std::optional<ExclusionProof> proof = hooks_.ineligibility(program)) {
                     FateEvent event;
                     event.proof = proof;
@@ -476,7 +460,7 @@ std::optional<Program> Frontier::run() {
                 }
                 if (!s.node_in_flight) restore();
                 const bool in_flight = s.node_in_flight.has_value();
-                Program program = in_flight ? *s.node_in_flight : take_live(s.pending);
+                Program program = in_flight ? *s.node_in_flight : take(s.pending);
                 const std::optional<ExclusionProof> refused = hooks_.ineligibility(program);
                 if (in_flight) *s.node_in_flight = program;  // the in-flight copy follows the program
                 const Program taken = program;  // its candidate id before the node solve changes it

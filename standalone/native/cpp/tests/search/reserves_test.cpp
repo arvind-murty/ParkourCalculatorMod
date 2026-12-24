@@ -33,13 +33,19 @@ Program at(const NodeId& node, std::int64_t rank = 0) {  // a program of which o
     return p;
 }
 
-PriorityKey by_rank(const Program& p, const std::string& identity) {
-    return {p.notes.last_solved_depth.value(), 0, 0, identity};
+PriorityKey by_rank(const Program& p) { return {p.notes.last_solved_depth.value(), 0, 0, ""}; }
+
+std::vector<NodeId> node_ids(const std::vector<const Program*>& programs) {
+    std::vector<NodeId> out;
+    for (const Program* p : programs) out.push_back(node_id(*p));
+    return out;
 }
 
 // The reference: restores by walking up from every live program at each call. `extra_live` is the frame's own work.
-bool restore_by_walking(Continuation& state, const std::vector<Program>& extra_live, const PriorityHook& priority) {
-    if (!state.alternatives) return false;
+// Returns the programs queued, in order.
+std::vector<const Program*> restore_by_walking(Continuation& state, const std::vector<Program>& extra_live,
+                                               const PriorityHook& priority) {
+    if (!state.alternatives) return {};
     std::set<std::string> succeeded;
     if (state.succeeded_nodes) succeeded.insert(state.succeeded_nodes->begin(), state.succeeded_nodes->end());
     std::vector<std::size_t> waiting;
@@ -47,16 +53,15 @@ bool restore_by_walking(Continuation& state, const std::vector<Program>& extra_l
         const auto& [node, held] = state.alternatives->items[i];
         if (held.next < static_cast<std::int64_t>(held.programs.size()) && !succeeded.count(node)) waiting.push_back(i);
     }
-    if (waiting.empty()) return false;
+    if (waiting.empty()) return {};
     {
         // Deepest decision first, so a decision's reserves come back before its ancestors' when both died; then
         // backward variants after the decision's other reserves; then priority.
-        std::vector<std::tuple<std::int64_t, bool, std::optional<PriorityKey>>> keys;
+        std::vector<std::tuple<std::int64_t, bool, PriorityKey>> keys;
         for (std::size_t i : waiting) {
             const HeldAlternative& held = state.alternatives->items[i].second;
             keys.emplace_back(-held.depth.value_or(0), held.backward.value_or(false),
-                              priority ? std::optional(priority(held.programs.at(static_cast<std::size_t>(held.next)), ""))
-                                       : std::nullopt);
+                              priority(held.programs.at(static_cast<std::size_t>(held.next))));
         }
         std::vector<std::size_t> order(waiting.size());
         for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
@@ -77,8 +82,8 @@ bool restore_by_walking(Continuation& state, const std::vector<Program>& extra_l
         }
         alive.insert(kFrameStart);
     };
-    for (const Program& program : state.pending) live(program);
-    for (const Program& program : state.ready) live(program);
+    for (const Program& program : test::waiting(state.pending)) live(program);
+    for (const Program& program : test::waiting(state.ready)) live(program);
     if (state.node_in_flight) live(*state.node_in_flight);
     if (state.expansion) live(state.expansion->program);
     for (const Program& program : extra_live) live(program);
@@ -89,7 +94,7 @@ bool restore_by_walking(Continuation& state, const std::vector<Program>& extra_l
             for (const Program& program : reserve.programs) live(program);
     for (const auto& [_, held] : state.alternatives->items)
         if (held.side && held.next == 0) live(held.programs.at(0));
-    bool restored = false;
+    std::vector<const Program*> restored;
     for (std::size_t i : waiting) {
         auto& [node, held] = state.alternatives->items[i];
         bool keep = false;
@@ -105,11 +110,10 @@ bool restore_by_walking(Continuation& state, const std::vector<Program>& extra_l
         ++held.next;
         // A move that opens no decision of its own (a held backward run-off at the frame start) has no node.
         held.restored.push_back(node_id(program).value_or(std::string(kFrameStart)));
-        state.pending.push_back(program);
+        restored.push_back(&state.pending.emplace(priority(program), program)->second);
         // Entries after this one see it alive: a held launch-face jump or backward variant waits for a faster take-off
         // reserve restored now, so siblings come back one at a time.
         live(program);
-        restored = true;
     }
     return restored;
 }
@@ -138,11 +142,11 @@ struct Search {
 
     void queue(const std::string& node) {
         reserves->add(node);
-        state.pending.push_back(at(node));
+        state.pending.emplace(by_rank(at(node)), at(node));
     }
     void take(const std::string& node) {
         const auto found = std::find_if(state.pending.begin(), state.pending.end(),
-                                        [&](const Program& p) { return node_id(p) == node; });
+                                        [&](const auto& entry) { return node_id(entry.second) == node; });
         ASSERT_NE(state.pending.end(), found);
         state.pending.erase(found);
         reserves->finish_at_restore(node);
@@ -152,10 +156,9 @@ struct Search {
     }
     Names restore(const std::vector<NodeId>& frame_work = {}) {  // the nodes of the reserves queued, in order
         const std::size_t before = state.pending.size();
-        const bool restored = reserves->restore(frame_work, by_rank);
         Names out;
-        for (std::size_t i = before; i < state.pending.size(); ++i) out.push_back(node_id(state.pending[i]).value());
-        EXPECT_EQ(!out.empty(), restored);
+        for (const NodeId& id : node_ids(reserves->restore(frame_work, by_rank))) out.push_back(id.value());
+        EXPECT_EQ(before + out.size(), state.pending.size());
         return out;
     }
     std::int64_t live(const std::string& node) const { return reserves->live(node); }
@@ -329,21 +332,20 @@ struct RandomSearch {
 
     void enqueue(const Program& program) {
         search.reserves->add(node_id(program));
-        (random.randbelow(5) ? search.state.pending : search.state.ready).push_back(program);
+        (random.randbelow(5) ? search.state.pending : search.state.ready).emplace(by_rank(program), program);
     }
 
     void restore() {
         Continuation expected = search.state;
         std::vector<Program> extra;
         for (const NodeId& node : frame_work) extra.push_back(at(node));
-        const bool any = restore_by_walking(expected, extra, by_rank);
+        const std::vector<NodeId> wanted = node_ids(restore_by_walking(expected, extra, by_rank));
         const std::vector<NodeId> added(frame_work.begin() + static_cast<std::ptrdiff_t>(reported), frame_work.end());
         reported = frame_work.size();
-        const std::size_t before = search.state.pending.size();
-        ASSERT_EQ(any, search.reserves->restore(added, by_rank));
+        ASSERT_EQ(wanted, node_ids(search.reserves->restore(added, by_rank)));
         ASSERT_EQ(expected.pending.size(), search.state.pending.size());
-        for (std::size_t i = 0; i < expected.pending.size(); ++i)
-            ASSERT_EQ(node_id(expected.pending[i]), node_id(search.state.pending[i]));
+        const std::vector<Program> left = test::waiting(expected.pending), right = test::waiting(search.state.pending);
+        for (std::size_t i = 0; i < left.size(); ++i) ASSERT_EQ(node_id(left[i]), node_id(right[i]));
         for (std::size_t i = 0; i < expected.alternatives->items.size(); ++i) {
             const HeldAlternative& got = search.state.alternatives->items[i].second;
             ASSERT_EQ(expected.alternatives->items[i].second.next, got.next);
@@ -353,7 +355,7 @@ struct RandomSearch {
         for (const NodeId& node : frame_work) counted.add(node);
         for (const std::string& node : nodes) ASSERT_EQ(counted.live(node), search.live(node)) << node;
         ASSERT_EQ(counted.live(kFrameStart), search.live(kFrameStart));
-        seen["returned together"] += search.state.pending.size() > before + 1;
+        seen["returned together"] += wanted.size() > 1;
         watch_cases();
     }
 
@@ -448,15 +450,15 @@ struct RandomSearch {
         restore();
         if (testing::Test::HasFatalFailure()) return;
         Continuation& s = search.state;
-        std::vector<Program>& queue = !s.ready.empty() && !random.randbelow(3) ? s.ready : s.pending;
+        ProgramQueue& queue = !s.ready.empty() && !random.randbelow(3) ? s.ready : s.pending;
         if (queue.empty()) {  // the frame ran out: start again somewhere
             enqueue(fresh(random.choice(nodes)));
             return;
         }
-        const std::int64_t taken = random.randbelow(static_cast<std::int64_t>(queue.size()));
-        const Program program = queue[static_cast<std::size_t>(taken)];
+        const auto taken = std::next(queue.begin(), random.randbelow(static_cast<std::int64_t>(queue.size())));
+        const Program program = taken->second;
         const std::string node = node_id(program).value();
-        queue.erase(queue.begin() + static_cast<std::ptrdiff_t>(taken));
+        queue.erase(taken);
         search.reserves->finish_at_restore(node);
         if (!random.randbelow(60)) {  // stopped in its solve, saved and resumed
             s.node_in_flight = program;

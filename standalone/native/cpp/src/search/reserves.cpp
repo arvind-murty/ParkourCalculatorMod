@@ -23,8 +23,8 @@ Reserves::Reserves(Continuation& state) : state_(&state) {
             child.parent = &node(parent);
             child.linked = true;
         }
-    for (const Program& program : state.pending) add(node_id(program));
-    for (const Program& program : state.ready) add(node_id(program));
+    for (const ProgramQueue* queue : {&state.pending, &state.ready})
+        for (const auto& [_, program] : *queue) add(node_id(program));
     if (state.node_in_flight) add(node_id(*state.node_in_flight));
     if (state.expansion) add(node_id(state.expansion->program));
     if (state.side_reserves)
@@ -122,7 +122,7 @@ Reserves::Node* Reserves::living(const HeldAlternative& reserve, const std::stri
     return nullptr;
 }
 
-bool Reserves::restore(const std::vector<NodeId>& frame_work, const PriorityHook& priority) {
+std::vector<const Program*> Reserves::restore(const std::vector<NodeId>& frame_work, const PriorityHook& priority) {
     for (const NodeId& id : frame_work) add(id);
     for (const NodeId& id : std::exchange(in_progress_, {})) finish(id);
     std::vector<std::size_t> found = std::exchange(unfiled_, {});
@@ -131,10 +131,10 @@ bool Reserves::restore(const std::vector<NodeId>& frame_work, const PriorityHook
         found.insert(found.end(), node->waiting.begin(), node->waiting.end());
         node->waiting.clear();
     }
-    if (found.empty()) return false;
+    if (found.empty()) return {};
     std::sort(found.begin(), found.end());
     found.erase(std::unique(found.begin(), found.end()), found.end());
-    std::vector<std::tuple<std::int64_t, bool, std::optional<PriorityKey>, std::size_t>> order;
+    std::vector<std::tuple<std::int64_t, bool, PriorityKey, std::size_t>> order;
     for (const std::size_t i : found) {
         const auto& [key, reserve] = state_->alternatives->items[i];
         if (!returnable(reserve, key)) continue;
@@ -143,11 +143,10 @@ bool Reserves::restore(const std::vector<NodeId>& frame_work, const PriorityHook
             continue;
         }
         const Program& next = reserve.programs.at(static_cast<std::size_t>(reserve.next));
-        order.emplace_back(-reserve.depth.value_or(0), reserve.backward.value_or(false),
-                           priority ? std::optional(priority(next, "")) : std::nullopt, i);
+        order.emplace_back(-reserve.depth.value_or(0), reserve.backward.value_or(false), priority(next), i);
     }
     std::sort(order.begin(), order.end());
-    bool restored = false;
+    std::vector<const Program*> restored;
     for (const auto& entry : order) {
         const std::size_t i = std::get<std::size_t>(entry);
         auto& [key, reserve] = state_->alternatives->items[i];
@@ -157,14 +156,13 @@ bool Reserves::restore(const std::vector<NodeId>& frame_work, const PriorityHook
         }
         const Program& program = reserve.programs.at(static_cast<std::size_t>(reserve.next));
         const NodeId id = node_id(program);
-        state_->pending.push_back(program);
+        restored.push_back(&state_->pending.emplace(std::get<PriorityKey>(entry), program)->second);
         add(id);
         if (held_side(reserve)) finish(id);
         ++reserve.next;
         // A move that opens no decision of its own (a held backward run-off at the frame start) has no node.
         reserve.restored.push_back(id.value_or(std::string(kFrameStart)));
         unfiled_.push_back(i);  // its next program waits on this one
-        restored = true;
     }
     return restored;
 }
@@ -174,8 +172,10 @@ std::int64_t Reserves::live(const std::string& id) const {
     return found == nodes_.end() ? 0 : found->second.live;
 }
 
-bool restore_alternatives(Continuation& state, const std::vector<NodeId>& frame_work, const PriorityHook& priority) {
-    return state.alternatives && Reserves(state).restore(frame_work, priority);
+std::vector<const Program*> restore_alternatives(Continuation& state, const std::vector<NodeId>& frame_work,
+                                                 const PriorityHook& priority) {
+    if (!state.alternatives) return {};
+    return Reserves(state).restore(frame_work, priority);
 }
 
 }  // namespace pkc
