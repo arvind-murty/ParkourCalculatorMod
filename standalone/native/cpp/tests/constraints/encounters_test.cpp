@@ -366,14 +366,6 @@ TEST(EncounterTests, AClipWaitsWhileItsWindowNeedsAJumpWithNoLanding) {
     EXPECT_EQ("start", two_landings_window(wall, 5, 10, positions).after);
 }
 
-TEST(EncounterTests, ATopOrUndersideWaitsWhenItsJumpEndsAtTheProgramsEnd) {
-    std::vector<std::array<double, 2>> positions(23, {0.5, 1.});
-    Face ceiling = side_face(1, -1, 3.);
-    ceiling.cover = {{-0.3, 1.5, 1.3, 2.5}};
-    EXPECT_TRUE(two_landings_window(ceiling, 15, 22, positions).last_jump);
-    EXPECT_FALSE(two_landings_window(ceiling, 10, 22, positions).last_jump);
-}
-
 using test::stepping_program;
 
 const std::vector<std::string> kSteppingCases{"normal_step", "slab_boost", "blip", "blip_up", "corner_blip",
@@ -603,23 +595,21 @@ TEST(EncounterTests, TheSwitchWindowJudgesAStepByWhereItStartsAndEnds) {
     }
 }
 
-using Deferred = std::array<bool, 5>;  // a clip on the case face's X-, X+, Z-, Z+ sides, then on the case face itself
+using Deferred = std::array<bool, 4>;  // a clip on the case face's X-, X+, Z-, Z+ sides
 
-// Whether a clip at `tick` on each side of the case face (at hit_point), and on the case face, waits for the next
-// movement (a side face: its switch window reaches past the program's end; the case face: its jump ends there).
-// Every window names the case face as the last face the program stands on.
+// Whether a clip at `tick` on each side of the case face (at hit_point) waits for the next movement: its switch window
+// reaches past the program's end. Every window names the case face as the last face the program stands on.
 Deferred deferred_clips(const SteppingProfile& s, const Scene& scene, std::int64_t through, std::int64_t tick) {
     const SceneGeometry& geometry = scene_geometry(scene);
     const std::vector<Point> positions = stepping_reference(s, scene, through);
     const std::array<std::string, 4> sides = case_sides(scene, *s.event.face);
     const Envelopes reach = stepping_source(s, scene, through, sides[0], tick).envelopes;
     Deferred out{};
-    for (std::size_t i = 0; i < 5; ++i) {
-        const Face& face = geometry.face(i < 4 ? sides[i] : *s.event.face);
+    for (std::size_t i = 0; i < 4; ++i) {
+        const Face& face = geometry.face(sides[i]);
         const SwitchWindow w = switch_window(face, s.profile, geometry, reach, positions, through, tick,
-                                             i < 4 ? hit_point(face) : std::array<double, 3>{0., face.plane, 0.},
-                                             geometry.start_face(scene).name);
-        out[i] = i < 4 ? w.past_end : w.last_jump;
+                                             hit_point(face), geometry.start_face(scene).name);
+        out[i] = w.past_end;
         EXPECT_EQ(*s.event.face, w.after) << i;
     }
     return out;
@@ -627,22 +617,21 @@ Deferred deferred_clips(const SteppingProfile& s, const Scene& scene, std::int64
 
 TEST(EncounterTests, EachSteppingCaseDefersItsLastJumpClips) {
     // A clip the tick before the case's input (the first tick of a ground case's stretch) on each side of the case
-    // face and on the face itself, the case ending the program. A side clip waits unless both the case's regions lie
-    // behind the face (this jump): the next jump is past the end. The case face's own clip is in the last jump. A slab
-    // boost's stretch ends at its landing on the top, judged as a landing: the program has its landing, so no side
-    // clip waits.
+    // face, the case ending the program. A side clip waits unless both the case's regions lie behind the face (this
+    // jump): the next jump is past the end. A slab boost's stretch ends at its landing on the top, judged as a landing:
+    // the program has its landing, so no side clip waits.
     const std::map<std::string, Deferred> at_end{
-        {"normal_step", {true, false, false, false, true}},    {"slab_boost", {false, false, false, false, true}},
-        {"blip", {true, false, false, false, true}},           {"blip_up", {true, false, false, false, true}},
-        {"corner_blip", {true, false, true, false, true}},     {"corner_blip_up", {true, false, true, false, true}},
-        {"corner_jump_cancel", {true, false, false, true, true}}, {"grind", {true, false, true, false, true}}};
+        {"normal_step", {true, false, false, false}},    {"slab_boost", {false, false, false, false}},
+        {"blip", {true, false, false, false}},           {"blip_up", {true, false, false, false}},
+        {"corner_blip", {true, false, true, false}},     {"corner_blip_up", {true, false, true, false}},
+        {"corner_jump_cancel", {true, false, false, true}}, {"grind", {true, false, true, false}}};
     // The ground cases after a landing on the start face (stretches [0, 3) and [3, 5)), a clip at 3 and at 2: the jump
     // that landed on the launch face is part of the case's jump, so both are judged at the case.
     const std::map<std::string, std::pair<Deferred, Deferred>> after_landing{
-        {"normal_step", {{true, false, false, false, true}, {true, false, false, false, true}}},
-        {"slab_boost", {{true, false, false, false, true}, {true, false, false, false, true}}},
-        {"corner_jump_cancel", {{true, false, false, true, true}, {true, false, false, true, true}}},
-        {"grind", {{true, false, true, false, true}, {true, false, true, false, true}}}};
+        {"normal_step", {{true, false, false, false}, {true, false, false, false}}},
+        {"slab_boost", {{true, false, false, false}, {true, false, false, false}}},
+        {"corner_jump_cancel", {{true, false, false, true}, {true, false, false, true}}},
+        {"grind", {{true, false, true, false}, {true, false, true, false}}}};
     for (const std::string& name : kSteppingCases) {
         SCOPED_TRACE(name);
         Scene scene;
@@ -669,29 +658,21 @@ VariantProfile ceiling_program() {
     return p;
 }
 
-Face underside_face(const Rect& cover) {
-    Face face = side_face(1, -1, 3.);
-    face.cover = {cover};
-    return face;
-}
-
 TEST(EncounterTests, ACeilingHitProgramDefersUntilItLands) {
-    // The last jump [4, 7) has no landing by the program's end (user: "defer until we have a landing"): every clip in
-    // it waits. In the jump before, a side face the landing lies in front of wants that jump and waits, one it lies
-    // behind is repaired now, and so is an underside (its jump ends at 4).
+    // The last jump [4, 7) has no landing by the program's end (user: "defer until we have a landing"): every side clip
+    // in it waits. In the jump before, a side face the landing lies in front of wants that jump and waits, one it lies
+    // behind is repaired now.
     const SceneGeometry geometry(std::vector<Box>{}, std::vector<std::string>{});
     const std::vector<Point> positions(8, Point{0., 0.});
     const auto window = [&](const Face& face, std::int64_t tick) {
         return switch_window(face, ceiling_program(), geometry, Envelopes{}, positions, 7, tick, {0., 1., 0.}, "start");
     };
-    const Face front = side_face(0, -1, 2.), behind = side_face(0, -1, -2.), roof = underside_face({3., -1., 4., 1.});
+    const Face front = side_face(0, -1, 2.), behind = side_face(0, -1, -2.);
     EXPECT_TRUE(window(front, 5).past_end);
     EXPECT_TRUE(window(behind, 5).past_end);
-    EXPECT_TRUE(window(roof, 5).last_jump);
     EXPECT_EQ("first", window(front, 5).after);  // the face the cut jump left
     EXPECT_TRUE(window(front, 2).past_end);
     EXPECT_FALSE(window(behind, 2).past_end);
-    EXPECT_FALSE(window(roof, 2).last_jump);
     EXPECT_EQ("first", window(front, 2).after);
 }
 

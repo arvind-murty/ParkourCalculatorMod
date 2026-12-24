@@ -322,9 +322,8 @@ the hit's (in front of the face, or both) and that jump is past the end or cut i
 there (a ceiling hit's), or the hit's own jump is cut there. A landing behind the face, or
 a stepping case with both its regions behind it, gives this jump and is repaired now (the
 target landing is a good guide). At most one stepping move and one jump wait, or the jump
-before a cut one. A top or underside clip waits when its jump ends at the program's end
-(`last_jump`): its ways off are ordered toward the landing ending that jump, which the next
-movement can move. A solve with no generator (a test seam) defers nothing. A deferred
+before a cut one. A top or underside clip never waits: it is repaired in the solve that
+meets it, sorted toward the program's own next standing (user, 2026-12-23). A solve with no generator (a test seam) defers nothing. A deferred
 check is feasible and keeps the clip with `deferred` naming the last face the program
 stands on at or before the end of the hit's jump (`SwitchWindow::after`); the replay
 stopped at the clip, so the next frame, which re-solves the program from t0, checks the

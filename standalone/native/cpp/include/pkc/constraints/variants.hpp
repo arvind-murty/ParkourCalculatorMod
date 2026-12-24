@@ -188,12 +188,11 @@ std::vector<std::pair<std::int64_t, std::int64_t>> landing_segments(const Varian
 struct SwitchWindow {
     std::int64_t lo = 0, hi = -1, start = 0;
     bool forward = false;
-    bool last_jump = false;  // the hit's jump ends at `through`
     // The window's last jump has no landing by `through`: the jump after the hit's is wanted and missing or cut in the
     // air at `through` (a ceiling hit's), or the hit's own jump is cut there.
     bool past_end = false;
-    // The last face the program stands on at or before the end of the hit's jump: its landing, or the stepping case's
-    // face; for a jump cut in the air the face it left, else the start face.
+    // A side face's: the last face the program stands on at or before the end of the hit's jump: its landing, or the
+    // stepping case's face; for a jump cut in the air the face it left, else the start face.
     std::string after;
 };
 // The switch window of a hit on `face` at movement `tick` stopped at `at`, against the path `positions` (states

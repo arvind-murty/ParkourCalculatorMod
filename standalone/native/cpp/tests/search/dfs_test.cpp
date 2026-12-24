@@ -907,8 +907,7 @@ using test::worker;
     if (!std::filesystem::exists(worker())) GTEST_SKIP() << "No pkc_numerics_worker for the relaxed automatic search"
 
 TEST(CommitArrivalTests, AWitnessThatDeferredASideHitNamesItsSideFace) {
-    // A deferred top or underside clip (a vertical move's), a check deferring nothing and no check name none, clearing
-    // the side the program inherited from its decision.
+    // A check deferring nothing and no check name none, clearing the side the program inherited from its decision.
     Program program =
         empty_program(prepare_scene(key(test::fixture("movement/side-variants/corridor-diagonal.json"), "request")).initial,
                       0.);
@@ -927,10 +926,6 @@ TEST(CommitArrivalTests, AWitnessThatDeferredASideHitNamesItsSideFace) {
     const Program kept = committed(side);
     EXPECT_EQ(std::optional<std::string>("b2 Z-"), kept.notes.deferred_side);
     EXPECT_EQ(kept.notes.deferred_side, program_from_value(to_value(kept)).notes.deferred_side);
-    SceneCheck top = side;
-    top.face = "b2";
-    top.axis = 1;
-    EXPECT_FALSE(committed(top).notes.deferred_side.has_value());
     SceneCheck clear;
     clear.feasible = true;
     EXPECT_FALSE(committed(clear).notes.deferred_side.has_value());
