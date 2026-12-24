@@ -1,0 +1,300 @@
+startZ 0.80 B z -1 T 17 jump 5 guess from z -0.50: sides -z/-z miss 0.0005 LANDS
+startZ 0.80 B z -1 T 17 jump 5 guess from z -1.20: sides -z/-z miss 0.0008 LANDS
+startZ 0.80 B z -1 T 17 jump 5 guess from z 0.20: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z -1 T 18 jump 6 guess from z -0.50: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z -1 T 18 jump 6 guess from z -1.20: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z -1 T 18 jump 6 guess from z 0.20: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z -1 T 19 jump 7 guess from z -0.50: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z -1 T 19 jump 7 guess from z -1.20: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z -1 T 19 jump 7 guess from z 0.20: sides -z/-z miss 0.0000 LANDS
+  full search 17
+startZ 0.80 B z 0 T 17 jump 5 guess from z 0.50: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 0 T 17 jump 5 guess from z -0.20: sides -z/-z miss 0.0003 LANDS
+startZ 0.80 B z 0 T 17 jump 5 guess from z 1.20: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 0 T 18 jump 6 guess from z 0.50: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 0 T 18 jump 6 guess from z -0.20: sides -z/-z miss 0.0001 LANDS
+startZ 0.80 B z 0 T 18 jump 6 guess from z 1.20: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 0 T 19 jump 7 guess from z 0.50: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 0 T 19 jump 7 guess from z -0.20: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 0 T 19 jump 7 guess from z 1.20: sides -z/-z miss 0.0000 LANDS
+  full search 17
+startZ 0.80 B z 1 T 17 jump 5 guess from z 1.50: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 1 T 17 jump 5 guess from z 0.80: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 1 T 17 jump 5 guess from z 2.20: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 1 T 18 jump 6 guess from z 1.50: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 1 T 18 jump 6 guess from z 0.80: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 1 T 18 jump 6 guess from z 2.20: sides +z/+z miss 0.0821 LANDS
+startZ 0.80 B z 1 T 19 jump 7 guess from z 1.50: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 1 T 19 jump 7 guess from z 0.80: sides -z/-z miss 0.0000 LANDS
+startZ 0.80 B z 1 T 19 jump 7 guess from z 2.20: sides +z/+z miss 0.0001 LANDS
+  full search 17
+startZ 0.80 B z 2 T 17 jump 5 guess from z 2.50: sides +z/+z miss 0.1494 kept, not landed
+startZ 0.80 B z 2 T 17 jump 5 guess from z 1.80: sides +z/+z miss 0.1625 refused
+startZ 0.80 B z 2 T 17 jump 5 guess from z 3.20: sides +z/+z miss 0.1494 kept, not landed
+startZ 0.80 B z 2 T 18 jump 6 guess from z 2.50: sides +z/+z miss 0.0380 kept, not landed
+startZ 0.80 B z 2 T 18 jump 6 guess from z 1.80: sides +z/+z miss 0.0381 kept, not landed
+startZ 0.80 B z 2 T 18 jump 6 guess from z 3.20: sides +z/+z miss 0.0380 kept, not landed
+startZ 0.80 B z 2 T 19 jump 7 guess from z 2.50: sides +z/+z miss 0.0009 LANDS
+startZ 0.80 B z 2 T 19 jump 7 guess from z 1.80: sides +z/-z miss 0.0000 LANDS
+startZ 0.80 B z 2 T 19 jump 7 guess from z 3.20: sides +z/+z miss 0.0004 LANDS
+  full search 19
+startZ 0.80 B z 3 T 17 jump 5 guess from z 3.50: sides +z/+z miss 0.1494 kept, not landed
+startZ 0.80 B z 3 T 17 jump 5 guess from z 2.80: sides +z/+z miss 0.1495 kept, not landed
+startZ 0.80 B z 3 T 17 jump 5 guess from z 4.20: sides +z/+z miss 0.1494 kept, not landed
+startZ 0.80 B z 3 T 18 jump 6 guess from z 3.50: sides +z/+z miss 0.0381 kept, not landed
+startZ 0.80 B z 3 T 18 jump 6 guess from z 2.80: sides +z/+z miss 0.0380 kept, not landed
+startZ 0.80 B z 3 T 18 jump 6 guess from z 4.20: sides +z/+z miss 0.0380 kept, not landed
+startZ 0.80 B z 3 T 19 jump 7 guess from z 3.50: sides +z/+z miss 0.0008 LANDS
+startZ 0.80 B z 3 T 19 jump 7 guess from z 2.80: sides +z/+z miss 0.0010 LANDS
+startZ 0.80 B z 3 T 19 jump 7 guess from z 4.20: sides +z/+z miss 0.0021 LANDS
+  full search 19
+startZ 1.20 B z -1 T 17 jump 5 guess from z -0.50: sides -z/-z miss 0.0009 LANDS
+startZ 1.20 B z -1 T 17 jump 5 guess from z -1.20: sides -z/-z miss 0.0009 LANDS
+startZ 1.20 B z -1 T 17 jump 5 guess from z 0.20: sides -z/-z miss 0.0007 LANDS
+startZ 1.20 B z -1 T 18 jump 6 guess from z -0.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z -1 T 18 jump 6 guess from z -1.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z -1 T 18 jump 6 guess from z 0.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z -1 T 19 jump 7 guess from z -0.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z -1 T 19 jump 7 guess from z -1.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z -1 T 19 jump 7 guess from z 0.20: sides -z/-z miss 0.0000 LANDS
+  full search 17
+startZ 1.20 B z 0 T 17 jump 5 guess from z 0.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 0 T 17 jump 5 guess from z -0.20: sides -z/-z miss 0.0010 LANDS
+startZ 1.20 B z 0 T 17 jump 5 guess from z 1.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 0 T 18 jump 6 guess from z 0.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 0 T 18 jump 6 guess from z -0.20: sides -z/-z miss 0.0001 LANDS
+startZ 1.20 B z 0 T 18 jump 6 guess from z 1.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 0 T 19 jump 7 guess from z 0.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 0 T 19 jump 7 guess from z -0.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 0 T 19 jump 7 guess from z 1.20: sides -z/-z miss 0.0000 LANDS
+  full search 17
+startZ 1.20 B z 1 T 17 jump 5 guess from z 1.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 1 T 17 jump 5 guess from z 0.80: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 1 T 17 jump 5 guess from z 2.20: sides +z/+z miss 0.0779 kept, not landed
+startZ 1.20 B z 1 T 18 jump 6 guess from z 1.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 1 T 18 jump 6 guess from z 0.80: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 1 T 18 jump 6 guess from z 2.20: sides +z/+z miss 0.0001 LANDS
+startZ 1.20 B z 1 T 19 jump 7 guess from z 1.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 1 T 19 jump 7 guess from z 0.80: sides -z/-z miss 0.0000 LANDS
+startZ 1.20 B z 1 T 19 jump 7 guess from z 2.20: sides +z/+z miss 0.0017 LANDS
+  full search 17
+startZ 1.20 B z 2 T 17 jump 5 guess from z 2.50: sides +z/+z miss 0.0411 kept, not landed
+startZ 1.20 B z 2 T 17 jump 5 guess from z 1.80: sides +z/+z miss 0.0411 kept, not landed
+startZ 1.20 B z 2 T 17 jump 5 guess from z 3.20: sides +z/+z miss 0.0411 kept, not landed
+startZ 1.20 B z 2 T 18 jump 6 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 1.20 B z 2 T 18 jump 6 guess from z 1.80: sides +z/+z miss 0.0002 LANDS
+startZ 1.20 B z 2 T 18 jump 6 guess from z 3.20: sides +z/+z miss 0.0000 LANDS
+startZ 1.20 B z 2 T 19 jump 7 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 1.20 B z 2 T 19 jump 7 guess from z 1.80: sides +z/+z miss 0.0005 LANDS
+startZ 1.20 B z 2 T 19 jump 7 guess from z 3.20: sides +z/+z miss 0.0001 LANDS
+  full search 18
+startZ 1.20 B z 3 T 17 jump 5 guess from z 3.50: sides +z/+z miss 0.0411 kept, not landed
+startZ 1.20 B z 3 T 17 jump 5 guess from z 2.80: sides +z/+z miss 0.0411 kept, not landed
+startZ 1.20 B z 3 T 17 jump 5 guess from z 4.20: sides +z/+z miss 0.0411 kept, not landed
+startZ 1.20 B z 3 T 18 jump 6 guess from z 3.50: sides +z/+z miss 0.0000 LANDS
+startZ 1.20 B z 3 T 18 jump 6 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 1.20 B z 3 T 18 jump 6 guess from z 4.20: sides +z/+z miss 0.0003 LANDS
+startZ 1.20 B z 3 T 19 jump 7 guess from z 3.50: sides +z/+z miss 0.0000 LANDS
+startZ 1.20 B z 3 T 19 jump 7 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 1.20 B z 3 T 19 jump 7 guess from z 4.20: sides +z/+z miss 0.0000 LANDS
+  full search 18
+startZ 1.50 B z -1 T 17 jump 5 guess from z -0.50: sides -z/-z miss 0.0012 LANDS
+startZ 1.50 B z -1 T 17 jump 5 guess from z -1.20: sides -z/-z miss 0.0016 LANDS
+startZ 1.50 B z -1 T 17 jump 5 guess from z 0.20: sides -z/-z miss 0.0012 LANDS
+startZ 1.50 B z -1 T 18 jump 6 guess from z -0.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.50 B z -1 T 18 jump 6 guess from z -1.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.50 B z -1 T 18 jump 6 guess from z 0.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.50 B z -1 T 19 jump 7 guess from z -0.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.50 B z -1 T 19 jump 7 guess from z -1.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.50 B z -1 T 19 jump 7 guess from z 0.20: sides -z/-z miss 0.0000 LANDS
+  full search 17
+startZ 1.50 B z 0 T 17 jump 5 guess from z 0.50: sides -z/-z miss 0.0027 LANDS
+startZ 1.50 B z 0 T 17 jump 5 guess from z -0.20: sides -z/-z miss 0.0031 LANDS
+startZ 1.50 B z 0 T 17 jump 5 guess from z 1.20: sides -z/-z miss 0.0006 LANDS
+startZ 1.50 B z 0 T 18 jump 6 guess from z 0.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.50 B z 0 T 18 jump 6 guess from z -0.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.50 B z 0 T 18 jump 6 guess from z 1.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.50 B z 0 T 19 jump 7 guess from z 0.50: sides -z/-z miss 0.0000 LANDS
+startZ 1.50 B z 0 T 19 jump 7 guess from z -0.20: sides -z/-z miss 0.0000 LANDS
+startZ 1.50 B z 0 T 19 jump 7 guess from z 1.20: sides -z/-z miss 0.0001 LANDS
+  full search 17
+startZ 1.50 B z 1 T 17 jump 5 guess from z 1.50: sides +z/+z miss 0.0152 kept, not landed
+startZ 1.50 B z 1 T 17 jump 5 guess from z 0.80: sides -z/-z miss 0.0143 kept, not landed
+startZ 1.50 B z 1 T 17 jump 5 guess from z 2.20: sides +z/+z miss 0.0152 kept, not landed
+startZ 1.50 B z 1 T 18 jump 6 guess from z 1.50: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 1 T 18 jump 6 guess from z 0.80: sides -z/-z miss 0.0000 LANDS
+startZ 1.50 B z 1 T 18 jump 6 guess from z 2.20: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 1 T 19 jump 7 guess from z 1.50: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 1 T 19 jump 7 guess from z 0.80: sides -z/-z miss 0.0003 LANDS
+startZ 1.50 B z 1 T 19 jump 7 guess from z 2.20: sides +z/+z miss 0.0000 LANDS
+  full search 18
+startZ 1.50 B z 2 T 17 jump 5 guess from z 2.50: sides +z/+z miss 0.0029 LANDS
+startZ 1.50 B z 2 T 17 jump 5 guess from z 1.80: sides +z/+z miss 0.0006 LANDS
+startZ 1.50 B z 2 T 17 jump 5 guess from z 3.20: sides +z/+z miss 0.0003 LANDS
+startZ 1.50 B z 2 T 18 jump 6 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 2 T 18 jump 6 guess from z 1.80: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 2 T 18 jump 6 guess from z 3.20: sides +z/+z miss 0.0001 LANDS
+startZ 1.50 B z 2 T 19 jump 7 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 2 T 19 jump 7 guess from z 1.80: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 2 T 19 jump 7 guess from z 3.20: sides +z/+z miss 0.0001 LANDS
+  full search 17
+startZ 1.50 B z 3 T 17 jump 5 guess from z 3.50: sides +z/+z miss 0.0003 LANDS
+startZ 1.50 B z 3 T 17 jump 5 guess from z 2.80: sides +z/+z miss 0.0012 LANDS
+startZ 1.50 B z 3 T 17 jump 5 guess from z 4.20: sides +z/+z miss 0.0017 LANDS
+startZ 1.50 B z 3 T 18 jump 6 guess from z 3.50: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 3 T 18 jump 6 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 3 T 18 jump 6 guess from z 4.20: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 3 T 19 jump 7 guess from z 3.50: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 3 T 19 jump 7 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 1.50 B z 3 T 19 jump 7 guess from z 4.20: sides +z/+z miss 0.0000 LANDS
+  full search 17
+startZ 2.00 B z -1 T 17 jump 5 guess from z -0.50: sides -z/-z miss 0.0915 kept, not landed
+startZ 2.00 B z -1 T 17 jump 5 guess from z -1.20: sides -z/-z miss 0.0912 kept, not landed
+startZ 2.00 B z -1 T 17 jump 5 guess from z 0.20: sides -z/-z miss 0.0911 kept, not landed
+startZ 2.00 B z -1 T 18 jump 6 guess from z -0.50: sides -z/-z miss 0.0010 kept, not landed
+startZ 2.00 B z -1 T 18 jump 6 guess from z -1.20: sides -z/-z miss 0.0023 kept, not landed
+startZ 2.00 B z -1 T 18 jump 6 guess from z 0.20: sides -z/-z miss 0.0009 kept, not landed
+startZ 2.00 B z -1 T 19 jump 7 guess from z -0.50: sides -z/-z miss 0.0021 LANDS
+startZ 2.00 B z -1 T 19 jump 7 guess from z -1.20: sides -z/-z miss 0.0004 LANDS
+startZ 2.00 B z -1 T 19 jump 7 guess from z 0.20: sides -z/-z miss 0.0020 LANDS
+  full search 19
+startZ 2.00 B z 0 T 17 jump 5 guess from z 0.50: sides -z/-z miss 0.0912 kept, not landed
+startZ 2.00 B z 0 T 17 jump 5 guess from z -0.20: sides -z/-z miss 0.0912 kept, not landed
+startZ 2.00 B z 0 T 17 jump 5 guess from z 1.20: sides -z/-z miss 0.0912 kept, not landed
+startZ 2.00 B z 0 T 18 jump 6 guess from z 0.50: sides -z/-z miss 0.0011 kept, not landed
+startZ 2.00 B z 0 T 18 jump 6 guess from z -0.20: sides -z/-z miss 0.0007 kept, not landed
+startZ 2.00 B z 0 T 18 jump 6 guess from z 1.20: sides -z/-z miss 0.0013 kept, not landed
+startZ 2.00 B z 0 T 19 jump 7 guess from z 0.50: sides -z/-z miss 0.0019 LANDS
+startZ 2.00 B z 0 T 19 jump 7 guess from z -0.20: sides -z/-z miss 0.0019 LANDS
+startZ 2.00 B z 0 T 19 jump 7 guess from z 1.20: sides -z/+z miss 0.0026 LANDS
+  full search 19
+startZ 2.00 B z 1 T 17 jump 5 guess from z 1.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 1 T 17 jump 5 guess from z 0.80: sides -z/-z miss 0.1340 LANDS
+startZ 2.00 B z 1 T 17 jump 5 guess from z 2.20: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 1 T 18 jump 6 guess from z 1.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 1 T 18 jump 6 guess from z 0.80: sides -z/-z miss 0.0356 LANDS
+startZ 2.00 B z 1 T 18 jump 6 guess from z 2.20: sides +z/+z miss 0.0002 LANDS
+startZ 2.00 B z 1 T 19 jump 7 guess from z 1.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 1 T 19 jump 7 guess from z 0.80: sides -z/-z miss 0.0003 LANDS
+startZ 2.00 B z 1 T 19 jump 7 guess from z 2.20: sides +z/+z miss 0.0000 LANDS
+  full search 17
+startZ 2.00 B z 2 T 17 jump 5 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 2 T 17 jump 5 guess from z 1.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 2 T 17 jump 5 guess from z 3.20: sides +z/+z miss 0.0009 LANDS
+startZ 2.00 B z 2 T 18 jump 6 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 2 T 18 jump 6 guess from z 1.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 2 T 18 jump 6 guess from z 3.20: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 2 T 19 jump 7 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 2 T 19 jump 7 guess from z 1.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 2 T 19 jump 7 guess from z 3.20: sides +z/+z miss 0.0002 LANDS
+  full search 17
+startZ 2.00 B z 3 T 17 jump 5 guess from z 3.50: sides +z/+z miss 0.0009 LANDS
+startZ 2.00 B z 3 T 17 jump 5 guess from z 2.80: sides +z/+z miss 0.0004 LANDS
+startZ 2.00 B z 3 T 17 jump 5 guess from z 4.20: sides +z/+z miss 0.0009 LANDS
+startZ 2.00 B z 3 T 18 jump 6 guess from z 3.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 3 T 18 jump 6 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 3 T 18 jump 6 guess from z 4.20: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 3 T 19 jump 7 guess from z 3.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 3 T 19 jump 7 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.00 B z 3 T 19 jump 7 guess from z 4.20: sides +z/+z miss 0.0000 LANDS
+  full search 17
+startZ 2.60 B z -1 T 18 jump 6 guess from z -0.50: sides -z/-z miss 0.1721 refused
+startZ 2.60 B z -1 T 18 jump 6 guess from z -1.20: sides -z/-z miss 0.1725 refused
+startZ 2.60 B z -1 T 18 jump 6 guess from z 0.20: sides -z/-z miss 0.1725 refused
+startZ 2.60 B z -1 T 19 jump 7 guess from z -0.50: sides -z/-z miss 0.0478 kept, not landed
+startZ 2.60 B z -1 T 19 jump 7 guess from z -1.20: sides -z/-z miss 0.0478 kept, not landed
+startZ 2.60 B z -1 T 19 jump 7 guess from z 0.20: sides -z/-z miss 0.0478 kept, not landed
+startZ 2.60 B z -1 T 20 jump 8 guess from z -0.50: sides -z/-z miss 0.0021 LANDS
+startZ 2.60 B z -1 T 20 jump 8 guess from z -1.20: sides -z/-z miss 0.0004 LANDS
+startZ 2.60 B z -1 T 20 jump 8 guess from z 0.20: sides -z/-z miss 0.0029 LANDS
+  full search 20
+startZ 2.60 B z 0 T 18 jump 6 guess from z 0.50: sides +z/+z miss 0.2166 refused
+startZ 2.60 B z 0 T 18 jump 6 guess from z -0.20: sides +z/+z miss 0.2163 refused
+startZ 2.60 B z 0 T 18 jump 6 guess from z 1.20: sides +z/+z miss 0.2167 refused
+startZ 2.60 B z 0 T 19 jump 7 guess from z 0.50: sides -z/-z miss 0.0478 kept, not landed
+startZ 2.60 B z 0 T 19 jump 7 guess from z -0.20: sides -z/-z miss 0.0478 kept, not landed
+startZ 2.60 B z 0 T 19 jump 7 guess from z 1.20: sides +z/+z miss 0.1234 kept, not landed
+startZ 2.60 B z 0 T 20 jump 8 guess from z 0.50: sides -z/+z miss 0.0020 LANDS
+startZ 2.60 B z 0 T 20 jump 8 guess from z -0.20: sides -z/-z miss 0.0011 LANDS
+startZ 2.60 B z 0 T 20 jump 8 guess from z 1.20: sides +z/+z miss 0.0517 kept, not landed
+  full search 20
+startZ 2.60 B z 1 T 17 jump 5 guess from z 1.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 1 T 17 jump 5 guess from z 0.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 1 T 17 jump 5 guess from z 2.20: sides +z/+z miss 0.0001 LANDS
+startZ 2.60 B z 1 T 18 jump 6 guess from z 1.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 1 T 18 jump 6 guess from z 0.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 1 T 18 jump 6 guess from z 2.20: sides +z/+z miss 0.0003 LANDS
+startZ 2.60 B z 1 T 19 jump 7 guess from z 1.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 1 T 19 jump 7 guess from z 0.80: sides -z/+z miss 0.0002 LANDS
+startZ 2.60 B z 1 T 19 jump 7 guess from z 2.20: sides +z/+z miss 0.0003 LANDS
+  full search 17
+startZ 2.60 B z 2 T 17 jump 5 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 2 T 17 jump 5 guess from z 1.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 2 T 17 jump 5 guess from z 3.20: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 2 T 18 jump 6 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 2 T 18 jump 6 guess from z 1.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 2 T 18 jump 6 guess from z 3.20: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 2 T 19 jump 7 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 2 T 19 jump 7 guess from z 1.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 2 T 19 jump 7 guess from z 3.20: sides +z/+z miss 0.0000 LANDS
+  full search 17
+startZ 2.60 B z 3 T 17 jump 5 guess from z 3.50: sides +z/+z miss 0.0007 LANDS
+startZ 2.60 B z 3 T 17 jump 5 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 3 T 17 jump 5 guess from z 4.20: sides +z/+z miss 0.0010 LANDS
+startZ 2.60 B z 3 T 18 jump 6 guess from z 3.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 3 T 18 jump 6 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 3 T 18 jump 6 guess from z 4.20: sides +z/+z miss 0.0001 LANDS
+startZ 2.60 B z 3 T 19 jump 7 guess from z 3.50: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 3 T 19 jump 7 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 2.60 B z 3 T 19 jump 7 guess from z 4.20: sides +z/+z miss 0.0001 LANDS
+  full search 17
+startZ 3.20 B z -1 T 19 jump 7 guess from z -0.50: sides -z/-z miss 0.2191 refused
+startZ 3.20 B z -1 T 19 jump 7 guess from z -1.20: sides -z/-z miss 0.2191 refused
+startZ 3.20 B z -1 T 19 jump 7 guess from z 0.20: sides -z/-z miss 0.2191 refused
+startZ 3.20 B z -1 T 20 jump 8 guess from z -0.50: sides -z/-z miss 0.1118 kept, not landed
+startZ 3.20 B z -1 T 20 jump 8 guess from z -1.20: sides -z/-z miss 0.1122 kept, not landed
+startZ 3.20 B z -1 T 20 jump 8 guess from z 0.20: sides -z/-z miss 0.1119 kept, not landed
+startZ 3.20 B z -1 T 21 jump 9 guess from z -0.50: sides -z/-z miss 0.0337 kept, not landed
+startZ 3.20 B z -1 T 21 jump 9 guess from z -1.20: sides -z/-z miss 0.0449 kept, not landed
+startZ 3.20 B z -1 T 21 jump 9 guess from z 0.20: sides -z/-z miss 0.0449 kept, not landed
+  full search 22
+startZ 3.20 B z 0 T 18 jump 6 guess from z 0.50: sides +z/+z miss 0.1400 kept, not landed
+startZ 3.20 B z 0 T 18 jump 6 guess from z -0.20: sides +z/+z miss 0.1400 kept, not landed
+startZ 3.20 B z 0 T 18 jump 6 guess from z 1.20: sides +z/+z miss 0.1400 kept, not landed
+startZ 3.20 B z 0 T 19 jump 7 guess from z 0.50: sides +z/+z miss 0.1053 kept, not landed
+startZ 3.20 B z 0 T 19 jump 7 guess from z -0.20: sides +z/+z miss 0.1051 kept, not landed
+startZ 3.20 B z 0 T 19 jump 7 guess from z 1.20: sides +z/+z miss 0.1049 kept, not landed
+startZ 3.20 B z 0 T 20 jump 8 guess from z 0.50: sides +z/+z miss 0.0205 kept, not landed
+startZ 3.20 B z 0 T 20 jump 8 guess from z -0.20: sides -z/-z miss 0.1120 kept, not landed
+startZ 3.20 B z 0 T 20 jump 8 guess from z 1.20: sides +z/+z miss 0.0205 kept, not landed
+  full search 21
+startZ 3.20 B z 1 T 17 jump 5 guess from z 1.50: sides +z/+z miss 0.0006 LANDS
+startZ 3.20 B z 1 T 17 jump 5 guess from z 0.80: sides +z/+z miss 0.0002 LANDS
+startZ 3.20 B z 1 T 17 jump 5 guess from z 2.20: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 1 T 18 jump 6 guess from z 1.50: sides +z/+z miss 0.0013 LANDS
+startZ 3.20 B z 1 T 18 jump 6 guess from z 0.80: sides +z/+z miss 0.0004 LANDS
+startZ 3.20 B z 1 T 18 jump 6 guess from z 2.20: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 1 T 19 jump 7 guess from z 1.50: sides +z/+z miss 0.0002 LANDS
+startZ 3.20 B z 1 T 19 jump 7 guess from z 0.80: sides +z/+z miss 0.0003 LANDS
+startZ 3.20 B z 1 T 19 jump 7 guess from z 2.20: sides +z/+z miss 0.0000 LANDS
+  full search 17
+startZ 3.20 B z 2 T 17 jump 5 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 2 T 17 jump 5 guess from z 1.80: sides +z/+z miss 0.0010 LANDS
+startZ 3.20 B z 2 T 17 jump 5 guess from z 3.20: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 2 T 18 jump 6 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 2 T 18 jump 6 guess from z 1.80: sides +z/+z miss 0.0011 LANDS
+startZ 3.20 B z 2 T 18 jump 6 guess from z 3.20: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 2 T 19 jump 7 guess from z 2.50: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 2 T 19 jump 7 guess from z 1.80: sides +z/+z miss 0.0002 LANDS
+startZ 3.20 B z 2 T 19 jump 7 guess from z 3.20: sides +z/+z miss 0.0000 LANDS
+  full search 17
+startZ 3.20 B z 3 T 17 jump 5 guess from z 3.50: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 3 T 17 jump 5 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 3 T 17 jump 5 guess from z 4.20: sides +z/+z miss 0.0003 LANDS
+startZ 3.20 B z 3 T 18 jump 6 guess from z 3.50: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 3 T 18 jump 6 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 3 T 18 jump 6 guess from z 4.20: sides +z/+z miss 0.0002 LANDS
+startZ 3.20 B z 3 T 19 jump 7 guess from z 3.50: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 3 T 19 jump 7 guess from z 2.80: sides +z/+z miss 0.0000 LANDS
+startZ 3.20 B z 3 T 19 jump 7 guess from z 4.20: sides +z/+z miss 0.0000 LANDS
+  full search 17

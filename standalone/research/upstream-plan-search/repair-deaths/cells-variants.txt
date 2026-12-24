@@ -1,0 +1,19 @@
+clean solutions 191 broken assumptions {'blocked': 1}
+   (('b', 81, 6.735840672728271, 6.5, (np.float64(731.269), np.float64(-1090.638))), 1)
+from tick 0, extra rounding 0.5 {('clean first', 'kept'): 150, ('repaired', 'kept'): 26, ('died', 'kept'): 22}
+from tick 0, extra rounding 0.0 {('clean first', 'kept'): 150, ('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 0 position +- 0 speed +- 0 {('repaired', 'kept'): 26, ('died', 'refused'): 1, ('died', 'kept'): 21}
+start at the hit stretch, jumps earlier 0 position +- 0.05 speed +- 0.02 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 0 position +- 0.1 speed +- 0.05 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 0 position +- 0.2 speed +- 0.05 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 0 position +- 0.3 speed +- 0.1 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 1 position +- 0 speed +- 0 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 1 position +- 0.05 speed +- 0.02 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 1 position +- 0.1 speed +- 0.05 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 1 position +- 0.2 speed +- 0.05 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 1 position +- 0.3 speed +- 0.1 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 2 position +- 0 speed +- 0 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 2 position +- 0.05 speed +- 0.02 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 2 position +- 0.1 speed +- 0.05 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 2 position +- 0.2 speed +- 0.05 {('repaired', 'kept'): 26, ('died', 'kept'): 22}
+start at the hit stretch, jumps earlier 2 position +- 0.3 speed +- 0.1 {('repaired', 'kept'): 26, ('died', 'kept'): 22}

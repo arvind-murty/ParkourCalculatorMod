@@ -1,0 +1,5 @@
+programs by first solve and end {('accepted', 'clean found'): 150, ('hit', 'clean found'): 26, ('hit', 'died'): 22}
+relaxed solves spent {('accepted', 'clean found'): 154, ('hit', 'clean found'): 74, ('hit', 'died'): 44}
+hit faces [('b10+b11+b12+b13a+b13b+b14+b6+b8+b9a+b9b X-', 20), ('b11', 9), ('b22+b6+b7 Z-', 5), ('b11+b12+b13a+b13b+b14+b5+b6 X+', 4), ('b10+b9a+b9b under', 4), ('b8 under', 2), ('b6+b7 Z+', 2), ('b13b Z-', 2)]
+died after hitting [('b10+b11+b12+b13a+b13b+b14+b6+b8+b9a+b9b X-', 8), ('b11', 5), ('b22+b6+b7 Z-', 3), ('b11+b12+b13a+b13b+b14+b5+b6 X+', 3), ('b10+b9a+b9b under', 2), ('b6+b7 Z+', 1)]
+Counter({(('accepted', 'clean found'), 'confirmations', False, 'not'): 125, (('hit', 'clean found'), 'confirmations', False, 'not'): 23, (('hit', 'died'), 'confirmations', False, 'not'): 22, (('accepted', 'clean found'), 'confirmations', True, 'confirmed'): 20, (('accepted', 'clean found'), 'confirmations', True, 'not'): 5, (('hit', 'clean found'), 'confirmations', True, 'confirmed'): 3})

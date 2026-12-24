@@ -1,0 +1,28 @@
+clean solutions 191 broken assumptions {'blocked': 1}
+   (('b', 81, 6.735840672728271, 6.5, (np.float64(731.269), np.float64(-1090.638))), 1)
+momentum box False obstacles True {('clean first', 'kept'): 150, ('repaired', 'kept'): 26, ('died', 'kept'): 22}
+momentum box True obstacles True {('clean first', 'kept'): 150, ('repaired', 'kept'): 26, ('died', 'kept'): 22}
+momentum box True obstacles False {('clean first', 'kept'): 150, ('repaired', 'kept'): 26, ('died', 'kept'): 22}
+('died', 68, [8, 19, 30, 43, 58], 'b11', 'b22+b6+b7 Z-', 59, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 73, [8, 19, 30, 43, 58], 'b11', 'b10+b11+b12+b13a+b13b+b14+b6+b8+b9a+b9b X-', 70, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 74, [8, 19, 30, 43, 61, 68], 'b5', 'b11+b12+b13a+b13b+b14+b5+b6 X+', 69, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 75, [8, 19, 30, 43, 61, 69], 'b5', 'b11+b12+b13a+b13b+b14+b5+b6 X+', 70, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 76, [8, 19, 30, 43, 61, 70], 'b5', 'b11+b12+b13a+b13b+b14+b5+b6 X+', 71, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 77, [8, 19, 30, 43, 61, 67], 'b11', 'b22+b6+b7 Z-', 66, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 77, [8, 19, 30, 43, 61, 71], 'b5', 'b22+b6+b7 Z-', 60, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 78, [8, 19, 30, 43, 58, 73], 'b12', 'b11', 75, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 78, [8, 19, 30, 43, 58, 73], 'b13a', 'b11', 75, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 79, [8, 19, 30, 43, 58, 67], 'b13b', 'b10+b11+b12+b13a+b13b+b14+b6+b8+b9a+b9b X-', 72, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 79, [8, 19, 30, 43, 58, 67], 'b13b', 'b10+b11+b12+b13a+b13b+b14+b6+b8+b9a+b9b X-', 74, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 79, [8, 19, 30, 43, 58, 73], 'b11', 'b10+b11+b12+b13a+b13b+b14+b6+b8+b9a+b9b X-', 73, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 79, [8, 19, 30, 43, 58, 73], 'b12', 'b10+b11+b12+b13a+b13b+b14+b6+b8+b9a+b9b X-', 75, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 80, [8, 19, 30, 43, 58, 73, 75], 'b12', 'b11', 77, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 80, [8, 19, 30, 43, 58, 73, 75], 'b13a', 'b11', 77, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 80, [8, 19, 30, 43, 58, 73], 'b12', 'b10+b11+b12+b13a+b13b+b14+b6+b8+b9a+b9b X-', 76, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 81, [8, 19, 30, 43, 58, 73], 'b12', 'b10+b11+b12+b13a+b13b+b14+b6+b8+b9a+b9b X-', 73, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 81, [8, 19, 30, 43, 58, 73], 'b13a', 'b10+b11+b12+b13a+b13b+b14+b6+b8+b9a+b9b X-', 73, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 82, [8, 19, 30, 43, 58, 73, 75, 77], 'b12', 'b11', 79, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 82, [8, 19, 30, 43, 58, 73, 75], 'b12', 'b6+b7 Z+', 69, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 83, [8, 19, 30, 43, 58, 73, 75, 81], 'b19', 'b10+b9a+b9b under', 81, {(False, True): 0, (True, True): 0, (True, False): 0})
+('died', 83, [8, 19, 30, 43, 58, 73, 75, 81], 'b19', 'b10+b9a+b9b under', 81, {(False, True): 0, (True, True): 0, (True, False): 0})
+6 s

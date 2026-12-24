@@ -1,0 +1,13 @@
+NOT_LISTED wall scene 219 path 14 ticks 24 first 20 | first  wall land nothing leave bumped land stone | on stone, leave@3 jump, wall@21, land@22 nothing 6.5608, leave@22 bumped, land@24 stone 7.0000
+ticks 5-12 miss<0.01 n=1066 median 0.0138 ms p95 0.0354 mean 0.0168
+ticks 5-12 0.01-0.15 n=21 median 0.0653 ms p95 0.1333 mean 0.0671
+ticks 5-12 >=0.15 n=1 median 0.0982 ms p95 0.0982 mean 0.0982
+ticks 13-20 miss<0.01 n=1789 median 0.0276 ms p95 0.0615 mean 0.0327
+ticks 13-20 0.01-0.15 n=13 median 0.2065 ms p95 0.2376 mean 0.1920
+ticks 13-20 >=0.15 n=5 median 0.5960 ms p95 0.6104 mean 0.5565
+ticks 21-30 miss<0.01 n=953 median 0.0563 ms p95 0.1470 mean 0.0729
+ticks 21-30 0.01-0.15 n=20 median 0.4202 ms p95 1.2215 mean 0.5200
+ticks 21-30 >=0.15 n=59 median 0.6188 ms p95 1.2327 mean 0.6931
+all {LANDS=6849, NOT_LISTED=1, RELAXED_MISS=650}
+with a wall hit {LANDS=1886, NOT_LISTED=1, RELAXED_MISS=299}
+relaxed misses {clean <0.01=349, clean >=0.15=2, wall <0.01=252, wall <0.15=46, wall >=0.15=1}

@@ -1,0 +1,4 @@
+no extra block {'kept': 198}
+solid wall between b4 and b5 {'kept': 8, 'refused': 190}
+same wall with a 1-block gap at z -1099..-1098 {'kept': 8, 'refused': 190}
+same wall with the gap far away, z -1088..-1087 {'kept': 8, 'refused': 190}
