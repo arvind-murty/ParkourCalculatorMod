@@ -29,7 +29,7 @@ The C++ solver, measured when PR #12's behavior was ported to it
 | `cases/real11/physical-anchors.json` | T64, objective -1093.2383028783543, 47 requests, 8 frame-end solves, 8/8 replays, 1.48 s |
 | Short control | 1.55 s and 1.53 s search time; 2.48 s and 2.54 s with durable checkpoints |
 | Fixed work | 12.23 s and 12.42 s search time; 16.55 s and 16.15 s with durable checkpoints |
-| Real11 extended, 300 s | 1,844 solver calls, 554 expanded prefixes, no finish |
+| Real11 extended, `--seconds 300 --max-solver-calls 100000` | Stops at the case's limit of 2,048 expansions: 3,261 solver calls, no finish, 110 s with the save at the end, of which the search is 43 s |
 
 Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (8.1 s;
 shares overlap):
@@ -44,6 +44,18 @@ shares overlap):
 | SHA-256 | 5% |
 
 A program screen's solve takes 97 µs on average over 3,106 screens of that run.
+
+A short run hides costs that grow with the queue, so profile a long one too. In the search of the 2,048-expansion run
+above (shares overlap):
+
+| Part | Share |
+| --- | --- |
+| Screening candidate programs (`NodeSearch::screen`) | 28% |
+| Decision checks (`evaluate_node`) | 23% |
+| Identities (`digest`) | 15% |
+| The tick solver, all callers | 13% |
+| Choosing the next program (`Frontier::take`), which keys the whole queue each time | 7% |
+| Bringing held-back moves back (`Reserves::restore`) | under 0.1% |
 
 ## Cost levers in place
 
@@ -67,6 +79,9 @@ A program screen's solve takes 97 µs on average over 3,106 screens of that run.
   ([parent-linked programs](../research/parent-linked-programs/README.md)).
 - Frontier selection (`take` in `search/frontier`) pops the smallest priority key and breaks ties by list order, so it
   hashes no program identity: every tied program is expanded eventually.
+- Held-back moves are looked at only when a decision node they wait on dies, which counts of live work per node tell
+  (`search/reserves`). The check runs before every program taken from the queue, so its cost must not grow with the
+  queue.
 - Bounded caches: interaction gate 512 entries (`kGateCacheSize`), variant preparation 256 and analysis 128
   (`constraints/variants`).
 

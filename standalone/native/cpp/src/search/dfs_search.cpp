@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 
 #include "../schema.hpp"
 #include "anchors/adapter_records.hpp"
@@ -54,6 +55,10 @@ std::optional<std::string> node_of(const Program& program) {
     return program.notes.decision_node.value_or(std::optional<std::string>{});
 }
 
+// Whether the slower run set aside in `f` can still be released.
+bool unreleased(const MinimumRunExclusion& run, const Frame& f) {
+    return run.frame == f.id && !run.restored.value_or(false) && !run.retired.value_or(false);
+}
 
 double sum_values(const OrderedMap<double>& timings) {
     double sum = 0.;
@@ -634,7 +639,16 @@ void DfsSearch::generate(Frame& f) {
         p = *shared;  // run_bound's notes on the frontier's program
         return proof;
     };
-    h.live_programs = [this, &f] { return live_programs(f); };
+    // While the frame generates, its live work only grows, by the slower runs `apply` reserves.
+    h.frame_work = [this, &f, reserved = std::optional<std::size_t>{}]() mutable {
+        const std::vector<MinimumRunExclusion>& runs = state_.minimum_run_exclusions;
+        const std::optional<std::size_t> before = std::exchange(reserved, runs.size());
+        if (!before) return live_work(f);
+        std::vector<NodeId> added;
+        for (std::size_t i = *before; i < runs.size(); ++i)
+            if (unreleased(runs[i], f)) added.push_back(runs[i].decision);
+        return added;
+    };
     h.evaluate_node = [this, &f](Program& p, OrderedMap<NodeEntry>& nodes) { return evaluate_node(p, nodes, f); };
     h.node_search = [this, &f, &policy_context](std::string& context_id) {
         if (state_.best)
@@ -1127,23 +1141,16 @@ void DfsSearch::close_frame(const FramePtr& f) {
     transition(SearchEventKind::backtrack, *f, std::move(backtracked));
 }
 
-std::vector<Program> DfsSearch::live_programs(Frame& f) {
-    // Frame programs outside the frontier that can still produce a group-end arrival, and the reserves not yet
-    // released, at their nodes: a node is exhausted only once nothing below it is pending (user, 2026-11-24). A reserve
-    // stands in as an empty program at its node.
-    const auto at_node = [](const std::optional<std::string>& node) {
-        Program marker;
-        marker.notes.decision_node = node;
-        return marker;
-    };
-    std::vector<Program> out;
-    for (const SharedProgram& p : f.ready) out.push_back(*p);
-    if (f.in_flight) out.push_back(*f.in_flight->program);
+std::vector<NodeId> DfsSearch::live_work(const Frame& f) const {
+    // The nodes of the frame programs outside the frontier that can still produce a group-end arrival, and of the slower
+    // runs not yet released: a node is exhausted only once nothing below it is pending (user, 2026-11-24).
+    std::vector<NodeId> out;
+    for (const SharedProgram& p : f.ready) out.push_back(node_of(*p));
+    if (f.in_flight) out.push_back(node_of(*f.in_flight->program));
     for (const RecordPtr& r : f.records)
-        if (!r->witness && numerical_pending(*r)) out.push_back(*r->program);
+        if (!r->witness && numerical_pending(*r)) out.push_back(node_of(*r->program));
     for (const MinimumRunExclusion& r : state_.minimum_run_exclusions)
-        if (r.frame == f.id && !r.restored.value_or(false) && !r.retired.value_or(false))
-            out.push_back(at_node(std::optional<std::string>{r.decision}));
+        if (unreleased(r, f)) out.push_back(r.decision);
     return out;
 }
 
@@ -1168,7 +1175,7 @@ bool DfsSearch::restore_alternatives(Frame& f) {
     const auto by_priority = [this, &f](const Program& p, const std::string& identity) { return priority(p, f, identity); };
     if (!continuation || !continuation->alternatives) return false;
     const std::size_t before = continuation->pending.size();
-    if (!pkc::restore_alternatives(*continuation, live_programs(f), by_priority)) return false;
+    if (!pkc::restore_alternatives(*continuation, live_work(f), by_priority)) return false;
     for (std::size_t i = before; i < continuation->pending.size(); ++i) {
         FateEvent event;
         event.node = node_of(continuation->pending[i]);

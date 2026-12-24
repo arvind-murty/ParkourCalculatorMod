@@ -124,7 +124,13 @@ Frontier FrontierRun::frontier(Generation& generation, const MovementSettings& s
         proof.reason = ExclusionReason::stage_policy;
         return std::optional<ExclusionProof>{proof};
     };
-    hooks.live_programs = [this] { return live ? live() : std::vector<Program>{}; };
+    hooks.frame_work = [this, reported = std::size_t{0}]() mutable {
+        std::vector<NodeId> added;
+        const std::vector<Program> all = live ? live() : std::vector<Program>{};
+        for (; reported < all.size(); ++reported)
+            added.push_back(all[reported].notes.decision_node.value_or(NodeId{}));
+        return added;
+    };
     hooks.evaluate_node = evaluate;
     hooks.node_search = [this](std::string&) { return node_search(); };
     hooks.apply = [](const NodeEffects&, const std::string&) {};

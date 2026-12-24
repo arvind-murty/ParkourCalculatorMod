@@ -638,7 +638,7 @@ backward (O10).
   forwards and their node's siblings):
   restored once those branches died, never below a validated group-end arrival. An
   unresolved node is rejected, so it never keeps a branch alive.
-- **Faster take-offs**: a held side counts live in `restore_alternatives`, so a faster
+- **Faster take-offs**: a held side counts as live work (`Reserves`, `search/reserves`), so a faster
   take-off reserve, held jump or backward variant watching it, or its decision, waits until
   the side variants are exhausted. A held side otherwise counts as a queued child of its
   decision: its landings set N and it can beat faster take-off candidates (O9).

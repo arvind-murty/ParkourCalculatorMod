@@ -87,7 +87,7 @@ struct FrontierRun {
     std::function<bool(Program& program)> eligible;
     std::function<NodeEvaluation(Program& program, OrderedMap<NodeEntry>& nodes)> evaluate;
     std::function<bool(const Program& program)> ordinary;
-    std::function<std::vector<Program>()> live;
+    std::function<std::vector<Program>()> live;  // the frame's own live work, which only grows
     SearchCaps caps;       // NodeFrame::caps
     bool latched = false;  // a hard latch on the start→goal span
     std::vector<GuidePoint> guide_points;

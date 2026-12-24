@@ -202,7 +202,7 @@ private:
     std::vector<CheckpointPath> frame_paths(const Frame& f) const;
     std::vector<CheckpointPath> program_paths(const SharedProgram& program) const;
     RepairTargets active_targets();
-    std::vector<Program> live_programs(Frame& f);
+    std::vector<NodeId> live_work(const Frame& f) const;
     void apply(const NodeEffects& effects, Frame& f, const std::string& context_id);
     Frame& current();
 

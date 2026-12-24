@@ -35,83 +35,6 @@ bool takeoff_search(const Program& program) { return program.notes.takeoff_searc
 
 }  // namespace
 
-bool restore_alternatives(Continuation& state, const std::vector<Program>& extra_live,
-                          const PriorityHook& priority) {
-    if (!state.alternatives) return false;
-    std::set<std::string> succeeded;
-    if (state.succeeded_nodes) succeeded.insert(state.succeeded_nodes->begin(), state.succeeded_nodes->end());
-    std::vector<std::size_t> waiting;
-    for (std::size_t i = 0; i < state.alternatives->items.size(); ++i) {
-        const auto& [node, held] = state.alternatives->items[i];
-        if (held.next < static_cast<std::int64_t>(held.programs.size()) && !succeeded.count(node)) waiting.push_back(i);
-    }
-    if (waiting.empty()) return false;
-    {
-        // Deepest decision first, so a decision's reserves come back before its ancestors' when both died; then
-        // backward variants after the decision's other reserves; then priority.
-        std::vector<std::tuple<std::int64_t, bool, std::optional<PriorityKey>>> keys;
-        for (std::size_t i : waiting) {
-            const HeldAlternative& held = state.alternatives->items[i].second;
-            keys.emplace_back(-held.depth.value_or(0), held.backward.value_or(false),
-                              priority ? std::optional(priority(held.programs.at(static_cast<std::size_t>(held.next)), ""))
-                                       : std::nullopt);
-        }
-        std::vector<std::size_t> order(waiting.size());
-        for (std::size_t i = 0; i < order.size(); ++i) order[i] = i;
-        std::stable_sort(order.begin(), order.end(),
-                         [&](std::size_t a, std::size_t b) { return keys[a] < keys[b]; });
-        std::vector<std::size_t> sorted;
-        for (std::size_t i : order) sorted.push_back(waiting[i]);
-        waiting = std::move(sorted);
-    }
-    const OrderedMap<std::optional<std::string>>& parents = *state.decision_parents;
-    std::set<std::string> alive;
-    const auto live = [&](const Program& program) {
-        std::optional<std::string> node = node_id(program);
-        while (node && !node->empty() && !alive.count(*node)) {
-            alive.insert(*node);
-            const std::optional<std::string>* parent = parents.find(*node);
-            node = parent ? *parent : std::nullopt;
-        }
-        alive.insert(kFrameStart);
-    };
-    for (const Program& program : state.pending) live(program);
-    for (const Program& program : state.ready) live(program);
-    if (state.node_in_flight) live(*state.node_in_flight);
-    if (state.expansion) live(state.expansion->program);
-    for (const Program& program : extra_live) live(program);
-    // A side variant still held (a reserve, or a side entry not yet restored) is live, so what watches it or its
-    // decision waits until the side variants are exhausted.
-    if (state.side_reserves)
-        for (const SideReserve& reserve : *state.side_reserves)
-            for (const Program& program : reserve.programs) live(program);
-    for (const auto& [_, held] : state.alternatives->items)
-        if (held.side && held.next == 0) live(held.programs.at(0));
-    bool restored = false;
-    for (std::size_t i : waiting) {
-        auto& [node, held] = state.alternatives->items[i];
-        bool keep = false;
-        if (held.watch) {
-            for (const std::optional<std::string>& n : *held.watch)
-                keep = keep || (n && (alive.count(*n) || succeeded.count(*n)));
-        } else {
-            keep = alive.count(node) || succeeded.count(node);
-        }
-        for (const std::string& r : held.restored) keep = keep || alive.count(r);
-        if (keep) continue;
-        const Program program = held.programs.at(static_cast<std::size_t>(held.next));
-        ++held.next;
-        // A move that opens no decision of its own (a held backward run-off at the frame start) has no node.
-        held.restored.push_back(node_id(program).value_or(std::string(kFrameStart)));
-        state.pending.push_back(program);
-        // Entries after this one see it alive: a held launch-face jump or backward variant waits for a faster take-off
-        // reserve restored now, so siblings come back one at a time.
-        live(program);
-        restored = true;
-    }
-    return restored;
-}
-
 Frontier::Frontier(Generation& generation, FrontierOptions options, FrontierHooks hooks)
     : options_(std::move(options)), hooks_(std::move(hooks)) {
     const MovementSettings& settings = options_.settings;
@@ -178,9 +101,20 @@ Program Frontier::take(std::vector<Program>& programs) const {
 
 bool Frontier::restore() {
     const std::size_t before = state_->pending.size();
-    const bool restored = restore_alternatives(*state_, hooks_.live_programs(), hooks_.priority);
+    const bool restored = reserves_->restore(hooks_.frame_work(), hooks_.priority);
     for (std::size_t i = before; i < state_->pending.size(); ++i) record(state_->pending[i], SearchEventKind::released);
     return restored;
+}
+
+void Frontier::enqueue(const Program& program) {
+    reserves_->add(node_id(program));
+    (complete(program) ? state_->ready : state_->pending).push_back(program);
+}
+
+Program Frontier::take_live(std::vector<Program>& queue) {
+    Program program = take(queue);
+    reserves_->finish_at_restore(node_id(program));
+    return program;
 }
 
 void Frontier::record(const Program& program, SearchEventKind fate, FateEvent event) const {
@@ -225,8 +159,8 @@ void Frontier::hold_takeoffs(ExpansionState& e, const std::optional<std::string>
         record(alternative.programs.back(), SearchEventKind::runs_reserved, std::move(event));
         alternative.watch = reserve.watch;
         alternative.depth = e.program.notes.decision_depth.value_or(0);
-        (*state_->alternatives)[key] = std::move(alternative);
-        (*state_->decision_parents)[key] = node;
+        reserves_->link(key, node);
+        reserves_->hold(key, std::move(alternative));
     }
 }
 
@@ -245,7 +179,7 @@ void Frontier::faster_takeoffs(ExpansionState& e) {
         commit(found.exclusions, found.screened, found.policy_rejections, node);
     for (const FasterTakeoffs::Queued& queued : result.queued) {
         const Program& child = queued.child;
-        if (queued.meaningful) (*state_->decision_parents)[node_id(child).value()] = *child.notes.decision_parent;
+        if (queued.meaningful) reserves_->link(node_id(child).value(), *child.notes.decision_parent);
         seen_.insert(queued.identity);
         state_->seen.push_back(queued.identity);
         queue_child(e, *queued.parent, queued.side_variant, child);
@@ -256,7 +190,7 @@ void Frontier::faster_takeoffs(ExpansionState& e) {
 void Frontier::hold_same_face(ExpansionState& e) {
     // Reserve each jump back onto the launch face of an ordinary decision P that does not naturally fit it (O11)
     // until P is exhausted: nothing below P's node pending, the search's reserves included
-    // (restore_alternatives). The move onto the anchor is given up only after it was tried.
+    // (Reserves::restore). The move onto the anchor is given up only after it was tried.
     const std::optional<std::string> node = node_id(e.program);
     const std::vector<HeldSameFace> held = e.held.value_or(std::vector<HeldSameFace>{});
     e.held.reset();
@@ -268,8 +202,8 @@ void Frontier::hold_same_face(ExpansionState& e) {
         alternative.watch = std::vector<std::optional<std::string>>{
             std::optional<std::string>{node && !node->empty() ? *node : std::string(kFrameStart)}};
         alternative.depth = e.program.notes.decision_depth.value_or(0);
-        (*state_->alternatives)[digest(array({node_value(node), text("sameFace"), node_value(node_id(child))}))] =
-            std::move(alternative);
+        reserves_->hold(digest(array({node_value(node), text("sameFace"), node_value(node_id(child))})),
+                        std::move(alternative));
         if (!state_->takeoff_candidates) state_->takeoff_candidates.emplace();
         TakeoffLog log{node, EntryKey{EntryKind::same_face, fit.face},
                           {0}, {fit.total}, {}, {}, 0, 0, TakeoffOutcome::held, {node_id(child)},
@@ -279,7 +213,7 @@ void Frontier::hold_same_face(ExpansionState& e) {
 }
 
 void Frontier::hold_backward(ExpansionState& e, const Program& child) {
-    // Hold a backward variant (O10, the landing rules) until its decision is exhausted; restore_alternatives brings it
+    // Hold a backward variant (O10, the landing rules) until its decision is exhausted; Reserves::restore brings it
     // back after the decision's other reserves, one sibling at a time, and the take screens it.
     const std::optional<std::string> node = node_id(e.program);
     HeldAlternative alternative;
@@ -288,8 +222,8 @@ void Frontier::hold_backward(ExpansionState& e, const Program& child) {
         std::optional<std::string>{node && !node->empty() ? *node : std::string(kFrameStart)}};
     alternative.depth = e.program.notes.decision_depth.value_or(0);
     alternative.backward = true;
-    (*state_->alternatives)[digest(array({node_value(node), text("backward"), text(program_key(child))}))] =
-        std::move(alternative);
+    reserves_->hold(digest(array({node_value(node), text("backward"), text(program_key(child))})),
+                    std::move(alternative));
 }
 
 void Frontier::queue_child(ExpansionState& e, const Program& parent, const std::optional<SideVariant>& tag,
@@ -319,7 +253,7 @@ void Frontier::queue_child(ExpansionState& e, const Program& parent, const std::
             move.forwards.push_back({node_id(child), tag->side});
         }
     }
-    if (forward) (complete(child) ? state_->ready : state_->pending).push_back(child);
+    if (forward) enqueue(child);
 }
 
 void Frontier::hold_sides(ExpansionState& e) {
@@ -332,6 +266,7 @@ void Frontier::hold_sides(ExpansionState& e) {
         if (!move.forwards.empty() && !move.complete) {
             if (!move.held.empty()) {
                 state_->side_reserves->push_back(SideReserve{move.held, move.forwards, {}});
+                for (const Program& p : move.held) reserves_->add(node_id(p));
                 if (!state_->side_variants) state_->side_variants.emplace();
                 for (const Program& p : move.held) {
                     const SideVariant& tag = p.notes.side_variant.value();
@@ -347,7 +282,7 @@ void Frontier::hold_sides(ExpansionState& e) {
             FateEvent event;
             event.outcome = SideSettlement::queued;
             record(child, SearchEventKind::side_settled, std::move(event));
-            (complete(child) ? state_->ready : state_->pending).push_back(child);
+            enqueue(child);
         }
     }
 }
@@ -355,7 +290,7 @@ void Frontier::hold_sides(ExpansionState& e) {
 void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEvaluation* result) {
     // Record a forward node's outcome: 'failed' without a result, else its sideOutcome. Once a reserve's forwards all
     // have one, queue its sides when none is slack; otherwise hold each behind the slack forwards and their node
-    // siblings until those branches die (restore_alternatives).
+    // siblings until those branches die (Reserves::restore).
     std::vector<SideReserve>& reserves = *state_->side_reserves;
     auto matches = [&](const SideReserve& r) {
         return std::any_of(r.forwards.begin(), r.forwards.end(),
@@ -384,7 +319,8 @@ void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEv
                 FateEvent event;
                 event.outcome = SideSettlement::queued;
                 record(child, SearchEventKind::side_settled, std::move(event));
-                (complete(child) ? state_->ready : state_->pending).push_back(child);
+                enqueue(child);
+                reserves_->finish(node_id(child));  // it left side_reserves
             }
             continue;
         }
@@ -405,7 +341,8 @@ void Frontier::settle_sides(const std::optional<std::string>& node, const NodeEv
             alternative.watch = watch;
             alternative.side = slack;
             alternative.depth = child.notes.decision_depth.value_or(1) - 1;  // a step is a meaningful child
-            (*state_->alternatives)[key] = std::move(alternative);
+            reserves_->hold(key, std::move(alternative));
+            reserves_->finish(node_id(child));  // it left side_reserves
             for (SideVariantRecord& record : *state_->side_variants)
                 if (record.child == node_id(child))
                     record.alternative = key;
@@ -434,7 +371,7 @@ void Frontier::expand(ExpansionState& e) {
             record.outcome == ProposalOutcome::held_backward) {
             child = *record.child;
             if (record.meaningful)
-                (*state_->decision_parents)[node_id(child).value()] = *child.notes.decision_parent;
+                reserves_->link(node_id(child).value(), *child.notes.decision_parent);
             const std::string identity = program_key(*record.child);
             seen_.insert(identity);
             state_->seen.push_back(identity);
@@ -509,11 +446,17 @@ void Frontier::close() {
 // The loop up to its next yield; nullopt where the generator returns.
 std::optional<Program> Frontier::run() {
     Continuation& s = *state_;
+    if (!reserves_) {
+        reserves_.emplace(s);
+        // Resumed in the middle of a program: it ends at the next restore, like one taken in this run.
+        if (s.node_in_flight) reserves_->finish_at_restore(node_id(*s.node_in_flight));
+        if (s.expansion) reserves_->finish_at_restore(node_id(s.expansion->program));
+    }
     try {
         while (!s.pending.empty() || !s.ready.empty() || s.expansion || s.node_in_flight || restore()) {
             hooks_.budget();
             if (!s.ready.empty() && (!s.expansion || s.expansion->cursor % max_choices_per_type_ == 0)) {
-                Program program = take(s.ready);
+                Program program = take_live(s.ready);
                 if (const std::optional<ExclusionProof> proof = hooks_.ineligibility(program)) {
                     FateEvent event;
                     event.proof = proof;
@@ -533,7 +476,7 @@ std::optional<Program> Frontier::run() {
                 }
                 if (!s.node_in_flight) restore();
                 const bool in_flight = s.node_in_flight.has_value();
-                Program program = in_flight ? *s.node_in_flight : take(s.pending);
+                Program program = in_flight ? *s.node_in_flight : take_live(s.pending);
                 const std::optional<ExclusionProof> refused = hooks_.ineligibility(program);
                 if (in_flight) *s.node_in_flight = program;  // the in-flight copy follows the program
                 const Program taken = program;  // its candidate id before the node solve changes it
@@ -563,7 +506,7 @@ std::optional<Program> Frontier::run() {
                     }
                 }
                 if (complete(program)) {
-                    s.ready.push_back(program);
+                    enqueue(program);
                     continue;
                 }
                 if (program.profile.duration >= max_inputs_) {
@@ -610,7 +553,7 @@ std::optional<Program> Frontier::run() {
                         update();
                         continue;
                     }
-                    // The node's siblings are queued now, as already restored (restore_alternatives tracks them).
+                    // The node's siblings are queued now, as already restored, so none is left to hold back.
                     const std::string node = node_id(program).value();
                     if (!result.siblings.empty() && !s.alternatives->contains(node)) {
                         HeldAlternative alternative;
@@ -618,11 +561,10 @@ std::optional<Program> Frontier::run() {
                         alternative.next = static_cast<std::int64_t>(result.siblings.size());
                         for (const Program& h : result.siblings) {
                             alternative.restored.push_back(node_id(h).value());
-                            s.pending.push_back(h);
+                            reserves_->link(node_id(h).value(), parent_of(h));
+                            enqueue(h);
                         }
-                        for (const Program& h : alternative.programs)
-                            (*s.decision_parents)[node_id(h).value()] = parent_of(h);
-                        (*s.alternatives)[node] = std::move(alternative);
+                        reserves_->hold(node, std::move(alternative));
                     }
                     settle_sides(node_id(program), &result);
                     program.notes.needs_node_solve.reset();

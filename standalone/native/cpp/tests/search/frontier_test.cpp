@@ -91,7 +91,7 @@ Continuation state(OrderedMap<std::optional<std::string>> decision_parents, Orde
     return s;
 }
 
-bool restore(Continuation& s, const std::vector<Program>& extra_live = {}) { return restore_alternatives(s, extra_live, {}); }
+bool restore(Continuation& s, const std::vector<NodeId>& frame_work = {}) { return restore_alternatives(s, frame_work, {}); }
 
 Value value_of(const HeldAlternative& h) {
     Array restored;
@@ -166,7 +166,7 @@ TEST(FrontierTests, HeldAlternativesRestoreOneAtATimeWhenTheirBranchDies) {
     s.pending = {node("g")};
     EXPECT_FALSE(restore(s));
     Continuation other = fresh();
-    EXPECT_FALSE(restore(other, {node("c")}));
+    EXPECT_FALSE(restore(other, {named("c")}));
     other = fresh();
     other.succeeded_nodes = std::vector<std::string>{"N"};
     EXPECT_FALSE(restore(other));
@@ -212,18 +212,18 @@ TEST(FrontierTests, WatchedAlternativesWaitForEveryWatchedBranch) {
 }
 
 TEST(FrontierTests, AnUnreleasedReserveKeepsItsNodeFromBeingExhausted) {
-    // The search passes its reserves as markers at the node that reserved them (user, 2026-11-24).
+    // The search passes the node that reserved each slower run as its own live work (user, 2026-11-24).
     const auto fresh = [] {
         OrderedMap<HeldAlternative> alternatives;
         alternatives["hop"] = held({node("hop")}, std::vector<std::optional<std::string>>{named("N")});
         return state(parents({{"N", "P"}, {"c", "N"}}), std::move(alternatives));
     };
     Continuation s = fresh();
-    EXPECT_FALSE(restore(s, {node("N")}));
+    EXPECT_FALSE(restore(s, {named("N")}));
     s = fresh();
-    EXPECT_FALSE(restore(s, {node("c")}));
+    EXPECT_FALSE(restore(s, {named("c")}));
     s = fresh();
-    EXPECT_TRUE(restore(s, {node("P")}));
+    EXPECT_TRUE(restore(s, {named("P")}));
     EXPECT_TRUE(json_eq(programs({node("hop")}), programs(s.pending)));
 }
 
@@ -287,7 +287,7 @@ TEST(FrontierTests, AnAlternativeHeldAtTheFrameStartWaitsForTheWholeFrame) {
     s.pending = {node(kNull)};
     EXPECT_FALSE(restore(s));
     s = fresh();
-    EXPECT_FALSE(restore(s, {node(kFrameStart)}));
+    EXPECT_FALSE(restore(s, {named(kFrameStart)}));
     s = fresh();
     s.succeeded_nodes = std::vector<std::string>{kFrameStart};
     EXPECT_FALSE(restore(s));
