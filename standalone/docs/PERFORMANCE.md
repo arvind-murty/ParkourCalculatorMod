@@ -31,7 +31,19 @@ The C++ solver, measured when PR #12's behavior was ported to it
 | Fixed work | 12.23 s and 12.42 s search time; 16.55 s and 16.15 s with durable checkpoints |
 | Real11 extended, 300 s | 1,844 solver calls, 554 expanded prefixes, no finish |
 
-No profile of where the C++ solver spends its time is recorded; take one before choosing an optimization.
+Where the CPU time goes in the first 300 solver calls of `cases/real11/extended-anchors.json` on an Apple M1 Pro (8.1 s;
+shares overlap):
+
+| Part | Share |
+| --- | --- |
+| The search | 50% |
+| - screening candidate programs (`NodeSearch::screen`) | 19% |
+| - the tick solver, all callers | 5% |
+| The one save at the end (`SearchSaver::finish`) | 38% |
+| Writing JSON text, for saves and identities (`dumps`) | 16% |
+| SHA-256 | 5% |
+
+A program screen's solve takes 97 µs on average over 3,106 screens of that run.
 
 ## Cost levers in place
 
@@ -40,6 +52,7 @@ No profile of where the C++ solver spends its time is recorded; take one before 
 - Program screens, relaxed node and repair solves and the post-alarm pipeline run on the
   [tick solver](reference/NUMERICAL_SOLVER.md#tick-solver), whose passes over the ticks replace a general matrix
   factorization.
+- SHA-256 uses the CPU's own instructions on arm64 and portable code elsewhere, with the same digests (`sha256.cpp`).
 - IPOPT row reduction ([constraint reduction](reference/NUMERICAL_SOLVER.md#numerical-row-reduction-and-bound-extraction)).
 - Content-addressed manifest plus SQLite checkpoints ([checkpoint storage](CHECKPOINT_STORAGE.md)); progress is saved
   during a run only with `--save-progress`.

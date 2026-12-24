@@ -2,6 +2,10 @@
 // crypto dependency.
 #include "pkc/canonical.hpp"
 
+#ifdef __ARM_FEATURE_SHA2
+#include <arm_neon.h>
+#endif
+
 namespace pkc {
 namespace {
 
@@ -14,6 +18,27 @@ constexpr std::uint32_t K[64] = {
     0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
     0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
     0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+
+#ifdef __ARM_FEATURE_SHA2
+
+// The CPU's SHA-256 instructions: four rounds per pair, the same digest.
+void block(std::uint32_t h[8], const unsigned char* p) {
+    uint32x4_t abcd = vld1q_u32(h), efgh = vld1q_u32(h + 4);
+    const uint32x4_t abcd0 = abcd, efgh0 = efgh;
+    uint32x4_t w[4];
+    for (int i = 0; i < 4; ++i) w[i] = vreinterpretq_u32_u8(vrev32q_u8(vld1q_u8(p + 16 * i)));
+    for (int i = 0; i < 16; ++i) {
+        const uint32x4_t next = w[i % 4], sum = vaddq_u32(next, vld1q_u32(K + 4 * i)), before = abcd;
+        abcd = vsha256hq_u32(abcd, efgh, sum);
+        efgh = vsha256h2q_u32(efgh, before, sum);
+        if (i < 12)  // the words sixteen on from these four
+            w[i % 4] = vsha256su1q_u32(vsha256su0q_u32(next, w[(i + 1) % 4]), w[(i + 2) % 4], w[(i + 3) % 4]);
+    }
+    vst1q_u32(h, vaddq_u32(abcd, abcd0));
+    vst1q_u32(h + 4, vaddq_u32(efgh, efgh0));
+}
+
+#else
 
 constexpr std::uint32_t rotr(std::uint32_t x, int n) { return (x >> n) | (x << (32 - n)); }
 
@@ -35,6 +60,8 @@ void block(std::uint32_t h[8], const unsigned char* p) {
     }
     h[0] += a; h[1] += b; h[2] += c; h[3] += d; h[4] += e; h[5] += f; h[6] += g; h[7] += k;
 }
+
+#endif
 
 }  // namespace
 
