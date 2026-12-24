@@ -823,16 +823,6 @@ std::vector<Value> frames_from(const TreeRun& r, const std::string& support) {
     return out;
 }
 
-std::set<std::string> program_keys(const TreeRun& r) {  // the minimumRunExclusions programs' keys
-    std::set<std::string> out;
-    for (const Value& e : items(key(r.dfs(), "minimumRunExclusions"))) out.insert(program_key(program_from_value(key(e, "program"))));
-    return out;
-}
-
-bool dispatched(const std::vector<Leg>& legs, const std::string& candidate) {
-    return std::any_of(legs.begin(), legs.end(), [&](const Leg& l) { return l.candidate() == candidate; });
-}
-
 // The anchor policy scene's guide plan with anchors ["mid"], as run_tree's session builds it.
 GuidePlan anchor_policy_guides() {
     return session_of(anchor_policy_request(), json(R"({"anchors": ["mid"]})")).guide_plan;
