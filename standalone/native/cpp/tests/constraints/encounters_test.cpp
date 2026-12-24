@@ -19,6 +19,7 @@
 #include "pkc/canonical.hpp"
 #include "pkc/constraints/variants.hpp"
 #include "pkc/envelopes.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/movement/contact_combinations.hpp"
 #include "pkc/movement/generation.hpp"
 #include "pkc/scene/geometry.hpp"
@@ -1558,14 +1559,14 @@ TEST(EncounterTests, ADirectionWithNoCornerAtItsStartClimbsForwardFromItsFirstCo
 }
 
 TEST(EncounterTests, AHitTopFaceGoesPastOneSide) {
-    // The player drops through the box's top plane during tick 1's y move. Going past the top face is being beside the
-    // box there: one option per side, each holding x or z of position 1 only.
+    // The player drops through the box's top plane during tick 1's y move, the hit's tick. Going past the top face is
+    // being beside the box there: one option per side, each holding x or z of position 1 only.
     Args a;
     a.n = 3;
     a.y = std::vector<double>{4., 4., 2., 2.};
     a.magnitude = 2.;
     a.friction = 0.;
-    a.obstacles = Obstacles{{0, "b0"}};
+    a.obstacles = Obstacles{{0, "b0", 1}};
     Source s = source(a);
     const std::vector<Value> options = options_of(s);
     EXPECT_FALSE(options.empty());
@@ -1585,7 +1586,7 @@ Args top_hit(const std::vector<Box6>& boxes, const std::string& face, Point posi
     a.friction = 0.;
     a.position = position;
     a.boxes = boxes;
-    a.obstacles = Obstacles{{0, face}};
+    a.obstacles = Obstacles{{0, face, 1}};
     return a;
 }
 
@@ -1650,6 +1651,194 @@ TEST(EncounterTests, AUGapOfAHitTopIsOneWay) {
     EXPECT_EQ((std::multiset<std::string>{"X GE & X LE & Z GE"}), ways_of(options_of(s)));
 }
 
+// One way off a face as its rows' "X GE 2.3001"-style forms, states left out.
+using Way = std::set<std::string>;
+
+std::string row_form(bool x, bool ge, double rhs) {
+    char text[48];
+    std::snprintf(text, sizeof text, "%s %s %.4f", x ? "X" : "Z", ge ? "GE" : "LE", rhs);
+    return text;
+}
+
+std::vector<Box6> boxes_of(const Value& solids) {
+    std::vector<Box6> out;
+    for (const Value& box : items(solids)) {
+        const Array& v = items(box);
+        out.push_back({d(v[0]), d(v[1]), d(v[2]), d(v[3]), d(v[4]), d(v[5])});
+    }
+    return out;
+}
+
+// A `kind` program generation builds over `solids` from rest (its case at input 0) without ceiling avoid: its
+// `ceiling_clear:` rows taken out. Programs alike but for those rows are one, with every way ceiling avoid gave them:
+// the oracle for the repair of the same take-off.
+struct Takeoff {
+    Program program;
+    std::set<Way> ways;
+};
+
+std::vector<Takeoff> takeoffs(const Value& solids, MovementCase kind) {
+    std::map<std::string, Takeoff> found;  // keyed by the rows besides ceiling avoid's
+    for (Program p : test::stepping_case_programs(solids, kind)) {
+        Way way;
+        std::vector<ConstraintRow> kept;
+        std::string rows;
+        for (const ConstraintRow& r : p.profile.position_constraints) {
+            const bool x = r.mode == ConstraintMode::x, ge = r.cmp == Comparison::greater_equal;
+            if (r.name && r.name->rfind("ceiling_clear:", 0) == 0) {
+                way.insert(row_form(x, ge, r.rhs));
+                continue;
+            }
+            const char* axis = r.mode == ConstraintMode::y ? "Y" : x ? "X" : "Z";
+            rows += r.name.value_or("") + "@" + std::to_string(*r.t1) + axis + (ge ? ">" : "<") +
+                    std::to_string(r.rhs) + ";";
+            kept.push_back(r);
+        }
+        p.profile.position_constraints = std::move(kept);
+        found.try_emplace(rows, Takeoff{p, {}}).first->second.ways.insert(way);
+    }
+    std::vector<Takeoff> out;
+    for (auto& [_, t] : found) out.push_back(std::move(t));
+    return out;
+}
+
+// The repair's ways for a hit on `ceiling` at `program`'s take-off (the take-off check's: tick 1, phase Y) from
+// `under`, the program moved one run tick later so the take-off has a reach: its profile and feet over a straight-line
+// reach wide enough for every way (no gate: ceiling avoid's oracle checks none either). `rise` replaces the feet after
+// the take-off (the envelope's Y range on a corner jump cancel's case tick reaches the take-off height + the jump).
+std::set<Way> repair_ways(const Value& solids, const Program& program, const std::string& ceiling, Point under,
+                          std::optional<double> rise = std::nullopt) {
+    constexpr std::int64_t k = 1;
+    VariantProfile p = variant_profile(program.profile);
+    p.grounded.insert(p.grounded.begin(), k, true);
+    for (ContactEvent& e : p.contact_events) e.offset += k;
+    for (CaseEvent& e : p.case_events) {
+        e.input += k;
+        for (auto& [_, t] : e.anchors) t += k;
+    }
+    for (ConstraintRow& r : p.position_constraints) {
+        *r.t1 += k;
+        if (r.t2) *r.t2 += k;
+    }
+    std::vector<double> y(k, program.profile.position.front());
+    y.insert(y.end(), program.profile.position.begin(), program.profile.position.end());
+    if (rise) y.at(k + 1) = *rise;
+    Args a;
+    a.n = static_cast<int>(program.profile.duration + k);
+    a.y = y;
+    a.position = under;
+    a.magnitude = 5.;
+    a.friction = 0.;
+    a.boxes = boxes_of(solids);
+    a.obstacles = Obstacles{{0, ceiling, k, {under[0], y[k], under[1]}}};
+    a.profile = p;
+    Source s = source(a);
+    std::set<Way> out;
+    for (const Value& option : options_of(s)) {
+        Way way;
+        for (const Value& r : items(key(option, "rows"))) {
+            EXPECT_EQ(k, as_int(key(r, "t1")));  // at the take-off
+            way.insert(row_form(as_text(key(r, "mode")) == "X", as_text(key(r, "cmp")) == "GE", d(key(r, "rhs"))));
+        }
+        out.insert(way);
+    }
+    return out;
+}
+
+TEST(EncounterTests, ATakeoffUnderALowCeilingIsRepairedAsCeilingAvoidLeftIt) {
+    // ExposureTests.AStepOrSlabBoostTakesOffFromOutsideALowCeiling's scene: the ceiling (underside plane 1.2, cover
+    // x .7..1.7 by z -.3..1.3) over the take-off, clipped by the step (top 1.5, x 1.7..3.3), which stands along its +x
+    // edge (no +x way). The repair of the take-off hit gives each program the ways generation's ceiling avoid gave
+    // it: a normal step's and a slab boost's sorted toward the step's top rectangle, where -x lies behind the ceiling
+    // and is dropped (a normal step has no landing contact: without its top it would keep -x); a corner jump cancel's
+    // toward its region past the corner. Together, the two z ways. A corner jump cancel's own move keeps the take-off
+    // height, so the scan meets the ceiling on no move; its rows still sit at the take-off, the hit's tick, as they do
+    // when the envelope's Y range reaches the jump height (1.42, above the ceiling's plane).
+    const Value solids = json("[[-2, 0, -2, 2, 1, 4], [2, 0, 0, 3, 1.5, 2], [1, 3, 0, 2, 4, 1]]");
+    for (const MovementCase kind :
+         {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
+        SCOPED_TRACE(std::string(codec::enum_name(kind)));
+        std::set<Way> all;
+        const std::vector<Takeoff> found = takeoffs(solids, kind);
+        EXPECT_FALSE(found.empty());
+        for (const Takeoff& t : found) {
+            const std::set<Way> repaired = repair_ways(solids, t.program, "b2 under", {1.2, .5});
+            EXPECT_EQ(t.ways, repaired);
+            all.insert(repaired.begin(), repaired.end());
+            if (kind == MovementCase::corner_jump_cancel)
+                EXPECT_EQ(repaired, repair_ways(solids, t.program, "b2 under", {1.2, .5}, 1.42));
+        }
+        EXPECT_EQ((std::set<Way>{{"Z GE 1.3001"}, {"Z LE -0.3001"}}), all);
+    }
+}
+
+TEST(EncounterTests, ATakeoffUnderALowLCeilingIsLeftByItsNotch) {
+    // ExposureTests.ALowLCeilingIsLeftByItsNotch's scene: an L ceiling over the take-off (plane 1.2; cover x -.3..2.3
+    // by z -1.3..0.3 and x -.3..1.3 by z -.3..1.3, notch x >= 1.3, z >= .3) and a step up +x (top x 2.7..4.3): the
+    // repair leaves it as ceiling avoid did, the notch one way of two rows, -x (behind the ceiling) dropped.
+    const Value solids = json("[[-2, 0, -2, 3, 1, 4], [3, 0, 0, 4, 1.5, 2], [0, 3, -1, 2, 4, 0], [0, 3, 0, 1, 4, 1]]");
+    for (const MovementCase kind : {MovementCase::normal_step, MovementCase::slab_boost}) {
+        SCOPED_TRACE(std::string(codec::enum_name(kind)));
+        std::set<Way> all;
+        const std::vector<Takeoff> found = takeoffs(solids, kind);
+        EXPECT_FALSE(found.empty());
+        for (const Takeoff& t : found) {
+            const std::set<Way> repaired = repair_ways(solids, t.program, "b2+b3 under", {1., .5});
+            EXPECT_EQ(t.ways, repaired);
+            all.insert(repaired.begin(), repaired.end());
+        }
+        EXPECT_EQ((std::set<Way>{{"X GE 2.3001"}, {"Z LE -1.3001"}, {"Z GE 1.3001"}, {"X GE 1.3001", "Z GE 0.3001"}}),
+                  all);
+    }
+}
+
+// A jump from (0, 0) under a low ceiling (b0's underside: plane 1.2, cover x -1..1 by z -1..1) rising through its
+// plane in tick 1's y move, the hit's tick, then `event` at input 2 with `rows`: the repair's ways off the ceiling at
+// state 1 (ways_of).
+std::multiset<std::string> ways_before(const CaseEvent& event, const std::vector<ConstraintRow>& rows) {
+    Args a;
+    a.n = 4;
+    a.y = std::vector<double>{1., 1., 1.4, 1.4, 1.4};
+    a.magnitude = 5.;
+    a.friction = 0.;
+    a.position = {0., 0.};
+    a.boxes = {{-.7, 3., -.7, .7, 4., .7}};
+    a.obstacles = Obstacles{{0, "b0 under", 1}};
+    a.profile.case_events = {event};
+    a.profile.position_constraints = rows;
+    Source s = source(a);
+    return ways_of(options_of(s));
+}
+
+std::vector<ConstraintRow> named(std::vector<ConstraintRow> rows, const std::string& name) {
+    for (ConstraintRow& r : rows) r.name = name;
+    return rows;
+}
+
+TEST(EncounterTests, AnUndersideHitSortsTowardTheNextCasesPositionAfter) {
+    // A blip at input 2 onto a top rectangle +x of the ceiling (x 2..4 by z -1..1, its `case:region` at state 3): +x
+    // forward, -x behind the ceiling from it and dropped, the z ways side ways (with no landing contact, the ways were
+    // sorted toward nothing and -x kept).
+    CaseEvent blip;
+    blip.type = MovementType::stepping;
+    blip.movement_case = MovementCase::blip;
+    blip.input = 2;
+    blip.plane = 1.4;
+    blip.face = "top";
+    blip.lower_face = "low";
+    EXPECT_EQ((std::multiset<std::string>{"X GE", "Z GE", "Z LE"}),
+              ways_before(blip, named(finite_rows(1, {2., -1., 4., 1.}, 3), "case:region")));
+    // A corner blip there instead: it lands on the lower face at L = 2 (x 1.5..2.5 by z -1..1, toward which the z ways
+    // would be side ways) and its position after at 3 is past the higher face's corner (x >= 2.5, z >= 1.5): the sort
+    // takes that upper region (user, 2026-12-23), where +x and +z are forward and -x and -z lie behind the ceiling.
+    CaseEvent corner = blip;
+    corner.movement_case = MovementCase::corner_blip;
+    std::vector<ConstraintRow> rows = named(finite_rows(1, {1.5, -1., 2.5, 1.}, 2), kLandingRows);
+    for (ConstraintRow& r : named(finite_rows(1, {2.5, 1.5, 2.5, 1.5}, 3), "case:outside"))
+        if (r.cmp == Comparison::greater_equal) rows.push_back(r);  // x >= 2.5 and z >= 1.5 only
+    EXPECT_EQ((std::multiset<std::string>{"X GE", "Z GE"}), ways_before(corner, rows));
+}
+
 TEST(EncounterTests, ACeilingAvoidLeavesLikeTheRepair) {
     // One low ceiling and one region next: a normal step's take-off kept out from under the ceiling (ceiling avoid,
     // landing on the target's top) and the repair of a jump that hits the same underside and lands next on that top give
@@ -1691,7 +1880,7 @@ TEST(EncounterTests, ACeilingAvoidLeavesLikeTheRepair) {
             const Array& v = items(box);
             a.boxes.push_back({d(v[0]), d(v[1]), d(v[2]), d(v[3]), d(v[4]), d(v[5])});
         }
-        a.obstacles = Obstacles{{0, c.ceiling}};
+        a.obstacles = Obstacles{{0, c.ceiling, 1}};
         a.profile = landings({{2, "b1", c.top}});
         Source s = source(a);
         std::set<std::set<std::string>> repair;

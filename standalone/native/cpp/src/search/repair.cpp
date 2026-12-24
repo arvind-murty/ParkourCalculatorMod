@@ -274,6 +274,39 @@ SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geom
     return checked;
 }
 
+std::optional<SceneCheck> takeoff_ceiling(const SceneGeometry& faces, const Profile& profile,
+                                          const Candidate& candidate, const VerticalCheck& vertical) {
+    for (const CaseEvent& event : profile.case_events) {
+        if (event.movement_case != MovementCase::normal_step && event.movement_case != MovementCase::slab_boost &&
+            event.movement_case != MovementCase::corner_jump_cancel)
+            continue;
+        // The take-off is the stepping input's start state; the step face's plane is the top it rises to (a corner
+        // jump cancel's own plane is the take-off height).
+        const auto input = static_cast<std::size_t>(event.input);
+        if (!event.face || input >= candidate.positions.size() || input >= vertical.y.size()) continue;
+        const double feet = vertical.y[input], top = faces.face(*event.face).plane;
+        const std::array<double, 2>& at = candidate.positions[input];
+        for (const Face* listed : faces.contact_faces(1, -1)) {
+            const Face& ceiling = *listed;
+            if (!(feet <= ceiling.plane && ceiling.plane < top) || !overlaps(ceiling, {at[0], at[1], at[0], at[1]}))
+                continue;
+            const std::array<double, 3> position{at[0], feet, at[1]};
+            const auto rectangle = static_cast<std::int64_t>(cover_rectangle(ceiling, at[0], at[1]));
+            SceneCheck checked;
+            checked.tick = event.input;
+            checked.reason = SceneCheckReason::takeoff_ceiling;
+            checked.clips = std::vector<SceneClip>{{ceiling.name, rectangle, 1, 1, position}};
+            checked.face = ceiling.name;
+            checked.rectangle = rectangle;
+            checked.axis = 1;
+            checked.direction = 1;
+            checked.position = position;
+            return checked;
+        }
+    }
+    return std::nullopt;
+}
+
 namespace {
 
 using Yaw = std::optional<std::vector<double>>;
@@ -940,6 +973,12 @@ const SceneGeometry& RepairLoop::scene() {
 SceneCheck RepairLoop::scene_check(const Plan& plan, const Candidate& candidate, const VerticalCheck& vertical,
                                    double seconds) {
     SceneCheck checked = check_geometry(scene(), *o_.geometry, plan, candidate, vertical, hooks_, seconds);
+    // A step taking off under a low ceiling: the replay sees the step stopped but blames another face (the take-off top
+    // or the step's side) or a rise's swept box, so the take-off check names the ceiling, unless the replay failed
+    // earlier. A top or underside: never deferred.
+    if (std::optional<SceneCheck> ceiling = takeoff_ceiling(scene(), profile_.profile, candidate, vertical);
+        ceiling && (checked.feasible || (checked.tick && *ceiling->tick <= *checked.tick)))
+        return *ceiling;
     if (checked.feasible || !o_.defer_last_movement || !checked.face || !checked.tick || !source_) return checked;
     // A side-face clip waits for the next movement when its switch window reaches a jump with no landing by the
     // program's end: the next frame re-solves the program from t0 and repairs it knowing where the route goes on. A

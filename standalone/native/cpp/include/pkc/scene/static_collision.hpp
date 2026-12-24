@@ -44,6 +44,7 @@ enum class SceneCheckReason {
     ladder_cap_contract,
     scene_collision,
     scene_query,
+    takeoff_ceiling,  // a low ceiling over a step's take-off (takeoff_ceiling, search/repair), not a replay result
     unplanned_step
 };
 

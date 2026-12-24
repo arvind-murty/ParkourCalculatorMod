@@ -100,12 +100,32 @@ Z face, Y for a top or underside). The options (`build_options`):
   own rows are reachable (`interaction_reachability`), whether or not H's rows hold for
   the whole move. A corner past one part's end while under or over another part is
   built without checking that part: a hit on it is repaired like any hit.
-- **A top or underside** (no H): beside it at the Y move that hit it (else the first
-  Y move crossing it that the envelope does not settle), leaving by its ways off
-  at its plane (`ways_off`: a walled part of an edge is no way, a notch is one) in
-  the leave sets toward the landing ending the hit's jump (`leave_sets`, as the
-  run-off walk-off): one option per way, a row per bound. A way whose rows are
-  ruled out is blocked, and the next set is tried only when the first has none.
+- **A top or underside** (no H): beside it at the Y move of the hit's tick, whether
+  or not the scan meets the face there (a take-off ceiling over a corner jump cancel
+  lies above its case tick's Y range); only when the envelope proves that move
+  settled, the first Y move crossing it that it does not settle. It leaves by its
+  ways off at its plane (`ways_off`: a walled part of an edge is no way, a notch is
+  one) in the leave sets (`leave_sets`, as the run-off walk-off) toward the first
+  place after the hit where the program holds the player (`sort_region`): a landing
+  contact's rectangle, or a stepping case's position after at the state after its
+  input, its higher top's rectangle or, for a corner case, the region past the
+  corner its rows bound, closed by the reach (the switch window's position after; a
+  corner blip's upper region, not its lower landing; a grind ends under its ceiling
+  and is passed over); none, and every way is one set. One option per way, a row per
+  bound. A way whose rows are ruled out is blocked, and the next set is tried only
+  when the first has none.
+
+**Take-off ceilings.** A normal step, slab boost or corner jump cancel rises from its
+take-off box, so a ceiling leaving less than a player's height over the higher top
+stops it ([stepping cases](STEPPING_CASES.md)). The replay catches that step but blames
+another face (the take-off top, the step's side) or a rise's swept box, so after the
+replay the repair runs the take-off check (`takeoff_ceiling`, `RepairLoop::scene_check`):
+for each such case event, in order, an underside whose plane lies from the take-off feet
+up to below the step face's plane and whose cover holds the solved take-off point
+(`overlaps`) is the hit, at the case's input (`SceneCheckReason::takeoff_ceiling`). It
+replaces the replay's result unless the replay failed at an earlier tick, and its ways
+off are placed at the take-off and sorted toward the step's top, or the region past a
+corner jump cancel's corner, as above. The whole-route validation keeps the plain replay.
 
 **Kept corners.** A corner on face G that the path keeps rounds one edge of G, where face
 F turns off it (`TurnedSide{G, F}`, below): the opening's bound in the corner's direction

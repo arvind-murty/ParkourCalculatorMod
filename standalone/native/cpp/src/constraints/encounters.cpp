@@ -189,6 +189,40 @@ std::vector<Standing> standings(const VariantProfile& profile, std::int64_t thro
     return out;
 }
 
+// A stepping case's position after, at the state after its input (heuristics/stepping): its rectangle on the higher
+// top (`case:region`), else the region its rows there bound (past a corner, under an underside), its open sides closed
+// by the reach there.
+std::optional<Region> position_after(const VariantProfile& profile, const Envelopes& envelopes,
+                                     const CaseEvent& event) {
+    const Stepping s = stepping(event);
+    if (s.after == After::top) return named_rectangle(profile.position_constraints, s.state, region_rows(After::top));
+    return rows_region(after_rows(event, profile.position_constraints),
+                       envelopes.states.at(static_cast<std::size_t>(s.state)));
+}
+
+// What a top or underside hit at movement `hit` leaves toward: the first place after it, by `through`, where the
+// program holds the player (user: "'the first landing' we can treat this as the upper face/region"): a landing or step
+// contact's rectangle, or a stepping case's position after on its higher top or past its corner (a corner case's upper
+// region, not a corner blip's lower landing; a grind or ceiling hit ends under its ceiling and is passed over). A tie
+// takes the contact. None: nothing to sort toward.
+std::optional<Region> sort_region(const VariantProfile& profile, const Envelopes& envelopes, std::int64_t through,
+                                  std::int64_t hit) {
+    std::optional<std::pair<std::int64_t, Region>> first;
+    const auto at = [&](std::int64_t state, const std::optional<Region>& region) {
+        if (region && (!first || state < first->first)) first = {state, *region};
+    };
+    const auto after_hit = [&](std::int64_t state) { return hit < state && state <= through; };
+    for (const ContactEvent& e : profile.contact_events)
+        if (ends_stretch(e) && after_hit(e.offset + 1))
+            at(e.offset + 1, contact_rectangle(profile.position_constraints, profile.case_events, e));
+    for (const CaseEvent& c : profile.case_events) {
+        const Stepping s = stepping(c);
+        if (s.after != After::underside && after_hit(s.state)) at(s.state, position_after(profile, envelopes, c));
+    }
+    if (!first) return std::nullopt;
+    return first->second;
+}
+
 // The region holding `at`, else the nearest (the solver's tolerance can leave a region row's position just outside).
 const Region& holding(const std::vector<Region>& regions, const std::array<double, 2>& at) {
     const Region* out = nullptr;
@@ -511,13 +545,7 @@ SwitchWindow switch_window(const Face& face, const VariantProfile& profile, cons
     } else {
         from = named_rectangle(rows, L, kLandingRows).value();
     }
-    Region after{};
-    if (s.after == After::top) {
-        after = named_rectangle(rows, L + 1, region_rows(After::top)).value();
-    } else {
-        after = rows_region(after_rows(*step, profile.position_constraints),
-                            envelopes.states.at(static_cast<std::size_t>(L + 1)));
-    }
+    const Region after = position_after(profile, envelopes, *step).value();
     const Placement a = placement(face, from, span), b = placement(face, after, span);
     const std::int64_t this_lo = ground && own > 0 ? stretches[own - 1].first : c;
     const std::optional<std::int64_t> jump_after = stretch_end(L + 1);
@@ -936,25 +964,24 @@ std::vector<EncounterOption> build_options(ConstraintVariants& owner, const Vari
     const std::optional<Rehit> rehit =
         item.stay_back ? rehit_of(owner, hit_face, *item.hit_tick, *item.hit_position) : std::nullopt;
     if (!item.stay_back) {
-        // A top or underside: beside it at the Y move that hit it (else the first one the envelope does not settle),
-        // leaving by its ways off toward the landing ending the hit's jump, as the walk-off does; a way whose rows are
-        // unreachable is blocked.
+        // A top or underside: beside it at the Y move the hit was found on (user, 2026-12-23: the take-off check's
+        // tick, whether or not the scan sees the face there; else, when the envelope proves that move settled, the
+        // first one it does not settle), leaving by its ways off toward the first place after the hit the program holds
+        // the player (sort_region), as the walk-off does; a way whose rows are unreachable is blocked.
         const std::int64_t hit = *item.hit_tick;
-        std::optional<std::size_t> target;
-        for (std::size_t i = 0; i < n && !target; ++i)
-            if (phases[i].at == 3 * hit && !proved({}, i)) target = i;
+        std::optional<std::int64_t> target;
+        const auto own = std::find_if(phases.begin(), phases.end(),
+                                      [&](const EncounterPhase& p) { return p.at == 3 * hit; });
+        if (own == phases.end() || !proved({}, static_cast<std::size_t>(own - phases.begin()))) target = 3 * hit;
         for (std::size_t i = 0; i < n && !target; ++i) {
             owner.check();
-            if (!proved({}, i)) target = i;
+            if (!proved({}, i)) target = phases[i].at;
         }
         if (!target) {
             add({}, {}, 0., 0, 0);
         } else {
-            const std::int64_t a = phases[*target].at;
-            std::optional<Region> landing;
-            for (const ContactEvent& e : owner.profile().contact_events)
-                if (!landing && e.role == ContactRole::landing && e.offset >= hit)
-                    landing = contact_rectangle(owner.profile().position_constraints, owner.profile().case_events, e);
+            const std::int64_t a = *target;
+            const std::optional<Region> landing = sort_region(owner.profile(), envelopes, owner.through(), hit);
             const std::vector<std::int64_t>& leave = *item.leave_sides;
             std::vector<FaceSide> ways;
             for (std::int64_t side : leave) ways.push_back({side_at(item, side).bounds, region(side_at(item, side))});
