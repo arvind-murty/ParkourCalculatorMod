@@ -1120,19 +1120,22 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
         entries[key] = TakeoffEntry{key, airtime, std::move(via), limit};
     };
     // From the transfer table: a normal jump onto the next owner, per underside or step neighbour its fastest ceiling
-    // jump, grind or corner jump cancel onto any face, the walk-offs, and the slab boosts.
+    // jump, grind or corner jump cancel onto any face, the walk-offs, and the ground moves. Only landings are read: the
+    // take-off search offers no blip.
     const TransferTable& table = gate.transfers(launch);
     std::map<std::string, std::int64_t> jumps_onto;  // a normal jump's airtime onto each face, enabled or not
     const AirborneStart* walk_offs = nullptr;
     for (const AirborneStart& start : table.starts) {
         if (start.kind == StartKind::jump)
-            for (const FlightEnding& ending : start.endings) jumps_onto.emplace(ending.target.face, ending.airtime);
+            for (const FlightEnding& ending : start.endings)
+                if (ending.kind == EndingKind::land) jumps_onto.emplace(ending.target.face, ending.airtime);
         if (!enabled(start_generator(start.kind))) continue;
         if (start.kind == StartKind::walk_off) {
             walk_offs = &start;
             continue;
         }
         for (const FlightEnding& ending : start.endings) {
+            if (ending.kind != EndingKind::land) continue;
             switch (start.kind) {
             case StartKind::jump:
                 if (ending.target.face == next_owner)
@@ -1147,9 +1150,13 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
             }
         }
     }
+    // Slab boosts, and step-ups (a walking step onto a step neighbour: its step input is its airtime 1).
     if (enabled(MovementType::stepping))
-        for (const GroundMove& move : table.ground)
-            add(EntryKey{EntryKind::slab_boost, move.target.face}, move.airtime, {}, {});
+        for (const GroundMove& move : table.ground) {
+            const std::string& face = move.target.face;
+            if (move.kind == GroundKind::slab_boost) add(EntryKey{EntryKind::slab_boost, face}, move.airtime, {}, {});
+            else add(EntryKey{EntryKind::step, face}, move.airtime, {face}, std::nullopt);
+        }
     // Run-offs walk off onto lower landings, or the next owner at the take-off height. A run-off competes with the
     // jump-now landing on the same face, whose airtime limits it.
     if (walk_offs)
@@ -1157,14 +1164,11 @@ std::vector<TakeoffEntry> faster_takeoff_entries(InteractionGate& gate, const st
             const std::string& face = walk_off.target.face;
             const double u = walk_off.target.feet;
             const auto limit = jumps_onto.find(face);
-            if (!(u < top || (u == top && face == next_owner)) || limit == jumps_onto.end()) continue;
+            if (walk_off.kind != EndingKind::land || !(u < top || (u == top && face == next_owner)) ||
+                limit == jumps_onto.end())
+                continue;
             add(EntryKey{EntryKind::landing, face}, walk_off.airtime, {face}, limit->second);
         }
-    // Ground steps rise from the launch face (or a pretend face over it) onto its step neighbours.
-    if (launch && enabled(MovementType::stepping))
-        for (const Face* f : gate.geometry().face(launch->face).step_neighbours)
-            if (0 < f->plane - top && f->plane - top <= f32(.6))
-                add(EntryKey{EntryKind::step, f->name}, 0, {f->name}, std::nullopt);
     std::vector<TakeoffEntry> out;
     for (auto& [_, entry] : entries) out.push_back(std::move(entry));
     return out;
@@ -1343,10 +1347,6 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
         }
         return found;
     };
-    // A step-up's step input is a run tick; a run-off's walk-off input is the first input of its airtime.
-    auto runs = [&](const TakeoffEntry& entry, std::int64_t k) {
-        return entry.key.kind == EntryKind::step ? k + 1 : k;
-    };
     auto nodes_of = [&](const std::vector<Found>& found) {
         std::vector<std::optional<std::string>> nodes;
         for (const auto& f2 : found) nodes.push_back(decision_node(*f2.item));
@@ -1453,7 +1453,8 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                         for (std::int64_t k = 0; k < (pretend ? 1 : max_runs); ++k)
                             if (k + A < limit) counts.push_back(k);
                 }
-                for (auto k : counts) pairs.push_back({runs(entry, k) + A, A, entry.key, k, entry});
+                // A step-up's step input and a run-off's walk-off input are the first input of their airtimes.
+                for (auto k : counts) pairs.push_back({k + A, A, entry.key, k, entry});
             }
             std::stable_sort(pairs.begin(), pairs.end(), [](const Pair& a, const Pair& b) {
                 return std::tie(a.total, a.A, a.key, a.k) < std::tie(b.total, b.A, b.key, b.k);
@@ -1474,7 +1475,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                 }
                 if (beaten_here) {
                     resolved.insert(pair.key);
-                    record(pair.key, {pair.A}, {runs(pair.entry, pair.k)}, {pair.total}, {N}, lower, number,
+                    record(pair.key, {pair.A}, {pair.k}, {pair.total}, {N}, lower, number,
                            TakeoffOutcome::dominated);
                     std::vector<std::string> watch(beater_nodes.begin(), beater_nodes.end());
                     auto it = std::find_if(beaten.begin(), beaten.end(), [&](const auto& b) { return b.first == watch; });
@@ -1491,7 +1492,7 @@ FasterTakeoffs faster_takeoffs(const NodeSearch& search, const Program& program,
                 const std::vector<std::optional<std::string>> nodes = nodes_of(found);
                 for (const auto& f2 : found) enqueue(*f2.item, landed);
                 if (!jump_entry) {
-                    record(pair.key, {pair.A}, {runs(pair.entry, pair.k)}, {pair.total}, {pair.entry.limit}, lower,
+                    record(pair.key, {pair.A}, {pair.k}, {pair.total}, {pair.entry.limit}, lower,
                            number, TakeoffOutcome::kept, nodes);
                     continue;
                 }

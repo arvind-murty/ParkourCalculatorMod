@@ -416,9 +416,9 @@ stepping generator's `normal_step`); ladder walk-ins are not affected. `faster_t
      only when a jump-now child lands on B, since a run-off reaches only blocks
      close enough to jump onto. The run-off must leave its launch block: see
      walk-off faces below.
-  3. **Walking step-up onto another block**: its step input is a run tick too, so 1
-     run tick (the step on the first tick), else 2 (one run tick then the step);
-     more run-up than that is a slab boost.
+  3. **Walking step-up onto another block**: its step input is the first input of
+     its airtime of 1 (the transfer table's normal step), so the step on the first
+     tick, else after one run tick; more run-up than that is a slab boost.
 
   Run-offs and step-ups take no part in beating and hold no reserve. The first run
   count whose children pass the frontier's screens keeps a candidate; the landing

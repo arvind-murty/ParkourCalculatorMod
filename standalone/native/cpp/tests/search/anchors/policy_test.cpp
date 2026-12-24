@@ -1442,13 +1442,13 @@ TEST(AnchorPolicyTests, FasterTakeoffEntriesMatchTheGeneratorsAirtimes) {
     for (const auto& [k, e] : entries) {
         SCOPED_TRACE(as_text(codec::encode(k)));
         const std::string target = k.name.value();
-        // A run-off's walk-off input is the first input of its airtime; a step-up's step input is a run tick.
+        // A run-off's walk-off input and a step-up's step input are the first input of their airtimes.
         if (k.kind == EntryKind::landing) {
             // A run-off competes with the jump-now landing on the same block, whatever follows either.
             EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false)), integer_value(fastest(target, true)), text(target)}),
                               array({key(e, "A"), key(e, "limit"), key(e, "via")})));
         } else if (k.kind == EntryKind::step) {
-            EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false) - 1), boolean(false), text(target)}),
+            EXPECT_TRUE(json_eq(array({integer_value(fastest(target, false)), boolean(false), text(target)}),
                               array({key(e, "A"), boolean(get(fields(e), "limit") != nullptr), key(e, "via")})));
         } else {
             EXPECT_TRUE(is_null(key(e, "via")));
@@ -1519,7 +1519,7 @@ TEST(AnchorPolicyTests, EachSteppingFixturesTakeoffEntriesAreKept) {
         {"blip", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
                      {"key": "[\"corner_jump_cancel\", \"goal\"]", "A": 2, "via": null},
                      {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
-                     {"key": "[\"step\", \"goal\"]", "A": 0, "via": "goal"}])"},
+                     {"key": "[\"step\", \"goal\"]", "A": 1, "via": "goal"}])"},
         {"blip_up", R"([{"key": "[\"anchor\", \"goal\"]", "A": 15, "via": null},
                         {"key": "[\"landing\", \"goal\"]", "A": 7, "via": "goal", "limit": 15},
                         {"key": "[\"landing\", \"higher\"]", "A": 7, "via": "higher", "limit": 15}])"},
@@ -1533,7 +1533,7 @@ TEST(AnchorPolicyTests, EachSteppingFixturesTakeoffEntriesAreKept) {
                                    {"key": "[\"corner_jump_cancel\", \"obstacle\"]", "A": 2, "via": null},
                                    {"key": "[\"landing\", \"goal\"]", "A": 1, "via": "goal", "limit": 12},
                                    {"key": "[\"slab_boost\", \"obstacle\"]", "A": 2, "via": null},
-                                   {"key": "[\"step\", \"obstacle\"]", "A": 0, "via": "obstacle"}])"},
+                                   {"key": "[\"step\", \"obstacle\"]", "A": 1, "via": "obstacle"}])"},
         {"grind", R"([{"key": "[\"anchor\", \"goal\"]", "A": 12, "via": null},
                       {"key": "[\"ceiling\", \"ceiling under\"]", "A": 3, "via": null},
                       {"key": "[\"grind\", \"ceiling under\"]", "A": 2, "via": null},
@@ -1541,11 +1541,11 @@ TEST(AnchorPolicyTests, EachSteppingFixturesTakeoffEntriesAreKept) {
         {"normal_step", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
                             {"key": "[\"corner_jump_cancel\", \"goal\"]", "A": 2, "via": null},
                             {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
-                            {"key": "[\"step\", \"goal\"]", "A": 0, "via": "goal"}])"},
+                            {"key": "[\"step\", \"goal\"]", "A": 1, "via": "goal"}])"},
         {"slab_boost", R"([{"key": "[\"anchor\", \"goal\"]", "A": 10, "via": null},
                            {"key": "[\"corner_jump_cancel\", \"goal\"]", "A": 2, "via": null},
                            {"key": "[\"slab_boost\", \"goal\"]", "A": 2, "via": null},
-                           {"key": "[\"step\", \"goal\"]", "A": 0, "via": "goal"}])"}};
+                           {"key": "[\"step\", \"goal\"]", "A": 1, "via": "goal"}])"}};
     for (const auto& [name, entries] : expected) {
         SCOPED_TRACE(name);
         const Scene scene = prepare_scene(key(test::stepping_fixture(name), "request"));

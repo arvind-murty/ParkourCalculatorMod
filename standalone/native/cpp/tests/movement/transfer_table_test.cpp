@@ -99,8 +99,11 @@ TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingT
     InteractionGate gate(s);
     const TransferTable& table = gate.transfers(Launch{"start", 2., true});
     std::set<StartKind> compared;
+    // Landings and slab boosts only: blip-family endings and normal steps have no key here (the gated tests compare
+    // them).
     for (const AirborneStart& start : table.starts)
         for (const FlightEnding& ending : start.endings) {
+            if (ending.kind != EndingKind::land) continue;
             SCOPED_TRACE(std::to_string(static_cast<int>(start.kind)) + " via " + start.via.value_or("-") + " onto " +
                          ending.target.face);
             const auto built = fastest.find({key_of(start, ending), ending.target.face});
@@ -113,6 +116,7 @@ TEST(TransferTableTests, EachJumpsAirtimeOntoAFaceIsTheGeneratorsFastestLandingT
               compared);
     std::set<std::string> boosted;
     for (const GroundMove& move : table.ground) {
+        if (move.kind != GroundKind::slab_boost) continue;
         SCOPED_TRACE("slab boost onto " + move.target.face);
         const auto built = fastest.find({EntryKey{EntryKind::slab_boost, move.target.face}, move.target.face});
         if (built == fastest.end()) continue;
@@ -152,31 +156,78 @@ TEST(TransferTableTests, EachStartIsListedOnceWithItsEndings) {
         case StartKind::grind: EXPECT_TRUE(start.via && is_underside(*start.via)); break;
         case StartKind::corner_jump_cancel: EXPECT_TRUE(start.via && is_step_neighbour(*start.via)); break;
         }
-        std::set<Launch> targets;
-        for (const FlightEnding& ending : start.endings) {
-            SCOPED_TRACE(ending.target.face);
-            EXPECT_TRUE(targets.insert(ending.target).second);
-            EXPECT_EQ(EndingKind::land, ending.kind);
-            EXPECT_EQ((Launch{ending.target.face, geometry.face(ending.target.face).plane, true}), ending.target);
+        std::set<std::tuple<EndingKind, std::optional<std::string>, std::optional<std::string>, Launch>> endings;
+        std::map<std::string, std::int64_t> landed;  // each landing face's airtime
+        for (const FlightEnding& e : start.endings)
+            if (e.kind == EndingKind::land) landed.emplace(e.target.face, e.airtime);
+        for (const FlightEnding& e : start.endings) {
+            SCOPED_TRACE(std::to_string(static_cast<int>(e.kind)) + " from " + e.via.value_or("-") + " onto " +
+                         e.target.face);
+            EXPECT_TRUE(endings.insert({e.kind, e.via, e.higher, e.target}).second);
+            if (e.kind == EndingKind::land) {
+                EXPECT_FALSE(e.via || e.higher);
+                EXPECT_EQ((Launch{e.target.face, geometry.face(e.target.face).plane, true}), e.target);
+                continue;
+            }
+            // A blip-family ending comes from a landing on its lower face, with that landing's airtime, onto a step
+            // neighbour of the lower face; a blip ends on the higher top, the others on their pretend face.
+            ASSERT_TRUE(e.via && e.higher);
+            ASSERT_TRUE(landed.count(*e.via));
+            EXPECT_EQ(landed.at(*e.via), e.airtime);
+            const Face& lower = geometry.face(*e.via);
+            EXPECT_TRUE(std::any_of(lower.step_neighbours.begin(), lower.step_neighbours.end(),
+                                    [&](const Face* f) { return f->name == *e.higher; }));
+            if (e.kind == EndingKind::blip)
+                EXPECT_EQ((Launch{*e.higher, geometry.face(*e.higher).plane, true}), e.target);
+            else
+                EXPECT_EQ((Launch{e.kind == EndingKind::blip_up ? *e.higher : *e.via, e.target.feet, false}), e.target);
         }
     }
-    ASSERT_EQ(1u, table.ground.size());
+    // Slab, 0.5 above start: a normal step (one input) and a slab boost (two).
+    ASSERT_EQ(2u, table.ground.size());
     EXPECT_EQ(GroundKind::slab_boost, table.ground[0].kind);
     EXPECT_EQ((Launch{"slab", geometry.face("slab").plane, true}), table.ground[0].target);
     EXPECT_EQ(2, table.ground[0].airtime);
+    EXPECT_EQ(GroundKind::step, table.ground[1].kind);
+    EXPECT_EQ((Launch{"slab", geometry.face("slab").plane, true}), table.ground[1].target);
+    EXPECT_EQ(1, table.ground[1].airtime);
 }
 
 // One transfer as the table names it: its start (an airborne start's kind, or a ground move's) and `via`, its ending
-// (empty for a ground move) and the launch it ends on.
+// (empty for a ground move) with a blip-family ending's lower and higher faces, and the launch it ends on.
 struct Path {
     std::string start;
     std::optional<std::string> via;
     std::string ending;
+    std::optional<std::string> lower, higher;
     Launch target;
     bool operator<(const Path& o) const {
-        return std::tie(start, via, ending, target) < std::tie(o.start, o.via, o.ending, o.target);
+        return std::tie(start, via, ending, lower, higher, target) <
+               std::tie(o.start, o.via, o.ending, o.lower, o.higher, o.target);
     }
 };
+
+std::string ending_name(EndingKind kind) {
+    switch (kind) {
+    case EndingKind::land: return "land";
+    case EndingKind::blip: return "blip";
+    case EndingKind::blip_up: return "blip_up";
+    case EndingKind::corner_blip: return "corner_blip";
+    case EndingKind::corner_blip_up: return "corner_blip_up";
+    }
+    return "";
+}
+
+// A blip-family case's ending name; none for any other case.
+std::optional<std::string> blip_name(MovementCase c) {
+    switch (c) {
+    case MovementCase::blip: return "blip";
+    case MovementCase::blip_up: return "blip_up";
+    case MovementCase::corner_blip: return "corner_blip";
+    case MovementCase::corner_blip_up: return "corner_blip_up";
+    default: return std::nullopt;
+    }
+}
 
 std::string start_name(StartKind kind) {
     switch (kind) {
@@ -190,17 +241,20 @@ std::string start_name(StartKind kind) {
 }
 
 std::string trace_of(const Path& p) {
-    return p.start + " via " + p.via.value_or("-") + ", " + (p.ending.empty() ? "ground" : p.ending) + " onto " +
-           p.target.face + " at " + std::to_string(p.target.feet) + (p.target.supported ? "" : " (pretend)");
+    return p.start + " via " + p.via.value_or("-") + ", " + (p.ending.empty() ? "ground" : p.ending) + " from " +
+           p.lower.value_or("-") + " by " + p.higher.value_or("-") + " onto " + p.target.face + " at " +
+           std::to_string(p.target.feet) + (p.target.supported ? "" : " (pretend)");
 }
 
 // Every path of the table from `launch`, with its airtime.
 std::map<Path, std::int64_t> table_paths(const TransferTable& table) {
     std::map<Path, std::int64_t> out;
     for (const AirborneStart& start : table.starts)
-        for (const FlightEnding& ending : start.endings)
-            out[Path{start_name(start.kind), start.via, "land", ending.target}] = ending.airtime;
-    for (const GroundMove& move : table.ground) out[Path{"slab_boost", std::nullopt, "", move.target}] = move.airtime;
+        for (const FlightEnding& e : start.endings)
+            out[Path{start_name(start.kind), start.via, ending_name(e.kind), e.via, e.higher, e.target}] = e.airtime;
+    for (const GroundMove& move : table.ground)
+        out[Path{move.kind == GroundKind::step ? "step" : "slab_boost", std::nullopt, "", std::nullopt, std::nullopt,
+                 move.target}] = move.airtime;
     return out;
 }
 
@@ -271,10 +325,12 @@ std::set<std::pair<Path, std::int64_t>> generated_paths(const Scene& scene, cons
                     Path path = start_of(choice);
                     path.target = *anchors.takeoff_launch(end);
                     for (std::size_t i = base.profile.case_events.size(); i < end.profile.case_events.size(); ++i) {
-                        const MovementCase c = end.profile.case_events[i].movement_case;
-                        if (c == MovementCase::blip || c == MovementCase::blip_up || c == MovementCase::corner_blip ||
-                            c == MovementCase::corner_blip_up)
-                            path.ending = "blip family";
+                        const CaseEvent& e = end.profile.case_events[i];
+                        if (const std::optional<std::string> blip = blip_name(e.movement_case)) {
+                            path.ending = *blip;
+                            path.lower = e.lower_face;
+                            path.higher = e.face;
+                        }
                     }
                     out.emplace(path, end.profile.duration - base.profile.duration);
                 }
@@ -285,20 +341,20 @@ std::set<std::pair<Path, std::int64_t>> generated_paths(const Scene& scene, cons
 }
 
 // Expects every path generated from `root` (after up to `runs` plain runs) in the table from its launch, with the
-// generator's airtime; returns the starts compared. A miss is an entry the table lost or a reach radius tighter than
-// generation's.
+// generator's airtime; returns the starts and endings compared. A miss is an entry the table lost or a reach radius
+// tighter than generation's.
 std::set<std::string> expect_generated_in_table(const Scene& scene, const Program& root, int runs) {
     InteractionGate gate(scene);
     const std::map<Path, std::int64_t> table = table_paths(gate.transfers(AnchorScene(scene).launch_of(root)));
     std::set<std::string> compared;
     for (const auto& [path, airtime] : generated_paths(scene, root, runs)) {
         SCOPED_TRACE(trace_of(path));
-        if (path.ending == "blip family" || path.start == "step") continue;  // not in the table yet
         const auto entry = table.find(path);
         EXPECT_NE(table.end(), entry);
         if (entry == table.end()) continue;
         EXPECT_EQ(entry->second, airtime);
         compared.insert(path.start);
+        if (!path.ending.empty()) compared.insert(path.ending);
     }
     return compared;
 }
@@ -310,30 +366,65 @@ TEST(TransferTableTests, EveryMoveGeneratedWithTheGateHasItsEntry) {
     const Scene s = course();
     const Program root = program_from_value(
         object(with(fields(to_value(empty_program(s.initial, kVerticalThreshold))), "terminalSupport", text("start"))));
-    EXPECT_EQ((std::set<std::string>{"ceiling", "grind", "jump", "slab_boost", "walk_off"}),
-              expect_generated_in_table(s, root, 8));
+    const std::set<std::string> compared = expect_generated_in_table(s, root, 8);
+    for (const char* kind : {"ceiling", "grind", "jump", "slab_boost", "step", "walk_off", "land"})
+        EXPECT_TRUE(compared.count(kind)) << kind;
 }
 
 TEST(TransferTableTests, EachSteppingFixturesMovesAreInTheTable) {
     // Each stepping fixture stands where its case is built with the gate
     // (EachSteppingCaseEndsOnItsFacesReachableRegion): every move generated from its start is in the table, its own case
-    // among them.
-    for (const std::string name : {"slab_boost", "corner_jump_cancel", "grind"}) {
+    // among them (a ground move or start, or a blip-family ending). The normal step's start is "step".
+    for (const std::string name : {"normal_step", "slab_boost", "blip", "blip_up", "corner_blip", "corner_blip_up",
+                                   "corner_jump_cancel", "grind"}) {
         SCOPED_TRACE(name);
         Scene scene;
         test::stepping_program(name, scene, true);  // reads the fixture's scene
         Program root = empty_program(scene.initial, kVerticalThreshold);
         root.terminal_support = InteractionGate(scene).geometry().start_face(scene).name;
-        EXPECT_TRUE(expect_generated_in_table(scene, root, 0).count(name));
+        EXPECT_TRUE(expect_generated_in_table(scene, root, 0).count(name == "normal_step" ? "step" : name));
     }
 }
 
-// Each start kind's airtime onto each face, from start's top at 2.
+TEST(TransferTableTests, AWalkOffThenBlipUpIsAnEntry) {
+    // Start (top 2) walks off +x over low (top 1.6) beside high (top 1.7, low's step neighbour). The walk-off's fall is
+    // still above high's top on its landing tick over low, so the grounded tick moves over high at that height: a
+    // blip-up onto high's pretend face, an ending of the walk-off start.
+    const Scene s = prepare_scene(json(R"({"version": 1, "sceneModel": "collision_boxes",
+        "geometryBounds": [-10, -8, -10, 20, 12, 10],
+        "initial": {"position": [0.9, 2, 0.5], "velocity": [0, -0.0784000015258789, 0], "yaw": -90},
+        "startBlock": "start", "goalBlock": "high", "maxWallHits": 0, "maxContactCombinations": 0,
+        "blocks": [{"id": "start", "boxes": [[0, 1, 0, 1, 2, 1]]}, {"id": "low", "boxes": [[1, 0.6, 0, 2, 1.6, 1]]},
+                   {"id": "high", "boxes": [[2, 0.7, 0, 3, 1.7, 1]]}]})"));
+    const Program root = program_from_value(
+        object(with(fields(to_value(empty_program(s.initial, kVerticalThreshold))), "terminalSupport", text("start"))));
+    std::optional<Path> blip_up;
+    for (const auto& [path, airtime] : generated_paths(s, root, 8))
+        if (path.start == "walk_off" && path.ending == "blip_up") blip_up = path;
+    ASSERT_TRUE(blip_up);  // the generator builds it
+    EXPECT_EQ(std::optional<std::string>("low"), blip_up->lower);
+    EXPECT_EQ(std::optional<std::string>("high"), blip_up->higher);
+    EXPECT_EQ("high", blip_up->target.face);
+    EXPECT_FALSE(blip_up->target.supported);
+    EXPECT_TRUE(expect_generated_in_table(s, root, 8).count("blip_up"));  // in the table with the generator's airtime
+    // Above high's top on the landing tick, the walk-off has no blip or corner blip by high (they need the landing at
+    // most 0.6 below it): the case's own rule, not just the faces, decides the endings.
+    InteractionGate gate(s);
+    for (const AirborneStart& start : gate.transfers(AnchorScene(s).launch_of(root)).starts)
+        if (start.kind == StartKind::walk_off)
+            for (const FlightEnding& e : start.endings)
+                if (e.via == "low" && e.higher == "high")
+                    EXPECT_TRUE(e.kind == EndingKind::blip_up || e.kind == EndingKind::corner_blip_up)
+                        << static_cast<int>(e.kind);
+}
+
+// Each start kind's landing airtime onto each face, from start's top at 2.
 std::map<std::pair<StartKind, std::string>, std::int64_t> airtimes_from_start(const Scene& s) {
     InteractionGate gate(s);
     std::map<std::pair<StartKind, std::string>, std::int64_t> out;
     for (const AirborneStart& start : gate.transfers(Launch{"start", 2., true}).starts)
-        for (const FlightEnding& ending : start.endings) out[{start.kind, ending.target.face}] = ending.airtime;
+        for (const FlightEnding& ending : start.endings)
+            if (ending.kind == EndingKind::land) out[{start.kind, ending.target.face}] = ending.airtime;
     return out;
 }
 
@@ -406,7 +497,7 @@ TEST(TransferTableTests, APretendFacesJumpsAndWalkOffsAreTheGeneratorsLandingsFr
         for (const AirborneStart& start : gate.transfers(launch).starts)
             if (start.kind == StartKind::jump || start.kind == StartKind::walk_off)
                 for (const FlightEnding& ending : start.endings)
-                    table[{start.kind, ending.target.face}] = ending.airtime;
+                    if (ending.kind == EndingKind::land) table[{start.kind, ending.target.face}] = ending.airtime;
         GenerationContext c;
         c.program = std::make_shared<const Program>(program);
         c.state = boundary_state(program);

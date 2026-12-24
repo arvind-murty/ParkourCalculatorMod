@@ -847,7 +847,8 @@ TEST(FasterTakeoffTests, RunStepIsOneBranchOfOneOrTwoRunTicks) {
         SCOPED_TRACE(expected.empty() ? std::string("runs=[]") : "runs=[" + std::to_string(expected[0]) + "]");
         const Outcome r = frontier(s, screened(screen));
         EXPECT_TRUE(json_eq(ints(expected), steps(r.state)));
-        const Value k = expected.empty() ? kNull : integer_value(expected[0]);
+        // The log counts the run ticks before the step: its step input is the first input of its airtime.
+        const Value k = expected.empty() ? kNull : integer_value(expected[0] - 1);
         EXPECT_TRUE(json_eq(array({array({search_key, k, text(expected.empty() ? "unreached" : "kept")})}),
                           candidates(r.state, kNull, search_key)));
         Array own;
