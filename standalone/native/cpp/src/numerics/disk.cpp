@@ -1,11 +1,9 @@
-// The acceleration-disk relaxation: its spec, Clarabel solve and cost, deficits, the IPOPT seed, alarm ticks and the
-// relaxed dispatch. The constraint matrix is built in CSC layout (column-major, rows ascending, explicit zeros kept),
-// so its sparsity pattern, and with it Clarabel's factorization, does not depend on the values.
+// The acceleration-disk relaxation: its spec, tick-solver and Clarabel solves, deficits, the IPOPT seed, alarm ticks and
+// the relaxed dispatch. Clarabel's constraint matrix is built in CSC layout (column-major, rows ascending, explicit
+// zeros kept), so its sparsity pattern, and with it Clarabel's factorization, does not depend on the values.
 #include "pkc/numerics/disk.hpp"
 
 #include <algorithm>
-#include <list>
-#include <unordered_map>
 #include <chrono>
 #include <cmath>
 #include <map>
@@ -25,6 +23,7 @@ extern "C" {
 #include "pkc/canonical.hpp"
 #include "pkc/numerics/model.hpp"
 #include "pkc/numerics/post_alarm.hpp"
+#include "pkc/numerics/tick_solver.hpp"
 #include "pkc/validation/numerical.hpp"
 #include "pkc/work.hpp"
 #include "records.hpp"
@@ -404,9 +403,13 @@ DiskDeficits disk_deficits(const Model& model, const Controls& controls) {
     return out;
 }
 
-std::vector<double> ipopt_seed(const std::vector<double>& yaw) {
+std::vector<double> ipopt_seed(const Problem& problem, const Candidate& relaxed) {
+    const std::vector<std::array<double, 2>>& controls = relaxed.controls.value();
     std::vector<double> out;
-    for (double y : yaw) out.push_back(y + degrees(kSeedTilt));
+    for (std::size_t t = 0; t < relaxed.yaw.size(); ++t) {
+        const bool pushed = std::hypot(controls[t][0], controls[t][1]) > kDiskAllowance;
+        out.push_back((pushed ? relaxed.yaw[t] : problem.yaw[t]) + degrees(kSeedTilt));
+    }
     return out;
 }
 
@@ -420,17 +423,6 @@ std::vector<std::int64_t> alarm_ticks(const Model& model, const std::vector<doub
 }
 
 namespace {
-
-struct DecidedCache {
-    std::list<std::pair<std::string, DiskDecision>> order;  // insertion order, at most 1024
-    std::unordered_map<std::string, std::list<std::pair<std::string, DiskDecision>>::iterator> index;
-    DiskStats stats{{"screen", {}}, {"candidate", {}}};
-};
-
-DecidedCache& decided() {
-    static DecidedCache cache;
-    return cache;
-}
 
 // One run, its verdict and its built problem (null after an exception).
 std::pair<DiskDecision, std::shared_ptr<DiskProblem>> attempt(const DiskSpec& content, double time_limit,
@@ -466,46 +458,88 @@ std::pair<DiskDecision, std::shared_ptr<DiskProblem>> disk_decide(const DiskSpec
     return result;
 }
 
-DiskDecision disk_cached_solve(const DiskSpec& content, double seconds, const std::string& kind,
-                               const DiskLimits& limits) {
-    DecidedCache& cache = decided();
-    const std::string encoded = digest(codec::encode(content));
-    OrderedMap<std::int64_t>& stats = cache.stats[kind];
-    if (auto hit = cache.index.find(encoded); hit != cache.index.end()) {
-        ++stats["cacheHits"];
-        DiskDecision hit_result = hit->second->second;
-        hit_result.cached = true;
-        return hit_result;
-    }
-    ++stats["solved"];
-    DiskDecision result = disk_decide(content, seconds, limits).first;
-    if (result.retried) ++stats["retried"];
-    ++stats[std::string(codec::enum_name(result.outcome))];
-    DiskDecision stored = result;
-    stored.cached_from = kind;
-    cache.order.emplace_back(encoded, std::move(stored));
-    cache.index[encoded] = std::prev(cache.order.end());
-    while (cache.order.size() > 1024) {
-        cache.index.erase(cache.order.front().first);
-        cache.order.pop_front();
-    }
-    result.cached = false;
-    return result;
+namespace {
+
+[[noreturn]] void reject(const char* shape) {
+    throw std::invalid_argument(std::string("The relaxed solve does not support ") + shape);
 }
 
-void disk_clear_decided() {
-    DecidedCache& cache = decided();
-    cache.order.clear();
-    cache.index.clear();
+// `content` with positions as offsets from its start.
+TickProblem tick_problem(const DiskSpec& content) {
+    if (!content.contacts.empty()) reject("wall contacts");
+    if (content.initial_intervals) reject("a start given as ranges");
+    TickProblem out;
+    out.velocity = content.velocity;
+    out.friction = content.friction;
+    for (const double magnitude : content.magnitude) out.radius.push_back(magnitude + kDiskAllowance);
+    for (int axis = 0; axis < 2; ++axis) {
+        out.low[axis].assign(content.ticks + 1, -TickProblem::kOpen);
+        out.high[axis].assign(content.ticks + 1, TickProblem::kOpen);
+    }
+    for (const auto& [mode, state, other, op, cmp, rhs] : content.rows) {
+        if (other) reject("rows linking two ticks");
+        const int axis = mode == ConstraintMode::x ? 0 : 1;
+        const double limit = rhs - content.position[axis];
+        double &low = out.low[axis][state], &high = out.high[axis][state];
+        if (cmp != Comparison::greater_equal) high = std::min(high, limit);
+        if (cmp != Comparison::less_equal) low = std::max(low, limit);
+    }
+    if (!content.objective) return out;
+    const DiskObjective& objective = *content.objective;
+    if (objective.type == NumericalObjectiveKind::motion) reject("a MOTION objective");
+    if (objective.tick != content.ticks) reject("an objective before the last tick");
+    const double sense = objective.sense.value() == ObjectiveSense::maximize ? 1. : -1.;
+    TickProblem::Goal& goal = out.goal.emplace();
+    if (objective.custom_yaw) {
+        const double angle = radians(*objective.custom_yaw);
+        goal.aim = {-sense * std::sin(angle), sense * std::cos(angle)};
+        if (objective.type == NumericalObjectiveKind::coast) goal.coast = objective.coast.value();
+    } else {
+        goal.aim[objective.axis.value() == Axis::x ? 0 : 1] = sense;
+    }
+    return out;
 }
 
-DiskStats disk_stats() { return decided().stats; }
+DiskStats& stats() {
+    static DiskStats counters{{"screen", {}}, {"candidate", {}}};
+    return counters;
+}
+
+}  // namespace
+
+DiskDecision disk_solve(const DiskSpec& content, const std::string& kind) {
+    const TickProblem problem = tick_problem(content);
+    TickAnswer answer = solve_ticks(problem);
+    OrderedMap<std::int64_t>& counters = stats()[kind];
+    ++counters["solved"];
+    if (answer.verdict == TickVerdict::undecided) ++counters["undecided"];
+    DiskDecision out;
+    out.iterations = answer.rounds;
+    if (answer.verdict == TickVerdict::feasible) {
+        out.status = "Solved";
+        out.outcome = DiskOutcome::feasible;
+        if (problem.goal) {
+            const std::array<double, 2>& aim = problem.goal->aim;
+            const double value = answer.value + aim[0] * content.position[0] + aim[1] * content.position[1];
+            out.objective = content.objective->sense.value() == ObjectiveSense::maximize ? value : -value;
+        }
+        out.controls = std::move(answer.pushes);
+    } else {
+        // An undecided problem has under 1e-7 blocks of room (docs/reference/NUMERICAL_SOLVER.md#tick-solver).
+        out.status = answer.verdict == TickVerdict::infeasible ? "PrimalInfeasible" : "Undecided";
+        out.outcome = DiskOutcome::infeasible;
+    }
+    ++counters[std::string(codec::enum_name(out.outcome))];
+    return out;
+}
+
+DiskStats disk_stats() { return stats(); }
 
 namespace {
 
-std::optional<DiskScreen> screen(const std::optional<DiskSpec>& content, const DiskLimits& limits) {
+std::optional<DiskScreen> screen(const std::optional<DiskSpec>& content) {
     if (!content || (content->rows.empty() && content->contacts.empty())) return std::nullopt;
-    const DiskDecision result = disk_cached_solve(*content, limits.retry_cap, "screen", limits);
+    const DiskDecision result = disk_solve(*content, "screen");
     DiskScreen checked{result.outcome, result.status, std::nullopt};
     if (result.outcome == DiskOutcome::infeasible) {
         checked.proof.emplace();
@@ -517,8 +551,8 @@ std::optional<DiskScreen> screen(const std::optional<DiskSpec>& content, const D
 }  // namespace
 
 std::optional<DiskScreen> disk_screen(const Problem& problem, const std::vector<ConstraintRow>& extra_rows,
-                                      const Objective* objective, const DiskLimits& limits) {
-    return screen(disk_spec(problem, extra_rows, objective, false), limits);
+                                      const Objective* objective) {
+    return screen(disk_spec(problem, extra_rows, objective, false));
 }
 
 NumericalResult decided_result(const Problem& problem, double started, NumericalStatus status,
@@ -578,7 +612,7 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
         // Assumption (measured, research/disk-relaxation/README.md): the disk directions are the most accurate
         // single-attempt seed. The request's fallback stays.
         Problem seeded = problem;
-        seeded.yaw = ipopt_seed(relaxed_candidate.yaw);
+        seeded.yaw = ipopt_seed(problem, relaxed_candidate);
         result = services.full(seeded, seconds, false, {});
         if (result.status == NumericalStatus::feasible ||
             (result.status == NumericalStatus::unknown &&
@@ -638,7 +672,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
         request.yaw = answer->yaw;
         request.fallback_yaw.reset();
     } else {
-        request.yaw = ipopt_seed(relaxed_point.yaw);
+        request.yaw = ipopt_seed(problem, relaxed_point);
     }
     NumericalResult ipopt = services.full(request, std::max(.001, started + seconds - seconds_now()), false, {});
     record.ipopt_calls = ipopt.worker_launched;
@@ -697,15 +731,12 @@ NumericalResult relaxed_dispatch(const Problem& problem, double seconds, bool st
     if (services.cancelled && services.cancelled())
         return decided_result(problem, started, NumericalStatus::cancelled, std::nullopt,
                               NumericalTermination::cancelled, std::nullopt, std::nullopt);
-    const DiskDecision solved = services.candidate_solve
-                                    ? services.candidate_solve(*content, seconds)
-                                    : disk_cached_solve(*content, seconds, "candidate", services.limits);
+    const DiskDecision solved =
+        services.candidate_solve ? services.candidate_solve(*content) : disk_solve(*content, "candidate");
     DiskRecord relaxed;
     relaxed.status = solved.status;
     relaxed.outcome = solved.outcome;
     relaxed.iterations = solved.iterations;
-    relaxed.cached = solved.cached.value();
-    relaxed.cached_from = solved.cached_from;
     const std::string& solver_status = solved.status;
     if (solved.outcome == DiskOutcome::infeasible)
         return decided_result(problem, started, NumericalStatus::unknown, std::nullopt,

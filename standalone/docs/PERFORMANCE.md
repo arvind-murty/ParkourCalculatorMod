@@ -37,7 +37,9 @@ No profile of where the C++ solver spends its time is recorded; take one before 
 
 - In-process movement compiler: coefficient, scene and footprint checks run without a JVM
   ([evidence](../research/jvm-free-bridge/README.md)).
-- Clarabel iterative refinement is off in every disk solve: same verdicts and decisions, faster solves
+- Program screens and relaxed node and repair solves run on the [tick solver](reference/NUMERICAL_SOLVER.md#tick-solver),
+  whose passes over the ticks replace a general matrix factorization.
+- Clarabel iterative refinement is off in every Clarabel solve: same verdicts and decisions, faster solves
   ([evidence](../research/clarabel-refinement/README.md)).
 - IPOPT row reduction ([constraint reduction](reference/NUMERICAL_SOLVER.md#numerical-row-reduction-and-bound-extraction)).
 - Content-addressed manifest plus SQLite checkpoints ([checkpoint storage](CHECKPOINT_STORAGE.md)); progress is saved

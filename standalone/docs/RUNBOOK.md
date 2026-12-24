@@ -141,8 +141,8 @@ is lifted: the disk relaxation's 0.1 s and 0.5 s Clarabel caps, the IPOPT wall l
 compile and scene-check budgets. The work limits stay:
 `max_solver_calls`, `maxPrefixes`, `max_candidates`, the disk's 200 and 500 iterations and IPOPT's
 `maxIterations`, so a run takes as long as they allow; cancel it to stop it sooner. Timing fields still report
-wall time, so compare outcomes without them. The mode is process-wide while a run executes, because the disk
-screens and their decided cache are (a change of mode empties that cache); it is not part of the run identity, so
+wall time, so compare outcomes without them. The mode is process-wide while a run executes, because Clarabel's
+disk solves read it where they are built; it is not part of the run identity, so
 a checkpoint resumes in either mode. Retired settings (`kRetiredSettings` in
 `native/cpp/src/search/application.cpp`, such as `score_call_limit`) are dropped from a task's settings. Changing
 budgets does not change physical model identities or invalidate compatible checkpoints; it can change work reached

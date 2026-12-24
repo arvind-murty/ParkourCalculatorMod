@@ -336,36 +336,17 @@ std::int64_t disk_count(const std::string& kind, const std::string& counter) {
     return n ? *n : 0;
 }
 
-// With one iteration in each limit, the first run and its retry both stop at the
-// iteration limit (a retried run whose status is MaxIterations), and a repeated screen then reads that verdict from the
-// decided cache, which disk_stats counts.
-TEST(DiskScreenTests, ALimitHitTwiceRulesOutAndVerdictsAreCached) {
-    DiskLimits limited;
-    limited.max_iter = 1;
-    limited.retry_max_iter = 1;
-    const std::int64_t solved = disk_count("screen", "solved"), retried = disk_count("screen", "retried"),
-                       hits = disk_count("screen", "cacheHits");
-    const std::optional<DiskScreen> limit = disk_screen(disk_problem(1.25), {}, nullptr, limited);
-    ASSERT_TRUE(limit && limit->proof);
-    const std::vector<std::string> limit_verdict{
-        std::string(codec::enum_name(limit->outcome)), limit->status,
-        std::string(codec::enum_name(limit->proof->reason))};
-    const std::vector<std::string> expected_limit{"infeasible", "MaxIterations", "disk_control_relaxation_infeasible"};
-    EXPECT_EQ(expected_limit, limit_verdict);
+TEST(DiskScreenTests, AnUnreachableRowIsProvenInfeasibleAndEveryScreenIsCounted) {
+    const std::int64_t solved = disk_count("screen", "solved"), infeasible = disk_count("screen", "infeasible"),
+                       undecided = disk_count("screen", "undecided");
+    const std::optional<DiskScreen> checked = disk_screen(disk_problem(1.7), {}, nullptr);
+    ASSERT_TRUE(checked && checked->proof);
+    EXPECT_EQ(DiskOutcome::infeasible, checked->outcome);
+    EXPECT_EQ("PrimalInfeasible", checked->status);
+    EXPECT_EQ(ProofReason::disk_control_relaxation_infeasible, checked->proof->reason);
     EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
-    EXPECT_EQ(retried + 1, disk_count("screen", "retried"));
-    for (int i = 0; i < 2; ++i) {
-        const std::optional<DiskScreen> checked = disk_screen(disk_problem(1.25), {}, nullptr, DiskLimits{});
-        ASSERT_TRUE(checked && checked->proof);
-        EXPECT_EQ(ProofReason::disk_control_relaxation_infeasible, checked->proof->reason);
-    }
-    EXPECT_EQ(solved + 1, disk_count("screen", "solved"));
-    EXPECT_EQ(hits + 2, disk_count("screen", "cacheHits"));
-    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(disk_problem(1.7), {}, nullptr, DiskLimits{}).value().outcome);
-    const std::int64_t after = disk_count("screen", "solved"), cached = disk_count("screen", "cacheHits");
-    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(disk_problem(1.7), {}, nullptr, DiskLimits{}).value().outcome);
-    EXPECT_EQ(after, disk_count("screen", "solved"));
-    EXPECT_EQ(cached + 1, disk_count("screen", "cacheHits"));
+    EXPECT_EQ(infeasible + 1, disk_count("screen", "infeasible"));
+    EXPECT_EQ(undecided, disk_count("screen", "undecided"));
 }
 
 TEST(DiskScreenTests, ScreenObjectiveIsTheProblemObjectiveUnlessConstantZeroElseTheSuppliedOne) {
@@ -386,14 +367,14 @@ TEST(DiskScreenTests, ScreensDropRowsTheRelaxationCannotExpress) {
     problem.walls.push_back(ConstraintRow{Comparison::equal, ConstraintMode::facing, std::nullopt, 90., 0});
     const std::vector<ConstraintRow> none;
     EXPECT_FALSE(disk_spec(problem, none, nullptr, true).has_value());
-    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(problem, none, nullptr, DiskLimits{}).value().outcome);
+    EXPECT_EQ(DiskOutcome::infeasible, disk_screen(problem, none, nullptr).value().outcome);
     Problem open = problem;
     open.walls.clear();
     open.contacts.clear();
-    EXPECT_FALSE(disk_screen(open, none, nullptr, DiskLimits{}));
+    EXPECT_FALSE(disk_screen(open, none, nullptr));
     Problem inertial = problem;
     inertial.threshold = .005;
-    EXPECT_FALSE(disk_screen(inertial, none, nullptr, DiskLimits{}));
+    EXPECT_FALSE(disk_screen(inertial, none, nullptr));
 }
 
 }  // namespace

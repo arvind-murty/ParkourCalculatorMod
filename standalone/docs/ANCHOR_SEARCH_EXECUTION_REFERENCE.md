@@ -11,7 +11,7 @@ pruned, and which solver answers what. The policies behind it are in
   request is built.
 - Caps, deadlines and peer deferrals are limits, not proofs; only the exact solved model receives an infeasible
   verdict, and a failed child never invalidates an unqueried ancestor.
-- Every interim request is solved on the Clarabel disk relaxation; an alarmed point is answered at full strength
+- Every interim request is solved on the disk relaxation; an alarmed point is answered at full strength
   (post-alarm pipeline or IPOPT), and every chosen witness is re-solved at full strength before the search commits to
   it. Incumbents are only these frame-end answers.
 - A frame scores its whole queue before it chooses, by fewest ticks and then objective.
@@ -271,12 +271,12 @@ The anchor search (`search_anchor_routes`, `search/application.cpp`) runs with s
 `NumericalBackend::relaxed_pipeline` (`relaxed` when the case sets `post_alarm: ipopt`); the ordered-route search keeps
 `ipopt`. The backend is in the solve policy, the repair context and the DFS context, so no state resumes across
 backends. A relaxed evaluation answers each candidate request through
-[`RelaxedDispatch`](../native/cpp/include/pkc/numerics/disk.hpp) with the Clarabel disk relaxation: a feasible point
+[`RelaxedDispatch`](../native/cpp/include/pkc/numerics/disk.hpp) with the disk relaxation: a feasible point
 becomes a candidate tagged `CandidateModel::relaxed_disk` (`relaxed_disk`) with its acceleration `controls` and is
 checked, repaired, ranked and adopted exactly like an IPOPT candidate; a relaxation-infeasible request counts as
-oracle-rejected (`termination: "disk_finished"`, Clarabel status in `workerStatus`), as does a relaxed point the
+oracle-rejected (`termination: "disk_finished"`, the solve's status in `workerStatus`), as does a relaxed point the
 scalar validator rejects (`termination: "disk_rejected"`). IPOPT answers only requests outside the supported class
-(threshold, ladder, non-X/Z rows); every other Clarabel status is a verdict
+(threshold, ladder, non-X/Z rows); every relaxed status is a verdict
 ([mapping](reference/NUMERICAL_SOLVER.md#disk-relaxation)). Every repair-loop solve of a decision check, anchor leg or
 finish stays relaxed, and the switch-tick climb compares relaxed objectives.
 
@@ -296,7 +296,7 @@ With none confirmed it keeps walking, and if nothing confirms the check has no p
 points are never held as alternatives, and confirmed ones are held with their confirmed point. A walk cut off by the budget leaves its candidate in flight, so a resume repeats only the walk (`work`:
 `confirmations`, `confirmationIpoptCalls`, `confirmationClarabelSolves`, `materialGaps`). The anchor
 `feasibilityPolicy` has one value, `numerical_oracle`: the numerical backend's infeasibility verdict (IPOPT
-`Infeasible_Problem_Detected` or a Clarabel infeasible status) rejects the node.
+`Infeasible_Problem_Detected` or an infeasible disk relaxation) rejects the node.
 
 Before the search commits to a relaxed witness, it re-solves it at full strength (`DfsSearch::frame_end`,
 `search/dfs_search.cpp`): at the choose of every frame, after the chosen record passes its bounds and before an anchor

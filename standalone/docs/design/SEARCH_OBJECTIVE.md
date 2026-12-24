@@ -33,7 +33,7 @@
   nearest pair of the two sets: across lined-up edges, their normal. When the end point is on the target the
   objective aims onward from the target (`onward_objective`). The final leg uses the task's objective. All live in
   `search/anchors/policy.cpp`; the child screen and the node solve build the same objective from the gate's cached
-  preparation and analysis, so the node solve reuses the screen's decided relaxation.
+  preparation and analysis.
 - The task's objective is `{"axis": "X"|"Z", "sense": "MAX"|"MIN"}`, default MAX X (`scene/objectives.cpp`), at the
   route's actual final tick.
 - The search proves neither minimum ticks nor objective optimality: `minimumTicksProven` and

@@ -235,7 +235,6 @@ void describe(R& d, V& v, DiskDecision*) {
     v.opt("setupSeconds", d.setup_seconds);
     v.opt("message", d.message);
     v.opt("retried", d.retried);
-    v.opt("cached", d.cached);
 }
 
 template <class R, class V>
@@ -243,7 +242,6 @@ void describe(R& d, V& v, DiskRecord*) {
     v.req("status", d.status);
     v.req("outcome", d.outcome);
     v.req("iterations", d.iterations);
-    v.req("cached", d.cached);
     v.opt("peakRelativeDeficit", d.peak_relative_deficit);
     v.opt("peakTick", d.peak_tick);
     v.opt("alarmTicks", d.alarm_ticks);

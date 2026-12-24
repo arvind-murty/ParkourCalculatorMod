@@ -55,8 +55,6 @@ struct DiskRecord {
     std::string status;
     DiskOutcome outcome = DiskOutcome::infeasible;
     std::int64_t iterations = 0;
-    bool cached = false;
-    std::optional<std::string> cached_from;  // DiskDecision::cached_from; for debug events, not recorded
     std::optional<double> peak_relative_deficit;
     std::optional<std::int64_t> peak_tick;
     std::optional<std::vector<std::int64_t>> alarm_ticks;

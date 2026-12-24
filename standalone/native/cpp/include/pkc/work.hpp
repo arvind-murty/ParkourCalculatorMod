@@ -56,7 +56,7 @@ struct Timeout : std::runtime_error {
 };
 
 // Work-only mode (case setting `work_only`): no time limit decides an outcome, only work counts do. Process-wide
-// because the disk screens and their decided cache are; solve_case sets it for the run's duration. A change empties the disk's decided cache, which holds verdicts under the limits in force.
+// because Clarabel's disk solves read it where they are built; solve_case sets it for the run's duration.
 bool work_only();
 void set_work_only(bool enabled);
 

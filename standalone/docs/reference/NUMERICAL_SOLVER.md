@@ -1,18 +1,18 @@
-# Numerical solver: the relaxed Clarabel pipeline and the IPOPT final solve
+# Numerical solver: the relaxed pipeline and the IPOPT final solve
 
 ## Contract
 
-- Every solve the search runs is the relaxed Clarabel pipeline: the disk relaxation (`|a| <= magnitude`, convex)
+- Every solve the search runs is the relaxed pipeline: the disk relaxation (`|a| <= magnitude`, convex) on the tick solver
   and, for an alarmed point, the post-alarm pipeline, which reaches full strength with Clarabel alone. A relaxed
-  infeasible verdict excludes the full request.
+  infeasible verdict excludes the full request. `backend: clarabel` names this pipeline, whichever solver answered.
 - IPOPT, the worker on the full model and a local optimizer, is the final solve: it polishes a chosen witness's
   frame-end re-solve, answers requests the disk relaxation cannot express (inertia thresholds or patterns, ladder ticks,
   rows other than X/Z), answers alarmed points instead of the pipeline when the case sets `post_alarm: ipopt`, and backs
   the `pkc_ipopt` command.
 - The parent validator replays every returned witness in scalar arithmetic; returned positions and success flags are
   never trusted.
-- Clarabel never leaves a request undecided: `Solved`/`AlmostSolved` is feasible, a limit is retried once, and every
-  other outcome is infeasible.
+- No relaxed request stays undecided: what the tick solver can't decide, which has under 1e-7 blocks of room, is infeasible,
+  and so is every Clarabel outcome but `Solved`/`AlmostSolved` once a limit is retried.
 - A relaxed point is alarmed when a jump tick leaves more than 10% of its acceleration unused; alarmed points are
   answered at full strength (post-alarm pipeline, or IPOPT under `post_alarm: ipopt`).
 - Neither backend certifies global optimality or infeasibility.
@@ -27,27 +27,29 @@ optional `CandidateModel::relaxed_disk` marks a control-vector witness; an ordin
 
 ## Disk relaxation
 
-`numerics/disk` solves the convex relaxation of a threshold-0 request with
-Clarabel (Clarabel.cpp 0.11.1, built in; nothing installs at run time): each tick's acceleration `|a[t]| == magnitude[t]`
-becomes `|a[t]| <= magnitude[t] + 1e-9`. Every other row is the worker's, with
-retained position/velocity/acceleration states: exact dynamics, fixed or interval
-starts, contact resets with the `kSolverMargin` reach row, and X/Z walls. Equalities go in
-Clarabel's zero cone and each tick's disk in a 3-dimensional second-order cone.
-Settings are QDLDL, one thread, 200 iterations, a 0.1 s cap, `1e-9`
-feasibility/gap tolerances (`1e-8` infeasibility) and iterative refinement off
-(same verdicts, faster solves: [evidence](../../research/clarabel-refinement/README.md)); a run that ends `MaxIterations`
-or `MaxTime` is solved once more with 500 iterations and a 0.5 s cap
-(`retried: true`). A [work-only run](../RUNBOOK.md#current-physical-anchor-solve-profile-and-resume) lifts both
-time caps and keeps both iteration limits. Requests with an inertia
-threshold, ladder ticks, an inertia pattern or non-X/Z rows have no spec.
+`numerics/disk` solves the convex relaxation of a threshold-0 request: each tick's acceleration
+`|a[t]| == magnitude[t]` becomes `|a[t]| <= magnitude[t] + 1e-9`. Every other row is the worker's: exact dynamics, a
+fixed start and X/Z walls. Requests with an inertia threshold, ladder ticks, an inertia pattern or non-X/Z rows have no
+spec.
 
-`Solved`/`AlmostSolved` with a finite point give a relaxed point;
-`PrimalInfeasible`/`AlmostPrimalInfeasible` exclude the full request (the disk
-contains the circle). Every other status (a non-finite point, `NumericalError`,
-`InsufficientProgress`, an exception, a limit hit on the retry too) is also
-infeasible, so Clarabel never leaves a request undecided.
-Results are cached process-wide by the canonical spec (1024 entries), shared with the interaction gate's program
-screens. `validate_controls` (`validation/numerical.hpp`)
+`disk_solve` answers the interaction gate's program screens and every relaxed request on the [tick solver](#tick-solver).
+`Solved` gives a relaxed point; `PrimalInfeasible` excludes the full request (the disk contains the circle), and so does
+`Undecided`. It does not support wall contacts, a start given as ranges, rows linking two ticks, or an objective that is
+`MOTION` or before the last tick, and throws `std::invalid_argument` naming the shape. Nothing is cached: a candidate's node
+solve solves again what its screen solved.
+
+`disk_decide` solves a spec with Clarabel (Clarabel.cpp 0.11.1, built in; nothing installs at run time), for the
+post-alarm pipeline. It also takes the shapes above: interval starts, contact resets with the `kSolverMargin` reach
+row, and two-state rows. Equalities go in Clarabel's zero cone and each tick's disk in a 3-dimensional second-order cone.
+Settings are QDLDL, one thread, 200 iterations, a 0.1 s cap, `1e-9` feasibility/gap tolerances (`1e-8` infeasibility)
+and iterative refinement off (same verdicts, faster solves:
+[evidence](../../research/clarabel-refinement/README.md)); a run that ends `MaxIterations` or `MaxTime` is solved once
+more with 500 iterations and a 0.5 s cap (`retried: true`). A
+[work-only run](../RUNBOOK.md#current-physical-anchor-solve-profile-and-resume) lifts both time caps and keeps both
+iteration limits. `Solved`/`AlmostSolved` with a finite point are feasible; every other status, a limit hit on the retry
+too, is infeasible, so Clarabel never leaves a request undecided.
+
+`validate_controls` (`validation/numerical.hpp`)
 replays the returned acceleration vectors through the same scalar checks as
 `validate` (which converts facings to full-strength vectors first) and also
 rejects a vector outside its disk by more than `kReplayTolerance`. `deficits` reports each
@@ -58,7 +60,7 @@ shape and is what the anchor search hands `find_route`. A feasible relaxed point
 that passes `validate_controls` returns `status: feasible` with the candidate
 (`model: relaxed_disk`, `controls`, derived facings as a seed), `backend:
 clarabel`, `termination: disk_finished` and `workerLaunched: false`; an infeasible
-request returns `unknown` with the Clarabel status in `workerStatus`, and so does
+request returns `unknown` with the relaxed solve's status in `workerStatus`, and so does
 a relaxed point the validator rejects (`termination: disk_rejected`; the replay
 only fails a solved point by numerical error). IPOPT answers, with
 `backend: ipopt` and `fallback: unsupported`, only requests with no spec. Every relaxed result lists its
@@ -72,8 +74,9 @@ applies its whole sprint-jump push, so a relaxed optimum that brakes it can be
 impossible at full strength.
 IPOPT re-solves the same request once and its result replaces the relaxed one.
 Every tick is seeded with its disk direction turned by `kSeedTilt` (`1e-4` rad,
-`ipopt_seed`), as a frame-end re-solve without a full-strength answer is; the request's fallback facing stays. The
-turn breaks mirror symmetry: on a symmetric request Clarabel returns the
+`ipopt_seed`), as a frame-end re-solve without a full-strength answer is; the request's fallback facing stays. A tick
+the disk point doesn't push has no direction, so it is seeded with the request's facing. The
+turn breaks mirror symmetry: on a symmetric request the disk relaxation returns the
 symmetric optimum, whose short-tick direction lies exactly between the two
 full-strength completions, and IPOPT started on that line stops at a local
 infeasibility. The seed is an assumption resting on a measurement

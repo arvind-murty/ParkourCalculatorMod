@@ -19,7 +19,7 @@ Start with [architecture](ARCHITECTURE.md) for call flow, [runbook](RUNBOOK.md) 
 | Constraint variant | One concrete hard row/contact alternative for a fixed program. A schedule can require many such trials. |
 | Branch | One handled constraint alternative. It may be screened or stopped before worker dispatch. |
 | Solver wrapper / worker launch | The numerical driver may return a validated feasible seed without IPOPT in early-stop mode. A worker launch starts a subprocess numerical solve. One worker can have multiple internal phases/iterations/callbacks. |
-| Relaxed candidate / frame-end re-solve | Automatic discovery answers numerical requests with the Clarabel disk relaxation (no worker); its candidates carry `model: relaxed_disk`. Before the search commits to a chosen relaxed witness, a frame-end re-solve replaces it with a full-strength physical one. |
+| Relaxed candidate / frame-end re-solve | Automatic discovery answers numerical requests with the disk relaxation (no worker); its candidates carry `model: relaxed_disk`. Before the search commits to a chosen relaxed witness, a frame-end re-solve replaces it with a full-strength physical one. |
 | Repair search/state | Inner fixed-program enumeration/refinement and its resumable queues/logs. It is not an IPOPT mixed-integer mechanism. |
 | Spatial probe | Auxiliary arrival solve used to compare alternatives at a common spatial goal; does not by itself establish a complete route. |
 | Accepted prefix | Numerically and physically accepted for its recorded horizon. Not a complete terminal incumbent. |
@@ -153,7 +153,7 @@ every alternative is infeasible, and the owners of every request without a solut
 (its routes, or the search-tree nodes whose alternatives sent it).
 The `Disk-relaxation pre-checks` line under it counts the run's disk-relaxation screens
 (`interactionGate.relaxation.screen`, also `summary.json` `relaxationChecks`, which also
-holds the `candidate` counts): solved, served from cache and infeasible. The trace is a pure
+holds the `candidate` counts): solved and infeasible. The trace is a pure
 function of the saved search state, so regenerating it never changes a run.
 
 ## Failure investigation workflow

@@ -59,10 +59,16 @@ std::vector<std::array<double, 2>> control_pairs(const Value& controls) {
     return codec::from_value<std::vector<std::array<double, 2>>>(controls, "controls");
 }
 
-// The strict spec solved at the cap, and its controls' replay (null without controls).
-std::pair<Value, Value> relaxed(const Problem& p) {
+// The production relaxed solve, and Clarabel's at the given limits.
+Value tick_solve(const DiskSpec& content) { return codec::encode(disk_solve(content, "candidate")); }
+Value clarabel_solve(const DiskSpec& content, double seconds = kDefaults.cap, const DiskLimits& limits = kDefaults) {
+    return codec::encode(disk_decide(content, seconds, limits).first);
+}
+
+// The strict spec solved, and its controls' replay (null without controls).
+std::pair<Value, Value> relaxed(const Problem& p, bool clarabel = false) {
     const DiskSpec content = disk_spec(p, {}, nullptr, true).value();
-    const Value result = codec::encode(disk_cached_solve(content, kDefaults.cap, "candidate", kDefaults));
+    const Value result = clarabel ? clarabel_solve(content) : tick_solve(content);
     const Value& controls = key(result, "controls");
     return {result, is_truthy(controls) ? to_value(validate_controls(p, control_pairs(controls))) : kNull};
 }
@@ -79,10 +85,6 @@ DiskSpec spec(const Problem& p, bool strict = true) { return disk_spec(p, {}, nu
 DiskSpec without_objective(DiskSpec content) {
     content.objective.reset();
     return content;
-}
-
-Value cached_solve(const DiskSpec& content, double seconds, const DiskLimits& limits = kDefaults) {
-    return codec::encode(disk_cached_solve(content, seconds, "candidate", limits));
 }
 
 // DiskProblem(...).run() is _attempt's verdict; these inputs never reach its exception branch.
@@ -116,7 +118,7 @@ struct Dispatch {
     std::map<std::pair<std::string, std::string>, NumericalResult> cache;
     RelaxedServices services;
 
-    Dispatch(bool pipeline, decltype(RelaxedServices::full) full, const DiskLimits& limits = kDefaults) {
+    Dispatch(bool pipeline, decltype(RelaxedServices::full) full) {
         services.full = std::move(full);
         services.answer = [this](const std::string& kind, const std::string& fp) -> const NumericalResult* {
             auto found = cache.find({kind, fp});
@@ -125,7 +127,6 @@ struct Dispatch {
         services.remember = [this](const std::string& kind, const std::string& fp, const NumericalResult& result) {
             cache[{kind, fp}] = result;
         };
-        services.limits = limits;
         services.pipeline = pipeline;
     }
     Dispatch(const Dispatch&) = delete;
@@ -239,11 +240,11 @@ TEST(ArchivedReal11Tests, RequestsIterativeRefinementLeftUndecidedArePrimalInfea
     for (const Value& row : items(key(undecided, "rows"))) {
         const std::string id = dumps(key(row, "capturedId"), true, true);
         const DiskSpec content = spec(prepare_problem(key(row, "request")));
-        const Value result = cached_solve(content, kDefaults.cap);
-        EXPECT_EQ("infeasible", as_text(key(result, "outcome"))) << id;
-        EXPECT_TRUE(kPrimalInfeasible.count(as_text(key(result, "status")))) << id;
         const DiskSpec stripped = without_objective(content);
-        EXPECT_TRUE(kPrimalInfeasible.count(as_text(key(cached_solve(stripped, kDefaults.cap), "status")))) << id;
+        for (const Value& result : {tick_solve(content), tick_solve(stripped), clarabel_solve(content), clarabel_solve(stripped)}) {
+            EXPECT_EQ("infeasible", as_text(key(result, "outcome"))) << id;
+            EXPECT_TRUE(kPrimalInfeasible.count(as_text(key(result, "status")))) << id;
+        }
     }
 }
 
@@ -254,8 +255,8 @@ TEST(ArchivedReal11Tests, AStatusNeitherFeasibleNorALimitIsInfeasible) {
 
 // ---- IpoptOracleTests
 
-Value compare(const Problem& p) {
-    const auto [result, candidate] = relaxed(p);
+Value compare(const Problem& p, bool clarabel = false) {
+    const auto [result, candidate] = relaxed(p, clarabel);
     EXPECT_EQ("feasible", as_text(key(result, "outcome")));
     EXPECT_TRUE(is_truthy(key(candidate, "feasible")));
     // Seeded with the disk directions, as a production confirmation is.
@@ -286,14 +287,15 @@ TEST(IpoptOracleTests, ZeroAcceleration) {
 
 TEST(IpoptOracleTests, ContactResetWithApproachAndReach) {
     REQUIRE_WORKER();
-    compare(request(3, .2, {{"contacts", json(R"([{"state": 2, "axis": 0, "plane": 0.35, "direction": 1}])")}}));
+    compare(request(3, .2, {{"contacts", json(R"([{"state": 2, "axis": 0, "plane": 0.35, "direction": 1}])")}}), true);
 }
 
 TEST(IpoptOracleTests, EqualityAndRelativeRows) {
     REQUIRE_WORKER();
     compare(request(3, .2, {{"walls", json(R"([{"mode": "Z", "t1": 2, "cmp": "EQ", "rhs": 0.5}])")}}));
     compare(request(3, .2,
-                    {{"walls", json(R"([{"mode": "X", "t1": 2, "t2": 1, "op": "MINUS", "cmp": "LE", "rhs": 0.15}])")}}));
+                    {{"walls", json(R"([{"mode": "X", "t1": 2, "t2": 1, "op": "MINUS", "cmp": "LE", "rhs": 0.15}])")}}),
+            true);
 }
 
 TEST(IpoptOracleTests, MinimizedAndCustomYawObjectives) {
@@ -304,7 +306,8 @@ TEST(IpoptOracleTests, MinimizedAndCustomYawObjectives) {
                                             "type": "POSITION"})")}}));
     compare(request(3, .2,
                     {{"objective", json(R"({"axis": "X", "sense": "MAX", "tick": 2, "customYaw": 30.0,
-                                            "type": "MOTION"})")}}));
+                                            "type": "MOTION"})")}}),
+            true);
     compare(request(3, .2,
                     {{"objective", json(R"({"axis": "X", "sense": "MAX", "tick": 3, "customYaw": 30.0,
                                             "type": "COAST", "coast": 4.5})")}}));
@@ -337,7 +340,7 @@ TEST(StartAndStatusTests, IntervalStartIsFeasibleOnlyThroughItsInterval) {
                                              "friction": [0.5], "base": [0.0], "threshold": 0.0,
                                              "walls": [{"mode": "X", "t1": 1, "cmp": "GE", "rhs": 1.0}], "contacts": []})"));
     const auto outcome = [&] {
-        return as_text(key(cached_solve(disk_spec(model, {}, nullptr, true).value(), kDefaults.cap), "outcome"));
+        return as_text(key(clarabel_solve(disk_spec(model, {}, nullptr, true).value()), "outcome"));
     };
     EXPECT_EQ("infeasible", outcome());
     model.initial_intervals = {{{.85, -.1}, {.95, .1}, {0., 0.}, {0., 0.}}};
@@ -356,18 +359,13 @@ TEST(StartAndStatusTests, ALimitIsRetriedOnceWithHigherLimitsAndASecondLimitIsIn
         spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.3}])")}}));
     DiskLimits one = kDefaults;
     one.max_iter = 1;
-    const Value first = cached_solve(content, kDefaults.cap, one);
-    EXPECT_TRUE(json_eq(json(R"(["feasible", true, false])"),
-                      array({key(first, "outcome"), key(first, "retried"), key(first, "cached")})));
-    EXPECT_TRUE(is_truthy(key(cached_solve(content, kDefaults.cap), "cached")));
-    const DiskSpec other =
-        spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.29}])")}}));
+    const Value first = clarabel_solve(content, kDefaults.cap, one);
+    EXPECT_TRUE(json_eq(json(R"(["feasible", true])"), array({key(first, "outcome"), key(first, "retried")})));
     DiskLimits both = one;
     both.retry_max_iter = 1;
-    const Value limited = cached_solve(other, kDefaults.cap, both);
+    const Value limited = clarabel_solve(content, kDefaults.cap, both);
     EXPECT_TRUE(json_eq(json(R"(["infeasible", "MaxIterations", true])"),
                       array({key(limited, "outcome"), key(limited, "status"), key(limited, "retried")})));
-    EXPECT_TRUE(is_truthy(key(cached_solve(other, kDefaults.cap), "cached")));
 }
 
 TEST(StartAndStatusTests, AWorkOnlyRunLiftsTheTimeCapsAndKeepsTheIterationCaps) {
@@ -375,23 +373,38 @@ TEST(StartAndStatusTests, AWorkOnlyRunLiftsTheTimeCapsAndKeepsTheIterationCaps) 
         spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.31}])")}}));
     DiskLimits tiny = kDefaults;  // cap and retry cap 1e-12
     tiny.cap = tiny.retry_cap = 1e-12;
-    const Value limited = cached_solve(content, tiny.cap, tiny);
+    const Value limited = clarabel_solve(content, tiny.cap, tiny);
     Value lifted, counted;
     {
         WorkOnly mode;
-        lifted = cached_solve(content, tiny.cap, tiny);
+        lifted = clarabel_solve(content, tiny.cap, tiny);
         DiskLimits counted_limits = tiny;
         counted_limits.max_iter = counted_limits.retry_max_iter = 1;
-        const DiskSpec other =
-            spec(request(4, .13, {{"walls", json(R"([{"mode": "Z", "t1": 3, "cmp": "LE", "rhs": 0.32}])")}}));
-        counted = cached_solve(other, tiny.cap, counted_limits);
+        counted = clarabel_solve(content, tiny.cap, counted_limits);
     }
-    // Leaving the mode empties the decided cache, which held the work-only verdict.
-    const Value again = cached_solve(content, tiny.cap, tiny);
     EXPECT_TRUE(json_eq(json(R"(["infeasible", "MaxTime"])"), array({key(limited, "outcome"), key(limited, "status")})));
-    EXPECT_TRUE(json_eq(json(R"(["feasible", false])"), array({key(lifted, "outcome"), key(lifted, "cached")})));
+    EXPECT_TRUE(json_eq(text("feasible"), key(lifted, "outcome")));
     EXPECT_TRUE(json_eq(json(R"(["infeasible", "MaxIterations"])"), array({key(counted, "outcome"), key(counted, "status")})));
-    EXPECT_TRUE(json_eq(json(R"(["MaxTime", false])"), array({key(again, "status"), key(again, "cached")})));
+}
+
+TEST(StartAndStatusTests, TheRelaxedSolveRejectsTheShapesItDoesNotSupportByName) {
+    const auto rejects = [](const DiskSpec& content, const std::string& shape) {
+        test::expect_invalid([&] { disk_solve(content, "candidate"); }, shape);
+        EXPECT_EQ("feasible", as_text(key(clarabel_solve(content), "outcome"))) << shape;
+    };
+    rejects(spec(request(3, .2, {{"contacts", json(R"([{"state": 2, "axis": 0, "plane": 0.35, "direction": 1}])")}})),
+            "wall contacts");
+    rejects(spec(request(3, .2,
+                         {{"walls", json(R"([{"mode": "X", "t1": 2, "t2": 1, "op": "MINUS", "cmp": "LE", "rhs": 0.15}])")}})),
+            "rows linking two ticks");
+    rejects(spec(request(3, .2, {{"objective", json(R"({"axis": "X", "sense": "MAX", "tick": 3, "customYaw": 30.0,
+                                                       "type": "MOTION"})")}})),
+            "a MOTION objective");
+    rejects(spec(request(3, .2, {{"objective", json(R"({"axis": "X", "sense": "MAX", "tick": 2})")}})),
+            "an objective before the last tick");
+    DiskSpec ranges = spec(request(3, .2));
+    ranges.initial_intervals = {{{-.1, -.1}, {.1, .1}, {0., 0.}, {0., 0.}}};
+    rejects(ranges, "a start given as ranges");
 }
 
 TEST(StartAndStatusTests, CutAndLevelRows) {
@@ -430,15 +443,14 @@ struct Dispatched {
     std::vector<Value> incumbents;
 };
 
-Dispatched dispatch(const Problem& p, bool stop_on_feasible = false, const DiskLimits& limits = kDefaults,
+Dispatched dispatch(const Problem& p, bool stop_on_feasible = false,
                     decltype(RelaxedServices::candidate_solve) candidate_solve = {}) {
     Dispatched out;
     Dispatch d(true,
                [&](const Problem&, double, bool stop, const std::function<void(const Candidate&)>&) {
                    out.calls.push_back(stop);
                    return unfinished("Solve_Succeeded");
-               },
-               limits);
+               });
     d.services.candidate_solve = std::move(candidate_solve);
     out.result = d(p, DispatchMode::solve, 1., stop_on_feasible, [&](const Value& c) { out.incumbents.push_back(c); });
     return out;
@@ -495,22 +507,12 @@ TEST(DispatchTests, IpoptDecidesOnlyUnsupportedRequests) {
                           seq({key(result, "backend"), key(result, "fallback"), calls_value(calls)})));
     }
     {
-        DiskLimits one = kDefaults;
-        one.max_iter = one.retry_max_iter = 1;
-        const auto [result, calls, incumbents] =
-            dispatch(request(4, .17, {{"walls", json(R"([{"mode": "X", "t1": 3, "cmp": "LE", "rhs": 0.6}])")}}),
-                     true, one);
-        EXPECT_TRUE(json_eq(json(R"(["unknown", "clarabel", "MaxIterations", []])"),
-                          seq({key(result, "status"), key(result, "backend"), key(result, "workerStatus"),
-                                 calls_value(calls)})));
-    }
-    {
         // The services' candidate_solve answers the candidate solve.
         const Value outside = json(R"({"status": "Solved", "outcome": "feasible", "controls": [[0.2, 0.0], [0.0, 0.0]],
-                                       "objective": 0.0, "iterations": 1, "cached": false})");
+                                       "objective": 0.0, "iterations": 1})");
         const auto [result, calls, incumbents] =
-            dispatch(request(2, .1), false, kDefaults,
-                     [&](const DiskSpec&, double) { return codec::from_value<DiskDecision>(outside, "outside"); });
+            dispatch(request(2, .1), false,
+                     [&](const DiskSpec&) { return codec::from_value<DiskDecision>(outside, "outside"); });
         EXPECT_TRUE(json_eq(json(R"(["unknown", "clarabel", "disk_rejected", null, []])"),
                           seq({key(result, "status"), key(result, "backend"), key(result, "termination"),
                                  key(result, "candidate"), calls_value(calls)})));
@@ -614,6 +616,16 @@ TEST(ConfirmationTests, AGenuineGapIsConfirmedAndLaterRequestsStayRelaxed) {
     result = c.confirmed(analytic("no-alarm"));
     EXPECT_TRUE(json_eq(json(R"(["clarabel", "relaxed_disk"])"),
                       seq({key(result, "backend"), key(key(result, "candidate"), "model")})));
+}
+
+TEST(ConfirmationTests, ATickWithoutAPushSeedsIpoptWithTheRequestsFacing) {
+    const Problem p = request(2, .1, {{"yaw", json("[120.0, 45.0]")}});
+    const Candidate point = validate_controls(p, {{0., 0.}, {0., .1}});
+    ASSERT_TRUE(point.feasible);
+    const std::vector<double> seed = ipopt_seed(p, point);
+    const double tilt = seed.at(1) - point.yaw.at(1);
+    EXPECT_NEAR(degrees(1e-4), tilt, 1e-12);
+    EXPECT_NEAR(120. + tilt, seed.at(0), 1e-12);
 }
 
 TEST(ConfirmationTests, AFalseAlarmIsConfirmedWithoutAMaterialGap) {
@@ -760,10 +772,11 @@ TEST(FrameEndTests, WithoutAFullStrengthAnswerIpoptStartsFromTheTurnedDiskFacing
     p.fallback_yaw = {0., 0.};
     FrameEnd f;
     const Value result = f.full_strength(p);
-    const Value point = relaxed(p).second;
+    const DiskDecision solved = disk_solve(spec(p), "candidate");
+    const Candidate point = validate_controls(p, solved.controls.value());
     ASSERT_EQ(1u, f.requests.size());
     const Value& start = f.requests[0];
-    EXPECT_TRUE(json_eq(seq({numbers(ipopt_seed(nums(key(point, "yaw")))), json("[0.0, 0.0]")}),
+    EXPECT_TRUE(json_eq(seq({numbers(ipopt_seed(p, point)), json("[0.0, 0.0]")}),
                       seq({key(start, "yaw"), key(start, "fallbackYaw")})));
     EXPECT_TRUE(json_eq(json(R"(["feasible", "ipopt", "none", null])"),
                       seq({key(result, "status"), key(result, "backend"), key(key(result, "frameEnd"), "method"),

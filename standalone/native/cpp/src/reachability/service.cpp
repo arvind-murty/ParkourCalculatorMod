@@ -331,7 +331,7 @@ std::optional<DiskScreen> InteractionGate::relaxation(const std::shared_ptr<cons
     for (std::size_t i = 0; i < route.faces.size(); ++i) route.faces[i].derived_footprint = footprints.at(i);
     Plan plan = schedule(route);
     plan.vertical = prepared->result.plan.vertical;
-    return disk_screen(numerical_problem(route, plan, analysis.coefficients, nullptr), {}, nullptr, DiskLimits{});
+    return disk_screen(numerical_problem(route, plan, analysis.coefficients, nullptr), {}, nullptr);
 }
 
 std::optional<ProgramProof> InteractionGate::check_program(const std::shared_ptr<const Program>& program,

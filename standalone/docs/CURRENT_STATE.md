@@ -15,7 +15,7 @@ solver's own.
   then chooses by ticks and objective ([execution reference](ANCHOR_SEARCH_EXECUTION_REFERENCE.md)).
 - Generation: movement choices plus [geometry-driven avoidance passages](design/AVOIDANCE_PASSAGES.md) per hit
   face, added once a solve hits the face, in each solve's repair tree.
-- Numerics: each node solve is Clarabel's [disk relaxation](reference/NUMERICAL_SOLVER.md#disk-relaxation); an
+- Numerics: each node solve is the [disk relaxation](reference/NUMERICAL_SOLVER.md#disk-relaxation) on our tick solver; an
   alarmed candidate goes through the [post-alarm pipeline](reference/NUMERICAL_SOLVER.md#post-alarm-pipeline)
   (case setting `post_alarm`: `pipeline`, the default, or `ipopt`), and every chosen witness is re-solved at full
   strength before the search commits to it

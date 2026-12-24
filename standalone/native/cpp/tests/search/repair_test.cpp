@@ -281,7 +281,6 @@ Value relaxed_answer(double value, const std::string& hash, bool alarmed) {
     const Value disk = object({{"status", text("Solved")},
                                {"outcome", text("feasible")},
                                {"iterations", integer_value(1)},
-                               {"cached", boolean(false)},
                                {"alarmTicks", alarmed ? json("[0]") : json("[]")}});
     return object({{"status", text("feasible")},
                    {"termination", text("search_exhausted")},

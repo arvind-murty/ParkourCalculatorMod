@@ -842,8 +842,8 @@ def render(report, requests, routes, stop, trees):
     relaxation = (result.get('interactionGate') or {}).get('relaxation')
     if relaxation is not None:
         screens = relaxation.get('screen', {})
-        lines += [f'Disk-relaxation pre-checks: {screens.get("solved", 0)} solved ({screens.get("cacheHits", 0)} more from cache), '
-                  f'{screens.get("infeasible", 0)} proved infeasible.','']
+        lines += [f'Disk-relaxation pre-checks: {screens.get("solved", 0)} solved, '
+                  f'{screens.get("infeasible", 0)} infeasible.','']
     names = block_names((result.get('task') or {}).get('scene'))
     if names:
         lines += ['## Blocks','','Collision boxes in world coordinates, exact.','']

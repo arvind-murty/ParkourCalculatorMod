@@ -21,11 +21,7 @@ Timeout::Timeout(Termination termination, std::optional<std::string> message)
       termination(termination),
       message(std::move(message)) {}
 
-void set_work_only(bool enabled) {
-    if (enabled == work_only_mode) return;
-    work_only_mode = enabled;
-    disk_clear_decided();
-}
+void set_work_only(bool enabled) { work_only_mode = enabled; }
 
 SearchWork::SearchWork(std::optional<std::int64_t> max_solver_calls, std::optional<double> deadline)
     : deadline(deadline), max_solver_calls_(max_solver_calls), started_(seconds_now()) {
