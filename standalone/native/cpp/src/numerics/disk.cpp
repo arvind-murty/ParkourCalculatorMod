@@ -403,13 +403,9 @@ DiskDeficits disk_deficits(const Model& model, const Controls& controls) {
     return out;
 }
 
-std::vector<double> ipopt_seed(const Problem& problem, const Candidate& relaxed) {
-    const std::vector<std::array<double, 2>>& controls = relaxed.controls.value();
+std::vector<double> ipopt_seed(const std::vector<double>& yaw) {
     std::vector<double> out;
-    for (std::size_t t = 0; t < relaxed.yaw.size(); ++t) {
-        const bool pushed = std::hypot(controls[t][0], controls[t][1]) > kDiskAllowance;
-        out.push_back((pushed ? relaxed.yaw[t] : problem.yaw[t]) + degrees(kSeedTilt));
-    }
+    for (double y : yaw) out.push_back(y + degrees(kSeedTilt));
     return out;
 }
 
@@ -604,7 +600,7 @@ NumericalResult confirm(const Problem& problem, const Candidate& relaxed_candida
         // Assumption (measured, research/disk-relaxation/README.md): the disk directions are the most accurate
         // single-attempt seed. The request's fallback stays.
         Problem seeded = problem;
-        seeded.yaw = ipopt_seed(problem, relaxed_candidate);
+        seeded.yaw = ipopt_seed(relaxed_candidate.yaw);
         result = services.full(seeded, seconds, false, {});
         if (result.status == NumericalStatus::feasible ||
             (result.status == NumericalStatus::unknown &&
@@ -664,7 +660,7 @@ NumericalResult full_strength(const Problem& problem, const Candidate& relaxed_p
         request.yaw = answer->yaw;
         request.fallback_yaw.reset();
     } else {
-        request.yaw = ipopt_seed(problem, relaxed_point);
+        request.yaw = ipopt_seed(relaxed_point.yaw);
     }
     NumericalResult ipopt = services.full(request, std::max(.001, started + seconds - seconds_now()), false, {});
     record.ipopt_calls = ipopt.worker_launched;

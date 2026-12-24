@@ -74,8 +74,7 @@ applies its whole sprint-jump push, so a relaxed optimum that brakes it can be
 impossible at full strength.
 IPOPT re-solves the same request once and its result replaces the relaxed one.
 Every tick is seeded with its disk direction turned by `kSeedTilt` (`1e-4` rad,
-`ipopt_seed`), as a frame-end re-solve without a full-strength answer is; the request's fallback facing stays. A tick
-the disk point doesn't push has no direction, so it is seeded with the request's facing. The
+`ipopt_seed`), as a frame-end re-solve without a full-strength answer is; the request's fallback facing stays. The
 turn breaks mirror symmetry: on a symmetric request the disk relaxation returns the
 symmetric optimum, whose short-tick direction lies exactly between the two
 full-strength completions, and IPOPT started on that line stops at a local

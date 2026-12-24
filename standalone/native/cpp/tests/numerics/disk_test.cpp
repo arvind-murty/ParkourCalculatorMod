@@ -601,7 +601,15 @@ TEST(ConfirmationTests, AGenuineGapIsConfirmedAndLaterRequestsStayRelaxed) {
     REQUIRE_WORKER();
     Confirming c;
     std::vector<Value> incumbents;
-    Value result = c.confirmed(analytic("true-gap"), false, &incumbents);
+    // Z between 0.5 and 0.9 instead of pinned: the relaxed push points along Z, and full strength overshoots 0.9 unless
+    // it also moves backwards.
+    Problem gapped = analytic("true-gap");
+    gapped.walls[0].cmp = Comparison::greater_equal;
+    gapped.walls[0].rhs = .5;
+    gapped.walls.push_back(gapped.walls[0]);
+    gapped.walls.back().cmp = Comparison::less_equal;
+    gapped.walls.back().rhs = .9;
+    Value result = c.confirmed(gapped, false, &incumbents);
     const Value confirmation = key(result, "confirmation");
     EXPECT_TRUE(json_eq(json(R"(["ipopt", "feasible", [false]])"),
                       seq({key(result, "backend"), key(result, "status"), calls_value(c.calls)})));
@@ -616,16 +624,6 @@ TEST(ConfirmationTests, AGenuineGapIsConfirmedAndLaterRequestsStayRelaxed) {
     result = c.confirmed(analytic("no-alarm"));
     EXPECT_TRUE(json_eq(json(R"(["clarabel", "relaxed_disk"])"),
                       seq({key(result, "backend"), key(key(result, "candidate"), "model")})));
-}
-
-TEST(ConfirmationTests, ATickWithoutAPushSeedsIpoptWithTheRequestsFacing) {
-    const Problem p = request(2, .1, {{"yaw", json("[120.0, 45.0]")}});
-    const Candidate point = validate_controls(p, {{0., 0.}, {0., .1}});
-    ASSERT_TRUE(point.feasible);
-    const std::vector<double> seed = ipopt_seed(p, point);
-    const double tilt = seed.at(1) - point.yaw.at(1);
-    EXPECT_NEAR(degrees(1e-4), tilt, 1e-12);
-    EXPECT_NEAR(120. + tilt, seed.at(0), 1e-12);
 }
 
 TEST(ConfirmationTests, AFalseAlarmIsConfirmedWithoutAMaterialGap) {
@@ -776,7 +774,7 @@ TEST(FrameEndTests, WithoutAFullStrengthAnswerIpoptStartsFromTheTurnedDiskFacing
     const Candidate point = validate_controls(p, solved.controls.value());
     ASSERT_EQ(1u, f.requests.size());
     const Value& start = f.requests[0];
-    EXPECT_TRUE(json_eq(seq({numbers(ipopt_seed(p, point)), json("[0.0, 0.0]")}),
+    EXPECT_TRUE(json_eq(seq({numbers(ipopt_seed(point.yaw)), json("[0.0, 0.0]")}),
                       seq({key(start, "yaw"), key(start, "fallbackYaw")})));
     EXPECT_TRUE(json_eq(json(R"(["feasible", "ipopt", "none", null])"),
                       seq({key(result, "status"), key(result, "backend"), key(key(result, "frameEnd"), "method"),

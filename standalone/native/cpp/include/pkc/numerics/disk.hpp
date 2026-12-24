@@ -171,9 +171,7 @@ struct DiskDeficits {
 };
 DiskDeficits disk_deficits(const Model& model, const Controls& controls);
 
-// IPOPT's starting facings from a relaxed point: its push directions, each turned slightly. A tick the point does not
-// push has no direction and keeps the request's facing.
-std::vector<double> ipopt_seed(const Problem& problem, const Candidate& relaxed);
+std::vector<double> ipopt_seed(const std::vector<double>& yaw);
 // The ticks whose shortfall raises the alarm (`fraction` is RelaxedServices::alarm_fraction).
 std::vector<std::int64_t> alarm_ticks(const Model& model, const std::vector<double>& shortfall, double fraction);
 
