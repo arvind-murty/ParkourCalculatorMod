@@ -294,11 +294,11 @@ void Frontier::hold_backward(ExpansionState& e, const Program& child) {
 
 void Frontier::queue_child(ExpansionState& e, const Program& parent, const std::optional<SideVariant>& tag,
                            Program child) {
-    // A tagged side of a step or slab boost waits for the expansion's end (hold_sides): its forward ones may come later.
+    // A tagged side of a move waits for the expansion's end (hold_sides): its forward ones may come later.
     bool forward = true;
     if (tag) {
         SideVariant placed = *tag;
-        *placed.row.t1 += parent.profile.duration;
+        for (SideCrossing& crossing : placed.crossings) *crossing.row.t1 += parent.profile.duration;
         child.notes.side_variant = std::move(placed);
         if (!e.sides) e.sides.emplace();
         const std::string parent_key = program_key(parent);
@@ -316,7 +316,9 @@ void Frontier::queue_child(ExpansionState& e, const Program& parent, const std::
         } else if (complete(child)) {
             move.complete = true;
         } else {
-            move.forwards.push_back({node_id(child), tag->side});
+            std::vector<AxisSide> crossed;
+            for (const SideCrossing& crossing : tag->crossings) crossed.push_back(crossing.side);
+            move.forwards.push_back({node_id(child), std::move(crossed)});
         }
     }
     if (forward) (complete(child) ? state_->ready : state_->pending).push_back(child);
@@ -335,10 +337,8 @@ void Frontier::hold_sides(ExpansionState& e) {
                 if (!state_->side_variants) state_->side_variants.emplace();
                 for (const Program& p : move.held) {
                     const SideVariant& tag = p.notes.side_variant.value();
-                    state_->side_variants->push_back({node_id(e.program),
-                                                      node_id(p),
-                                                      tag.movement_case, tag.face, tag.side, move.forwards,
-                                                      std::nullopt, std::nullopt});
+                    state_->side_variants->push_back(
+                        {node_id(e.program), node_id(p), tag.crossings, move.forwards, std::nullopt, std::nullopt});
                 }
             }
             continue;

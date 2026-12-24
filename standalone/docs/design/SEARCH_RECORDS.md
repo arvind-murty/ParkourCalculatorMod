@@ -47,7 +47,7 @@ final fate is its last event.
 | `parentNode`, `parentTicks` | The decision node and duration of the program the move is composed onto: the expanded program, or for a faster take-off its run-tick base. `frameStart` at a frame's root. |
 | `node` | The child's decision node once linked, else null. |
 | `source`, `rule` | `expansion` with `{type, ordinal}`, or `faster_takeoffs` with `{role, level[, entry]}`: `role` `base` (a run-tick base), `move` (an entry's move, `entry` its key) or `scan` (a scanned landing); `level` counts the run-tick bases below it. |
-| `movement` | `{type, cases, ticks, runTicks, jump, support, target, side}` of the appended choice. |
+| `movement` | `{type, cases, ticks, runTicks, jump, support, target, sides}` of the appended choice; `sides` its side variant's judged crossings' sides in the move's order (empty when untagged). |
 | `moveKey` | `move_key(parent, program)` (`program.hpp`): the text the learned search's dataset matches moves by. |
 | `label` | The checked program's queue-priority counts (`comparison_label` from the frame's span start, as `DfsSearch::priority`): `{T, start, J, R, A, tickCost, mode}`, `T` the program's ticks and `J`/`R`/`A` its jump, run and air ticks from `start`. Absent without a program. |
 | `backwardRules` | With a landing rule not `off` ([O10's landing rules](ANCHOR_POLICY_DECISIONS.md#landing-rules-anchorsearchbackwardrules)): one `{closer, arrivesAway}` for the rectangle the move ends in (a landing's or ceiling hit's, a stepping case's position after), each the rule's measure in blocks (absent for a rule that is off or a region out of reach). Absent otherwise. |

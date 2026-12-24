@@ -709,7 +709,9 @@ CandidateEvent candidate_event(const NodeSearch& search, const Program& parent, 
     event.movement.run_ticks = static_cast<std::int64_t>(run);
     event.movement.jump = run < choice.profile.jump.size();
     event.movement.support = parent.terminal_support;
-    if (choice.side_variant) event.movement.side = choice.side_variant->side;
+    if (choice.side_variant)
+        for (const SideCrossing& crossing : choice.side_variant->crossings)
+            event.movement.sides.push_back(crossing.side);
     if (!choice.backward.empty()) event.backward_rules = choice.backward;
     if (program) {
         event.candidate = program_key(*program);

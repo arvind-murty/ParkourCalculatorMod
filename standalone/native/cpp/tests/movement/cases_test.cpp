@@ -1943,7 +1943,7 @@ std::pair<Value, std::vector<MovementChoice>> side_choices(const std::string& na
 // The side a choice enters by: its side variant's row, else its first `case:outside` row (a way's rows put the edge it
 // shares with its rectangle first; a notch way has two).
 std::string side_of(const MovementChoice& choice) {
-    const ConstraintRow* row = choice.side_variant ? &choice.side_variant->row : nullptr;
+    const ConstraintRow* row = choice.side_variant ? &choice.side_variant->crossings.at(0).row : nullptr;
     for (const ConstraintRow& r : choice.profile.position_constraints)
         if (!row && r.name == std::string("case:outside")) row = &r;
     if (!row) throw std::invalid_argument("expected a case:outside row");
@@ -2008,6 +2008,32 @@ TEST(SideVariantTests, EveryFixtureTagsItsForwardAndHeldSides) {
             for (const std::string& s : held) wanted[s] = {false};
             for (const std::string& s : untagged) wanted[s] = {std::nullopt};
             EXPECT_EQ(wanted, found) << name << " " << kind_name;
+        }
+    }
+}
+
+TEST(SideVariantTests, AMovesRoleIsItsCrossingsCombined) {
+    // A move judged at one crossing has that crossing's role. At two (a corner jump cancel's corner, then a blip-family
+    // ending's entry): the first backward one (behind or against the guide) decides, by its index; else forward only
+    // when both are forward; else held.
+    const std::vector<SideRole> all{SideRole::forward, SideRole::held, SideRole::behind, SideRole::against_guide};
+    auto backward = [](SideRole r) { return r == SideRole::behind || r == SideRole::against_guide; };
+    for (const SideRole a : all) {
+        const MoveRole one = move_role({a});
+        EXPECT_EQ(a, one.role);
+        EXPECT_EQ(0u, one.crossing);
+        for (const SideRole b : all) {
+            const MoveRole two = move_role({a, b});
+            if (backward(a)) {
+                EXPECT_EQ(a, two.role);
+                EXPECT_EQ(0u, two.crossing);
+            } else if (backward(b)) {
+                EXPECT_EQ(b, two.role);
+                EXPECT_EQ(1u, two.crossing);
+            } else {
+                EXPECT_EQ(a == SideRole::forward && b == SideRole::forward ? SideRole::forward : SideRole::held,
+                          two.role);
+            }
         }
     }
 }
@@ -2193,12 +2219,13 @@ std::map<MovementCase, Roles> split_l_roles(double x, double z, const std::optio
             else if (r.name == std::string("case:region")) rectangle.insert(row_of(r));
         }
         // The row of the edge entered comes first in the program (the profiling trace names the side by it).
-        if (choice.side_variant) EXPECT_EQ(row_of(choice.side_variant->row), entry.at(0));
+        if (choice.side_variant) EXPECT_EQ(row_of(choice.side_variant->crossings.at(0).row), entry.at(0));
         std::sort(entry.begin(), entry.end());
         Role role{"untagged", std::nullopt};
         if (choice.backward_verdict) role = {"backward", std::nullopt};
         else if (choice.side_variant)
-            role = {choice.side_variant->forward ? "forward" : "held", row_of(choice.side_variant->row)};
+            role = {choice.side_variant->forward ? "forward" : "held",
+                    row_of(choice.side_variant->crossings.at(0).row)};
         EXPECT_TRUE(out[kind].emplace(std::pair{rectangle, entry}, role).second);
     }
     return out;
@@ -2330,17 +2357,20 @@ TEST(SideVariantTests, EachSideTagIsItsWayInsFirstRowAndItsMovesOtherRows) {
                 if (std::search(rows.begin(), rows.end(), w.begin(), w.end()) == held[0]) way = &w;
             std::vector<ConstraintRow> others(rows.begin(), held[0]);
             others.insert(others.end(), held[0] + static_cast<std::ptrdiff_t>(way->size()), rows.end());
-            EXPECT_EQ(way->front(), tag.row);
+            // One judged crossing: the entry into the face the move ends on.
+            ASSERT_EQ(1u, tag.crossings.size());
+            const SideCrossing& crossing = tag.crossings.front();
+            EXPECT_EQ(way->front(), crossing.row);
             EXPECT_EQ(digest(array({codec::encode(kind), to_value(others)})).substr(0, 16), tag.key);
-            EXPECT_EQ(kind, tag.movement_case);
-            EXPECT_EQ(face.name, tag.face);
-            EXPECT_EQ(axis_side(tag.row.mode == ConstraintMode::x ? Axis::x : Axis::z,
-                                tag.row.cmp == Comparison::less_equal ? -1 : 1),
-                      tag.side);
+            EXPECT_EQ(kind, crossing.movement_case);
+            EXPECT_EQ(face.name, crossing.face);
+            EXPECT_EQ(axis_side(crossing.row.mode == ConstraintMode::x ? Axis::x : Axis::z,
+                                crossing.row.cmp == Comparison::less_equal ? -1 : 1),
+                      crossing.side);
             std::vector<ConstraintRow> edges;
             for (const Edge& edge : face.edges)
                 if (edge.axis != 1) edges.push_back(outside_row(edge, 0));
-            EXPECT_EQ(side_role(tag.row, edges, *c.decision_point, &c.forward->allowed) == SideRole::forward,
+            EXPECT_EQ(side_role(crossing.row, edges, *c.decision_point, &c.forward->allowed) == SideRole::forward,
                       tag.forward);
             roles.insert(tag.forward);
         }
@@ -2485,7 +2515,7 @@ TEST(SideVariantTests, MovesKeyOnTheRowsBesidesTheSide) {
         const SideVariant& tag = choice.side_variant.value();
         auto found = std::find_if(rows.begin(), rows.end(), [&](const auto& m) { return m.first == tag.key; });
         if (found == rows.end()) found = rows.insert(rows.end(), {tag.key, {}});
-        found->second.insert({side_of(choice), round6(tag.row.rhs), tag.forward});
+        found->second.insert({side_of(choice), round6(tag.crossings.at(0).row.rhs), tag.forward});
         rectangles.insert(named_rectangle(choice.profile.position_constraints, 1, "case:region").value());
     }
     EXPECT_EQ(4u, rectangles.size());

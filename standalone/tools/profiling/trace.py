@@ -687,24 +687,29 @@ def takeoff_text(candidates, numbers):
 
 
 def side_variant_lines(records, numbers):
-    """A decision's held side variants of a step or slab boost: the forward sides they waited for and how each
-    decided. A side whose forward is not solved yet is left out."""
+    """A decision's held side variants: the forward sides they waited for and how each decided. A side whose forward is
+    not solved yet is left out. A move judged at two crossings (a corner jump cancel, then a blip-family ending) names
+    both, in the move's order."""
     def node(n):
         return f'node {numbers[n]}' if n in numbers else 'an unsolved node'
+    def rows(sides, state):
+        return f'{" and ".join(sides)} side row' + (f's were {state}' if len(sides) > 1 else f' was {state}')
     lines = []
     for r in records:
         outcomes = r.get('outcomes')
         if outcomes is None:
             continue
-        slack = [(n,side) for n,side in r['forwards'] if outcomes[n] == 'slack']
+        slack = [(n,sides) for n,sides in r['forwards'] if outcomes[n] == 'slack']
         if slack:
-            text = 'reserved behind '+', '.join(f'{node(n)} (its {side} side row was slack)' for n,side in slack)
+            text = 'reserved behind '+', '.join(f'{node(n)} (its {rows(sides,"slack")})' for n,sides in slack)
             if r['restored']:
                 text += '; restored: '+', '.join(f"{node(n)}'s branch died" for n,_ in slack)
         else:
-            text = 'promoted: '+', '.join(f"{node(n)}'s {side} side row was tight" if outcomes[n] == 'tight' else
-                                          f'{node(n)} failed' for n,side in r['forwards'])
-        lines.append(f'- {r["case"].replace("_"," ")} onto {face_text(r["face"])} from its {r["side"]} side: {text}.')
+            text = 'promoted: '+', '.join(f"{node(n)}'s {rows(sides,'tight')}" if outcomes[n] == 'tight' else
+                                          f'{node(n)} failed' for n,sides in r['forwards'])
+        crossed = ', then '.join(f'{c["case"].replace("_"," ")} onto {face_text(c["face"])} from its {c["side"]} side'
+                                 for c in r['crossings'])
+        lines.append(f'- {crossed}: {text}.')
     return ['Side variants:','',*lines,''] if lines else []
 
 

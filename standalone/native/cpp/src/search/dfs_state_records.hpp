@@ -125,9 +125,7 @@ template <class R, class V>
 void describe(R& r, V& v, SideVariantRecord*) {
     v.req("node", r.node);
     v.req("child", r.child);
-    v.req("case", r.movement_case);
-    v.req("face", r.face);
-    v.req("side", r.side);
+    v.req("crossings", r.crossings);
     v.req("forwards", r.forwards);
     v.opt("outcomes", r.outcomes);
     v.opt("alternative", r.alternative);

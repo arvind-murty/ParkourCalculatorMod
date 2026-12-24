@@ -615,13 +615,16 @@ backward (O10).
 - **Move and sides** (`side_variants`, `movement/generation`): one move is a case onto one
   merged face with one set of shared rows (a top's or underside's region, a flight case's
   lower landing; a corner case's corners share only those); its
-  sides differ only in their entry row (`case:outside`, `blip:wall_avoid`,
-  `blip_up:outside`, `grind:outside`, a corner's X edge row). A backward side becomes a
-  backward variant (reason `side_behind`, or `entry_against_guide` with no faced side). A
+  sides differ only in their judged crossings' entry rows (`case:outside`, `blip:wall_avoid`,
+  `blip_up:outside`, `grind:outside`, a corner's X edge row). Each judged crossing gets the
+  rule above against its own face's edges and deferred hit; the move's role combines them
+  (`move_role`, `heuristics/sides`): the first backward crossing makes the move a backward
+  variant (reason `side_behind`, or `entry_against_guide` with no faced side, its side that
+  crossing's), else it is forward only when every crossing is, else held. A
   move with a generated forward side and at least one other side tags each remaining
-  choice `sideVariant` (`forward`, the row, the case, face and side). A move without a
-  generated forward side, or with one side, is not tagged, so its held sides are queued at
-  once.
+  choice `sideVariant` (`forward` and its `crossings`: each one's row, case, face and side). A
+  move without a generated forward side, or with one side, is not tagged, so its held sides
+  are queued at once.
 - **Hold** (`queue_child`, `search/frontier`): at the end of the expansion
   (`hold_sides`) a move's other sides are reserved behind its queued forward nodes
   (`sideReserves`, one per parent program and move). They are queued at once
@@ -629,10 +632,11 @@ backward (O10).
   complete (it lands on the goal and has no node solve) or when the search has no node
   solves.
 - **Forward outcome** (`side_outcome`, `search/dfs`): once the forward node is fully
-  solved, its kept solution's distance from its own row at the take-off is read; within
-  1e-3 (`kSideSlack`, `search/repair`) it is `tight`, else `slack`. A node that is not solved (solve
-  interval) counts as tight. An oracle-rejected, exhausted or deferred (numerically
-  unknown) node, or one dropped when taken from the queue, has failed.
+  solved, its kept solution's distance from each of its crossings' rows at that row's tick
+  is read; any within 1e-3 (`kSideSlack`, `search/repair`) makes it `tight`, else it is
+  `slack`. A node that is not solved (solve interval) counts as tight. An oracle-rejected,
+  exhausted or deferred (numerically unknown) node, or one dropped when taken from the
+  queue, has failed.
 - **Promote or reserve**: once every forward of the move has an outcome, its sides are
   queued when none is slack. Otherwise each is held (`alternatives`, watching the slack
   forwards and their node's siblings):
@@ -649,9 +653,9 @@ inactive has the optimum of the program with neither row, which bounds the other
 node objective. The node keeps the best of several families and the bound covers the
 node, not its subtree; restoring when the forward's branch dies covers the subtree.
 
-Each held side is logged in `sideVariants` (its decision, case, face, side,
-forwards, their outcomes and its alternative entry); the solve report lists them under the
-decision's expansion.
+Each held side is logged in `sideVariants` (its decision, its `crossings` with their row,
+case, face and side, its forwards with their crossings' sides, their outcomes and its
+alternative entry); the solve report lists them under the decision's expansion.
 
 ## Heuristics index
 

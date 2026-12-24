@@ -586,7 +586,7 @@ Value held_sides(const Continuation& state) {
     std::vector<std::string> out;
     for (const auto& [node, h] : state.alternatives.value().items)
         if (h.side && !h.next)
-            out.emplace_back(codec::enum_name(h.programs.at(0).notes.side_variant.value().side));
+            out.emplace_back(codec::enum_name(h.programs.at(0).notes.side_variant.value().crossings.at(0).side));
     std::sort(out.begin(), out.end());
     Array list;
     for (const std::string& s : out) list.push_back(text(s));
@@ -704,7 +704,8 @@ SideRun side_frontier(const SideOptions& o) {
     run.eligible = [&keep](Program& p) { return keep(p); };
     run.evaluate = [&](Program& p, OrderedMap<NodeEntry>&) {
         const bool alternative = p.notes.alternative_of && !p.notes.alternative_of->empty();
-        const Value tag_side = p.notes.side_variant ? codec::encode(p.notes.side_variant->side) : kNull;
+        const Value tag_side =
+            p.notes.side_variant ? codec::encode(p.notes.side_variant->crossings.at(0).side) : kNull;
         // An untagged side is a backward variant (O10), restored after the decision's sides.
         const Value logged = !is_null(tag_side) || !side(p) ? tag_side : text("backward " + *side(p));
         out.log.push_back(alternative ? text("alternative") : logged);
@@ -719,10 +720,11 @@ SideRun side_frontier(const SideOptions& o) {
         const bool forward = tag && tag->forward;
         if (forward) {
             // The tag carries the forward's own keep-outside row, shifted onto the child's take-off.
+            const ConstraintRow& row = tag->crossings.at(0).row;
             bool found = false;
             for (const ConstraintRow& r : p.profile.position_constraints)
-                found = found || (r.t1 == 1 && json_eq(to_value(tag->row), to_value(r)));
-            EXPECT_TRUE(found) << dumps(to_value(tag->row), false, true);
+                found = found || (r.t1 == 1 && json_eq(to_value(row), to_value(r)));
+            EXPECT_TRUE(found) << dumps(to_value(row), false, true);
             forwards.push_back(program);
         }
         auto side_of = [](const std::string& s) { return s == "tight" ? SideOutcome::tight : SideOutcome::slack; };
@@ -782,19 +784,21 @@ TEST(SideVariantFrontierTests, ASlackForwardHoldsItsSidesUntilItsBranchDies) {
     ASSERT_TRUE(r.state.side_variants.has_value());
     std::map<std::string, Value> record;
     for (const SideVariantRecord& v : *r.state.side_variants)
-        record[std::string(codec::enum_name(v.side))] = codec::encode(v);
+        record[std::string(codec::enum_name(v.crossings.at(0).side))] = codec::encode(v);
     Array names;
     for (const auto& [name, v] : record) names.push_back(text(name));
     EXPECT_TRUE(json_eq(json(R"(["X+", "X-"])"), array(names)));
     ASSERT_TRUE(record.count("X-"));
     const Value minus = record.at("X-");
     const Value forwards = key(minus, "forwards");
-    ASSERT_EQ(1u, items(forwards).size());  // (forward, side), = ...
+    ASSERT_EQ(1u, items(forwards).size());  // (forward, its crossings' sides), = ...
     const Value pair = items(forwards).at(0);
     ASSERT_EQ(2u, items(pair).size());
-    const Value forward = items(pair).at(0), forward_side = items(pair).at(1);
-    EXPECT_TRUE(json_eq(array({text("Z-"), object({{as_text(forward), text("slack")}}), text("slab_boost"), text("target")}),
-                      array({forward_side, key(minus, "outcomes"), key(minus, "case"), key(minus, "face")})));
+    const Value forward = items(pair).at(0), forward_sides = items(pair).at(1);
+    const Value crossing = items(key(minus, "crossings")).at(0);
+    EXPECT_TRUE(json_eq(array({json(R"(["Z-"])"), object({{as_text(forward), text("slack")}}), text("slab_boost"),
+                               text("target")}),
+                        array({forward_sides, key(minus, "outcomes"), key(crossing, "case"), key(crossing, "face")})));
     // Once the forward's branch died, both are restored, then the decision's backward Z+ side (O10).
     r = side_frontier(corridor_long());
     ASSERT_FALSE(r.log.empty());
@@ -1007,7 +1011,7 @@ TEST(SideVariantFrontierTests, AHeldSideKeepsARunTickReserveWatchingItWaiting) {
     s = side_state();
     SideReserve reserve;
     reserve.programs = {decision("side", "P")};
-    reserve.forwards = {SideForward{std::optional<std::string>{"forward"}, AxisSide::z_minus}};
+    reserve.forwards = {SideForward{std::optional<std::string>{"forward"}, {AxisSide::z_minus}}};
     s.side_reserves = std::vector<SideReserve>{reserve};
     std::vector<std::pair<std::string, HeldAlternative>>& entries = s.alternatives->items;
     entries.erase(std::remove_if(entries.begin(), entries.end(), [](const auto& e) { return e.first == "held"; }), entries.end());

@@ -55,7 +55,7 @@ void SearchRecords::write(const SearchEvent& event) {
             movement.req("jump", e.movement.jump);
             movement.req("support", e.movement.support);
             movement.req("target", e.movement.target);
-            movement.req("side", e.movement.side);
+            movement.req("sides", e.movement.sides);
             v.req("movement", movement.done());
             v.req("fate", e.fate);
             v.req("moveKey", e.move_key);

@@ -39,9 +39,10 @@ struct NodeEvaluation {
     std::vector<Program> siblings;
 };
 
-using SideForward = std::tuple<std::optional<std::string>, AxisSide>;  // [decision node, side]
+// [decision node, its judged crossings' sides]
+using SideForward = std::tuple<std::optional<std::string>, std::vector<AxisSide>>;
 
-struct SideMove {  // one step's or slab boost's sides queued by this expansion (queue_child)
+struct SideMove {  // one move's sides queued by this expansion (queue_child)
     std::string parent, move;  // the parent's program key and the side variants' move key
     std::vector<SideForward> forwards;  // each forward side that waits for a node solve
     std::vector<Program> held;    // the other sides' children
@@ -86,13 +87,11 @@ struct SideReserve {  // held sides waiting for their forwards' node solves
     OrderedMap<SideOutcome> outcomes;
 };
 
-// The solve report's record of a reserved side: the expanded node and the side's child, its case, face and side, the
+// The solve report's record of a reserved side: the expanded node and the side's child, its judged crossings, the
 // forward sides it waits for, their outcomes once all are solved, and the held alternative it then waits in.
 struct SideVariantRecord {
     std::optional<std::string> node, child;
-    MovementCase movement_case = MovementCase::normal_step;  // key "case"
-    std::string face;
-    AxisSide side = AxisSide::x_plus;
+    std::vector<SideCrossing> crossings;
     std::vector<SideForward> forwards;
     std::optional<OrderedMap<SideOutcome>> outcomes;
     std::optional<std::string> alternative;

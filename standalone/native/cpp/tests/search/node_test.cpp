@@ -1412,10 +1412,14 @@ void expect_same_side(const std::optional<SideVariant>& expected, const std::opt
     if (!expected) return;
     EXPECT_EQ(expected->key, actual->key);
     EXPECT_EQ(expected->forward, actual->forward);
-    EXPECT_TRUE(expected->row == actual->row);
-    EXPECT_EQ(expected->movement_case, actual->movement_case);
-    EXPECT_EQ(expected->face, actual->face);
-    EXPECT_EQ(expected->side, actual->side);
+    ASSERT_EQ(expected->crossings.size(), actual->crossings.size());
+    for (std::size_t i = 0; i < expected->crossings.size(); ++i) {
+        const SideCrossing &e = expected->crossings[i], &a = actual->crossings[i];
+        EXPECT_TRUE(e.row == a.row);
+        EXPECT_EQ(e.movement_case, a.movement_case);
+        EXPECT_EQ(e.face, a.face);
+        EXPECT_EQ(e.side, a.side);
+    }
 }
 
 TEST(CompleteMoveTests, DirectMovesAreHopsJumpsStepsAndBoostsButNotARunTick) {
@@ -1843,9 +1847,10 @@ TEST(CompleteMoveTests, ASideTagSurvivesAndABackwardVariantIsNoMove) {
         ASSERT_TRUE(step);
         ASSERT_FALSE(step->profile.position_constraints.empty());
         MovementChoice tagged = *step;  // its entry row as an adjacent side
-        tagged.side_variant = SideVariant{"adjacent", false, step->profile.position_constraints.front(),
-                                          MovementCase::normal_step, step->profile.case_events.at(0).face.value(),
-                                          AxisSide::z_minus};
+        tagged.side_variant =
+            SideVariant{"adjacent", false,
+                        {{step->profile.position_constraints.front(), MovementCase::normal_step,
+                          step->profile.case_events.at(0).face.value(), AxisSide::z_minus}}};
         std::vector<MovementChoice> offered{tagged, tagged};
         run.choices = [&offered](MovementType kind, const GenerationContext&) {
             return kind == MovementType::stepping ? offered : std::vector<MovementChoice>{};

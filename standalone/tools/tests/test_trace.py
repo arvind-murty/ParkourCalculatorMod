@@ -170,12 +170,17 @@ class TraceTests(unittest.TestCase):
             dict(node='a', proof=dict(reason='search_policy')), dict(node='root', proof=dict(reason='disk_control_relaxation_infeasible'))],
             takeoffCandidates=[dict(node='root', key='["ceiling", "b3"]', k=1, total=9, N=12, outcome='kept', nodes=['a']),
                                   dict(node='a', key='["step", "b2"]', k=None, total=None, N=None, outcome='unreached', nodes=[])],
-            # Node a's held side variants: one restored behind its slack forward b, one promoted, one still waiting.
-            sideVariants=[dict(node='a', child='s1', case='slab_boost', face='b2', side='X-', forwards=[['b', 'Z-']],
-                               outcomes=dict(b='slack'), alternative='held'),
-                          dict(node='a', child='s2', case='normal_step', face='b2', side='X+', forwards=[['b', 'Z-'], ['x', 'X-']],
-                               outcomes=dict(b='tight', x='failed')),
-                          dict(node='a', child='s3', case='slab_boost', face='b2', side='X+', forwards=[['b', 'Z-']])],
+            # Node a's held side variants: one restored behind its slack forward b, one promoted, one judged at two
+            # crossings (a corner jump cancel, then a corner blip) promoted, one still waiting.
+            sideVariants=[dict(node='a', child='s1', crossings=[dict(case='slab_boost', face='b2', side='X-')],
+                               forwards=[['b', ['Z-']]], outcomes=dict(b='slack'), alternative='held'),
+                          dict(node='a', child='s2', crossings=[dict(case='normal_step', face='b2', side='X+')],
+                               forwards=[['b', ['Z-']], ['x', ['X-']]], outcomes=dict(b='tight', x='failed')),
+                          dict(node='a', child='s4', crossings=[dict(case='corner_jump_cancel', face='b2', side='X-'),
+                                                                dict(case='corner_blip', face='b4', side='Z+')],
+                               forwards=[['b', ['X+', 'Z-']]], outcomes=dict(b='tight')),
+                          dict(node='a', child='s3', crossings=[dict(case='slab_boost', face='b2', side='X+')],
+                               forwards=[['b', ['Z-']]])],
             alternatives=dict(held=dict(programs=[dict(decisionNode='s1')], restored=['s1'], next=1, watch=['b'], side=['b'])))
         frame = dict(id=3, goal=dict(kind='landing', face='b2'), parents=[dict(decisionNode='root')], goalRequest=dict(afterTick=0), records=[],
                      generation=dict(generated=9, screenedPrefixes=1, policyRejections=2, totalExpandedPrefixes=2,
@@ -207,7 +212,9 @@ class TraceTests(unittest.TestCase):
                       'or minimum-run bound).\nFaster take-offs: no run count below the bound passed the screens: step-up '
                       'onto B2.\n\nSide variants:\n\n- slab boost onto B2 from its X- side: reserved behind node 3.2 (its Z- '
                       "side row was slack); restored: node 3.2's branch died.\n- normal step onto B2 from its X+ side: promoted: "
-                      "node 3.2's Z- side row was tight, an unsolved node failed.\n\n", markdown)
+                      "node 3.2's Z- side row was tight, an unsolved node failed.\n- corner jump cancel onto B2 "
+                      "from its X- side, then corner blip onto B4 from its Z+ side: promoted: node 3.2's X+ and Z- "
+                      "side rows were tight.\n\n", markdown)
 
     def test_a_kept_over_or_under_side_is_named_by_its_passage_face(self):
         # Every side of a passage avoids its one hit face, which names it: the under side and the X side alike.

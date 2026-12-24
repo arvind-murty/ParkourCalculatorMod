@@ -50,7 +50,7 @@ struct RecordedMovement {
     std::int64_t ticks = 0, run_ticks = 0;
     bool jump = false;
     std::optional<std::string> support, target;
-    std::optional<AxisSide> side;
+    std::vector<AxisSide> sides;  // a side variant's judged crossings' sides; none untagged
 };
 
 struct CandidateEvent {

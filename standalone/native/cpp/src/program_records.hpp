@@ -38,6 +38,7 @@ struct TextCodec<EntryKey> {
     }
 };
 
+PKC_RECORD(SideCrossing);
 PKC_RECORD(SideVariant);
 PKC_RECORD(BackwardMeasures);
 PKC_RECORD(BackwardVerdict);
@@ -230,13 +231,18 @@ PKC_MEMOIZED(Trace);
 PKC_MEMOIZED(Program);
 
 template <class R, class V>
-void describe(R& s, V& v, SideVariant*) {
-    v.req("key", s.key);
-    v.req("forward", s.forward);
+void describe(R& s, V& v, SideCrossing*) {
     v.req("row", s.row);
     v.req("case", s.movement_case);
     v.req("face", s.face);
     v.req("side", s.side);
+}
+
+template <class R, class V>
+void describe(R& s, V& v, SideVariant*) {
+    v.req("key", s.key);
+    v.req("forward", s.forward);
+    v.req("crossings", s.crossings);
 }
 
 template <class R, class V>

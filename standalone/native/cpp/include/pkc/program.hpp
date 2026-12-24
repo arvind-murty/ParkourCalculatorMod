@@ -375,16 +375,22 @@ struct TakeoffSearch {
     std::int64_t round = 0;
 };
 
-// A side of a normal step or slab boost move entered from several sides: the move's key (the first 16 hex digits of
-// its rows' hash), whether this side is forward at the decision point, its keep-outside row, the movement case and
-// face, and the side (the row's axis and sign).
-struct SideVariant {
-    std::string key;
-    bool forward = false;
+// One crossing the side release judges: its keep-outside row, the movement case and face it enters (or passes the
+// corner of), and the side (the row's axis and sign).
+struct SideCrossing {
     ConstraintRow row;
     MovementCase movement_case = MovementCase::normal_step;  // key "case"
     std::string face;
     AxisSide side = AxisSide::x_plus;
+};
+
+// A side of a move entered from several sides: the move's key (the first 16 hex digits of the hash of its cases and the
+// rows its sides share), whether this side is forward at the decision point (every crossing forward), and its judged
+// crossings in the move's order (a grind's or corner jump cancel's first, then a blip-family ending's).
+struct SideVariant {
+    std::string key;
+    bool forward = false;
+    std::vector<SideCrossing> crossings;
 };
 
 // The landing rules measured on one landing region, in blocks (heuristics/backward.hpp backward_measures); a rule

@@ -1657,29 +1657,42 @@ TEST(AnchorDFSTests, AForwardSideVariantReadsItsKeepOutsideRowAtItsTick) {
     };
     const Scene s = scene();
     const Value p = extend(s, empty_history(s), "mid", 10);
-    const auto variant = [&](const std::string& node, bool forward, std::int64_t t1, const std::string& cmp, double rhs) {
+    using Row = std::tuple<std::int64_t, std::string, double>;  // t1, cmp, rhs
+    auto crossing = [](const Row& r) {
+        const auto& [t1, cmp, rhs] = r;
+        return object({{"row", object({{"mode", text("Z")}, {"t1", integer_value(t1)}, {"cmp", text(cmp)},
+                                       {"rhs", real(rhs)}, {"name", text("case:outside")}})},
+                       {"case", text("normal_step")},
+                       {"face", text("mid")},
+                       {"side", text(cmp == "LE" ? "Z-" : "Z+")}});
+    };
+    // A tag judged at each of `rows`, in order.
+    const auto variant = [&](const std::string& node, bool forward, const std::vector<Row>& rows) {
         Object q = fields(p);
         put(q, "decisionNode", text(node));
+        Array crossings;
+        for (const Row& r : rows) crossings.push_back(crossing(r));
         put(q, "sideVariant", object({{"key", text("0123456789abcdef")},
                                       {"forward", boolean(forward)},
-                                      {"row", object({{"mode", text("Z")}, {"t1", integer_value(t1)}, {"cmp", text(cmp)},
-                                                      {"rhs", real(rhs)}, {"name", text("case:outside")}})},
-                                      {"case", text("normal_step")},
-                                      {"face", text("mid")},
-                                      {"side", text(cmp == "LE" ? "Z-" : "Z+")}}));
+                                      {"crossings", array(std::move(crossings))}}));
         return object(std::move(q));
     };
     Object outcomes;
     Value q;
-    for (const auto& [t1, cmp, rhs] : std::vector<std::tuple<std::int64_t, std::string, double>>{
-             {3, "LE", 1.}, {4, "LE", 1.}, {5, "LE", 1.}, {4, "GE", .9992}}) {
-        q = variant("node:" + std::to_string(t1) + cmp, true, t1, cmp, rhs);
-        outcomes.emplace_back(std::to_string(t1) + cmp, key(check(q), "sideOutcome"));
+    for (const Row& r : std::vector<Row>{{3, "LE", 1.}, {4, "LE", 1.}, {5, "LE", 1.}, {4, "GE", .9992}}) {
+        q = variant("node:" + std::to_string(std::get<0>(r)) + std::get<1>(r), true, {r});
+        outcomes.emplace_back(std::to_string(std::get<0>(r)) + std::get<1>(r), key(check(q), "sideOutcome"));
     }
     outcomes.emplace_back("again", key(check(q), "sideOutcome"));
-    const Value held = check(variant("node:held", false, 4, "LE", 1.));
-    EXPECT_TRUE(json_eq(json(R"({"3LE": "slack", "4LE": "tight", "5LE": "slack", "4GE": "tight", "again": "tight"})"),
-                      object(outcomes)));
+    // Judged at two crossings: tight when either row binds (here the second alone), slack when neither does.
+    outcomes.emplace_back("3LE,4LE", key(check(variant("node:two", true, {{3, "LE", 1.}, {4, "LE", 1.}})),
+                                         "sideOutcome"));
+    outcomes.emplace_back("3LE,5LE", key(check(variant("node:none", true, {{3, "LE", 1.}, {5, "LE", 1.}})),
+                                         "sideOutcome"));
+    const Value held = check(variant("node:held", false, {{4, "LE", 1.}}));
+    EXPECT_TRUE(json_eq(json(R"({"3LE": "slack", "4LE": "tight", "5LE": "slack", "4GE": "tight", "again": "tight",
+                                 "3LE,4LE": "tight", "3LE,5LE": "slack"})"),
+                        object(outcomes)));
     const NodeEntry* saved = check.nodes.find("node:4GE");
     ASSERT_NE(nullptr, saved);
     EXPECT_EQ(std::optional<SideOutcome>(SideOutcome::tight), saved->side_outcome);
@@ -1693,9 +1706,9 @@ TEST(AnchorDFSTests, AnUnsolvedForwardSideVariantIsTight) {
     const Value p = extend(s, empty_history(s), "mid", 10);
     Object q = fields(p);
     put(q, "decisionNode", text("node:forward"));
-    put(q, "sideVariant", json(R"({"key": "0123456789abcdef", "forward": true,
-        "row": {"mode": "Z", "t1": 4, "cmp": "LE", "rhs": 1.0, "name": "case:outside"},
-        "case": "normal_step", "face": "mid", "side": "Z-"})"));
+    put(q, "sideVariant", json(R"({"key": "0123456789abcdef", "forward": true, "crossings": [
+        {"row": {"mode": "Z", "t1": 4, "cmp": "LE", "rhs": 1.0, "name": "case:outside"},
+         "case": "normal_step", "face": "mid", "side": "Z-"}]})"));
     NodeOptions options;
     options.solve_interval = 2;  // run_tree(interval=2): solveEveryDecisionLevels
     Scene mid = s;
@@ -2189,7 +2202,7 @@ TEST(SideOutcomeNodeSolveTests, TheForwardSlabBoostRowIsSlackAfterThreeRunTicksA
         for (const char* f : {"decisionPoint", "decisionVelocity", "decisionPointTick"})
             if (const Value* v = get(fields(root_value), f)) put(child, f, *v);
         SideVariant tag = *boosts[0].side_variant;
-        tag.row.t1 = p.profile.duration;
+        tag.crossings.at(0).row.t1 = p.profile.duration;
         put(child, "decisionNode", text("forward:" + std::to_string(k)));
         put(child, "decisionParent", get_or_null(fields(root_value), "decisionNode"));
         put(child, "decisionDepth", integer_value(1));
