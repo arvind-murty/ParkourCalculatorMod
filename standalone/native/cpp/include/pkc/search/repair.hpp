@@ -25,6 +25,13 @@ namespace pkc {
 SceneCheck check_geometry(const SceneGeometry& faces, const CollisionScene& geometry, const Plan& plan,
                           const Candidate& candidate, const VerticalCheck& vertical, const SolveHooks& hooks,
                           double seconds);
+// The first low ceiling over a normal step's, slab boost's or corner jump cancel's take-off (user: "after we get the
+// solved route, we check the positions the tick before each step-up, slab-boost, and corner jump cancel"), in case
+// order: an underside whose plane is at least the take-off feet and below the step face's plane, whose cover holds the
+// solved take-off point (`overlaps`). Its check fails at the case's input with that underside as its clip; Minecraft's
+// step rises from the take-off box, so the ceiling stops the step. None: no case takes off under a ceiling.
+std::optional<SceneCheck> takeoff_ceiling(const SceneGeometry& faces, const Profile& profile,
+                                          const Candidate& candidate, const VerticalCheck& vertical);
 
 struct RepairScope {
     std::string solve_identity;

@@ -1961,5 +1961,91 @@ TEST(AnchorRepairTests, PreSolveProofsCompleteAnAlternativeWithoutIpopt) {
     EXPECT_EQ(1u, length(key(interrupted, "unresolved")));
 }
 
+// The start top b0 (plane 1), a step face b1 up +x (plane 1.5, x 1.7..3.3 by z -.3..2.3) and a low ceiling b2 over
+// the take-off (underside plane 1.2, cover x .7..1.7 by z -.3..1.3: the step clips it at x 1.7, a closed edge),
+// ExposureTests.AStepOrSlabBoostTakesOffFromOutsideALowCeiling's scene in player space.
+SceneGeometry takeoff_scene() {
+    return SceneGeometry({{-2., 0., -2., 2., 1., 4.}, {2., 0., 0., 3., 1.5, 2.}, {1., 3., 0., 2., 4., 1.}},
+                         {"b0", "b1", "b2"});
+}
+
+// One `kind` case onto b1 at input 2 (plane: a corner jump cancel's is its take-off height), its take-off at state 2
+// at `at` with feet `feet`.
+std::optional<SceneCheck> takeoff_at(const SceneGeometry& faces, MovementCase kind, std::array<double, 2> at,
+                                     double feet = 1.) {
+    CaseEvent event;
+    event.type = MovementType::stepping;
+    event.movement_case = kind;
+    event.input = 2;
+    event.plane = kind == MovementCase::corner_jump_cancel ? 1. : 1.5;
+    event.face = "b1";
+    Profile profile;
+    profile.case_events = {event};
+    Candidate candidate;
+    candidate.positions = {{-1., .5}, {0., .5}, at, {2., .5}};
+    VerticalCheck vertical;
+    vertical.y = {1., 1., feet, 1.5};
+    return takeoff_ceiling(faces, profile, candidate, vertical);
+}
+
+TEST(TakeoffCeilingTests, ALowCeilingOverAStepsTakeoffIsTheHit) {
+    const SceneGeometry faces = takeoff_scene();
+    const Face& ceiling = faces.face("b2 under");
+    ASSERT_EQ(1.2, round(ceiling.plane * 1e6) / 1e6);
+    for (const MovementCase kind :
+         {MovementCase::normal_step, MovementCase::slab_boost, MovementCase::corner_jump_cancel}) {
+        SCOPED_TRACE(std::string(codec::enum_name(kind)));
+        // Under the ceiling: the ceiling at the case's input, its rectangle, the take-off point.
+        const std::optional<SceneCheck> hit = takeoff_at(faces, kind, {1.2, .5});
+        ASSERT_TRUE(hit);
+        EXPECT_FALSE(hit->feasible);
+        EXPECT_EQ(std::optional<SceneCheckReason>(SceneCheckReason::takeoff_ceiling), hit->reason);
+        EXPECT_EQ(std::optional<std::int64_t>(2), hit->tick);
+        EXPECT_EQ(std::optional<std::string>(ceiling.name), hit->face);
+        EXPECT_EQ(std::optional<std::int64_t>(static_cast<std::int64_t>(cover_rectangle(ceiling, 1.2, .5))),
+                  hit->rectangle);
+        EXPECT_EQ(std::optional<std::int64_t>(1), hit->axis);
+        EXPECT_EQ(std::optional<std::int64_t>(1), hit->direction);
+        EXPECT_EQ((std::optional<std::array<double, 3>>(std::array<double, 3>{1.2, 1., .5})), hit->position);
+        ASSERT_TRUE(hit->clips && hit->clips->size() == 1u);
+        EXPECT_EQ(ceiling.name, hit->clips->front().face);
+        // Beside it, or on its open +z edge (the replay's strict overlap, `overlaps`): none; on its closed +x edge (the
+        // step's side): the ceiling.
+        EXPECT_FALSE(takeoff_at(faces, kind, {1.2, 1.5}));
+        const Rect& cover = ceiling.cover.front();  // [x0, z0, x1, z1], the half-width's f32 rounding included
+        EXPECT_FALSE(takeoff_at(faces, kind, {1.2, cover[3]}));
+        EXPECT_TRUE(takeoff_at(faces, kind, {cover[2], .5}));
+        // Feet above its plane: the ceiling is below them, none.
+        EXPECT_FALSE(takeoff_at(faces, kind, {1.2, .5}, 1.25));
+    }
+    // An underside at the step's top or above it (plane 1.5) leaves the room the step needs: none.
+    const SceneGeometry high({{-2., 0., -2., 2., 1., 4.}, {2., 0., 0., 3., 1.5, 2.}, {1., 3.3, 0., 2., 4., 1.}},
+                             {"b0", "b1", "b2"});
+    EXPECT_FALSE(takeoff_at(high, MovementCase::normal_step, {1.2, .5}));
+    // Only the three cases that rise from the take-off box.
+    EXPECT_FALSE(takeoff_at(faces, MovementCase::blip, {1.2, .5}));
+}
+
+TEST(TakeoffCeilingTests, TheFirstCaseTakingOffUnderACeilingIsTheHit) {
+    // A normal step at input 0 beside the ceiling, then one at input 2 under it: the hit is the second's.
+    const SceneGeometry faces = takeoff_scene();
+    CaseEvent beside;
+    beside.type = MovementType::stepping;
+    beside.input = 0;
+    beside.plane = 1.5;
+    beside.face = "b1";
+    CaseEvent under = beside;
+    under.input = 2;
+    Profile profile;
+    profile.case_events = {beside, under};
+    Candidate candidate;
+    candidate.positions = {{1.2, 1.5}, {1.2, 1.}, {1.2, .5}, {2., .5}};
+    VerticalCheck vertical;
+    vertical.y = {1., 1., 1., 1.5};
+    const std::optional<SceneCheck> hit = takeoff_ceiling(faces, profile, candidate, vertical);
+    ASSERT_TRUE(hit);
+    EXPECT_EQ(std::optional<std::int64_t>(2), hit->tick);
+}
+
 }  // namespace
 }  // namespace pkc
