@@ -187,11 +187,7 @@ def movement(profile, names):
                    for r in profile.get('positionConstraints',[])
                    if r.get('name') == name and r.get('t1') == tick+after and r['mode'] in axes]
         lower = event.get('lowerFace')
-        # A step's take-off keeps out from under each low ceiling (`ceiling_clear:<owner>` rows).
-        ceilings = [(r['name'].split(':',1)[1],r['mode']+('+' if r['cmp'] == 'GE' else '-'))
-                    for r in profile.get('positionConstraints',[])
-                    if r.get('name','').startswith('ceiling_clear:') and r.get('t1') == tick]
-        return dict(case=event.get('case'),tick=tick,entries=entries,ceilings=ceilings,
+        return dict(case=event.get('case'),tick=tick,entries=entries,
                     **({'face':event['face']} if 'face' in event else {}),
                     **({'lower':lower} if lower else {}))
     return dict(jumps=[t for t,jump in enumerate(profile.get('jump',[])) if jump],
@@ -299,12 +295,11 @@ def case_text(c):
     side = (f' from its {entries[0]} side' + (f' by its {"".join(entries)} way' if len(entries) > 1 else '')
             if entries else '')
     landing = f'lands on {face_text(c["lower"])} and ' if c.get('lower') else ''
-    ceilings = ''.join(f', keeping to the {s} side of ceiling {face_text(owner)}' for owner,s in c.get('ceilings',[]))
     if c['case'] in ('corner_jump_cancel','corner_blip','corner_blip_up'):
         verb = dict(corner_jump_cancel='corner jump cancel',corner_blip='corner blips',corner_blip_up='corner blips up')[c['case']]
-        return f'{landing}{verb} past {block}\'s {"".join(c["entries"]) or "?"} corner t{c["tick"]}{ceilings}'
+        return f'{landing}{verb} past {block}\'s {"".join(c["entries"]) or "?"} corner t{c["tick"]}'
     verb = dict(grind='grinds under', blip='blips onto', blip_up='blips up onto').get(c['case'],c['case'].replace('_',' ')+' onto')
-    return f'{landing}{verb} {block} t{c["tick"]}{side}{ceilings}'
+    return f'{landing}{verb} {block} t{c["tick"]}{side}'
 
 
 def node_trace(state, scene=None):

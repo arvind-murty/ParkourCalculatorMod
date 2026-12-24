@@ -7,7 +7,8 @@
 - Case geometry follows the exposed scene surfaces: sides only where exposed at the feet height, corners only at
   convex corners, regions on merged top faces.
 - A normal step, slab boost or corner jump cancel takes off outside every ceiling leaving less than 1.8 of room over
-  the higher top.
+  the higher top: generation builds no rows for it; the repair's take-off check finds such a ceiling over a solved
+  take-off and the repair takes the take-off out from under it.
 - No stepping case touches a merged top face the route has already left; grinds and ceiling hits may.
 
 The user's definitions of the stepping vocabulary and cases. The named cases are the movement types; Minecraft's internal step branches are not enumerated as separate types.
@@ -45,7 +46,7 @@ Let a be the lower block's height, b the higher block's height, yL the landing-t
 
 ### Normal stepping
 
-Grounded movement rises by at most 0.6. All inputs in this movement are run inputs; there is no invented air tick or jump impulse. Use the appropriate before/after block constraints. The take-off is outside every low ceiling (below).
+Grounded movement rises by at most 0.6. All inputs in this movement are run inputs; there is no invented air tick or jump impulse. Use the appropriate before/after block constraints. The take-off is outside every low ceiling (below), by the repair.
 
 ### Slab boost / stair boost
 
@@ -54,7 +55,7 @@ names a slab boost covers stair boosts.
 
 The position before the jump tick is on the lower level. The jump tick is on the higher level, with the specified rise approximately 0.42 through 0.6. The jump impulse and usual jump horizontal movement apply, while stepping changes the Y outcome: the feet end the jump tick at the higher top's height with no rise left. One air input follows the jump and lands on the higher top, the ordinary two-input airtime: the slab boost's move is both inputs, ending grounded on that top. Its landing tick (the tick before the ground) is the jump tick, where the case's own rows already hold the player over the top, so the landing adds no reach check or rectangle choice of its own. A flight that would leave the top on that air input is not a slab boost.
 
-**Take-off ceilings (normal step, slab boost, corner jump cancel).** Minecraft's step rises from the take-off box, so a ceiling above it that leaves less than 1.8 of room over the higher top (expanded underside below b) stops the rise short. A slab boost or corner jump cancel is then a normal jump in front of a wall, with that ceiling handled as an ordinary ceiling hit. The take-off of these cases must be outside every such ceiling it can reach: per ceiling, one of its ways off (`ways_off`), from the first leave set toward the position after (`leave_sets`; a corner jump cancel's past the corner) that has a way in reach at the take-off, its rows `ceiling_clear:<ceiling>`, one per bound ([scene surfaces](SCENE_SURFACES.md#edges-sides-and-walls)), as the walk-off and the repair leave a face. Grind already enters from outside its ceiling.
+**Take-off ceilings (normal step, slab boost, corner jump cancel).** Minecraft's step rises from the take-off box, so a ceiling above it that leaves less than 1.8 of room over the higher top (expanded underside below b) stops the rise short. A slab boost or corner jump cancel is then a normal jump in front of a wall, with that ceiling handled as an ordinary ceiling hit. The take-off of these cases must be outside every such ceiling. Generation builds no rows for it (a ceiling covers only some arrivals' take-offs, so its rows would make the case's variants depend on the arrival): after a solve, the repair's take-off check (`takeoff_ceiling`, `search/repair`) finds an underside over the solved take-off point between the take-off feet and the higher top's plane, and the repair leaves that ceiling by its ways off at the take-off, sorted toward the position after (the higher top's rectangle; a corner jump cancel's region past the corner) ([avoidance passages](AVOIDANCE_PASSAGES.md#stay-back-or-go-past)). Grind already enters from outside its ceiling.
 
 ### Blip
 
@@ -171,8 +172,7 @@ face's step neighbours ([obstacle relevance](OBSTACLE_RELEVANCE.md)). The cases'
 | ceiling | ceiling_hit | Normal upward air, or initial jump | Actual underside plane and zero vertical carry before gravity/drag |
 | ceiling | grind | Ground/jump into J | Outside before J, under low ceiling on J, zero rise; ordinary air follows |
 
-Owners: `movement/cases` builds named case constraints on `movement/vertical_profiles`,
-and the take-off ceiling rows (`ceiling_clearances`);
+Owners: `movement/cases` builds named case constraints on `movement/vertical_profiles`;
 `movement/generation` proposes support and corner cases; `movement/generation`
 proposes ceiling and grind cases (at an ordinary decision, those whose position after the landing rules flag, or
 entered across a backward side, are held as backward

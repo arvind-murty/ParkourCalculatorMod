@@ -63,17 +63,6 @@ std::vector<Program> stepping_case_programs(const Value& solids, MovementCase ki
     return out;
 }
 
-std::vector<std::vector<ConstraintRow>> ceiling_clear_rows(const Value& solids, MovementCase kind) {
-    const GenerationContext c = rest_context(solids, kind);
-    std::vector<std::vector<ConstraintRow>> out;
-    for (const MovementChoice& choice : generate_choices(MovementType::stepping, c)) {
-        out.emplace_back();
-        for (const ConstraintRow& r : choice.profile.position_constraints)
-            if (r.name && r.name->rfind("ceiling_clear:", 0) == 0) out.back().push_back(r);
-    }
-    return out;
-}
-
 Program scalar_program(const Value& scalar) {
     const Object& s = fields(scalar);
     Object profile = fields(json(R"({"duration": 0, "jump": [], "sneak": [], "ladderTicks": [false], "contacts": [],

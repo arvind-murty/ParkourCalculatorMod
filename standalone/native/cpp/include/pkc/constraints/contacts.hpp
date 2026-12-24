@@ -1,5 +1,5 @@
-// Leave sets over a face's ways off, a way's rows and the drop rule (the run-off walk-off, take-off ceiling avoidance
-// and the repair), and the run-off's walk-off faces.
+// Leave sets over a face's ways off, a way's rows and the drop rule (the run-off walk-off and the repair), and the
+// run-off's walk-off faces.
 #pragma once
 
 #include <array>

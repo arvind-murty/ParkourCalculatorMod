@@ -410,12 +410,9 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                 const CaseEvent event = case_event(c, 0, face.plane, name,
                                                    {{jumping ? "beforeJump" : "beforeStep", 0},
                                                     {jumping ? "jump" : "hit", 1}});
-                // Each top rectangle the move can land on, with its take-off's ways out from under every low ceiling
-                // toward that rectangle. Neither depends on the entry edge.
+                // Each top rectangle the move can land on (it does not depend on the entry edge). A low ceiling over
+                // the take-off is the repair's (the take-off check, search/repair).
                 const std::vector<TopChoice> tops = after_choices(context, event, jumping);
-                std::vector<std::vector<Rows>> clearances;
-                for (const TopChoice& top : tops)
-                    clearances.push_back(ceiling_clearances(context, y0, face.plane, jumping, rows_region(top.rows)));
                 // A slab boost's jump tick ends at the top's height with its rise spent (vertical.cpp), so the one air
                 // tick after it lands on the top: one move ending grounded there. Its landing tick is the jump tick,
                 // where the case's own rows already hold it over the top: the landing and the position after are one
@@ -428,24 +425,22 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                     lands->direction = -1;
                     lands->plane = face.plane;
                 }
-                // Each top rectangle with each way into it (entries), and each take-off clearance toward it.
-                for (std::size_t t = 0; t < tops.size(); ++t) {
-                    const auto& [top, top_backward, top_measures] = tops[t];
-                    for (const Rows& entry : entries(face, rows_region(top), y0, 0, "case:outside"))
-                        for (const auto& clear : clearances[t]) {
-                            const auto rows = concat(concat(entry, clear), top);
-                            if (!made.insert({c, rows}).second || !rows_reachable(context, rows, jumping, label(name, c)))
-                                continue;
-                            std::vector<ContactEvent> finite;
-                            if (lands) finite.push_back(contact_event(face, Axis::y, -1, 1, ContactRole::landing));
-                            if (auto choice = named(context, MovementType::stepping, event, jumping, rows, name,
-                                                    std::move(finite), lands);
-                                choice && choice_reachable(context, *choice, jumping, label(name, c))) {
-                                choice->backward = top_measures;
-                                choice->backward_verdict = top_backward;
-                                found.push_back({std::move(*choice), concat(clear, top), c, rows[0]});
-                            }
+                // Each top rectangle with each way into it (entries).
+                for (const auto& [top, top_backward, top_measures] : tops) {
+                    for (const Rows& entry : entries(face, rows_region(top), y0, 0, "case:outside")) {
+                        const auto rows = concat(entry, top);
+                        if (!made.insert({c, rows}).second || !rows_reachable(context, rows, jumping, label(name, c)))
+                            continue;
+                        std::vector<ContactEvent> finite;
+                        if (lands) finite.push_back(contact_event(face, Axis::y, -1, 1, ContactRole::landing));
+                        if (auto choice = named(context, MovementType::stepping, event, jumping, rows, name,
+                                                std::move(finite), lands);
+                            choice && choice_reachable(context, *choice, jumping, label(name, c))) {
+                            choice->backward = top_measures;
+                            choice->backward_verdict = top_backward;
+                            found.push_back({std::move(*choice), top, c, rows[0]});
                         }
+                    }
                 }
             }
             if (enabled(context, MovementCase::corner_jump_cancel) && f32(.42) < rise && rise <= f32(.6)) {
@@ -453,41 +448,30 @@ std::vector<MovementChoice> stepping_choices(const GenerationContext& context) {
                 CaseEvent corner_event = case_event(MovementCase::corner_jump_cancel, 0, context.state.position, name,
                                                     {{"beforeJump", 0}, {"jump", 1}});
                 corner_event.higher_height = face.plane;
-                // Its position after (past the corner, beside the Z edge's run), its open side closed by the reach there.
-                const std::optional<SpaceBox> after_reach =
-                    approach_state(context, stepping(corner_event).state, true);
                 for (std::int64_t xdir : {-1, 1})
                     for (std::int64_t zdir : {-1, 1}) {
                         // corner_rows enter across the X side facing -xdir; the Z side is only passed. The move ends
                         // in the air after its jump tick, so it needs nothing under that tick: its landing is the next
-                        // move's.
+                        // move's. Its zero rise is the step's, so a low ceiling over the take-off stops it: the
+                        // repair's (the take-off check, search/repair).
                         for (const Corner& corner : convex_corners(face, xdir, zdir, y0)) {
-                            const Rows entry = with_part(corner_rows(corner, 0, 1, xdir), RowPart::variant);
-                            const Rows past = after_rows(corner_event, entry);
-                            // Its zero rise is the step's, so a low ceiling over the take-off stops it as it stops a
-                            // slab boost: its take-off keeps out from under each, toward the position after.
-                            const auto clearances =
-                                ceiling_clearances(context, y0, face.plane, true,
-                                                   after_reach ? rows_region(past, *after_reach) : rows_region(past));
-                            for (const auto& clear : clearances) {
-                                if (context.observe_corner_rows) context.observe_corner_rows();
-                                const auto rows = concat(entry, clear);
-                                // The rows must reach, and the corner's crossing (its own check).
-                                if (!made.insert({MovementCase::corner_jump_cancel, rows}).second ||
-                                    !rows_reachable(context, rows, true, reach_label) ||
-                                    !corner_crossing_reachable(context, rows, 0, true, reach_label))
-                                    continue;
-                                CaseEvent event = corner_event;
-                                TopChoice after = corner_after(context, event, rows, true);
-                                if (auto choice = named(context, MovementType::stepping, std::move(event), true,
-                                                        rows, std::nullopt);
-                                    choice && choice_reachable(context, *choice, true, reach_label)) {
-                                    choice->backward = std::move(after.measures);
-                                    choice->backward_verdict = std::move(after.backward);
-                                    // The corners are the sides of one move; the X edge's row is the entry.
-                                    found.push_back(
-                                        {std::move(*choice), clear, MovementCase::corner_jump_cancel, rows[0]});
-                                }
+                            if (context.observe_corner_rows) context.observe_corner_rows();
+                            const Rows rows = with_part(corner_rows(corner, 0, 1, xdir), RowPart::variant);
+                            // The rows must reach, and the corner's crossing (its own check).
+                            if (!made.insert({MovementCase::corner_jump_cancel, rows}).second ||
+                                !rows_reachable(context, rows, true, reach_label) ||
+                                !corner_crossing_reachable(context, rows, 0, true, reach_label))
+                                continue;
+                            CaseEvent event = corner_event;
+                            TopChoice after = corner_after(context, event, rows, true);
+                            if (auto choice = named(context, MovementType::stepping, std::move(event), true, rows,
+                                                    std::nullopt);
+                                choice && choice_reachable(context, *choice, true, reach_label)) {
+                                choice->backward = std::move(after.measures);
+                                choice->backward_verdict = std::move(after.backward);
+                                // The corners are the sides of one move (no shared rows); the X edge's row is the
+                                // entry.
+                                found.push_back({std::move(*choice), {}, MovementCase::corner_jump_cancel, rows[0]});
                             }
                         }
                     }
