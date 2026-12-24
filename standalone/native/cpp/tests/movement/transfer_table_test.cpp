@@ -1172,13 +1172,7 @@ TEST(TransferTableTests, LandingGroupsPutBackwardCrossingsLast) {
         return false;
     };
     using Groups = std::map<std::string, std::set<std::string>>;
-    auto expect_groups = [](const Groups& expected, const Groups& got) {
-        for (const auto& [crossing, group] : expected) {
-            SCOPED_TRACE(crossing);
-            ASSERT_TRUE(got.count(crossing));
-            EXPECT_EQ(group, got.at(crossing));
-        }
-    };
+    auto expect_groups = [](const Groups& expected, const Groups& got) { EXPECT_EQ(expected, got); };
     {
         // Walk-off from start (x -0.3..1.3, z -0.3..1.3) onto east (x 1.7..3.3, same z): +x forward, the z ways side,
         // -x backward.
@@ -1191,11 +1185,13 @@ TEST(TransferTableTests, LandingGroupsPutBackwardCrossingsLast) {
     }
     {
         // From the L, east lies under the notch: the notch way (past start's +x edge and below arm's -z edge) is
-        // forward, and -x is side, not backward: the L reaches x 4.3, past east.
+        // forward, and -x is side, not backward: the L reaches x 4.3, past east. The other ways (-z, +z, and +x past
+        // arm's end) are side: east lies past none of their lines nor past the L's far side against them.
         SCOPED_TRACE("walk-off, L");
         const Scene s = ell_launch();
         EXPECT_TRUE(generated(s, "walk_off", "east"));
-        expect_groups({{"+x-z", {"forward"}}, {"-x", {"side"}}}, classes(s, StartKind::walk_off, "east"));
+        expect_groups({{"+x-z", {"forward"}}, {"-x", {"side"}}, {"-z", {"side"}}, {"+z", {"side"}}, {"+x", {"side"}}},
+                      classes(s, StartKind::walk_off, "east"));
     }
     const std::string lid = R"(, {"id": "lid", "boxes": [[0, 4.1, 0, 1, 5, 1]]})";
     {
@@ -1209,12 +1205,14 @@ TEST(TransferTableTests, LandingGroupsPutBackwardCrossingsLast) {
                       classes(s, StartKind::grind, "east"));
     }
     {
-        // The same from the L: east is not past its far side (x 4.3), so the entry from +x is side.
+        // The same from the L: east is not past its far side (x 4.3), so the entry from +x is side; the others as from
+        // start alone (the L reaches z 4.3, so neither z entry is backward either).
         SCOPED_TRACE("grind, L");
         const Scene s = scene_of("[0.5, 2, 0.5]", "east", R"({"id": "start", "boxes": [[0, 1, 0, 1, 2, 4]]},
             {"id": "arm", "boxes": [[1, 1, 3, 4, 2, 4]]}, {"id": "east", "boxes": [[2, 0, -1, 3, 1.5, 2]]})" + lid);
         EXPECT_TRUE(generated(s, "grind", "east"));
-        expect_groups({{"+x", {"side"}}, {"-x", {"forward"}}}, classes(s, StartKind::grind, "east"));
+        expect_groups({{"+x", {"side"}}, {"-x", {"forward"}}, {"+z", {"side"}}, {"-z", {"side"}}},
+                      classes(s, StartKind::grind, "east"));
     }
     const std::string corner_blocks = R"({"id": "slab", "boxes": [[1, 0, -2, 2, 1.5, 2]]},
         {"id": "back", "boxes": [[-5, -1, -2, -3, 0.5, 2]]}, {"id": "far", "boxes": [[2.5, -1, -2, 5, 0.5, 2]]})";
@@ -1231,13 +1229,14 @@ TEST(TransferTableTests, LandingGroupsPutBackwardCrossingsLast) {
         expect_groups({{"-x", {"forward"}}, {"+x", {"backward"}}}, classes(s, StartKind::corner_jump_cancel, "far"));
     }
     {
-        // An arm on start's +z side reaching x -5.3 makes start an L past back: back is no longer behind it.
+        // An arm on start's +z side reaching x -5.3 makes start an L past back: back is no longer behind it for the +x
+        // movers (side); the -x movers still cross toward it (forward).
         SCOPED_TRACE("corner, L");
         const Scene s = scene_of("[-0.5, 1, 0.5]", "back",
                                  R"({"id": "start", "boxes": [[-2, 0, -2, 1, 1, 2]]},
             {"id": "arm", "boxes": [[-5, 0, 2, 1, 1, 3]]}, )" + corner_blocks);
         EXPECT_TRUE(generated(s, "corner_jump_cancel", "back"));
-        expect_groups({{"-x", {"side"}}}, classes(s, StartKind::corner_jump_cancel, "back"));
+        expect_groups({{"-x", {"side"}}, {"+x", {"forward"}}}, classes(s, StartKind::corner_jump_cancel, "back"));
     }
     {
         // A jump and a ceiling hit cross nothing: every variant side.
@@ -1287,6 +1286,7 @@ TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
             if (!g.path.target.supported && seen.insert(g.path.target).second) cases.push_back({s, g.end, true});
     }
     std::set<std::string> compared, from_pretend;
+    std::size_t contradicting = 0, formula = 0;  // generated paths the table leaves out, by why
     for (const Case& c : cases) {
         InteractionGate gate(c.scene);
         const std::optional<Launch> launch = AnchorScene(c.scene).launch_of(c.root);
@@ -1294,13 +1294,44 @@ TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
         const TransferTable& table = gate.transfers(launch);
         const std::map<Path, std::set<Rows>> whole = table_rows(table), endings = table_rows(table, true);
         std::map<Path, std::set<Rows>> generated;
-        for (const Generated& g : generated_ends(c.scene, c.root, 0, false)) generated[g.path].insert(g.rows);
+        std::map<Path, std::int64_t> airtime;  // the generator's fastest on each path
+        for (const Generated& g : generated_ends(c.scene, c.root, 0, false)) {
+            generated[g.path].insert(g.rows);
+            const auto [it, inserted] = airtime.emplace(g.path, g.airtime);
+            if (!inserted) it->second = std::min(it->second, g.airtime);
+        }
+        const Face& from = gate.geometry().face(launch.value().face);
         for (const auto& [path, rows] : generated) {
-            const auto listed = whole.find(path);
-            // A move the table's reach formula leaves out, or one whose every combination contradicts (the
-            // contradiction test checks those).
-            if (listed == whole.end()) continue;
             SCOPED_TRACE(trace_of(path));
+            const auto listed = whole.find(path);
+            if (listed == whole.end()) {
+                // Left out: every generated combination contradicts (a walk-off's with each way off a supported
+                // launch), or the table's formula leaves its landing out: not in the face table's set, or past its
+                // reach at the airtime. Checked for a land ending of a start the table lists.
+                const bool holding = std::any_of(rows.begin(), rows.end(), [&](const Rows& r) {
+                    if (path.start != "walk_off" || !launch->supported) return rows_bound_regions(r);
+                    const std::vector<FaceSide> ways = ways_off(from);
+                    return std::any_of(ways.begin(), ways.end(), [&](const FaceSide& w) {
+                        return rows_bound_regions(joined(way_rows(w, 0, "walk_off:" + from.name), r));
+                    });
+                });
+                if (!holding) {
+                    ++contradicting;
+                    continue;
+                }
+                const bool start_listed = std::any_of(table.starts.begin(), table.starts.end(), [&](const auto& s) {
+                    return start_name(s.kind) == path.start && s.via == path.via;
+                });
+                if (path.ending != "land" || !start_listed) continue;
+                const FaceTable& kinds = gate.geometry().reachable(*launch);
+                const bool walk_off = path.start == "walk_off";
+                EXPECT_FALSE((walk_off ? kinds.walk_off : kinds.landing).count(path.target.face) &&
+                             within_reach(from, gate.geometry().face(path.target.face),
+                                          walk_off ? Takeoff::walk_off : Takeoff::jump, airtime.at(path)))
+                    << "a landing the formula lists, with rows that hold, is not in the table";
+                ++formula;
+                continue;
+            }
             const std::set<Rows>& expected = path.start == "walk_off" ? endings.at(path) : listed->second;
             // With no gate generation also builds combinations whose rows contradict, which the table leaves out; a
             // walk-off's generated rows are its ending's alone, which hold when one of the table's ways holds with
@@ -1330,6 +1361,7 @@ TEST(TransferTableTests, EachPathsVariantsAreTheGeneratorsWithNoGate) {
     for (const char* kind : {"jump", "ceiling", "grind", "corner_jump_cancel", "walk_off", "step", "slab_boost", "land",
                              "blip", "blip_up", "corner_blip", "corner_blip_up"})
         EXPECT_TRUE(compared.count(kind)) << kind;
+    EXPECT_GT(contradicting, 0u);  // course()'s corner jump cancel back onto start among them
     EXPECT_TRUE(from_pretend.count("walk_off"));
     EXPECT_TRUE(from_pretend.count("step") || from_pretend.count("slab_boost") ||
                 from_pretend.count("corner_jump_cancel"));
