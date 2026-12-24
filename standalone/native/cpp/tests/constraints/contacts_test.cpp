@@ -17,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include "pkc/envelopes.hpp"
+#include "pkc/heuristics/stepping.hpp"
 #include "pkc/io/store.hpp"
 #include "pkc/movement/cases.hpp"
 #include "pkc/movement/contact_combinations.hpp"
@@ -1180,77 +1181,248 @@ Value described(const std::vector<std::vector<MovementChoice>>& kinds) {  // [[(
     return array(out);
 }
 
-// From a grounded node, whose choices are its launch's transfer table's: every landing and ceiling hit the face table's
-// formula leaves out (its face not in the kind's set, or past within_reach at its own airtime or hit), built with the
-// generators' own builders on each rectangle of the face (a walk-off with each way off a supported launch whose rows
-// hold with it; none from the start position on its first tick, nor onto the launch face, the run tick), is a choice
-// whose child the screen's required-contact check rejects. Returns how many it checked.
-std::int64_t expect_left_out_rejected(const Program& node, InteractionGate& gate, const Launch& launch) {
-    GenerationContext c = context(node, gate);
-    c.launch = launch;
+using Rows = std::vector<ConstraintRow>;
+
+// Every move from a grounded node the generators built before they read the transfer table, built here with their
+// helpers over every face (no face table, every top a step's or blip's higher face): its key (the transfer's start and
+// ending, its faces) and its rows, each through `check`. Landings (a walk-off once per way off a supported launch;
+// none onto the launch face, the run tick, nor from the start position on its first tick), the blip family from each
+// lower rectangle, steps and slab boosts, corner jump cancels, ceiling hits and grinds; rows that bound no region are
+// no move.
+using Key = std::tuple<std::string, std::string, std::string, Rows>;
+void each_ground_move(const GenerationContext& c, const Program& node, const InteractionGate& gate,
+                      const std::function<void(const Key&, std::optional<MovementChoice>)>& check) {
     const SceneGeometry& geometry = gate.geometry();
-    const FaceTable& kinds = geometry.reachable(launch);
+    const Launch& launch = *c.launch;
     const Face& from = geometry.face(launch.face);
-    std::vector<std::vector<ConstraintRow>> ways;
+    std::vector<Rows> ways;
     if (launch.supported)
         for (const FaceSide& way : ways_off(from))
             ways.push_back(with_part(way_rows(way, 0, "walk_off:" + from.name), RowPart::variant));
     else
         ways.push_back({});
     const bool first_tick = node.profile.duration == 0 && launch.face == geometry.start_face(gate.scene()).name;
-    std::int64_t checked = 0;
-    auto expect_rejected = [&](std::optional<MovementChoice> choice, const std::string& face) {
-        if (!choice) return;
-        std::optional<Program> child = append_choice(node, *choice);
-        if (!child) return;
-        EXPECT_TRUE(gate.required(std::make_shared<const Program>(std::move(*child))).has_value())
-            << face << " from " << launch.face << " after " << node.profile.duration;
-        ++checked;
+    auto joined = [](Rows a, const Rows& b) {
+        a.insert(a.end(), b.begin(), b.end());
+        return a;
     };
+    auto event_of = [](MovementCase kind, std::int64_t input, double plane, const std::string& face, Anchors anchors) {
+        CaseEvent event;
+        event.movement_case = kind;
+        event.input = input;
+        event.plane = plane;
+        event.face = face;
+        event.anchors = std::move(anchors);
+        return event;
+    };
+    auto rectangle = [](const Region& r, std::int64_t state, const char* name) {
+        return with_part(rectangle_rows(r, state, name), RowPart::variant);
+    };
+    auto corners = [&](const Face& face, double y, std::int64_t first) {
+        std::vector<Rows> out;
+        for (std::int64_t xdir : {-1, 1})
+            for (std::int64_t zdir : {-1, 1})
+                for (const Corner& corner : convex_corners(face, xdir, zdir, y))
+                    out.push_back(with_part(corner_rows(corner, first, first + 1, xdir), RowPart::variant));
+        return out;
+    };
+    const double y0 = c.state.position;
     for (const Approach& a : choice_approaches(c)) {
-        for (const Face& face : geometry.faces(1, 1)) {
-            if (!a.jumping && (face.name == launch.face || (launch.supported && first_tick))) continue;
-            const std::optional<std::int64_t> t = first_descent(a.trace, face.plane);
+        const std::string start = a.jumping ? "jump" : "walk_off";
+        const std::vector<Rows> starts = a.jumping ? std::vector<Rows>{{}} : ways;
+        if (!a.jumping && launch.supported && first_tick) continue;
+        for (const Face& lower : geometry.faces(1, 1)) {
+            const std::optional<std::int64_t> t = first_descent(a.trace, lower.plane);
             if (!t) continue;
-            if ((a.jumping ? kinds.landing : kinds.walk_off).count(face.name) &&
-                within_reach(from, face, a.jumping ? Takeoff::jump : Takeoff::walk_off, *t + 1))
-                continue;  // the formula keeps it
-            const ContactEvent event = contact_event(face, Axis::y, -1, *t, ContactRole::landing);
-            for (const Region& r : face.regions)
-                for (const std::vector<ConstraintRow>& way :
-                     a.jumping ? std::vector<std::vector<ConstraintRow>>{{}} : ways) {
-                    std::vector<ConstraintRow> rows = way;
-                    for (const ConstraintRow& row :
-                         with_part(finite_rows(1, r, contact_region_offset(event)), RowPart::variant))
-                        rows.push_back(row);
+            const std::int64_t L = *t;
+            const double y = a.trace.position.at(static_cast<std::size_t>(L));
+            const ContactEvent landing = contact_event(lower, Axis::y, -1, L, ContactRole::landing);
+            for (const Region& r : lower.regions)
+                for (const Rows& way : starts) {
+                    if (!a.jumping && lower.name == launch.face) break;  // the run tick
+                    const Rows rows = joined(way, with_part(finite_rows(1, r, contact_region_offset(landing)),
+                                                            RowPart::variant));
                     if (!rows_bound_regions(rows)) continue;
                     ChoiceParts parts;
-                    parts.vertical = {VerticalContact{*t + 1, -1, face.plane}};
-                    parts.finite = {event};
+                    parts.vertical = {VerticalContact{L + 1, -1, lower.plane}};
+                    parts.finite = {landing};
                     parts.constraints = rows;
-                    parts.support = face.name;
+                    parts.support = lower.name;
                     parts.landing_phase = LandingPhase::pre;
-                    expect_rejected(event_choice(c, MovementType::normal, c.state, *t + 1, a.jumping, parts),
-                                    face.name);
+                    check({start + "/land", lower.name, "", rows},
+                          event_choice(c, MovementType::normal, c.state, L + 1, a.jumping, std::move(parts)));
                 }
-        }
-        if (!a.jumping || !gate.scene().ceiling_hits.value_or(true)) continue;
-        for (const Face* underside : geometry.contact_faces(1, -1)) {
-            const std::optional<std::int64_t> hit = first_rise(a.trace, underside->plane);
-            if (!hit) continue;
-            if (kinds.ceiling.count(underside->name) && within_reach(from, *underside, Takeoff::jump, *hit + 1))
-                continue;
-            const ContactEvent event = contact_event(*underside, Axis::y, 1, *hit, ContactRole::ceiling);
-            for (const Region& r : underside->regions) {
-                ChoiceParts parts;
-                parts.vertical = {VerticalContact{*hit + 1, 1, underside->plane}};
-                parts.finite = {event};
-                parts.constraints = with_part(finite_rows(1, r, contact_region_offset(event)), RowPart::variant);
-                expect_rejected(event_choice(c, MovementType::ceiling, c.state, *hit + 1, true, parts),
-                                underside->name);
+            // The blip family: on the lower landing's tick onto (or past a corner of) a higher top.
+            for (const Face& higher : geometry.faces(1, 1)) {
+                if (higher.plane <= lower.plane) continue;
+                const double rise = higher.plane - y;
+                for (const MovementCase kind : {MovementCase::blip, MovementCase::blip_up, MovementCase::corner_blip,
+                                                MovementCase::corner_blip_up}) {
+                    const bool above = kind == MovementCase::blip_up || kind == MovementCase::corner_blip_up;
+                    if (!(above ? y > higher.plane : 0 <= rise && rise <= f32(.6))) continue;
+                    CaseEvent event = event_of(kind, L, kind == MovementCase::blip ? higher.plane : y, higher.name,
+                                               {{"landing", L}, {"grounded", L + 1}});
+                    event.lower_height = lower.plane;
+                    event.higher_height = higher.plane;
+                    event.lower_face = lower.name;
+                    const std::optional<std::string> support =
+                        kind == MovementCase::blip ? std::optional<std::string>(higher.name) : std::nullopt;
+                    std::vector<Rows> options;
+                    if (kind == MovementCase::corner_blip || kind == MovementCase::corner_blip_up)
+                        options = corners(higher, y, L);
+                    else
+                        for (const Region& top : higher.regions)
+                            for (const EdgeEntry& entry :
+                                 entries(higher, top, y, L, kind == MovementCase::blip ? "blip:wall_avoid"
+                                                                                       : "blip_up:outside"))
+                                options.push_back(joined(entry.rows, rectangle(top, L + 1, region_rows(After::top))));
+                    for (const Region& r : lower.regions)
+                        for (const Rows& option : options)
+                            for (const Rows& way : starts) {
+                                const Rows ending = joined(rectangle(r, L, kLandingRows), option);
+                                const Rows rows = joined(way, ending);
+                                if (!rows_bound_regions(rows)) continue;
+                                check({start + "/" + std::string(codec::enum_name(kind)), lower.name, higher.name,
+                                       rows},
+                                      named_choice(c, MovementType::stepping, c.state, event, a.jumping, rows, {},
+                                                   support));
+                            }
+                }
             }
         }
     }
+    // Ground moves and corner jump cancels onto (or past a corner of) a top a step above, grinds under an underside.
+    for (const Face& face : geometry.faces(1, 1)) {
+        const double rise = face.plane - y0;
+        if (!(0 < rise && rise <= f32(.6))) continue;
+        for (const bool jumping : {false, true}) {
+            if (jumping && rise <= f32(.42)) continue;
+            const MovementCase kind = jumping ? MovementCase::slab_boost : MovementCase::normal_step;
+            const CaseEvent event =
+                event_of(kind, 0, face.plane, face.name,
+                         {{jumping ? "beforeJump" : "beforeStep", 0}, {jumping ? "jump" : "hit", 1}});
+            std::optional<VerticalContact> lands;
+            std::vector<ContactEvent> finite;
+            if (jumping) {
+                lands = VerticalContact{2, -1, face.plane};
+                finite.push_back(contact_event(face, Axis::y, -1, 1, ContactRole::landing));
+            }
+            for (const Region& top : face.regions)
+                for (const EdgeEntry& entry : entries(face, top, y0, 0, "case:outside")) {
+                    const Rows rows = joined(entry.rows, rectangle(top, 1, region_rows(After::top)));
+                    check({jumping ? "slab_boost" : "step", face.name, "", rows},
+                          named_choice(c, MovementType::stepping, c.state, event, jumping, rows, finite, face.name,
+                                       lands));
+                }
+        }
+        if (!(f32(.42) < rise)) continue;
+        CaseEvent event =
+            event_of(MovementCase::corner_jump_cancel, 0, y0, face.name, {{"beforeJump", 0}, {"jump", 1}});
+        event.higher_height = face.plane;
+        for (const Rows& rows : corners(face, y0, 0))
+            check({"corner_jump_cancel", face.name, "", rows},
+                  named_choice(c, MovementType::stepping, c.state, event, true, rows, {}, std::nullopt));
+    }
+    if (!gate.scene().ceiling_hits.value_or(true)) return;
+    for (const Approach& a : choice_approaches(c)) {
+        if (!a.jumping) continue;
+        for (const Face* underside : geometry.contact_faces(1, -1)) {
+            const std::optional<std::int64_t> hit = first_rise(a.trace, underside->plane);
+            if (!hit) continue;
+            const ContactEvent event = contact_event(*underside, Axis::y, 1, *hit, ContactRole::ceiling);
+            for (const Region& r : underside->regions) {
+                const Rows rows = with_part(finite_rows(1, r, contact_region_offset(event)), RowPart::variant);
+                ChoiceParts parts;
+                parts.vertical = {VerticalContact{*hit + 1, 1, underside->plane}};
+                parts.finite = {event};
+                parts.constraints = rows;
+                check({"ceiling", underside->name, "", rows},
+                      event_choice(c, MovementType::ceiling, c.state, *hit + 1, true, std::move(parts)));
+            }
+        }
+    }
+    for (const Face* underside : geometry.contact_faces(1, -1)) {
+        const double clearance = underside->plane - y0;
+        if (!(0 <= clearance && clearance < f32(.42))) continue;
+        CaseEvent event = event_of(MovementCase::grind, 0, y0, underside->name, {{"beforeJump", 0}, {"jump", 1}});
+        event.clearance = clearance;
+        for (const Region& r : underside->regions)
+            for (const EdgeEntry& entry : entries(*underside, r, underside->plane, 0, "grind:outside")) {
+                const Rows rows = joined(entry.rows, rectangle(r, 1, region_rows(After::underside)));
+                check({"grind", underside->name, "", rows},
+                      named_choice(c, MovementType::ceiling, c.state, event, true, rows, {}, std::nullopt));
+            }
+    }
+}
+
+// Each move of a launch's transfer table by each_ground_move's key: ground moves and starts that end in the air alone
+// (their endings come from the mid-air state), a jump's or walk-off's start variant with each ending variant it pairs
+// with.
+std::set<Key> table_keys(const TransferTable& table) {
+    std::set<Key> out;
+    for (const GroundMove& move : table.ground)
+        for (const TransferVariant& v : move.variants)
+            out.insert({move.kind == GroundKind::step ? "step" : "slab_boost", move.target.face, "", v.rows});
+    for (const AirborneStart& start : table.starts) {
+        const std::string name = start.kind == StartKind::ceiling              ? "ceiling"
+                                 : start.kind == StartKind::grind              ? "grind"
+                                 : start.kind == StartKind::corner_jump_cancel ? "corner_jump_cancel"
+                                 : start.kind == StartKind::jump               ? "jump"
+                                                                               : "walk_off";
+        if (start.kind != StartKind::jump && start.kind != StartKind::walk_off) {
+            for (const TransferVariant& v : start.variants) out.insert({name, start.via.value(), "", v.rows});
+            continue;
+        }
+        for (const FlightEnding& ending : start.endings) {
+            const std::string kind = ending.kind == EndingKind::land ? "land" : [&] {
+                return std::string(codec::enum_name(ending.kind == EndingKind::blip      ? MovementCase::blip
+                                                    : ending.kind == EndingKind::blip_up ? MovementCase::blip_up
+                                                    : ending.kind == EndingKind::corner_blip
+                                                        ? MovementCase::corner_blip
+                                                        : MovementCase::corner_blip_up));
+            }();
+            for (const EndingVariant& v : ending.variants)
+                for (const std::vector<std::size_t>* group : {&v.forward, &v.side, &v.backward})
+                    for (std::size_t i : *group) {
+                        Rows rows = start.variants.at(i).rows;
+                        rows.insert(rows.end(), v.rows.begin(), v.rows.end());
+                        out.insert({name + "/" + kind, ending.via.value_or(ending.target.face),
+                                    ending.higher.value_or(""), rows});
+                    }
+        }
+    }
+    return out;
+}
+
+// From a grounded node, whose choices are its launch's transfer table's: every move each_ground_move builds that the
+// table does not list is one the screen rejects. A move that ends grounded fails the screen's required-contact check;
+// a start that ends in the air (a ceiling hit, grind or corner jump cancel) fails it itself, or every move the mid-air
+// generators build after it does. Returns how many it checked.
+std::int64_t expect_left_out_rejected(const Program& node, InteractionGate& gate, const Launch& launch) {
+    GenerationContext c = context(node, gate);
+    c.launch = launch;
+    const std::set<Key> listed = table_keys(gate.transfers(launch));
+    auto rejected = [&](const Program& p) { return gate.required(std::make_shared<const Program>(p)).has_value(); };
+    std::int64_t checked = 0;
+    each_ground_move(c, node, gate, [&](const Key& key, std::optional<MovementChoice> choice) {
+        if (listed.count(key) || !choice) return;
+        const std::optional<Program> child = append_choice(node, *choice);
+        if (!child) return;
+        ++checked;
+        const std::string& kind = std::get<0>(key);
+        SCOPED_TRACE(kind + " " + std::get<1>(key) + " " + std::get<2>(key) + " from " + launch.face + " after " +
+                     std::to_string(node.profile.duration));
+        if (kind != "ceiling" && kind != "grind" && kind != "corner_jump_cancel") {
+            EXPECT_TRUE(rejected(*child));
+            return;
+        }
+        if (rejected(*child)) return;
+        const GenerationContext mid_air = context(*child, gate);
+        for (const MovementType type : {MovementType::normal, MovementType::stepping})
+            for (const MovementChoice& next : generate_choices(type, mid_air))
+                if (const std::optional<Program> end = append_choice(*child, next); end && end->profile.grounded.back())
+                    EXPECT_TRUE(rejected(*end)) << "a completion after a start the table leaves out passes";
+    });
     return checked;
 }
 
