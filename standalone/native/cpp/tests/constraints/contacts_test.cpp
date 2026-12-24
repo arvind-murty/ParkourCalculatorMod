@@ -566,6 +566,19 @@ TEST(LeaveSetsTests, OnlyWaysTheWholeFaceLiesBehindAreReserved) {
               way_sets(beside.face("b0"), Region{4., -1., 5., 0.}));
 }
 
+TEST(LeaveSetsTests, AWayCutBackAtAWallIsJudgedByTheEdgeItCrosses) {
+    // A top x, z -.3..1.3 and a taller pole (x 1.3..2.1, z .8..1.6) walling its +x edge above z .8: the +x way is
+    // X >= 1.3, Z <= .8. Toward a landing past +x and +z the player leaves +x and moves +z around the pole, never -z, so
+    // the cut-back bound Z <= .8 is not read as a crossing and the way is forward, beside +z.
+    const SceneGeometry geometry = test::named(json("[[0, 0, 0, 1, 1, 1], [1.6, 0, 1.1, 1.8, 3, 1.3]]"));
+    const Face& top = geometry.face("b0");
+    EXPECT_EQ(sorted_sets({{{"X >= 1.3000", "Z <= 0.8000"}, {"Z >= 1.3000"}}, {{"X <= -0.3000"}, {"Z <= -0.3000"}}}),
+              way_sets(top, Region{2., 2., 3., 3.}));
+    // Past -x the line it crosses still puts it behind the face.
+    EXPECT_EQ(sorted_sets({{{"X <= -0.3000"}, {"Z <= -0.3000"}, {"Z >= 1.3000"}}, {{"X >= 1.3000", "Z <= 0.8000"}}}),
+              way_sets(top, Region{-3., .2, -2., .8}));
+}
+
 TEST(LeaveSetsTests, AWalledForwardSideKeepsTheBackwardOneReserved) {
     // A taller block along the whole +x side (top x -.3..1.7, z -.3..2.3) leaves no way toward a landing past +x;
     // -x still lies behind the face, so it stays last.
@@ -576,9 +589,10 @@ TEST(LeaveSetsTests, AWalledForwardSideKeepsTheBackwardOneReserved) {
 }
 
 TEST(LeaveSetsTests, EveryLayoutFollowsTheRule) {
-    // On every grid layout (WaysOffTests' tops and ceilings), each way's class is recomputed from the cover alone:
-    // backward when past one of its bounds `next` lies entirely past the cover's extent; else forward when one of its
-    // bounds borders a cover rectangle (the way is entered there) and `next` lies entirely past that line; else side.
+    // On every grid layout (WaysOffTests' tops and ceilings), each way's class is recomputed from the cover alone, over
+    // the bounds that border a cover rectangle (the way is entered there; a cut-back bound is not): backward when past
+    // one of them `next` lies entirely past the cover's extent; else forward when `next` lies entirely past one of
+    // their lines; else side.
     std::size_t checked = 0, reserved = 0, unforwarded = 0;
     auto check = [&](const std::string& solids, const Face& face) {
         const std::vector<FaceSide> ways = ways_off(face);
@@ -605,13 +619,14 @@ TEST(LeaveSetsTests, EveryLayoutFollowsTheRule) {
                     if (!next) break;
                     const std::size_t k = b.axis == Axis::x ? 0 : 1, a = 1 - k;
                     const Region& n = *next;
-                    behind = behind || (b.direction > 0 ? n[k + 2] <= span[k] : n[k] >= span[k + 2]);
                     const bool borders = std::any_of(face.cover.begin(), face.cover.end(), [&](const Rect& r) {
                         return std::fabs(r[b.direction > 0 ? k + 2 : k] - b.plane) <= kEdgeTolerance &&
                                std::min(ways[i].region[a + 2], r[a + 2]) - std::max(ways[i].region[a], r[a]) >
                                    kEdgeTolerance;
                     });
-                    ahead = ahead || (borders && (b.direction > 0 ? n[k] >= b.plane : n[k + 2] <= b.plane));
+                    if (!borders) continue;
+                    behind = behind || (b.direction > 0 ? n[k + 2] <= span[k] : n[k] >= span[k + 2]);
+                    ahead = ahead || (b.direction > 0 ? n[k] >= b.plane : n[k + 2] <= b.plane);
                 }
                 (behind ? backward : ahead ? forward : side).push_back(i);
             }

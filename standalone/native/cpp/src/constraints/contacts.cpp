@@ -116,10 +116,11 @@ LeaveClass leave_class(const Face& face, const std::vector<SideBound>& ahead, co
 }
 
 LeaveClass way_class(const Face& face, const FaceSide& way, const Region& next) {
-    std::vector<SideBound> ahead;
+    // Only the edges the way crosses: a bound where ways_off cut it back at a wall is never crossed.
+    std::vector<SideBound> crossed;
     for (const Edge* e : touched_edges(face, way.region))
-        ahead.push_back(SideBound{e->axis == 0 ? Axis::x : Axis::z, e->sign, e->coordinate});
-    return leave_class(face, ahead, way.bounds, next);
+        crossed.push_back(SideBound{e->axis == 0 ? Axis::x : Axis::z, e->sign, e->coordinate});
+    return leave_class(face, crossed, crossed, next);
 }
 
 std::vector<std::vector<std::size_t>> leave_sets(const Face& face, const std::vector<FaceSide>& ways,

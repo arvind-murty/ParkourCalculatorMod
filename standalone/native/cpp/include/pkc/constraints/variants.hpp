@@ -25,7 +25,7 @@ namespace pkc {
 struct VariantCursor;
 struct VariantNode;
 
-inline constexpr std::int64_t kGenerationPolicy = 40;  // the variants' generation policy version
+inline constexpr std::int64_t kGenerationPolicy = 41;  // the variants' generation policy version
 inline constexpr std::int64_t kVariantStateVersion = 23;  // the variant state format version
 
 // A face a solve hit: its stretch, and the tick and place of the hit, which set the avoidance's switch ticks.

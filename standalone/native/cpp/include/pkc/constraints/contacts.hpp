@@ -29,8 +29,8 @@ enum class LeaveClass { forward, side, backward };
 // `ahead`'s lines in its direction; else side.
 LeaveClass leave_class(const Face& face, const std::vector<SideBound>& ahead, const std::vector<SideBound>& behind,
                        const Region& next);
-// The class of leaving `face` by `way` (one of its ways_off) toward `next`: past the lines of the face edges the way
-// touches, judged against the way's bounds for backward.
+// The class of leaving `face` by `way` (one of its ways_off) toward `next`, over the lines of the face edges the way
+// touches, for backward as for forward (a side where the way is cut back at a wall is crossed by no one).
 LeaveClass way_class(const Face& face, const FaceSide& way, const Region& next);
 // Which of `ways` (ways_off of `face`) to leave by toward `next`, as sets of indices tried in turn (the next one only
 // when no way in a set is reachable), by way_class (every way side with no `next`). First set: forward, then side
